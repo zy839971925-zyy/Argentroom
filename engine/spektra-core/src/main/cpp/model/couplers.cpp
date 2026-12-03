@@ -19,6 +19,7 @@
 
 #include "gpu/vulkan_compute.h"
 #include "kernels/exponential_filter.h"
+#include "model/fast_film.h"
 #include "runtime/stage_timer.h"
 #include "kernels/parallel.h"
 #include "kernels/uniform_axis.h"
@@ -431,6 +432,11 @@ void apply_density_correction_dir_couplers_spatial(
             correction.swap(diffused);
             diffused_on_gpu = true;
         }
+    }
+    if (!diffused_on_gpu && params.fast) {
+        // R6 Fast route: the same blend, f32 pyramid Gaussians (model/fast_film.h).
+        fast::diffuse_dir_correction_fast(correction.get(), w, h, size_px, tail_px, tail_w);
+        diffused_on_gpu = true;  // "diffused elsewhere": skip the f64 filters below
     }
     if (!diffused_on_gpu) {
         // ORDER MATTERS FOR MEMORY, NOT FOR MATH. The two filters are

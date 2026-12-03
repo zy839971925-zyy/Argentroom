@@ -1,0 +1,36 @@
+/*
+ * Argentroom for Android — native engine: Fast-route film-side spatial passes.
+ * Copyright (C) 2026 Argentroom Android contributors.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ *
+ * Film modeling powered by spektrafilm (GPLv3). FAST ROUTE ONLY: the same
+ * operators as model/diffusion.cpp::apply_halation_um and the DIR-coupler
+ * diffusion in model/couplers.cpp, with every Gaussian (including the 3-term
+ * exponential-PSF mixture) evaluated by kernels/fast_blur.h in float32. The
+ * weights, sigmas, order of the two halation steps and the renormalisation are
+ * those of the exact pass.
+ */
+#ifndef SPK_MODEL_FAST_FILM_H
+#define SPK_MODEL_FAST_FILM_H
+
+#include "model/diffusion.h"
+
+namespace spk {
+namespace fast {
+
+// In place on the interleaved float64 irradiance, like apply_halation_um.
+void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& params,
+                            double pixel_size_um);
+
+// correction (interleaved float64, 3 channels) <- (1-tw) G(size) corr + tw Exp(tail) corr
+void diffuse_dir_correction_fast(double* correction, int w, int h, double size_px,
+                                 double tail_px, double tail_w);
+
+}  // namespace fast
+}  // namespace spk
+
+#endif  // SPK_MODEL_FAST_FILM_H

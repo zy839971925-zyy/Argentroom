@@ -171,6 +171,17 @@ struct ScanningParams {
     // chain per the PR #145 device probe — tighter than every locked LUT17
     // scanner case) and skips the LUT entirely. ANY failure falls through to the
     // unchanged CPU path.
+    // FAST ROUTE ONLY (spk_params.fast_render; runtime/fast_print_lut.h). When set,
+    // scan() takes each pixel's XYZ from this plane (same pixel layout as
+    // density_cmy) instead of evaluating the density -> XYZ spectral integral;
+    // everything after that integral (b/w correction, glare, matrix, gamut, blur,
+    // unsharp, CCTF, tone curve) is unchanged. nullptr on the Exact route, which
+    // is therefore byte-identical. The GPU scan kernels are skipped when set.
+    const float* xyz_in = nullptr;
+    // FAST ROUTE ONLY: the scanner spatial branch (lens blur, unsharp) runs on an
+    // f32 plane with the f32 FIR instead of the float64 plane. false = exact.
+    bool fast_spatial = false;
+
     bool allow_gpu = false;
     // Fast GPU export route only (#180): draw the glare field's variates from
     // the cheaper generator in kernels/stats.h. Same distribution, a different

@@ -415,7 +415,7 @@ void scan(const Profile& film, const ScanningParams& params,
     // this block, so the CPU path below stays byte-identical. Any failure
     // (ineligible frame, no device, failed self-check, failed dispatch) falls
     // through to the unchanged CPU path for this frame.
-    if (params.allow_gpu && S == kGpuNB && gpu_scan_eligible(params) &&
+    if (params.allow_gpu && !params.xyz_in && S == kGpuNB && gpu_scan_eligible(params) &&
         spk::gpu::available() && gpu_scan_self_check(film, viewing)) {
         GpuScanTables t;
         if (build_gpu_scan_tables(film, viewing, SPK_CS_SRGB, &t) &&
@@ -535,7 +535,7 @@ void scan(const Profile& film, const ScanningParams& params,
     // direct fp32 integral, ~2e-6, is tighter than every locked LUT17 case). Any
     // failure falls through to the CPU path for this frame.
     std::unique_ptr<double[]> lin_buf;
-    if (params.allow_gpu && S == kGpuNB && gpu_scan_frame_ok(params) &&
+    if (params.allow_gpu && !params.xyz_in && S == kGpuNB && gpu_scan_frame_ok(params) &&
         spk::gpu::available() && gpu_scan_self_check(film, viewing)) {
         GpuScanTables t;
         if (build_gpu_scan_tables(film, viewing, params.output_color_space, &t)) {
@@ -604,7 +604,7 @@ void scan(const Profile& film, const ScanningParams& params,
     //   print scan: data_min =  np.nanmin(print.data.density_curves, axis=0),
     //               data_max =  np.nanmax(print.data.density_curves, axis=0)
     std::vector<double> lut_log_xyz;  // (npix*3) when use_lut, else empty
-    if (params.use_lut && !gpu_lin_done) {  // a GPU-filled plane needs no LUT
+    if (params.use_lut && !gpu_lin_done && !params.xyz_in) {  // a GPU-filled plane needs no LUT
         // Per-channel domain bounds from the (passed) profile's density_curves.
         double xmin[3], xmax[3];
         const int N = film.n_density_pts;
@@ -705,7 +705,13 @@ void scan(const Profile& film, const ScanningParams& params,
     // lin[3]. One body, shared verbatim by the fused and plane paths below.
     auto compute_pixel = [&](int p, double* lin) {
         double xyz[3];
-        if (params.use_lut) {
+        if (params.xyz_in) {
+            // Fast route: XYZ precomputed by the fused print->scan LUT.
+            const float* xi = params.xyz_in + static_cast<size_t>(p) * 3;
+            xyz[0] = static_cast<double>(xi[0]);
+            xyz[1] = static_cast<double>(xi[1]);
+            xyz[2] = static_cast<double>(xi[2]);
+        } else if (params.use_lut) {
             // 1-4 replaced by the LUT-interpolated log_xyz (opt-in path). The
             // 10^log_xyz round-trip below is identical to the direct path.
             const double* lx = lut_log_xyz.data() + static_cast<size_t>(p) * 3;

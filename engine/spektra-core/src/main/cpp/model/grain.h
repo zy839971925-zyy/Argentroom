@@ -69,6 +69,10 @@ struct GrainParams {
     // distributions and the same per-block seeding, a different realisation.
     // False everywhere else, so Strict Exact and every golden are unaffected.
     bool fast_sampler = false;
+    // R6 FAST ROUTE (spk_params.fast_render): replace the per-sublayer Poisson
+    // sampler by the moment-matched model of model/fast_grain.h (same mean and
+    // variance per pixel, a different realisation). false = the exact sampler.
+    bool fast_model = false;
     // GPU particle sampler (#214), sublayer path only. Its own latch, defaulted
     // OFF and set by nobody yet, for the reason recorded in runtime/params.h:
     // a route whose output differs from the CPU's must not ride a flag that

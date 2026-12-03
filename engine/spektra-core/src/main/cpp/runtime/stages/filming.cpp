@@ -11,6 +11,8 @@
  * argentroom. Implements runtime/stages/filming.h.
  */
 #include "runtime/stages/filming.h"
+#include "model/fast_film.h"
+#include "model/fast_grain.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1241,8 +1243,14 @@ void expose_impl(const Src& src, int width, int height,
         if (!(params.allow_gpu_halation &&
               gpu_halation_pass(raw, width, height, params.halation,
                                 params.pixel_size_um))) {
-            apply_halation_um(raw, width, height, params.halation,
-                              params.pixel_size_um);
+            if (params.halation.fast) {
+                // R6 Fast route: same operator, f32 pyramid Gaussians.
+                fast::apply_halation_um_fast(raw, width, height, params.halation,
+                                             params.pixel_size_um);
+            } else {
+                apply_halation_um(raw, width, height, params.halation,
+                                  params.pixel_size_um);
+            }
         }
     }
 
@@ -1446,6 +1454,17 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
                     density_max_layers[sl * 3 + c] = any ? mx : 2.2;
                 }
             }
+            // R6 Fast route: the moment-matched model (model/fast_grain.h) reads
+            // the layer curves as 1D tables instead of a 9-plane layer buffer.
+            // The GPU particle sampler, when its latch is on, keeps precedence.
+            const bool fast_grain = grain.fast_model && !grain.allow_gpu_sampler &&
+                                    fast::grain_fast_supported(grain, params.pixel_size_um);
+            if (fast_grain) {
+                fast::apply_grain_fast(density_cmy_out, width, height, ndc.data(),
+                                       film.density_curves_layers.data(), n,
+                                       film.is_positive(), density_max_layers,
+                                       params.pixel_size_um, grain, density_cmy_out);
+            } else {
             // r5 band window (GrainParams::need_row_*): the layers are only
             // the sampler's input, so outside the rows it draws they are zero.
             int win_row0 = 0, win_row1 = height;
@@ -1489,6 +1508,7 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
             apply_grain_to_density_layers(layers.get(), npix, width, height,
                                           density_max_layers, params.pixel_size_um,
                                           grain, density_cmy_out, &layers);
+            }  // !fast_grain
         } else {
             // Non-sublayer path: density_max_curves[c] = nanmax(ndc[:,c]).
             for (int c = 0; c < 3; ++c) {

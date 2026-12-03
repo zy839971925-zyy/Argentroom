@@ -28,6 +28,9 @@ namespace spk {
 // runtime/params.h (digest) for the negative-film stock.
 struct DirCouplersParams {
     bool active = false;
+    // R6 FAST ROUTE (spk_params.fast_render): diffuse the inhibitor correction with
+    // f32 pyramid Gaussians (model/fast_film.h). false = the exact float64 filters.
+    bool fast = false;
     double amount = 1.0;
 
     // Same-layer (diagonal) inhibition.

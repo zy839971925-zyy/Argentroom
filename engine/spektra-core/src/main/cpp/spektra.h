@@ -509,6 +509,25 @@ typedef struct {
     float date_imprint_size;
     float date_imprint_inset_x;
     float date_imprint_inset_y;
+    /* R6 FAST ROUTE (additive ABI tail). 0 (the memset default) = the Exact route:
+     * every stage runs the reference arithmetic and the output is byte-identical to
+     * v1.1.0. 1 = Fast route: the same model with measured approximations where they
+     * are invisible at 16-bit output (docs/PERF_R6_REPORT.md):
+     *   - print_expose + print_develop + the scan density->XYZ integral are fused into
+     *     one 65^3 tetrahedral LUT of log2 XYZ (runtime/fast_print_lut.h);
+     *   - halation, in-emulsion scatter and the DIR-coupler diffusion run their
+     *     Gaussians in f32 on a downsampled pyramid when sigma is large
+     *     (kernels/fast_blur.h);
+     *   - grain draws a moment-matched Gaussian per channel from a counter-based
+     *     hash (exact Poisson below a small mean) instead of nine mt19937 Poisson
+     *     draws (model/fast_grain.h) -- a different noise realisation with the same
+     *     mean and variance, like fast_export_noise;
+     *   - the scanner lens blur / unsharp run on an f32 plane.
+     * Each piece falls back to the exact code when an option it does not model is on.
+     * The app sets it unless Settings > "Exact export" is on. */
+    int32_t fast_render;
+    /* Explicit tail pad (see reserved_tail_pad0). Always 0; never read. */
+    int32_t reserved_tail_pad2;
 } spk_params;
 
 /* Initialise `p` to the physical defaults that mirror a default-constructed
