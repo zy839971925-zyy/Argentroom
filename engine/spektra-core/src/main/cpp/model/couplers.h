@@ -21,6 +21,8 @@
 #ifndef SPK_MODEL_COUPLERS_H
 #define SPK_MODEL_COUPLERS_H
 
+#include <vector>
+
 namespace spk {
 
 // DIR-coupler parameters consumed by the develop stage. Field names mirror
@@ -74,6 +76,16 @@ void np_interp_array(const double* x, int nx, const double* xp, const double* fp
 // compute_dir_couplers_matrix(params) * params.amount.
 // Writes the 3x3 inhibitor matrix (row-major M[donor*3 + receiver]) to `out`.
 void compute_dir_couplers_matrix(const DirCouplersParams& params, double out[9]);
+
+// R6 Fast route: the DIR-coupler development curves the exact pass interpolates
+// through, exposed so model/fast_film.cpp can tabulate them. axis[c] (n) is
+// log_exposure / gamma[c], curve[c] (n) is dc0[:, c] (compute_density_curves_
+// before_dir_couplers), dmax_cmy the positive-film density max. Same arithmetic
+// as apply_density_correction_dir_couplers.
+void dir_couplers_curves(const float* log_exposure, const float* density_curves, int n,
+                         const DirCouplersParams& params, bool positive_film,
+                         const float gamma_factor[3], std::vector<double> axis[3],
+                         std::vector<double> curve[3], double M[9], double dmax_cmy[3]);
 
 // apply_density_correction_dir_couplers, pointwise (diffusion off) negative path.
 //

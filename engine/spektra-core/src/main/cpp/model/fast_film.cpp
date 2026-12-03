@@ -154,5 +154,122 @@ void diffuse_dir_correction_fast(double* correction, int w, int h, double size_p
     }
 }
 
+namespace {
+
+// Uniformly resampled np.interp(x, axis, curve): clamps to the end values outside
+// [axis[0], axis[n-1]], NaN in -> NaN out.
+struct CurveTable {
+    float x0 = 0, scale = 0;
+    std::vector<float> y;
+    bool build(const double* axis, const double* curve, int n) {
+        if (n < 2) return false;
+        for (int k = 1; k < n; ++k)
+            if (!(axis[k] > axis[k - 1])) return false;
+        const int S = kCurveTableSamples;
+        x0 = static_cast<float>(axis[0]);
+        const double x1 = axis[n - 1];
+        scale = static_cast<float>((S - 1) / (x1 - axis[0]));
+        y.resize(static_cast<size_t>(S) + 1);
+        int seg = 0;
+        for (int i = 0; i < S; ++i) {
+            const double x = axis[0] + (x1 - axis[0]) * i / (S - 1);
+            while (seg < n - 2 && axis[seg + 1] <= x) ++seg;
+            const double t = (x - axis[seg]) / (axis[seg + 1] - axis[seg]);
+            const double tt = t < 0 ? 0 : (t > 1 ? 1 : t);
+            y[static_cast<size_t>(i)] = static_cast<float>(curve[seg] + tt * (curve[seg + 1] - curve[seg]));
+        }
+        y[static_cast<size_t>(S)] = y[static_cast<size_t>(S - 1)];
+        return true;
+    }
+    inline float eval(float x) const {
+        float t = (x - x0) * scale;
+        if (std::isnan(t)) return t;
+        const float tmax = static_cast<float>(kCurveTableSamples - 1);
+        t = t < 0.0f ? 0.0f : (t > tmax ? tmax : t);
+        const int i = static_cast<int>(t);
+        const float f = t - static_cast<float>(i);
+        return y[static_cast<size_t>(i)] + f * (y[static_cast<size_t>(i) + 1] - y[static_cast<size_t>(i)]);
+    }
+};
+
+}  // namespace
+
+bool develop_density_fast(const float* log_raw, int w, int h, const float* log_exposure,
+                          const float* ndc, int n, bool positive_film,
+                          const float gamma[3], const DirCouplersParams& dir,
+                          double pixel_size_um, float* density_out) {
+    const size_t np = static_cast<size_t>(w) * h;
+    const int npix = static_cast<int>(np);
+    // 1) density_cmy = interp(log_raw, log_exposure / gamma, ndc)
+    CurveTable dev[3];
+    for (int c = 0; c < 3; ++c) {
+        std::vector<double> ax(static_cast<size_t>(n)), cv(static_cast<size_t>(n));
+        const float g = gamma[c];
+        for (int k = 0; k < n; ++k) {
+            const float a = g != 0.0f ? log_exposure[k] / g : log_exposure[k];
+            ax[static_cast<size_t>(k)] = static_cast<double>(a);
+            cv[static_cast<size_t>(k)] = static_cast<double>(ndc[static_cast<size_t>(k) * 3 + c]);
+        }
+        if (!dev[c].build(ax.data(), cv.data(), n)) return false;
+    }
+    if (!dir.active) {
+        parallel_for(0, npix, [&](int lo, int hi) {
+            for (int p = lo; p < hi; ++p)
+                for (int c = 0; c < 3; ++c)
+                    density_out[static_cast<size_t>(p) * 3 + c] =
+                        dev[c].eval(log_raw[static_cast<size_t>(p) * 3 + c]);
+        });
+        return true;
+    }
+    // 2) DIR couplers.
+    std::vector<double> axis[3], curve[3];
+    double M[9], dmax[3];
+    dir_couplers_curves(log_exposure, ndc, n, dir, positive_film, gamma, axis, curve, M, dmax);
+    CurveTable dc0[3];
+    for (int c = 0; c < 3; ++c)
+        if (!dc0[c].build(axis[c].data(), curve[c].data(), n)) return false;
+    const float Mf[9] = {static_cast<float>(M[0]), static_cast<float>(M[1]), static_cast<float>(M[2]),
+                         static_cast<float>(M[3]), static_cast<float>(M[4]), static_cast<float>(M[5]),
+                         static_cast<float>(M[6]), static_cast<float>(M[7]), static_cast<float>(M[8])};
+    const float shift = static_cast<float>(dir.high_exposure_couplers_shift);
+    const float dm[3] = {static_cast<float>(dmax[0]), static_cast<float>(dmax[1]), static_cast<float>(dmax[2])};
+    std::unique_ptr<float[]> cb(new float[np * 3]);
+    float* C[3] = {cb.get(), cb.get() + np, cb.get() + 2 * np};
+    parallel_for(0, npix, [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p) {
+            float sv[3];
+            for (int k = 0; k < 3; ++k) {
+                float d = dev[k].eval(log_raw[static_cast<size_t>(p) * 3 + k]);
+                if (positive_film) d = dm[k] - d;
+                if (shift != 0.0f) d += shift * d * d;
+                sv[k] = d;
+            }
+            for (int c = 0; c < 3; ++c)
+                C[c][p] = sv[0] * Mf[0 * 3 + c] + sv[1] * Mf[1 * 3 + c] + sv[2] * Mf[2 * 3 + c];
+        }
+    });
+    if (dir.diffusion_size_um > 0.0 && pixel_size_um > 0.0) {
+        const double size_px = dir.diffusion_size_um / pixel_size_um;
+        const double tail_px = dir.diffusion_tail_um / pixel_size_um;
+        const double tw = dir.diffusion_tail_weight;
+        std::vector<GaussTerm> t;
+        t.push_back({size_px, 1.0 - tw});
+        for (int k = 0; k < kExpMixN; ++k)
+            t.push_back({kExpMixSigmaRatio[k] * tail_px, tw * kExpMixAmplitude[k]});
+        std::unique_ptr<float[]> tmp(new float[np]);
+        for (int c = 0; c < 3; ++c) {
+            fast_multi_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), tmp.get());
+            std::memcpy(C[c], tmp.get(), np * sizeof(float));
+        }
+    }
+    parallel_for(0, npix, [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p)
+            for (int c = 0; c < 3; ++c)
+                density_out[static_cast<size_t>(p) * 3 + c] =
+                    dc0[c].eval(log_raw[static_cast<size_t>(p) * 3 + c] - C[c][p]);
+    });
+    return true;
+}
+
 }  // namespace fast
 }  // namespace spk

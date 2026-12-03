@@ -17,6 +17,7 @@
 #ifndef SPK_MODEL_FAST_FILM_H
 #define SPK_MODEL_FAST_FILM_H
 
+#include "model/couplers.h"
 #include "model/diffusion.h"
 
 namespace spk {
@@ -33,6 +34,18 @@ void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& par
 // correction (interleaved float64, 3 channels) <- (1-tw) G(size) corr + tw Exp(tail) corr
 void diffuse_dir_correction_fast(double* correction, int w, int h, double size_px,
                                  double tail_px, double tail_w);
+
+// develop() up to (not including) grain: density curves, then the DIR-coupler
+// correction (diffused with fast_multi_gauss_plane when its spatial size is set)
+// and the re-development through the coupler curves -- the exact pass's math
+// with every 1D curve resampled on kCurveTableSamples uniform knots (f32) and
+// planar f32 buffers. Returns false (writing nothing) for curves it cannot
+// tabulate (a non-increasing exposure axis), so the caller runs the exact code.
+constexpr int kCurveTableSamples = 8192;
+bool develop_density_fast(const float* log_raw, int w, int h, const float* log_exposure,
+                          const float* ndc, int n, bool positive_film,
+                          const float gamma[3], const DirCouplersParams& dir,
+                          double pixel_size_um, float* density_out);
 
 }  // namespace fast
 }  // namespace spk

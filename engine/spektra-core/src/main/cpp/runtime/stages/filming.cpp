@@ -1477,8 +1477,18 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
     std::vector<float> ndc(static_cast<size_t>(n) * 3);
     normalize_density_curves(film.density_curves.data(), n, ndc.data());
 
+    // R6 Fast route: curves + DIR couplers in one tabulated f32 pass.
+    bool fast_dev = false;
+    if (params.dir_couplers.fast && !params.allow_gpu_filming &&
+        !params.dir_couplers.allow_gpu_diffusion && n >= 2) {
+        ScopedStage _t(STG_DIR_COUPLERS);
+        fast_dev = fast::develop_density_fast(
+            log_raw, width, height, film.log_exposure.data(), ndc.data(), n,
+            film.is_positive(), params.density_curve_gamma, params.dir_couplers,
+            params.pixel_size_um, density_cmy_out);
+    }
     // density_cmy = interpolate_exposure_to_density(log_raw, ndc, le, gamma)
-    { ScopedStage _t(STG_DEVELOP);
+    if (!fast_dev) { ScopedStage _t(STG_DEVELOP);
       bool done = false;
       if (params.allow_gpu_filming && n >= 2) {
           // The GPU kernel owns no parameter, so the per-channel axis
@@ -1508,7 +1518,7 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
     // delegates to the pointwise path when diffusion_size_um == 0 (the digest
     // zeroes the size when the spatial digest is off, mirroring the oracle's
     // deactivate_spatial_effects).
-    { ScopedStage _t(STG_DIR_COUPLERS);
+    if (!fast_dev) { ScopedStage _t(STG_DIR_COUPLERS);
       apply_density_correction_dir_couplers_spatial(
           density_cmy_out, width, height, log_raw, film.log_exposure.data(),
           ndc.data(), n, params.dir_couplers, film.is_positive(),
