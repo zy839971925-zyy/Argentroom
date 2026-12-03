@@ -386,6 +386,16 @@ class ParamsState {
      */
     var gpuExport by displayGroup.field({ it.gpuExport }) { copy(gpuExport = it) }
 
+    /**
+     * R6 Fast render route (spk_params.fast_render) for the renders this state drives
+     * directly: the editor preview and drafts always run Fast. Exports re-decide it via
+     * forAppExport from Settings > Exact export. Device/app-level (NOT preset/recipe
+     * state; loadFrom leaves it alone). Defaults ON. The route is part of
+     * SpektraParams.toString(), so the export cache and the render-payload cache keys
+     * always separate Fast from Exact outputs.
+     */
+    var fastRender by displayGroup.field({ it.fastRender }) { copy(fastRender = it) }
+
     /** Every editing group as one immutable value (the editor's UiState params). */
     fun snapshot(): EditorParams = EditorParams(
         profiles = profilesGroup.value,
@@ -678,6 +688,7 @@ class ParamsState {
             previewMaxSize = previewMaxSizeOverride ?: previewMaxSize,
             gpuPreview = gpuEngine,
             gpuExport = gpuExport,
+            fastRender = fastRender,
             neutralPrintFiltersFromDatabase = silverGradeFor(printOverride ?: printProfile) == null,
         ),
         filmRender = FilmRenderingParams(

@@ -213,6 +213,7 @@ internal suspend fun runBatchExport(
     val total = sources.size
     val settings = AppSettings.from(context)
     val fastNoise = settings.fastExportNoise
+    val fastRender = settings.fastRender
     val resolvedOptions = options.resolveFrameDefault(settings.exportFrameSpec)
     var done = 0
     var failed = 0
@@ -229,7 +230,7 @@ internal suspend fun runBatchExport(
             var committed = false
             try {
                 lastPublished = exportBatchPhoto(
-                    context, engine, source, edits, resolvedOptions, keepGps, index, total, fastNoise,
+                    context, engine, source, edits, resolvedOptions, keepGps, index, total, fastNoise, fastRender,
                     onDecodeFailure, onImageDecoded,
                 ) { committed = true }
                 done++
@@ -291,6 +292,7 @@ private suspend fun exportBatchPhoto(
     index: Int,
     total: Int,
     fastNoise: Boolean,
+    fastRender: Boolean,
     onDecodeFailure: ((Throwable) -> Unit)?,
     onImageDecoded: ((ParamsState, Float) -> Unit)?,
     onCommitted: () -> Unit,
@@ -363,7 +365,7 @@ private suspend fun exportBatchPhoto(
     var adjustments: List<LocalAdjustment> = emptyList()
     val res = try {
         onImageDecoded?.invoke(state, image.width.toFloat() / image.height)
-        val renderParams = state.toParams().forAppExport(fastNoise)
+        val renderParams = state.toParams().forAppExport(fastNoise, fastRender)
         val params = if (descriptor.engineColorSpace == null) renderParams
             else descriptor.applyTo(renderParams)
         adjustments = edit.adjustments.withSkinFoundOn(app, image, params.io)

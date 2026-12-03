@@ -30,6 +30,7 @@ class AppViewModelFactoryTest {
         override var exportQuality = 95
         override var exportKeepGps = false
         override var fastExportNoise = false
+        override var exactExport = false
         override var exportBorder = FilmBorder.NONE
         override var exportFrame = FrameLook()
     }

@@ -212,6 +212,15 @@ internal fun SettingsScreen(
                 }
                 add {
                     SettingToggleRow(
+                        title = stringResource(R.string.settings_export_exact_route),
+                        icon = MaterialSymbols.Image,
+                        note = stringResource(R.string.settings_export_exact_route_note),
+                        checked = state.exactExport,
+                        onCheckedChange = { onAction(SettingsAction.SetExactExport(it)) },
+                    )
+                }
+                add {
+                    SettingToggleRow(
                         title = stringResource(R.string.screen_settings_keep_gps),
                         icon = MaterialSymbols.LocationOff,
                         note = stringResource(R.string.screen_settings_keep_gps_note),

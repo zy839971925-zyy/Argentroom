@@ -328,6 +328,8 @@ data class DisplayUiParams(
     val previewMaxSize: Int = 640,
     val gpuEngine: Boolean = false,
     val gpuExport: Boolean = false,
+    /** R6 Fast render route for preview renders; always ON in the app (exports: forAppExport). */
+    val fastRender: Boolean = true,
 )
 
 @Immutable

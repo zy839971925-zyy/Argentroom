@@ -153,7 +153,7 @@ internal fun startEditorExport(
         Diag.i("export start format=${exportFmt.name} contract=${outputDescriptor.existingExportClass.id}")
         setStatus(ctx.getString(R.string.editor_status_rendering_full))
         val exportContext = ctx.applicationContext
-        val renderParams = state.toParams().forAppExport(AppSettings.from(ctx).fastExportNoise)
+        val renderParams = state.toParams().forAppExport(AppSettings.from(ctx))
         val exportParams = if (outputDescriptor.engineColorSpace == null) renderParams
             else outputDescriptor.applyTo(renderParams)
         // 1.0.1: the look as the engine receives it, so a report can tell a missing effect
