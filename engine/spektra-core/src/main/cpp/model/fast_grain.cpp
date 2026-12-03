@@ -16,6 +16,8 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <cstring>
+#include <memory>
 
 #include "kernels/fast_blur.h"
 #include "kernels/fast_math.h"
@@ -160,28 +162,67 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
     const float dmin_c[3] = {static_cast<float>(grain.density_min[0]),
                              static_cast<float>(grain.density_min[1]),
                              static_cast<float>(grain.density_min[2])};
+    // Per-sample all-Gaussian moments and the "has a low-count sublayer" flag, so
+    // the common pixel is two lerps, one hash and one table lookup.
+    struct Moments { std::vector<float> mu, sd; std::vector<unsigned char> small; };
+    Moments mom[3];
+    for (int c = 0; c < 3; ++c) {
+        const ChannelTable& T = tab[c];
+        mom[c].mu.resize(kGrainSamples);
+        mom[c].sd.resize(kGrainSamples);
+        mom[c].small.assign(kGrainSamples, 0);
+        for (int i = 0; i < kGrainSamples; ++i) {
+            double mu = 0.0, var = 0.0;
+            bool small = false;
+            for (int sl = 0; sl < 3; ++sl) {
+                const double m = T.m[sl][static_cast<size_t>(i)], k = T.k[sl][static_cast<size_t>(i)];
+                const double mn = T.m[sl][static_cast<size_t>(std::min(i + 1, kGrainSamples - 1))];
+                if (m < thr || mn < thr) small = true;
+                mu += m * k;
+                var += m * k * k * T.f[sl];
+            }
+            mom[c].mu[static_cast<size_t>(i)] = static_cast<float>(mu - grain.density_min[c]);
+            mom[c].sd[static_cast<size_t>(i)] = static_cast<float>(std::sqrt(var));
+            mom[c].small[static_cast<size_t>(i)] = small ? 1 : 0;
+        }
+    }
+    const size_t np = static_cast<size_t>(npix);
+    std::unique_ptr<float[]> pl(new float[np * 3]);
+    float* P[3] = {pl.get(), pl.get() + np, pl.get() + 2 * np};
     {
         ScopedGrainPhase _p(GrainPhase::Sampler);
-        parallel_for_weighted(0, height, static_cast<long long>(width) * 30, [&](int ylo, int yhi) {
+        parallel_for_weighted(0, height, static_cast<long long>(width) * 12, [&](int ylo, int yhi) {
             for (int y = ylo; y < yhi; ++y) {
                 const size_t row = static_cast<size_t>(y) * width;
                 if (y < r0 || y >= r1) {
-                    for (int x = 0; x < width; ++x)
-                        for (int c = 0; c < 3; ++c) out[(row + x) * 3 + c] = 0.0f;
+                    for (int c = 0; c < 3; ++c) std::fill(P[c] + row, P[c] + row + width, 0.0f);
                     continue;
                 }
-                for (int x = 0; x < width; ++x) {
-                    const size_t pix = row + static_cast<size_t>(x);
-                    for (int c = 0; c < 3; ++c) {
-                        const ChannelTable& T = tab[c];
-                        float t = (density_cmy[pix * 3 + c] - T.lo) * T.scale;
-                        if (!(t > 0.0f)) t = 0.0f;
-                        const float tmax = static_cast<float>(kGrainSamples - 1) - 1e-3f;
-                        if (t > tmax) t = tmax;
+                for (int c = 0; c < 3; ++c) {
+                    const ChannelTable& T = tab[c];
+                    const float* __restrict mu = mom[c].mu.data();
+                    const float* __restrict sd = mom[c].sd.data();
+                    const unsigned char* __restrict sm = mom[c].small.data();
+                    float* __restrict o = P[c] + row;
+                    const float lo = T.lo, sc = T.scale;
+                    const float tmax = static_cast<float>(kGrainSamples - 1) - 1e-3f;
+                    const uint32_t sdc = seed_c[c];
+                    for (int x = 0; x < width; ++x) {
+                        const size_t pix = row + static_cast<size_t>(x);
+                        float t = (density_cmy[pix * 3 + c] - lo) * sc;
+                        t = t > 0.0f ? t : 0.0f;  // NaN -> 0
+                        t = t < tmax ? t : tmax;
                         const int i = static_cast<int>(t);
                         const float fr = t - static_cast<float>(i);
+                        const uint32_t h0 = hash32(static_cast<uint32_t>(pix * 3 + c) ^ sdc);
+                        const float g = normal_from_hash32(h0);
+                        if (!sm[i]) {
+                            const float m_ = mu[i] + fr * (mu[i + 1] - mu[i]);
+                            const float s_ = sd[i] + fr * (sd[i + 1] - sd[i]);
+                            o[x] = m_ + s_ * g;
+                            continue;
+                        }
                         float mean_g = 0.0f, var_g = 0.0f, exact = 0.0f;
-                        const uint32_t h0 = hash32(static_cast<uint32_t>(pix * 3 + c) ^ seed_c[c]);
                         for (int sl = 0; sl < 3; ++sl) {
                             const float m = T.m[sl][i] + fr * (T.m[sl][i + 1] - T.m[sl][i]);
                             const float k = T.k[sl][i] + fr * (T.k[sl][i + 1] - T.k[sl][i]);
@@ -205,16 +246,31 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
                                 exact += k * (m + sf * (static_cast<float>(cnt) - m));
                             }
                         }
-                        const float g = normal_from_hash32(h0);
-                        out[pix * 3 + c] = exact + mean_g + std::sqrt(var_g) * g - dmin_c[c];
+                        o[x] = exact + mean_g + std::sqrt(var_g) * g - dmin_c[c];
                     }
                 }
             }
         });
     }
-    if (grain.blur > 0.0) {
+    // Final grain blur (the exact path's f32 FIR, truncate 3), planar, then
+    // interleave into `out`.
+    {
         ScopedGrainPhase _p(GrainPhase::Final);
-        fast_gauss_interleaved(out, width, height, 3, grain.blur);
+        if (grain.blur > 0.0) {
+            std::unique_ptr<float[]> tmp(new float[np]);
+            const GaussTerm t{grain.blur, 1.0};
+            for (int c = 0; c < 3; ++c) {
+                fast_multi_gauss_plane(P[c], width, height, 0.0f, &t, 1, tmp.get());
+                std::memcpy(P[c], tmp.get(), np * sizeof(float));
+            }
+        }
+        parallel_for(0, npix, [&](int lo, int hi) {
+            for (int p = lo; p < hi; ++p) {
+                out[static_cast<size_t>(p) * 3] = P[0][p];
+                out[static_cast<size_t>(p) * 3 + 1] = P[1][p];
+                out[static_cast<size_t>(p) * 3 + 2] = P[2][p];
+            }
+        });
     }
     (void)npix;
 }

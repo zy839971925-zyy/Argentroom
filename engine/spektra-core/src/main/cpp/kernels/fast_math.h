@@ -44,11 +44,15 @@ inline float fast_exp2f(float x) {
 
 // log2(x) for finite x > 0 (normal range). x <= 0 returns -126.
 inline float fast_log2f(float x) {
-    if (!(x > 1.1754944e-38f)) return -126.0f;
+    // Branch-free so loops vectorise; x <= 0 / NaN / denormal clamp to the
+    // smallest normal (log2 = -126).
+    x = x > 1.1754944e-38f ? x : 1.1754944e-38f;
     const uint32_t u = float_to_bits(x);
     int32_t e = static_cast<int32_t>((u >> 23) & 0xff) - 127;
     float m = bits_to_float((u & 0x007fffffu) | 0x3f800000u);  // [1,2)
-    if (m > 1.41421356f) { m *= 0.5f; e += 1; }                // [0.707, 1.414)
+    const bool hi = m > 1.41421356f;                             // -> [0.707, 1.414)
+    m = hi ? m * 0.5f : m;
+    e += hi ? 1 : 0;
     const float t = (m - 1.0f) / (m + 1.0f);                     // |t| < 0.1716
     const float t2 = t * t;
     // log(m) = 2 atanh(t) = 2(t + t^3/3 + t^5/5 + t^7/7 + t^9/9)

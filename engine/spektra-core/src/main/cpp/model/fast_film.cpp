@@ -12,6 +12,7 @@
 #include "model/fast_film.h"
 
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -40,11 +41,11 @@ void scatter(const float* src, int c, size_t np, double* raw) {
 
 }  // namespace
 
-void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& params,
-                            double pixel_size_um) {
+void apply_halation_planes_fast(float* const planes[3], int w, int h,
+                                const HalationParams& params, double pixel_size_um) {
     if (!params.active || w <= 0 || h <= 0 || pixel_size_um <= 0.0) return;
     const size_t np = static_cast<size_t>(w) * h;
-    std::unique_ptr<float[]> a(new float[np]), b(new float[np]);
+    std::unique_ptr<float[]> tmp(new float[np]);
 
     const double s_amount = params.scatter_amount;
     const double s_scale = params.scatter_spatial_scale;
@@ -72,54 +73,69 @@ void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& par
     for (int c = 0; c < 3; ++c) {
         const double a_tot = params.halation_strength[c] * h_amount;
         const bool do_scatter = s_amount > 0.0 && any_scatter_sigma;
-        bool do_hal = false;
-        std::vector<GaussTerm> hal;
-        if (params.back_reflection) {
-            if (any_a && d_px > 0.0 && a_tot != 0.0) {
-                do_hal = true;
-                for (int k = 0; k < kBackReflectionComponents; ++k)
-                    hal.push_back({max_eps(kBackReflectionSigmaOverBase[k][c] * d_px),
-                                   a_tot * kBackReflectionWeight[k][c]});
-            }
-        } else if (N >= 1 && any_a && any_sigma_h && a_tot != 0.0) {
-            do_hal = true;
-            const double sh = params.halation_first_sigma_um[c] * h_scale / pixel_size_um;
-            for (int k = 1; k <= N; ++k)
-                hal.push_back({max_eps(sh * std::sqrt(static_cast<double>(k))),
-                               a_tot * decay[static_cast<size_t>(k - 1)]});
-        }
-        const bool renorm_div = do_hal && params.halation_renormalize;
-        // A channel with a_tot == 0 and no scatter is untouched by the exact pass
-        // too (raw + 0 * blur, / (1 + 0)).
-        if (!do_scatter && !do_hal) continue;
-        gather(raw, c, np, a.get());
-        float* cur = a.get();
-        float* nxt = b.get();
+        // Step 2 (scatter) as alpha*delta + sum_j beta_j G(s_j).
+        double alpha = 1.0;
+        std::vector<GaussTerm> S;
         if (do_scatter) {
             const double sc = params.scatter_core_um[c] * s_scale / pixel_size_um;
             const double lt = params.scatter_tail_um[c] * s_scale / pixel_size_um;
             const double ws = params.scatter_tail_weight[c];
-            std::vector<GaussTerm> t;
-            t.push_back({max_eps(sc), s_amount * (1.0 - ws)});
+            alpha = 1.0 - s_amount;
+            S.push_back({max_eps(sc), s_amount * (1.0 - ws)});
             for (int k = 0; k < kExpMixN; ++k)
-                t.push_back({kExpMixSigmaRatio[k] * max_eps(lt), s_amount * ws * kExpMixAmplitude[k]});
-            fast_multi_gauss_plane(cur, w, h, static_cast<float>(1.0 - s_amount), t.data(),
-                                   static_cast<int>(t.size()), nxt);
-            std::swap(cur, nxt);
+                S.push_back({kExpMixSigmaRatio[k] * max_eps(lt), s_amount * ws * kExpMixAmplitude[k]});
         }
-        if (do_hal) {
-            fast_multi_gauss_plane(cur, w, h, 1.0f, hal.data(), static_cast<int>(hal.size()), nxt);
-            std::swap(cur, nxt);
-            if (renorm_div) {
-                const float inv = static_cast<float>(1.0 / (1.0 + a_tot));
-                float* q = cur;
-                parallel_for(0, static_cast<int>(np), [&](int lo, int hi) {
-                    for (int p = lo; p < hi; ++p) q[p] *= inv;
-                });
-            }
+        // Step 3 (halation on the scattered image) as sum_k d_k G(h_k).
+        std::vector<GaussTerm> H;
+        if (params.back_reflection) {
+            if (any_a && d_px > 0.0 && a_tot != 0.0)
+                for (int k = 0; k < kBackReflectionComponents; ++k)
+                    H.push_back({max_eps(kBackReflectionSigmaOverBase[k][c] * d_px),
+                                 a_tot * kBackReflectionWeight[k][c]});
+        } else if (N >= 1 && any_a && any_sigma_h && a_tot != 0.0) {
+            const double sh = params.halation_first_sigma_um[c] * h_scale / pixel_size_um;
+            for (int k = 1; k <= N; ++k)
+                H.push_back({max_eps(sh * std::sqrt(static_cast<double>(k))),
+                             a_tot * decay[static_cast<size_t>(k - 1)]});
         }
-        scatter(cur, c, np, raw);
+        if (!do_scatter && H.empty()) continue;  // the exact pass leaves it unchanged too
+        // Gaussians compose by adding variances, so
+        //   (I + sum_k d_k G_k) (alpha I + sum_j b_j G_j)
+        //     = alpha I + sum_j b_j G_j + sum_k alpha d_k G_k + sum_kj d_k b_j G(sqrt(h_k^2+s_j^2))
+        // and the whole channel is ONE multi-Gaussian of the unscattered plane:
+        // one full-resolution pass for the small scatter terms, the rest on the
+        // pyramid.
+        std::vector<GaussTerm> T = S;
+        for (const GaussTerm& hk : H) {
+            T.push_back({hk.sigma, hk.weight * alpha});
+            for (const GaussTerm& sj : S)
+                T.push_back({std::sqrt(hk.sigma * hk.sigma + sj.sigma * sj.sigma), hk.weight * sj.weight});
+        }
+        const double norm = (!H.empty() && params.halation_renormalize) ? 1.0 / (1.0 + a_tot) : 1.0;
+        for (GaussTerm& t : T) t.weight *= norm;
+        fast_multi_gauss_plane(planes[c], w, h, static_cast<float>(alpha * norm), T.data(),
+                               static_cast<int>(T.size()), tmp.get());
+        std::memcpy(planes[c], tmp.get(), np * sizeof(float));
     }
+}
+
+void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& params,
+                            double pixel_size_um) {
+    if (!params.active || w <= 0 || h <= 0 || pixel_size_um <= 0.0) return;
+    const size_t np = static_cast<size_t>(w) * h;
+    std::unique_ptr<float[]> buf(new float[np * 3]);
+    float* planes[3] = {buf.get(), buf.get() + np, buf.get() + 2 * np};
+    parallel_for(0, static_cast<int>(np), [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p)
+            for (int c = 0; c < 3; ++c)
+                planes[c][p] = static_cast<float>(raw[static_cast<size_t>(p) * 3 + c]);
+    });
+    apply_halation_planes_fast(planes, w, h, params, pixel_size_um);
+    parallel_for(0, static_cast<int>(np), [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p)
+            for (int c = 0; c < 3; ++c)
+                raw[static_cast<size_t>(p) * 3 + c] = static_cast<double>(planes[c][p]);
+    });
 }
 
 void diffuse_dir_correction_fast(double* correction, int w, int h, double size_px,

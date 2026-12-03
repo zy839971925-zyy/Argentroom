@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "kernels/parallel.h"
@@ -93,6 +94,83 @@ void fir_plane(const float* src, int w, int h, double sigma, float* dst) {
                 const float kw = Kp[k];
                 const float* q = pp + k;
                 for (int j = 0; j < w; ++j) orow[j] += kw * q[j];
+            }
+        }
+    });
+}
+
+// dst (+)= alpha*src + sum_t weight_t * FIR(sigma_t)(src), all terms at full
+// resolution, processed in row strips so the vertical-pass rows and the
+// horizontal temp stay in cache. accumulate=false overwrites dst. src and dst
+// must not alias.
+void fir_multi_strip(const float* src, int w, int h, float alpha,
+                     const std::vector<std::pair<double, double>>& terms, bool accumulate,
+                     float* dst) {
+    struct K { std::vector<float> k; int r; float wt; };
+    std::vector<K> ks;
+    float alpha_eff = alpha;
+    for (const auto& t : terms) {
+        K k;
+        if (t.first > 0.0) kernel_1d(t.first, &k.k, &k.r); else { k.r = 0; k.k.assign(1, 1.0f); }
+        k.wt = static_cast<float>(t.second);
+        if (k.r == 0) { alpha_eff += k.wt; continue; }  // identity kernel
+        ks.push_back(std::move(k));
+    }
+    constexpr int kStrip = 16;
+    const int nstrips = (h + kStrip - 1) / kStrip;
+    long long taps = 1;
+    for (const K& k : ks) taps += 4 * k.r + 2;
+    parallel_for_weighted(0, nstrips, static_cast<long long>(w) * kStrip * taps, [&](int lo, int hi) {
+        int rmax = 0;
+        for (const K& k : ks) rmax = std::max(rmax, k.r);
+        std::vector<float> vt(static_cast<size_t>(w));
+        std::vector<float> pad(static_cast<size_t>(w + 2 * rmax));
+        for (int sidx = lo; sidx < hi; ++sidx) {
+            const int y0 = sidx * kStrip, y1 = std::min(h, y0 + kStrip);
+            for (int y = y0; y < y1; ++y) {
+                float* orow = dst + static_cast<size_t>(y) * w;
+                const float* srow = src + static_cast<size_t>(y) * w;
+                if (accumulate) {
+                    for (int x = 0; x < w; ++x) orow[x] += alpha_eff * srow[x];
+                } else {
+                    for (int x = 0; x < w; ++x) orow[x] = alpha_eff * srow[x];
+                }
+                for (const K& k : ks) {
+                    const int r = k.r;
+                    const float* Kp = k.k.data();
+                    // vertical
+                    {
+                        const float* s0 = src + static_cast<size_t>(reflect(y - r, h)) * w;
+                        float* v = vt.data();
+                        const float k0 = Kp[0];
+                        for (int x = 0; x < w; ++x) v[x] = k0 * s0[x];
+                        for (int q = 1; q <= 2 * r; ++q) {
+                            const float* sq = src + static_cast<size_t>(reflect(y - r + q, h)) * w;
+                            const float kq = Kp[q];
+                            for (int x = 0; x < w; ++x) v[x] += kq * sq[x];
+                        }
+                    }
+                    // horizontal into pad
+                    float* pp = pad.data();
+                    std::memcpy(pp + r, vt.data(), sizeof(float) * static_cast<size_t>(w));
+                    for (int j = 0; j < r; ++j) {
+                        pp[j] = vt[static_cast<size_t>(reflect(j - r, w))];
+                        pp[r + w + j] = vt[static_cast<size_t>(reflect(w + j, w))];
+                    }
+                    const float wt = k.wt;
+                    // acc = sum_q K[q] * pp[x+q], then orow += wt * acc
+                    float* v = vt.data();  // reuse as horizontal accumulator
+                    {
+                        const float k0 = Kp[0];
+                        for (int x = 0; x < w; ++x) v[x] = k0 * pp[x];
+                    }
+                    for (int q = 1; q <= 2 * r; ++q) {
+                        const float kq = Kp[q];
+                        const float* pq = pp + q;
+                        for (int x = 0; x < w; ++x) v[x] += kq * pq[x];
+                    }
+                    for (int x = 0; x < w; ++x) orow[x] += wt * v[x];
+                }
             }
         }
     });
@@ -201,10 +279,19 @@ void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
         A[static_cast<size_t>(l)].reset(new float[n]);
         std::fill(A[static_cast<size_t>(l)].get(), A[static_cast<size_t>(l)].get() + n, 0.0f);
     }
+    // Level-0 terms: one strip-fused pass over the full-resolution plane.
+    {
+        std::vector<std::pair<double, double>> t0;
+        for (int t = 0; t < nterms; ++t)
+            if (lev[static_cast<size_t>(t)] == 0) t0.push_back({terms[t].sigma, terms[t].weight});
+        if (!t0.empty()) {
+            fir_multi_strip(src, w, h, 0.0f, t0, /*accumulate=*/true, dst);
+        }
+    }
     std::unique_ptr<float[]> scratch;
     for (int t = 0; t < nterms; ++t) {
         const int l = lev[static_cast<size_t>(t)];
-        if (l < 0) continue;
+        if (l <= 0) continue;
         const Level& L = P[static_cast<size_t>(l)];
         const size_t n = static_cast<size_t>(L.w) * L.h;
         if (!scratch) scratch.reset(new float[np]);
@@ -231,7 +318,9 @@ void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
 void fast_gauss_plane(float* img, int w, int h, double sigma) {
     if (!(sigma > 0.0) || w <= 0 || h <= 0) return;
     if (pick_level(sigma, w, h) == 0) {
-        fir_plane(img, w, h, sigma, img);
+        std::unique_ptr<float[]> src(new float[static_cast<size_t>(w) * h]);
+        std::memcpy(src.get(), img, sizeof(float) * static_cast<size_t>(w) * h);
+        fir_multi_strip(src.get(), w, h, 0.0f, {{sigma, 1.0}}, /*accumulate=*/false, img);
         return;
     }
     std::unique_ptr<float[]> src(new float[static_cast<size_t>(w) * h]);

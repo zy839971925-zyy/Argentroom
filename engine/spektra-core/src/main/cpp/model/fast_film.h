@@ -22,6 +22,10 @@
 namespace spk {
 namespace fast {
 
+// In place on three f32 irradiance planes (R, G, B).
+void apply_halation_planes_fast(float* const planes[3], int w, int h,
+                                const HalationParams& params, double pixel_size_um);
+
 // In place on the interleaved float64 irradiance, like apply_halation_um.
 void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& params,
                             double pixel_size_um);

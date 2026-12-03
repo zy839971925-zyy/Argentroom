@@ -17,10 +17,10 @@
  * So the per-pixel MEAN and VARIANCE of the grained density are 1D functions of
  * D_c. This model tabulates them once per render (2048 samples per channel, from
  * the same interpolation and the same clip/saturation arithmetic) and draws:
- *   - for every sublayer whose mean count is >= kGaussianCountThreshold (4), one
+ *   - for every sublayer whose mean count is >= kGaussianCountThreshold (1), one
  *     Gaussian with the summed mean and variance (Poisson -> normal). Measured
  *     against the exact sampler, the residual noise std and skewness per channel
- *     agree to 0.1 % / 0.01 at thresholds 4..20 (docs/PERF_R6_REPORT.md), because
+ *     agree to 0.1 % / 0.01 at thresholds 0..20 (docs/PERF_R6_REPORT.md), because
  *     the low-count cells that carry the skew stay exact;
  *   - for each sublayer below it, an exact Poisson count by CDF inversion.
  * Noise comes from a counter-based hash (kernels/fast_math.h), so it does not
@@ -43,7 +43,7 @@
 namespace spk {
 namespace fast {
 
-constexpr double kGaussianCountThreshold = 4.0;
+constexpr double kGaussianCountThreshold = 1.0;
 // SPK_FAST_GRAIN_THR overrides the threshold (host A/B only).
 // SPK_FAST_GRAIN_THR overrides the threshold (host A/B knob).
 inline double gaussian_count_threshold() { const char* e = std::getenv("SPK_FAST_GRAIN_THR"); return e ? std::atof(e) : kGaussianCountThreshold; }
