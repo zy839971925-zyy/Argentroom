@@ -22,8 +22,12 @@
  *      colour must agree (block CIEDE2000 mean gate).
  *   D. Fast route is deterministic (repeat render byte-identical).
  *
- * Synthetic frame = the R6 host bench frame (work/r6/bench_export.cpp):
- * a ramp with highlight blobs (drives halation) and a 3x checker.
+ * Synthetic frame: integer-built ramp + highlight blobs + 3x checker (see
+ * synthetic_frame), so the input bytes do not depend on compiler or flags.
+ *
+ * Regenerating the golden: build this file with -DSPK_TEST_V110_BASELINE
+ * against a v1.1.0 (e082b8a) engine at the reference flags and run it; it
+ * prints the digest of section A only.
  *
  * Build from the cpp root like the other e2e gates:
  *   g++ -std=c++17 -O2 -pthread -I. tests/test_fast_route.cpp spektra.cpp \
@@ -49,8 +53,8 @@ constexpr int kH = 512;
 
 // v1.1.0 (e082b8a) Exact-route digest of this frame, portra_400 on
 // kodak_portra_endura, default params, disable_buffer_memos=1, measured with the
-// reference toolchain (see header). Re-measured at R6 HEAD: unchanged.
-constexpr const char* kExactGoldenRefToolchain = "af76ba2aee599a26";
+// reference toolchain (see header) via the SPK_TEST_V110_BASELINE build.
+constexpr const char* kExactGoldenRefToolchain = "54b2cfb9bf978874";
 
 // Gates (measured values in docs/PERF_R6_REPORT.md; gates carry ~2-3x headroom).
 constexpr double kPortraMeanMax = 0.03, kPortraP99Max = 0.20;
@@ -64,21 +68,32 @@ void check(bool ok, const char* what) {
     if (!ok) ++g_fail;
 }
 
+// Built with integer arithmetic only (values are k/65536, exact in float), so
+// the input is bit-identical under any compiler and -ffast-math setting; the
+// exact-route digest then depends on the engine alone. A smooth colour ramp,
+// two over-range highlight blobs (drive halation) and a 3x checker.
+int tri(int t) {  // triangle wave, period 4096, range [-1024, 1024]
+    t &= 4095;
+    return t < 2048 ? t - 1024 : 3071 - t;
+}
 std::vector<float> synthetic_frame() {
     std::vector<float> img(static_cast<size_t>(kW) * kH * 3);
     for (int y = 0; y < kH; ++y)
         for (int x = 0; x < kW; ++x) {
-            float fx = static_cast<float>(x) / kW, fy = static_cast<float>(y) / kH;
+            const long fx = static_cast<long>(x) * 4096 / kW, fy = static_cast<long>(y) * 4096 / kH;
+            const long base = 1311 + ((39322L * fx * fy) >> 24);  // 0.02 + 0.6 fx fy, /65536
+            long r = base * (52429 + 13 * tri(static_cast<int>(17 * fx))) >> 16;
+            long g = base * (58982 + 6 * tri(static_cast<int>(11 * fy) + 1024)) >> 16;
+            long b = base * (45875 + 10 * tri(static_cast<int>(7 * (fx + fy)))) >> 16;
+            long dx = fx - 1229, dy = fy - 1638;
+            if (dx * dx + dy * dy < 6711) r = g = b = 8L * 65536;            // r < 0.02
+            dx = fx - 2867; dy = fy - 2703;
+            if (dx * dx + dy * dy < 1678) { r = 12L * 65536; g = 9L * 65536; b = 6L * 65536; }
+            if (((x / 37) + (y / 53)) % 9 == 0) { r *= 3; g *= 3; b *= 3; }
             float* p = &img[(static_cast<size_t>(y) * kW + x) * 3];
-            float base = 0.02f + 0.6f * fx * fy;
-            p[0] = base * (0.8f + 0.4f * std::sin(17.f * fx));
-            p[1] = base * (0.9f + 0.2f * std::cos(11.f * fy));
-            p[2] = base * (0.7f + 0.3f * std::sin(7.f * (fx + fy)));
-            float dx = fx - 0.3f, dy = fy - 0.4f, d2 = dx * dx + dy * dy;
-            if (d2 < 0.0004f) { p[0] = p[1] = p[2] = 8.f; }
-            dx = fx - 0.7f; dy = fy - 0.66f; d2 = dx * dx + dy * dy;
-            if (d2 < 0.0001f) { p[0] = 12.f; p[1] = 9.f; p[2] = 6.f; }
-            if (((x / 37) + (y / 53)) % 9 == 0) { p[0] *= 3.f; p[1] *= 3.f; p[2] *= 3.f; }
+            p[0] = static_cast<float>(r) / 65536.f;
+            p[1] = static_cast<float>(g) / 65536.f;
+            p[2] = static_cast<float>(b) / 65536.f;
         }
     return img;
 }
@@ -91,7 +106,11 @@ std::vector<float> render(spk_engine* eng, const std::vector<float>& img, const 
     p.print_profile = "kodak_portra_endura";
     spk_default_params(&p);
     p.disable_buffer_memos = 1;
+#ifndef SPK_TEST_V110_BASELINE
     p.fast_render = fast;
+#else
+    (void)fast;  // v1.1.0 headers have no fast_render: golden regeneration build
+#endif
     if (!grain) p.grain_active = 0;
     if (!glare) p.glare_active = 0;
     spk_image out{};
@@ -208,8 +227,11 @@ void noise_stats(const std::vector<float>& A, const std::vector<float>& B, doubl
 }
 
 bool reference_toolchain() {
-#if defined(__clang__) && defined(_LIBCPP_VERSION) && defined(__FAST_MATH__) && \
-    __clang_major__ == 19 && defined(__OPTIMIZE__) && defined(__aarch64__)
+    // -ffast-math -fno-finite-math-only leaves __NO_MATH_ERRNO__ set and
+    // __FINITE_MATH_ONLY__ == 0 (it does not define __FAST_MATH__).
+#if defined(__clang__) && defined(_LIBCPP_VERSION) && defined(__NO_MATH_ERRNO__) && \
+    __FINITE_MATH_ONLY__ == 0 && __clang_major__ == 19 && defined(__OPTIMIZE__) && \
+    defined(__aarch64__)
     return true;
 #else
     return false;
@@ -239,6 +261,11 @@ int main(int argc, char** argv) {
     if (golden) check(std::strcmp(golden, hex) == 0, "A exact route digest == v1.1.0 golden");
     else std::printf("SKIP A exact digest golden (not the reference toolchain; pass argv[2] to enforce)\n");
 
+#ifdef SPK_TEST_V110_BASELINE
+    spk_engine_destroy(eng);
+    std::printf("baseline build: digest only\n");
+    return g_fail ? 1 : 0;
+#endif
     // ---- B. Grain off: Fast vs Exact colour ----
     struct Case { const char* film; double mean_max, p99_max; };
     const Case cases[] = {{"kodak_portra_400", kPortraMeanMax, kPortraP99Max},
