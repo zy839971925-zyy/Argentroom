@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -29,6 +30,8 @@
 #include "kernels/lut3d.h"
 #include "kernels/lut3d_cache.h"
 #include "kernels/parallel.h"
+#include "kernels/fast_blur.h"
+#include "kernels/fast_math.h"
 #include "runtime/stage_timer.h"
 #include "model/color_output.h"
 #include "model/conversions.h"
@@ -394,6 +397,129 @@ int scan_window_reach_rows(const ScanningParams& params) {
     return reach;
 }
 
+namespace {
+
+// ---------------------------------------------------------------------------
+// R6 Fast route helpers (spk_params.fast_render). Never reached on the Exact route.
+// ---------------------------------------------------------------------------
+void fast_glare_field(float amount, float roughness, float blur, int w, int h,
+                      uint64_t seed, float* out) {
+    const double m = static_cast<double>(amount);
+    const double s = static_cast<double>(roughness) * m;
+    double mu = 0.0, sigma = 0.0;
+    if (m > 0.0) {
+        const double sigma2 = std::log(1.0 + (s * s) / (m * m));
+        sigma = std::sqrt(sigma2);
+        mu = std::log(m) - sigma2 / 2.0;
+    }
+    const float l2mu = static_cast<float>(mu * 1.4426950408889634);
+    const float l2sg = static_cast<float>(sigma * 1.4426950408889634);
+    const uint32_t sd = fast::hash32(static_cast<uint32_t>(seed) ^ 0x5851F42Du) ^
+                        fast::hash32(static_cast<uint32_t>(seed >> 32) + 0x14057B7Eu);
+    parallel_for_weighted(0, h, w, [&](int lo, int hi) {
+        for (int y = lo; y < hi; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const size_t i = static_cast<size_t>(y) * w + x;
+                const float z = fast::normal_from_hash32(fast::hash32(static_cast<uint32_t>(i) ^ sd));
+                out[i] = sigma < 1e-6 ? static_cast<float>(std::exp(mu))
+                                      : fast::fast_exp2f(l2mu + l2sg * z);
+            }
+        }
+    });
+    fast::fast_gauss_plane(out, w, h, blur);
+    parallel_for(0, w * h, [&](int lo, int hi) {
+        for (int i = lo; i < hi; ++i) out[i] *= 0.01f;
+    });
+}
+
+void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
+                    const double illuminant_xyz[3], bool do_glare, const float* glare_px,
+                    int width, int height, float* rgb_out) {
+    const int npix = width * height;
+    float M[9], Mc[9], gI[3];
+    for (int i = 0; i < 9; ++i) {
+        M[i] = static_cast<float>(output_matrix[i]);
+        Mc[i] = static_cast<float>(kRGB_to_RGB_CCTF[params.output_color_space][i]);
+    }
+    for (int c = 0; c < 3; ++c) gI[c] = static_cast<float>(illuminant_xyz[c]);
+    const bool bw = params.bw_xyz_correction;
+    const float bwm = static_cast<float>(params.bw_xyz_m), bwq = static_cast<float>(params.bw_xyz_q);
+    const bool do_unsharp = params.unsharp_sigma > 0.0 && params.unsharp_amount > 0.0;
+    const bool plane = params.lens_blur > 0.0 || do_unsharp;
+    const spk_color_space cs = params.output_color_space;
+    const bool srgb_like = cs == SPK_CS_SRGB || cs == SPK_CS_LINEAR_SRGB;
+    auto lin_pixel = [&](int p, float* lin) {
+        const float* xi = params.xyz_in + static_cast<size_t>(p) * 3;
+        float X = xi[0], Y = xi[1], Z = xi[2];
+        if (bw) {
+            float yc = bwm * Y + bwq;
+            yc = yc < 0.0f ? 0.0f : (yc > 1.0f ? 1.0f : yc);
+            const float sc = yc / (Y + 1e-10f);
+            X *= sc; Y *= sc; Z *= sc;
+        }
+        if (do_glare) {
+            const float g = glare_px[p];
+            X += g * gI[0]; Y += g * gI[1]; Z += g * gI[2];
+        }
+        for (int c = 0; c < 3; ++c) lin[c] = M[c * 3] * X + M[c * 3 + 1] * Y + M[c * 3 + 2] * Z;
+    };
+    auto encode = [&](int p, const float* lin) {
+        float* out = rgb_out + static_cast<size_t>(p) * 3;
+        for (int c = 0; c < 3; ++c) {
+            float v;
+            if (params.output_cctf_encoding) {
+                const float a = Mc[c * 3] * lin[0] + Mc[c * 3 + 1] * lin[1] + Mc[c * 3 + 2] * lin[2];
+                if (srgb_like) {
+                    // eotf_inverse_sRGB with sign-preserving spow
+                    const float m = std::fabs(a);
+                    const float e = m > 0.0f ? fast::fast_powf(m, 1.0f / 2.4f) : 0.0f;
+                    v = a <= 0.0031308f ? 12.92f * a : 1.055f * (a < 0.0f ? -e : e) - 0.055f;
+                } else {
+                    v = static_cast<float>(output_cctf_encode(cs, static_cast<double>(a)));
+                }
+            } else {
+                v = lin[c];
+            }
+            if (v < 0.0f) v = 0.0f;
+            else if (v > 1.0f) v = 1.0f;
+            out[c] = params.tone_curve.apply(c, v);
+        }
+    };
+    if (!plane) {
+        parallel_for(0, npix, [&](int lo, int hi) {
+            for (int p = lo; p < hi; ++p) {
+                float lin[3];
+                lin_pixel(p, lin);
+                encode(p, lin);
+            }
+        });
+        return;
+    }
+    std::unique_ptr<float[]> lin_buf(new float[static_cast<size_t>(npix) * 3]);
+    float* lin = lin_buf.get();
+    parallel_for(0, npix, [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p) lin_pixel(p, lin + static_cast<size_t>(p) * 3);
+    });
+    ScopedStage _t_spatial(STG_SCAN_SPATIAL);
+    if (params.lens_blur > 0.0) fast::fast_gauss_interleaved(lin, width, height, 3, params.lens_blur);
+    if (do_unsharp) {
+        const size_t total = static_cast<size_t>(npix) * 3;
+        std::unique_ptr<float[]> blur(new float[total]);
+        std::memcpy(blur.get(), lin, total * sizeof(float));
+        fast::fast_gauss_interleaved(blur.get(), width, height, 3, params.unsharp_sigma);
+        const float amt = static_cast<float>(params.unsharp_amount);
+        const float* b = blur.get();
+        parallel_for(0, static_cast<int>(total), [&](int lo, int hi) {
+            for (int i = lo; i < hi; ++i) lin[i] = lin[i] + amt * (lin[i] - b[i]);
+        });
+    }
+    parallel_for(0, npix, [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p) encode(p, lin + static_cast<size_t>(p) * 3);
+    });
+}
+
+}  // namespace
+
 void scan(const Profile& film, const ScanningParams& params,
           const float* density_cmy, int width, int height, float* rgb_out) {
     ScopedStage _t_scan(STG_SCAN);  // whole stage (diagnostic; #146/#152)
@@ -507,6 +633,15 @@ void scan(const Profile& film, const ScanningParams& params,
         greq.blur_px = params.glare_blur;
         greq.seed = static_cast<uint32_t>(params.glare_seed);
         gpu::GlareDiagnostics gdiag{};
+        if (params.fast_spatial) {
+            // R6 Fast route: the same lognormal field (mean amount, std
+            // roughness*amount), blur and /100, drawn from a counter-based hash
+            // instead of one serial mt19937 stream -- a different realisation
+            // of the same distribution, like fast_sampler.
+            fast_glare_field(params.glare_percent, params.glare_roughness,
+                             params.glare_blur, width, glare_rows, params.glare_seed,
+                             glare_field.data());
+        } else {
         const bool glare_gpu = params.fast_sampler &&
                                gpu::glare_field(glare_field.data(), width, glare_rows,
                                                 greq, &gdiag);
@@ -519,11 +654,24 @@ void scan(const Profile& film, const ScanningParams& params,
                                             ? StatsRng::Generator::Fast
                                             : StatsRng::Generator::Exact);
         }
+        }  // !fast_spatial
         glare_px = glare_field.data() +
                    (glare_windowed ? static_cast<size_t>(params.glare_row0) * width : 0);
     }
 
     const double inv_norm = 1.0 / norm;
+
+    // R6 FAST ROUTE TAIL: XYZ from the fused LUT, then the same per-pixel
+    // corrections, an f32 linear plane for lens blur / unsharp, and the encode.
+    // Options it does not model (gamut compression other than the legacy clip,
+    // Highlight Expansion) take the float64 tail below instead.
+    if (params.fast_spatial && params.xyz_in && params.edr == nullptr &&
+        (params.output_gamut_compress == OutputGamutCompress::kLegacyClip ||
+         params.output_gamut_compress == OutputGamutCompress::kOff)) {
+        fast_scan_tail(params, output_matrix, illuminant_xyz, do_glare, glare_px, width,
+                       height, rgb_out);
+        return;
+    }
 
     // GPU LINEAR-variant attempt (#146): frames the fused kernel cannot model —
     // unsharp (ON at (0.7, 0.7) in the production defaults, so interactive

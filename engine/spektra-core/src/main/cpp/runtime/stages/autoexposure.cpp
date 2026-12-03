@@ -413,39 +413,68 @@ void small_preview_impl(const T* in, int w, int h, int max_size,
         std::max(0.0, (static_cast<double>(h) / static_cast<double>(oh) - 1.0) / 2.0), &ker_y);
     if (rad_x == 0) ker_x.assign(1, 1.0);
     if (rad_y == 0) ker_y.assign(1, 1.0);
+    // R6 (lossless): the mirrored tap indices are precomputed once per output
+    // column/row instead of two modulo walks per tap, and output rows run in
+    // parallel. Every output still accumulates the same taps in the same order
+    // (kx ascending inside ky ascending), so each value is bit-identical; output
+    // rows are independent, so the split cannot change a byte either.
+    const int tx = 2 * rad_x + 1, ty = 2 * rad_y + 1;
+    std::vector<int> col_idx(static_cast<size_t>(ow) * tx), row_idx(static_cast<size_t>(oh) * ty);
+    for (int ox = 0; ox < ow; ++ox) {
+        double xx = (static_cast<double>(ox) + 0.5) / zoom_x - 0.5;
+        int sx = mirror_index(static_cast<long long>(std::nearbyint(xx)), w);
+        for (int kx = -rad_x; kx <= rad_x; ++kx)
+            col_idx[static_cast<size_t>(ox) * tx + (kx + rad_x)] =
+                mirror_index(static_cast<long long>(sx) + kx, w);
+    }
     for (int oy = 0; oy < oh; ++oy) {
         double yy = (static_cast<double>(oy) + 0.5) / zoom_y - 0.5;
         int sy = mirror_index(static_cast<long long>(std::nearbyint(yy)), h);
+        for (int ky = -rad_y; ky <= rad_y; ++ky)
+            row_idx[static_cast<size_t>(oy) * ty + (ky + rad_y)] =
+                mirror_index(static_cast<long long>(sy) + ky, h);
+    }
+    double* const outp = out->data();
+    spk::parallel_for_weighted(0, oh, static_cast<long long>(ow) * tx * ty, [&](int lo, int hi) {
+    for (int oy = lo; oy < hi; ++oy) {
+        const int* ry = row_idx.data() + static_cast<size_t>(oy) * ty;
         for (int ox = 0; ox < ow; ++ox) {
-            double xx = (static_cast<double>(ox) + 0.5) / zoom_x - 0.5;
-            int sx = mirror_index(static_cast<long long>(std::nearbyint(xx)), w);
+            const int* cx = col_idx.data() + static_cast<size_t>(ox) * tx;
             // Separable gaussian at (sy, sx): inner x-pass per kernel row, then
             // the y-pass — the same accumulation order as the order=3 stage's
             // full-image prefilter, so the result tracks the oracle's
             // gaussian_filter(...)-then-resize to fp round-off.
             double acc0 = 0.0, acc1 = 0.0, acc2 = 0.0;
-            for (int ky = -rad_y; ky <= rad_y; ++ky) {
-                const int syy = mirror_index(static_cast<long long>(sy) + ky, h);
+#if defined(__clang__)
+#pragma clang loop vectorize(disable) interleave(disable)
+#endif
+            for (int ky = 0; ky < ty; ++ky) {
+                const size_t rowbase = static_cast<size_t>(ry[ky]) * w;
                 double in0 = 0.0, in1 = 0.0, in2 = 0.0;
-                for (int kx = -rad_x; kx <= rad_x; ++kx) {
-                    const int sxx = mirror_index(static_cast<long long>(sx) + kx, w);
-                    const double wx = ker_x[static_cast<size_t>(kx + rad_x)];
-                    const size_t si = (static_cast<size_t>(syy) * w + sxx) * 3;
+                // Keep the scalar, in-order accumulation (no reduction
+                // vectorisation under -ffast-math): bit-identity is the contract.
+#if defined(__clang__)
+#pragma clang loop vectorize(disable) interleave(disable)
+#endif
+                for (int kx = 0; kx < tx; ++kx) {
+                    const double wx = ker_x[static_cast<size_t>(kx)];
+                    const size_t si = (rowbase + cx[kx]) * 3;
                     in0 += wx * static_cast<double>(in[si + 0]);
                     in1 += wx * static_cast<double>(in[si + 1]);
                     in2 += wx * static_cast<double>(in[si + 2]);
                 }
-                const double wy = ker_y[static_cast<size_t>(ky + rad_y)];
+                const double wy = ker_y[static_cast<size_t>(ky)];
                 acc0 += wy * in0;
                 acc1 += wy * in1;
                 acc2 += wy * in2;
             }
             const size_t di = (static_cast<size_t>(oy) * ow + ox) * 3;
-            (*out)[di + 0] = acc0;
-            (*out)[di + 1] = acc1;
-            (*out)[di + 2] = acc2;
+            outp[di + 0] = acc0;
+            outp[di + 1] = acc1;
+            outp[di + 2] = acc2;
         }
     }
+    });
     *out_w = ow;
     *out_h = oh;
 }

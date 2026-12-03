@@ -76,6 +76,19 @@ inline uint32_t hash32(uint32_t x) {
     return x;
 }
 
+// Standard normal deviate from a 32-bit hash: piecewise-linear inverse CDF on
+// 4096 knots (Acklam + one Halley step), rescaled to exactly unit variance; its
+// tails stop at +-3.5 sigma. Implemented in kernels/fast_math.cpp.
+constexpr int kNormalTableBits = 12;
+const float* normal_table();  // (1 << kNormalTableBits) + 1 knots
+inline float normal_from_hash32(uint32_t h) {
+    static const float* const T = normal_table();
+    const uint32_t idx = h >> (32 - kNormalTableBits);
+    const float f = static_cast<float>(h & ((1u << (32 - kNormalTableBits)) - 1)) *
+                    (1.0f / static_cast<float>(1u << (32 - kNormalTableBits)));
+    return T[idx] + f * (T[idx + 1] - T[idx]);
+}
+
 }  // namespace fast
 }  // namespace spk
 

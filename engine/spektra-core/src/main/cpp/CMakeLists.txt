@@ -47,6 +47,7 @@ add_library(spektra SHARED
         kernels/half.cpp                    # fp16 (NEON) <-> f32 conversion (preview proxy storage)
         kernels/pack_display.cpp            # display float RGB -> RGBA8 Bitmap pack (#289)
         kernels/fast_blur.cpp               # R6 Fast route: f32 FIR + pyramid Gaussians
+        kernels/fast_math.cpp               # R6 Fast route: normal-deviate table
         # LUT/asset loaders:
         io/npy_lut.cpp                       # .npy / .lut binary loaders (M3)
         # Model (photographic math):
