@@ -112,8 +112,11 @@ std::shared_ptr<const PrintScanLut> print_scan_lut(const Profile& film, const Pr
                                                    const PrintingParams& pparams,
                                                    const double film_density_floor[3],
                                                    int n) {
-    // A/B knob (host benches): SPK_FAST_LUT_N overrides the grid size.
+#if defined(SPK_FAST_AB_KNOBS) && SPK_FAST_AB_KNOBS
+    // A/B knob, host bench builds only (-DSPK_FAST_AB_KNOBS=1): SPK_FAST_LUT_N
+    // overrides the grid size. Shipping builds always use the caller's n.
     if (const char* e = std::getenv("SPK_FAST_LUT_N")) n = std::atoi(e);
+#endif
     n = std::max(2, std::min(n, 129));
     // Domain: the normalized film density runs from 0 to the curves' max; grain can
     // take it down to -density_min and a little above the max.

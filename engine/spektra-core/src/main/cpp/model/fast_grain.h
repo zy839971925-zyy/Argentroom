@@ -44,9 +44,15 @@ namespace spk {
 namespace fast {
 
 constexpr double kGaussianCountThreshold = 1.0;
-// SPK_FAST_GRAIN_THR overrides the threshold (host A/B only).
-// SPK_FAST_GRAIN_THR overrides the threshold (host A/B knob).
-inline double gaussian_count_threshold() { const char* e = std::getenv("SPK_FAST_GRAIN_THR"); return e ? std::atof(e) : kGaussianCountThreshold; }
+// Fixed in shipping builds. Host A/B benches may compile with
+// -DSPK_FAST_AB_KNOBS=1 to let SPK_FAST_GRAIN_THR override it; no Android build
+// (debug or optimized) defines that macro, so the threshold cannot drift at runtime.
+inline double gaussian_count_threshold() {
+#if defined(SPK_FAST_AB_KNOBS) && SPK_FAST_AB_KNOBS
+    if (const char* e = std::getenv("SPK_FAST_GRAIN_THR")) return std::atof(e);
+#endif
+    return kGaussianCountThreshold;
+}
 
 // True when apply_grain_fast models this configuration (otherwise run the exact
 // sampler).
