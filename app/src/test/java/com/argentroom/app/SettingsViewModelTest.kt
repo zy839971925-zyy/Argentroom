@@ -29,6 +29,7 @@ class SettingsViewModelTest {
             set(v) { field = v.coerceIn(1, 100) }
         override var exportKeepGps = false
         override var fastExportNoise = false
+        override var exactExport = false
         override var exportBorder = FilmBorder.NONE
         override var exportFrame = FrameLook()
     }

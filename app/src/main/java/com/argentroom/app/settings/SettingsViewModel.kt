@@ -40,6 +40,8 @@ interface SettingsStore {
     var exportQuality: Int
     var exportKeepGps: Boolean
     var fastExportNoise: Boolean
+    /** Settings > Exact export: OFF = the Fast render route (default), ON = Exact. */
+    var exactExport: Boolean
     /** Film border the export sheet starts with (the last one used). */
     var exportBorder: FilmBorder
     /** Width, colour and aspect of that border (the Frame tab's last settings). */
@@ -70,6 +72,7 @@ internal data class SettingsUiState(
     val keepGps: Boolean,
     val exportBorder: FilmBorder,
     val fastExportNoise: Boolean = false,
+    val exactExport: Boolean = false,
     val exportFrame: FrameLook = FrameLook(),
 ) {
     /** JPEG quality only means something for the JPEG-based formats. */
@@ -92,6 +95,7 @@ internal sealed interface SettingsAction {
     data class SetExportQuality(val value: Int) : SettingsAction
     data class SetKeepGps(val value: Boolean) : SettingsAction
     data class SetFastExportNoise(val value: Boolean) : SettingsAction
+    data class SetExactExport(val value: Boolean) : SettingsAction
     data class SetExportDefaultFrame(val value: FrameSpec) : SettingsAction
 }
 
@@ -118,6 +122,7 @@ internal class SettingsViewModel(
             is SettingsAction.SetExportQuality -> store.exportQuality = action.value
             is SettingsAction.SetKeepGps -> store.exportKeepGps = action.value
             is SettingsAction.SetFastExportNoise -> store.fastExportNoise = action.value
+            is SettingsAction.SetExactExport -> store.exactExport = action.value
             is SettingsAction.SetExportDefaultFrame -> store.exportFrameSpec = action.value
         }
         // Re-read rather than echo the action: the store clamps (quality 1..100, draft
@@ -142,6 +147,7 @@ internal class SettingsViewModel(
         keepGps = store.exportKeepGps,
         exportBorder = store.exportBorder,
         fastExportNoise = store.fastExportNoise,
+        exactExport = store.exactExport,
         exportFrame = store.exportFrame,
     )
 }

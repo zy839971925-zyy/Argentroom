@@ -329,7 +329,7 @@ private suspend fun renderFrame(
     if (state.filmEdge.spatial) {
         state.filmEdgeCapture = withContext(io) { FilmEdgeCapture.read(app, source.uri) }
     }
-    val renderParams = state.toParams().forAppExport(AppSettings.from(app).fastExportNoise)
+    val renderParams = state.toParams().forAppExport(AppSettings.from(app))
     val params = if (descriptor.engineColorSpace == null) renderParams
         else descriptor.applyTo(renderParams)
     val cctf = descriptor.engineCctfEncoding ?: false

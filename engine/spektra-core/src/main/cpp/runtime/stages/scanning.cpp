@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -29,6 +30,8 @@
 #include "kernels/lut3d.h"
 #include "kernels/lut3d_cache.h"
 #include "kernels/parallel.h"
+#include "kernels/fast_blur.h"
+#include "kernels/fast_math.h"
 #include "runtime/stage_timer.h"
 #include "model/color_output.h"
 #include "model/conversions.h"
@@ -394,6 +397,178 @@ int scan_window_reach_rows(const ScanningParams& params) {
     return reach;
 }
 
+namespace {
+
+// ---------------------------------------------------------------------------
+// R6 Fast route helpers (spk_params.fast_render). Never reached on the Exact route.
+// ---------------------------------------------------------------------------
+void fast_glare_field(float amount, float roughness, float blur, int w, int h,
+                      uint64_t seed, float* out) {
+    const double m = static_cast<double>(amount);
+    const double s = static_cast<double>(roughness) * m;
+    double mu = 0.0, sigma = 0.0;
+    if (m > 0.0) {
+        const double sigma2 = std::log(1.0 + (s * s) / (m * m));
+        sigma = std::sqrt(sigma2);
+        mu = std::log(m) - sigma2 / 2.0;
+    }
+    const float l2mu = static_cast<float>(mu * 1.4426950408889634);
+    const float l2sg = static_cast<float>(sigma * 1.4426950408889634);
+    const uint32_t sd = fast::hash32(static_cast<uint32_t>(seed) ^ 0x5851F42Du) ^
+                        fast::hash32(static_cast<uint32_t>(seed >> 32) + 0x14057B7Eu);
+    parallel_for_weighted(0, h, w, [&](int lo, int hi) {
+        for (int y = lo; y < hi; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const size_t i = static_cast<size_t>(y) * w + x;
+                const float z = fast::normal_from_hash32(fast::hash32(static_cast<uint32_t>(i) ^ sd));
+                out[i] = sigma < 1e-6 ? static_cast<float>(std::exp(mu))
+                                      : fast::fast_exp2f(l2mu + l2sg * z);
+            }
+        }
+    });
+    fast::fast_gauss_plane(out, w, h, blur);
+    parallel_for(0, w * h, [&](int lo, int hi) {
+        for (int i = lo; i < hi; ++i) out[i] *= 0.01f;
+    });
+}
+
+// Encode n pixels of planar linear RGB to interleaved display RGB: the CAT02
+// round-trip matrix, the CCTF (sRGB in f32; other spaces through the exact double
+// encode) and the NaN-preserving [0,1] clip. Strip-buffered with restrict
+// pointers so the sRGB path vectorises.
+inline float fast_srgb_encode(float ad) {
+    const float m = std::fabs(ad);
+    const float e = fast::fast_exp2f((1.0f / 2.4f) * fast::fast_log2f(m > 1e-30f ? m : 1e-30f));
+    const float enc = 1.055f * (ad < 0.0f ? -e : e) - 0.055f;
+    float v = ad <= 0.0031308f ? 12.92f * ad : enc;
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+
+void fast_encode_span(const float* __restrict l0, const float* __restrict l1,
+                      const float* __restrict l2, float* __restrict out, int n,
+                      const float* Mcp, bool cctf, bool srgb_like, spk_color_space cs) {
+    const float m0 = Mcp[0], m1 = Mcp[1], m2 = Mcp[2], m3 = Mcp[3], m4 = Mcp[4],
+                m5 = Mcp[5], m6 = Mcp[6], m7 = Mcp[7], m8 = Mcp[8];
+    constexpr int kS = 256;
+    float t0[kS], t1[kS], t2[kS];
+    for (int s0 = 0; s0 < n; s0 += kS) {
+        const int e = std::min(kS, n - s0);
+        const float* a = l0 + s0;
+        const float* b = l1 + s0;
+        const float* c = l2 + s0;
+        if (cctf && srgb_like) {
+            for (int i = 0; i < e; ++i) {
+                const float x = a[i], y = b[i], z = c[i];
+                t0[i] = fast_srgb_encode(m0 * x + m1 * y + m2 * z);
+                t1[i] = fast_srgb_encode(m3 * x + m4 * y + m5 * z);
+                t2[i] = fast_srgb_encode(m6 * x + m7 * y + m8 * z);
+            }
+        } else {
+            for (int i = 0; i < e; ++i) {
+                float v[3];
+                if (cctf) {
+                    const float x = a[i], y = b[i], z = c[i];
+                    v[0] = static_cast<float>(output_cctf_encode(cs, static_cast<double>(m0 * x + m1 * y + m2 * z)));
+                    v[1] = static_cast<float>(output_cctf_encode(cs, static_cast<double>(m3 * x + m4 * y + m5 * z)));
+                    v[2] = static_cast<float>(output_cctf_encode(cs, static_cast<double>(m6 * x + m7 * y + m8 * z)));
+                } else {
+                    v[0] = a[i]; v[1] = b[i]; v[2] = c[i];
+                }
+                for (float& q : v) q = q < 0.0f ? 0.0f : (q > 1.0f ? 1.0f : q);
+                t0[i] = v[0]; t1[i] = v[1]; t2[i] = v[2];
+            }
+        }
+        float* o = out + static_cast<size_t>(s0) * 3;
+        for (int i = 0; i < e; ++i) {
+            o[3 * i] = t0[i];
+            o[3 * i + 1] = t1[i];
+            o[3 * i + 2] = t2[i];
+        }
+    }
+}
+
+void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
+                    const double illuminant_xyz[3], bool do_glare, const float* glare_px,
+                    int width, int height, float* rgb_out) {
+    const int npix = width * height;
+    const size_t np = static_cast<size_t>(npix);
+    float M[9], Mc[9], gI[3];
+    for (int i = 0; i < 9; ++i) {
+        M[i] = static_cast<float>(output_matrix[i]);
+        Mc[i] = static_cast<float>(kRGB_to_RGB_CCTF[params.output_color_space][i]);
+    }
+    for (int c = 0; c < 3; ++c) gI[c] = static_cast<float>(illuminant_xyz[c]);
+    const bool bw = params.bw_xyz_correction;
+    const float bwm = static_cast<float>(params.bw_xyz_m), bwq = static_cast<float>(params.bw_xyz_q);
+    const bool do_unsharp = params.unsharp_sigma > 0.0 && params.unsharp_amount > 0.0;
+    const bool do_lens = params.lens_blur > 0.0;
+    const spk_color_space cs = params.output_color_space;
+    const bool srgb_like = cs == SPK_CS_SRGB || cs == SPK_CS_LINEAR_SRGB;
+    const bool cctf = params.output_cctf_encoding;
+    const float* xyz = params.xyz_in;
+
+    // 1) XYZ -> linear output RGB, planar.
+    std::unique_ptr<float[]> lin_buf(new float[np * 3]);
+    float* L[3] = {lin_buf.get(), lin_buf.get() + np, lin_buf.get() + 2 * np};
+    parallel_for(0, npix, [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p) {
+            float X = xyz[static_cast<size_t>(p) * 3], Y = xyz[static_cast<size_t>(p) * 3 + 1],
+                  Z = xyz[static_cast<size_t>(p) * 3 + 2];
+            if (bw) {
+                float yc = bwm * Y + bwq;
+                yc = yc < 0.0f ? 0.0f : (yc > 1.0f ? 1.0f : yc);
+                const float sc = yc / (Y + 1e-10f);
+                X *= sc; Y *= sc; Z *= sc;
+            }
+            if (do_glare) {
+                const float g = glare_px[p];
+                X += g * gI[0]; Y += g * gI[1]; Z += g * gI[2];
+            }
+            L[0][p] = M[0] * X + M[1] * Y + M[2] * Z;
+            L[1][p] = M[3] * X + M[4] * Y + M[5] * Z;
+            L[2][p] = M[6] * X + M[7] * Y + M[8] * Z;
+        }
+    });
+    // 2) lens blur then unsharp, composed into one multi-Gaussian per plane:
+    //    U(G_l x) = (1 + a) G_l x - a G(sqrt(l^2 + u^2)) x.
+    if (do_lens || do_unsharp) {
+        ScopedStage _t_spatial(STG_SCAN_SPATIAL);
+        std::vector<fast::GaussTerm> T;
+        float alpha = 0.0f;
+        const double a = do_unsharp ? params.unsharp_amount : 0.0;
+        const double us = params.unsharp_sigma, ls = params.lens_blur;
+        if (do_lens) {
+            T.push_back({ls, 1.0 + a});
+            if (do_unsharp) T.push_back({std::sqrt(ls * ls + us * us), -a});
+        } else {
+            alpha = static_cast<float>(1.0 + a);
+            T.push_back({us, -a});
+        }
+        std::unique_ptr<float[]> tmp(new float[np]);
+        for (int c = 0; c < 3; ++c) {
+            fast::fast_multi_gauss_plane(L[c], width, height, alpha, T.data(),
+                                         static_cast<int>(T.size()), tmp.get());
+            std::memcpy(L[c], tmp.get(), np * sizeof(float));
+        }
+    }
+    // 3) CAT round trip + CCTF + clip (+ tone curve), interleaved out.
+    parallel_for(0, npix, [&](int lo, int hi) {
+        fast_encode_span(L[0] + lo, L[1] + lo, L[2] + lo, rgb_out + static_cast<size_t>(lo) * 3,
+                         hi - lo, Mc, cctf, srgb_like, cs);
+    });
+    if (params.tone_curve.active) {
+        parallel_for(0, npix, [&](int lo, int hi) {
+            for (int p = lo; p < hi; ++p)
+                for (int c = 0; c < 3; ++c) {
+                    float* o = rgb_out + static_cast<size_t>(p) * 3 + c;
+                    *o = params.tone_curve.apply(c, *o);
+                }
+        });
+    }
+}
+
+}  // namespace
+
 void scan(const Profile& film, const ScanningParams& params,
           const float* density_cmy, int width, int height, float* rgb_out) {
     ScopedStage _t_scan(STG_SCAN);  // whole stage (diagnostic; #146/#152)
@@ -415,7 +590,7 @@ void scan(const Profile& film, const ScanningParams& params,
     // this block, so the CPU path below stays byte-identical. Any failure
     // (ineligible frame, no device, failed self-check, failed dispatch) falls
     // through to the unchanged CPU path for this frame.
-    if (params.allow_gpu && S == kGpuNB && gpu_scan_eligible(params) &&
+    if (params.allow_gpu && !params.xyz_in && S == kGpuNB && gpu_scan_eligible(params) &&
         spk::gpu::available() && gpu_scan_self_check(film, viewing)) {
         GpuScanTables t;
         if (build_gpu_scan_tables(film, viewing, SPK_CS_SRGB, &t) &&
@@ -507,6 +682,15 @@ void scan(const Profile& film, const ScanningParams& params,
         greq.blur_px = params.glare_blur;
         greq.seed = static_cast<uint32_t>(params.glare_seed);
         gpu::GlareDiagnostics gdiag{};
+        if (params.fast_spatial) {
+            // R6 Fast route: the same lognormal field (mean amount, std
+            // roughness*amount), blur and /100, drawn from a counter-based hash
+            // instead of one serial mt19937 stream -- a different realisation
+            // of the same distribution, like fast_sampler.
+            fast_glare_field(params.glare_percent, params.glare_roughness,
+                             params.glare_blur, width, glare_rows, params.glare_seed,
+                             glare_field.data());
+        } else {
         const bool glare_gpu = params.fast_sampler &&
                                gpu::glare_field(glare_field.data(), width, glare_rows,
                                                 greq, &gdiag);
@@ -519,11 +703,24 @@ void scan(const Profile& film, const ScanningParams& params,
                                             ? StatsRng::Generator::Fast
                                             : StatsRng::Generator::Exact);
         }
+        }  // !fast_spatial
         glare_px = glare_field.data() +
                    (glare_windowed ? static_cast<size_t>(params.glare_row0) * width : 0);
     }
 
     const double inv_norm = 1.0 / norm;
+
+    // R6 FAST ROUTE TAIL: XYZ from the fused LUT, then the same per-pixel
+    // corrections, an f32 linear plane for lens blur / unsharp, and the encode.
+    // Options it does not model (gamut compression other than the legacy clip,
+    // Highlight Expansion) take the float64 tail below instead.
+    if (params.fast_spatial && params.xyz_in && params.edr == nullptr &&
+        (params.output_gamut_compress == OutputGamutCompress::kLegacyClip ||
+         params.output_gamut_compress == OutputGamutCompress::kOff)) {
+        fast_scan_tail(params, output_matrix, illuminant_xyz, do_glare, glare_px, width,
+                       height, rgb_out);
+        return;
+    }
 
     // GPU LINEAR-variant attempt (#146): frames the fused kernel cannot model —
     // unsharp (ON at (0.7, 0.7) in the production defaults, so interactive
@@ -535,7 +732,7 @@ void scan(const Profile& film, const ScanningParams& params,
     // direct fp32 integral, ~2e-6, is tighter than every locked LUT17 case). Any
     // failure falls through to the CPU path for this frame.
     std::unique_ptr<double[]> lin_buf;
-    if (params.allow_gpu && S == kGpuNB && gpu_scan_frame_ok(params) &&
+    if (params.allow_gpu && !params.xyz_in && S == kGpuNB && gpu_scan_frame_ok(params) &&
         spk::gpu::available() && gpu_scan_self_check(film, viewing)) {
         GpuScanTables t;
         if (build_gpu_scan_tables(film, viewing, params.output_color_space, &t)) {
@@ -604,7 +801,7 @@ void scan(const Profile& film, const ScanningParams& params,
     //   print scan: data_min =  np.nanmin(print.data.density_curves, axis=0),
     //               data_max =  np.nanmax(print.data.density_curves, axis=0)
     std::vector<double> lut_log_xyz;  // (npix*3) when use_lut, else empty
-    if (params.use_lut && !gpu_lin_done) {  // a GPU-filled plane needs no LUT
+    if (params.use_lut && !gpu_lin_done && !params.xyz_in) {  // a GPU-filled plane needs no LUT
         // Per-channel domain bounds from the (passed) profile's density_curves.
         double xmin[3], xmax[3];
         const int N = film.n_density_pts;
@@ -705,7 +902,13 @@ void scan(const Profile& film, const ScanningParams& params,
     // lin[3]. One body, shared verbatim by the fused and plane paths below.
     auto compute_pixel = [&](int p, double* lin) {
         double xyz[3];
-        if (params.use_lut) {
+        if (params.xyz_in) {
+            // Fast route: XYZ precomputed by the fused print->scan LUT.
+            const float* xi = params.xyz_in + static_cast<size_t>(p) * 3;
+            xyz[0] = static_cast<double>(xi[0]);
+            xyz[1] = static_cast<double>(xi[1]);
+            xyz[2] = static_cast<double>(xi[2]);
+        } else if (params.use_lut) {
             // 1-4 replaced by the LUT-interpolated log_xyz (opt-in path). The
             // 10^log_xyz round-trip below is identical to the direct path.
             const double* lx = lut_log_xyz.data() + static_cast<size_t>(p) * 3;

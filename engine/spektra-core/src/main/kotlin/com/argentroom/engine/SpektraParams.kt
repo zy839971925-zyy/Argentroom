@@ -423,6 +423,15 @@ data class SettingsParams(
     val gpuExport: Boolean = false,
     /** Opt in to a faster, different grain and viewing-glare noise realization. */
     val fastExportNoise: Boolean = false,
+    /**
+     * R6 Fast render route (spk_params.fast_render): fused print->scan LUT, f32 pyramid
+     * halation/DIR blurs, moment-matched grain and an f32 scan tail -- the same model with
+     * approximations below 16-bit visibility (docs/PERF_R6_REPORT.md). Engine default is
+     * false (the Exact, byte-identical v1.1.0 route) so the parity goldens are unchanged;
+     * the APP turns it on for previews and exports unless Settings > Exact export is on
+     * (AppSettings.exactExport).
+     */
+    val fastRender: Boolean = false,
 )
 
 /** Max control points per tone-curve channel; mirrors SPK_TONE_MAX_PTS in spektra.h. */

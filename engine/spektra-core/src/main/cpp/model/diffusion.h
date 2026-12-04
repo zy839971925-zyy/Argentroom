@@ -40,6 +40,9 @@ struct DiffusionFarField;
 // apply_halation_um. Per-channel arrays are RGB-ordered.
 struct HalationParams {
     bool active = false;
+    // R6 FAST ROUTE (spk_params.fast_render): run scatter + halation as f32 pyramid
+    // Gaussians (model/fast_film.h). false = the exact float64 pass.
+    bool fast = false;
 
     // Highlight boost (consumed by apply_highlight_boost; boost_ev==0 default -> no-op).
     double boost_ev = 0.0;

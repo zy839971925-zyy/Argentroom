@@ -309,7 +309,7 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
     }.getOrNull() ?: return
     // Scene-linear exports the DECODE, not the engine output: nothing to pre-render.
     if (descriptor.format == ExportFormat.SCENE_LINEAR_TIFF) return
-    val renderParams = state.toParams().forAppExport(AppSettings.from(app).fastExportNoise)
+    val renderParams = state.toParams().forAppExport(AppSettings.from(app))
     val params = if (descriptor.engineColorSpace == null) renderParams
         else descriptor.applyTo(renderParams)
     val request = runCatching { currentSourceDecodeRequest() }.getOrNull()

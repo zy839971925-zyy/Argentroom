@@ -169,6 +169,20 @@ class AppSettings private constructor(
         set(v) { store.edit { it[KEY_FAST_EXPORT_NOISE] = v } }
 
     /**
+     * Settings > "Exact export" (R6). OFF by default, for new AND existing installs: the key
+     * is new in 1.2.0, so no install has a stored value and everyone starts on the Fast
+     * render route (spk_params.fast_render). ON switches full-resolution exports (and the
+     * idle export pre-render) to the Exact route, byte-identical to v1.1.0 and ~9x slower
+     * on the host CPU bench. The interactive editor preview always uses Fast.
+     */
+    override var exactExport: Boolean
+        get() = exactExportOrDefault(store[KEY_EXACT_EXPORT])
+        set(v) { store.edit { it[KEY_EXACT_EXPORT] = v } }
+
+    /** Whether renders take the Fast route ([exactExport] off). */
+    val fastRender: Boolean get() = !exactExport
+
+    /**
      * PROGRESSIVE LADDER rung (perf lab). Longest edge of the live DRAFT render that
      * runs while a slider is being dragged, before the crisp settle pass lands.
      *
@@ -336,6 +350,9 @@ class AppSettings private constructor(
         state.previewMaxSize = effectivePreviewMaxSize()
         state.gpuEngine = gpuEngine
         state.gpuExport = gpuExportEngine
+        // The interactive preview always takes the Fast route (ParamsState.fastRender
+        // defaults ON); Exact export governs full-resolution exports only (forAppExport).
+        state.fastRender = true
         if (defaultFilmProfile.isNotBlank() && defaultFilmProfile in availableProfiles) {
             state.filmProfile = defaultFilmProfile
         }
@@ -358,6 +375,8 @@ class AppSettings private constructor(
         private val KEY_GPU_ENGINE = booleanPreferencesKey("gpu_engine_preview")
         private val KEY_GPU_EXPORT = booleanPreferencesKey("gpu_engine_export")
         private val KEY_FAST_EXPORT_NOISE = booleanPreferencesKey("export_fast_noise")
+        // New in DataStore only (R6, 1.2.0): not in MIGRATED_KEYS.
+        private val KEY_EXACT_EXPORT = booleanPreferencesKey("export_exact_route")
         private val KEY_DRAFT_MAX_PX = intPreferencesKey("draft_render_max_px")
         private val KEY_DRAFT_AUTO = booleanPreferencesKey("draft_render_auto")
         // Renamed from "big_cores". The old key must never be read again — see
@@ -413,7 +432,19 @@ class AppSettings private constructor(
 }
 
 
-/** Applies export-only runtime settings without changing the photo's saved recipe. */
-internal fun SpektraParams.forAppExport(fastNoise: Boolean): SpektraParams = copy(
-    settings = settings.copy(gpuExport = true, fastExportNoise = fastNoise),
+/** Exact export is opt-in: an absent key (every install before 1.2.0) means Fast. */
+internal fun exactExportOrDefault(stored: Boolean?): Boolean = stored ?: false
+
+/**
+ * Applies export-only runtime settings without changing the photo's saved recipe.
+ * [fastRender] picks the R6 render route (true = Fast, the app default; false = Exact).
+ * It lands in SpektraParams.settings, so every cache key built from these params
+ * (ExportCacheKey, RenderPayloads.key) differs between the two routes.
+ */
+internal fun SpektraParams.forAppExport(fastNoise: Boolean, fastRender: Boolean): SpektraParams = copy(
+    settings = settings.copy(gpuExport = true, fastExportNoise = fastNoise, fastRender = fastRender),
 )
+
+/** [forAppExport] with both runtime choices read from [settings]. */
+internal fun SpektraParams.forAppExport(settings: AppSettings): SpektraParams =
+    forAppExport(settings.fastExportNoise, settings.fastRender)

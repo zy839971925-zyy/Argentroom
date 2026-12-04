@@ -699,12 +699,12 @@ void dump_marshalled_params(const spk_params* p) {
         p->use_scanner_lut, p->use_enlarger_lut, p->lut_resolution);
     __android_log_print(ANDROID_LOG_INFO, "Spektra",
         "params misc: film=%s print=%s out_cs=%d cctf=%d gamma=%.5f "
-        "preview_max=%d gpu_preview=%d gpu_export=%d",
+        "preview_max=%d gpu_preview=%d gpu_export=%d fast_render=%d",
         p->film_profile ? p->film_profile : "(null)",
         p->print_profile ? p->print_profile : "(null)",
         (int)p->output_color_space, p->output_cctf_encoding,
         (double)p->density_curve_gamma, p->preview_max_size,
-        p->gpu_preview, p->gpu_export);
+        p->gpu_preview, p->gpu_export, p->fast_render);
 #else
     (void)p;
 #endif
@@ -1117,6 +1117,9 @@ bool marshal_params(JNIEnv* env, jobject params, spk_params* out, ParamStorage* 
             out->gpu_export = use_fast_noise ? SPK_GPU_EXPORT_FAST_NOISE
                                             : SPK_GPU_EXPORT_CPU_NOISE;
         }
+        // R6 Fast route (default false here = Exact; the app sets it unless the
+        // user turned on Settings > Exact export).
+        read_bool_i32(env, settings, "getFastRender", &out->fast_render);
         read_int(env, settings, "getLutResolution", &out->lut_resolution);
         read_int(env, settings, "getPreviewMaxSize", &out->preview_max_size);
         read_bool_i32(env, settings, "getNeutralPrintFiltersFromDatabase",

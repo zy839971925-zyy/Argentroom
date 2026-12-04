@@ -19,6 +19,7 @@
 
 #include "gpu/vulkan_compute.h"
 #include "kernels/exponential_filter.h"
+#include "model/fast_film.h"
 #include "runtime/stage_timer.h"
 #include "kernels/parallel.h"
 #include "kernels/uniform_axis.h"
@@ -174,6 +175,50 @@ void compute_dir_couplers_matrix(const DirCouplersParams& params, double out[9])
     out[2 * 3 + 1] += params.gamma_interlayer_b_to_rg[1] * params.inhibition_interlayer;
 
     for (int i = 0; i < 9; ++i) out[i] *= params.amount;
+}
+
+void dir_couplers_curves(const float* log_exposure, const float* density_curves, int n,
+                         const DirCouplersParams& params, bool positive_film,
+                         const float gamma_factor[3], std::vector<double> axis[3],
+                         std::vector<double> curve[3], double M[9], double dmax_cmy[3]) {
+    compute_dir_couplers_matrix(params, M);
+    std::vector<double> le(static_cast<size_t>(n));
+    for (int k = 0; k < n; ++k) le[static_cast<size_t>(k)] = static_cast<double>(log_exposure[k]);
+    std::vector<double> dc(static_cast<size_t>(n) * 3);
+    for (int i = 0; i < n * 3; ++i) dc[static_cast<size_t>(i)] = static_cast<double>(density_curves[i]);
+    std::vector<double> silver_curve(static_cast<size_t>(n) * 3);
+    dmax_cmy[0] = dmax_cmy[1] = dmax_cmy[2] = 0.0;
+    if (positive_film) {
+        double dmax[3] = {-1e300, -1e300, -1e300};
+        for (int k = 0; k < n; ++k)
+            for (int c = 0; c < 3; ++c) {
+                double v = dc[static_cast<size_t>(k) * 3 + c];
+                if (!std::isnan(v) && v > dmax[c]) dmax[c] = v;
+            }
+        for (int k = 0; k < n; ++k)
+            for (int c = 0; c < 3; ++c)
+                silver_curve[static_cast<size_t>(k) * 3 + c] = dmax[c] - dc[static_cast<size_t>(k) * 3 + c];
+        for (int c = 0; c < 3; ++c) dmax_cmy[c] = dmax[c];
+    } else {
+        silver_curve = dc;
+    }
+    std::vector<double> le0(static_cast<size_t>(n)), ycol(static_cast<size_t>(n)), vbuf(static_cast<size_t>(n));
+    for (int c = 0; c < 3; ++c) {
+        for (int j = 0; j < n; ++j) {
+            double amt = 0.0;
+            for (int k = 0; k < 3; ++k) amt += silver_curve[static_cast<size_t>(j) * 3 + k] * M[k * 3 + c];
+            le0[static_cast<size_t>(j)] = le[static_cast<size_t>(j)] - amt;
+            ycol[static_cast<size_t>(j)] = positive_film ? -dc[static_cast<size_t>(j) * 3 + c] : dc[static_cast<size_t>(j) * 3 + c];
+        }
+        np_interp_array(le.data(), n, le0.data(), ycol.data(), n, vbuf.data());
+        const double g = static_cast<double>(gamma_factor[c]);
+        axis[c].resize(static_cast<size_t>(n));
+        curve[c].resize(static_cast<size_t>(n));
+        for (int j = 0; j < n; ++j) {
+            axis[c][static_cast<size_t>(j)] = le[static_cast<size_t>(j)] / g;
+            curve[c][static_cast<size_t>(j)] = positive_film ? -vbuf[static_cast<size_t>(j)] : vbuf[static_cast<size_t>(j)];
+        }
+    }
 }
 
 void apply_density_correction_dir_couplers(const float* density_cmy, int npix,
@@ -431,6 +476,11 @@ void apply_density_correction_dir_couplers_spatial(
             correction.swap(diffused);
             diffused_on_gpu = true;
         }
+    }
+    if (!diffused_on_gpu && params.fast) {
+        // R6 Fast route: the same blend, f32 pyramid Gaussians (model/fast_film.h).
+        fast::diffuse_dir_correction_fast(correction.get(), w, h, size_px, tail_px, tail_w);
+        diffused_on_gpu = true;  // "diffused elsewhere": skip the f64 filters below
     }
     if (!diffused_on_gpu) {
         // ORDER MATTERS FOR MEMORY, NOT FOR MATH. The two filters are

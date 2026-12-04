@@ -11,6 +11,9 @@
  * argentroom. Implements runtime/stages/filming.h.
  */
 #include "runtime/stages/filming.h"
+#include "model/fast_film.h"
+#include "model/fast_grain.h"
+#include "kernels/fast_math.h"
 
 #include <algorithm>
 #include <atomic>
@@ -991,6 +994,108 @@ bool resident_expose_chain(int width, int height, const FilmingParams& params,
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// R6 FAST ROUTE expose (spk_params.fast_render). Same spectral upsampling (the
+// double tc/b mapping, then the Mitchell B=C=1/3 cubic tc_lut lookup with
+// reflected indices and weight renormalisation, here in float32), irradiance kept
+// in three f32 planes, halation as one fused multi-Gaussian per channel
+// (model/fast_film.h), then log10. Only for the frames whose expose is
+// "tc_lut [+ halation] + log10"; anything else takes the exact path.
+inline float mitchell_f(float x) {
+    x = std::fabs(x);
+    const float B = 1.0f / 3.0f, C = 1.0f / 3.0f;
+    if (x < 1.0f)
+        return (1.0f / 6.0f) * ((12.0f - 9.0f * B - 6.0f * C) * x * x * x +
+                                (-18.0f + 12.0f * B + 6.0f * C) * x * x + (6.0f - 2.0f * B));
+    if (x < 2.0f)
+        return (1.0f / 6.0f) * ((-B - 6.0f * C) * x * x * x + (6.0f * B + 30.0f * C) * x * x +
+                                (-12.0f * B - 48.0f * C) * x + (8.0f * B + 24.0f * C));
+    return 0.0f;
+}
+
+inline int safe_index_f(int idx, int L) {
+    if (idx < 0) return -idx;
+    if (idx >= L) return 2 * (L - 1) - idx;
+    return idx;
+}
+
+inline void cubic_lut_f32(const float* lut, int L, double xd, double yd, float out[3]) {
+    int xb, yb;
+    float xf, yf;
+    {
+        double c = xd <= 0.0 ? 0.0 : (xd >= L - 1 ? L - 1.0 : xd);
+        if (c >= L - 1) { xb = L - 2; xf = 1.0f; }
+        else { xb = static_cast<int>(std::floor(c)); xf = static_cast<float>(c - xb); }
+        c = yd <= 0.0 ? 0.0 : (yd >= L - 1 ? L - 1.0 : yd);
+        if (c >= L - 1) { yb = L - 2; yf = 1.0f; }
+        else { yb = static_cast<int>(std::floor(c)); yf = static_cast<float>(c - yb); }
+    }
+    const float wx[4] = {mitchell_f(xf + 1.0f), mitchell_f(xf), mitchell_f(xf - 1.0f), mitchell_f(xf - 2.0f)};
+    const float wy[4] = {mitchell_f(yf + 1.0f), mitchell_f(yf), mitchell_f(yf - 1.0f), mitchell_f(yf - 2.0f)};
+    float o0 = 0.0f, o1 = 0.0f, o2 = 0.0f, ws = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const int xi = safe_index_f(xb - 1 + i, L);
+        for (int j = 0; j < 4; ++j) {
+            const int yj = safe_index_f(yb - 1 + j, L);
+            const float w = wx[i] * wy[j];
+            const float* e = lut + (static_cast<size_t>(xi) * L + yj) * 3;
+            ws += w;
+            o0 += w * e[0];
+            o1 += w * e[1];
+            o2 += w * e[2];
+        }
+    }
+    if (ws != 0.0f) { const float iw = 1.0f / ws; o0 *= iw; o1 *= iw; o2 *= iw; }
+    out[0] = o0; out[1] = o1; out[2] = o2;
+}
+
+template <typename Src>
+void fast_expose_planes(const Src& src, int width, int height, const FilmingParams& params,
+                        const NdArray& tc_lut, double exp_mult, float* log_raw_out) {
+    const int npix = width * height;
+    const int L = tc_lut.shape[0];
+    const double scale = static_cast<double>(L - 1);
+    // f32 copy of the (L x L x 3, ~0.4 MB) table, once per render.
+    std::vector<float> lut_f(tc_lut.data.begin(), tc_lut.data.end());
+    const float* lut = lut_f.data();
+    const size_t np = static_cast<size_t>(npix);
+    std::unique_ptr<float[]> buf(new float[np * 3]);
+    float* planes[3] = {buf.get(), buf.get() + np, buf.get() + 2 * np};
+    {
+        ScopedStage _t(STG_FILMING_EXPOSE);
+        parallel_for(0, npix, [&](int lo, int hi) {
+            for (int p = lo; p < hi; ++p) {
+                double in[3];
+                src.load(p, in);
+                Vec2 tc;
+                double b;
+                prophoto_rgb_to_tc_b(in, params.tungsten_reference, &tc, &b);
+                float rr[3];
+                cubic_lut_f32(lut, L, tc.x * scale, tc.y * scale, rr);
+                const float bm = static_cast<float>(b * exp_mult);
+                planes[0][p] = rr[0] * bm;
+                planes[1][p] = rr[1] * bm;
+                planes[2][p] = rr[2] * bm;
+            }
+        });
+    }
+    if (params.halation.active) {
+        ScopedStage _t(STG_HALATION);
+        fast::apply_halation_planes_fast(planes, width, height, params.halation,
+                                         params.pixel_size_um);
+    }
+    ScopedStage _t(STG_FILMING_EXPOSE);
+    const float l10 = 0.30102999566f;  // log10(2)
+    parallel_for(0, npix, [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p)
+            for (int c = 0; c < 3; ++c) {
+                const float v = planes[c][p];
+                log_raw_out[static_cast<size_t>(p) * 3 + c] =
+                    l10 * fast::fast_log2f((v > 0.0f ? v : 0.0f) + 1e-10f);
+            }
+    });
+}
+
 template <typename Src>
 void expose_impl(const Src& src, int width, int height,
                  const FilmingParams& params, const NdArray& tc_lut,
@@ -1041,6 +1146,22 @@ void expose_impl(const Src& src, int width, int height,
         tc_lut.shape.size() == 3 &&
         tc_lut.shape[0] >= 2 && tc_lut.shape[0] == tc_lut.shape[1] &&
         tc_lut.shape[2] == 3;
+
+    // R6 Fast route (see fast_expose_planes): same gates as the fused path, but
+    // halation may be on (boost / headroom / measuring pre-passes still exact).
+    const bool fast_expose =
+        params.halation.fast && !gpu_expose_ok && !params.allow_gpu_halation &&
+        !params.overscan && !(params.halation.boost_ev > 0.0) &&
+        !headroom_wanted(params.halation) && !params.diffusion_filter.active &&
+        !(params.lens_blur_um > 0.0 && params.pixel_size_um > 0.0 &&
+          params.lens_blur_um / params.pixel_size_um > 0.0) &&
+        params.halation.boost_max_out == nullptr && params.bw_exposure_correction == 1.0 &&
+        tc_lut.shape.size() == 3 && tc_lut.shape[0] >= 2 &&
+        tc_lut.shape[0] == tc_lut.shape[1] && tc_lut.shape[2] == 3;
+    if (fast_expose) {
+        fast_expose_planes(src, width, height, params, tc_lut, exp_mult, log_raw_out);
+        return;
+    }
 
     if (pointwise_fused) {
         ScopedStage _t(STG_FILMING_EXPOSE);
@@ -1241,8 +1362,14 @@ void expose_impl(const Src& src, int width, int height,
         if (!(params.allow_gpu_halation &&
               gpu_halation_pass(raw, width, height, params.halation,
                                 params.pixel_size_um))) {
-            apply_halation_um(raw, width, height, params.halation,
-                              params.pixel_size_um);
+            if (params.halation.fast) {
+                // R6 Fast route: same operator, f32 pyramid Gaussians.
+                fast::apply_halation_um_fast(raw, width, height, params.halation,
+                                             params.pixel_size_um);
+            } else {
+                apply_halation_um(raw, width, height, params.halation,
+                                  params.pixel_size_um);
+            }
         }
     }
 
@@ -1350,8 +1477,18 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
     std::vector<float> ndc(static_cast<size_t>(n) * 3);
     normalize_density_curves(film.density_curves.data(), n, ndc.data());
 
+    // R6 Fast route: curves + DIR couplers in one tabulated f32 pass.
+    bool fast_dev = false;
+    if (params.dir_couplers.fast && !params.allow_gpu_filming &&
+        !params.dir_couplers.allow_gpu_diffusion && n >= 2) {
+        ScopedStage _t(STG_DIR_COUPLERS);
+        fast_dev = fast::develop_density_fast(
+            log_raw, width, height, film.log_exposure.data(), ndc.data(), n,
+            film.is_positive(), params.density_curve_gamma, params.dir_couplers,
+            params.pixel_size_um, density_cmy_out);
+    }
     // density_cmy = interpolate_exposure_to_density(log_raw, ndc, le, gamma)
-    { ScopedStage _t(STG_DEVELOP);
+    if (!fast_dev) { ScopedStage _t(STG_DEVELOP);
       bool done = false;
       if (params.allow_gpu_filming && n >= 2) {
           // The GPU kernel owns no parameter, so the per-channel axis
@@ -1381,7 +1518,7 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
     // delegates to the pointwise path when diffusion_size_um == 0 (the digest
     // zeroes the size when the spatial digest is off, mirroring the oracle's
     // deactivate_spatial_effects).
-    { ScopedStage _t(STG_DIR_COUPLERS);
+    if (!fast_dev) { ScopedStage _t(STG_DIR_COUPLERS);
       apply_density_correction_dir_couplers_spatial(
           density_cmy_out, width, height, log_raw, film.log_exposure.data(),
           ndc.data(), n, params.dir_couplers, film.is_positive(),
@@ -1446,6 +1583,17 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
                     density_max_layers[sl * 3 + c] = any ? mx : 2.2;
                 }
             }
+            // R6 Fast route: the moment-matched model (model/fast_grain.h) reads
+            // the layer curves as 1D tables instead of a 9-plane layer buffer.
+            // The GPU particle sampler, when its latch is on, keeps precedence.
+            const bool fast_grain = grain.fast_model && !grain.allow_gpu_sampler &&
+                                    fast::grain_fast_supported(grain, params.pixel_size_um);
+            if (fast_grain) {
+                fast::apply_grain_fast(density_cmy_out, width, height, ndc.data(),
+                                       film.density_curves_layers.data(), n,
+                                       film.is_positive(), density_max_layers,
+                                       params.pixel_size_um, grain, density_cmy_out);
+            } else {
             // r5 band window (GrainParams::need_row_*): the layers are only
             // the sampler's input, so outside the rows it draws they are zero.
             int win_row0 = 0, win_row1 = height;
@@ -1489,6 +1637,7 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
             apply_grain_to_density_layers(layers.get(), npix, width, height,
                                           density_max_layers, params.pixel_size_um,
                                           grain, density_cmy_out, &layers);
+            }  // !fast_grain
         } else {
             // Non-sublayer path: density_max_curves[c] = nanmax(ndc[:,c]).
             for (int c = 0; c < 3; ++c) {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_export_exact_route">精确导出（逐字节一致，较慢）</string>
+    <string name="settings_export_exact_route_note">输出与 1.1 版逐字节一致，但速度慢得多。关闭时使用快速渲染路线，在 16 位输出下看起来相同。编辑器预览始终使用快速路线。</string>
+</resources>

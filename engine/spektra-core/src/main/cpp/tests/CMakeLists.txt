@@ -56,6 +56,26 @@ add_test(NAME spektra.stats.batched-mt19937-identity
     COMMAND spektra_batched_mt19937_regression)
 set_tests_properties(spektra.stats.batched-mt19937-identity PROPERTIES TIMEOUT 60)
 
+# R6: Fast render route gate (spk_params.fast_render). Full engine, CPU only (no
+# Vulkan): Exact-route digest == v1.1.0 golden on the reference toolchain (clang 19 +
+# libc++ ship flags; SKIP elsewhere), Fast-vs-Exact CIEDE2000 mean/p99 gates for
+# portra_400 and cinestill_800t with grain off, grain-on noise std ratio within
+# +-3 %, Fast determinism. Also in tools/parity/run_engine_parity.sh.
+file(GLOB SPK_FAST_ROUTE_ENGINE_SOURCES CONFIGURE_DEPENDS
+    ../spektra.cpp ../gpu/*.cpp ../kernels/*.cpp ../io/*.cpp ../model/*.cpp
+    ../profiles/*.cpp ../runtime/*.cpp ../runtime/stages/*.cpp)
+add_executable(spektra_fast_route_regression
+    test_fast_route.cpp
+    ${SPK_FAST_ROUTE_ENGINE_SOURCES}
+)
+target_compile_features(spektra_fast_route_regression PRIVATE cxx_std_17)
+target_include_directories(spektra_fast_route_regression PRIVATE ..)
+target_link_libraries(spektra_fast_route_regression PRIVATE Threads::Threads)
+add_test(NAME spektra.fast-route.tolerance-and-exact-identity
+    COMMAND spektra_fast_route_regression
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/spektra")
+set_tests_properties(spektra.fast-route.tolerance-and-exact-identity PROPERTIES TIMEOUT 300)
+
 # These small regression executables use assert as their fail-closed test primitive. CMake's
 # Release flags define NDEBUG; explicitly undo it so CI/release builds execute every assertion
 # instead of compiling the tests into no-ops.

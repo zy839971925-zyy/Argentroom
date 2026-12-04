@@ -46,6 +46,8 @@ add_library(spektra SHARED
         kernels/tonecurve.cpp               # optional 1D tone curve on final display RGB
         kernels/half.cpp                    # fp16 (NEON) <-> f32 conversion (preview proxy storage)
         kernels/pack_display.cpp            # display float RGB -> RGBA8 Bitmap pack (#289)
+        kernels/fast_blur.cpp               # R6 Fast route: f32 FIR + pyramid Gaussians
+        kernels/fast_math.cpp               # R6 Fast route: normal-deviate table
         # LUT/asset loaders:
         io/npy_lut.cpp                       # .npy / .lut binary loaders (M3)
         # Model (photographic math):
@@ -56,6 +58,8 @@ add_library(spektra SHARED
         model/glare.cpp
         model/diffusion.cpp                  # in-emulsion scatter + halation (spatial)
         model/grain.cpp                      # AgX particle grain model (M6)
+        model/fast_grain.cpp                 # R6 Fast route: moment-matched grain
+        model/fast_film.cpp                  # R6 Fast route: f32 halation / DIR diffusion
         model/morph_curves.cpp               # opt-in s023 print density-curve morph (default OFF)
         model/overscan.cpp                   # Silverphase physical film edge and date-back exposure
         model/date_stamp.cpp                 # opt-in date-back imprint (default OFF; idea from SpektraLab RFC-031)
@@ -78,6 +82,7 @@ add_library(spektra SHARED
         model/color_filters.cpp              # dichroic Y/M/C enlarger filters (M4)
         runtime/stages/printing.cpp          # film density -> print density CMY (M4)
         runtime/print_digest.cpp             # native neutral CC + midgray digest (M5)
+        runtime/fast_print_lut.cpp           # R6 Fast route: fused print -> scan LUT
         runtime/color_reference.cpp          # scanner black/white correction (ColorReferenceService)
         runtime/stages/crop_resize.cpp       # crop + cubic resize geometry stage (M7)
         runtime/stages/autoexposure.cpp      # center-weighted metering -> EV gain (M7)

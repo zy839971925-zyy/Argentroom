@@ -79,6 +79,7 @@
 #include "runtime/color_reference.h"
 #include "runtime/params.h"
 #include "runtime/print_digest.h"
+#include "runtime/fast_print_lut.h"
 #include "runtime/stage_timer.h"
 #include "runtime/tc_lut_cache.h"
 #include "runtime/stages/autoexposure.h"
@@ -857,6 +858,10 @@ static uint64_t compute_film_cache_key(const std::vector<double>& rgb, int width
     h = fnv1a64(h, &p->camera_diffusion_active, sizeof(p->camera_diffusion_active));
     h = fnv1a64(h, &p->lens_blur_um, sizeof(p->lens_blur_um));
     h = fnv1a64(h, &p->auto_exposure, sizeof(p->auto_exposure));
+    // R6: the Fast route's film side (f32 pyramid blurs, fast grain) differs from
+    // the Exact one, so the two never share a memo slot. Folded only when set, so
+    // every Exact-route key is unchanged.
+    if (p->fast_render != 0) h = fnv1a64(h, &p->fast_render, sizeof(p->fast_render));
     return h;
 }
 
@@ -1091,6 +1096,13 @@ void apply_user_halation(spk::HalationParams& h, const spk_params* p) {
 // density_max_curves / density_max_layers stay film-derived (filled by develop()
 // from the profile's density curves). All other fields are user-driven and equal
 // the schema defaults for a default-constructed SpektraParams.
+void apply_fast_route_flags(spk::FilmingParams& fp, const spk_params* p) {
+    const bool fast = p->fast_render != 0;
+    fp.halation.fast = fast;
+    fp.dir_couplers.fast = fast;
+    fp.grain.fast_model = fast;
+}
+
 void apply_user_grain(spk::GrainParams& g, const spk_params* p) {
     g.sublayers_active = (p->grain_sublayers_active != 0);
     g.agx_particle_area_um2 = p->grain_particle_area_um2;
@@ -2569,6 +2581,10 @@ spk_status run_scan_film(spk_engine* eng, const spk_image* in, const spk_params*
         fparams.halation.boost_max_out = band->boost_max_out;
         fparams.halation.headroom_frame_max = band->headroom_frame_max;
     }
+    // R6 Fast route (spk_params.fast_render): the film side's spatial passes and
+    // grain take their f32 / moment-matched implementations. All false (exact)
+    // unless the caller asked for it.
+    apply_fast_route_flags(fparams, p);
 
     // 3) Build (or reuse the engine-cached) Hanatos2025 filming tc_lut (D55
     //    reference illuminant). Cached by film id — byte-identical to rebuilding
@@ -3204,6 +3220,10 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         fparams.halation.boost_max_out = band->boost_max_out;
         fparams.halation.headroom_frame_max = band->headroom_frame_max;
     }
+    // R6 Fast route (spk_params.fast_render): the film side's spatial passes and
+    // grain take their f32 / moment-matched implementations. All false (exact)
+    // unless the caller asked for it.
+    apply_fast_route_flags(fparams, p);
     // Build scan settings before the film memo so the conservative resident
     // route can prove that its three shaders cover the whole requested frame.
     // The same object is reused unchanged by the CPU fallback below.
@@ -3697,9 +3717,41 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     //    tone curve/glare) therefore reruns scan() alone. Debug-tap renders
     //    bypass, keeping the tap path byte-identical to a plain recompute.
     spk::FloatBuffer print_density_cmy;  // allocated by the path that fills it
+    // R6 FAST ROUTE: film density -> scan XYZ through the fused LUT
+    // (runtime/fast_print_lut.h) instead of print_expose + print_develop + the scan
+    // integral. Only where the enlarger side is purely per pixel; anything else
+    // (contrast mask, enlarger diffusion, banded print pre-passes, taps) keeps
+    // the exact stages below.
+    const bool fast_print =
+        p->fast_render != 0 && final_rgb && !tap_print_density_cmy && !tap_bypass &&
+        !pparams.contrast_mask.engaged() && !pparams.diffusion_filter.active &&
+        prnt.n_samples == film.n_samples &&
+        !(band && (band->mask_accum || band->enlarger_far_accumulate || band->film_only ||
+                   band->print_raw_store || band->print_raw_in || band->enlarger_far));
+    spk::FloatBuffer fast_xyz;
+    if (fast_print) {
+        int fr0 = 0, frows = height;
+        if (band_window) {
+            fr0 = win0;
+            frows = win1 - win0;
+        }
+        const double floor_d[3] = {static_cast<double>(p->grain_density_min[0]),
+                                   static_cast<double>(p->grain_density_min[1]),
+                                   static_cast<double>(p->grain_density_min[2])};
+        std::shared_ptr<const spk::fast::PrintScanLut> lut =
+            spk::fast::print_scan_lut(film, prnt, pparams, floor_d);
+        if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
+        fast_xyz.resize(static_cast<size_t>(width) * frows * 3);
+        { spk::ScopedStage _t(spk::STG_PRINT_EXPOSE);
+          spk::fast::apply_print_scan_lut(
+              *lut, film_density_cmy.data() + static_cast<size_t>(fr0) * width * 3,
+              width * frows, fast_xyz.data()); }
+        { spk::FloatBuffer().swap(film_density_cmy); }
+        if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
+    }
     // Bypassed for tap renders AND for one-shot renders (disable_buffer_memos,
     // EXPORT_FASTPATH item 2 — the key hashes the whole float32 film buffer).
-    const bool pd_bypass = tap_bypass || (tap_print_density_cmy != nullptr) ||
+    const bool pd_bypass = fast_print || tap_bypass || (tap_print_density_cmy != nullptr) ||
                            one_shot_render(p);
     bool pd_hit = false;
     // Computed ONCE per render (item 2): was recomputed on the store leg of
@@ -3720,7 +3772,11 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         }
     }
     if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
-    if (!pd_hit) {
+    if (fast_print) {
+        print_density_cmy.swap(fast_xyz);  // holds scan XYZ; read via sparams.xyz_in
+        sparams.xyz_in = print_density_cmy.data();
+        sparams.fast_spatial = true;
+    } else if (!pd_hit) {
         spk::FloatBuffer print_log_raw(out_elems);
         // A banded pass that stops after the print exposure (mask grid, enlarger
         // far field, print-raw store) uses only its core rows, and everything up
