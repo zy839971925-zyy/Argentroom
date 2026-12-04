@@ -8,7 +8,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-[![Download APK](https://img.shields.io/badge/Download_APK-v1.0.2-c9b38a?style=for-the-badge&logo=android&logoColor=1b1813&labelColor=c9b38a&color=1b1813)](../../releases/latest)
+[![Download APK](https://img.shields.io/badge/Download_APK-v1.2.0-c9b38a?style=for-the-badge&logo=android&logoColor=1b1813&labelColor=c9b38a&color=1b1813)](../../releases/latest)
 
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-c9b38a?labelColor=2a2620)](#install)
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-c9b38a?labelColor=2a2620)](#install)
@@ -72,7 +72,7 @@ a street lamp, how grain sits in the shadows.
 
 ## Install
 
-1. Download **`Argentroom-v1.0.2.apk`** from the [latest release](../../releases/latest).
+1. Download **`Argentroom-v1.2.0-optimized-arm64.apk`** from the [latest release](../../releases/latest).
 2. Open it and allow installs from your browser or file manager when Android asks.
 3. Pick a photo, tap a film, export.
 
@@ -80,15 +80,29 @@ Requirements: Android 7.0 (API 24) or later, a 64-bit ARM phone (`arm64-v8a`), V
 recommended (Qualcomm Adreno and Arm Mali / Immortalis are both supported).
 
 > [!IMPORTANT]
-> Release builds are signed with Argentroom's own release key. If you installed an earlier
-> **preview / test build**, uninstall it first: Android refuses to update an app across
-> different signing keys. Uninstalling removes that build's local edits.
+> Release builds are signed with Argentroom's own release key — the same key as **v1.1.0** — so
+> **v1.1.0 users can install this update over their existing install** (same package
+> `com.argentroom.app`, versionCode 23). If you installed an earlier **preview / test build**,
+> uninstall it first: Android refuses to update an app across different signing keys.
+> Uninstalling removes that build's local edits.
 
 Verify the download against `SHA256SUMS.txt` attached to each release:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
 ```
+
+## What's new in 1.2.0
+
+- **Fast render route (new default).** Previews and exports now run the engine's Fast route:
+  the print exposure, print development and scanner integral are fused into one lookup table,
+  halation / scatter / DIR blur runs in 32-bit float, and grain keeps the same strength with a
+  different pattern. Host-measured (CPU sandbox, not a phone): a 12 MP export went from 18.0 s to
+  2.06 s (≈ 8.7×). See [`docs/PERF_R6_REPORT.md`](docs/PERF_R6_REPORT.md) — phone and GPU
+  timings are not measured yet.
+- **Need v1.1.0-identical output?** Turn on **Settings → Export → "Exact export / 精确导出（逐字节一致，较慢）"**.
+  Exports (and the idle export pre-render) then use the old Exact route, byte-identical to v1.1.0,
+  at the old speed. The editor preview always uses the Fast route.
 
 ## How it works
 
