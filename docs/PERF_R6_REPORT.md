@@ -122,6 +122,49 @@ setting), so per-pixel ΔE with grain on is not meaningful.
 - Interaction of `fast_render` with the Vulkan export route: which stages the GPU takes when both
   are on, and an on-device ΔE check of that combination.
 - Cold-start cost of the fused print LUT per film/print pair (not separated).
-- Phase 2 (50 MP, NEON/threading, Vulkan port of the fast kernels) — see §7 if present.
+- Fast route at 50 MP is under-threaded and pays band-margin overhead (§7); a band-margin reuse or
+  whole-frame f32 pyramid for the Fast route is the next lossless-within-Fast speed-up.
+- NEON hand-vectorisation and a Vulkan port of the Fast kernels (with CPU fallback, lavapipe
+  correctness gate) were **not started** this round.
 - R5 items still open: P0-C GPU scratch pooling, native free-buffers-keep-pipelines, RAW copy
   reduction, native TIFF/PNG16 hash-while-write, possible wide-gamut `setPixels` bug, GPU band seam sweep.
+
+## 7. Phase 2 measurements (host, measured 2026-12-04, nothing else running)
+
+### 7.1 50 MP (8192×6144) cinestill_800t on kodak_portra_endura, one-shot export (5 bands)
+| Case | Exact | Fast (cold, first render) | ratio |
+|---|---|---|---|
+| default params (grain + glare on) | 133.4 s, cpu_user 205.9 s, VmHWM 3.19 GB | **18.3 s**, cpu_user 28.2 s, VmHWM 2.08 GB | **7.3×** |
+| grain off | 89.2 s, cpu_user 159.7 s | 15.8 s, cpu_user 24.5 s | 5.6× |
+
+- **Exact-route identity at 50 MP:** sha256 of the Exact output =
+  `f3fec07692a6176362389e3460cbd7f62f27ed4310b7ecbe4f2959da76e72a12`, **equal to the R5 record**
+  (v1.1.0 engine, same bench, same toolchain/flags). Fast-route output sha256 (grain on)
+  `d38b656c…88018` (a different realisation, for reference only).
+- ΔE2000 Fast vs Exact at 50 MP, grain off (every 4th pixel): mean 0.069, p50 0.018, p95 0.24,
+  p99 0.99, p99.9 3.35, max 7.0; 0.99 % of pixels above 1 — concentrated in CineStill's red halation
+  halos, as at 3 MP. Channel means agree to 1e-4.
+- Grain on: per-pixel ΔE is not meaningful (different realisation). Noise std ratio Fast/Exact
+  0.999 / 0.999 / 0.985 (blue 1.5 % low, inside the ±3 % gate used at small size); channel means
+  0.3220/0.3420/0.2943 vs 0.3221/0.3419/0.2942.
+- Fast stage split at 50 MP (ms): filming_expose 4320, halation 4303, DIR 2990, grain 1890,
+  print 1550, scan 1438, glare 693. Expose and halation scale ~2.5× worse than pixel count versus
+  12 MP (0.40 / 0.35 s), and cpu_user/wall is only 1.54 on 2 cores: the banded path recomputes the
+  film-side margins per band and leaves a core idle in parts. This is the main remaining host
+  opportunity on the Fast route (open item).
+
+### 7.2 Thread scaling, 12 MP portra_400 (SPK_NUM_THREADS)
+| Route | 1 thread | 2 threads | speed-up (efficiency) |
+|---|---|---|---|
+| Fast, warm | 3.69 s | 2.07 s | 1.78× (89 %) |
+| Exact | 28.7 s | 18.3 s | 1.57× (79 %; exact grain sampling stays mostly serial) |
+
+Only 1→2 threads can be measured here (2 vCPUs). Phones have 8 cores in big.LITTLE clusters; the
+Fast route's better 2-thread efficiency suggests it scales further than Exact, but 8-core scaling,
+clocks and thermals are **unmeasured**.
+
+### 7.3 Not done in phase 2
+- No code changes were made in phase 2 (so the APKs from phase 1 are current).
+- NEON intrinsics, a Vulkan port of the Fast kernels and a lavapipe correctness run were not
+  attempted within this round's budget; the Vulkan export route's interaction with `fast_render`
+  remains unmeasured.

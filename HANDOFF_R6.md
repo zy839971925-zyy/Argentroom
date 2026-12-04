@@ -20,7 +20,11 @@ Full report: [`docs/PERF_R6_REPORT.md`](docs/PERF_R6_REPORT.md).
 ## Evidence (host aarch64 sandbox, 2 cores — not Android)
 - 12 MP portra_400: Exact 19.0 s (v1.1.0) / 18.0 s (R6, identical bytes) → Fast 2.06 s warm (≈ 8.7×).
 - ΔE2000 Fast vs Exact (grain off): portra mean 0.007 / p99 0.055; cinestill_800t 0.050 / 0.76 (3 MP).
-- `test_fast_route`, JVM tests: see report §4.
+- 50 MP cinestill_800t/endura: Exact 133.4 s → Fast 18.3 s (7.3×; grain off 89.2 → 15.8 s, 5.6×).
+  Exact output sha256 f3fec076…72a12 = R5 record (Exact route unchanged at 50 MP).
+- 50 MP ΔE (grain off): mean 0.069, p99 0.99 (CineStill halos).
+- Thread scaling 1→2 (12 MP): Fast 1.78×, Exact 1.57×. 8-core scaling unmeasured.
+- `test_fast_route` ALL OK (golden enforced); JVM 132 tests, 0 failures (report §4).
 
 ## Build notes
 - On this 7 GB host the Gradle JVM (‑Xmx3584m) plus NDK clang OOM-killed the daemon when the
