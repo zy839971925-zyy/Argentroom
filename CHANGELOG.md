@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## Argentroom v1.2.0 (versionCode 23) — unreleased — performance round R6 (Fast render route)
+
+- **New default: Fast render route.** Previews and exports now run the engine's Fast route
+  (`spk_params.fast_render`): the print exposure, print development and scanner integral are fused
+  into one 65³ lookup table; halation, in-emulsion scatter and DIR-coupler diffusion blur in 32-bit
+  float on a downsampled pyramid; grain draws a moment-matched (same mean and variance) noise per
+  channel; the scanner tail runs in 32-bit float. Measured on a host CPU (2 cores, not a phone), a
+  12 MP export went from 18.0 s to 2.06 s (≈ 8.7×). Colour difference against the Exact route with
+  grain off: CIEDE2000 mean 0.007 / p99 0.055 (Portra 400), mean 0.050 / p99 0.76 (CineStill 800T,
+  in halation halos). With grain on, the grain pattern is a different realisation with the same
+  strength (noise std ratio 1.00 ± 0.001). See `docs/PERF_R6_REPORT.md`.
+- **Settings → Export → "Exact export".** Off by default — **for existing users too**: the setting is
+  new in 1.2.0, so every install starts on the Fast route. Turning it on makes exports (and the idle
+  export pre-render) byte-identical to v1.1.0 again, at the old speed. The editor preview always
+  uses the Fast route.
+- **Caches:** the render route is part of the engine parameters, so the export cache and the
+  render-payload cache never serve a Fast output for an Exact export or the reverse.
+- **Engine:** the host A/B knobs `SPK_FAST_LUT_N` / `SPK_FAST_GRAIN_THR` are compiled only into
+  host bench builds (`-DSPK_FAST_AB_KNOBS=1`); app builds use fixed values. New host gate
+  `test_fast_route`. Exact-route output is unchanged (byte-identical to v1.1.0 on the host bench).
+- No film/look parameter defaults changed. GPU (Vulkan) and on-device speedups are not measured yet.
+
+**中文：**
+- **新默认：快速渲染路线。** 预览和导出默认使用引擎的快速路线：印放曝光、显影和扫描积分合并为一张 65³ 查找表；
+  光晕、乳剂内散射和 DIR 耦合扩散改为 32 位浮点金字塔模糊；颗粒按相同均值与方差生成；扫描尾段为 32 位浮点。
+  在主机 CPU（2 核，非手机）上实测 12 MP 导出由 18.0 秒降到 2.06 秒（约 8.7 倍）。关闭颗粒时与精确路线的色差
+  CIEDE2000：Portra 400 平均 0.007 / p99 0.055；CineStill 800T 平均 0.050 / p99 0.76（集中在光晕边缘）。
+  开启颗粒时颗粒图样不同，但强度相同（噪声标准差比 1.00）。
+- **设置 → 导出 →“精确导出（逐字节一致，较慢）”。** 默认关闭，**老用户同样如此**（该设置在 1.2.0 新增，
+  所有安装都从快速路线开始）。打开后导出与 v1.1.0 逐字节一致，速度回到旧版。编辑器预览始终使用快速路线。
+- **缓存：** 渲染路线属于引擎参数，导出缓存和渲染缓存不会把快速结果用于精确导出，反之亦然。
+- 未更改任何胶片/风格参数默认值。GPU（Vulkan）与真机上的加速尚未实测。
+
 ## Argentroom v1.1.0 (versionCode 22) — unreleased — performance round R5
 
 > **Application ID is `com.argentroom.app`** (renamed on `main` in a70d7e2). It installs as a separate
