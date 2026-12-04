@@ -37,7 +37,8 @@ class PerfR6Test {
     }
 
     @Test fun `the engine default stays the exact route`() {
-        assertFalse(SpektraParams().settings.fastRender)
+        assertFalse(params().settings.fastRender)
+        assertFalse(com.argentroom.engine.SettingsParams().fastRender)
     }
 
     @Test fun `forAppExport sets the route and leaves the look alone`() {
