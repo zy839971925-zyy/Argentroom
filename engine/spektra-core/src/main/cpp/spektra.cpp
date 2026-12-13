@@ -1310,6 +1310,10 @@ struct BandFrame {
     const float* film_in_top = nullptr;
     int film_in_top_rows = 0;
     const float* film_in_rest = nullptr;
+    // A physical Fast gate can share a single pre-grain exposure. These
+    // pointers are disjoint in time. The saved top rows reuse film_in_top.
+    float* edge_log_out = nullptr;
+    const float* edge_log_in = nullptr;
     // Pre-grain exposure only; valid for the first two nested CPU bands.
     // Both use y0=0. No ownership escapes run_banded or crosses frames.
     spk::FloatBuffer* prefix_log = nullptr;
@@ -3255,6 +3259,19 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // grain take their f32 / moment-matched implementations. All false (exact)
     // unless the caller asked for it.
     apply_fast_route_flags(fparams, p);
+    if (band && band->edge_log_out) {
+        // A pre-grain pass only: never run for camera diffusion, lens blur,
+        // a legacy date stamp or a tap. run_banded owns the private output.
+        if (!pin.direct || !film_edge.layout.valid || !p->fast_render ||
+            fparams.diffusion_filter.active || fparams.lens_blur_um > 0.0 ||
+            fparams.date_stamp.engaged() || fparams.bw_exposure_correction != 1.0 ||
+            band->y0 || height != band->frame_height || width != band->frame_width)
+            return SPK_ERR_INTERNAL;
+        fparams.packed_edge_prefix = true;
+        spk::expose_f32_gain(in->data, pin.gain, source_width, source_height, fparams,
+                             tc_lut, band->edge_log_out);
+        return cancellation_requested(cancel, cancel_user_data) ? SPK_ERR_CANCELLED : SPK_OK;
+    }
     // Build scan settings before the film memo so the conservative resident
     // route can prove that its three shaders cover the whole requested frame.
     // The same object is reused unchanged by the CPU fallback below.
@@ -3694,7 +3711,13 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         spk::FloatBuffer local_log;
         auto& film_log_raw = prefix ? *band->prefix_log : local_log;
         if (!prefix) film_log_raw.resize(out_elems);
-        if (prefix) {
+        if (band && band->edge_log_in) {
+            const size_t top = size_t(band->film_in_top_rows) * width * 3;
+            if (top > out_elems || (top && !band->film_in_top)) return SPK_ERR_INTERNAL;
+            if (top) std::memcpy(film_log_raw.data(), band->film_in_top, top * sizeof(float));
+            std::memcpy(film_log_raw.data() + top, band->edge_log_in,
+                        (out_elems - top) * sizeof(float));
+        } else if (prefix) {
             if (!pin.direct || source_width != band->frame_width || band->y0 ||
                 source_height != height || band->prefix_rows < height ||
                 band->prefix_rows > band->frame_height ||
@@ -4471,7 +4494,12 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         band.edge = {};
         int sx = plan.col0, sy = plan.row0, sw = plan.input_width;
         int source_y0 = y0, source_y1 = y1;
-        if (plan.edge.params && !band.boost_max_out) {
+        const bool shared_input = band.edge_log_out || band.edge_log_in;
+        if (shared_input) {
+            // The exposure pass meters the whole, uncropped source. Once
+            // cached, no source rows are read again or copied to scratch.
+            band.edge = {&plan.edge, y0, y1 - y0, 0};
+        } else if (plan.edge.params && !band.boost_max_out) {
             const auto& l = plan.edge.layout;
             sx += (plan.input_width - int(l.frame_w)) / 2;
             sy += (plan.input_height - int(l.frame_h)) / 2;
@@ -4479,7 +4507,8 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
             spk::overscan_source_rows(plan.edge, y0, y1, source_y0, source_y1);
             band.edge = {&plan.edge, y0, y1 - y0, source_y0};
         }
-        const spk_image sub = band_rows(in, sx, sy, sw, source_y0, source_y1, &scratch);
+        const spk_image sub = shared_input ? *in
+            : band_rows(in, sx, sy, sw, source_y0, source_y1, &scratch);
         band.y0 = y0;
         *ow = w;
         *oh = y1 - y0;
@@ -4502,15 +4531,19 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
     // halation on, a known preset whose antihalation tag is "no", headroom and
     // halation amount > 0.
     bool headroom_banded = false;
+    bool signed_gate = false;
     bool compact_grain = false;
-    if (p->halation_active != 0 && p->halation_headroom_ev > 0.0f &&
+    if (p->halation_active != 0 &&
+        (p->halation_headroom_ev > 0.0f || (p->fast_render && plan.edge.layout.valid)) &&
         p->halation_halation_amount > 0.0f && p->film_profile) {
         try {
             const spk::Profile film = load_engine_profile(eng, p->film_profile);
             spk::FilmingParams probe = spk::digest_filming_params(film.is_negative(), true);
             digest_user_halation_preset(probe, film, p);
-            headroom_banded = probe.halation.active && probe.halation.back_reflection;
-            if (headroom_banded && p->fast_render && p->grain_active) {
+            const bool reflected = probe.halation.active && probe.halation.back_reflection;
+            headroom_banded = reflected && p->halation_headroom_ev > 0.0f;
+            signed_gate = reflected && plan.edge.layout.valid;
+            if (reflected && p->fast_render && p->grain_active) {
                 // Keep the old layout/lifetime on the nine-plane particle
                 // sampler, mixed strengths and profiles without sublayers.
                 spk::digest_grain_params(probe);
@@ -4522,9 +4555,30 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         } catch (const std::bad_alloc&) {
             throw;
         } catch (const std::exception&) {
-            headroom_banded = false;  // the band render reports the profile error
+            signed_gate = headroom_banded = false;  // the band render reports the profile error
         }
     }
+    // The signed CineStill PSF can throw away two rows for every one
+    // retained. Share only the exposure, never the grain or glare seeds.
+    // Limit extra live storage relative to the actual old band footprint,
+    // cap even on hosts without a limit and respect smaller device caps.
+    // The f64 source dies before the packed PSF scratch becomes live.
+    const int64_t frame_pixels = int64_t(w) * h;
+    const int64_t input_pixels = int64_t(in->width) * in->height;
+    const int64_t strip_pixels = int64_t(w) * (plan.core_rows + 2 * plan.margin_rows);
+    const int64_t ceiling = g_whole_frame_pixel_limit.load(std::memory_order_relaxed);
+    const int64_t shared_cap = 2 * (ceiling > 0 ? std::min<int64_t>(ceiling, 32LL << 20)
+                                               : 32LL << 20);
+    bool shared_edge = sizeof(size_t) >= 8 && signed_gate &&
+        p->fast_render && !p->scan_film && !p->crop && !p->digital_intermediate &&
+        !p->digital_intermediate_route && !p->date_stamp_active &&
+        !p->camera_diffusion_active && !p->enlarger_diffusion_active &&
+        !p->contrast_mask_active && !wide_margin_reuse_enabled() &&
+        !(p->lens_blur_um > 0) && p->halation_boost_ev == 0 &&
+        (!p->grain_active || compact_grain) && plan.bands >= 4 &&
+        plan.margin_rows * 2 >= plan.core_rows &&
+        std::max(frame_pixels, input_pixels) <= std::min(shared_cap, 3 * strip_pixels);
+    constexpr double kExposureShare = 0.38;
     // Only compact the ordinary Fast print pass. Keep the original core
     // size for the highlight maximum pre-pass, the old margins everywhere,
     // and the existing partition for Exact, film reuse and complex geometry.
@@ -4558,7 +4612,9 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
              (wide_margin_reuse_enabled() && !p->scan_film && plan.margin_rows > 2 * plan.print_margin_rows + 32));
         const double core_share = std::min(1.0, plan.core_rows / full_band_rows);
         double total = 0.0;
-        if (p->halation_boost_ev > 0.0f || headroom_banded) {
+        if (shared_edge) {
+            total += kExposureShare * h / full_band_rows;
+        } else if (p->halation_boost_ev > 0.0f || headroom_banded) {
             total += 0.05 * core_share *
                      ((plan.input_height + plan.core_rows - 1) / std::max(1, plan.core_rows));
         }
@@ -4582,10 +4638,24 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         if (edges.count && !est_reuse)
             total += static_cast<double>(edges.rendered_rows()) / full_band_rows;
         else
-            total += (est_reuse ? 1.0 - kFilm : 1.0) * fin_scale * fin_bands;
+            total += (est_reuse ? 1.0 - kFilm : shared_edge ? 1.0 - kExposureShare : 1.0)
+                     * fin_scale * fin_bands;
         spk::progress_set_total(total);
     }
-    if (p->halation_boost_ev > 0.0f || headroom_banded) {
+    if (shared_edge) {
+        // Reuse the destination before any core is committed. On allocation
+        // refusal, no row has escaped: retry with the original narrow passes.
+        unit_fraction = kExposureShare;
+        band.edge_log_out = frame.get();
+        spk::FloatBuffer unused;
+        int ow = 0, oh = 0;
+        const auto st = render(0, h, &unused, &ow, &oh);
+        band.edge_log_out = nullptr;
+        if (st == SPK_ERR_OOM) shared_edge = false;
+        else if (st != SPK_OK || ow != w || oh != h)
+            return st != SPK_OK ? st : SPK_ERR_INTERNAL;
+    }
+    if (!shared_edge && (p->halation_boost_ev > 0.0f || headroom_banded)) {
         unit_fraction = 0.05;
         // Highlight boost scales by the brightest pre-boost irradiance in the
         // frame, and everything before it is per pixel. So measure it on the
@@ -4826,7 +4896,8 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
             g_diffusion_prepasses.fetch_add(1, std::memory_order_relaxed);
         }
     }
-    unit_fraction = reuse_film ? 1.0 - spk::kProgressFilmSide : 1.0;
+    unit_fraction = reuse_film ? 1.0 - spk::kProgressFilmSide
+                              : shared_edge ? 1.0 - kExposureShare : 1.0;
     spk::FloatBuffer prefix_log;
     for (int i = 0; i < pass_bands; ++i) {
         if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
@@ -4843,7 +4914,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         // releases it at the normal last use. Never alias input or output.
         band.prefix_log = prefix && i < 2 ? &prefix_log : nullptr;
         band.prefix_rows = band.prefix_log ? 3 * pass_core : 0;
-        if (reuse_film) {
+        if (reuse_film || shared_edge) {
             // Rows above core0 were overwritten by the previous band's output;
             // they come from `carry`, saved before that write.
             const int top = core0 - y0;
@@ -4852,7 +4923,9 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
             }
             band.film_in_top = top > 0 ? carry.data() : nullptr;
             band.film_in_top_rows = top;
-            band.film_in_rest = frame.get() + static_cast<size_t>(core0) * row_floats;
+            const auto* rest = frame.get() + static_cast<size_t>(core0) * row_floats;
+            if (shared_edge) band.edge_log_in = rest;
+            else band.film_in_rest = rest;
         }
         spk::FloatBuffer rgb;
         int ow = w, oh = y1 - y0;
@@ -4862,8 +4935,8 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
             return st != SPK_OK ? st : SPK_ERR_INTERNAL;
         }
         g_bands_rendered.fetch_add(1, std::memory_order_relaxed);
-        if (reuse_film && i + 1 < pass_bands) {
-            // The next band's top margin is this band's last rows of film density.
+        if ((reuse_film || shared_edge) && i + 1 < pass_bands) {
+            // Preserve the next top margin of film density or pre-grain log.
             const int next_core0 = core1;
             const int next_y0 = std::max(0, next_core0 - pass_margin);
             if (next_y0 < core0) return SPK_ERR_INTERNAL;  // margin wider than a core

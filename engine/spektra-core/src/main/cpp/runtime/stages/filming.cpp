@@ -1298,6 +1298,34 @@ void expose_impl(const Src& src, int width, int height,
         apply_highlight_headroom(raw, width, height, params.halation, clip, params.pixel_size_um);
     }
 
+    if (params.packed_edge_prefix) {
+        // Headroom above used the actual whole source (before the physical
+        // gate crop), including the full-frame maximum and feather lattice.
+        // The gate already samples in f32. Reuse the destination as a packed
+        // irradiance plane, then as log exposure. Never publish this buffer.
+        const auto& edge = *params.overscan;
+        apply_overscan_packed(edge, raw, width, height, log_raw_out);
+        raw_buf.reset();
+        width = int(edge.layout.canvas_w);
+        height = int(edge.layout.canvas_h);
+        ++edge_work().shared;
+        if (params.halation.active) {
+            ScopedStage t(STG_HALATION);
+            edge_work().halo += height;
+            // Vulkan's banded halation would need two extra full RGB work
+            // planes AND a private readback for this frame. Use the Fast CPU
+            // signed PSF once; the later GPU stages stay available per band.
+            fast::apply_halation_packed_fast(log_raw_out, width, height,
+                                             params.halation, params.pixel_size_um);
+        }
+        parallel_for(0, width * height * 3, [&](int lo, int hi) {
+            for (int i = lo; i < hi; ++i)
+                log_raw_out[i] = static_cast<float>(
+                    std::log10(std::fmax(double(log_raw_out[i]), 0.0) + 1e-10));
+        });
+        return;
+    }
+
     if (params.overscan) {
         apply_overscan_exposure(*params.overscan, raw_buf, width, height, params.overscan_band);
         raw = raw_buf.get();
@@ -1526,7 +1554,10 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
         fast_dev = fast::develop_density_fast(
             log_raw, width, height, film.log_exposure.data(), ndc.data(), n,
             film.is_positive(), params.density_curve_gamma, params.dir_couplers,
-            params.pixel_size_um, density_cmy_out, begin, end);
+            params.pixel_size_um, density_cmy_out, begin, end,
+            params.overscan_band ? params.overscan_band->y : 0,
+            params.overscan_band && params.overscan && params.overscan->layout.valid
+                ? int(params.overscan->layout.canvas_h) : 0);
         if (fast_dev) note_fast_film_stage(&FilmRouteCounts::fast_develop);
     }
     // density_cmy = interpolate_exposure_to_density(log_raw, ndc, le, gamma)

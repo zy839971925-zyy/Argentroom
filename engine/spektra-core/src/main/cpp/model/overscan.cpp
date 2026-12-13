@@ -2086,45 +2086,44 @@ void overscan_source_rows(const OverscanPlan& plan, int y0, int y1,
     source_y1 = clamp(int(std::ceil(max_y)) + pad, source_y0 + 1, last + 1);
 }
 
-void apply_overscan_exposure(const OverscanPlan& plan, std::unique_ptr<double[]>& raw,
-                             int& width, int& height, const OverscanBand* band) {
+namespace {
+template <typename Dest>
+void render_canvas(const OverscanPlan& plan, double* raw, int width, int height,
+                   Dest* canvas, int rows, int canvas_y, int source_y, bool crop) {
     const auto& L = plan.layout;
-    const int canvas_y = band ? band->y : 0;
-    if (L.valid) {
-        if (!band && (L.frame_w != uint32_t(width) || L.frame_h != uint32_t(height))) {
-            // Crop the metered input to the chosen camera gate without stretching it.
-            const int sx = (width - int(L.frame_w)) / 2, sy = (height - int(L.frame_h)) / 2;
-            for (uint32_t y = 0; y < L.frame_h; ++y)
-                std::memmove(raw.get() + size_t(y) * L.frame_w * 3,
-                             raw.get() + (size_t(y + sy) * width + sx) * 3,
-                             size_t(L.frame_w) * 3 * sizeof(double));
-        }
-        const int rows = band ? band->rows : int(L.canvas_h);
-        const int count = int(L.canvas_w) * rows;
-        EdgeSpan measure(edge_work().canvas_ms);
-        std::unique_ptr<double[]> canvas(new double[size_t(count) * 3]);
-        auto& work = edge_work();
-        work.canvas += rows;
-        work.pair_bytes = std::max<uint64_t>(work.pair_bytes,
-            (uint64_t(width) * height + count) * 3 * sizeof(double));
-        parallel_for(0, count, [&](int lo, int hi) {
-            for (int i = lo; i < hi; ++i)
-                spk_overscan_canvas(raw.get(), plan.kernel.data(), canvas.get(), uint(i),
-                                    uint(canvas_y) * L.canvas_w, band ? uint(band->source_y) : 0u);
-        });
-        raw = std::move(canvas);
-        width = int(L.canvas_w);
-        height = rows;
+    if (crop && (L.frame_w != uint32_t(width) || L.frame_h != uint32_t(height))) {
+        // Crop the metered input to the chosen camera gate without stretching it.
+        const int sx = (width - int(L.frame_w)) / 2, sy = (height - int(L.frame_h)) / 2;
+        for (uint32_t y = 0; y < L.frame_h; ++y)
+            std::memmove(raw + size_t(y) * L.frame_w * 3,
+                         raw + (size_t(y + sy) * width + sx) * 3,
+                         size_t(L.frame_w) * 3 * sizeof(double));
     }
+    const int count = int(L.canvas_w) * rows;
+    auto& work = edge_work();
+    work.canvas += rows;
+    work.pair_bytes = std::max<uint64_t>(work.pair_bytes,
+        (uint64_t(width) * height * sizeof(double) + uint64_t(count) * sizeof(Dest)) * 3);
+    parallel_for(0, count, [&](int lo, int hi) {
+        for (int i = lo; i < hi; ++i)
+            spk_overscan_canvas(raw, plan.kernel.data(), canvas, uint(i),
+                                uint(canvas_y) * L.canvas_w, uint(source_y));
+    });
+}
+
+template <typename Dest>
+void add_imprints(const OverscanPlan& plan, Dest* canvas, int width, int height,
+                  int canvas_y, bool prepared) {
+    const auto& L = plan.layout;
     EdgeSpan measure(edge_work().masks_ms);
     OverscanPlan whole_masks;
-    if (!band) {
+    if (!prepared) {
         whole_masks.layout = L;
         whole_masks.params = plan.params;
         whole_masks.film = plan.film;
         prepare_overscan_masks(whole_masks);
     }
-    for (const auto& mask : band ? plan.masks : whole_masks.masks) {
+    for (const auto& mask : prepared ? plan.masks : whole_masks.masks) {
         const int y0 = max(canvas_y, mask.y);
         const int y1 = min(canvas_y + height, mask.y + mask.height);
         if (y0 >= y1) continue;
@@ -2133,9 +2132,39 @@ void apply_overscan_exposure(const OverscanPlan& plan, std::unique_ptr<double[]>
                            mask.exposure[0], mask.exposure[1], mask.exposure[2]};
         const float* coverage = mask.coverage.data() + size_t(y0 - mask.y) * mask.width;
         parallel_for(0, mask.width * (y1 - y0), [&](int lo, int hi) {
-            for (int i = lo; i < hi; ++i) spk_overscan_add_mask(coverage, m, raw.get(), uint(i));
+            for (int i = lo; i < hi; ++i) spk_overscan_add_mask(coverage, m, canvas, uint(i));
         });
     }
+}
+
+} // namespace
+
+void apply_overscan_exposure(const OverscanPlan& plan, std::unique_ptr<double[]>& raw,
+                             int& width, int& height, const OverscanBand* band) {
+    const auto& L = plan.layout;
+    const int canvas_y = band ? band->y : 0;
+    if (L.valid) {
+        EdgeSpan measure(edge_work().canvas_ms);
+        const int rows = band ? band->rows : int(L.canvas_h);
+        std::unique_ptr<double[]> canvas(new double[size_t(L.canvas_w) * rows * 3]);
+        render_canvas(plan, raw.get(), width, height, canvas.get(), rows, canvas_y,
+                      band ? band->source_y : 0, !band);
+        raw = std::move(canvas);
+        width = int(L.canvas_w);
+        height = rows;
+    }
+    add_imprints(plan, raw.get(), width, height, canvas_y, band != nullptr);
+}
+
+void apply_overscan_packed(const OverscanPlan& plan, double* raw, int width, int height, float* out) {
+    // The kernel already produces float3; keep it packed instead of widening
+    // it to double and narrowing it again at the start of Fast halation.
+    const int rows = int(plan.layout.canvas_h);
+    {
+        EdgeSpan measure(edge_work().canvas_ms);
+        render_canvas(plan, raw, width, height, out, rows, 0, 0, true);
+    }
+    add_imprints(plan, out, int(plan.layout.canvas_w), rows, 0, true);
 }
 
 void apply_overscan_negative(const OverscanPlan& plan, float* density, int y, int rows) {

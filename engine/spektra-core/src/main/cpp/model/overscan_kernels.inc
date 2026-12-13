@@ -107,9 +107,10 @@ static float3 sample_frame(const double* f, float fx, float fy, uint fw, uint fh
 }
 
 // ① + ② + the fog of ③: raw exposure on the film canvas.
+template <typename Dest>
 static void spk_overscan_canvas(const double* frame,
                                 const float* P,
-                                double* out,
+                                Dest* out,
                                 uint i, uint offset, uint source_y) {
     const uint cw = uint(P[P_CW]);
     const float2 st = canvas_to_film(float(i % cw), float((i + offset) / cw), P);
@@ -168,9 +169,10 @@ static void spk_overscan_canvas(const double* frame,
 
 // ③: a rasterised imprint (coverage, canvas-aligned) added as exposure.
 // M = {x0, y0, mw, mh, cw, ch, e_r, e_g, e_b}.
+template <typename Dest>
 static void spk_overscan_add_mask(const float* mask,
                                   const float* M,
-                                  double* canvas,
+                                  Dest* canvas,
                                   uint i) {
     const uint mw = uint(M[2]);
     const int x = int(M[0]) + int(i % mw), y = int(M[1]) + int(i / mw);

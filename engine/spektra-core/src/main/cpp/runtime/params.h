@@ -104,6 +104,8 @@ struct FilmingParams {
     DateStampParams date_stamp;
     const OverscanPlan* overscan = nullptr;
     const OverscanBand* overscan_band = nullptr;
+    // One bounded Fast exposure into the uncommitted band destination.
+    bool packed_edge_prefix = false;
 
     // Density-curve gamma (scalar broadcast to all three channels).
     float density_curve_gamma[3] = {1.0f, 1.0f, 1.0f};

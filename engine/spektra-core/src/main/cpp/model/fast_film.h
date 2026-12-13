@@ -28,6 +28,10 @@ namespace fast {
 void apply_halation_planes_fast(float* const planes[3], int w, int h,
                                 const HalationParams& params, double pixel_size_um);
 
+// Same signed back-reflection operator, in place on a packed f32 gate.
+void apply_halation_packed_fast(float* raw, int w, int h, const HalationParams& params,
+                                double pixel_size_um);
+
 // In place on the interleaved float64 irradiance, like apply_halation_um.
 void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& params,
                             double pixel_size_um);
@@ -48,7 +52,8 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
                           const float* ndc, int n, bool positive_film,
                           const float gamma[3], const DirCouplersParams& dir,
                           double pixel_size_um, float* density_out,
-                          int need_row_begin = 0, int need_row_end = -1);
+                          int need_row_begin = 0, int need_row_end = -1,
+                          int frame_y = 0, int frame_height = 0);
 
 }  // namespace fast
 }  // namespace spk

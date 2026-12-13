@@ -96,6 +96,7 @@ TESTS=(
   "test_band_seam_sweep|$ASSET"
   "test_fast_route|$ASSET"
   "test_fast_windows|$ASSET"
+  "test_edge_fast|$ASSET"
   "test_grain|$G/scan_portra/film_density_cmy.spkvec|tests/grain_ref_density.spkvec"
   "test_grain_sublayer|$G/scan_portra/film_density_cmy.spkvec|tests/grain_sublayer_ref_density.spkvec|$ASSET/profiles/kodak_portra_400.json"
   "test_glare_sampler"

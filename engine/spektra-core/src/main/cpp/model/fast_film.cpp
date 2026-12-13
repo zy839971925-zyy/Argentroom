@@ -28,15 +28,17 @@ namespace {
 
 inline double max_eps(double v) { return v > 1e-6 ? v : 1e-6; }
 
-void gather(const double* raw, int c, size_t np, float* dst) {
+template <typename Sample>
+void gather(const Sample* raw, int c, size_t np, float* dst) {
     parallel_for(0, static_cast<int>(np), [&](int lo, int hi) {
         for (int p = lo; p < hi; ++p) dst[p] = static_cast<float>(raw[static_cast<size_t>(p) * 3 + c]);
     });
 }
 
-void scatter(const float* src, int c, size_t np, double* raw) {
+template <typename Sample>
+void scatter(const float* src, int c, size_t np, Sample* raw) {
     parallel_for(0, static_cast<int>(np), [&](int lo, int hi) {
-        for (int p = lo; p < hi; ++p) raw[static_cast<size_t>(p) * 3 + c] = static_cast<double>(src[p]);
+        for (int p = lo; p < hi; ++p) raw[static_cast<size_t>(p) * 3 + c] = static_cast<Sample>(src[p]);
     });
 }
 
@@ -59,9 +61,10 @@ void back_reflection_mix(const float* src, int w, int h, float alpha,
     }
 }
 
-// The staged (double RGB) back-reflection path needs only one channel
-// live at a time. The fused expose path already owns three f32 planes.
-void apply_halation_impl(float* const planes[3], double* raw, int w, int h,
+// Interleaved back-reflection needs only one channel live at a time.
+// The fused expose path already owns three f32 planes.
+template <typename Sample>
+void apply_halation_impl(float* const planes[3], Sample* raw, int w, int h,
                           const HalationParams& params, double pixel_size_um) {
     if (!params.active || w <= 0 || h <= 0 || pixel_size_um <= 0.0) return;
     const size_t np = static_cast<size_t>(w) * h;
@@ -166,7 +169,12 @@ void apply_halation_impl(float* const planes[3], double* raw, int w, int h,
 
 void apply_halation_planes_fast(float* const planes[3], int w, int h,
                                 const HalationParams& params, double pixel_size_um) {
-    apply_halation_impl(planes, nullptr, w, h, params, pixel_size_um);
+    apply_halation_impl<float>(planes, nullptr, w, h, params, pixel_size_um);
+}
+
+void apply_halation_packed_fast(float* raw, int w, int h, const HalationParams& params,
+                                double pixel_size_um) {
+    apply_halation_impl(nullptr, raw, w, h, params, pixel_size_um);
 }
 
 void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& params,
@@ -252,7 +260,7 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
                           const float* ndc, int n, bool positive_film,
                           const float gamma[3], const DirCouplersParams& dir,
                           double pixel_size_um, float* density_out,
-                          int need_row_begin, int need_row_end) {
+                          int need_row_begin, int need_row_end, int frame_y, int frame_height) {
     std::vector<GaussTerm> t;
     if (dir.active && dir.diffusion_size_um > 0.0 && pixel_size_um > 0.0) {
         const double size_px = dir.diffusion_size_um / pixel_size_um;
@@ -265,8 +273,21 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
     // Halation sets the original band width. DIR needs a much smaller
     // footprint, with the same coarse grid origin at every pyramid level.
     if (need_row_begin > 0 || need_row_end >= 0) {
-        fast_multi_gauss_rows(w, h, t.data(), static_cast<int>(t.size()),
-                              need_row_begin, need_row_end);
+        // A gate can start on any canvas row. An origin rounded relative to
+        // this band shifts every downsampled DIR level. Derive the support
+        // in physical canvas coordinates when the band contains all of it.
+        int begin = frame_y + need_row_begin, end = frame_y + need_row_end;
+        const bool physical = frame_height > 0 && frame_y >= 0 && frame_y + h <= frame_height &&
+                              need_row_begin >= 0 && need_row_end > need_row_begin && need_row_end <= h;
+        if (physical)
+            fast_multi_gauss_rows(w, frame_height, t.data(), static_cast<int>(t.size()), begin, end);
+        if (physical && begin >= frame_y && end <= frame_y + h) {
+            need_row_begin = begin - frame_y;
+            need_row_end = end - frame_y;
+        } else {
+            fast_multi_gauss_rows(w, h, t.data(), static_cast<int>(t.size()),
+                                  need_row_begin, need_row_end);
+        }
         const size_t off = static_cast<size_t>(need_row_begin) * w * 3;
         log_raw += off;
         density_out += off;
