@@ -3278,13 +3278,17 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // reach instead of on the core plus the film's margin -- ~3x fewer rows at
     // 8192x6144 -- and every core row is computed from the very operands the full
     // band would have used. Anything with a frame- or band-wide dependency on the
-    // print side (film edge, contrast mask, enlarger diffusion, an IIR-class
-    // scanner blur, a pre-pass, film reuse) keeps the full band.
+    // print side (contrast mask, enlarger diffusion, an IIR-class scanner blur,
+    // a pre-pass, film reuse) keeps the full band. A physical gate is safe for
+    // Fast print: film presence and backlight are pointwise at absolute canvas
+    // coordinates. The camera-end gate itself still gets the full film context.
+    const bool window_edge = p->fast_render && band && band->edge.plan && film_edge.layout.valid;
     int win0 = 0, win1 = height;
     bool band_window = false;
     if (band && band_window_enabled() && final_rgb && !tap_log_raw &&
-        !tap_film_density_cmy && !tap_print_density_cmy && !film_edge.params &&
-        !band->edge.plan && !band->boost_max_out && !band->camera_far_accumulate &&
+        !tap_film_density_cmy && !tap_print_density_cmy &&
+        (window_edge || (!film_edge.params && !band->edge.plan)) &&
+        !band->boost_max_out && !band->camera_far_accumulate &&
         !band->mask_accum && !band->enlarger_far && !band->film_store &&
         !band->film_in_rest && !band->print_raw_store && !band->print_raw_in &&
         !band->film_only && !pparams.contrast_mask.engaged() &&
@@ -3728,7 +3732,9 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         spk::develop(film_log_raw.data(), width, height, film, fparams,
                      film_density_cmy.data(),
                      prefix && band->index == 0 ? nullptr : &film_log_raw);  // last read (#300)
-        spk::apply_overscan_negative(film_edge, film_density_cmy.data(), band ? band->y0 : 0, height);
+        spk::apply_overscan_negative(film_edge,
+            film_density_cmy.data() + size_t(win0) * width * 3,
+            (band ? band->y0 : 0) + win0, win1 - win0);
         if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
         if (band && band->film_store) {
             const size_t row_elems = static_cast<size_t>(width) * 3;
@@ -3935,7 +3941,12 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // (m, q) per pixel in scan(). Inactive (strict no-op) by default / when the
     // print paper is not negative.
     final_rgb->resize(static_cast<size_t>(npix) * 3);
-    if (film_edge.layout.valid) sparams.output_cctf_encoding = false;
+    if (film_edge.layout.valid) {
+        // Preserve the requested encoding, but apply it exactly once, AFTER
+        // scanner light. A genuinely linear output does not request this path.
+        sparams.deferred_edge_cctf = sparams.fast_spatial && sparams.output_cctf_encoding;
+        sparams.output_cctf_encoding = false;
+    }
     if (band_window && print_density_cmy.size() == static_cast<size_t>(width) * (win1 - win0) * 3) {
         // The glare field is drawn for the whole band and read through the window.
         sparams.glare_frame_rows = height;
@@ -3948,9 +3959,13 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     spk::scan(prnt, sparams, print_density_cmy.data(), width, height,
               final_rgb->data());
     }
-    if (film_edge.layout.valid)
-        spk::apply_overscan_scan_light(film_edge, final_rgb->data(), p->output_cctf_encoding != 0,
-                                       band ? band->y0 : 0, height);
+    if (film_edge.layout.valid) {
+        const int first = band_window ? band->core_begin : 0;
+        const int last = band_window ? band->core_end : height;
+        spk::apply_overscan_scan_light(film_edge, final_rgb->data() + size_t(first) * width * 3,
+                                       p->output_cctf_encoding != 0,
+                                       (band ? band->y0 : 0) + first, last - first);
+    }
     if (cancellation_requested(cancel, cancel_user_data)) {
         final_rgb->clear();
         return SPK_ERR_CANCELLED;

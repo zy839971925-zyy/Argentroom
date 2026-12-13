@@ -182,6 +182,9 @@ struct ScanningParams {
     // f32 plane with the f32 FIR instead of the float64 plane. Also opts a
     // guarded positive scan into the separable 81-band evaluator. false = exact.
     bool fast_spatial = false;
+    // Only for print with a physical edge. Keep the EDR result linear until
+    // the film's transmitted backlight has been applied by run_print.
+    bool deferred_edge_cctf = false;
 
     bool allow_gpu = false;
     // Fast GPU export route only (#180): draw the glare field's variates from

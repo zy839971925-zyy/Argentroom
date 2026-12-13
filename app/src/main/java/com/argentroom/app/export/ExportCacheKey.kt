@@ -188,10 +188,10 @@ internal object ExportCacheKey {
     fun contractVersion(versionCode: Int, versionName: String, numericContract: String): String =
         "app$versionCode/$versionName/$numericContract"
 
-    // The Fast band planner changes stochastic tile seeds. Both pristine and encoded
-    // cache entries need a new namespace, but Exact still uses its original planner.
+    // Fast physical-gate EDR, exposure and noise fallback can change pixels.
+    // Version both the pristine and encoded caches; Exact keeps its namespace.
     internal fun pixelContract(contract: String, fastRender: Boolean): String =
-        if (fastRender) "$contract/fast-bands-v2" else contract
+        if (fastRender) "$contract/fast-bands-v3" else contract
 
     // Corrected wide-gamut 8-bit containers must not reuse bytes that were previously
     // converted via sRGB. No change to pristine floats, high-bit writers or sRGB.

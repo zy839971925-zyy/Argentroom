@@ -408,7 +408,7 @@ namespace {
 // R6 Fast route helpers (spk_params.fast_render). Never reached on the Exact route.
 // ---------------------------------------------------------------------------
 void fast_glare_field(float amount, float roughness, float blur, int w, int h,
-                      uint64_t seed, float* out) {
+                      uint64_t seed, int first_row, float* out) {
     const double m = static_cast<double>(amount);
     const double s = static_cast<double>(roughness) * m;
     double mu = 0.0, sigma = 0.0;
@@ -425,7 +425,8 @@ void fast_glare_field(float amount, float roughness, float blur, int w, int h,
         for (int y = lo; y < hi; ++y) {
             for (int x = 0; x < w; ++x) {
                 const size_t i = static_cast<size_t>(y) * w + x;
-                const float z = fast::normal_from_hash32(fast::hash32(static_cast<uint32_t>(i) ^ sd));
+                const uint32_t index = static_cast<uint32_t>(size_t(first_row) * w + i);
+                const float z = fast::normal_from_hash32(fast::hash32(index ^ sd));
                 out[i] = sigma < 1e-6 ? static_cast<float>(std::exp(mu))
                                       : fast::fast_exp2f(l2mu + l2sg * z);
             }
@@ -734,7 +735,8 @@ void scan(const Profile& film, const ScanningParams& params,
     // for the whole band and this call reads its own rows of it.
     const bool glare_windowed = params.glare_frame_rows > 0 && params.glare_row0 >= 0 &&
                                 params.glare_row0 + height <= params.glare_frame_rows;
-    const int glare_rows = glare_windowed ? params.glare_frame_rows : height;
+    int glare_rows = glare_windowed ? params.glare_frame_rows : height;
+    int glare_first = 0;
     const float* glare_px = nullptr;  // this call's rows of the field
     double illuminant_xyz[3] = {0.0, 0.0, 0.0};
     if (do_glare) {
@@ -743,6 +745,16 @@ void scan(const Profile& film, const ScanningParams& params,
             illuminant_xyz[0] += w * kCieCmf1931[l][0];
             illuminant_xyz[1] += w * kCieCmf1931[l][1];
             illuminant_xyz[2] += w * kCieCmf1931[l][2];
+        }
+        // The Fast field is counter-based. Only draw rows influencing this
+        // scan, preserving the full-band hash index and pyramid sampling phase.
+        // Exact/legacy RNGs still consume the full field in their old order.
+        if (glare_windowed && params.fast_spatial) {
+            glare_first = params.glare_row0;
+            int end = glare_first + height;
+            const fast::GaussTerm blur{params.glare_blur, 1.0};
+            fast::fast_multi_gauss_rows(width, glare_rows, &blur, 1, glare_first, end);
+            glare_rows = end - glare_first;
         }
         edge_work().glare += glare_rows;
         glare_field.assign(static_cast<size_t>(width) * glare_rows, 0.0f);
@@ -773,7 +785,7 @@ void scan(const Profile& film, const ScanningParams& params,
             // of the same distribution, like fast_sampler.
             fast_glare_field(params.glare_percent, params.glare_roughness,
                              params.glare_blur, width, glare_rows, params.glare_seed,
-                             glare_field.data());
+                             glare_first, glare_field.data());
         } else {
         const bool glare_gpu = params.fast_sampler &&
                                gpu::glare_field(glare_field.data(), width, glare_rows,
@@ -789,7 +801,7 @@ void scan(const Profile& film, const ScanningParams& params,
         }
         }  // !fast_spatial
         glare_px = glare_field.data() +
-                   (glare_windowed ? static_cast<size_t>(params.glare_row0) * width : 0);
+                   (glare_windowed ? static_cast<size_t>(params.glare_row0 - glare_first) * width : 0);
     }
 
     const double inv_norm = 1.0 / norm;
@@ -800,13 +812,15 @@ void scan(const Profile& film, const ScanningParams& params,
     // default or CineStill Night preset unsharp, or none. Other EDR
     // settings keep the f64 tail.
     const bool fast_edr_ok = params.edr == nullptr ||
-        (params.output_color_space == SPK_CS_SRGB && params.output_cctf_encoding &&
+        (params.output_color_space == SPK_CS_SRGB &&
+         (params.output_cctf_encoding || params.deferred_edge_cctf) &&
          !params.tone_curve.active && !params.bw_xyz_correction && params.lens_blur == 0.0 &&
          (!do_unsharp || (params.unsharp_amount == 0.7f &&
                           (params.unsharp_sigma == 0.7f || params.unsharp_sigma == 0.55f))));
     if (params.fast_spatial && params.xyz_in && fast_edr_ok &&
         (params.output_gamut_compress == OutputGamutCompress::kLegacyClip ||
          params.output_gamut_compress == OutputGamutCompress::kOff)) {
+        if (params.edr && params.deferred_edge_cctf) ++edge_work().deferred;
         fast_scan_tail(params, output_matrix, illuminant_xyz, do_glare, glare_px, width,
                        height, rgb_out);
         return;

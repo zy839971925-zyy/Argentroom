@@ -23,7 +23,10 @@ class ExportCacheKeyTest {
     @Test
     fun fastBandLayoutInvalidatesFastButPreservesExactContracts() {
         assertEquals(contract, ExportCacheKey.pixelContract(contract, false))
-        assertNotEquals(contract, ExportCacheKey.pixelContract(contract, true))
+        val fast = ExportCacheKey.pixelContract(contract, true)
+        assertNotEquals(contract, fast)
+        assertNotEquals("$contract/fast-bands-v2", fast)
+        assertEquals("$contract/fast-bands-v3", fast)
     }
 
 

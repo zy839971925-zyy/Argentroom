@@ -339,6 +339,48 @@ void check_edr_scan(const char* assets, const char* profile, float sigma) {
     }
     check(finite && peak <= 1e-4, "F Fast EDR matches f64 scan within 1e-4");
     check(effect > 1e-3, "F EDR still changes the tonal extremes");
+
+    // An edge print defers the CCTF until after backlight. It must keep the
+    // *linear* f64 reference, not return already encoded pixels to the gate.
+    p.output_cctf_encoding = false;
+    p.edr = &paper.edr_tone_map;
+    p.fast_spatial = false;
+    spk::scan(paper, p, xyz.data(), w, h, ref.data());
+    p.fast_spatial = true;
+    spk::scan(paper, p, xyz.data(), w, h, off.data());
+    check(ref == off, "linear EDR without a deferred CCTF keeps f64 scan");
+    p.deferred_edge_cctf = true;
+    spk::scan(paper, p, xyz.data(), w, h, fast.data());
+    peak = 0.0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        finite &= std::isfinite(fast[i]) && std::isfinite(ref[i]);
+        peak = std::max(peak, std::abs(double(fast[i]) - ref[i]));
+    }
+    check(finite && peak <= 1e-4, "deferred EDR stays linear and within 1e-4");
+
+    // The glare generator is a function of the full band's counter, not a
+    // re-seeded window. Exercise a clipped end and an interior pyramid crop.
+    p.glare_active = true;
+    p.glare_percent = 2;
+    p.glare_roughness = .4f;
+    p.glare_seed = 913;
+    p.unsharp_sigma = 0;
+    for (float blur : {0.f, 1.5f, 5.5f}) {
+        p.glare_blur = blur;
+        p.glare_frame_rows = 0;
+        p.glare_row0 = 0;
+        p.xyz_in = xyz.data();
+        spk::scan(paper, p, xyz.data(), w, h, ref.data());
+        for (int first : {0, 33, h - 53}) {
+            const int offset = first * w * 3;
+            p.glare_frame_rows = h;
+            p.glare_row0 = first;
+            p.xyz_in = xyz.data() + offset;
+            spk::scan(paper, p, p.xyz_in, w, 53, fast.data());
+            check(std::equal(fast.begin(), fast.begin() + 53 * w * 3, ref.begin() + offset),
+                  "glare crop preserves seed and filter phase");
+        }
+    }
 }
 
 // Section B uses native defaults (0 EV headroom, Portra Endura). The app
