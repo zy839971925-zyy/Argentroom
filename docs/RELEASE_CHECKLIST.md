@@ -86,26 +86,28 @@ an issue, prompt, terminal transcript or workflow log.
 
 | Environment | Configuration held by the owner |
 | :--- | :--- |
-| `release-signing` | Secrets `SIGNING_KEYSTORE` (base64), `SIGNING_KEY_ALIAS`, `SIGNING_KEYSTORE_PASSWORD` and `SIGNING_KEY_PASSWORD`. Variable `RELEASE_CERT_SHA256` must match the published certificate. |
+| `release-signing` | Secrets `SIGNING_KEYSTORE` (base64), `SIGNING_KEY_ALIAS`, `SIGNING_KEYSTORE_PASSWORD` and `SIGNING_KEY_PASSWORD`. Variable `RELEASE_CERT_SHA256` must match the v1.3.0 certificate pinned in check_candidate.py. |
 | `release-publication` | Secret `RELEASE_GITHUB_TOKEN` restricted to this repository. The publisher needs Contents: write and Administration: read for the immutable-release check. No signing credentials here. |
 
-The certificate digest for the [official v1.2.0 APK](https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.2.0)
-is public and pinned in [check_candidate.py](../tools/release/check_candidate.py):
+The v1.3.0 certificate digest is pinned in [check_candidate.py](../tools/release/check_candidate.py):
 
 ```text
-b2d7173d00a1b68849c6e5d9c71a182ac7fbbdce1e2b0f3d6ed8d8ce0b1199f5
+9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4
 ```
 
-A mismatch is a stop condition. A signing migration requires a separately reviewed update path,
-not a new pin chosen to make the job pass. Missing configuration means preflight only. Do not
-change repository protections or generate new credentials as part of a routine release.
+This is an explicit signing-lineage migration approved by the repository owner on 2026-12-13:
+the v1.2.0 production key material was not present in GitHub or the release workspace, so the
+unpublished v1.3.0 was re-signed with a new production certificate. It cannot cover-install
+v1.2.0. A mismatch is a stop condition. Missing configuration means preflight only. Do not
+change repository protections or generate further credentials as part of a routine release.
 
-Recheck the latest official **published APK** before approving either protected environment.
-The baseline was v1.2.0 (code 23). This APK must still upgrade it and all newer published builds:
-`com.argentroom.app`, version 1.3.0 (code 24), both `arm64-v8a` and `x86_64`. A green **Build**
-or an `optimized` filename does not qualify: that artifact uses a debug certificate. If code 24
-is no longer an upgrade, the trusted certificate differs, the approved key is unavailable,
-or a digest, tag or commit disagrees, stop. Do not substitute a rebuilt APK.
+Recheck the pinned certificate and the exact protected-environment configuration before
+approving either environment. The expected public artifact is `com.argentroom.app`, version
+1.3.0 (code 24), both `arm64-v8a` and `x86_64`, signed with the new v1.3.0 certificate above.
+It is a fresh install relative to v1.2.0, not a cover upgrade. A green **Build** or an
+`optimized` filename does not qualify: that artifact uses a debug certificate. If the
+configured certificate differs from the pin, the approved key is unavailable, or a digest,
+tag or commit disagrees, stop. Do not substitute a rebuilt APK.
 
 ## Sign the reviewed commit
 
@@ -142,8 +144,8 @@ SHA256SUMS.txt
 
 GitHub's automatic source archives are separate. Download all five files into an empty directory,
 compare upload and download digests, run `sha256sum -c SHA256SUMS.txt` and verify the installed
-APK's signing certificate with Android build-tools. Confirm a real update over the previous
-official version preserves existing edits on a disposable test device.
+APK's signing certificate with Android build-tools. Confirm a fresh install on a disposable test device; do not claim that v1.2.0 edits carry
+over, because the signing certificate changed.
 
 ## If anything fails
 

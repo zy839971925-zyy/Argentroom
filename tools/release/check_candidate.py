@@ -20,9 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APPLICATION_ID = "com.argentroom.app"
-# Published v1.2.0, asset SHA-256 b7e7984c7aef7c68eb42473a17f54a7d449c311ab5e15ffaa4569f82dbadb293.
-# Key rotation requires a separately reviewed update/signing-lineage migration.
-PUBLIC_CERT = "b2d7173d00a1b68849c6e5d9c71a182ac7fbbdce1e2b0f3d6ed8d8ce0b1199f5"
+# Argentroom v1.3.0 signing identity after the owner-approved 2026-12-13 rotation.
+# The v1.2.0 production key material was unavailable in GitHub/workspace, so v1.3.0
+# cannot cover-install v1.2.0; users must uninstall v1.2.0 first.
+PUBLIC_CERT = "9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4"
 RELEASE_ABIS = {"arm64-v8a": 183, "x86_64": 62}  # ELF e_machine
 TEST_ABIS = {"arm64-v8a": 183}
 LIBRARIES = {"libspektra.so", "libsfraw.so", "libsfpng.so", "libsftiff.so"}
