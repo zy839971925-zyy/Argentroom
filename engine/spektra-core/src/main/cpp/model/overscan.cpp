@@ -2100,6 +2100,8 @@ void render_canvas(const OverscanPlan& plan, double* raw, int width, int height,
                          size_t(L.frame_w) * 3 * sizeof(double));
     }
     const int count = int(L.canvas_w) * rows;
+    const auto interior = plan.params && plan.params->fast_render
+        ? gate_interior(plan.kernel.data()) : GateInterior{};
     auto& work = edge_work();
     work.canvas += rows;
     work.pair_bytes = std::max<uint64_t>(work.pair_bytes,
@@ -2107,7 +2109,7 @@ void render_canvas(const OverscanPlan& plan, double* raw, int width, int height,
     parallel_for(0, count, [&](int lo, int hi) {
         for (int i = lo; i < hi; ++i)
             spk_overscan_canvas(raw, plan.kernel.data(), canvas, uint(i),
-                                uint(canvas_y) * L.canvas_w, uint(source_y));
+                                uint(canvas_y) * L.canvas_w, uint(source_y), interior);
     });
 }
 

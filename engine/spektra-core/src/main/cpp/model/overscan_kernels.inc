@@ -106,12 +106,62 @@ static float3 sample_frame(const double* f, float fx, float fy, uint fw, uint fh
     return mix(mix(a, b, ax), mix(c, d, ax), ay);
 }
 
+// The gate's interior is provably opaque to the aperture mask (coverage
+// exactly one), with no bevel flare. Bound the signed distance once per
+// plan rather than evaluating every sinusoid, quad and ellipse per pixel.
+// This shortcut does NOT omit fog, light leaks or bilinear source sampling.
+struct GateInterior {
+    float s0 = 0, s1 = 0, t0 = 0, t1 = 0;
+    bool contains(float2 p) const {
+        return p.x > s0 && p.x < s1 && p.y > t0 && p.y < t1;
+    }
+};
+
+static GateInterior gate_interior(const float* p) {
+    const float s0 = p[P_GS0], s1 = s0 + p[P_GW], t0 = p[P_GT0], t1 = t0 + p[P_GH];
+    // Outside both the 20 µm flare onset and the penumbra, allowing for
+    // all roughness and a 1 µm cushion against rounding at the boundary.
+    const float margin = max(.02f, p[P_PENUMBRA]) + max(0.f, p[P_ROUGH_AMP]) + .001f;
+    float radius = 0, wobble = 0;
+    for (uint side = 0; side < 4; ++side) {
+        radius = max(radius, p[P_GATE_R + side]);
+        float sum = 0;
+        for (uint k = 0; k < 3; ++k) sum += fabs(p[P_WOB_A + side * 3 + k]);
+        wobble = max(wobble, sum);
+    }
+    float inset = margin + radius + wobble;
+    for (uint i = 0; i < uint(p[P_N_Q]); ++i) {
+        const float* q = p + P_Q + kQStride * i;
+        if (q[9] > 0) continue; // additions can only decrease signed distance
+        float x0 = q[0], x1 = q[0], y0 = q[1], y1 = q[1];
+        if (fabs(q[9]) > 1.5f) {
+            // gate_sdf scales the ellipse distance by the smaller radius.
+            const float rx = max(q[2], 1e-4f), ry = max(q[3], 1e-4f);
+            const float scale = 1.f + margin / min(rx, ry);
+            x0 -= scale * rx; x1 += scale * rx;
+            y0 -= scale * ry; y1 += scale * ry;
+        } else {
+            for (uint v = 1; v < 4; ++v) {
+                x0 = min(x0, q[2*v]); x1 = max(x1, q[2*v]);
+                y0 = min(y0, q[2*v+1]); y1 = max(y1, q[2*v+1]);
+            }
+            const float pad = margin + max(0.f, q[8]);
+            x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+        }
+        // Inset evenly until at least one axis misses this expanded cutout.
+        // If there is no interior left, contains() is always false.
+        inset = max(inset, min(min(x1 - s0, s1 - x0), min(y1 - t0, t1 - y0)));
+    }
+    return {s0 + inset, s1 - inset, t0 + inset, t1 - inset};
+}
+
 // ① + ② + the fog of ③: raw exposure on the film canvas.
 template <typename Dest>
 static void spk_overscan_canvas(const double* frame,
                                 const float* P,
                                 Dest* out,
-                                uint i, uint offset, uint source_y) {
+                                uint i, uint offset, uint source_y,
+                                const GateInterior& interior) {
     const uint cw = uint(P[P_CW]);
     const float2 st = canvas_to_film(float(i % cw), float((i + offset) / cw), P);
     const float W = P[P_FILM_W];
@@ -121,8 +171,9 @@ static void spk_overscan_canvas(const double* frame,
         float2 sg = st;
         float shift = 0.0f;
         if (P[P_PAIR_ADV] > 0.0f && st.x > P[P_GS0] + 0.5f * (P[P_GW] + P[P_PAIR_ADV])) { shift = P[P_PAIR_ADV]; sg.x -= shift; }
-        const float d_gate = gate_sdf(sg, P);
-        const float cov = penumbra(d_gate, P[P_PENUMBRA]);
+        const bool inside = interior.contains(sg);
+        const float d_gate = inside ? -1.f : gate_sdf(sg, P);
+        const float cov = inside ? 1.f : penumbra(d_gate, P[P_PENUMBRA]);
         if (cov > 0.0f) {
             const float px = P[P_PX];
             float fx, fy;
