@@ -130,7 +130,46 @@ void edge(spk_engine* engine, const spk_image& in, const char* format) {
     const auto dark_peak = compare(dark, dark_band);
     std::printf("0 EV peak RGB %.7g\n", dark_peak);
     check(dark_peak <= 1e-4, "0 EV whole vs band");
+    if (perf) {
+        // Core 144: the 0 EV sign-sensitive sample at (299,722) now
+        // touches the 720 seam. Cancel after the fifth core, then run
+        // the real non-null cancellation entry point through to the end.
+        spk_set_band_render_limits(1, 758 * (144 + 2 * 129));
+        struct Probe {
+            std::thread::id owner = std::this_thread::get_id();
+            uint64_t first = spk_band_render_bands();
+            std::atomic<bool> wrong_thread{false};
+            bool cancel = true;
+        } probe;
+        const auto callback = [](void* opaque) -> int {
+            auto& x = *static_cast<Probe*>(opaque);
+            if (std::this_thread::get_id() != x.owner) { x.wrong_thread = true; return 1; }
+            return x.cancel && spk_band_render_bands() >= x.first + 5;
+        };
+        Output cut, replay;
+        check(spk_simulate_cancellable(engine, &in, &p, &cut, callback, &probe) == SPK_ERR_CANCELLED &&
+              !cut.data && !cut.width && !cut.height && !probe.wrong_thread, "0 EV seam cancel");
+        probe.cancel = false;
+        probe.first = spk_band_render_bands();
+        check(spk_simulate_cancellable(engine, &in, &p, &replay, callback, &probe) == SPK_OK &&
+              spk_band_render_bands() - probe.first == 6 && !probe.wrong_thread &&
+              compare(dark, replay) <= 1e-4, "0 EV seam retry matches whole");
+        std::printf("0 EV seam retry peak %.7g, red (299,722) %.7g vs %.7g\n",
+                    compare(dark, replay), replay.data[(722 * replay.width + 299) * 3],
+                    dark.data[(722 * dark.width + 299) * 3]);
+        spk_set_band_render_limits(1, 220000);
+    }
     p.halation_headroom_ev = 4;
+
+    // The device cap is also a limit on shared scratch. Below it, the
+    // original narrow exposure and highlight prepass are still available.
+    spk_set_whole_frame_pixel_limit(1);
+    Output narrow;
+    const auto fallback = render(narrow);
+    check(!fallback.shared && fallback.canvas > uint64_t(narrow.height) &&
+          narrow.width == whole.width && narrow.height == whole.height &&
+          std::isfinite(compare(whole, narrow)), "low cap keeps narrow exposure");
+    spk_set_whole_frame_pixel_limit(0);
 
     // Same band phase, same seeds: cancellation must never publish a partial frame.
     p.grain_active = p.print_glare_active = 1;

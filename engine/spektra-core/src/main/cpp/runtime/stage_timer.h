@@ -240,6 +240,7 @@ struct EdgeWork {
              light = 0, glare = 0, fast_grain = 0, pair_bytes = 0;
     uint32_t shared = 0, deferred = 0, grain_fallback = 0, grain_restart = 0;
     double canvas_ms = 0, masks_ms = 0, negative_ms = 0, light_ms = 0;
+    double edr_fir_ms = 0;  // fused matrix, unsharp, EDR and clip; nested in scan
 };
 
 // Immutable once published. `stages_ms` contains inclusive durations: the two
@@ -914,11 +915,11 @@ inline int stage_timings_format(char* buf, int cap) {
         const int n = std::snprintf(
             buf + off, static_cast<size_t>(cap - off),
             " edge_rows=src%llu/canvas%llu/halo%llu/neg%llu/fastgrain%llu/print%llu/"
-            "scan%llu/glare%llu/light%llu edge_ms=canvas%.1f/masks%.1f/neg%.1f/light%.1f"
+            "scan%llu/glare%llu/light%llu edge_ms=canvas%.1f/masks%.1f/neg%.1f/light%.1f/edr_fir%.1f"
             " edge_pair_bytes=%llu edge_shared=%u deferred_edr=%u grain_fb=%u grain_retry=%u",
             u(w.source), u(w.canvas), u(w.halo), u(w.negative), u(w.fast_grain),
             u(w.print), u(w.scan), u(w.glare), u(w.light),
-            w.canvas_ms, w.masks_ms, w.negative_ms, w.light_ms,
+            w.canvas_ms, w.masks_ms, w.negative_ms, w.light_ms, w.edr_fir_ms,
             u(w.pair_bytes), w.shared, w.deferred, w.grain_fallback, w.grain_restart);
         if (n > 0) off += n;
     }

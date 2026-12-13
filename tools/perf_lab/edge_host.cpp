@@ -75,8 +75,16 @@ int main(int argc, char** argv) {
         p.date_imprint_active = 1;
         p.date_imprint_text = "'26 09 01";
     }
+    // The handoff times spk_simulate. This optional control also exercises
+    // the cancellable entry point used by Android without a JNI call.
+    const char* flag = std::getenv("SPK_BENCH_CANCELLABLE");
+    const bool cancellable = flag && std::string(flag) == "1";
+    unsigned long long polls = 0;
     const auto begin = std::chrono::steady_clock::now();
-    const auto rc = spk_simulate(engine, &src, &p, &out);
+    const auto rc = cancellable ? spk_simulate_cancellable(engine, &src, &p, &out, [](void* value) {
+        ++*static_cast<unsigned long long*>(value);
+        return 0;
+    }, &polls) : spk_simulate(engine, &src, &p, &out);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
     rusage rss{};
     getrusage(RUSAGE_SELF, &rss);
@@ -84,11 +92,12 @@ int main(int argc, char** argv) {
     spk_stage_timings(timings, sizeof(timings));
     std::fprintf(pixels ? stderr : stdout, "input=%dx%d edge=%d out=%dx%d status=%d "
         "wall_s=%.6f rss_MiB=%ld bands=%llu prepasses=%llu scene=%s mode=%s noise=%d "
-        "fast=%d headroom=%d %s\n", src.width, src.height, edge, out.width, out.height, int(rc),
+        "fast=%d headroom=%d polls=%llu %s\n", src.width, src.height, edge, out.width, out.height, int(rc),
         wall, rss.ru_maxrss / 1024, (unsigned long long)spk_band_render_bands(),
         (unsigned long long)spk_band_boost_prepasses(), scene.c_str(), mode.c_str(),
-        grain, fast, headroom, timings);
+        grain, fast, headroom, polls, timings);
     bool ok = rc == SPK_OK && out.data && out.width > 0 && out.height > 0;
+    if (cancellable && !polls) ok = false;
     if (!edge) ok &= src.width == out.width && src.height == out.height;
     if (edge && !portrait && w == 1024) ok &= out.width == 1114 && out.height == 823;
     if (edge && !portrait && w == 6000) ok &= out.width == 6527 && out.height == 4824;

@@ -223,6 +223,16 @@ constexpr double kExpSigmaRatio[kExpN] = {0.5360, 1.5236, 2.7684};
 
 }  // namespace
 
+bool gaussian_fir5_weights_d(double sigma, double (&weights)[5]) {
+    if (!(sigma > 0.0 && sigma < kSmallSigmaMaxD)) return false;
+    std::vector<double> kernel;
+    int radius = 0;
+    gaussian_kernel_1d(sigma, kGaussianTruncateD, kernel, radius);
+    if (radius != 2) return false;
+    for (int i = 0; i < 5; ++i) weights[i] = kernel[i];
+    return true;
+}
+
 void gaussian_blur_plane_d(double* img, int w, int h, double sigma, double truncate) {
     if (sigma <= 0.0 || w <= 0 || h <= 0) return;
     if (sigma >= kSmallSigmaMaxD) {

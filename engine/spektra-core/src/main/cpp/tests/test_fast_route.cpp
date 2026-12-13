@@ -358,6 +358,69 @@ void check_edr_scan(const char* assets, const char* profile, float sigma) {
     }
     check(finite && peak <= 1e-4, "deferred EDR stays linear and within 1e-4");
 
+    // Synthetic 800T portrait, 0 EV clipped-light fixture. The sample at
+    // (299,722) has signed luminance just below zero after double unsharp.
+    // A float-only unsharp pushed it just ABOVE zero, so EDR turned black
+    // into saturated red. Preserve the exact neighbourhood in hex.
+    if (std::string(profile) == "kodak_2383" && sigma == 0.7f) {
+        const float point[75] = {
+            0x1.13abdep-3f, 0x1.2ec744p-3f, 0x1.5ea9b6p-3f, 0x1.119f04p-3f, 0x1.2c9b6ap-3f, 0x1.5c7ca4p-3f,
+            0x1.0f8accp-3f, 0x1.2a60f8p-3f, 0x1.5a35d8p-3f, 0x1.0d885p-3f, 0x1.2833ap-3f, 0x1.57f302p-3f,
+            0x1.0b9ef2p-3f, 0x1.2618c6p-3f, 0x1.55b59cp-3f, 0x1.a631ap-10f, 0x1.47766p-10f, 0x1.d6068ep-12f,
+            0x1.a4331p-10f, 0x1.464248p-10f, 0x1.d5ce04p-12f, 0x1.a2f786p-10f, 0x1.4581c4p-10f, 0x1.d5a34p-12f,
+            0x1.a278f8p-10f, 0x1.453298p-10f, 0x1.d58bf8p-12f, 0x1.a2afccp-10f, 0x1.454f6p-10f, 0x1.d5842cp-12f,
+            0x1.5fd90ep-6f, 0x1.73b168p-6f, 0x1.31013ep-6f, 0x1.68f83cp-6f, 0x1.7e2bfp-6f, 0x1.3c5e82p-6f,
+            0x1.7214a4p-6f, 0x1.886f2cp-6f, 0x1.47b6dap-6f, 0x1.7bfba2p-6f, 0x1.93789cp-6f, 0x1.53d134p-6f,
+            0x1.85f1b8p-6f, 0x1.9e6224p-6f, 0x1.5fdf64p-6f, 0x1.799d84p-3f, 0x1.9d4c5cp-3f, 0x1.cbd53ap-3f,
+            0x1.79704cp-3f, 0x1.9d255cp-3f, 0x1.cbbc86p-3f, 0x1.7949f8p-3f, 0x1.9d00bcp-3f, 0x1.cb9eccp-3f,
+            0x1.792954p-3f, 0x1.9cdd7p-3f, 0x1.cb7b9ep-3f, 0x1.790f1ep-3f, 0x1.9cbc54p-3f, 0x1.cb5466p-3f,
+            0x1.13b2aap-3f, 0x1.2ecf9ep-3f, 0x1.5eb3ecp-3f, 0x1.1194a2p-3f, 0x1.2c9106p-3f, 0x1.5c734p-3f,
+            0x1.0f88fep-3f, 0x1.2a6p-3f, 0x1.5a3658p-3f, 0x1.0d8f0ap-3f, 0x1.283bfep-3f, 0x1.57fd8ep-3f,
+            0x1.0b950cp-3f, 0x1.260ef8p-3f, 0x1.55acaap-3f,
+        };
+        float wide[75]{}, edge[75]{};
+        p.xyz_in = point;
+        p.fast_spatial = false;
+        spk::scan(paper, p, point, 5, 5, wide);
+        p.fast_spatial = true;
+        spk::scan(paper, p, point, 5, 5, edge);
+        const int centre = 3 * 12;
+        double error = 0;
+        for (int i = 0; i < 75; ++i)
+            error = std::max(error, std::abs(double(edge[i]) - wide[i]));
+        std::printf("     edge EDR sign: red %.8g vs %.8g, peak %.8g\n",
+                    edge[centre], wide[centre], error);
+        check(error <= 1e-6, "edge EDR retains the sign of near-zero unsharp luminance");
+        // Place the same point exactly on the first committed row of the
+        // second window. Its two top taps must read the previous core.
+        constexpr int rows = 12, seam = 7, stride = 5 * 3;
+        float canvas[rows * stride], full[rows * stride], cropped[rows * stride];
+        for (int i = 0; i < rows * stride; ++i) canvas[i] = point[i % 75];
+        p.xyz_in = canvas;
+        p.fast_spatial = false;
+        spk::scan(paper, p, canvas, 5, rows, full);
+        p.fast_spatial = true;
+        for (int y0 : {0, seam - 2}) {
+            p.xyz_in = canvas + y0 * stride;
+            const int y1 = y0 == 0 ? seam + 2 : rows;
+            spk::scan(paper, p, p.xyz_in, 5, y1 - y0, cropped);
+            for (int i = (y0 == 0 ? 0 : seam) * stride; i < (y0 == 0 ? seam : rows) * stride; ++i)
+                error = std::max(error, std::abs(double(full[i]) - cropped[i - y0 * stride]));
+        }
+        check(error <= 1e-6, "edge EDR at rolling FIR band boundary");
+        p.xyz_in = point;
+        for (int ww : {2, 3}) for (int hh : {2, 3}) {
+            p.fast_spatial = false;
+            spk::scan(paper, p, point, ww, hh, wide);
+            p.fast_spatial = true;
+            spk::scan(paper, p, point, ww, hh, edge);
+            for (int i = 0; i < 3 * ww * hh; ++i) {
+                if (!std::isfinite(edge[i]) || std::abs(wide[i] - edge[i]) > 1e-6)
+                    check(false, "two-pixel reflect boundary in streaming edge EDR");
+            }
+        }
+    }
+
     // The glare generator is a function of the full band's counter, not a
     // re-seeded window. Exercise a clipped end and an interior pyramid crop.
     p.glare_active = true;

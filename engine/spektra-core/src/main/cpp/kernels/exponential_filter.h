@@ -33,6 +33,10 @@ constexpr double kSmallSigmaMaxD = 3.0;
 // Default FIR truncate for fast_gaussian_filter / fast_exponential_filter.
 constexpr double kGaussianTruncateD = 3.0;
 
+// The scanner's rolling FIR needs the very same double coefficients as
+// gaussian_blur_plane_d. Returns false outside the default five-tap range.
+bool gaussian_fir5_weights_d(double sigma, double (&weights)[5]);
+
 // Single-plane 2D Gaussian blur (mode='reflect'), in place, float64.
 // `img` is row-major h*w. Auto-dispatches small FIR / large IIR by sigma exactly
 // like fast_gaussian_filter._dispatch_2d.

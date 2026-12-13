@@ -559,6 +559,74 @@ bool fast_positive_xyz(const Profile& film, const ViewingIlluminant& viewing,
     return true;
 }
 
+// Bounded EDR scan for a physical gate. The sign of post-unsharp Y
+// determines whether the paper toe maps a near-black sample to colour or
+// to zero. Rounding to float before that decision can flip a channel from
+// 0 to 1. Retain the f64 scanner's matrix, reflected FIR order, EDR and
+// clipping. Fuse them via five input lines and one vertical line per worker
+// rather than a full linear frame plus two full blur planes.
+template <typename Compute, typename Encode>
+void edge_scan_fir5(int w, int h, const double (&k)[5], double amount,
+                    const Compute& compute, const Encode& encode) {
+    const int stride = 3 * w;
+    // Radius two and both dimensions >= 2: a single reflection suffices.
+    const auto reflect = [](int y, int n) {
+        return y < 0 ? -1 - y : (y >= n ? 2 * n - 1 - y : y);
+    };
+    // A cancellable weighted map would split this at every single row,
+    // rebuilding four context lines for each output. Use the engine's
+    // existing owner-polled queue: workers check only its atomic stop flag.
+    const int threads = std::max(1, std::min(parallel_num_threads(), (h + 31) / 32));
+    const int block = std::max(32, (h + 4 * threads - 1) / (4 * threads));
+    std::atomic<int> next{0};
+    const auto stripe = [&](int lo, int hi, const std::atomic<bool>* stop) {
+        std::unique_ptr<double[]> buf(new double[size_t(stride) * 6 + 12]);
+        double* rows[5];
+        for (int j = 0; j < 5; ++j) rows[j] = buf.get() + j * stride;
+        double* vert = buf.get() + 5 * stride + 6;  // two reflected RGB pixels on either side
+        const auto load = [&](int y, double* dst) {
+            const int base = reflect(y, h) * w;
+            for (int x = 0; x < w; ++x) compute(base + x, dst + 3 * x);
+        };
+        for (int j = 0; j < 4; ++j) {
+            if (stop && stop->load(std::memory_order_relaxed)) return;
+            load(lo + j - 2, rows[j]);
+        }
+        for (int y = lo; y < hi; ++y) {
+            if (stop && stop->load(std::memory_order_relaxed)) return;
+            load(y + 2, rows[4]);
+            for (int i = 0; i < stride; ++i)
+                vert[i] = k[0] * rows[0][i] + k[1] * rows[1][i] + k[2] * rows[2][i] +
+                          k[3] * rows[3][i] + k[4] * rows[4][i];
+            for (int j = 1; j <= 2; ++j) {
+                std::memcpy(vert - 3 * j, vert + 3 * (j - 1), 3 * sizeof(double));
+                std::memcpy(vert + stride + 3 * (j - 1), vert + stride - 3 * j, 3 * sizeof(double));
+            }
+            for (int x = 0; x < w; ++x) {
+                double lin[3];
+                for (int c = 0; c < 3; ++c) {
+                    const int i = 3 * x + c;
+                    const double blur = k[0] * vert[i - 6] + k[1] * vert[i - 3] + k[2] * vert[i] +
+                                        k[3] * vert[i + 3] + k[4] * vert[i + 6];
+                    const double centre = rows[2][i];
+                    lin[c] = centre + amount * (centre - blur);
+                }
+                encode(y * w + x, lin);
+            }
+            double* oldest = rows[0];
+            for (int j = 0; j < 4; ++j) rows[j] = rows[j + 1];
+            rows[4] = oldest;
+        }
+    };
+    detail::parallel_dispatch_dynamic(threads, [&](std::atomic<bool>* stop) {
+        while (!stop || !stop->load(std::memory_order_relaxed)) {
+            const int lo = next.fetch_add(block, std::memory_order_relaxed);
+            if (lo >= h) return;
+            stripe(lo, std::min(h, lo + block), stop);
+        }
+    });
+}
+
 void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
                     const double illuminant_xyz[3], bool do_glare, const float* glare_px,
                     int width, int height, float* rgb_out) {
@@ -817,10 +885,11 @@ void scan(const Profile& film, const ScanningParams& params,
          !params.tone_curve.active && !params.bw_xyz_correction && params.lens_blur == 0.0 &&
          (!do_unsharp || (params.unsharp_amount == 0.7f &&
                           (params.unsharp_sigma == 0.7f || params.unsharp_sigma == 0.55f))));
-    if (params.fast_spatial && params.xyz_in && fast_edr_ok &&
+    const bool fast_tail = params.fast_spatial && params.xyz_in && fast_edr_ok &&
         (params.output_gamut_compress == OutputGamutCompress::kLegacyClip ||
-         params.output_gamut_compress == OutputGamutCompress::kOff)) {
-        if (params.edr && params.deferred_edge_cctf) ++edge_work().deferred;
+         params.output_gamut_compress == OutputGamutCompress::kOff);
+    const bool deferred_edr = fast_tail && params.edr && params.deferred_edge_cctf;
+    if (fast_tail && !deferred_edr) {
         fast_scan_tail(params, output_matrix, illuminant_xyz, do_glare, glare_px, width,
                        height, rgb_out);
         return;
@@ -1176,6 +1245,20 @@ void scan(const Profile& film, const ScanningParams& params,
             out[c] = params.tone_curve.apply(c, static_cast<float>(v));
         }
     };
+
+    if (deferred_edr) {
+        double k[5];
+        if (do_unsharp && width >= 2 && height >= 2 &&
+            gaussian_fir5_weights_d(params.unsharp_sigma, k)) {
+            ++edge_work().deferred;
+            EdgeSpan fused(edge_work().edr_fir_ms);
+            edge_scan_fir5(width, height, k, params.unsharp_amount, compute_pixel, encode_pixel);
+            return;
+        }
+        // No unsharp: the existing fused f64 path below is already one pass.
+        // A non-five-tap FIR or a degenerate frame stays on the plane path.
+        if (!needs_lin_plane) ++edge_work().deferred;
+    }
 
     // Fused path: nothing operates between compute and encode, so each pixel
     // goes straight through — same ops, same operands, byte-identical output —

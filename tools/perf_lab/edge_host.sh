@@ -19,7 +19,7 @@ export ENGINE_FLAGS=${ENGINE_FLAGS:-"-O3 -ffast-math -fno-finite-math-only -DNDE
 read -r -a host <<<"$HOST_FLAGS"
 exec > >(tee "$out/samples.log")
 echo "compiler=$("$CXX" --version | head -1) flags=$HOST_FLAGS $ENGINE_FLAGS"
-echo "threads=$SPK_NUM_THREADS cpu=$(uname -m) logical=$(nproc) Linux CPU; no Vulkan"
+echo "threads=$SPK_NUM_THREADS cpu=$(uname -m) logical=$(nproc --all) Linux CPU; no Vulkan"
 awk -F ': ' '/^model name/ { print "model=" $2; exit }' /proc/cpuinfo
 echo "camera_seed=1 frame_seed=1 default grain/glare seeds; fresh process per sample"
 for leg in before after; do
