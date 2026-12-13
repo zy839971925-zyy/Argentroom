@@ -63,7 +63,7 @@ original intact.
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. The [release notes](docs/releases/v1.3.2.md) describe the 1.3.2 candidate, not
+with its entry. The [release notes](docs/releases/v1.3.3.md) describe the 1.3.3 candidate, not
 necessarily the version currently published.
 
 ## What the engine does

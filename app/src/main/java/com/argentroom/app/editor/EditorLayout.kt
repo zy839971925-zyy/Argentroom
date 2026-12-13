@@ -11,8 +11,20 @@
 package com.argentroom.app.editor
 
 import com.argentroom.app.ui.*
+import com.argentroom.app.silverphase.SpStage
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
+
+/** True only when Crop transitions closed -> open (a user opening it), never for a crop restored already-open on the first composition. */
+internal fun cropJustOpened(previouslyOpen: Boolean, nowOpen: Boolean): Boolean =
+    nowOpen && !previouslyOpen
+
+/** Phone-layout stage seed for a restored tool cursor: a checkpointed Crop reopens 构图. */
+internal fun restoredSpStageId(tool: EditorToolState?): String? =
+    if (tool?.overlay == EditorOverlayTool.CROP) SpStage.GEOMETRY.id else null
+
+/** Phone-layout tool seed for a restored tool cursor: the checkpointed category, if any. */
+internal fun restoredSpToolName(tool: EditorToolState?): String? = tool?.category?.name
 
 /** Where the editor hosts the open tool panel. */
 internal enum class EditorPaneMode {

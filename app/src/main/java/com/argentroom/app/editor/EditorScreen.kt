@@ -468,7 +468,11 @@ internal fun EditorScreen(
     val cropOpenNow = toolUi.cropOpen
     var cropOpenSeen by remember { mutableStateOf(cropOpenNow) }
     LaunchedEffect(cropOpenNow) {
-        if (cropOpenNow) activeCategory = null
+        // Only a user opening Crop replaces the panel. A crop restored already-open on the
+        // first composition (cropOpenSeen is seeded from it) must not clear the category
+        // AppRoot seeded from the same checkpoint, or the settle checkpoint persists that
+        // loss as the new tool cursor.
+        if (cropJustOpened(cropOpenSeen, cropOpenNow)) activeCategory = null
         if (cropOpenNow != cropOpenSeen) {
             cropOpenSeen = cropOpenNow
             previewTick++
@@ -1310,12 +1314,15 @@ internal fun EditorScreen(
     val spUi = remember(session, sourceUri) { com.argentroom.app.silverphase.SpUiKeys() }
     val spMemory = remember(ctx) { com.argentroom.app.silverphase.SpMaterialMemory(ctx) }
     val spContactLane = remember(session) { kotlinx.coroutines.sync.Mutex() }
-    var spStageId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Seed the phone layout from the restored tool cursor: a checkpointed Crop reopens
+    // 构图 and a checkpointed category reopens its tool, instead of the stage/category
+    // sync effects below rewriting the restored selection on first composition.
+    var spStageId by rememberSaveable { mutableStateOf(restoredSpStageId(restoredTool)) }
     val spStage = com.argentroom.app.silverphase.SpStage.entries.firstOrNull { it.id == spStageId }
     var spMaterials by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val spMaterialOrigins = remember { arrayOfNulls<com.argentroom.app.silverphase.SpOrigin>(2) }
-    var spToolsOpen by rememberSaveable { mutableStateOf(false) }
-    var spToolName by rememberSaveable { mutableStateOf<String?>(null) }
+    var spToolsOpen by rememberSaveable { mutableStateOf(restoredTool?.category != null) }
+    var spToolName by rememberSaveable { mutableStateOf(restoredSpToolName(restoredTool)) }
     val spTool = spToolName?.let { n -> Category.entries.firstOrNull { it.name == n } }
     val spReduceMotion = com.argentroom.app.silverphase.LocalSpReduceMotion.current
     val spPrintIds = remember(printGroups) { printGroups.flatMap { g -> g.options.map { it.id } } }
@@ -1512,10 +1519,19 @@ internal fun EditorScreen(
                 if (!toolVm.current.cropOpen) toolVm.onAction(EditorToolAction.OpenCrop)
             } else closeCrop()
         }
+        var spCategorySyncPrimed by remember { mutableStateOf(false) }
         LaunchedEffect(spStage, spTool, spToolsOpen) {
             val want = when {
                 spToolsOpen && spTool != null -> spTool
                 else -> null
+            }
+            if (!spCategorySyncPrimed) {
+                // First sync into this layout reconciles with the restored cursor: adopt
+                // the seeded tool directly. openCategory() would closeCrop() first and
+                // discard a restored Crop before the settle checkpoint persists it.
+                spCategorySyncPrimed = true
+                if (activeCategory != want) activeCategory = want
+                return@LaunchedEffect
             }
             if (activeCategory != want) {
                 if (want == null) activeCategory = null else openCategory(want)

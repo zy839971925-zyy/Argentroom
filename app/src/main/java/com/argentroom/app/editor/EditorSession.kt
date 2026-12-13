@@ -295,7 +295,10 @@ internal fun verifyCompleteEditorCursor(
     check(actual.history.redo == oracle.history.redo) {
         "restored redo branch differs from pre-launch oracle"
     }
-    check(actual.tool == oracle.tool) { "restored tool cursor differs from pre-launch oracle" }
+    check(actual.tool == oracle.tool) {
+        "restored tool cursor differs from pre-launch oracle " +
+            "(actual=${actual.tool}, expected=${oracle.tool})"
+    }
     check(actual.preset == oracle.preset) { "restored preset cursor differs from pre-launch oracle" }
     val expectedExport = oracle.export.copy(
         phase = expectedPhase,

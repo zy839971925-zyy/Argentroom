@@ -39,6 +39,25 @@ class EditorSessionTest {
     val temporary = TemporaryFolder()
 
     @Test
+    fun restoredToolSeedsPhoneLayoutAndCropOpenTransition() {
+        val tool = EditorToolState(Category.INPUT, EditorOverlayTool.CROP, 2)
+        assertEquals("geometry", restoredSpStageId(tool))
+        assertEquals(Category.INPUT.name, restoredSpToolName(tool))
+        assertEquals(null, restoredSpStageId(null))
+        assertEquals(null, restoredSpToolName(null))
+        assertEquals(
+            null,
+            restoredSpStageId(EditorToolState(Category.MASKS, EditorOverlayTool.MASK_GEOMETRY, 2)),
+        )
+        // A restored already-open crop is not a user opening Crop...
+        assertFalse(cropJustOpened(previouslyOpen = true, nowOpen = true))
+        // ...but a closed -> open transition is, and replaces the open panel.
+        assertTrue(cropJustOpened(previouslyOpen = false, nowOpen = true))
+        assertFalse(cropJustOpened(previouslyOpen = true, nowOpen = false))
+        assertFalse(cropJustOpened(previouslyOpen = false, nowOpen = false))
+    }
+
+    @Test
     fun ticketProbeIsDefaultOffAndHasNoEditorDestinationSeed() {
         Ticket139EditorTestBridge.reset()
         assertFalse(Ticket139EditorProbe.isArmed())

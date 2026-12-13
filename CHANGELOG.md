@@ -1,5 +1,22 @@
 # Changelog
 
+## Argentroom v1.3.3 (versionCode 27) · release candidate
+
+- **Editor restore.** Carries the v1.3.2 app changes. A checkpointed Crop/category tool
+  selection is now restored as-is: neither the wide layout's crop effect nor the phone
+  layout's stage/category sync rewrites it on first composition, so the settle checkpoint
+  persists the restored tool cursor instead of its loss. The tool-cursor release check now
+  reports the differing fields. No imaging behavior or defaults changed.
+
+**中文**
+
+- 编辑器恢复：沿用 v1.3.2 候选版的应用改动。已保存的裁剪/类别工具选择现在会原样恢复：
+  宽窗的裁剪效果和手机布局的阶段/类别同步都不会在首次组合时改写它，定版检查点保存的是
+  恢复后的工具游标而不是丢失后的状态；工具游标校验失败时也会报出具体差异字段。
+  没有更改成像行为或默认值。
+
+[Release notes / 版本说明](docs/releases/v1.3.3.md)
+
 ## Argentroom v1.3.2 (versionCode 26) · release candidate
 
 - **Release checks.** Carries the v1.3.1 app changes unchanged. The signed API 35 smoke test now
