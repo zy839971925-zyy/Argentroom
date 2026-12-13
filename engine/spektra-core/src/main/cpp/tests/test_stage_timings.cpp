@@ -97,6 +97,28 @@ int main(int argc, char** argv) {
               std::memcmp(r1.data(), r2.data(), r1.size() * sizeof(float)) == 0,
           "timing instrumentation is output-inert (byte-identical renders)");
 
+    p.disable_buffer_memos = 1;
+    p.overscan_active = p.fast_render = 1;
+    p.overscan_format = "120_645";
+    p.overscan_mode = "strip";
+    spk_image edge{};
+    if (spk_simulate(eng, &img, &p, &edge) != SPK_OK) return 1;
+    char extended[1900]{};
+    const int len = spk_stage_timings(extended, sizeof(extended));
+    const auto& work = spk::stage_timing_snapshot().edge;
+    check(len > 0 && len < int(sizeof(extended)) &&
+              std::strstr(extended, "edge_rows=") && std::strstr(extended, "edge_pair_bytes="),
+          "bounded export summary includes film-edge work");
+    check(work.canvas == uint64_t(edge.height) && work.light == work.canvas &&
+              work.print == work.canvas && work.scan == work.canvas && work.pair_bytes > 0,
+          "whole render counts each edge row once");
+    spk_image_free(&edge);
+    p.overscan_active = 0;
+    if (spk_simulate(eng, &img, &p, &edge) != SPK_OK) return 1;
+    check(spk::stage_timing_snapshot().edge.canvas == 0, "work resets between exports");
+    spk_image_free(&edge);
+    spk_engine_destroy(eng);
+
     std::printf(g_fail ? "test_stage_timings: FAIL\n" : "test_stage_timings: ALL OK\n");
     return g_fail;
 }

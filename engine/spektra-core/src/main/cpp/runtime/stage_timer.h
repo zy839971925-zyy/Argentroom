@@ -232,6 +232,16 @@ struct GpuScanTimingSnapshot {
     uint64_t bytes_down = 0;
 };
 
+// Work done, not the requested frame size. Counters accumulate on the
+// orchestrator thread (including any retries); they never drive routing.
+// "pair" is the largest simultaneous raw+canvas allocation, not process RSS.
+struct EdgeWork {
+    uint64_t source = 0, canvas = 0, halo = 0, negative = 0, print = 0, scan = 0,
+             light = 0, glare = 0, fast_grain = 0, pair_bytes = 0;
+    uint32_t shared = 0, deferred = 0, grain_fallback = 0, grain_restart = 0;
+    double canvas_ms = 0, masks_ms = 0, negative_ms = 0, light_ms = 0;
+};
+
 // Immutable once published. `stages_ms` contains inclusive durations: the two
 // documented sub-measures remain nested inside scan and must not be added to it.
 struct StageTimingSnapshot {
@@ -274,6 +284,7 @@ struct StageTimingSnapshot {
     unsigned long long fft_clamped = 0;        // ...of which the budget shrank
     int fft_min_n = 0;                         // smallest transform actually used
     int fft_max_ks = 0;                        // largest kernel that got here
+    EdgeWork edge;
     GpuPointwiseTimingSnapshot gpu_pointwise;
     GpuHalationTimingSnapshot gpu_halation;
     GpuHalationTimingSnapshot gpu_dir_diffusion;
@@ -360,6 +371,20 @@ inline uint64_t next_stage_timing_render_id() {
     static std::atomic<uint64_t> next{1};
     return next.fetch_add(1, std::memory_order_relaxed);
 }
+
+inline EdgeWork& edge_work() {
+    return stage_timing_state().current.edge;
+}
+
+struct EdgeSpan {
+    explicit EdgeSpan(double& target) : ms(target), start(std::chrono::steady_clock::now()) {}
+    ~EdgeSpan() {
+        ms += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+    }
+    double& ms;
+    std::chrono::steady_clock::time_point start;
+};
 
 inline const StageTimingSnapshot& stage_timing_snapshot() {
     return stage_timing_state().completed;
@@ -881,6 +906,20 @@ inline int stage_timings_format(char* buf, int cap) {
                               off ? " " : "", f.fast_expose, f.fast_develop, f.fast_grain,
                               f.gpu_engaged, f.gpu_calls, f.first_refused ? f.first_refused : "-",
                               f.reason ? f.reason : "-");
+        if (n > 0) off += n;
+    }
+    const auto& w = snapshot.edge;
+    if ((w.canvas || w.grain_fallback || w.grain_restart) && off < cap - 1) {
+        auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+        const int n = std::snprintf(
+            buf + off, static_cast<size_t>(cap - off),
+            " edge_rows=src%llu/canvas%llu/halo%llu/neg%llu/fastgrain%llu/print%llu/"
+            "scan%llu/glare%llu/light%llu edge_ms=canvas%.1f/masks%.1f/neg%.1f/light%.1f"
+            " edge_pair_bytes=%llu edge_shared=%u deferred_edr=%u grain_fb=%u grain_retry=%u",
+            u(w.source), u(w.canvas), u(w.halo), u(w.negative), u(w.fast_grain),
+            u(w.print), u(w.scan), u(w.glare), u(w.light),
+            w.canvas_ms, w.masks_ms, w.negative_ms, w.light_ms,
+            u(w.pair_bytes), w.shared, w.deferred, w.grain_fallback, w.grain_restart);
         if (n > 0) off += n;
     }
     if (cap > 0) buf[off < cap ? off : cap - 1] = '\0';

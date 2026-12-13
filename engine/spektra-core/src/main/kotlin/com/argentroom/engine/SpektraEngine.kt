@@ -627,6 +627,9 @@ class SpektraEngine private constructor(
         }
     }
 
+    /** Read immediately after simulate(), on the same thread. No image or metadata. */
+    fun exportStageSummary(renderId: Long): String? = nativeExportStageSummary(renderId)
+
     /** Downscaled fast path to [SettingsParams.previewMaxSize] for interactive tuning. */
     fun simulatePreview(
         image: LinearImage,
@@ -727,6 +730,7 @@ class SpektraEngine private constructor(
     private external fun nativeDestroy(handle: Long)
     private external fun nativeListProfiles(handle: Long): String
     private external fun nativeTcLutCacheStatsJson(handle: Long): String
+    private external fun nativeExportStageSummary(renderId: Long): String?
     private external fun nativeSimulate(
         handle: Long, inBuf: ByteBuffer, w: Int, h: Int, inCs: String,
         params: SpektraParams, preview: Boolean, renderKind: Int,

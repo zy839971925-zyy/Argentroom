@@ -26,6 +26,7 @@
 #include "model/spectral.h"
 #include "profiles/profile.h"
 #include "runtime/stages/filming.h"
+#include "runtime/stage_timer.h"
 #include "kernels/parallel.h"
 #include "kernels/gaussian.h"
 
@@ -2100,7 +2101,12 @@ void apply_overscan_exposure(const OverscanPlan& plan, std::unique_ptr<double[]>
         }
         const int rows = band ? band->rows : int(L.canvas_h);
         const int count = int(L.canvas_w) * rows;
+        EdgeSpan measure(edge_work().canvas_ms);
         std::unique_ptr<double[]> canvas(new double[size_t(count) * 3]);
+        auto& work = edge_work();
+        work.canvas += rows;
+        work.pair_bytes = std::max<uint64_t>(work.pair_bytes,
+            (uint64_t(width) * height + count) * 3 * sizeof(double));
         parallel_for(0, count, [&](int lo, int hi) {
             for (int i = lo; i < hi; ++i)
                 spk_overscan_canvas(raw.get(), plan.kernel.data(), canvas.get(), uint(i),
@@ -2110,6 +2116,7 @@ void apply_overscan_exposure(const OverscanPlan& plan, std::unique_ptr<double[]>
         width = int(L.canvas_w);
         height = rows;
     }
+    EdgeSpan measure(edge_work().masks_ms);
     OverscanPlan whole_masks;
     if (!band) {
         whole_masks.layout = L;
@@ -2135,6 +2142,8 @@ void apply_overscan_negative(const OverscanPlan& plan, float* density, int y, in
     if (!plan.layout.valid) return;
     const uint w = plan.layout.canvas_w;
     if (rows == 0) rows = int(plan.layout.canvas_h);
+    EdgeSpan measure(edge_work().negative_ms);
+    edge_work().negative += rows;
     parallel_for(0, int(w) * rows, [&](int lo, int hi) {
         for (int i = lo; i < hi; ++i)
             spk_overscan_film_present(density, plan.kernel.data(), density, uint(i), uint(y) * w);
@@ -2146,6 +2155,8 @@ void apply_overscan_scan_light(const OverscanPlan& plan, float* rgb, bool encode
     const auto space = plan.params->output_color_space;
     const uint w = plan.layout.canvas_w;
     if (rows == 0) rows = int(plan.layout.canvas_h);
+    EdgeSpan measure(edge_work().light_ms);
+    edge_work().light += rows;
     parallel_for(0, int(w) * rows, [&](int lo, int hi) {
         for (int i = lo; i < hi; ++i) {
             spk_overscan_light(rgb, plan.kernel.data(), rgb, uint(i), uint(y) * w);

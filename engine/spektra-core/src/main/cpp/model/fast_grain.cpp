@@ -84,6 +84,7 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
     grain_input_rows(grain, height, r0, r1);
     const int rows = r1 - r0;
     const int npix = width * rows;
+    edge_work().fast_grain += rows;
 
     // Per-cell constants, exactly as apply_grain_to_density_layers derives them.
     double dmax_total[3] = {0, 0, 0};

@@ -170,7 +170,7 @@ internal fun startEditorExport(
                     "antihalation=${state.antihalationMode} formatMm=${state.filmFormatMm} " +
                     "boostEv=${exportParams.filmRender.halation.boostEv} scanFilm=${exportParams.io.scanFilm} " +
                     "edr=${exportParams.printRender.extendedDynamicRange} di=${exportParams.io.digitalIntermediate} " +
-                    "gpuExport=${exportParams.settings.gpuExport} " +
+                    "gpuExport=${exportParams.settings.gpuExport} edge=$engineFilmEdge " +
                     "fastRender=${exportParams.settings.fastRender} " +
                     "fastNoise=${exportParams.settings.fastExportNoise} longEdge=${longEdge ?: 0}",
             )
@@ -429,7 +429,15 @@ internal fun startEditorExport(
                                         exportParams,
                                         RenderKind.EXPORT,
                                         cancellation,
-                                    )
+                                    ).also { result ->
+                                        // Native stage data is thread-local. Capture it here, before
+                                        // dispatcher return; keep it with the export across restarts.
+                                        runCatching {
+                                            e.exportStageSummary(result.renderId)?.let { stages ->
+                                                DiagLog.log('I', "export engine id=${result.renderId} ms $stages")
+                                            }
+                                        }
+                                    }
                                 }
                             }.also { rendered ->
                                 trace.enter(Step.HDR_TAP)

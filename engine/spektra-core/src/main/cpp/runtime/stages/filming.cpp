@@ -1231,6 +1231,7 @@ void expose_impl(const Src& src, int width, int height,
         return;
     }
 
+    edge_work().source += height;
     // Compute the float64 pre-log irradiance `raw` for every pixel.
     // raw = rgb_to_raw_hanatos2025(rgb) * brightness * 2^exposure_comp_ev.
     // Allocated UNINITIALIZED (not a zero-filled vector): the loop below writes
@@ -1378,6 +1379,7 @@ void expose_impl(const Src& src, int width, int height,
     // known), so the spatial-OFF goldens still skip it.
     if (params.halation.active) {
         ScopedStage _t(STG_HALATION);
+        edge_work().halo += height;
         // Fast GPU export (#206): the same scatter + halation model on the
         // GPU (gpu/halation_scatter.comp, adapted from argentroom OFX, f32).
         // The result lands in a private buffer and replaces `raw` only when

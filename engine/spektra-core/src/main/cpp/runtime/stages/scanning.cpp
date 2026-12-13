@@ -654,6 +654,7 @@ void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
 void scan(const Profile& film, const ScanningParams& params,
           const float* density_cmy, int width, int height, float* rgb_out) {
     ScopedStage _t_scan(STG_SCAN);  // whole stage (diagnostic; #146/#152)
+    edge_work().scan += height;
     const int npix = width * height;
     const int S = film.n_samples;  // == kSpectralSamples (81) for bundled profiles
     const ViewingIlluminant& viewing = film.resolved_viewing_illuminant
@@ -743,6 +744,7 @@ void scan(const Profile& film, const ScanningParams& params,
             illuminant_xyz[1] += w * kCieCmf1931[l][1];
             illuminant_xyz[2] += w * kCieCmf1931[l][2];
         }
+        edge_work().glare += glare_rows;
         glare_field.assign(static_cast<size_t>(width) * glare_rows, 0.0f);
         // The field build is glare's expensive half — a stochastic full-resolution
         // field plus a blur. The per-pixel add below is folded into the scan loops and

@@ -303,7 +303,7 @@ void log_completed_stage_timing(uint64_t expected_render_id) noexcept {
     }
     const spk::StageTimingSnapshot& snapshot = spk::stage_timing_snapshot();
     // Include per-render filming route counters after the legacy GPU notes.
-    char timings[1536];
+    char timings[2304];
     if (spk_stage_timings(timings, sizeof(timings)) > 0) {
         const bool diffusion_ran =
             std::strstr(timings, "camera_diffusion") != nullptr;
@@ -1291,6 +1291,16 @@ JNI(jstring, nativeTcLutCacheStatsJson)(JNIEnv* env, jobject /*thiz*/,
 } catch (...) {
     throw_unknown_cpp_exception(env);
     return nullptr;
+}
+
+// Snapshot is thread-local. Never return the preceding render's stages after
+// a coroutine dispatch, failed render, or non-export call. The text formatter
+// emits only counters, timings and fixed native route labels (no recipe data).
+JNI(jstring, nativeExportStageSummary)(JNIEnv* env, jobject /*thiz*/, jlong render_id) {
+    if (render_id <= 0 || uint64_t(render_id) != spk_stage_timing_render_id() ||
+        spk::stage_timing_snapshot().kind != spk::RTK_EXPORT) return nullptr;
+    char buf[1900]{};
+    return spk_stage_timings(buf, sizeof(buf)) > 0 ? env->NewStringUTF(buf) : nullptr;
 }
 
 /*

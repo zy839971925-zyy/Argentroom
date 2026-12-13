@@ -3793,6 +3793,7 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
         fast_xyz.resize(static_cast<size_t>(width) * frows * 3);
         { spk::ScopedStage _t(spk::STG_PRINT_EXPOSE);
+          spk::edge_work().print += frows;
           spk::fast::apply_print_scan_lut(
               *lut, film_density_cmy.data() + static_cast<size_t>(fr0) * width * 3,
               width * frows, fast_xyz.data()); }
@@ -3858,6 +3859,7 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
             pparams.gpu_raw_out_failed = band->print_raw_failed;
             pparams.raw_only = band->film_only;
         }
+        spk::edge_work().print += prows;
         spk::print_expose(film, prnt, pparams, film_density_cmy.data() + pr_off, width, prows,
                           print_log_raw.data());
         if (band && band->print_raw_failed &&
