@@ -71,13 +71,16 @@ git diff --cached --stat
 
 ## 3 · 再签名，再发布
 
-- 请仓库所有者按[受保护环境清单](docs/RELEASE_CHECKLIST.md#protected-environments)核对现有签名身份、
-  环境审批、发布凭据与不可变 Release 设置。**不向对话或日志抄送任何密钥、令牌、口令或签名文件。**
-  配置缺失就停在预检结果，禁止改用调试证书、换包名或跳过检查。
+- 按[受保护环境清单](docs/RELEASE_CHECKLIST.md#protected-environments)核对签名身份、审批规则与不可变 Release 设置。
+  **不向对话或日志抄送任何密钥、令牌、口令或签名文件。** 缺少签名材料或证书不匹配就停；
+  `release-publication` 令牌只供 Actions 内置发布路径使用，若改用所有者已登录的 `gh` CLI 发布，不要求配置该环境令牌。
 - 获得发布授权后，在同一审核过的 `main` 提交创建受保护的 `v1.3.0` 标签。
   不要移动既有标签。推送标签不会自动发布。
-- 再从 `main` 手动运行 **Release**，输入相同标签，这次勾选 `publish`。
-  先审阅签名环境，确认同一 APK 通过签名、安装哈希和模拟器验证，再审阅发布环境。
+- 若不用 `RELEASE_GITHUB_TOKEN`，从 `main` 手动运行 **Release**，输入相同标签，勾选 `sign_only`、取消 `publish`。
+  这会在 `release-signing` 保护下签署并验收本次运行生成的候选，再把经过校验的公开资产集留作短期 Actions artifact；
+  不会创建 Release。确认工作流、APK 身份、签名、安装哈希、模拟器结果与资产校验和全通过后，
+  只下载名称以 `public-` 开头的精简发布 artifact（不要用内部 `signed-release-` artifact），再用所有者已登录的 `gh` CLI 将其中原样资产上传为草稿；核对远端文件名、SHA-256、标签及目标提交后再发布。
+  不要重新构建、重签、替换资产或上传测试 APK。若使用 `publish` 内置路径，则仍需 `release-publication` 环境令牌和该环境审批。
   若主分支有变、签名不符或任一关卡失败，停止并追查。修复后从完整检查重新开始。
 - 完成后核对 [Release 页面](https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.3.0)、
   目标提交、正式 APK、LibRaw 源码及再链接包、两份 SPDX 与 `SHA256SUMS.txt`。

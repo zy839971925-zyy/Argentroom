@@ -87,7 +87,7 @@ an issue, prompt, terminal transcript or workflow log.
 | Environment | Configuration held by the owner |
 | :--- | :--- |
 | `release-signing` | Secrets `SIGNING_KEYSTORE` (base64), `SIGNING_KEY_ALIAS`, `SIGNING_KEYSTORE_PASSWORD` and `SIGNING_KEY_PASSWORD`. Variable `RELEASE_CERT_SHA256` must match the v1.3.0 certificate pinned in check_candidate.py. |
-| `release-publication` | Secret `RELEASE_GITHUB_TOKEN` restricted to this repository. The publisher needs Contents: write and Administration: read for the immutable-release check. No signing credentials here. |
+| `release-publication` | For the in-workflow publisher only: `RELEASE_GITHUB_TOKEN` restricted to this repository, with Contents: write and Administration: read. No signing credentials here. An owner-authorized `sign_only` run can instead publish its exact verified asset set through the owner's authenticated GitHub CLI, without this separate token. |
 
 The v1.3.0 certificate digest is pinned in [check_candidate.py](../tools/release/check_candidate.py):
 
@@ -98,11 +98,14 @@ The v1.3.0 certificate digest is pinned in [check_candidate.py](../tools/release
 This is an explicit signing-lineage migration approved by the repository owner on 2026-12-13:
 the v1.2.0 production key material was not present in GitHub or the release workspace, so the
 unpublished v1.3.0 was re-signed with a new production certificate. It cannot cover-install
-v1.2.0. A mismatch is a stop condition. Missing configuration means preflight only. Do not
-change repository protections or generate further credentials as part of a routine release.
+v1.2.0. A mismatch or missing signing configuration is a stop condition. The publication token
+is needed only for the in-workflow `publish` path; the owner-authorized CLI path does not create
+or store a replacement token. Do not change repository protections or generate further credentials
+as part of a routine release.
 
-Recheck the pinned certificate and the exact protected-environment configuration before
-approving either environment. The expected public artifact is `com.argentroom.app`, version
+Recheck the pinned certificate and environment configuration before approval. `release-signing`
+approval is required for either signed route; `release-publication` approval applies only when using
+the in-workflow publisher. The expected public artifact is `com.argentroom.app`, version
 1.3.0 (code 24), both `arm64-v8a` and `x86_64`, signed with the new v1.3.0 certificate above.
 It is a fresh install relative to v1.2.0, not a cover upgrade. A green **Build** or an
 `optimized` filename does not qualify: that artifact uses a debug certificate. If the
@@ -114,9 +117,9 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
 1. Confirm a human has authorized publication and the reviewed SHA is still the tip of the official
    main branch. Create the protected version tag there through the owner's normal process.
    Both lightweight and annotated tags must resolve to that exact commit. Never force-move a tag.
-2. Run **Release** again on `main` with the same tag and **publish checked**. It requalifies
-   the source and rebuilds the unsigned candidate in this run. The previous unsigned preflight
-   is not the artifact that gets signed.
+2. After the tag is verified, run **Release** on `main` with the same tag and `sign_only` checked,
+   `publish` unchecked. It requalifies the source and rebuilds the unsigned candidate in this run;
+   the previous unsigned preflight is not the artifact that gets signed.
 3. Review the run, candidate ID, digest and attempt before approving `release-signing`.
    Gradle does not run in that job. Only the exact verified candidate and test companion are
    signed. Signing material is removed before later checks. Both signer fingerprints must match.
@@ -124,9 +127,14 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
    alignment. The API 35 x86_64 emulator installs the signed APK, pulls the installed base, compares
    its bytes and runs instrumentation. This exercises the same APK users receive, **not** an ARM
    performance test. The x86_64 libraries add download size versus the earlier ARM64-only APK.
-5. Review the resulting evidence before approving `release-publication`. Only the exact public
-   set below passes to the publisher. Actions artifacts can be visible in public repositories.
-   Never upload production signing files, a production-signed test companion or personal data.
+5. The `sign_only` job leaves only the five public assets as a short-lived artifact. Download that
+   artifact whose name starts with `public-` (not the internal `signed-release-` artifact), without rebuilding or replacing files. With the owner's explicit publication authority,
+   create a draft using the authenticated `gh` CLI, upload the five named files above, compare their
+   remote SHA-256 digests with `SHA256SUMS.txt`, and verify the tag still points to the reviewed SHA.
+   Publish the draft only after those checks pass. This route does not use or set
+   `RELEASE_GITHUB_TOKEN`; the alternative in-workflow `publish` path still requires it and the
+   `release-publication` approval. Never upload production signing files, a production-signed test
+   companion or personal data.
 
 ## Verify the public release
 

@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | [Build](build.yml) | Pull request, push to main, manual | Test-signed optimized APK for ARM64. Not a Release. |
 | [CI](ci.yml) | Manual | Host parity on two compiler settings, software Vulkan, offline contracts, JVM tests, Android 35 smoke. No publication. |
-| [Release](release.yml) | Manual on the official main branch | Default: unsigned preflight only. With explicit publish enabled: check an existing tag, sign under protection, exercise that APK, then publish its verified asset set. |
+| [Release](release.yml) | Manual on the official `main` branch | Default: unsigned preflight only. `sign_only` signs and verifies the exact candidate, then retains its public asset set as a short-lived Actions artifact; the owner can publish it through the authenticated GitHub CLI without a separate publication token. `publish` uses the protected in-workflow publisher. |
 
 See [the release handoff](../../RELEASE_HANDOFF.md) and [checklist](../../docs/RELEASE_CHECKLIST.md)
 for prerequisites. Never upload a test APK as a stable release. Never commit production signing files.
@@ -28,7 +28,8 @@ need review together with the [source checks](../../tools/ci/source_checks.sh).
 - Public Release assets are limited to the app APK, LibRaw source/relink bundle, two SPDX
   documents and a checksum list. Do not put device logs, instrumentation, signing files or
   debugging symbols in the public Release. Workflow artifacts in a public repository can also
-  be readable: generate evidence from synthetic data only.
+  be readable: generate evidence from synthetic data only. The `public-...` artifact is the exact public asset set for CLI publication; do not use the separate
+  internal `signed-release-...` artifact for a Release.
 
 ## Source and changes
 

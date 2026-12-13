@@ -11,6 +11,11 @@ on:
         description: "Stable version matching app/build.gradle.kts (e.g. v1.3.0)"
         type: string
         required: true
+      sign_only:
+        description: "Sign and verify the reviewed candidate without publishing it"
+        type: boolean
+        required: true
+        default: false
       publish:
         description: "Sign and publish the reviewed, already-tagged main commit"
         type: boolean
@@ -26,6 +31,7 @@ concurrency:
 
 env:
   PUBLISH: ${{ inputs.publish }}
+  SIGN_ONLY: ${{ inputs.sign_only }}
 
 jobs:
   resolve-release:
@@ -54,7 +60,7 @@ jobs:
           test -s "docs/releases/$VERSION.md"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
-          echo "Release: $VERSION at $RELEASE_SHA. Publish: $PUBLISH." >> "$GITHUB_STEP_SUMMARY"
+          echo "Release: $VERSION at $RELEASE_SHA. Sign-only: $SIGN_ONLY. Publish: $PUBLISH." >> "$GITHUB_STEP_SUMMARY"
 
   qualify-libraw:
     name: Reproduce official LibRaw source and relink materials
@@ -492,7 +498,7 @@ jobs:
 
   sign-candidate:
     name: Sign and qualify the exact candidate
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: (inputs.publish || inputs.sign_only) && github.ref == 'refs/heads/main'
     outputs:
       artifact_id: ${{ steps.public-upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.public-upload.outputs.artifact-digest }}

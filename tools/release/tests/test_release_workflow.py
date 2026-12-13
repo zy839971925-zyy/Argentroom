@@ -564,21 +564,25 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("engine-json-profile-hostile-inputs|engine-json-profile", runner)
         self.assertIn("engine-npy-hostile-inputs|engine-npy", runner)
 
-    def test_only_explicit_manual_publish_can_reach_signing_and_publication(self) -> None:
+    def test_sign_only_keeps_signing_and_publication_separate(self) -> None:
         triggers = RELEASE.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertIn("workflow_dispatch:", triggers)
         self.assertNotIn("push:", triggers)
         self.assertNotIn("pull_request:", triggers)
+        self.assertIn("sign_only:", triggers)
         self.assertIn("default: false", triggers)
-        for name, environment in (("sign-candidate", "release-signing"), ("publish", "release-publication")):
-            job = job_block(name)
-            self.assertIn("if: inputs.publish && github.ref == 'refs/heads/main'", job)
-            self.assertIn("environment: " + environment, job)
-            self.assertNotIn("contents: write", job)
+        signing = job_block("sign-candidate")
+        self.assertIn("if: (inputs.publish || inputs.sign_only) && github.ref == 'refs/heads/main'", signing)
+        self.assertIn("environment: release-signing", signing)
+        self.assertNotIn("contents: write", signing)
+        publishing = job_block("publish")
+        self.assertIn("if: inputs.publish && github.ref == 'refs/heads/main'", publishing)
+        self.assertIn("environment: release-publication", publishing)
+        self.assertNotIn("contents: write", publishing)
         for name in ("resolve-release", "qualify-libraw", "qualify-native-safety", "build-release-candidate"):
             self.assertNotIn("secrets.", job_block(name))
             self.assertNotIn("environment:", job_block(name))
-        self.assertIn("needs: [resolve-release, sign-candidate]", job_block("publish"))
+        self.assertIn("needs: [resolve-release, sign-candidate]", publishing)
         self.assertGreaterEqual(RELEASE.count("bash tools/release/check_tag_state.sh"), 5)
         self.assertIn("SPK_GPU_VALIDATE:", job_block("qualify-native-safety"))
         self.assertIn("tools/gpu_gates/run_gpu_gates.sh", job_block("qualify-native-safety"))
