@@ -1,6 +1,6 @@
 # Changelog
 
-## Argentroom v1.3.0 (versionCode 24) · release candidate
+## Argentroom v1.3.1 (versionCode 25) · release candidate
 
 - **Film.** Clearer daylight and tungsten feedback and direct scans for slide film.
   Compare 0, 1 and 4 EV of 800T highlight headroom without changing halo strength.
@@ -30,7 +30,7 @@
 - 正式候选改为双 64 位架构，先预检，再经授权签名和发布。测试构建不能当作正式版。
 - 手机速度需按无缓存、全分辨率、含编码和写入的流程实测，主机数据不代表手机达标。
 
-[Candidate notes / 候选版说明](docs/releases/v1.3.0.md)
+[Candidate notes / 候选版说明](docs/releases/v1.3.1.md)
 
 ## Argentroom v1.2.0 (versionCode 23) · Fast render route
 

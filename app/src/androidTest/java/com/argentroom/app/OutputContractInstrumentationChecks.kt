@@ -431,7 +431,7 @@ object OutputContractInstrumentationChecks {
             return ByteArray(n * 4).also { bytes ->
                 for (y in 0 until h) {
                     val start = y * bitmap.rowBytes
-                    data.array().copyInto(bytes, y * w * 4, start, start + w * 4)
+                    System.arraycopy(data.array(), start, bytes, y * w * 4, w * 4)
                 }
             }
         }
