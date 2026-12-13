@@ -314,24 +314,19 @@ class EngineBoundaryInstrumentation : Instrumentation() {
         )
 
         // A null jobject and a legacy top-level object with every nested getter
-        // absent must retain the independently constructed native defaults. The
-        // native default auto-exposure method is a null pointer (semantically the
-        // same center-weighted default), so override that one string explicitly.
+        // absent must retain the independently constructed native defaults. A few
+        // native-default strings are null pointers where the Kotlin defaults are
+        // "" / "profile" (semantically identical in the engine), so
+        // expectedNativeDefaultInventory overrides those keys explicitly.
         assertNamedInventory(
             label = "null jobject defaults",
             actual = nullManifest,
-            expected = expectedNamedInventory(
-                SpektraParams("", ""),
-                autoExposureMethod = null,
-            ),
+            expected = expectedNativeDefaultInventory("", ""),
         )
         assertNamedInventory(
             label = "legacy missing-getter defaults",
             actual = legacyManifest,
-            expected = expectedNamedInventory(
-                SpektraParams("legacy-film", "legacy-print"),
-                autoExposureMethod = null,
-            ),
+            expected = expectedNativeDefaultInventory("legacy-film", "legacy-print"),
         )
     }
 
@@ -728,6 +723,27 @@ class EngineBoundaryInstrumentation : Instrumentation() {
         putI32("digital_intermediate_route", 0)
         putBool("digital_intermediate_blue_compensation", io.digitalIntermediateBlueCompensation)
         putI32("reserved_tail_pad2", 0)
+    }
+
+    /**
+     * Oracle for a retained native-defaults struct (null jobject / absent nested
+     * getters). spk defaults leave antihalation_mode and the overscan/date-imprint
+     * texts as nullptr, while the Kotlin defaults are "profile" / ""; the engine
+     * treats nullptr identically (NULL antihalation == "profile", NULL edge/date
+     * text == ""), so override those four keys to null, exactly like the
+     * auto-exposure method override in expectedNamedInventory.
+     */
+    private fun expectedNativeDefaultInventory(
+        filmProfile: String,
+        printProfile: String,
+    ): Map<String, String> = expectedNamedInventory(
+        SpektraParams(filmProfile, printProfile),
+        autoExposureMethod = null,
+    ).toMutableMap().apply {
+        putStringValue("antihalation_mode", null)
+        putStringValue("overscan_edge_text", null)
+        putStringValue("date_imprint_text", null)
+        putStringValue("date_imprint_data_text", null)
     }
 
     private fun MutableMap<String, String>.putToneChannel(
