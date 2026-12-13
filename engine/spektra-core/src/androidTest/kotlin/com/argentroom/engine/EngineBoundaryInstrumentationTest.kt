@@ -631,7 +631,15 @@ class EngineBoundaryInstrumentation : Instrumentation() {
         putI32("lut_resolution", settings.lutResolution)
         putBool("neutral_print_filters_from_database", settings.neutralPrintFiltersFromDatabase)
         putBool("gpu_preview", settings.gpuPreview)
-        putBool("gpu_export", settings.gpuExport)
+        putI32(
+            "gpu_export",
+            when {
+                !settings.gpuExport -> 0
+                settings.fastExportNoise -> 1
+                else -> 2
+            },
+        )
+        putBool("fast_render", settings.fastRender)
         putI32("allow_gpu_scan", 0)
 
         putI32("output_gamut_compress", io.outputGamutCompress.ordinal)
@@ -719,6 +727,7 @@ class EngineBoundaryInstrumentation : Instrumentation() {
         putBool("extended_dynamic_range", print.extendedDynamicRange)
         putI32("digital_intermediate_route", 0)
         putBool("digital_intermediate_blue_compensation", io.digitalIntermediateBlueCompensation)
+        putI32("reserved_tail_pad2", 0)
     }
 
     private fun MutableMap<String, String>.putToneChannel(

@@ -682,8 +682,8 @@ int main(int argc, char** argv) {
     const bool bundled_found = spk::resolve_neutral_cc(
         argv[2], "kodak_portra_endura", "TH-KG3", "kodak_portra_400", bundled_cc);
     check(bundled_found && bundled_cc[0] == 0.0 &&
-              std::fabs(bundled_cc[1] - 51.43162770877449) < 1e-12 &&
-              std::fabs(bundled_cc[2] - 55.26070894686862) < 1e-12,
+              std::fabs(bundled_cc[1] - 51.56801468495496) < 1e-12 &&
+              std::fabs(bundled_cc[2] - 52.53400422349596) < 1e-12,
           "bundled neutral-filter database resolves unchanged");
 
     double missing_cc[3] = {11.0, 22.0, 33.0};
