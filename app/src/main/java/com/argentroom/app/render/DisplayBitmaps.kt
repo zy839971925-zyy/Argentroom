@@ -26,7 +26,7 @@ import kotlin.math.min
  * Display-referred float RGB (0..1, already CCTF-encoded by the engine) → ARGB_8888 bitmap.
  *
  * Filled BAND-BY-BAND: the destination ARGB_8888 Bitmap is native memory (Android 8+), and
- * the only managed-heap cost is the int scratch we copy through `setPixels`. Writing one
+ * native packing needs no managed pixel arrays. In the Kotlin fallback, writing one
  * horizontal strip at a time bounds that scratch to `w * bandRows` ints (~a few MB) instead
  * of a single `IntArray(w*h)` — which for a full-res export (e.g. 36 MP → 144 MB) overflowed
  * the ~256 MB ART heap and OOMed the export (device-reported on a 36 MP source). Peak managed
@@ -38,7 +38,11 @@ fun simResultToBitmap(
     h: Int,
     colorSpace: ColorSpace = ColorSpace.SRGB,
 ): Bitmap {
-    val f = data.order(ByteOrder.nativeOrder()).asFloatBuffer()
+    // JNI knows a direct buffer's capacity but not its Java limit. Validate the window
+    // before allocating a destination or attempting either implementation.
+    require(w > 0 && h > 0 && w.toLong() * h <= data.remaining() / (3 * Float.SIZE_BYTES)) {
+        "Display buffer does not contain a complete RGB frame"
+    }
     // Tag the bitmap with the engine output space so the system color-manages it to the panel
     // (and embeds the right ICC on Bitmap.compress export) instead of assuming sRGB. native; no IntArray.
     val bmp = createTaggedBitmap(w, h, colorSpace)
@@ -46,12 +50,11 @@ fun simResultToBitmap(
         owned = bmp,
         dispose = { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() },
     ) { ownedBitmap ->
-        // #289: pack natively straight into the Bitmap's pixels when that is byte-identical
-        // to the loop below. Only for an sRGB-tagged (or untagged) bitmap: setPixels takes
-        // its ints as sRGB and converts them into the bitmap's own space, while the native
-        // pack writes the values as-is, so on a wide-gamut tag the two would differ.
+        // The scan already encoded into the destination tag, including wide RGB.
+        // Native RGBA_8888 is the desired raw write: setPixels alone would assume
+        // sRGB and apply an erroneous second transform on every non-sRGB bitmap.
         val packStartNs = System.nanoTime()
-        if (packsNativelyLikeSetPixels(ownedBitmap) && packNative(data, w, h, ownedBitmap)) {
+        if (data.isDirect && packNative(data, w, h, ownedBitmap)) {
             logDisplayPack("native", w, h, packStartNs)
             return@disposeOnFailure ownedBitmap
         }
@@ -59,37 +62,30 @@ fun simResultToBitmap(
         // budget (~4 MB = 1M floats) rather than the int one. Total managed scratch stays in the
         // same class as the single 4 MB IntArray this replaced, and stays independent of image
         // megapixels — the OOM note above still holds.
+        val f = data.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
         val bandRows = (1024 * 1024 / (w * 3)).coerceIn(1, h)
         val src = FloatArray(w * bandRows * 3)
         val strip = IntArray(w * bandRows)
-        var y = 0
-        while (y < h) {
-            val rows = minOf(bandRows, h - y)
-            val n = w * rows
-            // Bulk-read the strip instead of three bounds-checked FloatBuffer.get() per pixel.
-            // A device variant ladder put per-element buffer ops at ~51% of an equivalent
-            // per-pixel loop's cost, with sequential reads costing nothing once bulk
-            // (docs/research/perf-lab.md §16.9). This loop has no scatter, so that is the
-            // whole of the win here.
-            f.position(y * w * 3)
-            f.get(src, 0, n * 3)
-            packToArgb(src, strip, n)
-            ownedBitmap.setPixels(strip, 0, w, 0, y, w, rows)
-            y += rows
+        withEncodedBitmapRows(ownedBitmap, writable = true) { encoded ->
+            var y = 0
+            while (y < h) {
+                val rows = minOf(bandRows, h - y)
+                val n = w * rows
+                // Bulk-read the strip instead of three bounds-checked FloatBuffer.get() per pixel.
+                // A device variant ladder put per-element buffer ops at ~51% of an equivalent
+                // per-pixel loop's cost, with sequential reads costing nothing once bulk
+                // (docs/research/perf-lab.md §16.9). This loop has no scatter, so that is the
+                // whole of the win here.
+                f.position(y * w * 3)
+                f.get(src, 0, n * 3)
+                packToArgb(src, strip, n)
+                encoded.writeBand(y, strip, rows)
+                y += rows
+            }
         }
         logDisplayPack("kotlin", w, h, packStartNs)
         ownedBitmap
     }
-}
-
-/**
- * True when writing raw bytes into [bitmap] gives the same pixels as `setPixels`, which
- * treats its ints as sRGB and converts them into the bitmap's colour space (API 26+).
- */
-private fun packsNativelyLikeSetPixels(bitmap: Bitmap): Boolean {
-    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return true
-    val cs = bitmap.colorSpace ?: return true
-    return cs == android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
 }
 
 /** One line per converted frame, so #289's before/after is readable from logcat. */

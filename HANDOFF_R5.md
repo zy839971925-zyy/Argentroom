@@ -1,3 +1,5 @@
+> **Historical performance notes only.** For the current Argentroom source package, use [RELEASE_HANDOFF.md](RELEASE_HANDOFF.md).
+
 # HANDOFF — R5 (v1.1.0 / versionCode 22)
 
 Branch `perf/r5-export-pipeline`, rebased onto `main` a70d7e2 (fast-forward from `main`). Not released.

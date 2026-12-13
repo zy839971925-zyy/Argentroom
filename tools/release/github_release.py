@@ -89,6 +89,7 @@ class Config:
     assets_dir: pathlib.Path
     api_url: str
     upload_url: str
+    release_notes: str = ""
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -283,6 +284,10 @@ class Publisher:
         self.assets = tuple(assets)
         self.api = ApiClient(config)
         self.marker = f"<!-- argentroom-release-run:v2:{secrets.token_hex(32)} -->"
+        # Keep the unique run marker and the exact reviewed notes bound together.
+        # Never claim an edited draft, even when its tag and ID still match.
+        if config.release_notes:
+            self.marker += "\n\n" + config.release_notes
         self._owned_release_id: int | None = None
 
     @property
@@ -698,6 +703,12 @@ class Publisher:
             raise PublishError("stable release is marked prerelease")
         if release.get("immutable") is not True:
             raise PublishError("published release is not immutable")
+        if self.config.release_notes:
+            body = release.get("body")
+            if not isinstance(body, str) or not body.replace("\r\n", "\n").endswith(
+                "\n\n" + self.config.release_notes
+            ):
+                raise PublishError("published release notes differ from the reviewed file")
 
     def _cleanup_owned_draft(self, release_id: int) -> PublishError | None:
         try:
@@ -821,6 +832,27 @@ def _load_assets(directory: pathlib.Path) -> tuple[AssetSpec, ...]:
     return tuple(assets)
 
 
+def _read_notes(path: pathlib.Path, tag: str) -> str:
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 50_000:
+        raise PublishError("expected a regular UTF-8 release notes file up to 50 KB")
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as exc:
+        raise PublishError("cannot read release notes as UTF-8") from exc
+    required = (
+        f"Argentroom-{tag}.apk",
+        "Spektrafilm for Android",
+        "Akshay Sharma",
+        "https://github.com/thetechgeekko/Spektrafilm-android",
+        "Film modeling powered by",
+        "Andrea Volpato",
+        "https://github.com/andreavolpato/spektrafilm",
+    )
+    if any(fragment not in text for fragment in required):
+        raise PublishError("release notes need the canonical APK and both upstream credits")
+    return text
+
+
 def _build_config(
     args: argparse.Namespace, environ: Mapping[str, str]
 ) -> tuple[Config, tuple[AssetSpec, ...]]:
@@ -860,6 +892,7 @@ def _build_config(
             assets_dir=pathlib.Path(args.assets_dir),
             api_url=api_url,
             upload_url=upload_url,
+            release_notes=_read_notes(pathlib.Path(args.notes_file), tag) if args.notes_file else "",
         ),
         assets,
     )
@@ -872,6 +905,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--assets-dir", required=True)
+    parser.add_argument("--notes-file", help="Checked-in Markdown matching the reviewed tag")
     return parser
 
 

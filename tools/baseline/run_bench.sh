@@ -31,6 +31,14 @@ CHUNKS_PER_WORKER=${SPK_BENCH_CHUNKS_PER_WORKER:-0}
 # tolerance-bounded, its digests are NOT identity evidence). Default 0 = the Strict Exact CPU
 # route, which the committed baseline was captured on.
 GPU_EXPORT=${SPK_BENCH_GPU_EXPORT:-0}
+FAST_RENDER=${SPK_BENCH_FAST_RENDER:-$GPU_EXPORT}
+FAST_NOISE=${SPK_BENCH_FAST_NOISE:-$GPU_EXPORT}
+for toggle in "$BYPASS_CACHE" "$GPU_EXPORT" "$FAST_RENDER" "$FAST_NOISE"; do
+  case "$toggle" in 0|1) ;; *) echo "run_bench: expected 0 or 1 for route switches" >&2; exit 2 ;; esac
+done
+if [ "$GPU_EXPORT" = 0 ] && [ "$FAST_NOISE" = 1 ]; then
+  echo "run_bench: fast noise requires a GPU export request" >&2; exit 2
+fi
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # adb is a native binary: hand it native paths for LOCAL files (on Git Bash a /c/...
@@ -43,7 +51,9 @@ DEVICE_DIR=/sdcard/Android/data/$PKG/files
 # variables break a Windows python invoked with a /c/... path, so scope them to adb only.
 # ...and the inverse: a caller that exported those variables globally would break python
 # on Git Bash, so python is invoked with them removed.
-py_() { env -u MSYS2_ARG_CONV_EXCL -u MSYS_NO_PATHCONV python "$@"; }
+PYTHON=python3
+command -v "$PYTHON" >/dev/null || PYTHON=python
+py_() { env -u MSYS2_ARG_CONV_EXCL -u MSYS_NO_PATHCONV "$PYTHON" "$@"; }
 
 adb_() {
   if [ -n "$SERIAL" ]; then
@@ -93,13 +103,10 @@ adb_ shell am instrument -w -r -e ticket177_phase prepare \
 adb_ push "$(host_path "$SOURCE")" "$DEVICE_SOURCE" >/dev/null
 adb_ push "$(host_path "$CORPUS")" "$DEVICE_DIR/bench-corpus.json" >/dev/null
 
-# Timing automation makes the engine emit spk.stage_timings.v1 for every render; the
-# logcat capture below is the native-stage half of the reconciliation evidence.
-adb_ shell setprop log.tag.SpektraTiming VERBOSE || true
-# A gate capture can run for hours; the default ring buffer would evict the earliest
-# stage-timing lines long before the post-run logcat dump reads them.
-adb_ logcat -G 16M || true
-adb_ logcat -c || true
+# Capture only Spektra records from this run; do not clear unrelated system
+# logs, resize the phone's global ring buffer or change device properties.
+# The engine emits human-readable per-render stage/route lines unconditionally.
+START_S=$(adb_ shell date +%s | tr -d '\r')
 
 adb_ shell am force-stop $PKG
 if [ "${SPK_BENCH_DETACH:-0}" = "1" ]; then
@@ -120,6 +127,8 @@ if [ "${SPK_BENCH_DETACH:-0}" = "1" ]; then
     -e ticket177_parallel_pool $PARALLEL_POOL \
     -e ticket177_chunks_per_worker $CHUNKS_PER_WORKER \
     -e ticket177_gpu_export $GPU_EXPORT \
+    -e ticket177_fast_render $FAST_RENDER \
+    -e ticket177_fast_noise $FAST_NOISE \
     -e ticket177_expect_app_sha256 $APP_SHA \
     $PKG.test/$PKG.ReleaseCandidateSmokeInstrumentation \
     > /data/local/tmp/t177-instr.txt 2>&1 &" </dev/null
@@ -145,6 +154,8 @@ else
     -e ticket177_parallel_pool "$PARALLEL_POOL" \
     -e ticket177_chunks_per_worker "$CHUNKS_PER_WORKER" \
     -e ticket177_gpu_export "$GPU_EXPORT" \
+    -e ticket177_fast_render "$FAST_RENDER" \
+    -e ticket177_fast_noise "$FAST_NOISE" \
     -e ticket177_expect_app_sha256 "$APP_SHA" \
     $PKG.test/$PKG.ReleaseCandidateSmokeInstrumentation | tee "$OUT/instrumentation.txt"
 fi
@@ -154,7 +165,7 @@ grep -a "TICKET177_BENCH: PASS" "$OUT/instrumentation.txt" >/dev/null || {
   exit 1
 }
 
-adb_ logcat -d -s Spektra:I > "$OUT/stage-timings.log" || true
+adb_ logcat -d -T "$START_S.000" -s Spektra:I > "$OUT/stage-timings.log" || true
 rm -rf "$OUT/capture"
 # Pull into a path that does not exist yet: adb would otherwise nest the device
 # directory inside it and the report would look for a file one level up.
@@ -167,7 +178,8 @@ GATE=()
 GATE_RUNS=$(py_ -c "import json,sys;print(json.load(open(sys.argv[1]))['protocol']['gate_runs'])" \
   "$CORPUS")
 # A stress source is never gated, whatever its run count.
-[ -z "${SPK_BENCH_SOURCE:-}" ] && [ "$RUNS" -ge "$GATE_RUNS" ] && GATE=(--gate)
+# The legacy SLO gates only cached requests, not full uncached renders.
+[ -z "${SPK_BENCH_SOURCE:-}" ] && [ "$BYPASS_CACHE" = 0 ] && [ "$RUNS" -ge "$GATE_RUNS" ] && GATE=(--gate)
 py_ "$REPO/tools/baseline/bench_report.py" "$OUT/capture/capture.json" \
   --expect-app-sha256 "$APP_SHA" --corpus "$CORPUS" \
   --markdown "$OUT/report.md" "${GATE[@]}"

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_800t_proof">Compare highlights on this photo</string>
+    <string name="sp_800t_proof_current">800T · Current: %1$s EV</string>
+    <string name="sp_800t_proof_tip">Grain-free drafts compare brightness. A halo can remain at 0 EV. Judge its edges in the main preview.</string>
+    <string name="sp_800t_proof_apply">Use %1$d EV</string>
+    <string name="sp_800t_proof_failed">Preview unavailable</string>
+    <string name="sp_800t_proof_ev">%1$d EV</string>
+</resources>

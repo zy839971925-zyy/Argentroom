@@ -15,7 +15,10 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -26,7 +29,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 
 /** How much of the phone's photos the app may read. */
 internal enum class GalleryAccess { FULL, PARTIAL, NONE }
@@ -36,7 +40,7 @@ internal data class GalleryListing(val entries: List<LibraryEntry>, val aspects:
 
 internal fun interface GalleryLister {
     /** Blocking; called on the IO dispatcher. */
-    fun list(): GalleryListing
+    fun list(signal: CancellationSignal): GalleryListing
 }
 
 internal data class GalleryUiState(
@@ -98,7 +102,7 @@ internal object PhoneGallery {
 
     fun androidLister(context: Context): GalleryLister {
         val app = context.applicationContext
-        return GalleryLister {
+        return GalleryLister { signal ->
             val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
             } else {
@@ -115,40 +119,85 @@ internal object PhoneGallery {
                 MediaStore.Images.Media.HEIGHT,
                 COLUMN_ORIENTATION,
             )
-            val rows = ArrayList<LibraryEntry>()
-            val aspects = HashMap<String, Float>()
-            app.contentResolver.query(
-                collection,
-                projection,
-                null,
-                null,
-                "${MediaStore.Images.Media.DATE_MODIFIED} DESC",
-            )?.use { c ->
-                val id = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                val name = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-                val mime = c.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
-                val taken = c.getColumnIndexOrThrow(COLUMN_DATE_TAKEN)
-                val modified = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
-                val size = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
-                val width = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
-                val height = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
-                val orientation = c.getColumnIndexOrThrow(COLUMN_ORIENTATION)
-                while (c.moveToNext() && rows.size < MAX_FRAMES) {
-                    val uri = ContentUris.withAppendedId(collection, c.getLong(id)).toString()
-                    // Date taken (ms) when the camera wrote one, else the file's date (s).
-                    val ms = if (!c.isNull(taken) && c.getLong(taken) > 0L) c.getLong(taken) else c.getLong(modified) * 1000L
-                    rows += LibraryEntry(
-                        documentUri = uri,
-                        name = c.getString(name) ?: uri.substringAfterLast('/'),
-                        mimeType = c.getString(mime),
-                        modifiedMs = ms,
-                        sizeBytes = if (c.isNull(size)) -1L else c.getLong(size),
-                    )
-                    aspectOf(c.getInt(width), c.getInt(height), c.getInt(orientation))?.let { aspects[uri] = it }
+            fun query(columns: Array<String>) = app.contentResolver.query(
+                collection, columns, null, null, "${MediaStore.Images.Media.DATE_MODIFIED} DESC", signal,
+            )
+            val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    query(arrayOf(*projection, MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.VOLUME_NAME))
+                } catch (_: IllegalArgumentException) {
+                    // An older vendor provider can reject the optional revision columns.
+                    signal.throwIfCanceled()
+                    query(projection)
+                }
+            } else {
+                query(projection)
+            } ?: error("provider returned no cursor")
+            cursor.use {
+                readRows(collection, it, signal, restricted = access(app) != GalleryAccess.FULL) { volume ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        runCatching { MediaStore.getVersion(app, volume) }.getOrNull()
+                    } else null
                 }
             }
-            GalleryListing(libraryEntriesOf(rows), aspects)
         }
+    }
+
+    /** A volume can be rebuilt with reused ids and generations. Read its epoch once per query. */
+    internal fun readRows(
+        collection: Uri,
+        c: Cursor,
+        signal: CancellationSignal,
+        restricted: Boolean = false,
+        version: (String) -> String?,
+    ): GalleryListing {
+        val id = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+        val name = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+        val mime = c.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
+        val taken = c.getColumnIndexOrThrow(COLUMN_DATE_TAKEN)
+        val modified = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+        val size = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+        val width = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+        val height = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+        val orientation = c.getColumnIndexOrThrow(COLUMN_ORIENTATION)
+        val generation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            c.getColumnIndex(MediaStore.MediaColumns.GENERATION_MODIFIED)
+        } else -1
+        val volume = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            c.getColumnIndex(MediaStore.MediaColumns.VOLUME_NAME)
+        } else -1
+        val rows = ArrayList<LibraryEntry>()
+        val aspects = HashMap<String, Float>()
+        val versions = HashMap<String, String?>()
+        val scope = LibraryRevision.ListingScope()
+        while (rows.size < MAX_FRAMES) {
+            signal.throwIfCanceled()
+            if (!c.moveToNext()) break
+            if (c.isNull(id)) continue
+            val uri = ContentUris.withAppendedId(collection, c.getLong(id)).toString()
+            val seconds = if (c.isNull(modified)) 0L else c.getLong(modified)
+            val modifiedMs = if (seconds in 1L..(Long.MAX_VALUE / 1000L)) seconds * 1000L else 0L
+            val gen = if (generation < 0 || c.isNull(generation)) null else c.getLong(generation).takeIf { it >= 0L }
+            val owner = if (volume < 0) null else c.getString(volume)?.takeIf { it.isNotBlank() }
+            val epoch = if (restricted || gen == null || owner == null) null else {
+                if (owner !in versions) versions[owner] = version(owner)?.takeIf { it.isNotBlank() }
+                versions[owner]
+            }
+            val rev = LibraryRevision(
+                modifiedMs, gen, epoch, owner ?: collection.toString(), listing = if (epoch == null) scope else null,
+            )
+            rows += LibraryEntry(
+                documentUri = uri,
+                name = c.getString(name) ?: uri.substringAfterLast('/'),
+                mimeType = c.getString(mime),
+                modifiedMs = if (!c.isNull(taken) && c.getLong(taken) > 0L) c.getLong(taken) else modifiedMs,
+                sizeBytes = if (c.isNull(size)) -1L else c.getLong(size),
+                sourceRevision = rev,
+            )
+            aspectOf(c.getInt(width), c.getInt(height), c.getInt(orientation))?.let { aspects.putIfAbsent(uri, it) }
+        }
+        signal.throwIfCanceled()
+        return GalleryListing(libraryEntriesOf(rows), aspects)
     }
 }
 
@@ -161,7 +210,8 @@ internal class GalleryViewModel(
     private val lister: GalleryLister,
     private val access: () -> GalleryAccess,
     private val io: CoroutineDispatcher,
-    private val hasEdit: (documentUri: String) -> Boolean = { false },
+    private val hasEdit: LibraryEditLookup = LibraryEditLookup { false },
+    private val onAccessLimited: () -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(GalleryUiState(access = runCatching(access).getOrDefault(GalleryAccess.NONE)))
     val state: StateFlow<GalleryUiState> = _state.asStateFlow()
@@ -174,38 +224,49 @@ internal class GalleryViewModel(
 
     private var loadJob: Job? = null
 
+    private fun clearRows(now: GalleryAccess, failed: Boolean = false) {
+        _selection.value = emptySet()
+        _aspects.value = emptyMap()
+        _state.value = GalleryUiState(access = now, failed = failed)
+        onAccessLimited()
+    }
+
     fun refresh() {
-        val now = runCatching(access).getOrDefault(GalleryAccess.NONE)
-        if (now == GalleryAccess.NONE) {
-            loadJob?.cancel()
-            _selection.value = emptySet()
-            _aspects.value = emptyMap()
-            _state.value = GalleryUiState(access = now)
-            return
-        }
-        _state.value = _state.value.copy(access = now, loading = true, failed = false)
         loadJob?.cancel()
+        val now = runCatching(access).getOrDefault(GalleryAccess.NONE)
+        // Partial → partial can mean an entirely different set of photos. Remove the
+        // previous frames before a slow provider starts, not only once it answers.
+        if (now != GalleryAccess.FULL || now != _state.value.access) clearRows(now)
+        if (now == GalleryAccess.NONE) return
+        _state.value = _state.value.copy(access = now, loading = true, failed = false)
         loadJob = viewModelScope.launch {
-            val listing = withContext(io) {
-                runCatching {
-                    val raw = lister.list()
-                    raw.copy(
-                        entries = raw.entries.map { entry ->
-                            val edited = runCatching { hasEdit(entry.documentUri) }.getOrDefault(false)
-                            if (edited) entry.copy(edited = true) else entry
-                        },
-                    )
+            val owner = coroutineContext[Job]
+            val listing = try {
+                readFromProvider(io) { signal ->
+                    val raw = lister.list(signal)
+                    signal.throwIfCanceled()
+                    raw.copy(entries = markEdited(raw.entries, owner, hasEdit))
                 }
-            }.onFailure { Diag.w("gallery listing failed: ${it.message}") }.getOrNull()
-            if (listing == null) {
-                _state.value = GalleryUiState(access = now, failed = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Diag.w("gallery listing failed: ${failure.javaClass.simpleName}")
+                null
+            }
+            ensureActive()
+            val granted = runCatching(access).getOrDefault(GalleryAccess.NONE)
+            if (listing == null || granted != now) {
+                clearRows(granted, failed = granted != GalleryAccess.NONE)
                 return@launch
             }
             _aspects.value = listing.aspects
-            val present = listing.entries.mapTo(HashSet()) { it.documentUri }
-            _selection.value = _selection.value.filterTo(LinkedHashSet()) { it in present }
+            _selection.value = retainedSelection(_selection.value, listing.entries, _state.value.entries)
             _state.value = GalleryUiState(access = now, entries = listing.entries)
         }
+    }
+
+    fun retainVisible(shown: List<LibraryEntry>) {
+        _selection.value = retainedSelection(_selection.value, shown)
     }
 
     fun toggleSelected(uri: String) {

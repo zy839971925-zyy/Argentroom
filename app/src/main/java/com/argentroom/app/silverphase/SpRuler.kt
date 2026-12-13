@@ -16,12 +16,11 @@ import com.argentroom.app.library.*
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -67,57 +67,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
-
-/** ToolRulerScale.swift. */
-internal object SpRulerScale {
-    const val SPACING_DP = 12f
-
-    fun step(lo: Double, hi: Double): Double {
-        val raw = maxOf(0.0001, (hi - lo) / 40.0)
-        val scale = 10.0.pow(floor(log10(raw)))
-        return (listOf(1.0, 2.0, 2.5, 5.0, 10.0).firstOrNull { it * scale >= raw - 1e-10 } ?: 10.0) * scale
-    }
-
-    fun quantized(v: Double, lo: Double, hi: Double, resolution: Double): Double {
-        val bounded = v.coerceIn(lo, hi)
-        val rounded = (bounded / resolution).roundToLong() * resolution
-        return rounded.coerceIn(lo, hi)
-    }
-
-    private fun Double.roundToLong(): Long = kotlin.math.round(this).toLong()
-
-    fun majorStep(minor: Double): Double {
-        if (abs(minor - 1.0 / 3) < 1e-8) return 1.0
-        val raw = minor * 4
-        val scale = 10.0.pow(floor(log10(raw)))
-        return (listOf(1.0, 2.0, 5.0, 10.0).firstOrNull { it * scale >= raw - 1e-10 } ?: 10.0) * scale
-    }
-
-    data class Tick(val value: Double, val major: Boolean)
-
-    fun ticks(visLo: Double, visHi: Double, lo: Double, hi: Double, step: Double, anchor: Double): List<Tick> {
-        val marks = listOf(lo, hi, anchor).filter { it in lo..hi }.distinct()
-        val first = ceil(maxOf(lo, visLo) / step - 1e-9).toInt()
-        val last = floor(minOf(hi, visHi) / step + 1e-9).toInt()
-        val major = majorStep(step)
-        val out = ArrayList<Tick>()
-        if (first <= last) for (i in first..last) {
-            val v = i * step
-            // Replace a nearby minor line with the exact default marker.
-            if (marks.any { abs(it - v) < step * 0.45 }) continue
-            out += Tick(v, abs(v / major - kotlin.math.round(v / major)) < 1e-7)
-        }
-        out += marks.filter { it in visLo..visHi }.map { Tick(it, true) }
-        return out.sortedBy { it.value }
-    }
-}
 
 /**
  * The ruler itself. [value] is the committed value; while dragging the ruler shows its own
@@ -141,15 +95,19 @@ internal fun SpTickRuler(
     val view = LocalView.current
     val density = LocalDensity.current
     val spacingPx = with(density) { SpRulerScale.SPACING_DP.dp.toPx() }
-    val unitsPerTick = step ?: SpRulerScale.step(lo, hi)
+    val unitsPerTick = step ?: remember(lo, hi) { SpRulerScale.step(lo, hi) }
+    val majorUnit = remember(unitsPerTick) { SpRulerScale.majorStep(unitsPerTick) }
+    val mask = remember {
+        Brush.horizontalGradient(
+            0f to Color.Transparent, 0.18f to SpStyle.ink, 0.82f to SpStyle.ink, 1f to Color.Transparent,
+        )
+    }
     var interaction by remember { mutableStateOf<Double?>(null) }
     var overscroll by remember { mutableFloatStateOf(0f) }
     var highlightDir by remember { mutableFloatStateOf(0f) }
     val highlight = remember { Animatable(0f) }
     val settle = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    // settle.value is read only in the draw lambda below (no recomposition per settle frame).
-    val shownBase = (interaction ?: value) + overscroll
     val currentValue by rememberUpdatedState(value)
     val currentPreview by rememberUpdatedState(onPreview)
     val currentDragging by rememberUpdatedState(onDragging)
@@ -164,12 +122,14 @@ internal fun SpTickRuler(
         if (wasDragging) currentDragging(false)
     }
     // A control that disappears mid-drag must end the continuous edit (iOS onDisappear).
-    DisposableEffect(Unit) { onDispose { if (dragStart != null) currentDragging(false) } }
+    DisposableEffect(enabled, lo, hi, anchor, unitsPerTick, resolution, spacingPx) {
+        onDispose { if (dragStart != null) endInteraction() }
+    }
 
     Canvas(
         modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .pointerInput(enabled, lo, hi, anchor, unitsPerTick) {
+            .pointerInput(enabled, lo, hi, anchor, unitsPerTick, resolution, spacingPx) {
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = {
@@ -180,10 +140,13 @@ internal fun SpTickRuler(
                         scope.launch { settle.snapTo(0f) }
                     },
                     onDragEnd = {
-                        val target = SpRulerScale.quantized(interaction ?: currentValue, lo, hi, resolution)
-                        val from = (interaction ?: currentValue) + overscroll - target
+                        val last = interaction ?: currentValue
+                        val target = SpRulerScale.quantized(last, lo, hi, resolution)
+                        val from = last + overscroll - target
                         dragStart = null; interaction = null; overscroll = 0f; lastStep = null
-                        currentPreview(target)
+                        // The final tick was normally delivered live. Finish the
+                        // interaction, but do not send the same recipe change twice.
+                        if (target != last) currentPreview(target)
                         currentDragging(false)
                         SpHaptics.release(view)
                         // Precision release: no velocity projection, no overshoot (ToolTickRuler.swift:1-3).
@@ -203,16 +166,15 @@ internal fun SpTickRuler(
                     val prev = interaction ?: currentValue
                     if (abs(clamped - prev) > 0.0001) {
                         highlightDir = if (clamped > prev) 1f else -1f
-                        scope.launch { highlight.snapTo(1f) }
+                        if (highlight.value < 1f) scope.launch { highlight.snapTo(1f) }
                     }
                     interaction = clamped
-                    currentPreview(clamped)
+                    if (clamped != prev) currentPreview(clamped)
                     val excess = proposed - clamped
                     overscroll = (excess / (1 + abs(excess) / (unitsPerTick * 2)) * 0.2).toFloat()
                     val s = (clamped / unitsPerTick).roundToInt()
                     if (s != lastStep) {
                         val tick = kotlin.math.round(clamped / unitsPerTick) * unitsPerTick
-                        val majorUnit = SpRulerScale.majorStep(unitsPerTick)
                         val major = abs(clamped - anchor) < resolution / 2 ||
                             abs(tick / majorUnit - kotlin.math.round(tick / majorUnit)) < 1e-7
                         SpHaptics.tick(view, major)
@@ -229,33 +191,29 @@ internal fun SpTickRuler(
                 })
             },
     ) {
-        val shown = shownBase + settle.value
+        val shown = (interaction ?: value) + overscroll + settle.value
         val length = size.width
         val center = length / 2
         val half = (length / (2 * spacingPx) + 1) * unitsPerTick
-        val ticks = SpRulerScale.ticks(shown - half, shown + half, lo, hi, unitsPerTick, anchor)
         val baseAlpha = if (enabled) 1f else 0.35f
-        for (t in ticks) {
-            val x = (center + (t.value - shown) / unitsPerTick * spacingPx).toFloat()
-            val past = (center - x) * highlightDir
+        val emphasis = highlight.value
+        val direction = highlightDir
+        SpRulerScale.forEachTick(shown - half, shown + half, lo, hi, unitsPerTick, anchor, majorUnit) { v, major ->
+            val x = (center + (v - shown) / unitsPerTick * spacingPx).toFloat()
+            val past = (center - x) * direction
             val prox = if (past >= 0) maxOf(0f, 1f - past / (spacingPx * 1.25f)) else 0f
-            val hl = prox * prox * (3 - 2 * prox) * highlight.value
-            val baseH = (if (t.major) 20.dp else 12.dp).toPx()
-            val baseW = (if (t.major) 1.8.dp else 1.2.dp).toPx()
+            val hl = prox * prox * (3 - 2 * prox) * emphasis
+            val baseH = (if (major) 20.dp else 12.dp).toPx()
+            val baseW = (if (major) 1.8.dp else 1.2.dp).toPx()
             val h = baseH + (22.dp.toPx() - baseH) * hl
             val w = baseW + (3.dp.toPx() - baseW) * hl
             val tl = Offset(x - w / 2, size.height - h)
-            val tickColor = SpStyle.primary.copy(alpha = (if (t.major) 0.6f else 0.3f) * (1 - hl) * baseAlpha)
+            val tickColor = SpStyle.primary.copy(alpha = (if (major) 0.6f else 0.3f) * (1 - hl) * baseAlpha)
             drawRoundRect(tickColor, tl, Size(w, h), CornerRadius(w / 2))
             if (hl > 0f) drawRoundRect(SpStyle.accent.copy(alpha = hl), tl, Size(w, h), CornerRadius(w / 2))
         }
         // Edge fade: 0 -> 18% -> 82% -> 100%, as the iOS LinearGradient mask.
-        drawRect(
-            Brush.horizontalGradient(
-                0f to Color.Transparent, 0.18f to SpStyle.ink, 0.82f to SpStyle.ink, 1f to Color.Transparent,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
+        drawRect(mask, blendMode = BlendMode.DstIn)
         // Fixed pointer: 3x22 capsule at the bottom centre, with a soft accent glow.
         val pw = 3.dp.toPx(); val ph = 22.dp.toPx()
         drawRoundRect(
@@ -292,10 +250,18 @@ internal fun SpRulerRow(
 ) {
     var helpOpen by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Double?>(null) }
-    var entering by remember { mutableStateOf(false) }
+    var entering by remember(enabled, title) { mutableStateOf(false) }
     var entry by remember { mutableStateOf("") }
     val resolution = 10.0.pow(-fractionDigits)
     val shown = preview ?: value
+    // Draw a short mark on changed settings. It opens out during a drag or
+    // numeric edit, then contracts on release and clears on a reset. Only
+    // the focus state animates: the readout and the underlying value never lag.
+    val reduce = LocalSpReduceMotion.current
+    val markTarget = SpControlFeedback.mark(shown, defaultValue, resolution, preview != null || entering, enabled)
+    val mark = animateFloatAsState(
+        markTarget, if (reduce) SpMotion.snap() else SpMotion.easeOut(160), label = "rulerEditMark",
+    )
     // The ruler's range always contains the default (ProcessControls.number).
     val rLo = minOf(lo, defaultValue); val rHi = maxOf(hi, defaultValue)
     Column(
@@ -308,11 +274,19 @@ internal fun SpRulerRow(
             SpHelpLabel(title, help, helpOpen, { helpOpen = !helpOpen }, Modifier.weight(1f))
             Box(
                 Modifier.widthIn(min = SpDesign.hitSize).height(SpDesign.iosHitSize)
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
+                    .drawBehind {
+                        val fraction = SpControlFeedback.fraction(markTarget, mark.value, reduce)
+                        if (fraction > 0f) {
+                            val w = size.width * fraction
+                            val h = 2.dp.toPx()
+                            val x = if (layoutDirection == LayoutDirection.Rtl) 0f else size.width - w
+                            drawRoundRect(
+                                SpStyle.accent, Offset(x, size.height - 6.dp.toPx()),
+                                Size(w, h), CornerRadius(h / 2f),
+                            )
+                        }
+                    }
+                    .spPressable(enabled = enabled, pressedScale = 0.96f) {
                         onInteraction(false)
                         entry = formatFixed(value, fractionDigits); entering = true
                     }
@@ -328,7 +302,7 @@ internal fun SpRulerRow(
             onPreview = { preview = it; onValue(it) },
             onDragging = { dragging -> if (!dragging) preview = null; onInteraction(dragging) },
             onReset = { preview = null; onReset() },
-            // The whole 48dp strip takes the horizontal drag: no need to hit a tick.
+            // The whole strip takes the horizontal drag: no need to hit a tick.
             modifier = Modifier.fillMaxWidth().height(SpDesign.iosHitSize)
                 .semantics {
                     contentDescription = title
@@ -350,28 +324,28 @@ internal fun SpRulerRow(
         SpRulerHelp(helpOpen, help)
     }
     if (entering) {
+        val typed = SpRulerScale.parseEntry(entry, entryLo, entryHi)
         AlertDialog(
             onDismissRequest = { entering = false },
             title = { Text(spS(com.argentroom.app.R.string.sp_enter_value, title)) },
             text = {
                 Column {
                     OutlinedTextField(
-                        entry, { entry = it }, singleLine = true,
+                        entry, { entry = it }, singleLine = true, isError = typed == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     Text(
                         spS(com.argentroom.app.R.string.sp_range, trimNumber(entryLo), trimNumber(entryHi)), style = SpDesign.help,
-                        color = SpStyle.secondaryText, modifier = Modifier.padding(top = 8.dp),
+                        color = if (typed == null) androidx.compose.material3.MaterialTheme.colorScheme.error else SpStyle.secondaryText,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             },
             confirmButton = {
-                TextButton({
+                TextButton(enabled = typed != null, onClick = {
                     entering = false
                     onInteraction(false)
-                    entry.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }?.let {
-                        onValue(it.coerceIn(entryLo, entryHi))
-                    }
+                    typed?.let(onValue)
                 }) { Text(spS(com.argentroom.app.R.string.sp_ok)) }
             },
             dismissButton = { TextButton({ entering = false }) { Text(spS(com.argentroom.app.R.string.sp_cancel)) } },

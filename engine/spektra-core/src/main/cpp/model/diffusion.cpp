@@ -1342,12 +1342,13 @@ void apply_diffusion_filter_um(double* raw, int w, int h,
     });
 }
 
-double highlight_boost_max(const double* raw, int w, int h) {
+template <typename Sample>
+static double highlight_boost_max_impl(const Sample* raw, int w, int h) {
     if (w <= 0 || h <= 0) return 0.0;
     std::vector<double> row_max(static_cast<size_t>(h));
     parallel_for_weighted(0, h, w * 3, [&](int lo, int hi) {
         for (int y = lo; y < hi; ++y) {
-            const double* row = raw + static_cast<size_t>(y) * w * 3;
+            const Sample* row = raw + static_cast<size_t>(y) * w * 3;
             double m = row[0];
             for (int i = 1; i < w * 3; ++i)
                 if (row[i] > m) m = row[i];
@@ -1358,6 +1359,14 @@ double highlight_boost_max(const double* raw, int w, int h) {
     for (int y = 1; y < h; ++y)
         if (row_max[static_cast<size_t>(y)] > max_raw) max_raw = row_max[static_cast<size_t>(y)];
     return max_raw;
+}
+
+double highlight_boost_max(const double* raw, int w, int h) {
+    return highlight_boost_max_impl(raw, w, h);
+}
+
+double highlight_boost_max_f32(const float* raw, int w, int h) {
+    return highlight_boost_max_impl(raw, w, h);
 }
 
 void apply_highlight_boost(double* raw, int w, int h, const HalationParams& params,

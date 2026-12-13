@@ -197,6 +197,16 @@ void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
 // soon as the layers have been accumulated (before micro-structure and blur),
 // which takes the 9-channel buffer out of the rest of the stage's peak (#300).
 
+// Fast GPU export only. Same nine-cell model and final blur as the staged
+// route, but the interpolated cells never leave the device. `scratch` must be
+// a separate width * height * 3 plane. `out` may be either scratch or density.
+// On refusal only scratch can be dirty; the source remains safe to retry.
+bool try_gpu_grain_layers(const float* density, int width, int height,
+                          const float* normalized_curves, const float* raw_layers,
+                          int points, bool positive, const double* density_max_layers,
+                          double pixel_size_um, const GrainParams& grain,
+                          float* scratch, float* out);
+
 // apply_grain_to_density(density_cmy, ...): the non-sublayer grain path.
 //
 //   density_min = grain.density_min

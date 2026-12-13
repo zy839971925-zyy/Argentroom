@@ -1,0 +1,63 @@
+/* Argentroom · one in-memory readout for a single-photo export. GPLv3. */
+package com.argentroom.app.export
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Only numbers and fixed labels cross this boundary. Never hold an outcome, URI, bitmap or error. */
+internal sealed interface ExportReading {
+    data object Running : ExportReading
+    data object Cancelled : ExportReading
+    data object Failed : ExportReading
+    data object Unconfirmed : ExportReading
+    data object SavedWithoutTiming : ExportReading
+
+    data class Saved(
+        val format: ExportFormat,
+        val route: EditorExportTrace.Route,
+        val joined: Boolean,
+        val decoded: Pixels?,
+        val rendered: Pixels?,
+        val output: Pixels?,
+        val toSaveMs: Long,
+        val afterSaveMs: Long,
+        val steps: List<Section>,
+    ) : ExportReading
+
+    data class Pixels(val width: Int, val height: Int)
+    data class Section(val part: Part, val ms: Long)
+    enum class Part { PREPARE, WAIT, READ, RENDER, FINISH, CACHE, WRITE }
+}
+
+/**
+ * Called only for admitted jobs and their matching terminal generation under the runtime
+ * lock. A rejected launch changes nothing. Batch, pair and camera jobs retire an old card.
+ * Clearing during work changes Running to null; that result cannot revive the cleared card.
+ */
+internal class ExportReadingSlot {
+    private val current = MutableStateFlow<ExportReading?>(null)
+    val value: StateFlow<ExportReading?> = current.asStateFlow()
+
+    fun begin(singlePhoto: Boolean) {
+        current.value = if (singlePhoto) ExportReading.Running else null
+    }
+
+    fun complete(outcome: ExportTerminalOutcome, saved: ExportReading.Saved?) {
+        val terminal = when (outcome) {
+            is ExportTerminalOutcome.Success -> saved ?: ExportReading.SavedWithoutTiming
+            is ExportTerminalOutcome.Cancelled -> ExportReading.Cancelled
+            is ExportTerminalOutcome.Failure -> {
+                if (outcome.cause is ExportReconciliationPendingException) ExportReading.Unconfirmed
+                else ExportReading.Failed
+            }
+        }
+        current.compareAndSet(ExportReading.Running, terminal)
+    }
+
+    fun clear() {
+        current.value = null
+    }
+}
+
+internal val sessionExportTiming = ExportReadingSlot()

@@ -1,0 +1,1141 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Adapted from Spektrafilm for Android, Akshay Sharma, bb53c80ab81f6f1d885ff613f4218f83c6c87f65.
+# Argentroom: explicit main-only dispatch, unsigned preflight by default, 64-bit
+# package contract, software GPU checks, separate signing and publication jobs.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable version matching app/build.gradle.kts (e.g. v1.3.0)"
+        type: string
+        required: true
+      publish:
+        description: "Sign and publish the reviewed, already-tagged main commit"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: argentroom-release
+  cancel-in-progress: false
+
+env:
+  PUBLISH: ${{ inputs.publish }}
+
+jobs:
+  resolve-release:
+    name: Verify reviewed main and version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate tag and resolve commit
+        id: resolve
+        env:
+          VERSION: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY" != zy839971925-zyy/Argentroom || "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run Release on the official main branch."
+            exit 1
+          fi
+          bash tools/release/check_tag_state.sh
+          test -s "docs/releases/$VERSION.md"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Release: $VERSION at $RELEASE_SHA. Publish: $PUBLISH." >> "$GITHUB_STEP_SUMMARY"
+
+  qualify-libraw:
+    name: Reproduce official LibRaw source and relink materials
+    needs: resolve-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      run_id: ${{ steps.qualification-receipt.outputs.run_id }}
+      run_attempt: ${{ steps.qualification-receipt.outputs.run_attempt }}
+      source_sha: ${{ steps.qualification-receipt.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-release.outputs.sha }}
+          persist-credentials: false
+      - name: Verify the elected route, authenticated source and deterministic bundle
+        run: |
+          set -euo pipefail
+          tool=tools/compliance/libraw_bundle.py
+          python3 "$tool" audit-route --repo-root . --require-resolved
+          archive="$RUNNER_TEMP/LibRaw-0.22.2.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
+            https://www.libraw.org/data/LibRaw-0.22.2.tar.gz -o "$archive"
+          echo "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa  $archive" | sha256sum -c -
+          for copy in first second; do
+            python3 "$tool" build --repo-root . --archive "$archive" \
+              --output "$RUNNER_TEMP/$copy.zip" --sbom-output "$RUNNER_TEMP/$copy.spdx.json"
+          done
+          cmp "$RUNNER_TEMP/first.zip" "$RUNNER_TEMP/second.zip"
+          cmp "$RUNNER_TEMP/first.spdx.json" "$RUNNER_TEMP/second.spdx.json"
+          python3 "$tool" verify --repo-root . --bundle "$RUNNER_TEMP/first.zip" --require-resolved
+
+      - name: Emit current-attempt LibRaw qualification receipt
+        id: qualification-receipt
+        env:
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+            echo "source_sha=$RELEASE_SHA"
+          } >> "$GITHUB_OUTPUT"
+
+  # Keep the release gate structurally identical to CI by calling the same
+  # committed runner. It covers JNI safety helpers + engine C cancellation ABI,
+  # bounded tc_lut-cache lifetime/admission, fork/join exception containment,
+  # and writer tests; the actual Android JNI bridge runs on API 35 before publish.
+  qualify-native-safety:
+    name: Qualify engine, writers and software Vulkan
+    needs: resolve-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      run_id: ${{ steps.qualification-receipt.outputs.run_id }}
+      run_attempt: ${{ steps.qualification-receipt.outputs.run_attempt }}
+      source_sha: ${{ steps.qualification-receipt.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-release.outputs.sha }}
+          persist-credentials: false
+
+      - name: Run shared host-native sanitizer qualification
+        working-directory: ${{ github.workspace }}
+        env:
+          ASAN_OPTIONS: abort_on_error=1:detect_leaks=1:strict_string_checks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:report_signal_unsafe=0
+        run: |
+          set -euo pipefail
+          bash tools/release/run_native_safety.sh
+
+      - name: Run software Vulkan regression checks
+        env:
+          JOBS: "2"
+          LP_NUM_THREADS: "2"
+          SPK_NUM_THREADS: "2"
+          SPK_GPU_VALIDATE: "1"
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan-dev vulkan-validationlayers
+          bash tools/gpu_gates/run_gpu_gates.sh "$RUNNER_TEMP/gpu-gates"
+
+      - name: Emit current-attempt native safety qualification receipt
+        id: qualification-receipt
+        env:
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+            echo "source_sha=$RELEASE_SHA"
+          } >> "$GITHUB_OUTPUT"
+
+  build-release-candidate:
+    name: Build unsigned release candidate
+    needs: [resolve-release, qualify-libraw, qualify-native-safety]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      JOBS: "2"
+      SPK_NUM_THREADS: "2"
+    outputs:
+      artifact_id: ${{ steps.candidate-upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.candidate-upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-release.outputs.sha }}
+          persist-credentials: false
+
+      - name: Reject stale LibRaw qualification from a prior run attempt
+        env:
+          QUALIFIED_RUN_ID: ${{ needs.qualify-libraw.outputs.run_id }}
+          QUALIFIED_RUN_ATTEMPT: ${{ needs.qualify-libraw.outputs.run_attempt }}
+          QUALIFIED_SOURCE_SHA: ${{ needs.qualify-libraw.outputs.source_sha }}
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$QUALIFIED_RUN_ID" != "$GITHUB_RUN_ID" ] || \
+             [ "$QUALIFIED_RUN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ] || \
+             [ "$QUALIFIED_SOURCE_SHA" != "$RELEASE_SHA" ]; then
+            echo "::error::LibRaw qualification is stale; use Re-run all jobs"
+            exit 1
+          fi
+
+      - name: Reject stale native safety qualification from a prior run attempt
+        env:
+          QUALIFIED_RUN_ID: ${{ needs.qualify-native-safety.outputs.run_id }}
+          QUALIFIED_RUN_ATTEMPT: ${{ needs.qualify-native-safety.outputs.run_attempt }}
+          QUALIFIED_SOURCE_SHA: ${{ needs.qualify-native-safety.outputs.source_sha }}
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$QUALIFIED_RUN_ID" != "$GITHUB_RUN_ID" ] || \
+             [ "$QUALIFIED_RUN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ] || \
+             [ "$QUALIFIED_SOURCE_SHA" != "$RELEASE_SHA" ]; then
+            echo "::error::Native safety qualification is stale; use Re-run all jobs"
+            exit 1
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # The action's default package list is `tools platform-tools`; the
+          # legacy `tools` package vanished from Google's repository on
+          # 2026-09-14 (~20:25 UTC) and `sdkmanager tools` now exits 1. Every
+          # component this job needs is installed explicitly below.
+          packages: platform-tools
+
+      - name: Install NDK + CMake + pinned build-tools
+        run: sdkmanager --install "platforms;android-37.0" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+
+      - name: Verify Gradle wrapper provenance
+        run: |
+          set -euo pipefail
+          echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar" \
+            | sha256sum -c -
+          grep -Fx \
+            "distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14" \
+            gradle/wrapper/gradle-wrapper.properties
+
+      - name: Revalidate immutable release tag before candidate build
+        env:
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: bash tools/release/check_tag_state.sh
+
+      - name: Run release-policy offline regression tests
+        run: bash tools/ci/source_checks.sh
+
+      - name: Run O2 exact engine parity
+        run: |
+          set -euo pipefail
+          mkdir -p build/release-gates
+          bash tools/parity/run_engine_parity.sh build/release-parity-o2
+          printf 'PASS\n' > build/release-gates/o2-exact-engine-parity
+
+      - name: Run shipping-flags exact engine parity
+        env:
+          SPK_PARITY_EXTRA_FLAGS: -O3 -ffast-math -fno-finite-math-only
+        run: |
+          set -euo pipefail
+          bash tools/parity/run_engine_parity.sh build/release-parity-shipping
+          printf 'PASS\n' > build/release-gates/shipping-exact-engine-parity
+
+      - name: Run release JVM tests and lint
+        run: |
+          set -euo pipefail
+          ./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+            :app:testReleaseUnitTest \
+            :lib:libraw:testReleaseUnitTest \
+            :engine:spektra-core:testReleaseUnitTest \
+            :lib:pngwriter:testReleaseUnitTest \
+            :lib:tiffwriter:testReleaseUnitTest \
+            :app:lintRelease \
+            --stacktrace
+          printf 'PASS\n' > build/release-gates/release-jvm-tests-and-lint
+
+      - name: Assemble unsigned minified release candidate
+        env:
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          test ! -e keystore.properties
+          test ! -e argentroom-release.jks
+          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:assembleRelease --stacktrace
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -f "$APK"
+          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK" >/dev/null 2>&1; then
+            echo "::error::Non-secret build job unexpectedly produced a signed APK"
+            exit 1
+          fi
+          python3 tools/release/check_candidate.py --tag "$VERSION" --apk "$APK" \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          printf 'PASS\n' > build/release-gates/unsigned-release-assembly
+
+      - name: Assemble exact-candidate instrumentation APK
+        run: |
+          set -euo pipefail
+          ./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+            :app:assembleReleaseAndroidTest \
+            :engine:spektra-core:assembleDebugAndroidTest \
+            --stacktrace
+          TEST_APK=app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
+          ENGINE_TEST_APK=engine/spektra-core/build/outputs/apk/androidTest/debug/spektra-core-debug-androidTest.apk
+          test -f "$TEST_APK"
+          test -f "$ENGINE_TEST_APK"
+          TEST_MANIFEST="$("$ANDROID_HOME/build-tools/36.0.0/aapt" \
+            dump xmltree "$TEST_APK" AndroidManifest.xml)"
+          if [[ "$TEST_MANIFEST" != *'E: instrumentation'* ]] || \
+             [[ "$TEST_MANIFEST" != *'android:name(0x01010003)="com.argentroom.app.ReleaseCandidateSmokeInstrumentation"'* ]] || \
+             [[ "$TEST_MANIFEST" != *'android:targetPackage(0x01010021)="com.argentroom.app"'* ]]; then
+            echo "::error::Release gate APK does not target the exact production package/runner"
+            exit 1
+          fi
+          ENGINE_TEST_MANIFEST="$("$ANDROID_HOME/build-tools/36.0.0/aapt" \
+            dump xmltree "$ENGINE_TEST_APK" AndroidManifest.xml)"
+          if [[ "$ENGINE_TEST_MANIFEST" != *'E: instrumentation'* ]] || \
+             [[ "$ENGINE_TEST_MANIFEST" != *'android:name(0x01010003)="com.argentroom.engine.EngineBoundaryInstrumentation"'* ]] || \
+             [[ "$ENGINE_TEST_MANIFEST" != *'android:targetPackage(0x01010021)="com.argentroom.engine.test"'* ]]; then
+            echo "::error::Engine boundary APK runner/target identity drifted"
+            exit 1
+          fi
+          printf 'PASS\n' > build/release-gates/release-instrumentation-assembly
+          printf 'PASS\n' > build/release-gates/engine-jni-boundary-assembly
+
+      - name: Capture locked release runtime classpath
+        run: |
+          set -euo pipefail
+          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:writeReleaseRuntimeClasspath
+          test -s build/release-runtime-classpath.txt
+          cp build/release-runtime-classpath.txt build/release-runtime-classpath.first.txt
+          rm build/release-runtime-classpath.txt
+          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:writeReleaseRuntimeClasspath
+          cmp build/release-runtime-classpath.first.txt build/release-runtime-classpath.txt
+
+      - name: Verify R8 and 16 KiB candidate invariants
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          test -s app/build/outputs/mapping/release/mapping.txt
+          test -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          "$BT/zipalign" -c -v -P 16 4 "$APK"
+          bash tools/r8_check/check_release_dex.sh "$APK" "$BT"
+          ELF_ROOT="$(mktemp -d)"
+          trap 'rm -rf "$ELF_ROOT"' EXIT
+          unzip -oq "$APK" 'lib/arm64-v8a/*.so' 'lib/x86_64/*.so' -d "$ELF_ROOT"
+          mapfile -t SO_FILES < <(find "$ELF_ROOT/lib" -type f -name '*.so' | LC_ALL=C sort)
+          if [ "${#SO_FILES[@]}" -eq 0 ]; then
+            echo "::error::Candidate contains no 64-bit native libraries"
+            exit 1
+          fi
+          for so in "${SO_FILES[@]}"; do
+            mapfile -t LOAD_ALIGNMENTS < <(readelf -lW "$so" | awk '$1 == "LOAD" {print $NF}')
+            if [ "${#LOAD_ALIGNMENTS[@]}" -eq 0 ]; then
+              echo "::error::No PT_LOAD segments in ${so}"
+              exit 1
+            fi
+            for alignment in "${LOAD_ALIGNMENTS[@]}"; do
+              if [ "$alignment" != "0x4000" ]; then
+                echo "::error::Non-16-KiB PT_LOAD alignment in ${so}: ${alignment}"
+                exit 1
+              fi
+            done
+          done
+          printf 'PASS\n' > build/release-gates/r8-and-16k-candidate
+
+      - name: Stage hash-bound candidate and compliance materials
+        env:
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          CANDIDATE=candidate
+          COMPLIANCE_DIR=build/libraw-compliance-release
+          ARCHIVE="$COMPLIANCE_DIR/LibRaw-0.22.2.tar.gz"
+          mkdir -p "$CANDIDATE" "$COMPLIANCE_DIR"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$CANDIDATE/app-release-unsigned.apk"
+          cp app/build/outputs/apk/androidTest/release/app-release-androidTest.apk \
+            "$CANDIDATE/app-release-gate-androidTest.apk"
+          cp engine/spektra-core/build/outputs/apk/androidTest/debug/spektra-core-debug-androidTest.apk \
+            "$CANDIDATE/engine-boundary-debug-androidTest.apk"
+          cp app/build/outputs/mapping/release/mapping.txt \
+            "$CANDIDATE/r8-mapping.txt"
+          cp app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip \
+            "$CANDIDATE/native-debug-symbols.zip"
+          cp build/release-runtime-classpath.txt \
+            "$CANDIDATE/release-runtime-classpath.txt"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
+            --output "$ARCHIVE" \
+            https://www.libraw.org/data/LibRaw-0.22.2.tar.gz
+          echo "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa  $ARCHIVE" \
+            | sha256sum -c -
+          python3 tools/compliance/libraw_bundle.py build \
+            --repo-root . \
+            --archive "$ARCHIVE" \
+            --output "$CANDIDATE/libraw-source-relink.zip" \
+            --sbom-output "$CANDIDATE/libraw.spdx.json"
+          python3 tools/compliance/libraw_bundle.py verify \
+            --repo-root . \
+            --bundle "$CANDIDATE/libraw-source-relink.zip" \
+            --require-resolved
+          unzip -p "$CANDIDATE/libraw-source-relink.zip" sbom.spdx.json \
+            | cmp - "$CANDIDATE/libraw.spdx.json"
+
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$RELEASE_SHA")"
+          python3 tools/release/app_spdx.py \
+            --repo-root . \
+            --version "$VERSION" \
+            --source-sha "$RELEASE_SHA" \
+            --source-date-epoch "$SOURCE_DATE_EPOCH" \
+            --libraw-spdx "$CANDIDATE/libraw.spdx.json" \
+            --runtime-report "$CANDIDATE/release-runtime-classpath.txt" \
+            --output "$CANDIDATE/app.spdx.json"
+
+          python3 - "$CANDIDATE/gradle-locks.zip" <<'PY'
+          import pathlib
+          import sys
+          import zipfile
+
+          root = pathlib.Path(".")
+          output = pathlib.Path(sys.argv[1])
+          lock_paths = (
+              "settings-gradle.lockfile",
+              "app/gradle.lockfile",
+              "engine/spektra-core/gradle.lockfile",
+              "lib/libraw/gradle.lockfile",
+              "lib/pngwriter/gradle.lockfile",
+              "lib/tiffwriter/gradle.lockfile",
+              "baselineprofile/gradle.lockfile",
+          )
+          discovered = tuple(
+              sorted(
+                  path.relative_to(root).as_posix()
+                  for path in root.rglob("*gradle.lockfile")
+                  if "build" not in path.parts and ".gradle" not in path.parts
+              )
+          )
+          if discovered != tuple(sorted(lock_paths)):
+              raise SystemExit(
+                  f"::error::Gradle lock inventory drift: expected={lock_paths!r} "
+                  f"actual={discovered!r}"
+              )
+          with zipfile.ZipFile(
+              output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
+          ) as archive:
+              for relative in lock_paths:
+                  info = zipfile.ZipInfo(relative, date_time=(1980, 1, 1, 0, 0, 0))
+                  info.compress_type = zipfile.ZIP_DEFLATED
+                  info.create_system = 3
+                  info.external_attr = 0o100644 << 16
+                  archive.writestr(info, (root / relative).read_bytes())
+          PY
+          unzip -Z1 "$CANDIDATE/gradle-locks.zip" \
+            > build/actual-gradle-lock-inventory.txt
+          printf '%s\n' \
+            settings-gradle.lockfile \
+            app/gradle.lockfile \
+            engine/spektra-core/gradle.lockfile \
+            lib/libraw/gradle.lockfile \
+            lib/pngwriter/gradle.lockfile \
+            lib/tiffwriter/gradle.lockfile \
+            baselineprofile/gradle.lockfile \
+            > build/expected-gradle-lock-inventory.txt
+          cmp build/expected-gradle-lock-inventory.txt \
+            build/actual-gradle-lock-inventory.txt
+
+          printf 'PASS\n' > build/release-gates/libraw-qualification
+          printf 'PASS\n' > build/release-gates/native-safety-sanitizers
+          python3 tools/release/gate_attestation.py create \
+            --version "$VERSION" \
+            --source-sha "$RELEASE_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --unsigned-apk "$CANDIDATE/app-release-unsigned.apk" \
+            --instrumentation-apk "$CANDIDATE/app-release-gate-androidTest.apk" \
+            --engine-instrumentation-apk "$CANDIDATE/engine-boundary-debug-androidTest.apk" \
+            --marker-dir build/release-gates \
+            --attestation "$CANDIDATE/RELEASE_GATE_ATTESTATION.txt"
+          {
+            printf 'schema=argentroom-release-candidate-v1\n'
+            printf 'version=%s\n' "$VERSION"
+            printf 'release_sha=%s\n' "$RELEASE_SHA"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+          } > "$CANDIDATE/CANDIDATE_METADATA.txt"
+          (
+            cd "$CANDIDATE"
+            find . -maxdepth 1 -type f ! -name CANDIDATE_SHA256SUMS \
+              -printf '%f\n' | LC_ALL=C sort \
+              | xargs sha256sum > "$RUNNER_TEMP/candidate.sums"
+            mv "$RUNNER_TEMP/candidate.sums" CANDIDATE_SHA256SUMS
+          )
+
+      - name: Upload immutable unsigned candidate
+        id: candidate-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-candidate:
+    name: Sign and qualify the exact candidate
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    outputs:
+      artifact_id: ${{ steps.public-upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.public-upload.outputs.artifact-digest }}
+    needs: [resolve-release, qualify-libraw, qualify-native-safety, build-release-candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release-signing
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-release.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 21 for Android build-tools
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # The action's default package list is `tools platform-tools`; the
+          # legacy `tools` package vanished from Google's repository on
+          # 2026-09-14 (~20:25 UTC) and `sdkmanager tools` now exits 1. Every
+          # component this job needs is installed explicitly below.
+          packages: platform-tools
+
+      - name: Install pinned signing build-tools only
+        run: sdkmanager --install "build-tools;36.0.0"
+
+      - name: Validate exact candidate artifact identity
+        env:
+          CANDIDATE_ARTIFACT_ID: ${{ needs.build-release-candidate.outputs.artifact_id }}
+          CANDIDATE_ARTIFACT_DIGEST: ${{ needs.build-release-candidate.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CANDIDATE_ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Candidate upload did not return one numeric artifact database ID"
+            exit 1
+          fi
+          if [[ ! "$CANDIDATE_ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]; then
+            echo "::error::Candidate upload did not return one SHA-256 artifact digest"
+            exit 1
+          fi
+
+      - name: Download and verify candidate archive by exact artifact ID and digest
+        env:
+          ACTIONS_TOKEN: ${{ github.token }}
+          CANDIDATE_ARTIFACT_ID: ${{ needs.build-release-candidate.outputs.artifact_id }}
+          CANDIDATE_ARTIFACT_DIGEST: ${{ needs.build-release-candidate.outputs.artifact_digest }}
+          EXPECTED_ARTIFACT_NAME: release-candidate-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          EXPECTED_WORKFLOW_SHA: ${{ github.sha }}
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/${CANDIDATE_ARTIFACT_ID}"
+          mkdir -p build candidate
+          curl --fail-with-body --silent --show-error --location \
+            --retry 3 --retry-all-errors \
+            -H 'Accept: application/vnd.github+json' \
+            -H "Authorization: Bearer ${ACTIONS_TOKEN}" \
+            -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "$API" -o build/candidate-artifact.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          artifact = json.loads(
+              Path("build/candidate-artifact.json").read_text(encoding="utf-8")
+          )
+          expected_digest = os.environ["CANDIDATE_ARTIFACT_DIGEST"].removeprefix(
+              "sha256:"
+          )
+          expected = {
+              "id": int(os.environ["CANDIDATE_ARTIFACT_ID"]),
+              "name": os.environ["EXPECTED_ARTIFACT_NAME"],
+              "expired": False,
+              "digest": f"sha256:{expected_digest}",
+          }
+          for key, value in expected.items():
+              if artifact.get(key) != value:
+                  raise SystemExit(
+                      f"artifact metadata mismatch for {key}: "
+                      f"expected={value!r} actual={artifact.get(key)!r}"
+                  )
+          workflow_run = artifact.get("workflow_run")
+          if not isinstance(workflow_run, dict):
+              raise SystemExit("artifact metadata is missing workflow_run identity")
+          if str(workflow_run.get("id")) != os.environ["GITHUB_RUN_ID"]:
+              raise SystemExit("artifact was not created by this workflow run")
+          if workflow_run.get("head_sha") != os.environ["EXPECTED_WORKFLOW_SHA"]:
+              raise SystemExit("artifact was not created from this workflow invocation")
+          PY
+          curl --fail-with-body --silent --show-error --location \
+            --retry 3 --retry-all-errors \
+            -H 'Accept: application/vnd.github+json' \
+            -H "Authorization: Bearer ${ACTIONS_TOKEN}" \
+            -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "$API/zip" -o build/candidate-artifact.zip
+          EXPECTED_DIGEST="${CANDIDATE_ARTIFACT_DIGEST#sha256:}"
+          ACTUAL_DIGEST="$(sha256sum build/candidate-artifact.zip | cut -d' ' -f1)"
+          if [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]; then
+            echo "::error::Candidate artifact archive digest mismatch"
+            exit 1
+          fi
+          unzip -q build/candidate-artifact.zip -d candidate
+
+      - name: Verify candidate identity, gates, and transport hashes
+        env:
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            CANDIDATE_METADATA.txt \
+            CANDIDATE_SHA256SUMS \
+            RELEASE_GATE_ATTESTATION.txt \
+            app-release-gate-androidTest.apk \
+            app-release-unsigned.apk \
+            app.spdx.json \
+            engine-boundary-debug-androidTest.apk \
+            gradle-locks.zip \
+            libraw-source-relink.zip \
+            libraw.spdx.json \
+            native-debug-symbols.zip \
+            r8-mapping.txt \
+            release-runtime-classpath.txt \
+            | LC_ALL=C sort > build/expected-candidate-files.txt
+          find candidate -maxdepth 1 -type f -printf '%f\n' \
+            | LC_ALL=C sort > build/actual-candidate-files.txt
+          cmp build/expected-candidate-files.txt build/actual-candidate-files.txt
+          (
+            cd candidate
+            sha256sum -c CANDIDATE_SHA256SUMS
+          )
+
+          {
+            printf 'schema=argentroom-release-candidate-v1\n'
+            printf 'version=%s\n' "$VERSION"
+            printf 'release_sha=%s\n' "$RELEASE_SHA"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+          } > build/expected-candidate-metadata.txt
+          cmp build/expected-candidate-metadata.txt candidate/CANDIDATE_METADATA.txt
+
+          python3 tools/release/gate_attestation.py verify \
+            --version "$VERSION" \
+            --source-sha "$RELEASE_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --unsigned-apk candidate/app-release-unsigned.apk \
+            --instrumentation-apk candidate/app-release-gate-androidTest.apk \
+            --engine-instrumentation-apk candidate/engine-boundary-debug-androidTest.apk \
+            --attestation candidate/RELEASE_GATE_ATTESTATION.txt
+
+          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
+              verify candidate/app-release-unsigned.apk >/dev/null 2>&1; then
+            echo "::error::Transferred production candidate must remain unsigned"
+            exit 1
+          fi
+          python3 tools/release/check_candidate.py --tag "$VERSION" --apk candidate/app-release-unsigned.apk \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+
+          LOCK_ROOT="$(mktemp -d)"
+          trap 'rm -rf "$LOCK_ROOT"' EXIT
+          unzip -q candidate/gradle-locks.zip -d "$LOCK_ROOT"
+          printf '%s\n' \
+            settings-gradle.lockfile \
+            app/gradle.lockfile \
+            engine/spektra-core/gradle.lockfile \
+            lib/libraw/gradle.lockfile \
+            lib/pngwriter/gradle.lockfile \
+            lib/tiffwriter/gradle.lockfile \
+            baselineprofile/gradle.lockfile \
+            > build/expected-gradle-lock-inventory.txt
+          unzip -Z1 candidate/gradle-locks.zip \
+            > build/actual-gradle-lock-inventory.txt
+          cmp build/expected-gradle-lock-inventory.txt \
+            build/actual-gradle-lock-inventory.txt
+          while IFS= read -r lock; do
+            cmp "$lock" "$LOCK_ROOT/$lock"
+          done < build/expected-gradle-lock-inventory.txt
+
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$RELEASE_SHA")"
+          python3 tools/release/app_spdx.py \
+            --repo-root . \
+            --version "$VERSION" \
+            --source-sha "$RELEASE_SHA" \
+            --source-date-epoch "$SOURCE_DATE_EPOCH" \
+            --libraw-spdx candidate/libraw.spdx.json \
+            --runtime-report candidate/release-runtime-classpath.txt \
+            --output build/recomputed-app.spdx.json
+          cmp build/recomputed-app.spdx.json candidate/app.spdx.json
+          python3 tools/compliance/libraw_bundle.py verify \
+            --repo-root . \
+            --bundle candidate/libraw-source-relink.zip \
+            --require-resolved
+          unzip -p candidate/libraw-source-relink.zip sbom.spdx.json \
+            | cmp - candidate/libraw.spdx.json
+          test -s candidate/r8-mapping.txt
+          unzip -t candidate/native-debug-symbols.zip
+
+      - name: Revalidate immutable release tag before signing
+        env:
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: bash tools/release/check_tag_state.sh
+
+      - name: Validate expected published certificate before signing
+        env:
+          RELEASE_CERT: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: python3 tools/release/check_candidate.py --certificate "$RELEASE_CERT"
+
+      - name: Align exact unsigned candidate and gate APK
+        run: |
+          set -euo pipefail
+          mkdir -p signed
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/zipalign" -f -P 16 4 \
+            candidate/app-release-unsigned.apk \
+            signed/app-release-aligned.apk
+          "$BT/zipalign" -f -P 16 4 \
+            candidate/app-release-gate-androidTest.apk \
+            signed/app-release-gate-aligned.apk
+          "$BT/zipalign" -c -v -P 16 4 signed/app-release-aligned.apk
+          "$BT/zipalign" -c -v -P 16 4 signed/app-release-gate-aligned.apk
+
+      - name: Sign exact candidate and instrumentation APK
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_FILE="$RUNNER_TEMP/argentroom-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.jks"
+          umask 077
+          cleanup_key() {
+            rm -f -- "$KEYSTORE_FILE"
+          }
+          trap cleanup_key EXIT
+          for value in \
+            "${KEYSTORE_B64:-}" \
+            "${SIGNING_KEY_ALIAS:-}" \
+            "${SIGNING_KEYSTORE_PASSWORD:-}" \
+            "${SIGNING_KEY_PASSWORD:-}"; do
+            if [ -z "$value" ]; then
+              echo "::error::A required release-signing secret is empty"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+          test -s "$KEYSTORE_FILE"
+          unset KEYSTORE_B64
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_FILE" \
+            --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_KEYSTORE_PASSWORD \
+            --key-pass env:SIGNING_KEY_PASSWORD \
+            --out signed/app-release.apk \
+            signed/app-release-aligned.apk
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_FILE" \
+            --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_KEYSTORE_PASSWORD \
+            --key-pass env:SIGNING_KEY_PASSWORD \
+            --out signed/app-release-gate-androidTest.apk \
+            signed/app-release-gate-aligned.apk
+
+      - name: Verify signing material cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          KEYSTORE_FILE="$RUNNER_TEMP/argentroom-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.jks"
+          test ! -e "$KEYSTORE_FILE"
+          test ! -e keystore.properties
+          if git ls-files --others --exclude-standard -- \
+              '*.jks' '*.keystore' keystore.properties | grep . > /dev/null; then
+            echo "::error::Unexpected untracked signing material"
+            exit 1
+          fi
+
+          if find "$GITHUB_WORKSPACE" -type f \
+              \( -name '*.jks' -o -name '*.p12' -o -name '*.keystore' -o -name 'keystore.properties' \) \
+              ! -path "$GITHUB_WORKSPACE/debug.keystore" -print -quit | grep . > /dev/null; then
+            echo "::error::Unexpected signing material in the checkout"
+            exit 1
+          fi
+
+      - name: Verify production certificate on both APKs
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          EXPECTED="$(printf '%s' "${EXPECTED_CERT_SHA256:-}" \
+            | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::release-signing variable RELEASE_CERT_SHA256 is missing/invalid"
+            exit 1
+          fi
+          signer_digest() {
+            local apk="$1"
+            local certs
+            certs="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" \
+              verify --verbose --print-certs "$apk")"
+            mapfile -t digests < <(
+              printf '%s\n' "$certs" \
+                | sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' \
+                | tr -d ':' | tr '[:upper:]' '[:lower:]'
+            )
+            if [ "${#digests[@]}" -ne 1 ] || \
+               [[ ! "${digests[0]}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::$apk must have exactly one valid signer" >&2
+              return 1
+            fi
+            printf '%s\n' "${digests[0]}"
+          }
+          TARGET_CERT="$(signer_digest signed/app-release.apk)"
+          TEST_CERT="$(signer_digest signed/app-release-gate-androidTest.apk)"
+          if [ "$TARGET_CERT" != "$EXPECTED" ] || [ "$TEST_CERT" != "$EXPECTED" ]; then
+            echo "::error::Production certificate fingerprint mismatch"
+            exit 1
+          fi
+          printf '%s\n' "$TARGET_CERT" > build/release-cert-sha256.txt
+
+      - name: Verify signed R8, legal, and 16 KiB invariants
+        env:
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          APK=signed/app-release.apk
+          TEST_APK=signed/app-release-gate-androidTest.apk
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/zipalign" -c -v -P 16 4 "$APK"
+          "$BT/zipalign" -c -v -P 16 4 "$TEST_APK"
+          bash tools/r8_check/check_release_dex.sh "$APK" "$BT"
+          TEST_MANIFEST="$("$BT/aapt" dump xmltree "$TEST_APK" AndroidManifest.xml)"
+          if [[ "$TEST_MANIFEST" != *'E: instrumentation'* ]] || \
+             [[ "$TEST_MANIFEST" != *'android:name(0x01010003)="com.argentroom.app.ReleaseCandidateSmokeInstrumentation"'* ]] || \
+             [[ "$TEST_MANIFEST" != *'android:targetPackage(0x01010021)="com.argentroom.app"'* ]]; then
+            echo "::error::Signed test APK runner/target identity drifted"
+            exit 1
+          fi
+
+          ELF_ROOT="$(mktemp -d)"
+          trap 'rm -rf "$ELF_ROOT"' EXIT
+          unzip -oq "$APK" 'lib/arm64-v8a/*.so' 'lib/x86_64/*.so' -d "$ELF_ROOT"
+          mapfile -t SO_FILES < <(find "$ELF_ROOT/lib" -type f -name '*.so' | LC_ALL=C sort)
+          if [ "${#SO_FILES[@]}" -eq 0 ]; then
+            echo "::error::Signed candidate contains no 64-bit native libraries"
+            exit 1
+          fi
+          for so in "${SO_FILES[@]}"; do
+            mapfile -t LOAD_ALIGNMENTS < <(
+              readelf -lW "$so" | awk '$1 == "LOAD" {print $NF}'
+            )
+            if [ "${#LOAD_ALIGNMENTS[@]}" -eq 0 ]; then
+              echo "::error::No PT_LOAD segments in $so"
+              exit 1
+            fi
+            for alignment in "${LOAD_ALIGNMENTS[@]}"; do
+              if [ "$alignment" != 0x4000 ]; then
+                echo "::error::Non-16-KiB PT_LOAD alignment in $so: $alignment"
+                exit 1
+              fi
+            done
+          done
+
+          python3 tools/release/check_candidate.py --tag "$VERSION" --apk "$APK" --aapt "$BT/aapt2"
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Emulator 37.1.11.0 refuses the runner's preinstalled adb ("Unable to
+      # connect to adb daemon on port: 5037", then a "device offline" loop).
+      # ci.yml's emulator job has carried this step since that bit it; the
+      # release smoke logged the same ERROR on 34882197355/2 and 34895327402
+      # right before QEMU vanished mid-instrumentation. Match platform-tools to
+      # the emulator the action installs and warm the daemon first.
+      - name: Start the adb server
+        run: adb start-server
+
+      - name: Run exact signed candidate instrumentation and API smoke
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          # Headroom for the exact candidate's engine and LUT caches alongside
+          # MediaProvider; the runner has 16 GB.
+          ram-size: 4096M
+          disable-animations: true
+          # `-gpu swangle` (ANGLE over SwiftShader Vulkan), NOT the action's
+          # default `swiftshader_indirect`: that legacy GLES backend ("OpenGL ES
+          # 3.0 SwiftShader 4.0.0.1", deprecated since emulator 36.4.9) killed
+          # the emulator on 34882197355/2, 34895327402 and 34913971651, ~10 s
+          # after the engine gate, with nothing in the guest and no minidump.
+          # Host dmesg from 34913971651 (retained since #246) finally showed
+          # two `RenderThread` segfaults at the SAME instruction — a race in the
+          # host renderer, provoked by the release instrumentation's
+          # `activity.recreate()` (two activities rendering at once). ci.yml's
+          # smoke launches one activity, which is why it never reproduced.
+          # `-feature -Vulkan`: keep the guest's Vulkan device off so the app's
+          # self-check takes the CPU route, the only route this emulator can
+          # validate; the GPU route is gated under lavapipe in ci.yml and on
+          # real hardware by the device gate.
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -camera-back none -feature -Vulkan
+          # One line on purpose: the action runs each script line in its own
+          # `sh -c`, so the body lives in a file (see the script header).
+          script: bash tools/ci/release_device_smoke.sh
+
+      # The emulator keeps its own crash data on the host; a silent QEMU death
+      # leaves nothing in the guest evidence above.
+      - name: Retain exact-candidate device evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/device-smoke/*.txt
+            build/device-smoke/*.sha256
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Stage signed release artifacts and provenance
+        env:
+          CANDIDATE_ARTIFACT_ID: ${{ needs.build-release-candidate.outputs.artifact_id }}
+          CANDIDATE_ARTIFACT_DIGEST: ${{ needs.build-release-candidate.outputs.artifact_digest }}
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -f build/device-smoke/api35-device-smoke.txt
+          grep -Fx PASS build/device-smoke/api35-device-smoke.txt
+          test -f build/device-smoke/engine-boundary-instrumentation-api35.txt
+          grep -Fx PASS build/device-smoke/engine-boundary-instrumentation-api35.txt
+          test -s build/device-smoke/engine-boundary-instrumentation.txt
+          grep -Fq 'ENGINE_BOUNDARY_INSTRUMENTATION: PASS' \
+            build/device-smoke/engine-boundary-instrumentation.txt
+          grep -Fx 'INSTRUMENTATION_CODE: -1' \
+            build/device-smoke/engine-boundary-instrumentation.txt
+          NAME="Argentroom-${VERSION}.apk"
+          BUNDLE_NAME="Argentroom-${VERSION}-libraw-source-relink.zip"
+          LIBRAW_SBOM_NAME="Argentroom-${VERSION}-libraw.spdx.json"
+          APP_SBOM_NAME="Argentroom-${VERSION}-app.spdx.json"
+          MAPPING_NAME="Argentroom-${VERSION}-r8-mapping.txt"
+          SYMBOLS_NAME="Argentroom-${VERSION}-native-debug-symbols.zip"
+          LOCKS_NAME="Argentroom-${VERSION}-gradle-locks.zip"
+          RUNTIME_NAME="Argentroom-${VERSION}-release-runtime-classpath.txt"
+          ENGINE_BOUNDARY_APK_NAME="Argentroom-${VERSION}-engine-boundary-androidTest.apk"
+          ENGINE_BOUNDARY_EVIDENCE_NAME="Argentroom-${VERSION}-engine-boundary-instrumentation.txt"
+          PROVENANCE_NAME="Argentroom-${VERSION}-provenance.txt"
+          mkdir -p out
+          cp signed/app-release.apk "out/$NAME"
+          cp candidate/libraw-source-relink.zip "out/$BUNDLE_NAME"
+          cp candidate/libraw.spdx.json "out/$LIBRAW_SBOM_NAME"
+          cp candidate/app.spdx.json "out/$APP_SBOM_NAME"
+          cp candidate/r8-mapping.txt "out/$MAPPING_NAME"
+          cp candidate/native-debug-symbols.zip "out/$SYMBOLS_NAME"
+          cp candidate/gradle-locks.zip "out/$LOCKS_NAME"
+          cp candidate/release-runtime-classpath.txt "out/$RUNTIME_NAME"
+          cp candidate/engine-boundary-debug-androidTest.apk \
+            "out/$ENGINE_BOUNDARY_APK_NAME"
+          cp build/device-smoke/engine-boundary-instrumentation.txt \
+            "out/$ENGINE_BOUNDARY_EVIDENCE_NAME"
+
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$RELEASE_SHA")"
+          UNSIGNED_SHA="$(sha256sum candidate/app-release-unsigned.apk | cut -d' ' -f1)"
+          SIGNED_SHA="$(sha256sum signed/app-release.apk | cut -d' ' -f1)"
+          SIGNED_TEST_SHA="$(sha256sum signed/app-release-gate-androidTest.apk | cut -d' ' -f1)"
+          INSTALLED_SHA="$(sha256sum build/device-smoke/installed-base.apk | cut -d' ' -f1)"
+          ENGINE_BOUNDARY_APK_SHA="$(sha256sum candidate/engine-boundary-debug-androidTest.apk | cut -d' ' -f1)"
+          ENGINE_BOUNDARY_EVIDENCE_SHA="$(sha256sum build/device-smoke/engine-boundary-instrumentation.txt | cut -d' ' -f1)"
+          {
+            printf 'schema=argentroom-release-provenance-v1\n'
+            printf 'version=%s\n' "$VERSION"
+            printf 'release_sha=%s\n' "$RELEASE_SHA"
+            printf 'source_date_epoch=%s\n' "$SOURCE_DATE_EPOCH"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'candidate_artifact_id=%s\n' "$CANDIDATE_ARTIFACT_ID"
+            printf 'candidate_artifact_digest=%s\n' "$CANDIDATE_ARTIFACT_DIGEST"
+            printf 'unsigned_apk_sha256=%s\n' "$UNSIGNED_SHA"
+            printf 'signed_apk_sha256=%s\n' "$SIGNED_SHA"
+            printf 'installed_base_apk_sha256=%s\n' "$INSTALLED_SHA"
+            printf 'signed_instrumentation_apk_sha256=%s\n' "$SIGNED_TEST_SHA"
+            printf 'engine_boundary_instrumentation_apk_sha256=%s\n' \
+              "$ENGINE_BOUNDARY_APK_SHA"
+            printf 'engine_boundary_instrumentation_evidence_sha256=%s\n' \
+              "$ENGINE_BOUNDARY_EVIDENCE_SHA"
+            printf 'certificate_sha256=%s\n' "$(cat build/release-cert-sha256.txt)"
+            printf 'app_sbom_sha256=%s\n' \
+              "$(sha256sum candidate/app.spdx.json | cut -d' ' -f1)"
+            printf 'dependency_locks_sha256=%s\n' \
+              "$(sha256sum candidate/gradle-locks.zip | cut -d' ' -f1)"
+            printf 'r8_mapping_sha256=%s\n' \
+              "$(sha256sum candidate/r8-mapping.txt | cut -d' ' -f1)"
+            printf 'native_symbols_sha256=%s\n' \
+              "$(sha256sum candidate/native-debug-symbols.zip | cut -d' ' -f1)"
+            printf 'gate.parity-o2=PASS\n'
+            printf 'gate.parity-shipping=PASS\n'
+            printf 'gate.native-safety-sanitizers=PASS\n'
+            printf 'gate.software-vulkan=PASS\n'
+            printf 'gate.jvm-unit-lint=PASS\n'
+            printf 'gate.instrumentation-api35=PASS\n'
+            printf 'gate.engine-boundary-instrumentation-api35=PASS\n'
+            printf 'gate.r8-jni=PASS\n'
+            printf 'gate.elf-zip-16k=PASS\n'
+            printf 'gate.installed-byte-identity=PASS\n'
+          } > "out/$PROVENANCE_NAME"
+          (
+            cd out
+            sha256sum "$NAME" > "$NAME.sha256"
+            sha256sum "$BUNDLE_NAME" > "$BUNDLE_NAME.sha256"
+            find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' \
+              | LC_ALL=C sort | xargs sha256sum > "$RUNNER_TEMP/release.sums"
+            mv "$RUNNER_TEMP/release.sums" SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          # Do not expose instrumentation APKs, logs, locks or mapping files as release assets.
+          mkdir -p publish
+          cp "out/$NAME" "out/$BUNDLE_NAME" "out/$LIBRAW_SBOM_NAME" "out/$APP_SBOM_NAME" publish/
+          (
+            cd publish
+            printf '%s\n' "$NAME" "$BUNDLE_NAME" "$LIBRAW_SBOM_NAME" "$APP_SBOM_NAME" \
+              | LC_ALL=C sort | xargs sha256sum > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+          python3 tools/release/check_candidate.py --tag "$VERSION" --public-dir publish \
+            --apk "publish/$NAME" --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          sha256sum "publish/$NAME" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Revalidate immutable tag before artifact publication
+        env:
+          RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: bash tools/release/check_tag_state.sh
+
+      - name: Upload immutable signed artifacts
+        id: signed-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload only the verified publication set
+        id: public-upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: public-${{ needs.resolve-release.outputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: publish/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish verified assets to an immutable Release
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: [resolve-release, sign-candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: release-publication
+    permissions:
+      actions: read
+      contents: read
+    env:
+      VERSION: ${{ needs.resolve-release.outputs.version }}
+      RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
+      ARTIFACT_ID: ${{ needs.sign-candidate.outputs.artifact_id }}
+      ARTIFACT_DIGEST: ${{ needs.sign-candidate.outputs.artifact_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-release.outputs.sha }}
+          persist-credentials: false
+      - name: Check publication receipt and run identity
+        env:
+          ACTIONS_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash tools/release/check_tag_state.sh
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          curl --fail --silent --show-error --retry 3 \
+            -H "Authorization: Bearer $ACTIONS_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" \
+            -o "$RUNNER_TEMP/artifact.json"
+          python3 - "$RUNNER_TEMP/artifact.json" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          env = os.environ
+          name = "public-{VERSION}-{GITHUB_SHA}-{GITHUB_RUN_ID}-{GITHUB_RUN_ATTEMPT}".format_map(env)
+          if (meta.get("name") != name or meta.get("expired") is not False
+                  or str(meta.get("id")) != env["ARTIFACT_ID"]
+                  or meta.get("digest") != "sha256:" + env["ARTIFACT_DIGEST"].removeprefix("sha256:")
+                  or str(meta["workflow_run"]["id"]) != env["GITHUB_RUN_ID"]
+                  or meta["workflow_run"]["head_sha"] != env["GITHUB_SHA"]):
+              raise SystemExit("Stale or mismatched publication set. Re-run all jobs.")
+          PY
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign-candidate.outputs.artifact_id }}
+          path: publish/
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Recheck public package, ABI, signed identity and exact checksums
+        run: |
+          set -euo pipefail
+          sdkmanager --install "build-tools;36.0.0"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          APK="publish/Argentroom-$VERSION.apk"
+          "$BT/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/signers.txt"
+          CERT="$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signers.txt")"
+          python3 tools/release/check_candidate.py --tag "$VERSION" --certificate "$CERT" \
+            --public-dir publish --aapt "$BT/aapt2" --apk "$APK"
+          python3 tools/compliance/libraw_bundle.py verify --repo-root . \
+            --bundle "publish/Argentroom-$VERSION-libraw-source-relink.zip" --require-resolved
+          bash tools/release/check_tag_state.sh
+      - name: Attach verified set to GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 tools/release/github_release.py --tag "$VERSION" --source-sha "$RELEASE_SHA" \
+            --assets-dir publish --notes-file "docs/releases/$VERSION.md"
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$VERSION" >> "$GITHUB_STEP_SUMMARY"

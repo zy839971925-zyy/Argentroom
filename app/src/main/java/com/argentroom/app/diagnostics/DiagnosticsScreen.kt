@@ -83,6 +83,8 @@ fun DiagnosticsScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        SessionExportCard()
+
         // --- 1.0.1: device and GPU ---
         SectionHeading(stringResource(R.string.diag_device_heading))
         device?.let { MonoBlock(it) }

@@ -64,6 +64,10 @@ object SilverPrint {
 
     fun isSilverPaper(id: String): Boolean = id in PAPERS
 
+    /** A silver negative has no neutral pack on colour paper. The reverse is intentional. */
+    fun canPair(filmId: String, paperId: String): Boolean =
+        !isSilverFilm(filmId) || isSilverPaper(paperId)
+
     /** The grade called [label], or grade 2 for an unknown or blank label (an older recipe). */
     fun grade(label: String): PaperGrade =
         GRADES.firstOrNull { it.label == label } ?: GRADES.first { it.label == DEFAULT_GRADE }

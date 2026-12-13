@@ -130,6 +130,7 @@ bool gpu_diffusion_pass(double* raw, int width, int height,
 // invisible: the CPU loop runs, the picture is right, and the only symptom is a
 // stage timing that did not move.
 static void note_gpu_filming(const char* what, const gpu::FilmingStageDiagnostics& d) {
+    if (d.attempted) note_gpu_film_route(what, d.engaged, d.reason);
     const char* dbg = std::getenv("SPK_GPU_DEBUG");
     if (!dbg || dbg[0] != '1') return;
     std::fprintf(stderr,
@@ -198,7 +199,11 @@ bool gpu_halation_pass(double* raw, int width, int height,
                                        diagnostics.reason, diagnostics.bands,
                                        diagnostics.dispatches, diagnostics.upload_ms,
                                        diagnostics.gpu_ms, diagnostics.readback_ms);
-        if (!ok || !diagnostics.engaged || !diagnostics.resident) return false;
+        if (!ok || !diagnostics.engaged || !diagnostics.resident) {
+            if (diagnostics.attempted && !ok)
+                note_gpu_film_route("resident_halation", false, diagnostics.reason);
+            return false;
+        }
         g_gpu_halation_frames.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
@@ -690,7 +695,7 @@ bool headroom_wanted(const HalationParams& hal) {
            hal.halation_amount > 0.0 && hal.headroom_to_ev > hal.headroom_from_ev;
 }
 
-// Silverphase node_headroom + spk_highlight_headroom, on the float64 post-boost
+// Silverphase node_headroom + spk_highlight_headroom, on the post-boost
 // irradiance (w*h*3, interleaved). `clip` is the frame's maximum element.
 // Argentroom 1.0.1 deviation from Silverphase (user-chosen, 2026-11-16, "B"):
 // the per-pixel gain exponent is feathered with a Gaussian of half the base
@@ -701,7 +706,8 @@ bool headroom_wanted(const HalationParams& hal) {
 // ~1/f^2 of a plane of memory. sigma_px <= 0 keeps the upstream per-pixel gate.
 constexpr double kHeadroomFeatherOverBase = 0.5;
 
-void apply_highlight_headroom(double* raw, int w, int h, const HalationParams& hal,
+template <typename Sample>
+void apply_highlight_headroom(Sample* raw, int w, int h, const HalationParams& hal,
                               double clip, double pixel_size_um) {
     if (!(clip > 0.0)) return;
     const double p0 = 1.0 / clip;
@@ -713,7 +719,7 @@ void apply_highlight_headroom(double* raw, int w, int h, const HalationParams& h
     const double p6 = 1.0 / (hal.headroom_to_ev - hal.headroom_from_ev);
     const double lp0 = std::log2(p0), lp4 = std::log2(p4);
     const int npix = w * h;
-    auto exponent_at = [&](const double* v) -> double {
+    auto exponent_at = [&](const Sample* v) -> double {
         const double m = std::max(v[0], std::max(v[1], v[2]));
         if (!(m > 0.0)) return 0.0;
         const double lm = std::log2(m);
@@ -727,7 +733,7 @@ void apply_highlight_headroom(double* raw, int w, int h, const HalationParams& h
     if (!(sigma_px >= 0.75) || w < 2 || h < 2) {
         parallel_for(0, npix, [&](int lo, int hi) {
             for (int i = lo; i < hi; ++i) {
-                double* v = raw + static_cast<size_t>(i) * 3;
+                Sample* v = raw + static_cast<size_t>(i) * 3;
                 const double e = exponent_at(v);
                 if (e > 0.0) {
                     const double g = std::exp2(e);
@@ -738,11 +744,17 @@ void apply_highlight_headroom(double* raw, int w, int h, const HalationParams& h
         return;
     }
     const int f = std::max(1, static_cast<int>(std::floor(sigma_px / 2.0)));
-    const int cw = (w + f - 1) / f, ch = (h + f - 1) / f;
+    // A band can start in the middle of a coarse cell. Its block means and
+    // bilinear lookup must share the same frame-relative origin; otherwise
+    // the same clipped lamp can drive a different halo in adjacent bands.
+    // Whole frames and Exact keep their original zero phase.
+    const int phase = hal.headroom_source_y0 % f;
+    const int cw = (w + f - 1) / f, ch = (h + phase + f - 1) / f;
     std::vector<double> coarse(static_cast<size_t>(cw) * ch, 0.0);
     parallel_for(0, ch, [&](int lo, int hi) {
         for (int cy = lo; cy < hi; ++cy) {
-            const int y0 = cy * f, y1 = std::min(h, y0 + f);
+            const int y0 = std::max(0, cy * f - phase);
+            const int y1 = std::min(h, (cy + 1) * f - phase);
             for (int cx = 0; cx < cw; ++cx) {
                 const int x0 = cx * f, x1 = std::min(w, x0 + f);
                 double s = 0.0;
@@ -756,7 +768,7 @@ void apply_highlight_headroom(double* raw, int w, int h, const HalationParams& h
     gaussian_blur_plane_d(coarse.data(), cw, ch, sigma_px / f);
     parallel_for(0, h, [&](int lo, int hi) {
         for (int y = lo; y < hi; ++y) {
-            const double fy = std::clamp((y + 0.5) / f - 0.5, 0.0, double(ch - 1));
+            const double fy = std::clamp((y + phase + 0.5) / f - 0.5, 0.0, double(ch - 1));
             const int yA = static_cast<int>(fy), yB = std::min(ch - 1, yA + 1);
             const double ty = fy - yA;
             for (int x = 0; x < w; ++x) {
@@ -768,7 +780,7 @@ void apply_highlight_headroom(double* raw, int w, int h, const HalationParams& h
                 const double e = (r0[xA] * (1 - tx) + r0[xB] * tx) * (1 - ty) +
                                  (r1[xA] * (1 - tx) + r1[xB] * tx) * ty;
                 if (e > 1e-6) {
-                    double* v = raw + (static_cast<size_t>(y) * w + x) * 3;
+                    Sample* v = raw + (static_cast<size_t>(y) * w + x) * 3;
                     const double g = std::exp2(e);
                     v[0] *= g; v[1] *= g; v[2] *= g;
                 }
@@ -946,9 +958,9 @@ bool resident_expose_chain(int width, int height, const FilmingParams& params,
         return false;
     }
     if (boost_on) {
-        // The CPU's identity cases (raw_x0 == max_raw) are refused by the GPU pass
-        // rather than reproduced; the staged route then runs the CPU boost, so
-        // this chain must not guess -- it hands the whole frame back.
+        // A protected positive maximum leaves the resident plane unchanged.
+        // A zero maximum still needs the CPU's explicit clear, so a refusal
+        // hands the whole frame back to the staged path.
         gpu::FilmingStageDiagnostics bd{};
         if (!gpu::highlight_boost(nullptr, width, height, params.halation.boost_ev,
                                   params.halation.boost_range, params.halation.protect_ev,
@@ -959,20 +971,28 @@ bool resident_expose_chain(int width, int height, const FilmingParams& params,
         }
     }
     if (headroom_wanted(params.halation)) {
-        // Explicit CPU node: read the post-boost irradiance back, apply the
-        // headroom exactly as the staged route does on its f64 plane, re-upload.
-        std::unique_ptr<double[]> host(new double[comps]);
+        // The device already holds f32. Keep it packed for this CPU node:
+        // the maximum, feather, exp2 and gain products are still double.
+        // Storing each final product rounds once, as the old upload did.
+        // A private plane keeps the caller's output untouched on refusal.
+        std::unique_ptr<float[]> host(new float[comps]);
         gpu::FrameDiagnostics cd{};
-        if (!gpu::frame_close(host.get(), &cd)) return false;
+        if (!gpu::frame_close_f32(host.get(), &cd)) {
+            note_gpu_film_route("resident_headroom_read", false, cd.reason);
+            return false;
+        }
         {
             ScopedStage _t(STG_HIGHLIGHT_BOOST);
             const double clip = params.halation.headroom_frame_max > 0.0
                                     ? params.halation.headroom_frame_max
-                                    : highlight_boost_max(host.get(), width, height);
+                                    : highlight_boost_max_f32(host.get(), width, height);
             apply_highlight_headroom(host.get(), width, height, params.halation, clip,
                                      params.pixel_size_um);
         }
-        if (!gpu::frame_open_source(host.get(), nullptr, width, height, &fd)) return false;
+        if (!gpu::frame_open_source(nullptr, host.get(), width, height, &fd)) {
+            note_gpu_film_route("resident_headroom_upload", false, fd.reason);
+            return false;
+        }
     }
     {
         ScopedStage _t(STG_HALATION);
@@ -988,7 +1008,10 @@ bool resident_expose_chain(int width, int height, const FilmingParams& params,
             return false;
         }
         gpu::FrameDiagnostics cd{};
-        if (!gpu::frame_close_f32(log_raw_out, &cd)) return false;
+        if (!gpu::frame_close_f32(log_raw_out, &cd)) {
+            note_gpu_film_route("resident_readback", false, cd.reason);
+            return false;
+        }
     }
     note_gpu_filming("resident_chain", gpu::FilmingStageDiagnostics{true, true, "", true});
     return true;
@@ -1160,6 +1183,7 @@ void expose_impl(const Src& src, int width, int height,
         tc_lut.shape[0] == tc_lut.shape[1] && tc_lut.shape[2] == 3;
     if (fast_expose) {
         fast_expose_planes(src, width, height, params, tc_lut, exp_mult, log_raw_out);
+        note_fast_film_stage(&FilmRouteCounts::fast_expose);
         return;
     }
 
@@ -1482,10 +1506,26 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
     if (params.dir_couplers.fast && !params.allow_gpu_filming &&
         !params.dir_couplers.allow_gpu_diffusion && n >= 2) {
         ScopedStage _t(STG_DIR_COUPLERS);
+        int begin = 0, end = -1;
+        const GrainParams& grain = params.grain;
+        if (grain.need_row_end >= 0) {
+            if (!grain.active || grain.amount <= 0.0) {
+                begin = grain.need_row_begin;
+                end = grain.need_row_end;
+            } else if (grain.amount == 1.0 && grain.sublayers_active &&
+                       film.density_curves_layers.size() == static_cast<size_t>(n) * 9 &&
+                       grain.fast_model && !grain.allow_gpu_sampler &&
+                       fast::grain_fast_supported(grain, params.pixel_size_um)) {
+                // The mixed-strength and exact grain paths can read the full
+                // input plane. Only the moment sampler honors this footprint.
+                fast::grain_input_rows(grain, height, begin, end);
+            }
+        }
         fast_dev = fast::develop_density_fast(
             log_raw, width, height, film.log_exposure.data(), ndc.data(), n,
             film.is_positive(), params.density_curve_gamma, params.dir_couplers,
-            params.pixel_size_um, density_cmy_out);
+            params.pixel_size_um, density_cmy_out, begin, end);
+        if (fast_dev) note_fast_film_stage(&FilmRouteCounts::fast_develop);
     }
     // density_cmy = interpolate_exposure_to_density(log_raw, ndc, le, gamma)
     if (!fast_dev) { ScopedStage _t(STG_DEVELOP);
@@ -1524,10 +1564,23 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
           ndc.data(), n, params.dir_couplers, film.is_positive(),
           params.density_curve_gamma,
           params.pixel_size_um, density_cmy_out); }
-    // log_raw's last reader was the coupler step above.
+    // log_raw's last reader was the coupler step above. The fused sampler
+    // needs a separate result until every band succeeds. Reuse these dead
+    // bytes instead of adding a second full-frame scratch allocation.
+    const double grain_amount = params.grain.amount;
+    const bool grain_on = params.grain.active && grain_amount > 0.0;
+    const bool with_layers = grain_on && params.grain.sublayers_active &&
+        static_cast<int>(film.density_curves_layers.size()) == n * 9;
+    const bool device_layers = with_layers && params.allow_gpu_filming &&
+        params.grain.allow_gpu_sampler && n >= 2 && gpu::available() &&
+        !gpu::frame_active(width, height);
+    FloatBuffer recycled;
     if (release_log_raw) {
         log_raw = nullptr;
-        FloatBuffer().swap(*release_log_raw);
+        if (device_layers && release_log_raw->size() >= static_cast<size_t>(npix) * 3)
+            recycled.swap(*release_log_raw);
+        else
+            FloatBuffer().swap(*release_log_raw);
     }
 
     // Stochastic grain (AgX particle model). Identity unless grain.active (set by
@@ -1539,37 +1592,25 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
     // density of the grained image over the one that went in,
     // (1 - a) * in + a * grained. a == 1 does not run the mix (byte-identical to
     // the grain path as it always was) and a <= 0 skips the model entirely.
-    const double grain_amount = params.grain.amount;
-    if (params.grain.active && grain_amount > 0.0) {
+    if (grain_on) {
         ScopedStage _t(STG_GRAIN);
         stage_timing_note_grain_sampler(params.grain.fast_sampler);
-        // Pre-grain density, kept only when the mix will run.
-        std::unique_ptr<float[]> grain_in;
-        if (grain_amount != 1.0) {
-            const size_t ne = static_cast<size_t>(npix) * 3;
-            grain_in.reset(new float[ne]);
-            float* dst = grain_in.get();
-            parallel_for(0, static_cast<int>(ne), [&](int lo, int hi) {
-                for (int i = lo; i < hi; ++i) dst[i] = density_cmy_out[i];
+        auto mix_grain = [&](const float* in0, const float* grained) {
+            // blur_.lincomb(in, grained, a = 1 - k, b = k): out = a*in + b*grained,
+            // with Silverphase's float32 coefficients.
+            const float ka = static_cast<float>(1.0 - grain_amount);
+            const float kb = static_cast<float>(grain_amount);
+            const int ne = npix * 3;
+            parallel_for(0, ne, [&](int lo, int hi) {
+                for (int i = lo; i < hi; ++i)
+                    density_cmy_out[i] = ka * in0[i] + kb * grained[i];
             });
-        }
+        };
         GrainParams grain = params.grain;
-        // The sublayer path is selected when sublayers_active AND the profile
-        // actually carries density_curves_layers; otherwise fall back to the
-        // non-sublayer path (mirrors apply_grain's structure, where the layers
-        // are required for the sublayer branch).
-        const bool have_layers =
-            static_cast<int>(film.density_curves_layers.size()) == n * 9;
-        if (grain.sublayers_active && have_layers) {
-            // interp_density_cmy_layers(density_cmy, normalized_density_curves,
-            //                           density_curves_layers_RAW, positive_film).
-            // NOTE: apply_grain passes the RAW (un-normalized) density_curves_layers
-            // here, while density_curves is the normalized curve axis.
-            // 450 MB at 12.5 MP, left uninitialised: the GPU or the CPU interp
-            // below writes every element. Timed with the fill as one cost.
+        double density_max_layers[9];
+        if (with_layers) {
             // density_max_layers[sl,c] = nanmax over the log-exposure axis of the
             // RAW density_curves_layers (NOT normalized).
-            double density_max_layers[9];
             for (int sl = 0; sl < 3; ++sl) {
                 for (int c = 0; c < 3; ++c) {
                     double mx = -1.0;
@@ -1583,6 +1624,38 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
                     density_max_layers[sl * 3 + c] = any ? mx : 2.2;
                 }
             }
+        }
+        if (device_layers) {
+            // The cached print prefix can retain log_raw. In that case we
+            // still need just three channels of host scratch instead of nine.
+            std::unique_ptr<float[]> owned;
+            if (recycled.empty())
+                owned.reset(new (std::nothrow) float[static_cast<size_t>(npix) * 3]);
+            float* tmp = recycled.empty() ? owned.get() : recycled.data();
+            // With a partial mix the original must survive through the blur.
+            // At full strength the subtract stage can write directly to it.
+            float* result = grain_amount == 1.0 ? density_cmy_out : tmp;
+            if (tmp && try_gpu_grain_layers(density_cmy_out, width, height, ndc.data(),
+                    film.density_curves_layers.data(), n, film.is_positive(),
+                    density_max_layers, params.pixel_size_um, grain, tmp, result)) {
+                if (grain_amount != 1.0) mix_grain(density_cmy_out, result);
+                return;
+            }
+            // A failed submission may have written part of tmp, never the
+            // input. Release scratch before retrying the original routes.
+            FloatBuffer().swap(recycled);
+        }
+        // Pre-grain density, kept only when the mix will run.
+        std::unique_ptr<float[]> grain_in;
+        if (grain_amount != 1.0) {
+            const size_t ne = static_cast<size_t>(npix) * 3;
+            grain_in.reset(new float[ne]);
+            float* dst = grain_in.get();
+            parallel_for(0, static_cast<int>(ne), [&](int lo, int hi) {
+                for (int i = lo; i < hi; ++i) dst[i] = density_cmy_out[i];
+            });
+        }
+        if (with_layers) {
             // R6 Fast route: the moment-matched model (model/fast_grain.h) reads
             // the layer curves as 1D tables instead of a 9-plane layer buffer.
             // The GPU particle sampler, when its latch is on, keeps precedence.
@@ -1593,6 +1666,7 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
                                        film.density_curves_layers.data(), n,
                                        film.is_positive(), density_max_layers,
                                        params.pixel_size_um, grain, density_cmy_out);
+                note_fast_film_stage(&FilmRouteCounts::fast_grain);
             } else {
             // r5 band window (GrainParams::need_row_*): the layers are only
             // the sampler's input, so outside the rows it draws they are zero.
@@ -1653,18 +1727,7 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
             apply_grain_to_density(density_cmy_out, npix, width, height,
                                    params.pixel_size_um, grain, density_cmy_out);
         }
-        if (grain_in) {
-            // blur_.lincomb(in, grained, a = 1 - k, b = k): out = a*in + b*grained,
-            // with Silverphase's float32 coefficients.
-            const float ka = static_cast<float>(1.0 - grain_amount);
-            const float kb = static_cast<float>(grain_amount);
-            const float* in0 = grain_in.get();
-            const int ne = npix * 3;
-            parallel_for(0, ne, [&](int lo, int hi) {
-                for (int i = lo; i < hi; ++i)
-                    density_cmy_out[i] = ka * in0[i] + kb * density_cmy_out[i];
-            });
-        }
+        if (grain_in) mix_grain(grain_in.get(), density_cmy_out);
     }
 }
 

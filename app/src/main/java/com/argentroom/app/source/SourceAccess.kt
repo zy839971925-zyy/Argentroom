@@ -290,6 +290,11 @@ internal class AndroidUriGrantBackend(context: Context) : UriGrantBackend {
         it.uri.toString() == uri && it.isReadPermission
     }
 
+    /** Unlike reconciliation, import must not mistake a remaining write-only grant for read access. */
+    fun readableGrants(): Set<String> = resolver.persistedUriPermissions
+        .filter { it.isReadPermission }
+        .mapTo(HashSet()) { it.uri.toString() }
+
     override fun persistedReads(): Set<String> = resolver.persistedUriPermissions
         .asSequence()
         // Write-only leftovers count too, so reconciliation can release them.

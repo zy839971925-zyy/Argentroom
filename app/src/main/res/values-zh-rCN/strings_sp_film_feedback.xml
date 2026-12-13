@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_balance_inactive_daylight">当前是日光片。切换到 800T 等灯光片时，这个开关才会影响画面。</string>
+    <string name="sp_800t_quick_hint">高光余量 · 白墙太亮时试试 1 EV</string>
+    <string name="sp_800t_ev_recorded">0 EV · 原光</string>
+    <string name="sp_800t_ev_soft">1 EV · 柔和</string>
+    <string name="sp_800t_ev_default">4 EV · 默认</string>
+    <string name="sp_800t_daylight">白天可在反光边缘观察红晕。只要光晕强度大于零，设定的高光余量就会完整生效。</string>
+    <string name="sp_800t_recorded">0 EV 保留原片记录的高光亮度。明暗交界处仍可能出现光晕。</string>
+    <string name="sp_800t_amount_zero">光晕强度为零时，背层反射和高光余量都不生效，散射仍可能让画面变柔。</string>
+    <string name="sp_800t_headroom_inactive">请选择“跟随胶片”，并将光晕强度调到零以上，才能调整高光余量。“高、中、低”使用另一种光晕模型。</string>
+    <string name="sp_800t_restore">恢复 800T 胶片光晕</string>
+    <string name="sp_frame_effective">实际长边：%.2f 毫米</string>
+    <string name="sp_frame_limited">当前画幅与照片比例超出可用范围，实际长边为 %.2f 毫米。选择「长边」即可使用标称尺寸。</string>
+    <string name="sp_scan_sharpen_di">数字中间片不使用扫描锐化。选择相纸或直接扫描后，锐化设置才会生效。</string>
+</resources>

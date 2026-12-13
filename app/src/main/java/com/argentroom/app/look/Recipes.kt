@@ -36,6 +36,7 @@ import java.io.IOException
 import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 internal sealed interface RecipeLoadResult {
     data object Missing : RecipeLoadResult
@@ -58,6 +59,11 @@ object Recipes {
     private data class RecipeGate(var generation: Long = 0L)
 
     private val gates = ConcurrentHashMap<String, RecipeGate>()
+
+    // A cheap invalidation signal for display-only badge indexes. This is independent of
+    // the per-key write/reset ordering above and contains no URI or file contents.
+    private val directoryChanges = AtomicLong()
+    internal val directoryRevision: Long get() = directoryChanges.get()
 
     private fun gate(key: String): RecipeGate {
         RecipeDocumentCodec.validateKey(key)
@@ -84,9 +90,11 @@ object Recipes {
      * Stable key for a source. Returns null for sources that have no stable identity
      * (e.g. the synthetic demo image), which should not be persisted as recipes.
      */
-    fun keyFor(uri: Uri?): String? {
-        val id = uri?.toString()?.takeIf { it.isNotBlank() } ?: return null
-        return sha256Hex(id)
+    fun keyFor(uri: Uri?): String? = uri?.let { keyForDocumentUri(it.toString()) }
+
+    /** The exact URI bytes are the recipe identity; never case-fold or decode a provider ID. */
+    internal fun keyForDocumentUri(uri: String): String? = uri.takeIf { it.isNotBlank() }?.let {
+        MessageDigest.getInstance("SHA-256").digest(it.toByteArray(Charsets.UTF_8)).toHexString()
     }
 
     private fun file(ctx: Context, key: String): File {
@@ -125,6 +133,7 @@ object Recipes {
                 updatedAtMillis = System.currentTimeMillis(),
             )
             AtomicJsonStore.writeUtf8(file(ctx, key), envelope, AtomicJsonStore.MAX_RECIPE_BYTES)
+            directoryChanges.incrementAndGet()
             true
         }
     }
@@ -210,6 +219,7 @@ object Recipes {
     private fun quarantineResult(target: File, failure: Throwable): RecipeReadResult {
         return try {
             val quarantined = AtomicJsonStore.quarantine(target)
+            directoryChanges.incrementAndGet()
             RecipeReadResult.CorruptQuarantined(
                 quarantinePath = quarantined.absolutePath,
                 reason = failure.message ?: failure.javaClass.simpleName,
@@ -244,6 +254,7 @@ object Recipes {
         withGate(key) { operation ->
             operation.generation++
             AtomicJsonStore.delete(file(ctx, key))
+            directoryChanges.incrementAndGet()
             // Remember that this photo's edit was cleared on purpose, so an edit file saved
             // beside the photo earlier ([LibrarySidecars]) does not bring it back.
             runCatching { clearedMarker(ctx, key).apply { parentFile?.mkdirs() }.writeBytes(ByteArray(0)) }
@@ -270,10 +281,5 @@ object Recipes {
     fun resetToDefaults(state: ParamsState, settings: AppSettings, availableProfiles: List<String>) {
         Presets.decode(Presets.encode(ParamsState()), state)
         settings.applyDefaultsTo(state, availableProfiles)
-    }
-
-    private fun sha256Hex(s: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
-        return bytes.joinToString("") { "%02x".format(it) }
     }
 }

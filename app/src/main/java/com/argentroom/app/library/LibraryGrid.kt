@@ -154,6 +154,7 @@ internal fun LibraryGrid(
     val selecting = selection.isNotEmpty()
     val listState = rememberLazyListState()
     val currentSelection by rememberUpdatedState(selection)
+    val currentRange by rememberUpdatedState(onSelectRange)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -235,7 +236,7 @@ internal fun LibraryGrid(
             if (anchor != null && target != null && target != dragLast) {
                 if (dragBase == null) dragBase = currentSelection
                 dragLast = target
-                onSelectRange(anchor, target, dragBase ?: emptySet())
+                currentRange(anchor, target, dragBase ?: emptySet())
             }
         }
         LaunchedEffect(dragPointer != null) {
@@ -441,7 +442,7 @@ private fun LibraryCell(
         entry.name
     }
     val selectLabel = stringResource(R.string.library_select_action)
-    val thumb = rememberLibraryThumbnail(entry.documentUri, entry.isRaw)
+    val thumb = rememberLibraryThumbnail(entry.browseFrame())
     val reduceMotion = LocalSpReduceMotion.current
     val press = remember { MutableInteractionSource() }
     val view = LocalView.current

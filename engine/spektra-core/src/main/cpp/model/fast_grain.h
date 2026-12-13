@@ -58,11 +58,16 @@ inline double gaussian_count_threshold() {
 // sampler).
 bool grain_fast_supported(const GrainParams& grain, double pixel_size_um);
 
+// Rows of developed density needed for this Fast grain window. Dye cloud
+// variance is pointwise here, so the last grain blur is the only footprint.
+void grain_input_rows(const GrainParams& grain, int height, int& begin, int& end);
+
 // density_cmy (npix*3, post-DIR, normalized film density) -> out (npix*3, grained,
 // after the density_min subtraction and the final blur), the same contract as
 // interp_density_cmy_layers + apply_grain_to_density_layers. `ndc` is the
 // normalized density curves (n*3), `layers` the raw density_curves_layers (n*9).
-// out may alias density_cmy.
+// out may alias density_cmy. When a row window is set, only the requested
+// rows of out are defined. Hash indices always use the original full band.
 void apply_grain_fast(const float* density_cmy, int width, int height, const float* ndc,
                       const float* layers, int n, bool positive_film,
                       const double density_max_layers[9], double pixel_size_um,

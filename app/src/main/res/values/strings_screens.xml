@@ -121,7 +121,7 @@
     <string name="screen_howto_s3_step0b">Settings holds export defaults, colour management and the app\'s diagnostics.</string>
     <string name="screen_howto_s4_title">Choosing a look</string>
     <string name="screen_howto_s4_p1">Start here to find the right film character for your photo:</string>
-    <string name="screen_howto_s4_step1" formatted="false">Open Looks and pick a film stock from the strip or the Film stock picker — %1$d profiles are available, grouped as color negative, slide, motion-picture and print film. Each entry shows the stock\'s ISO, colour balance and a one-line note on its character.</string>
+    <string name="screen_howto_s4_step1" formatted="false">Open Looks and pick from %1$d profiles. ISO is the film speed. EI is the exposure index used for metering. Pushed film shows both, for example ISO 800 · EI 1600.</string>
     <string name="screen_howto_s4_step2">If you want a printed look (negative→enlarger→paper), also pick a print paper under Paper in Looks. Leave it at its default for a direct scan-of-the-negative result.</string>
     <string name="screen_howto_s4_step3">Adjust the exposure slider to brighten or darken the simulated exposure. Alternatively, tap Auto to let the app meter the scene for you. Auto-exposure meters to a mid-grey target and offers 7 metering patterns (center-weighted, matrix, spot, and more) in a pop-up list.</string>
     <string name="screen_howto_s4_step4" formatted="false">For a fast starting point, open Looks and choose a preset. %1$d built-in, researched film-to-print looks are available. Tap one to load its full parameter set, then fine-tune from there.</string>

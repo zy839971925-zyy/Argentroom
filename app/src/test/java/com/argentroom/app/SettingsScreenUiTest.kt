@@ -7,7 +7,6 @@ import com.argentroom.app.render.*
 import com.argentroom.app.settings.*
 import com.argentroom.app.update.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -111,36 +110,44 @@ class SettingsScreenUiTest {
         click(R.string.screen_how_to_use_app)
         click(R.string.screen_settings_show_onboarding)
         click(R.string.screen_about_title)
-        click(R.string.screen_settings_diagnostics_logs)
+        click(R.string.settings_diag_row)
         assertEquals(1, calls.howTo)
         assertEquals(1, calls.onboarding)
         assertEquals(1, calls.about)
         assertEquals(1, calls.diagnostics)
     }
 
-    @Test fun checkForUpdatesDispatchesCheckNow() {
+    @Test fun offlineSettingsDoNotOfferNetworkChecks() {
         val calls = show()
-        click(R.string.screen_settings_check_updates)
-        assertEquals(listOf<UpdateAction>(UpdateAction.CheckNow), calls.updates)
-    }
-
-    @Test fun checkForUpdatesDisabledWhileChecking() {
-        val calls = show(update = UpdateUiState(status = UpdateStatus.CHECKING))
-        compose.onNodeWithText(str(R.string.screen_settings_check_updates))
-            .performScrollTo()
-            .assertIsNotEnabled()
-        click(R.string.screen_settings_check_updates)
+        compose.onNodeWithText(str(R.string.screen_settings_check_updates)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.screen_settings_updates_heading)).assertDoesNotExist()
         assertEquals(emptyList<UpdateAction>(), calls.updates)
     }
 
-    @Test fun whatsNewRowOnlyWhenAnUpdateIsAvailable() {
+    @Test fun restoredUpdateStateDoesNotReenableChecksInOfflineSettings() {
+        val calls = show(update = UpdateUiState(status = UpdateStatus.CHECKING))
+        compose.onNodeWithText(str(R.string.screen_settings_check_updates)).assertDoesNotExist()
+        click(R.string.settings_diag_row)
+        assertEquals(1, calls.diagnostics)
+        assertEquals(emptyList<UpdateAction>(), calls.updates)
+    }
+
+    @Test fun upToDateStateShowsNoNetworkOffer() {
         show(update = UpdateUiState(status = UpdateStatus.UP_TO_DATE))
         compose.onNodeWithText(str(R.string.screen_settings_update_view)).assertDoesNotExist()
     }
 
-    @Test fun whatsNewRowReopensTheOffer() {
+    @Test fun staleUpdateOfferStaysHiddenOnOfflineBuilds() {
         val calls = show(update = UpdateUiState(status = UpdateStatus.AVAILABLE, latestTag = "v9.9.9"))
-        click(R.string.screen_settings_update_view)
-        assertEquals(listOf<UpdateAction>(UpdateAction.ShowOffer), calls.updates)
+        compose.onNodeWithText(str(R.string.screen_settings_update_view)).assertDoesNotExist()
+        assertEquals(emptyList<UpdateAction>(), calls.updates)
+    }
+
+    @Test fun unavailableNativeGpuStillOpensDiagnostics() {
+        val calls = show()
+        // This host has no Android native renderer; the row should fail soft, not crash.
+        compose.onNodeWithText(str(R.string.settings_gpu_unavailable)).performScrollTo()
+        click(R.string.settings_gpu_device)
+        assertEquals(1, calls.diagnostics)
     }
 }

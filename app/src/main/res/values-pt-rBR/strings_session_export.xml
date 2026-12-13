@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_photo_heading">Uma foto · esta sessão</string>
+    <string name="diag_photo_running">Exportando foto…</string>
+    <string name="diag_photo_cancelled">Exportação cancelada. Sem tempo de gravação.</string>
+    <string name="diag_photo_failed">A exportação falhou. Sem tempo de gravação.</string>
+    <string name="diag_photo_unconfirmed">Gravação não confirmada. Confira a galeria antes de tentar de novo.</string>
+    <string name="diag_photo_untimed">Foto salva. Tempo indisponível.</string>
+    <string name="diag_photo_title">Da exportação até salvar</string>
+    <string name="diag_photo_note">O tempo vai até o arquivo ser salvo. A galeria pode demorar para atualizar.</string>
+    <string name="diag_photo_file">Arquivo reutilizado</string>
+    <string name="diag_photo_reuse">Renderização reutilizada</string>
+    <string name="diag_photo_new">Nova renderização</string>
+    <string name="diag_photo_scene">Sem simulação de filme</string>
+    <string name="diag_photo_joined">Aguardou a pré-renderização desta edição.</string>
+    <string name="diag_photo_details">Ver detalhes</string>
+    <string name="diag_photo_less">Ocultar detalhes</string>
+    <string name="diag_photo_decoded">Dimensões após a leitura</string>
+    <string name="diag_photo_rendered">Dimensões do resultado</string>
+    <string name="diag_photo_output">Imagem salva</string>
+    <string name="diag_photo_no_size">As dimensões não são lidas ao reutilizar o arquivo.</string>
+    <string name="diag_photo_prepare">Preparo e busca</string>
+    <string name="diag_photo_wait">Espera de tarefas anteriores</string>
+    <string name="diag_photo_read">Decodificação e metadados</string>
+    <string name="diag_photo_render">Renderização do filme</string>
+    <string name="diag_photo_finish">Cor, HDR e acabamento</string>
+    <string name="diag_photo_cache">Gravação em cache</string>
+    <string name="diag_photo_write">Codificação e gravação</string>
+    <string name="diag_photo_after">Após salvar · fora do total</string>
+    <string name="diag_photo_seconds">%1$s s</string>
+    <string name="diag_photo_pixels">%1$d × %2$d</string>
+</resources>

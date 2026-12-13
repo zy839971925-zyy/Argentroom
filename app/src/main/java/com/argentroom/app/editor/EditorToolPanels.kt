@@ -12,6 +12,8 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.look.*
 import com.argentroom.app.ui.*
+import com.argentroom.app.silverphase.SpHeadroomShortcuts
+import com.argentroom.app.silverphase.guidance
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -326,6 +328,26 @@ internal fun HalationSection(s: ParamsState) {
                 step = 0.05f, decimals = 2, default = PARAM_DEFAULTS.halScatterAmount)
             Instrument(InstrumentKind.KNOB, halBoost, s.halBoostEv, 0f..6f, { s.halBoostEv = it },
                 step = 0.5f, decimals = 1, default = PARAM_DEFAULTS.halBoostEv)
+        }
+        s.cineStillHalo()?.let { halo ->
+            if (halo.followsStock) {
+                SpHeadroomShortcuts(halo, enabled = true) { s.halationHeadroomEv = it }
+            }
+            if (halo.canAdjustHeadroom) {
+                EnhancedSlider(
+                    stringResource(R.string.sp_highlight_headroom_ev), halo.headroomEv,
+                    OperationalParamLimits.HALATION_HEADROOM_EV, { s.halationHeadroomEv = it },
+                    step = .1f, decimals = 1, tooltip = stringResource(R.string.sp_help_headroom),
+                    default = SILVERPHASE_HEADROOM_EV,
+                )
+            }
+            Text(
+                stringResource(halo.guidance()), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!halo.canAdjustHeadroom) {
+                TextButton(onClick = { s.restoreCineStillHalo() }) { Text(stringResource(R.string.sp_800t_restore)) }
+            }
         }
         AdvancedToggle(advanced) { advanced = it }
         if (advanced) {

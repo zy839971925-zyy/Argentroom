@@ -716,6 +716,7 @@ int main() {
         for (size_t i = 0; i < raw.size(); ++i) f32_plane[i] = static_cast<float>(raw[i]);
 
         const bool ok64 = spk::gpu::gaussian_blur_rgb(f64_plane.data(), w, h, sg);
+        const auto original = f32_plane;
         const bool ok32 = spk::gpu::gaussian_blur_rgb_f32(f32_plane.data(), w, h, sg);
         check(ok64 && ok32, "both blur entry points engaged");
         if (ok64 && ok32) {
@@ -738,6 +739,17 @@ int main() {
             for (size_t i = 0; i < raw.size(); ++i)
                 if (static_cast<double>(f32_plane[i]) != raw[i]) { moved = true; break; }
             check(moved, "the f32 blur altered the plane");
+
+            std::vector<float> src = original, dst(original.size(), -1.f);
+            check(spk::gpu::gaussian_blur_rgb_f32_to(src.data(), dst.data(), w, h, sg) &&
+                      src == original && dst == f32_plane,
+                  "direct f32 readback matches in-place blur and preserves source");
+            src.push_back(123.f);
+            const auto untouched = src;
+            check(!spk::gpu::gaussian_blur_rgb_f32_to(src.data(), src.data(), w, h, sg) &&
+                  !spk::gpu::gaussian_blur_rgb_f32_to(src.data(), src.data() + 1, w, h, sg) &&
+                  !spk::gpu::gaussian_blur_rgb_f32_to(src.data() + 1, src.data(), w, h, sg) &&
+                  src == untouched, "direct readback refuses both overlap directions");
         }
     }
 

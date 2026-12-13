@@ -90,7 +90,7 @@ ROUTE_PROSE_REPOSITORY_PATHS = (
     Path("lib/libraw/src/main/kotlin/com/argentroom/libraw/RawCoilDecoder.kt"),
 )
 ABOUT_SCREEN_REPOSITORY_PATH = Path(
-    "app/src/main/java/com/argentroom/app/AboutScreen.kt"
+    "app/src/main/java/com/argentroom/app/settings/AboutScreen.kt"
 )
 ABOUT_TEST_REPOSITORY_PATH = Path(
     "app/src/test/java/com/argentroom/app/AboutLegalNoticeTest.kt"
@@ -1102,7 +1102,7 @@ def _spdx_document(
     }
     inventory_digest = _sha256(_canonical_json(inventory))
     namespace = (
-        "https://github.com/thetechgeekko/Spektrafilm-android/spdx/libraw/"
+        "https://github.com/zy839971925-zyy/Argentroom/spdx/libraw/"
         f"{pins.version}/{pins.archive_sha256}/{pins.patched_tree_sha256}/"
         f"{route}/{inventory_digest}"
     )
@@ -1259,7 +1259,7 @@ def _verify_modification_notices(source_root: Path, modified_paths: Sequence[str
     # Patches are authored on different dates; each file carries its own dated
     # notice (0001-0023 stamp 2026-08-30, 0024/0025 stamp 2026-09-01).
     first = re.compile(
-        rb"Modified by Argentroom Android contributors, "
+        rb"Modified by Spektrafilm Android contributors, "
         rb"[0-9]{4}-[0-9]{2}-[0-9]{2}; see the"
     )
     second = b"corresponding source distribution's bundled patch manifest."
@@ -1283,7 +1283,7 @@ def _modifications_text(
         "",
         f"- Upstream version: `{pins.version}`",
         f"- Modification date: `{MODIFICATION_DATE}`",
-        "- Contributor: `Argentroom Android contributors`",
+        "- Contributor: `Spektrafilm Android contributors`",
         f"- Recorded license route: `{route}`",
         f"- Patched-tree SHA-256: `{pins.patched_tree_sha256}`",
         "",

@@ -7,6 +7,7 @@ import com.argentroom.app.source.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -14,6 +15,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 
 class SharedSourceCopiesTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -38,6 +40,31 @@ class SharedSourceCopiesTest {
         assertEquals("7-shared", SharedSourceCopies.copyFileName("7", "...", null))
         assertEquals("7-a_b.jpg", SharedSourceCopies.copyFileName("7", "a b", "JPG"))
         assertEquals("7-x", SharedSourceCopies.copyFileName("7", "x", "not an ext!"))
+    }
+
+    @Test fun supersededMidReadOrAtCommitKeepsPriorFileAndRemovesEveryPartial() {
+        val dir = tmp.newFolder("cancel")
+        val target = File(dir, "active.dng").apply { writeText("prior") }
+        for (stop in listOf(0, 1, 4)) {
+            // Three 64-KiB reads, then EOF, then the final generation check.
+            var calls = 0
+            val incoming = ByteArrayInputStream(ByteArray(3 * 64 * 1024) { 42 })
+            assertThrows(InterruptedIOException::class.java) {
+                SharedSourceCopies.writeCopy(incoming, dir, target) { calls++ == stop }
+            }
+            assertEquals("prior", target.readText())
+            assertEquals(listOf("active.dng"), dir.list()?.toList())
+            if (stop == 1) assertEquals(2 * 64 * 1024, incoming.available())
+        }
+    }
+
+    @Test fun providerReturningZeroBytesDoesNotSpinOrLoseData() {
+        val stream = object : ByteArrayInputStream("photo".toByteArray()) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+        }
+        val dir = tmp.newFolder("short")
+        val saved = SharedSourceCopies.writeCopy(stream, dir, File(dir, "new.jpg"))
+        assertEquals("photo", saved.readText())
     }
 
     @Test fun copyLandsWholeOrNotAtAll() {

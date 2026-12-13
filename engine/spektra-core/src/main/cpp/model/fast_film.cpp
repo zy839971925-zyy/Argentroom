@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "kernels/fast_blur.h"
+#include "kernels/gaussian.h"
 #include "kernels/parallel.h"
 #include "model/halation_psf.h"
 
@@ -39,13 +40,33 @@ void scatter(const float* src, int c, size_t np, double* raw) {
     });
 }
 
-}  // namespace
+// The YvV response above the reference switch has a longer tail than
+// a truncated FIR or Gaussian pyramid. Evaluate those lobes separately
+// after scatter, with one reusable f32 work plane. Preserve f32 Fast
+// arithmetic for small FIRs, mixing and storage.
+void back_reflection_mix(const float* src, int w, int h, float alpha,
+                         const std::vector<GaussTerm>& terms, float* dst,
+                         std::unique_ptr<float[]>& scratch) {
+    std::vector<GaussTerm> small;
+    for (const auto& t : terms)
+        if (t.sigma < kSmallSigmaMax) small.push_back(t);
+    fast_multi_gauss_plane(src, w, h, alpha, small.data(), static_cast<int>(small.size()), dst);
+    const size_t n = static_cast<size_t>(w) * h;
+    for (const auto& t : terms) {
+        if (t.sigma < kSmallSigmaMax || t.weight == 0.0) continue;
+        if (!scratch) scratch.reset(new float[n]);
+        yvv_add(src, dst, scratch.get(), w, h, t.sigma, t.weight);
+    }
+}
 
-void apply_halation_planes_fast(float* const planes[3], int w, int h,
-                                const HalationParams& params, double pixel_size_um) {
+// The staged (double RGB) back-reflection path needs only one channel
+// live at a time. The fused expose path already owns three f32 planes.
+void apply_halation_impl(float* const planes[3], double* raw, int w, int h,
+                          const HalationParams& params, double pixel_size_um) {
     if (!params.active || w <= 0 || h <= 0 || pixel_size_um <= 0.0) return;
     const size_t np = static_cast<size_t>(w) * h;
     std::unique_ptr<float[]> tmp(new float[np]);
+    std::unique_ptr<float[]> scratch;
 
     const double s_amount = params.scatter_amount;
     const double s_scale = params.scatter_spatial_scale;
@@ -70,7 +91,7 @@ void apply_halation_planes_fast(float* const planes[3], int w, int h,
     const double d_px = params.base_thickness_um * h_scale *
                         std::sqrt(std::max(0.0, h_amount)) / pixel_size_um;
 
-    for (int c = 0; c < 3; ++c) {
+    auto process = [&](float* channel, int c) {
         const double a_tot = params.halation_strength[c] * h_amount;
         const bool do_scatter = s_amount > 0.0 && any_scatter_sigma;
         // Step 2 (scatter) as alpha*delta + sum_j beta_j G(s_j).
@@ -98,7 +119,22 @@ void apply_halation_planes_fast(float* const planes[3], int w, int h,
                 H.push_back({max_eps(sh * std::sqrt(static_cast<double>(k))),
                              a_tot * decay[static_cast<size_t>(k - 1)]});
         }
-        if (!do_scatter && H.empty()) continue;  // the exact pass leaves it unchanged too
+        if (!do_scatter && H.empty()) return;  // the exact pass leaves it unchanged too
+        // YvV responses do not compose like ideal Gaussians. Keep the
+        // profile's signed PSF separate from scatter: the wider tails are
+        // visible around a lamp after the headroom gain (up to +8 EV).
+        if (params.back_reflection && !H.empty()) {
+            const double norm = params.halation_renormalize ? 1.0 / (1.0 + a_tot) : 1.0;
+            for (GaussTerm& t : H) t.weight *= norm;
+            if (do_scatter) {
+                back_reflection_mix(channel, w, h, static_cast<float>(alpha), S, tmp.get(), scratch);
+                back_reflection_mix(tmp.get(), w, h, static_cast<float>(norm), H, channel, scratch);
+            } else {
+                back_reflection_mix(channel, w, h, static_cast<float>(norm), H, tmp.get(), scratch);
+                std::memcpy(channel, tmp.get(), np * sizeof(float));
+            }
+            return;
+        }
         // Gaussians compose by adding variances, so
         //   (I + sum_k d_k G_k) (alpha I + sum_j b_j G_j)
         //     = alpha I + sum_j b_j G_j + sum_k alpha d_k G_k + sum_kj d_k b_j G(sqrt(h_k^2+s_j^2))
@@ -113,15 +149,33 @@ void apply_halation_planes_fast(float* const planes[3], int w, int h,
         }
         const double norm = (!H.empty() && params.halation_renormalize) ? 1.0 / (1.0 + a_tot) : 1.0;
         for (GaussTerm& t : T) t.weight *= norm;
-        fast_multi_gauss_plane(planes[c], w, h, static_cast<float>(alpha * norm), T.data(),
+        fast_multi_gauss_plane(channel, w, h, static_cast<float>(alpha * norm), T.data(),
                                static_cast<int>(T.size()), tmp.get());
-        std::memcpy(planes[c], tmp.get(), np * sizeof(float));
+        std::memcpy(channel, tmp.get(), np * sizeof(float));
+    };
+    std::unique_ptr<float[]> staging(raw ? new float[np] : nullptr);
+    for (int c = 0; c < 3; ++c) {
+        float* channel = raw ? staging.get() : planes[c];
+        if (raw) gather(raw, c, np, channel);
+        process(channel, c);
+        if (raw) scatter(channel, c, np, raw);
     }
+}
+
+}  // namespace
+
+void apply_halation_planes_fast(float* const planes[3], int w, int h,
+                                const HalationParams& params, double pixel_size_um) {
+    apply_halation_impl(planes, nullptr, w, h, params, pixel_size_um);
 }
 
 void apply_halation_um_fast(double* raw, int w, int h, const HalationParams& params,
                             double pixel_size_um) {
     if (!params.active || w <= 0 || h <= 0 || pixel_size_um <= 0.0) return;
+    if (params.back_reflection) {
+        apply_halation_impl(nullptr, raw, w, h, params, pixel_size_um);
+        return;
+    }
     const size_t np = static_cast<size_t>(w) * h;
     std::unique_ptr<float[]> buf(new float[np * 3]);
     float* planes[3] = {buf.get(), buf.get() + np, buf.get() + 2 * np};
@@ -197,7 +251,27 @@ struct CurveTable {
 bool develop_density_fast(const float* log_raw, int w, int h, const float* log_exposure,
                           const float* ndc, int n, bool positive_film,
                           const float gamma[3], const DirCouplersParams& dir,
-                          double pixel_size_um, float* density_out) {
+                          double pixel_size_um, float* density_out,
+                          int need_row_begin, int need_row_end) {
+    std::vector<GaussTerm> t;
+    if (dir.active && dir.diffusion_size_um > 0.0 && pixel_size_um > 0.0) {
+        const double size_px = dir.diffusion_size_um / pixel_size_um;
+        const double tail_px = dir.diffusion_tail_um / pixel_size_um;
+        const double tw = dir.diffusion_tail_weight;
+        t.push_back({size_px, 1.0 - tw});
+        for (int k = 0; k < kExpMixN; ++k)
+            t.push_back({kExpMixSigmaRatio[k] * tail_px, tw * kExpMixAmplitude[k]});
+    }
+    // Halation sets the original band width. DIR needs a much smaller
+    // footprint, with the same coarse grid origin at every pyramid level.
+    if (need_row_begin > 0 || need_row_end >= 0) {
+        fast_multi_gauss_rows(w, h, t.data(), static_cast<int>(t.size()),
+                              need_row_begin, need_row_end);
+        const size_t off = static_cast<size_t>(need_row_begin) * w * 3;
+        log_raw += off;
+        density_out += off;
+        h = need_row_end - need_row_begin;
+    }
     const size_t np = static_cast<size_t>(w) * h;
     const int npix = static_cast<int>(np);
     // 1) density_cmy = interp(log_raw, log_exposure / gamma, ndc)
@@ -248,14 +322,7 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
                 C[c][p] = sv[0] * Mf[0 * 3 + c] + sv[1] * Mf[1 * 3 + c] + sv[2] * Mf[2 * 3 + c];
         }
     });
-    if (dir.diffusion_size_um > 0.0 && pixel_size_um > 0.0) {
-        const double size_px = dir.diffusion_size_um / pixel_size_um;
-        const double tail_px = dir.diffusion_tail_um / pixel_size_um;
-        const double tw = dir.diffusion_tail_weight;
-        std::vector<GaussTerm> t;
-        t.push_back({size_px, 1.0 - tw});
-        for (int k = 0; k < kExpMixN; ++k)
-            t.push_back({kExpMixSigmaRatio[k] * tail_px, tw * kExpMixAmplitude[k]});
+    if (!t.empty()) {
         std::unique_ptr<float[]> tmp(new float[np]);
         for (int c = 0; c < 3; ++c) {
             fast_multi_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), tmp.get());

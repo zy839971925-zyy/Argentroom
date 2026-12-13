@@ -19,6 +19,8 @@
 # Usage:  tools/gpu_gates/run_gpu_gates.sh [build_dir]
 # Env:    VK_ICD_FILENAMES  defaults to the lavapipe ICD
 #         JOBS=<n>          parallel compile jobs (default: CPU count)
+#         SPK_GPU_VALIDATE=1 require Khronos validation and reject Vulkan errors
+#                            (install vulkan-validationlayers on Ubuntu)
 #         SPK_VULKAN_INCLUDE / SPK_VULKAN_LIB  for a box without libvulkan-dev
 #           (header-only Vulkan-Headers checkout + libvulkan.so.1 by path)
 #
@@ -31,7 +33,21 @@ CPP="$ROOT/engine/spektra-core/src/main/cpp"
 ASSET="$ROOT/engine/spektra-core/src/main/assets/spektra"
 OUT="${1:-${TMPDIR:-/tmp}/spk-gpu-gates}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 2)}"
+# Ubuntu releases use both lvp_icd.json and lvp_icd.<arch>.json.
+if [[ -z "${VK_ICD_FILENAMES:-}" ]]; then
+    lvp=(/usr/share/vulkan/icd.d/lvp_icd.json /usr/share/vulkan/icd.d/lvp_icd.*.json)
+    for icd in "${lvp[@]}"; do
+        if [[ -f "$icd" ]]; then VK_ICD_FILENAMES="$icd"; break; fi
+    done
+fi
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
+if [[ "${SPK_GPU_VALIDATE:-0}" == 1 ]]; then
+    export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+    export VK_LOADER_DEBUG=error,warn,layer
+    # Current layer setting and the older feature switch on distro SDKs.
+    export VK_VALIDATION_VALIDATE_SYNC=1
+    export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+fi
 
 VK_INC=()
 [ -n "${SPK_VULKAN_INCLUDE:-}" ] && VK_INC=(-I"$SPK_VULKAN_INCLUDE")
@@ -61,8 +77,25 @@ gate() {
             -DSPK_ENABLE_VULKAN=1 "$test" "$OUT/$leg"/obj/*.o "$VK_LIB" -o "$bin"; then
         failed+=("$name/$leg: build"); return
     fi
-    "$bin" "$@" >"$log" 2>&1 || true
+    local status=0
+    "$bin" "$@" >"$log" 2>&1 || status=$?
     cat "$log"
+    if (( status != 0 )); then
+        failed+=("$name/$leg: exited $status"); return
+    fi
+    if [[ "${SPK_GPU_VALIDATE:-0}" == 1 ]]; then
+        # An environment request alone is not evidence: the loader can
+        # continue with no validation layer when its manifest is missing.
+        if ! grep -qE 'Insert(ed)? (instance|device) layer .*VK_LAYER_KHRONOS_validation' "$log"; then
+            echo "::error::$name ($leg): Khronos validation layer did not load"
+            failed+=("$name/$leg: no validation layer"); return
+        fi
+        # Layer errors are normally diagnostics, not nonzero process exits.
+        if grep -qE 'Validation Error|VUID-|SYNC-HAZARD-' "$log"; then
+            echo "::error::$name ($leg): Vulkan validation error"
+            failed+=("$name/$leg: validation"); return
+        fi
+    fi
     if ! grep -qE "$engaged" "$log"; then
         echo "::error::$name ($leg): no GPU engaged - this gate validated nothing"
         failed+=("$name/$leg: not engaged"); return

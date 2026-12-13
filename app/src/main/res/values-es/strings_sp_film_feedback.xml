@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_balance_inactive_daylight">Esta película está equilibrada para luz de día. El ajuste se aplica a películas de tungsteno como 800T.</string>
+    <string name="sp_800t_quick_hint">Margen de altas luces · Prueba 1 EV en paredes claras</string>
+    <string name="sp_800t_ev_recorded">0 EV · Base</string>
+    <string name="sp_800t_ev_soft">1 EV · Suave</string>
+    <string name="sp_800t_ev_default">4 EV · Inicial</string>
+    <string name="sp_800t_daylight">Busca el halo junto a reflejos intensos. Con cualquier intensidad superior a cero se usa todo el margen indicado.</string>
+    <string name="sp_800t_recorded">Con 0 EV las altas luces conservan el brillo registrado. Los bordes luminosos aún pueden tener halo.</string>
+    <string name="sp_800t_amount_zero">Con intensidad cero se desactivan la reflexión posterior y el margen de altas luces. La dispersión aún puede suavizar la imagen.</string>
+    <string name="sp_800t_headroom_inactive">Sigue el perfil de la película y sube la intensidad por encima de cero. Alta, media y baja usan otro modelo de halo.</string>
+    <string name="sp_800t_restore">Restaurar halo de 800T</string>
+    <string name="sp_frame_effective">Lado largo efectivo: %.2f mm</string>
+    <string name="sp_frame_limited">Esta combinación de formato y proporción está fuera del intervalo admitido. Se usa un lado largo de %.2f mm. Elige el lado largo para mantener el tamaño nominal.</string>
+    <string name="sp_scan_sharpen_di">El intermedio digital omite la nitidez del escáner. Elige un papel o el escaneado directo.</string>
+</resources>

@@ -140,6 +140,7 @@ internal class AppContainer(context: Context) {
                 access = { PhoneGallery.access(app) },
                 io = dispatchers.io,
                 hasEdit = LibraryViewModel.androidEditLookup(app),
+                onAccessLimited = ::forgetGalleryPreviews,
             )
         },
         albumsViewModel = {

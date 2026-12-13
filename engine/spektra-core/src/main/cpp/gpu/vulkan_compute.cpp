@@ -93,6 +93,9 @@ uint64_t scoped_reclaim_count() { return 0; }
 uint64_t scoped_reclaim_bytes() { return 0; }
 bool gaussian_blur_rgb(double*, int, int, const double*) { return false; }
 bool gaussian_blur_rgb_f32(float*, int, int, const double*) { return false; }
+bool gaussian_blur_rgb_f32_to(const float*, float*, int, int, const double*) {
+    return false;
+}
 bool glare_field(float*, int, int, const GlareRequest&, GlareDiagnostics* d) {
     if (d) { *d = GlareDiagnostics{}; d->reason = "vulkan-disabled"; }
     return false;
@@ -181,6 +184,7 @@ bool halation_scatter_to_float(const HalationScatterRequest& request, float*,
 #endif
 
 #include <memory>
+#include <cstdint>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -214,6 +218,23 @@ bool halation_scatter_to_float(const HalationScatterRequest& request, float*,
 
 namespace spk::gpu {
 namespace {
+
+// A fence tells us the queue is done. It is not a memory dependency that
+// makes shader writes visible to host reads, even for HOST_COHERENT mappings.
+// Resident operations instead publish their plane to the next dispatch, and a
+// banded sampler also carries an atomic counter over to the next band.
+// See Vulkan Guide, Synchronization Examples: "CPU read back of data written
+// by a compute shader". Use the Vulkan 1.0 form for Android.
+void publish_compute_writes(VkCommandBuffer cmd, VkPipelineStageFlags consumers) {
+    VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    if (consumers & VK_PIPELINE_STAGE_HOST_BIT)
+        barrier.dstAccessMask |= VK_ACCESS_HOST_READ_BIT;
+    if (consumers & VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT)
+        barrier.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, consumers, 0,
+                         1, &barrier, 0, nullptr, 0, nullptr);
+}
 
 // One host-visible storage buffer + its memory + its persistent mapping.
 struct Buf {
@@ -291,11 +312,10 @@ struct Ctx {
         VkFence fence = VK_NULL_HANDLE;
         Buf in, out, dyeB, cmfB;                // in/out grow-only; tables fixed
         bool pipelineReady = false;
-        // Whether the descriptor set currently names the RESIDENT frame
-        // planes rather than the mapped in/out pair (#220). Switching
-        // between them changes which buffers the set points at, so it has
-        // to force a rewrite the same way growing a buffer does.
-        bool boundResident = false;
+        // Resident frame planes and the grain sampler's temporary pair both
+        // replace the kernel's own mapped buffers. Rewrite before using those
+        // mapped buffers again, even if none of their capacities changed.
+        bool externalBindings = false;
     };
     Kernel scanFused;  // scan_spectral.comp (density -> encoded sRGB)
     Kernel scanLin;    // scan_spectral_lin.comp (density -> unclipped linear RGB)
@@ -305,6 +325,12 @@ struct Ctx {
     // already declares. So it needs no pipeline code of its own -- the buffer
     // ROLES differ, not the layout.
     Kernel grainK;
+    // The optional layer interpolation borrows the filmK pipeline only AFTER
+    // all reservations. Its buffers belong to the grain group throughout.
+    struct {
+        ResidentBuf cells;  // device-local, never mapped
+        Buf curves;
+    } grainLayers;
     // glare.comp (#215): same four-binding shape again (xyz in, xyz out, blur
     // taps, one unused slot the layout requires).
     Kernel glareK;
@@ -721,9 +747,10 @@ struct Ctx {
             return p >= a && p < a + sizeof(obj);
         };
         const bool keepFft = inside(fftK) || inside(fftWork);
+        const bool keepGrain = inside(grainK) || inside(grainLayers);
         // A buffer outside every group is not a pass's grow-only buffer: refuse
         // rather than risk dropping the group that is actually running.
-        const bool known = inside(scanFused) || inside(scanLin) || inside(grainK) ||
+        const bool known = inside(scanFused) || inside(scanLin) || keepGrain ||
                            inside(glareK) || inside(maskK) || keepFft || inside(filmK) ||
                            inside(halation) || inside(pointwise) || inside(frame);
         if (!known) return false;
@@ -731,7 +758,7 @@ struct Ctx {
         vkDeviceWaitIdle(device);
         if (!inside(scanFused)) destroyKernel(scanFused);
         if (!inside(scanLin)) destroyKernel(scanLin);
-        if (!inside(grainK)) destroyKernel(grainK);
+        if (!keepGrain) destroyGrain();
         if (!inside(glareK)) destroyKernel(glareK);
         if (!inside(maskK)) destroyKernel(maskK);
         if (!keepFft) {
@@ -761,6 +788,17 @@ struct Ctx {
         destroyBuf(s.dyeB);
         destroyBuf(s.cmfB);
         s.pipelineReady = false;
+        s.externalBindings = false;
+    }
+
+    void destroyGrainLayers() {
+        destroyResidentBuf(grainLayers.cells);
+        destroyBuf(grainLayers.curves);
+    }
+
+    void destroyGrain() {
+        destroyKernel(grainK);
+        destroyGrainLayers();
     }
 
     void destroyFrame() {
@@ -787,11 +825,15 @@ struct Ctx {
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         if (vkBeginCommandBuffer(frame.cmd, &bi) != VK_SUCCESS) return false;
         VkMemoryBarrier pre{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-        pre.srcAccessMask = toDevice ? VK_ACCESS_HOST_WRITE_BIT : VK_ACCESS_SHADER_WRITE_BIT;
+        // Closing an untouched frame, or one just filled by halation, reads a
+        // TRANSFER write rather than a shader write.
+        pre.srcAccessMask = toDevice ? VK_ACCESS_HOST_WRITE_BIT
+                                     : VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
         pre.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
         vkCmdPipelineBarrier(frame.cmd,
                              toDevice ? VK_PIPELINE_STAGE_HOST_BIT
-                                      : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                      : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &pre, 0, nullptr, 0, nullptr);
         VkBufferCopy region{0, 0, bytes};
         if (toDevice)
@@ -819,7 +861,7 @@ struct Ctx {
         vkDeviceWaitIdle(device);
         destroyKernel(scanFused);
         destroyKernel(scanLin);
-        destroyKernel(grainK);
+        destroyGrain();
         destroyKernel(glareK);
         destroyKernel(maskK);
         destroyKernel(fftK);
@@ -1831,19 +1873,20 @@ bool cctf_encode_srgb(float* data, size_t n) {
 
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vkBeginCommandBuffer(cmd, &bi);
+        if (vkBeginCommandBuffer(cmd, &bi) != VK_SUCCESS) break;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &dset, 0, nullptr);
         uint32_t count = static_cast<uint32_t>(n);
         vkCmdPushConstants(cmd, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(uint32_t), &count);
         vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
-        vkEndCommandBuffer(cmd);
+        publish_compute_writes(cmd, VK_PIPELINE_STAGE_HOST_BIT);
+        if (vkEndCommandBuffer(cmd) != VK_SUCCESS) break;
 
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cmd;
         if (vkQueueSubmit(c.queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) break;
-        vkQueueWaitIdle(c.queue);
+        if (vkQueueWaitIdle(c.queue) != VK_SUCCESS) break;
 
         // Read back.
         if (vkMapMemory(c.device, mem, 0, bytes, 0, &mapped) != VK_SUCCESS) break;
@@ -1968,6 +2011,7 @@ static bool dispatch_scan(Ctx& c, Ctx::Kernel& s, const uint32_t* spv, size_t sp
             push.npix = n;
             vkCmdPushConstants(s.cmd, s.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ScanPush), &push);
             vkCmdDispatch(s.cmd, (n + 63u) / 64u, 1, 1);
+            publish_compute_writes(s.cmd, VK_PIPELINE_STAGE_HOST_BIT);
             if (vkEndCommandBuffer(s.cmd) != VK_SUCCESS) { slice_ok = false; break; }
 
             VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -2123,6 +2167,7 @@ bool contrast_mask_gain(const float* raw, float* gain, uint32_t npix,
             vkCmdPushConstants(s.cmd, s.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                sizeof(ContrastMaskPush), &push);
             vkCmdDispatch(s.cmd, (n + 63u) / 64u, 1, 1);
+            publish_compute_writes(s.cmd, VK_PIPELINE_STAGE_HOST_BIT);
             if (vkEndCommandBuffer(s.cmd) != VK_SUCCESS) { slice_ok = false; break; }
             VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             si.commandBufferCount = 1;
@@ -2148,12 +2193,86 @@ bool contrast_mask_gain(const float* raw, float* gain, uint32_t npix,
 }
 
 // --- AgX particle grain sampler (#214) --------------------------------------
-// One dispatch over the whole frame. NOT sliced, unlike dispatch_scan above:
-// the per-particle dye-cloud blur reads neighbours, and a sliced upload would
-// need a halo at every seam. The 2D grid comes from the same planner the
-// pointwise chain uses, so a frame larger than 65535 workgroups still goes in
-// one submission.
+// Each band includes every input row its particle blur can read. The optional
+// interpolation therefore dispatches over MORE pixels than the sampler; the
+// latter retains its frame-relative seeds, reflect() and output coordinates.
 namespace {
+
+// std430 push constant; must match filming_stage.comp's Push block exactly.
+struct FilmingStagePush {
+    uint32_t npix;
+    uint32_t groups_x;
+    uint32_t total_groups;
+    uint32_t mode;
+    uint32_t flags;
+    int32_t L;
+    int32_t n;
+    float exp_mult;
+    float raw_x0;
+    float inv_max_raw;
+    float boost_scale;
+    float boost_a;
+    float mix_amount;
+    float sub_c0;
+    float sub_c1;
+    float sub_c2;
+    float src_gain;
+};
+static_assert(sizeof(FilmingStagePush) == 68, "push block must match filming_stage.comp");
+
+constexpr uint32_t kFilmModeExpose = 0u;
+constexpr uint32_t kFilmModeDevelop = 1u;
+constexpr uint32_t kFilmModeMax = 2u;
+constexpr uint32_t kFilmModeBoost = 3u;
+constexpr uint32_t kFilmModeMix = 4u;
+constexpr uint32_t kFilmModeUnsharp = 5u;
+constexpr uint32_t kFilmModeLog10 = 6u;
+constexpr uint32_t kFilmModeLayers = 7u;
+constexpr uint32_t kFilmModeSubC = 8u;
+constexpr uint32_t kFilmFlagPositive = 2u;
+constexpr uint32_t kFilmFlagLog10 = 1u;
+constexpr uint32_t kFilmFlagTungsten = 4u;  // MODE_EXPOSE only
+
+std::atomic<uint64_t> g_grain_layers_range_cap{0};
+
+// Both routes use the exact same table: negate only the search axis on
+// reversal stocks. The layer ordinates are always the raw profile samples.
+void pack_grain_layer_curves(float* table, const float* axis, const float* layers,
+                             uint32_t points, bool positive) {
+    const size_t axisCount = static_cast<size_t>(points) * 3;
+    for (size_t i = 0; i < axisCount; ++i)
+        table[i] = positive ? -axis[i] : axis[i];
+    std::memcpy(table + axisCount, layers, static_cast<size_t>(points) * 9 * sizeof(float));
+}
+
+// The legacy upload sanitizes nonfinite *interpolated* cells. Bypass that
+// host pass only when we can prove it was a no-op. MODE_LAYERS sanitizes
+// the input, clamps the endpoints and brackets x before dividing. Bound the
+// table and exclude tiny nonzero axes so even a reciprocal-multiply on a
+// flush-to-zero device cannot overflow. Imported outliers use the old path.
+bool grain_layer_curves_safe(const GrainLayerSource& src) {
+    for (size_t i = 0; i < static_cast<size_t>(src.points) * 3; ++i) {
+        const float v = std::fabs(src.density_curves[i]);
+        if (!(v <= 1.0e4f) || (v != 0.0f && v < 1.0e-20f)) return false;
+    }
+    for (size_t i = 0; i < static_cast<size_t>(src.points) * 9; ++i)
+        if (!(std::fabs(src.density_curves_layers[i]) <= 1.0e4f)) return false;
+    return true;
+}
+
+void bind_storage_buffers(VkDevice device, VkDescriptorSet set,
+                          const std::array<VkDescriptorBufferInfo, 4>& buffers) {
+    VkWriteDescriptorSet writes[4]{};
+    for (uint32_t i = 0; i < 4; ++i) {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[i].pBufferInfo = &buffers[i];
+    }
+    vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
+}
 
 // std430 push constant; must match grain.comp's Push block exactly.
 struct GrainPush {
@@ -2179,6 +2298,9 @@ constexpr uint32_t kGrainKernelBase = 8u;    // first tap slot within a cell
 // is the point -- this pass is meant to apply the same filter the CPU does, and
 // a kernel normalised the other way is a different filter.
 int grain_blur_kernel(double sigma_px, float* taps_out) {
+    // Reject grossly out-of-range imports before narrowing to float/int.
+    // Near the support boundary keep the exact f32 rounding below.
+    if (sigma_px > kGrainMaxBlurRadius + 1.0) return -1;
     const float sigma = static_cast<float>(sigma_px);
     if (!(sigma > 0.0f)) return 0;
     int radius = static_cast<int>(3.0f * sigma + 0.5f);   // kGaussianTruncate
@@ -2228,15 +2350,22 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
 
     // Fail closed on every shape question BEFORE touching Vulkan, so a bad
     // request can never half-write the caller's buffer.
-    if (out_rgb == nullptr || request.density_cells == nullptr ||
-        request.cells == nullptr)
-        return give_up("null-span");
+    const GrainLayerSource* source = request.layer_source;
+    if (out_rgb == nullptr || request.cells == nullptr ||
+        (!source && !request.density_cells)) return give_up("null-span");
+    if (source && (request.density_cells || request.cell_count != 9 ||
+                   !source->density_cmy || source->density_cmy == out_rgb ||
+                   !source->density_curves || !source->density_curves_layers ||
+                   source->points < 2 || source->points > INT32_MAX / 12))
+        return give_up("invalid-layer-source");
     if (request.npix == 0 || request.width == 0 || request.height == 0)
         return give_up("empty-frame");
     if (static_cast<uint64_t>(request.width) * request.height != request.npix)
         return give_up("geometry-mismatch");
     if (request.cell_count <= 0 || request.cell_count > kGrainMaxCells)
         return give_up("cell-count");
+    if (source && static_cast<uint64_t>(request.npix) * 9u > UINT32_MAX)
+        return give_up("frame-too-large");
     if (!grain_cells_valid(request)) return give_up("bad-cell");
     d.samples = static_cast<uint64_t>(request.npix) *
                 static_cast<uint64_t>(request.cell_count);
@@ -2277,6 +2406,15 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
     if (!c.ok) return give_up("gpu-unavailable");
     const VkPhysicalDeviceLimits& limits = c.properties.limits;
     Ctx::Kernel& s = c.grainK;
+    const VkDeviceSize curveBytes =
+        source ? static_cast<VkDeviceSize>(source->points) * 12 * sizeof(float) : 0;
+    if (curveBytes > limits.maxStorageBufferRange) return give_up("buffer-too-large");
+    if (source && !grain_layer_curves_safe(*source)) return give_up("unsafe-layer-table");
+    VkDeviceSize layerLimit = limits.maxStorageBufferRange;
+    if (source) {
+        const uint64_t testCap = g_grain_layers_range_cap.load(std::memory_order_relaxed);
+        if (testCap && testCap < layerLimit) layerLimit = testCap;
+    }
 
     // Row bands (#282). The whole frame is npix * (ncells + 3) floats -- 599 MB
     // at 12.5 MP with nine cells -- and on a compact-tier device that admission
@@ -2291,13 +2429,22 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
     const VkDeviceSize outRowBytes = static_cast<VkDeviceSize>(W) * 3u * sizeof(float);
     const VkDeviceSize cap = request.band_bytes_override ? request.band_bytes_override
                                                          : kGrainBandBytes;
-    // Rows that fit `cap`, counting the 2 * maxRadius halo rows as input only.
-    const VkDeviceSize haloBytes = static_cast<VkDeviceSize>(2u * maxRadius) * inRowBytes;
+    // The staged route holds only nine-cell inputs in the halo. In the
+    // fused route the mapped output is also the three-channel input, so
+    // both buffers must cover those rows.
+    const VkDeviceSize haloBytes = static_cast<VkDeviceSize>(2u * maxRadius) *
+                                   (inRowBytes + (source ? outRowBytes : 0));
     uint32_t bandRows = H;
     if (static_cast<VkDeviceSize>(H) * (inRowBytes + outRowBytes) > cap) {
         const VkDeviceSize room = cap > haloBytes ? cap - haloBytes : 0;
         bandRows = static_cast<uint32_t>(
             std::min<VkDeviceSize>(H, room / (inRowBytes + outRowBytes)));
+    }
+    // Fit constrained storage directly rather than repeatedly halving a
+    // nearly-fitting band and redoing more halo rows than necessary.
+    if (source && layerLimit / inRowBytes < H) {
+        const uint32_t rows = static_cast<uint32_t>(layerLimit / inRowBytes);
+        bandRows = std::min(bandRows, rows > 2u * maxRadius ? rows - 2u * maxRadius : 0u);
     }
     // Below this many rows a band is mostly halo and dispatch overhead: let the
     // CPU have it rather than crawl.
@@ -2322,18 +2469,33 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
             break;
         }
 
+        // Never keep both the staged and the device-local cell plane alive.
+        if (source) c.destroyBuf(s.in);
+        else c.destroyGrainLayers();
+        PointwiseChainDiagnostics unused{};
+        auto ensure_cells = [&](VkDeviceSize bytes) {
+            if (!source) return c.ensureBuf(s.in, bytes);
+            return c.ensureResidentBuf(c.grainLayers.cells, bytes,
+                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                       /*persistentMap=*/false, unused,
+                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
+                   c.ensureBuf(c.grainLayers.curves, curveBytes);
+        };
+
         // Admission: the largest band's buffers, halving the band on refusal.
         bool allocated = false;
         while (true) {
-            const uint32_t inRows = std::min<uint32_t>(H, bandRows + 2u * maxRadius);
+            const uint32_t inRows = bandRows + std::min(H - bandRows, 2u * maxRadius);
             const VkDeviceSize inBytes = static_cast<VkDeviceSize>(inRows) * inRowBytes;
-            const VkDeviceSize outBytes = static_cast<VkDeviceSize>(bandRows) * outRowBytes;
-            if (inBytes > limits.maxStorageBufferRange ||
-                outBytes > limits.maxStorageBufferRange ||
-                !plan_pointwise_dispatch(bandRows * W, limits.maxComputeWorkGroupCount[0],
+            const uint32_t mappedRows = source ? inRows : bandRows;
+            const VkDeviceSize outBytes = static_cast<VkDeviceSize>(mappedRows) * outRowBytes;
+            if (inBytes > layerLimit || outBytes > limits.maxStorageBufferRange ||
+                !plan_pointwise_dispatch(mappedRows * W, limits.maxComputeWorkGroupCount[0],
                                          limits.maxComputeWorkGroupCount[1]).valid) {
                 // Not a memory refusal: shrink without counting it as one.
-            } else if (c.ensureBuf(s.in, inBytes) && c.ensureBuf(s.out, outBytes) &&
+            } else if (ensure_cells(inBytes) && c.ensureBuf(s.out, outBytes) &&
                        c.ensureBuf(s.dyeB, cellBytes) && c.ensureBuf(s.cmfB, counterBytes)) {
                 allocated = true;
                 break;
@@ -2347,29 +2509,41 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
                 c.destroyBuf(s.out);
                 c.destroyBuf(s.dyeB);
                 c.destroyBuf(s.cmfB);
+                c.destroyGrainLayers();
             }
-            if (bandRows / 2u < minRows) break;
-            bandRows /= 2u;
+            if (bandRows == minRows) break;
+            bandRows = std::max(minRows, bandRows / 2u);
         }
         if (!allocated) { why = "allocation-failed"; break; }
         why = "dispatch-failed";
-        {
-            // Rewritten every call: a retry above may have replaced any buffer.
-            VkBuffer bufs[4] = {s.in.buf, s.out.buf, s.dyeB.buf, s.cmfB.buf};
-            VkDeviceSize caps[4] = {s.in.cap, s.out.cap, s.dyeB.cap, s.cmfB.cap};
-            VkDescriptorBufferInfo dbi[4];
-            VkWriteDescriptorSet wds[4];
-            for (uint32_t i = 0; i < 4; ++i) {
-                dbi[i] = VkDescriptorBufferInfo{bufs[i], 0, caps[i]};
-                wds[i] = VkWriteDescriptorSet{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-                wds[i].dstSet = s.dset;
-                wds[i].dstBinding = i;
-                wds[i].descriptorCount = 1;
-                wds[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                wds[i].pBufferInfo = &dbi[i];
+        // Borrow filmK only now. A reservation above can reclaim every
+        // non-grain kernel, including filmK. No more reservations until all
+        // these submissions finish; the GPU mutex protects both sets.
+        Ctx::Kernel& film = c.filmK;
+        const auto& work = c.grainLayers.cells;
+        const auto& curves = c.grainLayers.curves;
+        if (source) {
+            if (!film.pipelineReady &&
+                !build_scan_pipeline(c, film, kFilmingStageSpv, sizeof(kFilmingStageSpv),
+                                     sizeof(FilmingStagePush))) {
+                c.destroyKernel(film);
+                why = "layer-pipeline-failed";
+                break;
             }
-            vkUpdateDescriptorSets(c.device, 4, wds, 0, nullptr);
+            pack_grain_layer_curves(static_cast<float*>(curves.mapped),
+                                     source->density_curves, source->density_curves_layers,
+                                     source->points, source->positive_film);
+            // Binding 2 is unused in MODE_LAYERS, but must be backed.
+            bind_storage_buffers(c.device, film.dset,
+                                 {{{s.out.buf, 0, s.out.cap}, {work.buf, 0, work.cap},
+                                   {s.dyeB.buf, 0, s.dyeB.cap}, {curves.buf, 0, curves.cap}}});
+            film.externalBindings = true;
         }
+        // Rewritten every call: a retry may have replaced any buffer.
+        bind_storage_buffers(c.device, s.dset,
+                             {{{source ? work.buf : s.in.buf, 0, source ? work.cap : s.in.cap},
+                               {s.out.buf, 0, s.out.cap}, {s.dyeB.buf, 0, s.dyeB.cap},
+                               {s.cmfB.buf, 0, s.cmfB.cap}}});
         std::memcpy(s.dyeB.mapped, cellData.data(), static_cast<size_t>(cellBytes));
         const uint32_t zero = 0;
         std::memcpy(s.cmfB.mapped, &zero, sizeof(uint32_t));
@@ -2379,21 +2553,25 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
         for (uint32_t y0 = 0; y0 < H && bands_ok; y0 += bandRows) {
             const uint32_t rows = std::min(bandRows, H - y0);
             const uint32_t in0 = y0 > maxRadius ? y0 - maxRadius : 0u;
-            const uint32_t in1 = std::min(H, y0 + rows + maxRadius);
+            const uint32_t in1 = y0 + rows + std::min(H - y0 - rows, maxRadius);
             const uint32_t bandNpix = rows * W;
             const PointwiseDispatchGrid grid =
                 plan_pointwise_dispatch(bandNpix, limits.maxComputeWorkGroupCount[0],
                                         limits.maxComputeWorkGroupCount[1]);
             if (!grid.valid) { bands_ok = false; break; }
 
-            // Upload, and guard non-finite densities here rather than in the
-            // shader: clamp(NaN) is implementation-defined in GLSL, so shader NaN
-            // behaviour must never decide a pixel. The CPU sampler yields zero
-            // grain for a non-finite density (fast_poisson_one rejects a NaN
-            // rate), and density 0 is the closest finite stand-in.
+            const uint32_t inputPixels = (in1 - in0) * W;
             const auto t_up = std::chrono::steady_clock::now();
-            {
-                const size_t nin = static_cast<size_t>(in1 - in0) * W * ncells;
+            if (source) {
+                const size_t bytes = static_cast<size_t>(inputPixels) * 3u * sizeof(float);
+                std::memcpy(s.out.mapped, source->density_cmy +
+                            static_cast<size_t>(in0) * W * 3u, bytes);
+                d.input_bytes += bytes;
+            } else {
+                // The legacy cell upload must replace nonfinite values before
+                // clamp(NaN), whose GLSL result is implementation-defined.
+                const size_t nin = static_cast<size_t>(inputPixels) * ncells;
+                d.input_bytes += nin * sizeof(float);
                 float* dst = static_cast<float*>(s.in.mapped);
                 const float* src = request.density_cells +
                                    static_cast<size_t>(in0) * W * ncells;
@@ -2424,12 +2602,36 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
                 VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
                 bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
                 if (vkBeginCommandBuffer(s.cmd, &bi) != VK_SUCCESS) break;
+                if (source) {
+                    const auto lg = plan_pointwise_dispatch(inputPixels,
+                        limits.maxComputeWorkGroupCount[0], limits.maxComputeWorkGroupCount[1]);
+                    if (!lg.valid) break;
+                    FilmingStagePush fp{};
+                    fp.npix = inputPixels;
+                    fp.groups_x = lg.groups_x;
+                    fp.total_groups = lg.total_groups;
+                    fp.mode = kFilmModeLayers;
+                    fp.flags = source->positive_film ? kFilmFlagPositive : 0u;
+                    fp.L = 2;
+                    fp.n = static_cast<int32_t>(source->points);
+                    vkCmdBindPipeline(s.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, film.pipe);
+                    vkCmdBindDescriptorSets(s.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, film.pl,
+                                            0, 1, &film.dset, 0, nullptr);
+                    vkCmdPushConstants(s.cmd, film.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                                       sizeof(fp), &fp);
+                    vkCmdDispatch(s.cmd, lg.groups_x, lg.groups_y, 1);
+                    // RAW on the nine-cell plane and WAR on the staging plane:
+                    // no sampler writes before all interpolation reads finish.
+                    publish_compute_writes(s.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+                }
                 vkCmdBindPipeline(s.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipe);
                 vkCmdBindDescriptorSets(s.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.pl, 0, 1,
                                         &s.dset, 0, nullptr);
                 vkCmdPushConstants(s.cmd, s.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                    sizeof(GrainPush), &push);
                 vkCmdDispatch(s.cmd, grid.groups_x, grid.groups_y, 1);
+                publish_compute_writes(s.cmd, VK_PIPELINE_STAGE_HOST_BIT |
+                                               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
                 if (vkEndCommandBuffer(s.cmd) != VK_SUCCESS) break;
 
                 VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -2443,6 +2645,7 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
             d.gpu_ms += std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - t_gpu).count();
             if (!bands_ok) break;
+            stage_timing_note_gpu_submissions(1);
 
             // Into the caller's buffer band by band. A later band failing leaves
             // earlier rows written, so the CPU fallback must not rely on `out`
@@ -2450,6 +2653,7 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
             const auto t_back = std::chrono::steady_clock::now();
             {
                 const size_t nout = static_cast<size_t>(bandNpix) * 3u;
+                d.output_bytes += nout * sizeof(float);
                 const float* outp = static_cast<const float*>(s.out.mapped);
                 float* dst = out_rgb + static_cast<size_t>(y0) * W * 3u;
                 parallel_for(0, static_cast<int>(nout), [&](int lo, int hi) {
@@ -2466,11 +2670,15 @@ bool grain_sample(const GrainSampleRequest& request, float* out_rgb,
         uint32_t got = 0;
         std::memcpy(&got, s.cmfB.mapped, sizeof(uint32_t));
         d.out_of_branch = got;
+        d.layers_on_device = source != nullptr;
         ok = true;
     } while (false);
 
     if (!ok) {
-        c.destroyScan();
+        // Do not tear down another render's open resident frame on a grain
+        // reservation refusal. The borrowed film descriptors are marked dirty.
+        vkDeviceWaitIdle(c.device);
+        c.destroyGrain();
         return give_up(why);
     }
     d.engaged = true;
@@ -2688,41 +2896,6 @@ bool frame_active(int width, int height) {
 // --- filming pointwise stages (#218) ----------------------------------------
 namespace {
 
-// std430 push constant; must match filming_stage.comp's Push block exactly.
-struct FilmingStagePush {
-    uint32_t npix;
-    uint32_t groups_x;
-    uint32_t total_groups;
-    uint32_t mode;
-    uint32_t flags;
-    int32_t L;
-    int32_t n;
-    float exp_mult;
-    float raw_x0;
-    float inv_max_raw;
-    float boost_scale;
-    float boost_a;
-    float mix_amount;
-    float sub_c0;
-    float sub_c1;
-    float sub_c2;
-    float src_gain;
-};
-static_assert(sizeof(FilmingStagePush) == 68, "push block must match filming_stage.comp");
-
-constexpr uint32_t kFilmModeExpose = 0u;
-constexpr uint32_t kFilmModeDevelop = 1u;
-constexpr uint32_t kFilmModeMax = 2u;
-constexpr uint32_t kFilmModeBoost = 3u;
-constexpr uint32_t kFilmModeMix = 4u;
-constexpr uint32_t kFilmModeUnsharp = 5u;
-constexpr uint32_t kFilmModeLog10 = 6u;
-constexpr uint32_t kFilmModeLayers = 7u;
-constexpr uint32_t kFilmModeSubC = 8u;
-constexpr uint32_t kFilmFlagPositive = 2u;
-constexpr uint32_t kFilmFlagLog10 = 1u;
-constexpr uint32_t kFilmFlagTungsten = 4u;  // MODE_EXPOSE only
-
 // One dispatch, four buffers, one upload and one readback. Both entry points
 // funnel through here because they differ only in which table they carry and
 // what the source/destination element types are.
@@ -2768,9 +2941,9 @@ struct FilmingStageRun {
     // MODE_EXPOSE carries the tc_lut. Given as f64 because that is what the
     // engine's planes are; converted on upload like everything else.
     const double* second_f64 = nullptr;
-    // MODE_MAX needs one float of table space per workgroup, which is far more
-    // than a curve; the run sizes binding 3 for whichever use is larger.
-    size_t table_b_floats_min = 0;
+    // MODE_MAX returns only the reduced scalar. Its shared partials are
+    // consumed before this dispatch relinquishes the GPU mutex.
+    double* maximum_out = nullptr;
     // MODE_LAYERS writes NINE floats per pixel, not three, so the destination
     // cannot be sized from the source. 0 means "same as the source".
     size_t dst_elems = 0;
@@ -2852,14 +3025,15 @@ bool run_filming_stage(const FilmingStageRun& r, FilmingStageDiagnostics* diagno
         const size_t halves = r.curve_single_block ? 1u : 2u;
         tblBBytes = static_cast<VkDeviceSize>(r.curve_count) * halves * sizeof(float);
     }
-    if (r.table_b_floats_min) {
-        const VkDeviceSize want =
-            static_cast<VkDeviceSize>(r.table_b_floats_min) * sizeof(float);
+    if (r.mode == kFilmModeMax) {
+        if (!r.maximum_out) return give_up("invalid-request");
+        const VkDeviceSize want = static_cast<VkDeviceSize>(grid.total_groups) * sizeof(float);
         if (want > tblBBytes) tblBBytes = want;
     }
     if (planeBytes > limits.maxStorageBufferRange ||
         dstBytes > limits.maxStorageBufferRange ||
-        tblABytes > limits.maxStorageBufferRange)
+        tblABytes > limits.maxStorageBufferRange ||
+        tblBBytes > limits.maxStorageBufferRange)
         return give_up("buffer-too-large");
 
     bool ok = false;
@@ -2879,10 +3053,12 @@ bool run_filming_stage(const FilmingStageRun& r, FilmingStageDiagnostics* diagno
         }
         if (!c.ensureBuf(s.dyeB, tblABytes)) break;
         if (!c.ensureBuf(s.cmfB, tblBBytes)) break;
-        // The descriptor set is rewritten whenever the buffers it names change,
-        // and switching between the resident planes and the mapped pair changes
-        // them, so residency is part of the condition.
-        if (!hadIn || !hadOut || !hadA || !hadB || resident != s.boundResident) {
+        // Only the mapped pair is stable. A resident pass may flip the front
+        // plane, or close and reopen the frame with different buffers. For
+        // example, 800T headroom reopens on plane 0, then halation flips to 1:
+        // log10 must read 1, even though the previous filming pass was also
+        // resident. The preceding submit already waited on its fence.
+        if (resident || s.externalBindings || !hadIn || !hadOut || !hadA || !hadB) {
             VkBuffer inBuf = resident ? c.frame.plane[c.frame.front].buf : s.in.buf;
             VkBuffer outBuf = resident ? c.frame.plane[c.frame.front ^ 1u].buf : s.out.buf;
             VkDeviceSize inCap = resident ? c.frame.plane[c.frame.front].cap : s.in.cap;
@@ -2901,7 +3077,7 @@ bool run_filming_stage(const FilmingStageRun& r, FilmingStageDiagnostics* diagno
                 wds[i].pBufferInfo = &dbi[i];
             }
             vkUpdateDescriptorSets(c.device, 4, wds, 0, nullptr);
-            s.boundResident = resident;
+            s.externalBindings = resident;
         }
 
         const auto t_up = std::chrono::steady_clock::now();
@@ -2969,6 +3145,9 @@ bool run_filming_stage(const FilmingStageRun& r, FilmingStageDiagnostics* diagno
             vkCmdPushConstants(s.cmd, s.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                sizeof(FilmingStagePush), &push);
             vkCmdDispatch(s.cmd, grid.groups_x, grid.groups_y, 1);
+            publish_compute_writes(s.cmd, resident && writes_plane
+                                              ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+                                              : VK_PIPELINE_STAGE_HOST_BIT);
             if (vkEndCommandBuffer(s.cmd) != VK_SUCCESS) { dispatch_ok = false; break; }
             VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             si.commandBufferCount = 1;
@@ -2980,14 +3159,24 @@ bool run_filming_stage(const FilmingStageRun& r, FilmingStageDiagnostics* diagno
         d.gpu_ms = std::chrono::duration<double, std::milli>(
                        std::chrono::steady_clock::now() - t_gpu).count();
         if (!dispatch_ok) break;
+        stage_timing_note_gpu_submissions(1);
 
         const auto t_back = std::chrono::steady_clock::now();
-        if (resident) {
-            // The result is the new front. Nothing crosses the bus. MODE_MAX
-            // wrote no plane, so it must leave the front alone or the next pass
-            // would read the stale half.
-            if (writes_plane && !in_place) c.frame.front ^= 1u;
-        } else if (writes_plane) {
+        if (r.mode == kFilmModeMax) {
+            // A concurrent preview can replace this shared table immediately
+            // after unlock. Only the scalar may outlive the fenced dispatch.
+            // No plane was written, so leave the resident front unchanged.
+            const float* partial = static_cast<const float*>(s.cmfB.mapped);
+            if (!partial) break;
+            double maximum = 0.0;
+            for (uint32_t g = 0; g < grid.total_groups; ++g) {
+                const double value = static_cast<double>(partial[g]);
+                if (value > maximum) maximum = value;
+            }
+            *r.maximum_out = maximum;
+        } else if (resident) {
+            if (!in_place) c.frame.front ^= 1u;
+        } else {
             const float* src = static_cast<const float*>(s.out.mapped);
             if (r.dst_f64) {
                 double* dst = r.dst_f64;
@@ -3116,8 +3305,6 @@ bool subtract_per_channel(const float* src, float* dst, int width, int height,
     return true;
 }
 
-static std::atomic<uint64_t> g_grain_layers_range_cap{0};
-
 void set_grain_layers_range_cap_for_testing(uint64_t bytes) {
     g_grain_layers_range_cap.store(bytes, std::memory_order_relaxed);
 }
@@ -3135,7 +3322,7 @@ bool grain_layers(const float* density_cmy, uint32_t npix, int width, int height
     };
     if (density_cmy == nullptr || density_curves == nullptr ||
         density_curves_layers == nullptr || out == nullptr || points < 2 ||
-        npix == 0 || width <= 0 || height <= 0)
+        points > INT32_MAX / 12 || npix == 0 || width <= 0 || height <= 0)
         return give_up("invalid-request");
     if (static_cast<uint64_t>(npix) * 9 > UINT32_MAX) return give_up("frame-too-large");
 
@@ -3144,14 +3331,8 @@ bool grain_layers(const float* density_cmy, uint32_t npix, int width, int height
     // on the host, in the same place the CPU does it -- so the shader's
     // ascending search holds without needing to know why.
     std::vector<float> table(static_cast<size_t>(points) * 12);
-    for (uint32_t k = 0; k < points; ++k)
-        for (int ch = 0; ch < 3; ++ch) {
-            const float a = density_curves[k * 3 + ch];
-            table[static_cast<size_t>(k) * 3 + ch] = positive_film ? -a : a;
-        }
-    const size_t layersOff = static_cast<size_t>(points) * 3;
-    std::memcpy(table.data() + layersOff, density_curves_layers,
-                static_cast<size_t>(points) * 9 * sizeof(float));
+    pack_grain_layer_curves(table.data(), density_curves, density_curves_layers,
+                             points, positive_film);
 
     // The output is nine floats a pixel, so a large band exceeds the device's
     // maxStorageBufferRange (a 23 MP band is 843 MB) and was refused whole.
@@ -3268,6 +3449,15 @@ bool blend_mix(const double* a, const double* b, double* out, int width, int hei
     return true;
 }
 
+#ifndef __ANDROID__
+// One-shot, owner-thread only. The host gate schedules a competing preview
+// exactly after MODE_MAX has returned; Android has neither this hook nor its call.
+static thread_local void (*after_boost_max_for_testing)() = nullptr;
+void set_after_boost_max_for_testing(void (*hook)()) {
+    after_boost_max_for_testing = hook;
+}
+#endif
+
 bool highlight_boost(double* rgb, int width, int height, double boost_ev,
                      double boost_range, double protect_ev,
                      FilmingStageDiagnostics* diagnostics) {
@@ -3290,7 +3480,7 @@ bool highlight_boost(double* rgb, int width, int height, double boost_ev,
     // npix carries the component count and the geometry is deliberately not the
     // frame's -- MODE_MAX and MODE_BOOST are 1-D over components, matching the
     // CPU's np.max over the whole (h, w, 3) array.
-    const uint32_t groups = (comps + 63u) / 64u;
+    double max_raw = 0.0;
     FilmingStageRun mx;
     mx.mode = kFilmModeMax;
     mx.npix = comps;
@@ -3302,31 +3492,17 @@ bool highlight_boost(double* rgb, int width, int height, double boost_ev,
     // MODE_MAX writes into binding 3 and reads nothing from binding 2, but every
     // binding must still be backed.
     mx.curve_count = 0;
-    mx.table_b_floats_min = groups;
+    mx.maximum_out = &max_raw;
     mx.n = 2;
     mx.L = 2;
-    // The destination is unused by MODE_MAX, but the run insists on exactly one
-    // being named; in the resident case it flips the front, which this pass must
-    // NOT do, so the flip is suppressed by the mode below.
-    mx.dst_f32 = nullptr;
-    mx.dst_f64 = nullptr;
     if (!run_filming_stage(mx, &d)) return give_up(d.reason);
-
-    // The maximum of the partial maxima, in f64 and on the host, exactly as
-    // apply_highlight_boost computes it. Order does not matter: max is
-    // associative and commutative, so this is the same number the serial CPU
-    // scan produces regardless of how the workgroups divided the plane.
-    double max_raw = 0.0;
-    {
-        std::lock_guard<GpuMutex> lk(gpu_mutex());
-        Ctx& c = ctx();
-        const float* partial = static_cast<const float*>(c.filmK.cmfB.mapped);
-        if (partial == nullptr) return give_up("dispatch-failed");
-        for (uint32_t g = 0; g < groups; ++g) {
-            const double v = static_cast<double>(partial[g]);
-            if (v > max_raw) max_raw = v;
-        }
+#ifndef __ANDROID__
+    if (after_boost_max_for_testing) {
+        const auto hook = after_boost_max_for_testing;
+        after_boost_max_for_testing = nullptr;
+        hook();
     }
+#endif
     if (!(max_raw > 0.0)) return give_up("inactive");   // the CPU's zero branch
 
     // Every scalar the map needs, derived in f64 -- verbatim from
@@ -3335,7 +3511,15 @@ bool highlight_boost(double* rgb, int width, int height, double boost_ev,
     double raw_x0 = kMidgray * std::pow(2.0, protect_ev);
     if (raw_x0 < 0.0) raw_x0 = 0.0;
     if (raw_x0 > max_raw) raw_x0 = max_raw;
-    if (raw_x0 == max_raw) return give_up("inactive");
+    if (raw_x0 == max_raw) {
+        // A positive frame entirely below the protection threshold is the
+        // CPU's exact identity. The resident plane is already correct after
+        // MODE_MAX; refusing it here would force a complete exposure replay.
+        // A staged caller keeps its established no-op/refusal contract.
+        if (!resident || !d.resident) return give_up("inactive");
+        if (diagnostics) *diagnostics = d;
+        return true;
+    }
     const double a = std::pow(28.0, 1.0 - boost_range);
     const double x0 = raw_x0 / max_raw;
     const double denom = std::exp(a * (1.0 - x0)) - a * (1.0 - x0) - 1.0;
@@ -3929,6 +4113,10 @@ bool fft_convolve(const FftConvolveRequest& r, double* out,
                     emit_fft2(cmd, p, /*inverse=*/true);
                     emit(cmd, p, pair ? kFftOpUnpack2 : kFftOpUnpack,
                          static_cast<uint64_t>(nx) * static_cast<uint64_t>(ny));
+                    // Only the last tile is followed by a read of the mapped
+                    // output. The barrier covers earlier submissions too.
+                    if (x0 + nx == w && y0 + ny == h)
+                        publish_compute_writes(cmd, VK_PIPELINE_STAGE_HOST_BIT);
                 });
                 ++d.tiles;
             }
@@ -5002,6 +5190,8 @@ bool halation_scatter_locked(Ctx& c, const HalationScatterRequest& r, double* ou
         for (uint32_t y = 0; y < H; ++y)
             rowsOut[y] = VkBufferCopy{static_cast<VkDeviceSize>(y) * pitchBytes, static_cast<VkDeviceSize>(y) * rowBytes, rowBytes};
         vkCmdCopyBuffer(k.cmd, result, c.frame.plane[c.frame.front ^ 1u].buf, H, rowsOut.data());
+        barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         if (!submit_wait()) { d.reason = "dispatch-failed"; return false; }
         c.frame.front ^= 1u;
         d.readback_ms += std::chrono::duration<double, std::milli>(
@@ -5175,9 +5365,18 @@ bool build_blur_request(int width, int height, const double sigma_px[3],
 
 }  // namespace
 
-bool gaussian_blur_rgb_f32(float* rgb, int width, int height,
-                           const double sigma_px[3]) {
-    if (!rgb) return false;
+static bool run_f32_blur(const float* src, float* dst, int width, int height,
+                         const double sigma_px[3]) {
+    if (!src || !dst || width <= 0 || height <= 0) return false;
+    const uint64_t pixels = static_cast<uint64_t>(width) * height;
+    if (pixels > std::numeric_limits<int>::max() / 3 ||
+        pixels > std::numeric_limits<size_t>::max() / (3 * sizeof(float))) return false;
+    const size_t count = static_cast<size_t>(pixels) * 3;
+    if (src != dst) {
+        const auto a = reinterpret_cast<std::uintptr_t>(src);
+        const auto b = reinterpret_cast<std::uintptr_t>(dst);
+        if ((a < b ? b - a : a - b) < count * sizeof(float)) return false;
+    }
     double sigma[3] = {0.0, 0.0, 0.0};
     double weight[9];
     int ncomp = 0;
@@ -5185,7 +5384,7 @@ bool gaussian_blur_rgb_f32(float* rgb, int width, int height,
         return false;
 
     HalationScatterRequest request{};
-    request.raw_rgb_f32 = rgb;
+    request.raw_rgb_f32 = src;
     request.width = width;
     request.height = height;
     request.pixel_size_um = 1.0;
@@ -5197,21 +5396,30 @@ bool gaussian_blur_rgb_f32(float* rgb, int width, int height,
     request.halation_amount = 0.0;
     request.halation_n_bounces = 0;
 
-    // No f64 scratch at all: the pass reads the caller's float plane and writes
-    // a float plane back. That is the whole point of this entry point -- the
-    // f64 one allocates a whole-frame double buffer here (300 MB at 12.5 MP)
-    // purely to hold a result it immediately converts.
-    std::vector<float> out;
-    try {
-        out.resize(static_cast<size_t>(width) * height * 3u);
-    } catch (const std::bad_alloc&) {
-        return false;
+    // The in-place contract is atomic: a refusal must leave the caller's
+    // input untouched. A distinct output can instead receive every strip
+    // directly, saving a third RGB frame and a full-frame copy.
+    std::unique_ptr<float[]> scratch;
+    if (src == dst) {
+        scratch.reset(new (std::nothrow) float[count]);
+        if (!scratch) return false;
     }
     HalationScatterDiagnostics diagnostics{};
-    if (!halation_scatter_to_float(request, out.data(), &diagnostics) || !diagnostics.engaged)
+    float* readback = scratch ? scratch.get() : dst;
+    if (!halation_scatter_to_float(request, readback, &diagnostics) || !diagnostics.engaged)
         return false;
-    std::memcpy(rgb, out.data(), out.size() * sizeof(float));
+    if (scratch) std::memcpy(dst, readback, count * sizeof(float));
     return true;
+}
+
+bool gaussian_blur_rgb_f32(float* rgb, int width, int height,
+                           const double sigma_px[3]) {
+    return run_f32_blur(rgb, rgb, width, height, sigma_px);
+}
+
+bool gaussian_blur_rgb_f32_to(const float* src, float* dst, int width, int height,
+                              const double sigma_px[3]) {
+    return src != dst && run_f32_blur(src, dst, width, height, sigma_px);
 }
 
 bool gaussian_blur_rgb(double* rgb, int width, int height,
@@ -5409,6 +5617,7 @@ bool glare_field(float* field, int width, int height, const GlareRequest& reques
             vkCmdPushConstants(s.cmd, s.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                sizeof(GlarePush), &push);
             vkCmdDispatch(s.cmd, grid.groups_x, grid.groups_y, 1);
+            publish_compute_writes(s.cmd, VK_PIPELINE_STAGE_HOST_BIT);
             if (vkEndCommandBuffer(s.cmd) != VK_SUCCESS) { dispatch_ok = false; break; }
             VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             si.commandBufferCount = 1;

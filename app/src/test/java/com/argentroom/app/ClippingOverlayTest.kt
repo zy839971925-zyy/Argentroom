@@ -1,6 +1,7 @@
 package com.argentroom.app
 
 import com.argentroom.app.editor.*
+import com.argentroom.app.render.encodedBandRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,6 +21,26 @@ class ClippingOverlayTest {
         val out = IntArray(px.size)
         classifyClipping(px, out)
         return out
+    }
+
+    @Test
+    fun packedBandsClassifyInPlaceAndIgnoreUnusedTail() {
+        val strip = intArrayOf(
+            rgb(255, 255, 255), rgb(255, 0, 0), rgb(0, 0, 0), rgb(0, 5, 4),
+            rgb(127, 255, 128), rgb(254, 1, 1), 0x12345678,
+        )
+        val expected = classify(*strip.copyOf(6))
+        classifyClipping(strip, strip, 6)
+        assertTrue(expected.contentEquals(strip.copyOf(6)))
+        assertEquals(0x12345678, strip.last())
+    }
+
+    @Test
+    fun fullResolutionMaskNeedsAtMostOneBoundedScratchStrip() {
+        val rows = encodedBandRows(6000, 4000)
+        assertTrue(rows > 0 && rows * 6000 <= 128 * 1024)
+        assertEquals(1, encodedBandRows(131_073, 3))
+        assertEquals(1, encodedBandRows(6000, 1))
     }
 
     @Test

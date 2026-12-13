@@ -25,9 +25,13 @@
 #include <cstring>
 #include <algorithm>
 #include <vector>
+#include <limits>
 
 #include "gpu/vulkan_compute.h"
 #include "model/grain.h"
+#include "runtime/memory_budget.h"
+#include "runtime/stages/filming.h"
+#include "runtime/stage_timer.h"
 
 namespace {
 
@@ -78,6 +82,171 @@ spk::gpu::GrainCell make_cell(int channel, uint32_t seed_base, double n_ppp) {
     cell.channel = channel;
     cell.seed_base = seed_base;
     return cell;
+}
+
+// Compare the *same* two GPU programs either side of the former host
+// roundtrip. Unlike CPU-vs-GPU realization checks, this must match bitwise.
+void test_device_layers(bool positive) {
+    using namespace spk::gpu;
+    constexpr uint32_t w = 127, h = 103, n = w * h, points = 33;
+    float axis[points * 3], layers[points * 9];
+    for (uint32_t k = 0; k < points; ++k) {
+        const float t = static_cast<float>(k == 8 ? 7 : k) / (points - 1);
+        for (int c = 0; c < 3; ++c)
+            axis[k * 3 + c] = (positive ? 1.f - t : t) * (1.8f + c * 0.1f);
+        for (int i = 0; i < 9; ++i)
+            layers[k * 9 + i] = 0.02f + (positive ? 1.f - t : t) * (0.39f + 0.03f * i);
+    }
+    std::vector<float> density(n * 3), staged(n * 9), want(n * 3), got(n * 3);
+    for (uint32_t i = 0; i < density.size(); ++i)
+        density[i] = static_cast<float>((i * 23u + i / w) % 227u) / 100.f - 0.1f;
+    density[3] = NAN;
+    density[51] = INFINITY;
+    density[211] = -INFINITY;
+    const auto original = density;
+    GrainCell cells[9];
+    for (int i = 0; i < 9; ++i)
+        cells[i] = make_cell(i % 3, static_cast<uint32_t>(i + 51), i == 4 ? 5. : kNppp);
+    cells[1].blur_sigma_px = 0.17;  // radius 1
+    cells[5].blur_sigma_px = 0.62;  // radius 2
+    cells[8].blur_sigma_px = 0.95;  // radius 3
+    GrainSampleRequest req;
+    req.width = w;
+    req.height = h;
+    req.npix = n;
+    req.cells = cells;
+    req.cell_count = 9;
+    req.seed_offset = 0xfffffffbu;
+    req.density_cells = staged.data();
+    FilmingStageDiagnostics fd{};
+    GrainSampleDiagnostics ref{}, d{};
+    const bool ready =
+        grain_layers(density.data(), n, w, h, axis, layers, points, positive, staged.data(), &fd) &&
+        fd.engaged && grain_sample(req, want.data(), &ref) && ref.engaged && !ref.layers_on_device;
+    check(ready && ref.input_bytes == 36ull * n && ref.output_bytes == 12ull * n,
+          "staged nine-cell reference engaged, including its mapped cell upload");
+
+    const GrainLayerSource src{density.data(), axis, layers, points, positive};
+    req.density_cells = nullptr;
+    req.layer_source = &src;
+    auto compare = [&]() {
+        std::fill(got.begin(), got.end(), -5.f);
+        return ready && grain_sample(req, got.data(), &d) && d.engaged && d.layers_on_device &&
+               d.out_of_branch == ref.out_of_branch && d.samples == ref.samples &&
+               d.output_bytes == 12ull * n &&
+               std::memcmp(got.data(), want.data(), n * 3u * sizeof(float)) == 0;
+    };
+    check(compare() && d.slices == 1 && d.input_bytes == 12ull * n,
+          positive ? "device-local positive layers match every staged draw"
+                   : "device-local negative layers match every staged draw");
+    // After borrowing the filming set, a same-size staged call must rebind
+    // its mapped buffers even though every original allocation still fits.
+    std::vector<float> repeat(staged.size());
+    check(grain_layers(density.data(), n, w, h, axis, layers, points, positive,
+                       repeat.data(), &fd) && repeat == staged,
+          "mapped filming descriptors restored after a device-local handoff");
+    req.band_bytes_override = (19u + 6u) * w * 48ull;
+    check(compare() && d.slices == 6 && d.max_blur_radius == 3 &&
+              d.input_bytes == (h + 6u * (d.slices - 1u)) * w * 12ull,
+          "six fused bands, repeated halo, branch counter and short last band are exact");
+    check(std::memcmp(original.data(), density.data(), 12u * n) == 0,
+          "source untouched across all fused and staged bands");
+
+    // Without a host sanitizing pass between the programs, unsafe tables,
+    // aliased output and a cap that cannot admit a halo must fail closed.
+    std::fill(got.begin(), got.end(), 42.f);
+    const float saved = layers[18];
+    layers[18] = NAN;
+    check(!grain_sample(req, got.data(), &d) && !d.engaged &&
+              std::all_of(got.begin(), got.end(), [](float v) { return v == 42.f; }),
+          "non-finite layer table declines before output is touched");
+    layers[18] = saved;
+    check(!grain_sample(req, density.data(), &d) &&
+              std::memcmp(original.data(), density.data(), 12u * n) == 0,
+          "in-place layer sampling is refused without damaging retry input");
+    cells[8].blur_sigma_px = std::numeric_limits<double>::max();
+    check(!grain_sample(req, got.data(), &d) && std::strcmp(d.reason, "blur-too-wide") == 0,
+          "extreme particle blur refused before narrowing to an integer radius");
+    cells[8].blur_sigma_px = 0.95;
+    req.band_bytes_override = 16ull * w * 48u;
+    check(!grain_sample(req, got.data(), &d) && !d.engaged &&
+              std::strcmp(d.reason, "budget-too-small") == 0,
+          "the mapped staging halo is counted in the fused cap");
+
+    // Exercise develop() itself. The baseline explicitly constructs the
+    // staged path, including the usual density_min subtraction and final blur.
+    spk::Profile film;
+    film.type = positive ? "positive" : "negative";
+    film.n_density_pts = points;
+    film.density_curves.assign(axis, axis + points * 3);
+    film.density_curves_layers.assign(layers, layers + points * 9);
+    for (uint32_t k = 0; k < points; ++k)
+        film.log_exposure.push_back(-1.f + 2.f * k / (points - 1));
+    spk::FilmingParams params;
+    params.allow_gpu_filming = true;
+    params.pixel_size_um = 6.0;
+    spk::FloatBuffer raw(n * 3), plain(n * 3), full(n * 3), mixed(n * 3);
+    for (size_t i = 0; i < raw.size(); ++i)
+        raw[i] = static_cast<float>((i * 43) % 203) / 100.f - 1.f;
+    spk::develop(raw.data(), w, h, film, params, plain.data());
+    check(grain_layers(plain.data(), n, w, h, axis, layers, points, positive,
+                       staged.data(), &fd), "develop reference interpolates on the GPU");
+    double maxLayers[9]{};
+    for (uint32_t k = 0; k < points; ++k)
+        for (int i = 0; i < 9; ++i)
+            maxLayers[i] = std::max(maxLayers[i], static_cast<double>(layers[k * 9 + i]));
+    params.grain.active = params.grain.allow_gpu_sampler = params.grain.fast_sampler = true;
+    spk::apply_grain_to_density_layers(staged.data(), n, w, h, maxLayers, params.pixel_size_um,
+                                      params.grain, full.data());
+    // An overlapping producer scratch must be refused before it can
+    // corrupt the ungrained input needed by the fallback.
+    std::vector<float> overlap(plain.begin(), plain.end());
+    overlap.push_back(3.f);
+    const auto untouched = overlap;
+    check(!spk::try_gpu_grain_layers(overlap.data(), w, h, axis, layers, points,
+                  positive, maxLayers, params.pixel_size_um, params.grain,
+                  overlap.data() + 1, overlap.data()) && overlap == untouched,
+          "overlapping sampler scratch is refused without modifying density");
+    for (bool release : {false, true}) {
+        params.grain.amount = release ? 1.0 : 0.37;
+        const float a = static_cast<float>(1.0 - params.grain.amount);
+        const float b = static_cast<float>(params.grain.amount);
+        for (size_t i = 0; i < mixed.size(); ++i)
+            mixed[i] = release ? full[i] : a * plain[i] + b * full[i];
+        auto input = raw;
+        set_grain_layers_range_cap_for_testing(w * 36ull * 32u);
+        {
+            spk::ScopedRenderTiming timing(spk::RTK_EXPORT);
+            spk::develop(input.data(), w, h, film, params, got.data(), release ? &input : nullptr);
+        }
+        set_grain_layers_range_cap_for_testing(0);
+        // Only the device-local sampler honors the layer range cap: >1 band
+        // distinguishes this from falling back to staged interpolation.
+        const auto& stats = spk::stage_timing_snapshot();
+        check(stats.gpu_grain_engaged && stats.gpu_grain_bands > 1 &&
+                  (release ? input.empty() : input == raw) &&
+                  std::memcmp(got.data(), mixed.data(), 12u * n) == 0,
+              release ? "develop reuses surrendered log storage, full grain byte-exact"
+                      : "develop retains caller log, blended grain byte-exact");
+    }
+
+    if (!positive) {
+        req.band_bytes_override = 0;
+        auto& budget = spk::memory::process_memory_budget();
+        const auto savedLimit = budget.limit_bytes();
+        release_resources();
+        const auto used = budget.snapshot().total.current_bytes;
+        budget.set_limit_bytes(used + 1u);
+        const bool refused = !grain_sample(req, got.data(), &d) && !d.engaged &&
+                             std::strcmp(d.reason, "allocation-failed") == 0;
+        budget.set_limit_bytes(used + 3ull * n * 12u);
+        const bool retried = compare() && d.slices > 1;
+        budget.set_limit_bytes(savedLimit);
+        release_resources();
+        check(refused && retried && budget.snapshot().total.current_bytes == used,
+              "budget refusal, smaller-band retry and release restore all reservations");
+        check(compare(), "fused pass is reusable after failure and GPU cache teardown");
+    }
 }
 
 }  // namespace
@@ -313,6 +482,9 @@ int main() {
     for (float v : untouched) if (v != 42.0f) { all42 = false; break; }
     check(!ok5 && all42, "a rejected request leaves the caller's buffer untouched");
 
+
+    test_device_layers(false);
+    test_device_layers(true);
 
     // --- end-to-end through apply_grain_to_density_layers --------------------
     // The checks above gate the PASS. This one gates the WIRING, which is a

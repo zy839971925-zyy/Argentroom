@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_export">Exportieren</string>
+    <string name="sp_state_exporting">Export läuft</string>
+    <string name="sp_state_failed">Entwicklung fehlgeschlagen</string>
+    <string name="sp_state_off">Aus</string>
+    <string name="sp_state_on">Ein</string>
+    <string name="sp_state_original">Original</string>
+    <string name="sp_state_preview">Eingepasste Vorschau</string>
+    <string name="sp_state_processing">Verarbeitung</string>
+    <string name="sp_state_reading">Wird geladen</string>
+    <string name="sp_more_tools_title">Werkzeuge</string>
+    <string name="sp_more_tools_caption">Dieses Rezept ändern.</string>
+</resources>

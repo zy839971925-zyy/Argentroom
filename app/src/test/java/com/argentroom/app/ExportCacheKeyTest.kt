@@ -20,6 +20,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExportCacheKeyTest {
+    @Test
+    fun fastBandLayoutInvalidatesFastButPreservesExactContracts() {
+        assertEquals(contract, ExportCacheKey.pixelContract(contract, false))
+        assertNotEquals(contract, ExportCacheKey.pixelContract(contract, true))
+    }
+
 
     private val contract = ExportCacheKey.contractVersion(11, "0.9.0", "engine-test")
 
@@ -42,14 +48,30 @@ class ExportCacheKeyTest {
         gamut: Float = 0f,
     ) = ExportCacheKey.Grade(cctf, saturation, vibrance, gamut, emptyList())
 
-    private fun descriptor(format: ExportFormat = ExportFormat.TIFF) =
+    private fun descriptor(
+        format: ExportFormat = ExportFormat.TIFF,
+        space: ColorSpace = ColorSpace.SRGB,
+    ) =
         ExportOptions(
             format = format,
             jpegQuality = 95,
             size = ExportSize.FULL,
             customLongEdge = 0,
             customName = "",
-        ).outputDescriptor(ColorSpace.SRGB, outputCctfEncoding = true, apiLevel = 36)
+        ).outputDescriptor(space, outputCctfEncoding = true, apiLevel = 36)
+
+    @Test fun encodedChannelContractOnlyChangesWideBitmapContainers() {
+        for (format in listOf(ExportFormat.JPEG, ExportFormat.PNG)) {
+            assertNull(ExportCacheKey.bitmapPackingContract(descriptor(format)))
+            for (space in listOf(ColorSpace.ADOBE_RGB, ColorSpace.PROPHOTO, ColorSpace.REC2020)) {
+                assertEquals(
+                    "encoded-rgb-v1",
+                    ExportCacheKey.bitmapPackingContract(descriptor(format, space)),
+                )
+            }
+        }
+        assertNull(ExportCacheKey.bitmapPackingContract(descriptor(ExportFormat.TIFF, ColorSpace.PROPHOTO)))
+    }
 
     private fun key(
         source: ExportCacheKey.Source = source(),

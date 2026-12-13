@@ -1,8 +1,9 @@
-# Spektrafilm production-readiness implementation plan
+# Historical reference · Spektrafilm production-readiness plan
 
-Status: canonical release-acceptance and implementation plan, reconciled 2026-08-31. The live
-Wayfinder graph owns ticket state, blockers, priority, and claims; this document owns the required
-outcomes and architecture. Start at [EXECUTION_INDEX.md](EXECUTION_INDEX.md).
+> This is an archived upstream plan, not an Argentroom release procedure. Its milestones,
+> device timings and GitHub issue links refer to the earlier upstream project.
+> For this fork, start with the [execution index](EXECUTION_INDEX.md) and use the
+> [release checklist](RELEASE_CHECKLIST.md).
 
 Tracker: [Wayfinder map: production-ready Spektrafilm + 1–2 s exact
 export](https://github.com/thetechgeekko/Spektrafilm-android/issues/164)

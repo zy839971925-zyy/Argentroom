@@ -15,7 +15,7 @@
  *  - one at a time, newest request first, so the tiles on screen fill before the ones the
  *    user scrolled past;
  *  - from one small copy of the photo ([STOCK_PREVIEW_SOURCE_EDGE]) made once per session,
- *    with grain and halation skipped, exactly like the live draft.
+ *    with grain skipped and CineStill's signature halo retained.
  *
  * A tile shows the look the user would get by tapping it: the current params with only the
  * stock swapped. The q8987308-design fork added a reference photo per stock; this shows the
@@ -39,6 +39,9 @@ import com.argentroom.engine.SpektraParams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +56,11 @@ internal const val STOCK_PREVIEW_EDGE = 240
 
 /** Long edge of the one linear copy of the photo every tile is rendered from. */
 internal const val STOCK_PREVIEW_SOURCE_EDGE = 320
+
+/** On a worker only; resolving a stock illuminant can read its profile asset. */
+internal fun interface ProofBalance {
+    fun matrix(): FloatArray?
+}
 
 /**
  * Everything one set of tiles depends on. Two sessions with an equal [key] produce the same
@@ -73,7 +81,7 @@ internal class StockPreviewSession(
      * the film, so a tile for another film needs the shared source re-targeted. Null when
      * the tile renders the shared source as is.
      */
-    val retarget: ((stockId: String) -> FloatArray?)? = null,
+    val retarget: ((stockId: String) -> ProofBalance)? = null,
     /** The file identity the UI uses to avoid showing the last photo's tiles during rebinding. */
     val sourceUri: String? = null,
 )
@@ -209,7 +217,7 @@ internal data class StockPreviewFrames(
 
 /** Renders one tile. Production: the shared engine; tests: a fake. */
 internal fun interface StockPreviewRenderer {
-    fun render(image: LinearImage, params: SpektraParams, toBitmap: (SimResult) -> Bitmap): ImageBitmap
+    suspend fun render(image: LinearImage, params: SpektraParams, toBitmap: (SimResult) -> Bitmap): ImageBitmap
 }
 
 /**
@@ -277,6 +285,35 @@ internal class StockPreviewViewModel(
         ensurePump()
     }
 
+    /** Shared worker and colour path. A one-window phone proof bypasses the persistent queue. */
+    internal suspend fun renderTile(
+        current: StockPreviewSession,
+        image: LinearImage,
+        stockId: String,
+    ): ImageBitmap {
+        // Params are built here, on the main thread: the Look strip's builder
+        // decodes into a scratch ParamsState (Compose state), which must not be
+        // written from the render worker.
+        val params = current.paramsFor(stockId)
+        val balance = current.retarget?.invoke(stockId)
+        return withContext(worker) {
+            val retarget = balance?.matrix()
+            if (retarget == null) {
+                renderer.render(image, params, current.toBitmap)
+            } else {
+                // A copy, so the shared source stays as decoded for the next tile.
+                downsampleLinearBox(image, maxOf(image.width, image.height)).use { copy ->
+                    copy.acquireDataLease().use { lease ->
+                        CreativeWhiteBalance.applyInPlace(
+                            lease.data, copy.width * copy.height, retarget,
+                        )
+                    }
+                    renderer.render(copy, params, current.toBitmap)
+                }
+            }
+        }
+    }
+
     private fun ensurePump() {
         if (session == null || pump?.isActive == true) return
         pump = viewModelScope.launch {
@@ -284,34 +321,26 @@ internal class StockPreviewViewModel(
                 val current = session ?: break
                 val work = queue.next() ?: break
                 val image = sourceFor(current)
+                // A cancelled pump may return after another owner re-opened the same key.
+                // It must not erase the replacement request, even on a source failure.
+                currentCoroutineContext().ensureActive()
                 if (image == null) {
+                    if (session !== current) {
+                        // A second visible owner rebound during acquisition. bind() already
+                        // moved requests across a key change. For an equal key, return this
+                        // pump's single in-flight item to the back of the existing queue.
+                        if (work.generation == queue.generation) queue.requeueInFlight()
+                        continue
+                    }
                     // No photo copy: drop the placeholder rather than leave it spinning.
                     queue.fail(work)
                     publish()
                     break
                 }
                 val result = runCatching {
-                    // Params are built here, on the main thread: the Look strip's builder
-                    // decodes into a scratch ParamsState (Compose state), which must not be
-                    // written from the render worker.
-                    val params = current.paramsFor(work.stockId)
-                    val retarget = current.retarget?.invoke(work.stockId)
-                    withContext(worker) {
-                        if (retarget == null) {
-                            renderer.render(image, params, current.toBitmap)
-                        } else {
-                            // A copy, so the shared source stays as decoded for the next tile.
-                            downsampleLinearBox(image, maxOf(image.width, image.height)).use { copy ->
-                                copy.acquireDataLease().use { lease ->
-                                    CreativeWhiteBalance.applyInPlace(
-                                        lease.data, copy.width * copy.height, retarget,
-                                    )
-                                }
-                                renderer.render(copy, params, current.toBitmap)
-                            }
-                        }
-                    }
+                    renderTile(current, image, work.stockId)
                 }
+                currentCoroutineContext().ensureActive()
                 result.onSuccess { queue.complete(work, it) }
                     .onFailure {
                         if (it is CancellationException) throw it
@@ -327,9 +356,9 @@ internal class StockPreviewViewModel(
         val key = current.sourceUri to current.key
         source?.takeIf { sourceKey == key }?.let { return it }
         val made = runCatching { current.source() }
-            .onFailure { Diag.w("stock preview source failed: ${it.message}") }
+            .onFailure { if (it !is CancellationException) Diag.w("stock preview source failed: ${it.message}") }
             .getOrNull() ?: return null
-        if (session !== current) {
+        if (!currentCoroutineContext().isActive || session !== current) {
             made.close()
             return null
         }
@@ -358,7 +387,9 @@ internal class StockPreviewViewModel(
         fun engineRenderer(context: Context): StockPreviewRenderer {
             val app = context.applicationContext
             return StockPreviewRenderer { image, params, toBitmap ->
-                EngineHolder.get(app).simulatePreview(image, params).use { res ->
+                runCancellableNative(onLateResult = SimResult::close) { cancellation ->
+                    EngineHolder.get(app).simulatePreview(image, params, cancellation = cancellation)
+                }.use { res ->
                     toBitmap(res).asImageBitmap()
                 }
             }

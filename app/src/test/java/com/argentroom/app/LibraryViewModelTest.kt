@@ -430,4 +430,34 @@ class LibraryViewModelTest {
         model.refresh(); idle()
         assertEquals(setOf("content://doc/b.jpg"), model.selection.value)
     }
+
+    @Test fun replacedFramesAndFailedListingsLosePendingBatchSelections() {
+        var row = entry("a.jpg", "image/jpeg", 7)
+        var fail = false
+        val model = vm(FakeStore("tree://a")) {
+            if (fail) throw SecurityException("revoked")
+            LibraryListing("Roll", listOf(row))
+        }
+        model.refresh(); idle()
+        model.selectAll()
+        model.refresh(); idle()
+        assertEquals(setOf(row.documentUri), model.selection.value)
+        row = row.copy(sizeBytes = 99L)
+        model.refresh(); idle()
+        assertTrue(model.selection.value.isEmpty())
+        model.selectAll()
+        fail = true
+        model.refresh(); idle()
+        assertTrue(model.selection.value.isEmpty())
+        assertTrue(model.aspects.value.isEmpty())
+    }
+
+    @Test fun rangeSelectionReusesThePreciseGridOrder() {
+        val rows = List(5) { entry("$it.jpg", "image/jpeg", it.toLong()) }
+        val model = vm(FakeStore("tree://a")) { LibraryListing("Roll", rows) }
+        model.refresh(); idle()
+        val shown = listOf(rows[0], rows[3], rows[2], rows[4])
+        model.selectRange(shown, rows[0].documentUri, rows[2].documentUri, emptySet())
+        assertEquals(shown.take(3).map { it.documentUri }.toSet(), model.selection.value)
+    }
 }

@@ -12,7 +12,20 @@ import com.argentroom.engine.SpektraParams
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executor
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,13 +45,14 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+@OptIn(ExperimentalCoroutinesApi::class)
 class StockPreviewViewModelTest {
     private val inline = Executor { it.run() }.asCoroutineDispatcher()
 
     private class FakeRenderer : StockPreviewRenderer {
         val rendered = mutableListOf<String>()
         val failOnce = mutableSetOf<String>()
-        override fun render(
+        override suspend fun render(
             image: LinearImage,
             params: SpektraParams,
             toBitmap: (com.argentroom.engine.SimResult) -> android.graphics.Bitmap,
@@ -75,6 +89,134 @@ class StockPreviewViewModelTest {
     private fun isClosed(image: LinearImage) = runCatching { image.acquireDataLease().close() }.isFailure
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    @Test fun contactWindowSettlesBeforeWorkAndNeverRequeuesAnInvisibleSheet() = runTest {
+        val renderer = FakeRenderer()
+        val model = StockPreviewViewModel(renderer, inline)
+        val sources = Sources()
+        val input = MutableStateFlow(emptyList<String>())
+        val updates = mutableListOf<ContactFrames>()
+        val photo = LiveContact("photo", Any(), Mutex(), { true },
+            { session("look", sources, "photo") }, model::renderTile)
+        val job = launch { photo.watch(input) { updates += it } }
+        runCurrent()
+        input.value = listOf("passed-by")
+        advanceTimeBy(CONTACT_SETTLE_MS - 1)
+        input.value = emptyList()
+        advanceUntilIdle()
+        assertTrue(renderer.rendered.isEmpty())
+        assertTrue(sources.made.isEmpty())
+        input.value = List(CONTACT_FRAME_LIMIT + 2) { "s$it" }
+        advanceUntilIdle()
+        assertEquals(List(CONTACT_FRAME_LIMIT) { "s$it" }, renderer.rendered)
+        input.value = listOf("s2", "s2", "s3", "next")
+        advanceUntilIdle()
+        assertEquals(CONTACT_FRAME_LIMIT + 1, renderer.rendered.size)
+        assertEquals("next", renderer.rendered.last())
+        assertTrue(updates.all { it.images.size <= CONTACT_FRAME_LIMIT })
+        assertTrue(updates.last().images.keys.containsAll(input.value))
+        assertEquals(1, sources.made.size)
+        assertTrue(model.previews.value.images.isEmpty()) // not retained by the main queue
+        job.cancelAndJoin()
+        assertTrue(isClosed(sources.made.single()))
+    }
+
+    @Test fun unavailableOrFailedProofLeavesTheOtherCardsUsable() = runTest {
+        val renderer = FakeRenderer().apply { failOnce += "bad" }
+        val model = StockPreviewViewModel(renderer, inline)
+        val calls = mutableListOf<ContactFrames>()
+        val frames = flowOf(listOf("bad", "good"))
+        val sources = Sources()
+        fun make(epoch: Any?, inputs: Sources) = LiveContact("photo", epoch, Mutex(), { true },
+            { session("look", inputs, "photo") }, model::renderTile)
+        make(null, sources).watch(frames) { calls += it }
+        assertTrue(sources.made.isEmpty())
+        assertTrue(calls.isEmpty())
+        make(Any(), Sources(returnsNull = true)).watch(frames) { calls += it }
+        assertTrue(calls.single().unavailable)
+        assertTrue(renderer.rendered.isEmpty())
+        make(Any(), sources).watch(frames) { calls += it }
+        assertEquals(setOf("good"), calls.last().images.keys)
+        assertFalse(calls.last().unavailable)
+        assertTrue(isClosed(sources.made.single()))
+    }
+
+    @Test fun aFrameRetiredBetweenRenderAndPublicationCannotShowAFinishedTile() = runTest {
+        val renderer = FakeRenderer()
+        val model = StockPreviewViewModel(renderer, inline)
+        var live = true
+        val sources = Sources()
+        val calls = mutableListOf<ContactFrames>()
+        val contact = LiveContact("same", Any(), Mutex(), { live }, { session("look", sources, "same") }) { s, img, id ->
+            model.renderTile(s, img, id).also { live = false }
+        }
+        contact.watch(flowOf(listOf("first", "stale"))) { calls += it }
+        assertEquals(listOf("first"), renderer.rendered)
+        assertTrue(calls.single().unavailable)
+        assertTrue(calls.single().images.isEmpty())
+        assertTrue(isClosed(sources.made.single()))
+    }
+
+    @Test fun closeWaitsForTheLastReadAndTheNextSheetDoesNotRaceIt() = runTest {
+        val model = StockPreviewViewModel(FakeRenderer(), inline)
+        val lane = Mutex()
+        val first = Sources()
+        val second = Sources()
+        val release = CompletableDeferred<Unit>()
+        val calls = mutableListOf<ContactFrames>()
+        val a = LiveContact("photo", Any(), lane, { true }, { session("a", first, "photo") }) { s, image, id ->
+            withContext(NonCancellable) {
+                release.await()
+                assertFalse(isClosed(image))
+                model.renderTile(s, image, id)
+            }
+        }
+        val b = LiveContact("photo", Any(), lane, { true }, { session("b", second, "photo") }, model::renderTile)
+        val old = launch { a.watch(flowOf(listOf("film"))) { calls += it } }
+        advanceUntilIdle()
+        old.cancel()
+        val next = launch { b.watch(flowOf(listOf("paper"))) { calls += it } }
+        advanceUntilIdle()
+        assertFalse(isClosed(first.made.single()))
+        assertTrue(second.made.isEmpty())
+        release.complete(Unit)
+        advanceUntilIdle()
+        old.join()
+        next.join()
+        assertTrue(isClosed(first.made.single()))
+        assertTrue(isClosed(second.made.single()))
+        assertEquals(setOf("paper"), calls.single().images.keys)
+    }
+
+
+    @Test fun lookupOfAColdStockProfileDoesNotRunOnTheUiThread() = runTest {
+        val ui = Thread.currentThread()
+        val input = checkNotNull(Sources().make())
+        val job = StockPreviewSession(
+            key = "snapshot",
+            source = { input },
+            paramsFor = { id ->
+                assertTrue(ui === Thread.currentThread())
+                SpektraParams(filmProfile = id, printProfile = "paper")
+            },
+            retarget = {
+                assertTrue(ui === Thread.currentThread())
+                ProofBalance {
+                    assertTrue(ui !== Thread.currentThread())
+                    floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+                }
+            },
+            toBitmap = { error("fake") },
+        )
+        val renderer = FakeRenderer()
+        input.use {
+            java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { worker ->
+                StockPreviewViewModel(renderer, worker).renderTile(job, it, "cold")
+            }
+        }
+        assertEquals(listOf("cold"), renderer.rendered)
+        assertTrue(isClosed(input))
+    }
 
     @Test fun requestsBeforeTheSheetOpensShowPlaceholdersAndRenderNothing() {
         val renderer = FakeRenderer()

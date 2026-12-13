@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_msg_export_hdr_failed">Ultra HDR nicht gespeichert. Die Gain Map konnte nicht angefügt werden. Wähle JPEG für eine SDR-Kopie.</string>
+</resources>

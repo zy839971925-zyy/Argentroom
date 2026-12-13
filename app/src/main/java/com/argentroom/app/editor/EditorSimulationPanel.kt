@@ -44,7 +44,7 @@ internal fun EditorSimulationPanel(
     val filmIsSilver = SilverPrint.isSilverFilm(state.filmProfile)
     val shownPrintGroups = remember(printGroups, filmIsSilver) {
         if (!filmIsSilver) printGroups else printGroups.mapNotNull { g ->
-            g.copy(options = g.options.filter { SilverPrint.isSilverPaper(it.id) })
+            g.copy(options = g.options.filter { SilverPrint.canPair(state.filmProfile, it.id) })
                 .takeIf { it.options.isNotEmpty() }
         }
     }
@@ -53,13 +53,8 @@ internal fun EditorSimulationPanel(
         part = part,
         photoDateStamp = photoDateStamp,
         filmPreviewHost = stockPreviewHost(filmPreviewVm, true),
-        // In slide mode the print stage is skipped, so every paper would
-        // render the same tile: show the text-only cards instead.
-        printPreviewHost = if (state.scanFilm) {
-            null
-        } else {
-            stockPreviewHost(printPreviewVm, false)
-        },
+        // Explicitly choosing a paper returns to printing, just like the phone picker.
+        printPreviewHost = stockPreviewHost(printPreviewVm, false),
         filmGroups = filmGroups,
         printGroups = shownPrintGroups,
         filmStripSourceKey = sourceKey,
@@ -94,18 +89,16 @@ internal fun EditorSimulationPanel(
                     remembered = state.lastColourPrint,
                 )
                 if (newPrint != oldPrint) state.printProfile = newPrint
+                val route = FilmRoute(state.scanFilm, state.digitalIntermediate).changeFilm(
+                    StockCatalog.isReversalFilm(ctx, oldFilm), StockCatalog.isReversalFilm(ctx, id),
+                )
+                state.scanFilm = route.scanFilm
+                state.digitalIntermediate = route.digitalIntermediate
                 val name = StockCatalog.displayName(ctx, id)
-                // A reversal (slide) film is most naturally viewed as a
-                // positive — nudge Slide mode if the print is still showing;
-                // otherwise offer to drop the previous stock's tweaks.
                 if (SilverPrint.isSilverFilm(id) && newPrint != oldPrint) {
                     offerSnackbarSuggestion(scope, snackbarHost,
                         ctx.getString(R.string.editor_snack_silver_paper, StockCatalog.displayName(ctx, newPrint)),
                         ctx.getString(R.string.editor_snack_use_defaults)) { state.resetStockCharacter() }
-                } else if (StockCatalog.isReversalFilm(ctx, id) && !state.scanFilm) {
-                    offerSnackbarSuggestion(scope, snackbarHost,
-                        ctx.getString(R.string.editor_snack_slide_film, name),
-                        ctx.getString(R.string.editor_snack_slide_mode)) { state.scanFilm = true }
                 } else {
                     offerSnackbarSuggestion(scope, snackbarHost,
                         ctx.getString(R.string.editor_snack_switched_to, name),
@@ -114,6 +107,8 @@ internal fun EditorSimulationPanel(
             }
         },
         onPrintProfileChange = { id ->
+            state.scanFilm = false
+            state.digitalIntermediate = false
             val changed = id != state.printProfile
             state.printProfile = id
             if (changed) {

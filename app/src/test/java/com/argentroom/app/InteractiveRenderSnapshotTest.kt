@@ -10,6 +10,21 @@ import org.junit.Test
 
 class InteractiveRenderSnapshotTest {
     @Test
+    fun previewKeepsTheCacheKeysEngineParamsAndTheSameGenerationGrade() {
+        val state = ParamsState().apply { saturation = 25f; vibrance = 7f; gamutCompress = 15f }
+        val key = state.toParams().let { it.copy(settings = it.settings.copy(previewMaxSize = 768)) }
+        val grade = state.captureInteractiveRenderSnapshot(19, key)
+        state.saturation = -20f
+        state.vibrance = 1f
+        state.gamutCompress = 2f
+        assertEquals(key, grade.params)
+        assertEquals(768, grade.params.settings.previewMaxSize)
+        assertEquals(25f, grade.saturation, 0f)
+        assertEquals(7f, grade.vibrance, 0f)
+        assertEquals(15f, grade.gamutCompress, 0f)
+    }
+
+    @Test
     fun oneSnapshotFeedsBothRoiPassesAfterUiStateChanges() {
         val state = ParamsState().apply {
             exposureCompensationEv = 1.25f

@@ -39,7 +39,7 @@ $sourceInputs = @(
     "gradle/wrapper/gradle-wrapper.properties"
     "gradle/wrapper/gradle-wrapper.jar"
     "gradlew.bat"
-    "debug.keystore"
+    if (Test-Path -LiteralPath (Join-Path $repoRoot "debug.keystore") -PathType Leaf) { "debug.keystore" }
     "tools/ticket141_mask_memory.ps1"
     "docs/MASK_JSON_SCHEMA.md"
 ) | Sort-Object -Unique

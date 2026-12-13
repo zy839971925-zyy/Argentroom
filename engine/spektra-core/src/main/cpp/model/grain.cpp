@@ -25,6 +25,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <cstdint>
 #include <array>
 #include <vector>
@@ -211,13 +212,14 @@ void add_micro_structure(float* inout, int npix, int width, int height,
 //
 // Behind the same SPK_GPU_BLUR knob as the other two blurs, so every blur
 // decision in the engine flips together rather than one at a time.
+static bool want_gpu_grain_blur(bool latch) {
+    const char* gv = std::getenv("SPK_GPU_BLUR");
+    return gv && gv[0] == '0' ? false : gv && gv[0] == '1' ? true : latch;
+}
+
 static bool try_gpu_grain_blur(float* out, int width, int height, double sigma,
                                bool latch) {
-    const char* gv = std::getenv("SPK_GPU_BLUR");
-    const bool want = (gv && gv[0] == '0')   ? false
-                      : (gv && gv[0] == '1') ? true
-                                             : latch;
-    if (!want) return false;
+    if (!want_gpu_grain_blur(latch)) return false;
     const double sg[3] = {sigma, sigma, sigma};
     return gpu::gaussian_blur_rgb_f32(out, width, height, sg);
 }
@@ -310,7 +312,7 @@ bool gpu_grain_accumulate(const float* density_cmy_layers, int npix, int width,
                           int height, const double dmin_layers[3][3],
                           const double dmax_lay[3][3], const double n_ppp[3][3],
                           double pixel_size_um, const GrainParams& grain,
-                          float* out) {
+                          float* out, const gpu::GrainLayerSource* source) {
     // Every exit below reports itself. The route is enabled on the export latch
     // now, which is the condition the note further down said to wait for.
     auto refuse = [](const char* why) {
@@ -359,6 +361,7 @@ bool gpu_grain_accumulate(const float* density_cmy_layers, int npix, int width,
     // index pix*9 + sl*3 + c -- exactly cell index sl*3 + c. No repack.
     gpu::GrainSampleRequest request;
     request.density_cells = density_cmy_layers;
+    request.layer_source = source;
     request.cells = cells.data();
     request.cell_count = 9;
     request.width = static_cast<uint32_t>(width);
@@ -372,6 +375,15 @@ bool gpu_grain_accumulate(const float* density_cmy_layers, int npix, int width,
     gpu::GrainSampleDiagnostics diagnostics{};
     const bool ok = gpu::grain_sample(request, out, &diagnostics);
     const bool engaged = ok && diagnostics.engaged;
+    if (source && engaged) note_gpu_film_route("grain_layers_device", true, "");
+    if (const char* dbg = std::getenv("SPK_GPU_DEBUG"); dbg && dbg[0] == '1') {
+        std::fprintf(stderr,
+            "[gpu-debug] grain_%s engaged=%d reason=%s bands=%u image_up=%llu image_down=%llu\n",
+            source ? "device_layers" : "staged", engaged ? 1 : 0,
+            diagnostics.reason && *diagnostics.reason ? diagnostics.reason : "-",
+            diagnostics.slices, static_cast<unsigned long long>(diagnostics.input_bytes),
+            static_cast<unsigned long long>(diagnostics.output_bytes));
+    }
     stage_timing_note_gpu_grain(/*attempted=*/true, engaged, diagnostics.reason,
                                 diagnostics.gpu_ms, diagnostics.slices);
     return engaged;
@@ -430,11 +442,15 @@ bool grain_layers_sample_window(const double* density_max_layers, int width, int
     return true;
 }
 
-void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
-                                   int width, int height,
-                                   const double* density_max_layers,
-                                   double pixel_size_um, const GrainParams& grain,
-                                   float* out, std::unique_ptr<float[]>* release_layers) {
+// Both entry points share cell derivation, RNG selection and the full tail.
+// With a device-local producer, sampling is transactional: do not touch the
+// original three-channel plane until every band has succeeded.
+static bool apply_grain_layers_impl(const float* density_cmy_layers, int npix,
+                                    int width, int height,
+                                    const double* density_max_layers,
+                                    double pixel_size_um, const GrainParams& grain,
+                                    float* out, std::unique_ptr<float[]>* release_layers,
+                                    const gpu::GrainLayerSource* source, float* accumulated) {
     int win_row0 = 0, win_row1 = height;
     const bool windowed = grain_layers_sample_window(density_max_layers, width, height,
                                                      pixel_size_um, grain, &win_row0,
@@ -476,7 +492,9 @@ void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
     // supposed to remove.
     const bool gpu_done = gpu_grain_accumulate(density_cmy_layers, npix, width,
                                                height, dmin_layers, dmax_lay,
-                                               n_ppp, pixel_size_um, grain, out);
+                                               n_ppp, pixel_size_um, grain, accumulated,
+                                               source);
+    if (source && !gpu_done) return false;
 
     // Accumulator, ONE float64 PLANE (CPU route only). PEAK MEMORY (#300):
     // channel c of `out` depends only on channel c's three sublayers, so each
@@ -540,10 +558,17 @@ void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
     uint64_t micro_seed = static_cast<uint64_t>(777 + grain.seed_offset);
     {
         ScopedGrainPhase _p(GrainPhase::Micro);
-        add_micro_structure(out, npix, width, height, grain.micro_structure,
+        add_micro_structure(accumulated, npix, width, height, grain.micro_structure,
                             pixel_size_um, micro_seed, generator);
     }
 
+    // At full strength the device-local producer already owns two planes.
+    // Subtract into the finished accumulation, then read the final blur
+    // directly into out. A partial mix still needs the original density,
+    // so its aliased accumulator keeps the transactional in-place blur.
+    const bool direct_blur = source && out != accumulated && grain.blur > 0.0 &&
+                             want_gpu_grain_blur(grain.allow_gpu_sampler);
+    float* unblurred = direct_blur ? accumulated : out;
     // density_cmy_out -= density_min
     {
         ScopedGrainPhase _p(GrainPhase::Final);
@@ -552,16 +577,16 @@ void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
         // ~10x the parallel CPU loop below at export size.
         gpu::FilmingStageDiagnostics gd{};
         const bool on_gpu =
-            grain.allow_gpu_sampler && gpu::frame_active(width, height) &&
-            gpu::subtract_per_channel(out, out, width, height, grain.density_min, &gd);
+            !direct_blur && grain.allow_gpu_sampler && gpu::frame_active(width, height) &&
+            gpu::subtract_per_channel(accumulated, out, width, height, grain.density_min, &gd);
         // The sibling conversion ten lines above is already parallel; this one
         // was simply missed. Same shape, same 37.5 M elements at 12.5 MP.
         if (!on_gpu)
         spk::parallel_for(0, npix, [&](int i0, int i1) {
             for (int i = i0; i < i1; ++i)
                 for (int c = 0; c < 3; ++c)
-                    out[i * 3 + c] = static_cast<float>(
-                        static_cast<double>(out[i * 3 + c]) - grain.density_min[c]);
+                    unblurred[i * 3 + c] = static_cast<float>(
+                        static_cast<double>(accumulated[i * 3 + c]) - grain.density_min[c]);
         });
     }
 
@@ -569,10 +594,53 @@ void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
     // (grain.py: `if grain_blur>0`), unlike the non-sublayer path's > 0.4.
     if (grain.blur > 0.0) {
         ScopedGrainPhase _p(GrainPhase::Final);
-        if (!try_gpu_grain_blur(out, width, height, grain.blur,
-                                grain.allow_gpu_sampler))
-            gaussian_blur(out, width, height, 3, static_cast<float>(grain.blur));
+        if (direct_blur) {
+            const double sigma[3] = {grain.blur, grain.blur, grain.blur};
+            if (gpu::gaussian_blur_rgb_f32_to(unblurred, out, width, height, sigma)) return true;
+            // A late failure can leave some strips of out already blurred.
+            // Restore every pixel before retrying; never blur a strip twice.
+            std::copy_n(unblurred, static_cast<size_t>(npix) * 3, out);
+        } else if (try_gpu_grain_blur(out, width, height, grain.blur,
+                                      grain.allow_gpu_sampler)) {
+            return true;
+        }
+        gaussian_blur(out, width, height, 3, static_cast<float>(grain.blur));
     }
+    return true;
+}
+
+void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
+                                   int width, int height,
+                                   const double* density_max_layers,
+                                   double pixel_size_um, const GrainParams& grain,
+                                   float* out, std::unique_ptr<float[]>* release_layers) {
+    apply_grain_layers_impl(density_cmy_layers, npix, width, height, density_max_layers,
+                            pixel_size_um, grain, out, release_layers, nullptr, out);
+}
+
+bool try_gpu_grain_layers(const float* density, int width, int height,
+                          const float* normalized_curves, const float* raw_layers,
+                          int points, bool positive, const double* density_max_layers,
+                          double pixel_size_um, const GrainParams& grain,
+                          float* scratch, float* out) {
+    if (!grain.allow_gpu_sampler || !density || !scratch || !out || density == scratch ||
+        !normalized_curves || !raw_layers || !density_max_layers || points < 2 ||
+        width <= 0 || height <= 0 || static_cast<int64_t>(width) * height > INT32_MAX / 3 ||
+        gpu::frame_active(width, height)) return false;
+    // Pointer inequality alone does not make the producer scratch safe for
+    // retry. Reject partial overlaps before the first device submission.
+    const uint64_t bytes = static_cast<uint64_t>(width) * height * 3 * sizeof(float);
+    const auto overlaps = [&](const float* a, const float* b) {
+        const auto x = reinterpret_cast<std::uintptr_t>(a);
+        const auto y = reinterpret_cast<std::uintptr_t>(b);
+        return (x < y ? y - x : x - y) < bytes;
+    };
+    if (overlaps(density, scratch) || (out != scratch && overlaps(out, scratch)) ||
+        (out != density && overlaps(out, density))) return false;
+    const gpu::GrainLayerSource source{density, normalized_curves, raw_layers,
+                                       static_cast<uint32_t>(points), positive};
+    return apply_grain_layers_impl(nullptr, width * height, width, height, density_max_layers,
+                                   pixel_size_um, grain, out, nullptr, &source, scratch);
 }
 
 }  // namespace spk

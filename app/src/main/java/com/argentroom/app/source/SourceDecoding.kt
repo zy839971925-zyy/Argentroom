@@ -250,17 +250,21 @@ internal suspend fun decodeSourceRequest(
     }
     var ownedImage: LinearImage? = image
     try {
-        val based = if (applyExifBaseline) image.applyExif(exif, isCancelled) else image
-        ownedImage = based
-        val rotW = based.width
-        val rotH = based.height
+        // A successful LibRaw decode is already upright. Only photos and the bounded
+        // platform fallback need their EXIF transform; straighten is still applied last.
+        val baseline = if (applyExifBaseline) exif else ExifOrientation.NONE
+        val rotW = image.width
+        val rotH = image.height
         val rotT0 = if (request.rotation == SourceRotation.NONE) 0L else System.currentTimeMillis()
-        val turned = based.rotated(request.rotation, isCancelled)
+        val turned = image.orientedForDecode(baseline, request.rotation, isCancelled = isCancelled)
         ownedImage = turned
         if (request.rotation != SourceRotation.NONE) {
+            val workers = if (turned === image) 0 else defaultRotWorkers(rotW.toLong() * rotH)
+            val operation = if (baseline.isIdentity) "rotate" else "orient"
             Diag.i(
-                "rotate ms=${System.currentTimeMillis() - rotT0} angle=${request.rotation.degrees} " +
-                    "${rotW}x$rotH workers=${defaultRotWorkers(rotW.toLong() * rotH)}",
+                "$operation ms=${System.currentTimeMillis() - rotT0} angle=${request.rotation.degrees} " +
+                    "${rotW}x$rotH workers=$workers " +
+                    "exifTurn=${baseline.rotation.degrees} mirror=${baseline.flipH}",
             )
         }
         val straighten = clampStraighten(request.straightenDegrees)

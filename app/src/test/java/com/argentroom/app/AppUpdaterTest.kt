@@ -43,7 +43,7 @@ class AppUpdaterTest {
         val info = response(
             body = """{
                 "tag_name":"v0.9.1",
-                "html_url":"https://github.com/thetechgeekko/Spektrafilm-android/releases/tag/v0.9.1",
+                "html_url":"https://github.com/zy839971925-zyy/Argentroom/releases/tag/v0.9.1",
                 "draft":false,
                 "prerelease":false
             }""".trimIndent(),
@@ -100,12 +100,12 @@ class AppUpdaterTest {
     @Test
     fun maliciousReleaseMetadataCannotChooseAHostPathOrChannel() {
         val badBodies = listOf(
-            validBody(url = "http://github.com/thetechgeekko/Spektrafilm-android/releases/tag/v0.9.1"),
-            validBody(url = "https://github.com.evil.test/thetechgeekko/Spektrafilm-android/releases/tag/v0.9.1"),
-            validBody(url = "https://user@github.com/thetechgeekko/Spektrafilm-android/releases/tag/v0.9.1"),
-            validBody(url = "https://github.com/thetechgeekko/another-repo/releases/tag/v0.9.1"),
-            validBody(url = "https://github.com/thetechgeekko/Spektrafilm-android/releases/tag/v9.9.9"),
-            validBody(url = "https://github.com/thetechgeekko/Spektrafilm-android/releases/tag/v0.9.1?download=1"),
+            validBody(url = "http://github.com/zy839971925-zyy/Argentroom/releases/tag/v0.9.1"),
+            validBody(url = "https://github.com.evil.test/zy839971925-zyy/Argentroom/releases/tag/v0.9.1"),
+            validBody(url = "https://user@github.com/zy839971925-zyy/Argentroom/releases/tag/v0.9.1"),
+            validBody(url = "https://github.com/zy839971925-zyy/another-repo/releases/tag/v0.9.1"),
+            validBody(url = "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v9.9.9"),
+            validBody(url = "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v0.9.1?download=1"),
             validBody(tag = "nightly"),
             validBody(tag = "v${"9".repeat(1_000)}.1.1"),
             validBody(draft = true),
@@ -147,18 +147,18 @@ class AppUpdaterTest {
         val apk = info.apk!!
         assertEquals("Argentroom-v0.9.1.apk", apk.name)
         assertEquals(
-            "https://github.com/thetechgeekko/Spektrafilm-android/releases/download/v0.9.1/Argentroom-v0.9.1.apk",
+            "https://github.com/zy839971925-zyy/Argentroom/releases/download/v0.9.1/Argentroom-v0.9.1.apk",
             apk.downloadUrl,
         )
         assertEquals(21_341_655L, apk.sizeBytes)
         assertEquals("a".repeat(64), apk.sha256)
-        // The test-only instrumentation APK published next to it is never picked.
+        // Never select instrumentation, even if a maintainer attaches it by accident.
         val withTestApk = response(
             body = withExtras(
                 assets = listOf(
                     apkAsset(
                         name = "Argentroom-v0.9.1-engine-boundary-androidTest.apk",
-                        url = "https://github.com/thetechgeekko/Spektrafilm-android/releases/download/v0.9.1/" +
+                        url = "https://github.com/zy839971925-zyy/Argentroom/releases/download/v0.9.1/" +
                             "Argentroom-v0.9.1-engine-boundary-androidTest.apk",
                     ),
                     apkAsset(),
@@ -171,11 +171,38 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun canonicalReleaseIsInstallableAlongsideSourceAndChecksums() {
+        val root = "https://github.com/zy839971925-zyy/Argentroom/releases"
+        val tag = "v1.3.0"
+        val name = "Argentroom-$tag.apk"
+        val url = "$root/download/$tag/$name"
+        val source = "Argentroom-$tag-libraw-source-relink.zip"
+        val assets = org.json.JSONArray()
+            .put(apkAsset(name = source, url = "$root/download/$tag/$source"))
+            .put(apkAsset(name = "SHA256SUMS.txt", url = "$root/download/$tag/SHA256SUMS.txt"))
+            .put(apkAsset(name = name, url = url, size = 52_000_000L))
+        val body = org.json.JSONObject(validBody(tag = tag)).put("assets", assets)
+        val info = response(body = body.toString())!!
+        val apk = info.apk!!
+        assertEquals(name, apk.name)
+        assertEquals(url, apk.downloadUrl)
+        assertEquals("$root/tag/$tag", AppUpdater.browserTarget(info))
+    }
+
+    @Test
+    fun upstreamAttributionDoesNotAuthorizeUpstreamUpdates() {
+        val upstream = "https://github.com/thetechgeekko/Spektrafilm-android"
+        assertNull(response(body = validBody(url = "$upstream/releases/tag/v0.9.1")))
+        val upstreamAsset = apkAsset(url = "$upstream/releases/download/v0.9.1/Argentroom-v0.9.1.apk")
+        assertNull(response(body = withExtras(assets = listOf(upstreamAsset)))!!.apk)
+    }
+
+    @Test
     fun anApkAssetThatIsNotExactlyTheReleaseApkFallsBackToTheReleasePage() {
-        val base = "https://github.com/thetechgeekko/Spektrafilm-android/releases/download"
+        val base = "https://github.com/zy839971925-zyy/Argentroom/releases/download"
         val bad = listOf(
             listOf(apkAsset(url = "https://evil.test/Argentroom-v0.9.1.apk")),
-            listOf(apkAsset(url = "http://github.com/thetechgeekko/Spektrafilm-android/releases/download/v0.9.1/Argentroom-v0.9.1.apk")),
+            listOf(apkAsset(url = "http://github.com/zy839971925-zyy/Argentroom/releases/download/v0.9.1/Argentroom-v0.9.1.apk")),
             listOf(apkAsset(url = "$base/v9.9.9/Argentroom-v0.9.1.apk")),
             listOf(apkAsset(url = "$base/v0.9.1/Argentroom-v0.9.1.apk?x=1")),
             listOf(apkAsset(name = "Argentroom-v0.9.2.apk")),
@@ -193,7 +220,7 @@ class AppUpdaterTest {
 
     private fun apkAsset(
         name: String = "Argentroom-v0.9.1.apk",
-        url: String = "https://github.com/thetechgeekko/Spektrafilm-android/releases/download/v0.9.1/Argentroom-v0.9.1.apk",
+        url: String = "https://github.com/zy839971925-zyy/Argentroom/releases/download/v0.9.1/Argentroom-v0.9.1.apk",
         size: Long = 21_341_655L,
         state: String = "uploaded",
         digest: String = "sha256:" + "a".repeat(64),
@@ -230,7 +257,7 @@ class AppUpdaterTest {
 
     private fun validBody(
         tag: String = "v0.9.1",
-        url: String = "https://github.com/thetechgeekko/Spektrafilm-android/releases/tag/$tag",
+        url: String = "https://github.com/zy839971925-zyy/Argentroom/releases/tag/$tag",
         draft: Boolean = false,
         prerelease: Boolean = false,
     ): String = """{

@@ -236,21 +236,31 @@ internal class DecodedSourceCache(
         internal val generation: Long,
     )
 
+    /**
+     * A reference can outlive an entry, but must not pin its LinearImage. A replacement
+     * under the very same URI/request gets a fresh identity, unlike the request ticket.
+     */
+    internal class FrameIdentity {
+        @Volatile var retired = false
+            private set
+        fun retire() { retired = true }
+    }
+
     private class Entry(
         val request: Request,
         val image: LinearImage,
         private val constructionHooks: DecodedSourceCacheConstructionHooks,
     ) {
         private var leases = 0
-        private var retired = false
+        val identity = FrameIdentity()
 
         @Synchronized
         fun acquire(): Lease? {
-            if (retired) return null
+            if (identity.retired) return null
             leases++
             return try {
                 constructionHooks.beforeLeaseConstruction()
-                Lease(image, ::release)
+                Lease(image, identity, ::release)
             } catch (failure: Throwable) {
                 // Lease construction owns the increment. Roll it back before the exception can
                 // escape, otherwise retirement permanently believes a phantom reader is active.
@@ -261,8 +271,8 @@ internal class DecodedSourceCache(
 
         @Synchronized
         fun retire() {
-            if (retired) return
-            retired = true
+            if (identity.retired) return
+            identity.retire()
             if (leases == 0) image.close()
         }
 
@@ -270,13 +280,14 @@ internal class DecodedSourceCache(
         private fun release() {
             check(leases > 0) { "decoded-source lease underflow" }
             leases--
-            if (retired && leases == 0) image.close()
+            if (identity.retired && leases == 0) image.close()
         }
     }
 
     /** Pins one cached frame until [close], deferring eviction/invalidation cleanup. */
     class Lease internal constructor(
         val image: LinearImage,
+        internal val identity: FrameIdentity,
         private val release: () -> Unit,
     ) : AutoCloseable {
         private val closed = AtomicBoolean(false)
@@ -329,6 +340,12 @@ internal class DecodedSourceCache(
                     it.request == ticket.request
             }
         }
+        return candidate?.acquire()
+    }
+
+    /** Read-only proof of the *displayed* frame. Never begin a request or move a generation. */
+    fun acquire(frame: FrameIdentity): Lease? {
+        val candidate = synchronized(this) { entry?.takeIf { it.identity === frame } }
         return candidate?.acquire()
     }
 

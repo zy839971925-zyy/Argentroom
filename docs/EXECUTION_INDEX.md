@@ -1,147 +1,48 @@
-# Spektrafilm execution index
+# Argentroom · source of truth
 
-Status: **canonical navigation and execution protocol**. Last reconciled 2026-09-14.
+Start at the [photographer's guide](README.md) for the app or the [release handoff](../RELEASE_HANDOFF.md)
+for a source archive. This page describes this tree, not a claim that a build has shipped.
 
-This page answers one question: *where is the current truth?* It deliberately does not copy the
-open-work queue. GitHub's native issue state, dependencies, labels, and assignees are the live
-queue; repository documents explain the contracts and retain evidence.
+## Where to check a claim
 
-## Authority order
+| Question | Authority |
+| :--- | :--- |
+| Which version is available? | [Official Releases](https://github.com/zy839971925-zyy/Argentroom/releases) and their attached APKs. The current source version may be newer. |
+| What does this source build? | [App configuration](../app/build.gradle.kts), [version catalog](../gradle/libs.versions.toml), [wrapper](../gradle/wrapper/gradle-wrapper.properties) and module lockfiles. |
+| Which film, paper or preset? | [Stock catalogue](../app/src/main/assets/silverphase/stock_catalog.json), [printing rules](../app/src/main/java/com/argentroom/app/look/SilverPrint.kt), [preset values](PRESETS.md) and [profile provenance](UPSTREAM_PARITY.md). |
+| What should match? | [Engine fixtures](../tools/parity/run_engine_parity.sh), [maintainer contracts](MAINTAINERS.md) and [mask schema](MASK_JSON_SCHEMA.md). |
+| What proves a phone export time? | [Physical-device protocol](RELEASE_CHECKLIST.md#measure-a-phone). CPU kernels, software GPU and emulator results have narrower scope. |
+| Who signs and publishes? | [Release checklist](RELEASE_CHECKLIST.md), [automation reference](../.github/workflows/README.md) and [manual Release job](../.github/workflows/release.yml). |
+| Which notices and source bundles ship? | [Notices](../NOTICE.md), [licensing](LICENSING.md), [LibRaw integration](../lib/libraw/README.md) and [bundle verifier](../tools/compliance/libraw_bundle.py). |
 
-When two documents disagree, use this order:
+## Checked versions
 
-1. The [Wayfinder map: production-ready Spektrafilm + 1–2 s exact export](https://github.com/thetechgeekko/Spektrafilm-android/issues/164)
-   and its native child/dependency graph own live status, priority, blockers, and claims. Its nested
-   [Wayfinder workstream: 1–2 s exact export + fast interactive preview](https://github.com/thetechgeekko/Spektrafilm-android/issues/117) owns the
-   exact-export and interactive-preview implementation sequence.
-2. [PRODUCTION_READINESS_PLAN.md](PRODUCTION_READINESS_PLAN.md) owns release acceptance and the
-   implementation architecture. [the export identity contract](MAINTAINERS.md#export-identity-contract)
-   owns numeric contracts, performance strategy, measurements, and dependency decisions.
-3. [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) owns the immutable candidate, signing, legal,
-   device, and publication procedure. It is not a backlog.
-4. Domain contracts own their narrow surface: [LICENSING.md](LICENSING.md),
-   [the native boundary contract](MAINTAINERS.md#native-boundary-and-lifetime),
-   [the storage contract](MAINTAINERS.md#storage-and-publication), [the RAW contract](MAINTAINERS.md#raw-decoding), and
-   [MASK_JSON_SCHEMA.md](MASK_JSON_SCHEMA.md).
-5. The research notes, audits and plans removed for 1.0 (`docs/research/**`, `AUDIT.md`,
-   `PERF_ROADMAP.md`, `EXPORT_FASTPATH.md` and others) live in git history, for example
-   `git show 37d475e:docs/AUDIT.md`. They do not own current issue state or execution order.
+| Component | Source setting |
+| :--- | :--- |
+| App | `1.3.0` / versionCode `24` · `com.argentroom.app` |
+| SDK | min 24, target 36, compile 37 |
+| Build tools | Android `36.0.0`, JDK 21, JVM target 17 |
+| Build system | AGP `9.5.0`, Kotlin `2.4.21`, Gradle `9.6.1` |
+| Native | NDK `28.2.13676358`, CMake `3.22.1` |
+| RAW | Patched LibRaw `0.22.2`. Upstream archive verified by SHA-256. |
+| Engine table | 56 cases per leg, `-O2` and `-O3 -ffast-math -fno-finite-math-only`. Read the logs for conditional skips. |
+| ABI | Optimized test build: `arm64-v8a`. Release candidate: `arm64-v8a,x86_64`. |
 
-Build files, workflows, and tests outrank prose for facts about the current tree. If prose and code
-disagree, fix the prose or open a ticket; do not silently reinterpret the implementation.
+The Android build needs platforms 37.0 and 36, platform tools, the pinned native tools and a
+compatible SDK installation. Android Studio or an equivalent command-line environment is fine.
+The SDK level for compiling is not the minimum Android version supported at runtime.
 
-## Fast execution loop
+[Android pipeline checks](ANDROID_PIPELINE_CHECKS.md) cover the JVM, native bitmap and device-specific paths.
 
-From the repository root:
+## Start a change
 
-Prerequisites are Python 3.10+ and an installed, authenticated GitHub CLI (`gh auth status`) with
-read access to the repository. The native sub-issue order is the map's priority order; changing that
-order is a deliberate planning mutation.
+1. Run `bash tools/ci/source_checks.sh` with Python 3.11+ and Bash. This does not need an Android SDK or a production signing key.
+2. Run the tests relevant to your change. Native numeric changes need both compiler settings and
+   the applicable GPU checks. UI changes need small and large screens, both languages, larger text
+   and reduced motion. A desktop capture is not a device test.
+3. Re-run [CI](../.github/workflows/ci.yml) on the reviewed commit. Follow
+   [the checklist](RELEASE_CHECKLIST.md) before distributing a build.
 
-```powershell
-python tools/wayfinder/frontier.py --strict
-```
-
-The command recursively reads both live maps and separates unblocked agent work, human decisions,
-claimed work, and blocked work. It also reports routing hygiene errors. Work in this order:
-
-1. Select the first unassigned, unblocked `ready-for-agent` ticket whose files do not overlap
-   another active claim.
-2. Claim it with `gh issue edit <number> --add-assignee '@me'` before the first repository write.
-3. Read the ticket acceptance criteria and only the relevant domain contracts/research.
-4. Implement, run the ticket's narrow tests, then run every affected release/parity/device gate.
-5. Commit one coherent slice. A local SHA is branch-local evidence until that commit is pushed.
-6. Resolve only when every acceptance item has evidence: comment with answer/tests/commit, close the
-   ticket, and append one short resolution pointer to the parent map. Otherwise post a handoff and
-   release the claim.
-7. Run the frontier command again. Native dependencies, not a handwritten checklist, choose the
-   next ticket.
-
-Use parallel agents only for non-overlapping frontier tickets. Human-decision tickets remain
-`ready-for-human`; do not guess product, legal, distribution, or exactness policy.
-
-## Current tree facts
-
-These values describe this branch. The offline checker derives and verifies version/SDK/build-tools,
-parity count, common inline/reference links and local images, policy markers, and preset IDs; the remaining rows name their
-executable source for direct review:
-
-| Fact | Current value | Executable source |
-|---|---|---|
-| App version | `1.0.0` / versionCode `15` | `app/build.gradle.kts` |
-| Android SDK | min 24, target 36, compile 37 | Gradle module build files |
-| Build system | AGP `9.5.0`, Kotlin `2.4.21`, Gradle `9.6.1` | version catalog + wrapper properties (AGP built-in Kotlin; JDK 21 locally, in CI and in release) |
-| Native toolchain | NDK `28.2.13676358`, CMake `3.22.1` | Gradle + CI/release workflows |
-| Android build tools | `36.0.0` | app Gradle + CI/release workflows |
-| RAW decoder | authenticated, patched LibRaw `0.22.2`; X3F disabled pending qualification | `LibRawVendor.cmake` + domain record |
-| Engine gate | 51 cases at O2 and shipping `-O3 -ffast-math -fno-finite-math-only` | `.github/workflows/ci.yml` |
-| Public release | `v0.10.0` (tagged 2026-09-14); the production-grade release gate is #138 | release checklist + live production map |
-
-Target/compile SDK 36 is current-tree truth (raised under #171 for Android 16 behavior and the Google Play API-36 policy; both channels ship the same target), not release approval. The owner has selected a free
-GitHub release followed by a paid Google Play supporter channel that unlocks nothing. API-36 and
-Android behavior qualification was resolved and closed in
-[#171](https://github.com/thetechgeekko/Spektrafilm-android/issues/171); the final Play
-publication contract remains open in
-[#200](https://github.com/thetechgeekko/Spektrafilm-android/issues/200).
-The two channels must represent the same logical release; APK/AAB signing, ZIP layout, and
-device-split bytes are reported separately. Likewise, a locally device-qualified debug-key
-candidate is not production-signing evidence.
-
-## Product and numeric contracts
-
-- **Strict Exact CPU** is the parity-bearing route: oracle tolerance (`max_abs <= 1e-4`,
-  `rms <= 1e-5`) plus byte identity across worker counts for the same build. Cross-build,
-  cross-ABI, CPU/GPU, and whole-container byte identity are not implied.
-- **Fast GPU** is a separate, capability-gated Vulkan route: oracle-equivalent and same-device
-  deterministic with CPU fallback. It must never be described as Strict Exact CPU or universal
-  byte identity. Since v0.10.0 (#213–#227) it is the route the app renders and exports with,
-  gated per device by the on-device self-check; Strict Exact CPU is the reference and automatic
-  fallback and is not user-selectable.
-- The Android/native boundary uses linear float32 buffers. The strict CPU implementation retains
-  its adopted mixed-precision arithmetic, including float64 where required; a whole-pipeline f16 or
-  f32 rewrite would be a new numeric contract. Vulkan uses float32. Float16 is an optional measured
-  optimization only after an explicit quality gate, never a default assumption.
-- Sensor precision, processing precision, and file encoding depth are different contracts. The app
-  can write 16-bit integer and 32-bit-float files. Current-source preservation was settled in
-  [Preserve declared native RAW sample precision through linear conversion](https://github.com/thetechgeekko/Spektrafilm-android/issues/190)
-  (closed);
-  future official Android 17 capability research is standalone
-  [Track official Android 17 RAW14 capability and design a gated adapter](https://github.com/thetechgeekko/Spektrafilm-android/issues/193); an honest HDR gain-map contract is separate again.
-- The 1–2 second promise is not yet a universal cold-render claim. The credible strict perceived
-  route is idle full-resolution pre-render plus a content-addressed cache; cold Fast GPU and cold
-  Strict CPU need their own measured rows in the owner-approved SLO matrix.
-- Keep patched LibRaw for the qualified production decoder. Do not wholesale-adopt RawSpeed, Adobe
-  DNG SDK, vkdt, Halide, or another library without the per-stage benchmark, format coverage,
-  licensing, memory, APK-size, and numeric gates in the performance plan. Reuse proven techniques
-  where they win; do not replace the app architecture by name.
-- [#199](https://github.com/thetechgeekko/Spektrafilm-android/issues/199) owns the final spectral
-  documentation product: an HonKit-style GitHub Pages portal for Spektrafilm Android, plus an
-  offline Android viewer and one canonical user-facing License & Attribution document.
-- [#200](https://github.com/thetechgeekko/Spektrafilm-android/issues/200) is the post-GitHub-release
-  distribution tail. The paid Play listing is a supporter contribution, not a feature entitlement.
-
-## Documentation classes
-
-| Class | Meaning | Examples |
-|---|---|---|
-| Canonical execution | Current policy and implementation contracts | this index, production plan, exact-export roadmap |
-| Release procedure | Required steps for one immutable candidate | release checklist, licensing and safety contracts |
-| Shipped reference | Describes an implemented format or subsystem | assets, stocks, presets, RAW/DNG, masking schema |
-| Finding inventory | May contain open and resolved findings; live state stays in GitHub | audit, improvement backlog |
-| Historical plan/lab | Preserved evidence; never the current queue | old roadmaps, fast-path history, handoff, device reports |
-| Research/decision input | Evidence and alternatives; only an accepted ticket/map decision changes policy | `docs/research/**`, Lightroom studies |
-
-## Reconciliation gate
-
-Before updating a ticket or handing work to another agent, run:
-
-```powershell
-python tools/docs/check_docs_consistency.py
-python tools/wayfinder/frontier.py --strict
-git diff --check
-```
-
-Performance claims must name the source commit/artifact, device and OS, workload and dimensions,
-route/effects/format, cold or warm state, sample count, statistic (at least median or p50/p95), and
-uncertainty. A historical result without those fields stays historical and cannot satisfy a release
-SLO.
+The inherited [production plan](PRODUCTION_READINESS_PLAN.md) and [R5](PERF_R5_REPORT.md) /
+[R6](PERF_R6_REPORT.md) performance notes are historical context. They do not prescribe release
+steps for this fork. Never infer a current phone SLA from an earlier host measurement.

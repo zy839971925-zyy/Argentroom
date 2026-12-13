@@ -468,6 +468,8 @@ fun ZoomableImage(
             bitmap = if (peekShown && peekImage != null) peekImage else image,
             contentDescription = if (peekShown && peekImage != null) {
                 stringResource(R.string.tool_viewer_original_desc)
+            } else if (peekImage != null) {
+                stringResource(R.string.tool_viewer_preview_desc_hold)
             } else {
                 stringResource(R.string.tool_viewer_preview_desc)
             },

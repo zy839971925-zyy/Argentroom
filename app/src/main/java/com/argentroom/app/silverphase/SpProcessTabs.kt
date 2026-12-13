@@ -20,6 +20,15 @@ import com.argentroom.app.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -35,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,11 +53,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -72,11 +89,11 @@ internal enum class SpStage(
 ) {
     CAMERA("camera", R.string.sp_stage_camera, R.string.sp_stage_camera, SpGlyph.APERTURE),
     FILM("film", R.string.sp_stage_film, R.string.sp_stage_film, SpGlyph.FILM),
-    DEVELOPMENT("development", R.string.sp_stage_development, R.string.sp_stage_development, SpGlyph.DROP),
+    DEVELOPMENT("development", R.string.sp_stage_development, R.string.studio_develop, SpGlyph.DROP),
     PRINT("print", R.string.sp_stage_print, R.string.sp_stage_print_short, SpGlyph.PRINT),
     OUTPUT("output", R.string.sp_stage_output, R.string.sp_stage_output, SpGlyph.SCANNER),
-    GEOMETRY("geometry", R.string.sp_stage_geometry, R.string.sp_stage_geometry, SpGlyph.ASPECT),
-    FILM_EDGE("filmEdge", R.string.sp_stage_film_edge, R.string.sp_stage_film_edge, SpGlyph.DASHED);
+    GEOMETRY("geometry", R.string.sp_stage_geometry, R.string.studio_crop, SpGlyph.ASPECT),
+    FILM_EDGE("filmEdge", R.string.sp_stage_film_edge, R.string.studio_edge, SpGlyph.DASHED);
 
     val title: String get() = spS(titleRes)
 }
@@ -94,10 +111,21 @@ internal fun SpProcessTabs(
     val view = androidx.compose.ui.platform.LocalView.current
     val stages = SpStage.entries
     val currentSelect by rememberUpdatedState(onSelect)
-    val currentStage by rememberUpdatedState(stage)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    val textStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+    val labels = stages.map { spS(it.shortRes) }
+    val measurer = rememberTextMeasurer()
+    val labelSizes = remember(labels, density, measurer) {
+        labels.map { measurer.measure(it, textStyle, maxLines = 1).size }
+    }
+    val inline = with(density) { labelSizes.maxOf { it.height }.toDp() > 25.dp }
+    val minWidth = with(density) { labelSizes.maxOf { it.width }.toDp() } + if (inline) 44.dp else 8.dp
+    val scroll = rememberScrollState()
     // The segment under the finger while tracking (the moving lens), else null.
     var tracking by remember { mutableStateOf<Int?>(null) }
-    val lensIndex = tracking ?: stage?.ordinal
+    val hover = tracking.takeIf { enabled }
+    val lensIndex = hover ?: stage?.ordinal
     // Keep the last lens position while closing. A new press positions it under the finger.
     var lastLens by remember { mutableStateOf(stage?.ordinal ?: 0) }
     LaunchedEffect(lensIndex) {
@@ -112,7 +140,7 @@ internal fun SpProcessTabs(
     val lensScale = animateFloatAsState(
         // C05: with no stage open the lens shrinks away into its segment instead of vanishing
         // in one frame (it used to flash and pop when the panel collapsed).
-        when { tracking != null -> 1.06f; lensIndex == null -> 0.72f; else -> 1f },
+        when { hover != null -> 1.06f; lensIndex == null -> 0.72f; else -> 1f },
         if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(0.001f), label = "lensScale",
     )
     val lensVisible = lensIndex != null
@@ -124,80 +152,134 @@ internal fun SpProcessTabs(
         modifier
             .fillMaxWidth().height(SpDesign.tabsHeight)
             .spChromeSurface(radius = 28.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                val seg = size.width / stages.size.toFloat()
-                fun indexAt(x: Float) = (x / seg).toInt().coerceIn(0, stages.lastIndex)
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var idx = indexAt(down.position.x)
-                    tracking = idx
-                    var cancelled = false
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) break
-                        if (ch.positionChange().getDistanceSquared() > 0f) ch.consume()
-                        // Leaving the control vertically by a wide margin cancels, as UIKit does.
-                        if (ch.position.y < -size.height * 1.5f || ch.position.y > size.height * 2.5f) { cancelled = true }
-                        idx = indexAt(ch.position.x)
-                        tracking = if (cancelled) null else idx
-                    }
-                    tracking = null
-                    if (!cancelled) { SpHaptics.select(view); currentSelect(stages[idx]) }
-                }
-            },
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
     ) {
-        val segW = maxWidth / stages.size
-        if (lensAlpha.value > 0.001f) {
-            // Glass selection lens behind the chosen segment; fades and shrinks out when closed.
+        // Prefer the fixed, scrubbable rail. Never truncate labels or squeeze a target
+        // below 48dp in split-screen or when the user has requested larger type.
+        val scrollable = maxWidth / stages.size < maxOf(SpDesign.hitSize, minWidth)
+        val segW = if (scrollable) maxOf(64.dp, minWidth) else maxWidth / stages.size
+        val viewport = constraints.maxWidth
+        if (scrollable) {
+            LaunchedEffect(stage, viewport, segW, reduceMotion) {
+                if (stage == null) return@LaunchedEffect
+                val target = with(density) { (segW * (stage.ordinal + .5f)).roundToPx() } - viewport / 2
+                if (reduceMotion) scroll.scrollTo(target.coerceAtLeast(0))
+                else scroll.animateScrollTo(target.coerceAtLeast(0), SpMotion.smooth028(.5f))
+            }
+        }
+        val gestures = if (scrollable) Modifier.horizontalScroll(scroll) else Modifier
+            .pointerInput(enabled, rtl) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val gesture = SpRailGesture(size.width, size.height, stages.size, rtl)
+                    try {
+                        var event = currentEvent
+                        while (true) {
+                            val ch = event.changes.singleOrNull() ?: break
+                            val idx = gesture.sample(
+                                ch.position.x, ch.position.y, size.width, size.height,
+                                singlePrimary = ch.id == down.id, consumed = ch.isConsumed,
+                            ) ?: break
+                            if (!ch.pressed) {
+                                // Include the last position; a quick swipe may have no MOVE.
+                                if (ch.previousPressed) {
+                                    ch.consume()
+                                    SpHaptics.select(view)
+                                    currentSelect(stages[idx])
+                                }
+                                break
+                            }
+                            tracking = idx
+                            if (ch.positionChange().getDistanceSquared() > 0f) ch.consume()
+                            event = awaitPointerEvent()
+                        }
+                    } finally {
+                        // Pointer input is also cancelled on disable or a direction change.
+                        tracking = null
+                    }
+                }
+            }
+        Box(Modifier.fillMaxSize().then(gestures)) {
+            // The lens moves in placement. No stage or film preview is mutated until release.
             Box(
                 Modifier
                     .offset { androidx.compose.ui.unit.IntOffset(((segW * lensPos.value) + 3.dp).roundToPx(), 4.dp.roundToPx()) }
-                    .width(segW - 6.dp).height(SpDesign.tabsHeight - 8.dp)
+                    .width((segW - 6.dp).coerceAtLeast(0.dp)).height(SpDesign.tabsHeight - 8.dp)
                     .graphicsLayer { scaleX = lensScale.value; scaleY = lensScale.value; alpha = lensAlpha.value }
-                    .background(SpStyle.primary.copy(alpha = if (tracking != null) 0.16f else 0.11f), RoundedCornerShape(24.dp)),
+                    .background(SpStyle.primary.copy(alpha = if (hover != null) 0.16f else 0.11f), RoundedCornerShape(24.dp)),
             )
-        }
-        Row(Modifier.fillMaxSize()) {
-            for (s in stages) {
-                val selected = s == stage
-                // C05: colour cross-fades and the glyph gives a small spring pop on selection,
-                // so opening/closing a stage never snaps.
-                val color by androidx.compose.animation.animateColorAsState(
-                    if (selected) SpStyle.accent else SpStyle.primary,
-                    SpMotion.easeOut(180), label = "tabColor",
-                )
-                val pop by animateFloatAsState(
-                    if (selected && !reduceMotion) 1.12f else 1f,
-                    SpMotion.pop(0.001f),
-                    label = "tabPop",
-                )
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .spOriginOf({ onSegmentOrigin(s, it) }, radiusPx = 24f * view.resources.displayMetrics.density)
-                        .semantics {
-                            contentDescription = s.title; this.selected = selected; role = Role.Tab
-                            // The finger path is a raw pointerInput; TalkBack / Switch Access need an
-                            // explicit action to open the stage.
-                            if (enabled) onClick { SpHaptics.select(view); currentSelect(s); true } else disabled()
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // 36x44 label canvas centred in 56dp: glyph at y=5, title baseline box at y=29.
+            Row(Modifier.fillMaxHeight().then(if (scrollable) Modifier else Modifier.fillMaxWidth()).selectableGroup()) {
+                for (s in stages) {
+                    val press = remember { MutableInteractionSource() }
+                    val focused by press.collectIsFocusedAsState()
+                    val active = s == stage
+                    val highlighted = lensIndex == s.ordinal
+                    val color = androidx.compose.animation.animateColorAsState(
+                        if (highlighted) SpStyle.accent else SpStyle.primary,
+                        if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(180), label = "tabColor",
+                    )
+                    val pop = animateFloatAsState(
+                        if (highlighted && !reduceMotion) 1.10f else 1f,
+                        if (reduceMotion) SpMotion.snap() else SpMotion.pop(0.001f), label = "tabPop",
+                    )
+                    val commit = { SpHaptics.select(view); currentSelect(s) }
+                    val target = if (scrollable) {
+                        Modifier.width(segW)
+                            .selectable(
+                                selected = active, enabled = enabled, role = Role.Tab,
+                                interactionSource = press, indication = null, onClick = commit,
+                            )
+                            .semantics { contentDescription = s.title }
+                    } else {
+                        // Wide rail uses one pointer gesture, so provide an explicit keyboard
+                        // target and accessibility click rather than a second pointer recognizer.
+                        Modifier.weight(1f)
+                            .onKeyEvent { event ->
+                                if (enabled && event.type == KeyEventType.KeyUp &&
+                                    (event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+                                ) {
+                                    commit()
+                                    true
+                                } else false
+                            }
+                            .focusable(enabled, press)
+                            .semantics {
+                                contentDescription = s.title
+                                selected = active
+                                role = Role.Tab
+                                if (enabled) onClick { commit(); true } else disabled()
+                            }
+                    }
                     Box(
-                        Modifier.padding(top = 6.dp + 5.dp).size(20.dp).graphicsLayer { scaleX = pop; scaleY = pop },
+                        target.fillMaxHeight()
+                            .spOriginOf({ onSegmentOrigin(s, it) }, radiusPx = with(density) { 24.dp.toPx() })
+                            .then(if (focused) Modifier.background(SpStyle.well, RoundedCornerShape(24.dp)) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
-                        SpGlyphIcon(s.glyph, color, Modifier.size(20.dp))
+                        val icon: @Composable () -> Unit = {
+                            SpGlyphIcon(s.glyph, Modifier.size(20.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+                                color.value
+                            }
+                        }
+                        val label: @Composable () -> Unit = {
+                            BasicText(
+                                labels[s.ordinal], style = textStyle, color = ColorProducer { color.value },
+                                modifier = Modifier.clearAndSetSemantics {}, maxLines = 1,
+                            )
+                        }
+                        if (inline) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                icon()
+                                label()
+                            }
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                icon()
+                                label()
+                            }
+                        }
                     }
-                    Text(
-                        spS(s.shortRes),
-                        style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Medium, color = color, textAlign = TextAlign.Center),
-                        maxLines = 1,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
                 }
             }
         }

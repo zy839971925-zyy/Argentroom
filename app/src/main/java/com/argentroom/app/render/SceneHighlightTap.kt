@@ -53,17 +53,23 @@ internal object SceneHighlightTap {
         val bw = (box?.width ?: srcW).coerceIn(1, srcW - bx0)
         val bh = (box?.height ?: srcH).coerceIn(1, srcH - by0)
         val out = FloatArray(mapW * mapH)
+        // Evaluate each normalized coordinate once per axis, not once per channel
+        // or cell. Keep the original Float operation order at half-pixel boundaries.
+        fun position(cell: Int, half: Int, size: Int, extent: Int): Int {
+            val f = (cell + (half + 0.5f) / 2f) / size
+            return min(extent - 1, (f * extent).toInt())
+        }
+        val offsets = IntArray(mapW * 2) { i -> (bx0 + position(i / 2, i % 2, mapW, bw)) * 3 }
         for (my in 0 until mapH) {
+            val top = (by0 + position(my, 0, mapH, bh)) * srcW * 3
+            val bottom = (by0 + position(my, 1, mapH, bh)) * srcW * 3
             for (mx in 0 until mapW) {
                 var sum = 0f
                 var n = 0
                 for (sy in 0 until 2) {
-                    val fy = (my + (sy + 0.5f) / 2f) / mapH
-                    val py = by0 + min(bh - 1, (fy * bh).toInt())
+                    val row = if (sy == 0) top else bottom
                     for (sx in 0 until 2) {
-                        val fx = (mx + (sx + 0.5f) / 2f) / mapW
-                        val px = bx0 + min(bw - 1, (fx * bw).toInt())
-                        val o = (py * srcW + px) * 3
+                        val o = row + offsets[2 * mx + sx]
                         val lum = KR * src.get(o) + KG * src.get(o + 1) + KB * src.get(o + 2)
                         if (lum.isFinite()) {
                             sum += max(0f, lum)
@@ -110,13 +116,15 @@ internal object SceneHighlightTap {
         val blurred = FloatArray(w * h)
         for (k in 0 until bounces) {
             val sigma = sigmaCells * sqrt((k + 1).toFloat())
-            blurSeparable(scene.y, tmp, blurred, w, h, sigma)
+            val layer = blurSeparable(scene.y, tmp, blurred, w, h, sigma)
             val wk = weights[k] / wsum
-            for (i in glow.indices) glow[i] += wk * blurred[i]
+            for (i in glow.indices) glow[i] += wk * layer[i]
         }
         val norm = if (renormalize) 1f / (1f + strength) else 1f
-        val out = FloatArray(w * h) { i -> (scene.y[i] + strength * glow[i]) * norm }
-        return SceneLuma(w, h, out)
+        // Accumulation is complete. This private plane can become the result; never
+        // overwrite the input, which may also be in a reusable render payload.
+        for (i in glow.indices) glow[i] = (scene.y[i] + strength * glow[i]) * norm
+        return SceneLuma(w, h, glow)
     }
 
     /**
@@ -126,44 +134,55 @@ internal object SceneHighlightTap {
      * 8-bit gain map -- but cost does: this runs over a ~3 Mcell map for a 50 MP export, once per
      * bounce, and a direct 3-sigma kernel took ~0.4 s for that on a desktop JVM.
      */
-    private fun blurSeparable(src: FloatArray, tmp: FloatArray, dst: FloatArray, w: Int, h: Int, sigma: Float) {
+    private fun blurSeparable(
+        src: FloatArray,
+        tmp: FloatArray,
+        dst: FloatArray,
+        w: Int,
+        h: Int,
+        sigma: Float,
+    ): FloatArray {
         val boxes = boxesForGauss(sigma)
-        val line = FloatArray(max(w, h))
-        val out = FloatArray(max(w, h))
-        // Horizontal: src -> tmp.
+        val passes = boxes.count { it > 0 }
+        if (passes == 0) return src
+        // Ping-pong the same two planes on both axes. Skip radius-zero identity
+        // passes. Choose the first writer so every completed row ends in tmp.
+        val first = if (passes % 2 == 0) dst else tmp
         for (y in 0 until h) {
             val row = y * w
-            System.arraycopy(src, row, line, 0, w)
-            for (r in boxes) { boxLine(line, out, w, r); System.arraycopy(out, 0, line, 0, w) }
-            System.arraycopy(line, 0, tmp, row, w)
+            var from = src
+            var to = first
+            for (r in boxes) {
+                if (r <= 0) continue
+                boxLine(from, to, row, w, r)
+                from = to
+                to = if (to === tmp) dst else tmp
+            }
         }
-        // Vertical: tmp -> dst, three passes ping-ponging between them. A running sum per column,
-        // swept row by row so every access is sequential in memory.
+        // A running sum per column, swept row by row for sequential access.
         var a = tmp
         var b = dst
         val acc = FloatArray(w)
         for (r in boxes) {
-            if (r <= 0) { System.arraycopy(a, 0, b, 0, w * h) } else {
-                val inv = 1f / (2 * r + 1)
-                java.util.Arrays.fill(acc, 0f)
-                for (k in -r..r) {
-                    val o = k.coerceIn(0, h - 1) * w
-                    for (x in 0 until w) acc[x] += a[o + x]
-                }
-                for (y in 0 until h) {
-                    val o = y * w
-                    val add = min(y + r + 1, h - 1) * w
-                    val sub = max(y - r, 0) * w
-                    for (x in 0 until w) {
-                        b[o + x] = acc[x] * inv
-                        acc[x] += a[add + x] - a[sub + x]
-                    }
+            if (r <= 0) continue
+            val inv = 1f / (2 * r + 1)
+            java.util.Arrays.fill(acc, 0f)
+            for (k in -r..r) {
+                val o = k.coerceIn(0, h - 1) * w
+                for (x in 0 until w) acc[x] += a[o + x]
+            }
+            for (y in 0 until h) {
+                val o = y * w
+                val add = min(y + r + 1, h - 1) * w
+                val sub = max(y - r, 0) * w
+                for (x in 0 until w) {
+                    b[o + x] = acc[x] * inv
+                    acc[x] += a[add + x] - a[sub + x]
                 }
             }
             val t = a; a = b; b = t
         }
-        // Three passes leave the result in tmp's buffer; dst must hold it.
-        if (a !== dst) System.arraycopy(a, 0, dst, 0, w * h)
+        return a
     }
 
     /** Half-widths of three boxes whose successive convolution has variance sigma^2. */
@@ -180,14 +199,13 @@ internal object SceneHighlightTap {
     }
 
     /** Mean over [i - r, i + r] with clamp-to-edge, by running sum. */
-    private fun boxLine(src: FloatArray, dst: FloatArray, len: Int, r: Int) {
-        if (r <= 0) { System.arraycopy(src, 0, dst, 0, len); return }
+    private fun boxLine(src: FloatArray, dst: FloatArray, row: Int, len: Int, r: Int) {
         val inv = 1f / (2 * r + 1)
         var acc = 0f
-        for (k in -r..r) acc += src[k.coerceIn(0, len - 1)]
+        for (k in -r..r) acc += src[row + k.coerceIn(0, len - 1)]
         for (i in 0 until len) {
-            dst[i] = acc * inv
-            acc += src[min(i + r + 1, len - 1)] - src[max(i - r, 0)]
+            dst[row + i] = acc * inv
+            acc += src[row + min(i + r + 1, len - 1)] - src[row + max(i - r, 0)]
         }
     }
 }

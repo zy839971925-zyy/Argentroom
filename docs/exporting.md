@@ -1,80 +1,102 @@
-# Exporting
+# Export a photograph
 
-Tap the save button (the arrow pointing down) at the top of the editor. The **Export** sheet opens
-with the format, quality, size and border; tap **Export**. Saved photos go to
-`Pictures/Spektrafilm`. The share button next to it sends the photo straight to another app.
+Open **Export**, choose a format and confirm the size. A gallery save writes a new file under
+`Pictures/Argentroom`. Sharing hands the result to the app you choose; it is different from
+saving a permanent gallery copy.
 
-Export always renders the whole photo at full resolution with every effect, so it takes longer
-than the preview. A progress bar shows each stage, and the export keeps running if you switch
-apps. When it finishes, a bar offers **Share** and **Open** until your next edit.
+## Which format?
 
-## Formats
+| Goal | Choose | Trade-off |
+| :--- | :--- | :--- |
+| Send a finished picture | **JPEG** in sRGB | Compact, lossy. Higher quality usually costs more space. |
+| A lossless 8-bit image | **PNG** | The default. Fine grain can make the file large. |
+| Edit a finished print further | **16-bit PNG** or **16-bit TIFF** | More tonal precision. Uses the full-resolution high-bit-depth path. |
+| Keep rendered float values | **32-bit float TIFF** | Large file. Use a viewer that understands floating-point images. |
+| Grade the original scene elsewhere | **Scene-linear input (32-bit TIFF)** | Bypasses the film look. Exports decoded linear input in its native primaries without an ICC tag. |
+| Try an HDR display | **Ultra HDR (JPEG)** | A JPEG with a gain map. How it appears depends on the viewer and screen. |
 
-| Format | Use it for |
-|---|---|
-| **JPEG** | Sharing and social media. Set the quality from 0 to 100. |
-| **PNG (8-bit)** | Lossless, for the web. |
-| **16-bit PNG** | Lossless with full tonal depth, for further editing. |
-| **16-bit TIFF** | Further editing in a desktop app or for print. |
-| **32-bit float TIFF** | The rendered image with no rounding, for grading. |
-| **Scene-linear input (32-bit TIFF)** | The decoded photo before the film simulation, in linear light, for grading elsewhere. It is not tagged with a colour profile on purpose. |
-| **Ultra HDR (JPEG)** | Experimental. A JPEG with a gain map for HDR screens. |
+The two 32-bit TIFF routes are not interchangeable. If you expected a developed photograph and
+got a flat image, make sure you selected the **rendered** TIFF, not the **scene-linear input**.
 
-In the sheet you can also set the size by its long edge in pixels; the photo is never enlarged.
-**Settings > Export** sets the default format and JPEG quality.
+**Ultra HDR** needs Android 14 or newer and an sRGB base. A normal-looking JPEG in an
+SDR viewer is not proof of a missing gain map. Conversely, selecting the format is not proof
+that a specific phone preserved it. Argentroom stops if it cannot attach a gain map.
+Choose **JPEG** yourself if you want an SDR copy. A flat scene can have a valid neutral
+map with no extra brightness.
 
-## Color spaces
+Ultra HDR rebuilds the JPEG each time instead of trusting a previously encoded file.
+It can still reuse the rendered pixels and scene data. To test your phone, run the
+[synthetic JPEG/R round trip](../tools/baseline/README.md#check-the-ultra-hdr-file-not-just-the-in-memory-map)
+and [check a saved file](../tools/baseline/README.md#check-a-saved-file) separately.
 
-The output color space is in **Edit > Output**: sRGB, Adobe RGB, ProPhoto RGB, Rec. 2020,
-ACES 2065-1 or linear sRGB. Use sRGB unless you know you need another.
+### What the file keeps
 
-16-bit PNG and the TIFF formats carry the matching ICC profile. JPEG and 8-bit PNG are tagged on
-Android 8.0 and later; on Android 7 they are tagged as plain sRGB.
+| Finished output | Final size limit, output sharpening and added frame | Original camera tags |
+| :--- | :--- | :--- |
+| JPEG, Ultra HDR JPEG | Available | Selected EXIF fields. Location is opt-in. |
+| PNG (8-bit) | Available | No source EXIF copy |
+| PNG (16-bit), rendered TIFF (16-bit or float) | Full decoded size after crop; skips these bitmap steps | No source EXIF copy |
+| Scene-linear input TIFF | The decoded input, before film rendering | No source EXIF copy |
 
-**Gamut compression** (also in Output) decides what happens to colours too saturated for the
-color space: a simple clip, or a gentler perceptual squeeze (ACES, Oklch, Oklrab, Jzazbz or
-CAM16).
+The 16-bit writers clamp each colour channel to 0–1. Rendered float TIFF can carry values
+outside that range. It still represents the rendered look, not the original sensor signal.
+The high-bit-depth rendered files embed the chosen ICC profile; the scene-linear route does not.
+See the [output contract](../app/src/main/java/com/argentroom/app/export/OutputDescriptor.kt).
 
-## Frames and borders
+## Size and speed
 
-**Edit > Frame**, or the border section of the Export sheet, adds a border around the photo on export. The photo is never cropped.
+For formats with size controls, **Full** preserves the source resolution after crop. Other choices
+limit the long edge to 4096, 2048, 1024 pixels or a custom number. A limit does not enlarge a small
+image. Full-resolution high-bit-depth outputs skip bitmap resizing. A frame can change the final
+canvas dimensions.
 
-- **Style**: white print, black edge, 35 mm film strip, medium-format roll, instant print,
-  gallery mat, half-frame strip or rough filed edge.
-- **Border width** and **Colour**: paper white, warm cream, grey, black, or a colour taken from
-  the photo.
-- **Fit to aspect** pads the frame to 1:1, 4:5 or 9:16, handy for social media.
-- **Caption**: shot details, the date, the film stock or your own text, in sans, serif or mono.
-- **Edge markings** on film strips, with a custom label and frame number.
+Fast is the default render route. **Settings → Export → Exact export** uses a slower reference
+route for exports; the interactive preview stays on Fast. Changing format or reducing the output
+size can save encoding work but may not reduce the full simulation cost. An export from a cached
+result and a fresh render are different measurements.
 
-JPEG, Ultra HDR and PNG carry the frame. 16-bit and 32-bit formats export the bare photo. The
-frame is an export setting, so it stays the same from photo to photo and Undo does not change it.
+Large images can be processed in overlapping bands. Available memory, file format, active effects
+and the device's thermal state all matter. Leave sufficient space for the output and working files.
+If you see an error, note the source dimensions, format, selected look and failure stage before
+retrying. A small test export is useful for diagnosis, not proof of a full-size pass.
 
-## Location and metadata
+## When a single photo takes minutes
 
-Camera details (make, model, lens, exposure, date) are copied into JPEG exports. GPS location is
-removed by default. Turn on **Settings > Preserve location (GPS)** to keep it.
+Export once, then open **Settings → Diagnostics and error logs → Show breakdown**.
+Start with the longest bar. The large number stops at save, not at the end of cleanup.
 
-## Exporting many photos
+| Longest step | Try this next |
+| :--- | :--- |
+| Setup, lookup or decode | Compare with a local copy of the same file. A cloud provider may need to fetch it. |
+| Wait for prior work | Let the preview settle before exporting. Note whether an earlier render was reused. |
+| Film rendering | Check whether **Exact export** is on. For comparison, use the default Fast route with the same look and full resolution. |
+| Colour, HDR or finishing | Keep the film fixed. Compare the optional finishing settings one at a time. |
+| Encode and save | Check free storage. For a sharing copy, compare an ordinary JPEG. Keep the original and any archival export. |
 
-In the Library, select several photos and choose export. Each photo keeps its own edit: film,
-print, crop and masks. You can stop the batch at any time.
+A reused **file** is not a fast new render. A reused **render** can still need grading and encoding.
+Record the route and the sizes shown with any report. If a save is unconfirmed, check Gallery
+before retrying. [How the times are measured](ANDROID_PIPELINE_CHECKS.md#find-a-slow-stage-in-one-export)
 
-## Large photos
+**单张照片等了几分钟？** 打开 **设置 → 诊断与错误日志 → 查看分项耗时**，先看最长的一项。
+读取慢时，用同一文件的本地副本作对照。胶片渲染慢时，检查「精确导出」是否开启，再用默认快速路线、
+原尺寸和同一套参数比较。编码保存慢时，先检查存储空间。缩小导出尺寸不一定会缩短胶片渲染。
+记录耗时时请区分「重新渲染」「复用渲染结果」和「复用已编码文件」。
 
-Photos above about 16 megapixels are rendered in overlapping horizontal bands so they fit in your
-phone's memory. If a photo is still too large for the free memory, the app says so and suggests
-a smaller size. Closing other apps first helps.
+## Colour, frames and metadata
 
-## 3D LUTs
+- Use **sRGB** for broad compatibility. A wide-gamut export needs a colour-managed viewer. Check
+  both the file's embedded profile and the viewer before judging unexpected shifts.
+- A film edge is part of the engine's rendering. An additional export frame is a separate feature.
+  High-bit-depth and scene-linear files skip the bitmap frame; an active engine edge also prevents
+  double framing.
+- JPEG can carry camera details. Location is off by default. If you opt into location, Android can
+  require separate permission to read it; denial leaves it out. Check metadata before sharing.
 
-**Looks > Presets** can bake the current film and print look into a 3D LUT, at 17³, 33³ or 65³:
+## Colour-only interchange
 
-- `.cube` imports into most photo and video apps.
-- `.clf` (Common LUT Format) imports into DaVinci Resolve and other ACES tools.
+A `.cube` or CLF lookup table can transfer a colour transform to compatible software. Grain,
+halation, diffusion, masks and composition depend on location or context, so they cannot travel
+in a single 3D LUT. Save an edit recipe for use inside Argentroom or a rendered photograph for a
+faithful visual handoff.
 
-A LUT maps one colour to another, so it cannot carry anything that depends on where a pixel is
-or on chance: grain, halation, diffusion, blur, masks and crop are left out. Use it to match the
-colour of a look in another app.
-
-Next: [How it works](how-it-works.md).
+[Editing](editing.md) · [How the engine works](how-it-works.md) · [Troubleshooting](faq.md)

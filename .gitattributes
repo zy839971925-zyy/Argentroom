@@ -21,3 +21,8 @@ tools/r8_check/check_release_dex.sh text eol=lf
 *.sh text eol=lf
 gradlew text eol=lf
 lib/libraw/third_party/*.tar.gz binary
+
+# Keep non-source test credentials and historical build output out of source archives.
+# A checkout can still use the shared debug fixture; extracted sources use AGP defaults.
+/debug.keystore export-ignore
+/build-debug.log export-ignore

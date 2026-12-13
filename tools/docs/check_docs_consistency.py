@@ -15,6 +15,9 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 CURRENT_DOCS = (
     ROOT / "README.md",
+    ROOT / "README.zh-CN.md",
+    ROOT / "RELEASE_HANDOFF.md",
+    ROOT / ".github" / "workflows" / "README.md",
     # Root-level docs a contributor lands on first. These were added later and
     # were never link-checked, so a dead relative link in CONTRIBUTING.md would
     # have shipped silently (#185).
@@ -31,6 +34,7 @@ CURRENT_DOCS = (
     ROOT / "docs" / "how-it-works.md",
     ROOT / "docs" / "faq.md",
     ROOT / "docs" / "MAINTAINERS.md",
+    ROOT / "docs" / "ANDROID_PIPELINE_CHECKS.md",
     ROOT / "docs" / "EXECUTION_INDEX.md",
     ROOT / "docs" / "PRODUCTION_READINESS_PLAN.md",
     ROOT / "docs" / "RELEASE_CHECKLIST.md",
@@ -507,7 +511,7 @@ def main() -> int:
         workflow_paths = (
             ROOT / ".github" / "workflows" / "ci.yml",
             ROOT / ".github" / "workflows" / "release.yml",
-            ROOT / ".github" / "workflows" / "r8-smoke.yml",
+            ROOT / ".github" / "workflows" / "build.yml",
         )
         workflows = {path: path.read_text(encoding="utf-8") for path in workflow_paths}
         ci = workflows[workflow_paths[0]]
@@ -548,7 +552,17 @@ def main() -> int:
         kotlin_version = _extract(r'^kotlin\s*=\s*"([^"]+)"', version_catalog, ROOT / "gradle/libs.versions.toml")
         gradle_version = _extract(r"gradle-([0-9.]+)-bin\.zip", wrapper, ROOT / "gradle/wrapper/gradle-wrapper.properties")
         libraw_version = _extract(r'^set\(SFRAW_PINNED_LIBRAW_VERSION\s+"([^"]+)"\)', libraw_vendor, ROOT / "lib/libraw/cmake/LibRawVendor.cmake")
-        parity_count = len(re.findall(r"^\s+build_run\s+test_", ci, flags=re.MULTILINE))
+        runner = (ROOT / "tools/parity/run_engine_parity.sh").read_text(encoding="utf-8")
+        if "bash tools/parity/run_engine_parity.sh" not in ci:
+            raise ValueError("CI no longer delegates to the shared parity table")
+        tests = re.findall(r'^\s+"(test_[a-zA-Z0-9_]+)(?:\||")', runner, flags=re.MULTILINE)
+        if not tests or len(tests) != len(set(tests)):
+            raise ValueError("The shared native parity table must be nonempty and unique")
+        for name in tests:
+            source = ROOT / f"engine/spektra-core/src/main/cpp/tests/{name}.cpp"
+            if not source.is_file():
+                raise ValueError(f"Missing native parity entry: {name}.cpp")
+        parity_count = len(tests)
         preset_asset = json.loads(
             (ROOT / "engine" / "spektra-core" / "src" / "main" / "assets" / "spektra" / "presets.json").read_text(
                 encoding="utf-8"

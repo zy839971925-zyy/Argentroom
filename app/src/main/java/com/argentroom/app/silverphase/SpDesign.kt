@@ -25,10 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -134,7 +140,7 @@ internal fun Modifier.spChromeSurface(
     )
     .border(0.75.dp, Color.White.copy(alpha = 0.14f), shape)
 
-/** ChromeButton + ToolbarGlyph: 20x20 glyph centred in a 44x44 hit box. */
+/** ChromeButton + ToolbarGlyph: 20dp glyph centred in a 48dp Android touch target. */
 @Composable
 internal fun SpChromeButton(
     title: String,
@@ -153,7 +159,9 @@ internal fun SpChromeButton(
     }
     val press = remember { MutableInteractionSource() }
     // C05: the tint cross-fades between states and the glyph dips under the finger.
-    val shown by androidx.compose.animation.animateColorAsState(color, SpMotion.easeOut(180), label = "chromeTint")
+    val shown = androidx.compose.animation.animateColorAsState(
+        color, if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.easeOut(180), label = "chromeTint",
+    )
     Box(
         modifier
             .size(SpDesign.hitSize)
@@ -167,7 +175,9 @@ internal fun SpChromeButton(
             .semantics { contentDescription = title },
         contentAlignment = Alignment.Center,
     ) {
-        SpGlyphIcon(glyph, shown, Modifier.spPressFeedback(press, enabled, SpMotion.PRESS_SCALE_GLYPH).size(glyphSize))
+        SpGlyphIcon(glyph, Modifier.spPressFeedback(press, enabled, SpMotion.PRESS_SCALE_GLYPH).size(glyphSize)) {
+            shown.value
+        }
     }
 }
 
@@ -183,16 +193,25 @@ internal fun Modifier.spBrowserSelection(selected: Boolean, radius: Dp = SpDesig
 /** [spBrowserSelection] whose ring width, ring colour and fill cross-fade on a change (C05). */
 @Composable
 internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp = SpDesign.cardRadius): Modifier {
-    val shape = RoundedCornerShape(radius)
-    val spec = SpMotion.easeOut<Color>(200)
-    val fill by androidx.compose.animation.animateColorAsState(
-        if (selected) SpStyle.accent.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.035f), spec, label = "selFill",
+    // One timeline read only in draw. An animating stroke must not recompose
+    // or re-measure an entire stock row on each frame.
+    val reduce = LocalSpReduceMotion.current
+    val progress = androidx.compose.animation.core.animateFloatAsState(
+        if (selected) 1f else 0f, if (reduce) SpMotion.snap() else SpMotion.easeOut(200), label = "stockRing",
     )
-    val ring by androidx.compose.animation.animateColorAsState(
-        if (selected) SpStyle.accent else Color.White.copy(alpha = 0.16f), spec, label = "selRing",
-    )
-    val width by androidx.compose.animation.core.animateDpAsState(if (selected) 2.dp else 1.dp, SpMotion.easeOut(200), label = "selWidth")
-    return this.clip(shape).background(fill).border(width, ring, shape)
+    return this.clip(RoundedCornerShape(radius)).drawWithContent {
+        val t = progress.value
+        drawRect(lerp(Color.White.copy(alpha = 0.035f), SpStyle.accent.copy(alpha = 0.06f), t))
+        drawContent()
+        val w = (1f + t).dp.toPx()
+        if (size.minDimension > w) {
+            drawRoundRect(
+                color = lerp(Color.White.copy(alpha = 0.16f), SpStyle.accent, t),
+                topLeft = Offset(w / 2f, w / 2f), size = Size(size.width - w, size.height - w),
+                cornerRadius = CornerRadius((radius.toPx() - w / 2f).coerceAtLeast(0f)), style = Stroke(w),
+            )
+        }
+    }
 }
 
 /** Plain tap target without ripple (iOS buttons in this UI have no ink). */

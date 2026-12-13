@@ -7,6 +7,7 @@ import com.argentroom.app.editor.*
 import com.argentroom.app.export.*
 import com.argentroom.app.look.*
 import com.argentroom.app.render.*
+import com.argentroom.app.settings.forAppExport
 import android.app.ActivityManager
 import android.content.ContentResolver
 import android.content.Context
@@ -58,6 +59,7 @@ object Ticket177BenchmarkChecks {
     // NoClassDefFoundError. Every stdlib helper below is avoided for the same reason.
     private val FORMATS = LinkedHashMap<String, ExportFormat>().apply {
         put("JPEG_Q95", ExportFormat.JPEG)
+        put("PNG8", ExportFormat.PNG)  // Default full-resolution editor output.
         put("PNG16", ExportFormat.PNG16)
         put("TIFF16", ExportFormat.TIFF)
         // #140: exercises the render-derived gain map on the same corpus.
@@ -74,6 +76,8 @@ object Ticket177BenchmarkChecks {
         expectedAppSha256: String,
         bypassCache: Boolean,
         gpuExport: Boolean = false,
+        fastRender: Boolean = gpuExport,
+        fastNoise: Boolean = gpuExport,
     ): String {
         val corpus = JSONObject(String(readAllBytes(File(corpusPath)), Charsets.UTF_8))
         require(corpus.optString("schema") == "spk.bench_corpus.v1") {
@@ -84,6 +88,15 @@ object Ticket177BenchmarkChecks {
         val cells = selectedCells(corpus, cellFilter)
         val protocol = corpus.getJSONObject("protocol")
         val gateRuns = protocol.getInt("gate_runs")
+        val strictStart = protocol.optBoolean("strict_render15", false)
+        if (strictStart) {
+            require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && bypassCache && runs == 5 &&
+                gateRuns == runs && protocol.getInt("require_thermal_status") == 0 &&
+                protocol.getInt("max_thermal_wait_s") == 300 &&
+                protocol.getJSONObject("tier_a").getInt("idle_between_runs_s") == 60) {
+                "RENDER15_THERMAL_BLOCKED: matrix requires an uncached, cool Android 10+ run"
+            }
+        }
 
         val evidence = File(context.getExternalFilesDir(null), EVIDENCE_DIR)
         val stale = evidence.listFiles()
@@ -102,6 +115,7 @@ object Ticket177BenchmarkChecks {
                 .put("height", source.height))
             .put("protocol", JSONObject()
                 .put("requested_runs", runs)
+                .put("strict_render15", strictStart)
                 .put("gate_runs", gateRuns)
                 // The host refuses to publish a baseline from a capture marked smoke.
                 .put("smoke", runs < gateRuns)
@@ -112,9 +126,10 @@ object Ticket177BenchmarkChecks {
                 // the protocol idle and the thermal wait, and those are exactly what
                 // a comparable measurement needs.
                 .put("cache_bypassed", bypassCache)
-                // #148: the experimental Fast GPU export route (scan stage on the GPU under
-                // the on-device self-check); tolerance-bounded, never an identity claim.
-                .put("gpu_export", gpuExport))
+                // These are requests. Native stage logs, matched on render_id, show dispatch.
+                .put("gpu_export", gpuExport)
+                .put("fast_render", fastRender)
+                .put("fast_noise", fastNoise))
 
         // Create the engine once up front, exactly like the editor does before its first
         // render: asset wiring is process setup, not part of any measured export.
@@ -136,6 +151,9 @@ object Ticket177BenchmarkChecks {
         // So the gate waits for the declared thermal state instead of merely waiting.
         val requireThermal = if (gating) protocol.optInt("require_thermal_status", -1) else -1
         val maxThermalWaitMs = protocol.optInt("max_thermal_wait_s", 300) * 1000L
+        if (strictStart) capture.getJSONObject("protocol")
+            .put("idle_between_runs_ms", idleMs)
+            .put("max_thermal_wait_ms", maxThermalWaitMs)
         val samples = JSONArray()
         var firstRender = true
         // Runs outermost: samples of one cell/format never run back-to-back, so thermal
@@ -146,11 +164,19 @@ object Ticket177BenchmarkChecks {
                     if (!cellHasFormat(cell, entry.key)) continue
                     if (!firstRender && idleMs > 0) Thread.sleep(idleMs)
                     val cooled = awaitThermal(context, requireThermal, maxThermalWaitMs)
+                    if (strictStart) {
+                        require(cooled.optInt("start_status", -1) == 0 &&
+                            !cooled.optBoolean("timed_out", true)) {
+                            "RENDER15_THERMAL_BLOCKED: cool-down unavailable or timed out"
+                        }
+                    }
                     val sample = measure(
                         context, cell, entry.value, entry.key, sourcePath, index,
-                        cold = firstRender, thermalWait = cooled,
+                        cold = firstRender, thermalWait = cooled, strictStart = strictStart,
                         bypassCache = bypassCache,
                         gpuExport = gpuExport,
+                        fastRender = fastRender,
+                        fastNoise = fastNoise,
                     )
                     firstRender = false
                     samples.put(sample)
@@ -185,13 +211,19 @@ object Ticket177BenchmarkChecks {
         index: Int,
         cold: Boolean,
         thermalWait: JSONObject,
-        bypassCache: Boolean = false,
-        gpuExport: Boolean = false,
+        strictStart: Boolean,
+        bypassCache: Boolean,
+        gpuExport: Boolean,
+        fastRender: Boolean,
+        fastNoise: Boolean,
     ): JSONObject {
         val state = stateFor(context, cell)
-        // #148: the same app-settings bit the editor sets from Settings > GPU export.
-        state.gpuExport = gpuExport
-        val params = state.toParams()
+        // Exercise the production export mapper, not preview defaults. The CPU
+        // control overrides only GPU selection, which the app normally requests.
+        val export = state.toParams().forAppExport(fastNoise, fastRender)
+        val params = if (gpuExport) export else export.copy(settings = export.settings.copy(
+            gpuExport = false,
+        ))
         val descriptor = ExportOptions(
             format = format,
             jpegQuality = 95,
@@ -236,7 +268,16 @@ object Ticket177BenchmarkChecks {
         // #465: collect the previous sample's garbage BEFORE the timer starts, so the ART
         // peak below starts clean and the forced GC never lands in total_ms.
         ArtHeapSampler.collect()
-        val startMs = System.currentTimeMillis()
+        // Source identity and GC run outside the timer and may themselves have warmed
+        // the phone. Refuse this group rather than start hot, skip a sample or retry.
+        if (strictStart) {
+            val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus
+            } else -1
+            require(status == 0) { "RENDER15_THERMAL_BLOCKED: no longer cool at timer start" }
+            thermalWait.put("timer_start_status", status)
+        }
+        val startMs = android.os.SystemClock.elapsedRealtime()
 
         val hit = if (bypassCache) null else cacheKey?.let { cache.get(it) }
         if (hit != null) {
@@ -246,9 +287,8 @@ object Ticket177BenchmarkChecks {
                     context, hit, servedName + "." + format.ext, format.mime,
                 )
             }
-            val servedMs = System.currentTimeMillis() - startMs
-            val servedDigests = publishedDigests(context, servedUri, format)
-            context.contentResolver.delete(servedUri, null, null)
+            val servedMs = android.os.SystemClock.elapsedRealtime() - startMs
+            val servedDigests = digestAndRemoveBenchmarkRow(context, servedUri, format)
             val servedMemory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
             return JSONObject()
                 .put("cell", cell.getString("id"))
@@ -297,7 +337,7 @@ object Ticket177BenchmarkChecks {
         // can be read from the capture (the PSS/HWM fields above are dominated by native).
         val artSampler = ArtHeapSampler.start()
         val gcStart = artGcStats()
-        val decodeStart = System.currentTimeMillis()
+        val decodeStart = android.os.SystemClock.elapsedRealtime()
         // #198: split the decode phase into codec, staging copy and conversion.
         val decodeTimings = DecodeTimings()
         // #285: each phase is also a platform trace section, so a Perfetto capture of the
@@ -311,7 +351,7 @@ object Ticket177BenchmarkChecks {
         } finally {
             Trace.endSection()
         }
-        val decodeMs = System.currentTimeMillis() - decodeStart
+        val decodeMs = android.os.SystemClock.elapsedRealtime() - decodeStart
         val minfltAfterDecode = procStatMinflt()
 
         var renderId = 0L
@@ -327,11 +367,11 @@ object Ticket177BenchmarkChecks {
         }
         val published: Uri
         val result = try {
-            val simulateStart = System.currentTimeMillis()
+            val simulateStart = android.os.SystemClock.elapsedRealtime()
             Trace.beginSection("spk:simulate")
             try {
                 engine.simulate(image, params, RenderKind.EXPORT, null).also {
-                    simulateMs = System.currentTimeMillis() - simulateStart
+                    simulateMs = android.os.SystemClock.elapsedRealtime() - simulateStart
                     renderId = it.renderId
                 }
             } finally {
@@ -342,7 +382,7 @@ object Ticket177BenchmarkChecks {
         }
         var totalMs: Long
         try {
-            val gradeStart = System.currentTimeMillis()
+            val gradeStart = android.os.SystemClock.elapsedRealtime()
             Trace.beginSection("spk:grade")
             val bitmap = try {
                 gradedBitmapOrNull(result, descriptor, state).also { b ->
@@ -353,8 +393,8 @@ object Ticket177BenchmarkChecks {
             } finally {
                 Trace.endSection()
             }
-            gradeMs = System.currentTimeMillis() - gradeStart
-            val encodeStart = System.currentTimeMillis()
+            gradeMs = android.os.SystemClock.elapsedRealtime() - gradeStart
+            val encodeStart = android.os.SystemClock.elapsedRealtime()
             Trace.beginSection("spk:encode")
             published = try {
                 ExportClock.pinned(PINNED_CLOCK_MILLIS) {
@@ -383,23 +423,27 @@ object Ticket177BenchmarkChecks {
             } finally {
                 Trace.endSection()
             }
-            encodeMs = System.currentTimeMillis() - encodeStart
+            encodeMs = android.os.SystemClock.elapsedRealtime() - encodeStart
             bitmap?.recycle()
             // The export is finished here. Everything after this line is measurement:
             // hashing the 150 MB float buffer costs ~120 ms of ARMv8 SHA-256 that no real
             // export performs, and leaving it inside the total both inflates every number
             // and shows up as an unaccountable stage-reconciliation gap.
-            totalMs = System.currentTimeMillis() - startMs
-            engineDigest = digestOf(result)
+            totalMs = android.os.SystemClock.elapsedRealtime() - startMs
+            engineDigest = try {
+                digestOf(result)
+            } catch (failure: Throwable) {
+                context.contentResolver.delete(published, null, null)
+                throw failure
+            }
         } finally {
             result.close()
         }
 
-        // Stop before the digest step: it buffers the whole container on the ART heap, which
-        // is the harness's own cost, not the export's.
+        // Exclude the harness's full decoded-pixel digest and streamed container
+        // verification from the export's measured ART peak.
         val art = artSampler.stop().put("gc_delta", artGcDelta(gcStart))
-        val digests = publishedDigests(context, published, format)
-        context.contentResolver.delete(published, null, null)
+        val digests = digestAndRemoveBenchmarkRow(context, published, format)
 
         val memory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
         return JSONObject()
@@ -410,11 +454,22 @@ object Ticket177BenchmarkChecks {
             // What the sample started from, and what it cost to get there: a reader can
             // separate "measured cool" from "measured throttled" without inferring it.
             .put("thermal_wait", thermalWait)
-            // The SLO binds the pre-rendered/cache-hit path (#179). Nothing serves an export
-            // from a content-addressed cache yet, so every sample here is a full re-render and
-            // says so; the reporter refuses to read an SLO out of a full render.
+            // Only the separate cache-hit branch above can count toward #179.
             .put("served_from_cache", false)
-            .put("gpu_export", gpuExport)
+            .put("gpu_export", params.settings.gpuExport)
+            .put("fast_render", params.settings.fastRender)
+            .put("fast_noise", params.settings.fastExportNoise)
+            .put("film", params.filmProfile)
+            .put("paper", params.printProfile)
+            .put("edr", params.printRender.extendedDynamicRange)
+            .put("scan_film", params.io.scanFilm)
+            .put("grain", params.filmRender.grain.active)
+            .put("halation", params.filmRender.halation.active)
+            .put("dir_couplers", params.filmRender.dirCouplers.active)
+            .put("headroom_ev", params.filmRender.halation.headroomEv.toDouble())
+            .put("boost_ev", params.filmRender.halation.boostEv.toDouble())
+            .put("render_width", result.width)
+            .put("render_height", result.height)
             .put("render_id", renderId)
             .put("total_ms", totalMs)
             .put("phases_ms", JSONObject()
@@ -426,6 +481,7 @@ object Ticket177BenchmarkChecks {
             // unaccounted gap cannot hide inside a headline number.
             .put("phases_sum_ms", decodeMs + simulateMs + gradeMs + encodeMs)
             // #198: what the decode phase is made of (codec vs Bitmap staging vs conversion).
+            .put("used_native_bitmap_ingress", decodeTimings.usedNativeIngress)
             .put("decode_breakdown_ms", JSONObject()
                 .put("bitmap_decode", decodeTimings.bitmapDecodeMs)
                 .put("get_pixels", decodeTimings.getPixelsMs)
@@ -439,6 +495,8 @@ object Ticket177BenchmarkChecks {
                 .put("active", ColorGrade.isActive(state.saturation, state.vibrance) ||
                     state.gamutCompress != 0f))
             .put("engine_sample_sha256", engineDigest)
+            .put("published_width", digests.getInt("decoded_width"))
+            .put("published_height", digests.getInt("decoded_height"))
             .put("decoded_sample_sha256", digests.getString("decoded_sample_sha256"))
             .put("normalized_metadata_sha256", digests.getString("normalized_metadata_sha256"))
             .put("container_sha256", digests.getString("container_sha256"))
@@ -504,6 +562,17 @@ object Ticket177BenchmarkChecks {
         hex(digest.digest())
     }
 
+    /** Only the URI returned by this benchmark's own synthetic export. */
+    private fun digestAndRemoveBenchmarkRow(
+        context: Context,
+        uri: Uri,
+        format: ExportFormat,
+    ): JSONObject = try {
+        publishedDigests(context, uri, format)
+    } finally {
+        context.contentResolver.delete(uri, null, null)
+    }
+
     /** Container SHA-256, decoded-sample SHA-256, and a normalized-metadata SHA-256. */
     private fun publishedDigests(
         context: Context,
@@ -531,6 +600,8 @@ object Ticket177BenchmarkChecks {
                 size += read
             }
         }
+        var decodedWidth = 0
+        var decodedHeight = 0
         val decoded = if (format == ExportFormat.TIFF) {
             // No platform TIFF decoder: digest the pixel payload the writer emitted, i.e.
             // the container minus its header/IFD, which is what C3 is about.
@@ -540,6 +611,8 @@ object Ticket177BenchmarkChecks {
                 context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) },
             ) { "published $format did not decode" }
             try {
+                decodedWidth = bitmap.width
+                decodedHeight = bitmap.height
                 val buffer = java.nio.ByteBuffer.allocate(bitmap.byteCount)
                 bitmap.copyPixelsToBuffer(buffer)
                 sha256(buffer.array())
@@ -552,6 +625,8 @@ object Ticket177BenchmarkChecks {
         return JSONObject()
             .put("container_sha256", hex(container.digest()))
             .put("container_bytes", bytes)
+            .put("decoded_width", decodedWidth)
+            .put("decoded_height", decodedHeight)
             .put("decoded_sample_sha256", decoded)
             .put("normalized_metadata_sha256", sha256(metadata.toByteArray()))
     }
@@ -633,6 +708,9 @@ object Ticket177BenchmarkChecks {
 
     private fun stateFor(context: Context, cell: JSONObject): ParamsState {
         val state = ParamsState()
+        // A named Portra preset is NOT the fresh editor: it changes the paper,
+        // unsharp mask, grain and exposure. Keep that separate from the default look.
+        if (cell.optBoolean("editor_defaults", false)) return state
         val presetName = cell.getString("preset")
         var preset: BuiltInPreset? = null
         for (candidate in BuiltInPresets.load(context)) {
@@ -660,6 +738,16 @@ object Ticket177BenchmarkChecks {
             if (formatId == declared.getString(i)) return true
         }
         return false
+    }
+
+    /** Explicit codec probe only. Never classify a host-only attachment as a JPEG/R proof. */
+    @JvmStatic
+    fun hdrCodec(context: Context, expectedAppSha256: String): String {
+        require(Build.VERSION.SDK_INT >= 34) { "Ultra HDR requires API 34 or newer" }
+        require(context.packageName == "com.argentroom.app") { "unexpected target package" }
+        require(context.applicationInfo.splitSourceDirs.isNullOrEmpty()) { "use a standalone candidate APK" }
+        appIdentity(context, expectedAppSha256)
+        return HdrCodecInstrumentationChecks.run(context, expectedAppSha256)
     }
 
     /** Fails closed when the installed APK is not the artifact the caller pinned. */
@@ -861,7 +949,10 @@ object Ticket177BenchmarkChecks {
                     EngineHolder.get(context)
                         .simulate(image, params, RenderKind.EXPORT, cancellation)
                         .use { "completed_before_cancel" }
-                }.getOrElse { "cancelled:${it.javaClass.simpleName}" }
+                }.getOrElse {
+                    if (it is java.util.concurrent.CancellationException) "cancelled:CancellationException"
+                    else "error:${it.javaClass.simpleName}"
+                }
             } finally {
                 worker.join()
                 image.close()
@@ -974,9 +1065,9 @@ object Ticket177BenchmarkChecks {
                 .put("timed_out", false)
         }
         val entry = power.currentThermalStatus
-        val start = System.currentTimeMillis()
+        val start = android.os.SystemClock.elapsedRealtime()
         var status = entry
-        while (status > required && System.currentTimeMillis() - start < maxWaitMs) {
+        while (status > required && android.os.SystemClock.elapsedRealtime() - start < maxWaitMs) {
             Thread.sleep(5000L)
             status = power.currentThermalStatus
         }
@@ -984,7 +1075,7 @@ object Ticket177BenchmarkChecks {
             .put("required", required)
             .put("entry_status", entry)
             .put("start_status", status)
-            .put("waited_ms", System.currentTimeMillis() - start)
+            .put("waited_ms", android.os.SystemClock.elapsedRealtime() - start)
             .put("timed_out", status > required)
     }
 
@@ -1185,8 +1276,7 @@ object Ticket177BenchmarkChecks {
                     }
                 }
             }
-            val digests = publishedDigests(context, published, format)
-            context.contentResolver.delete(published, null, null)
+            val digests = digestAndRemoveBenchmarkRow(context, published, format)
             bitmap?.recycle()
             digests.getString("container_sha256")
         }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_balance_inactive_daylight">Cette pellicule est équilibrée pour la lumière du jour. Le réglage agit sur les films tungstène comme le 800T.</string>
+    <string name="sp_800t_quick_hint">Marge dans les hautes lumières · Essayez 1 EV sur les murs clairs</string>
+    <string name="sp_800t_ev_recorded">0 EV · Base</string>
+    <string name="sp_800t_ev_soft">1 EV · Doux</string>
+    <string name="sp_800t_ev_default">4 EV · Défaut</string>
+    <string name="sp_800t_daylight">Observez le halo autour des reflets vifs. Toute intensité supérieure à zéro applique la totalité de la marge choisie.</string>
+    <string name="sp_800t_recorded">À 0 EV, les hautes lumières gardent leur luminosité d’origine. Les contours lumineux peuvent encore présenter un halo.</string>
+    <string name="sp_800t_amount_zero">À intensité nulle, la réflexion arrière et la marge sont coupées. La diffusion peut encore adoucir l’image.</string>
+    <string name="sp_800t_headroom_inactive">Suivez le profil du film et augmentez l’intensité au-delà de zéro. Les niveaux élevé, moyen et faible utilisent un autre modèle de halo.</string>
+    <string name="sp_800t_restore">Rétablir le halo du 800T</string>
+    <string name="sp_frame_effective">Grand côté effectif : %.2f mm</string>
+    <string name="sp_frame_limited">Ce cadrage et ces proportions dépassent la plage admise. Grand côté utilisé : %.2f mm. Choisissez le grand côté pour revenir à la dimension nominale.</string>
+    <string name="sp_scan_sharpen_di">L’intermédiaire numérique n’applique pas l’accentuation du scanner. Sélectionnez un papier ou la numérisation directe.</string>
+</resources>

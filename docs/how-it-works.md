@@ -1,67 +1,56 @@
-# How it works
+# From a scene to a scan
 
-Most film filters are a colour lookup table: each input colour is swapped for an output colour
-that someone tuned to look like film. Spektrafilm instead simulates what happens to light in a
-camera and a darkroom, using measured data for each film and paper. The result changes with your
-photo the way real film would: exposure, colour temperature and contrast all behave like film.
+A single colour lookup table can change hue or contrast. It cannot tell whether a bright pixel
+sits beside a dark wall. To simulate halation, grain and other spatial effects, Argentroom
+combines a spectral model with operations that take the surrounding image into account.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/chain-dark.png">
-  <img src="images/chain-light.png" width="880" alt="The four stages: negative, enlarger, print and scan">
-</picture>
+## Four stages
 
-## The four stages
+1. **Film.** RGB does not uniquely determine a spectrum. The engine estimates a plausible
+   distribution of light and evaluates the modelled emulsion's response. Development curves
+   translate exposure into density. Couplers, scatter, reflected light and grain help shape the
+   result. A silver stock uses neutral channels rather than three independent colour dyes.
+2. **Enlarger.** In the print route, filtered light passes through the developed film. Print
+   exposure, filtration, preflash and contrast masking act here.
+3. **Print.** Paper or print film has its own response. A different medium can change the look of
+   the same negative. Multigrade uses a filter pack and exposure adjustment to vary contrast.
+4. **Scan.** The model converts density back to a colour representation for output. In a direct
+   film scan, this happens without the enlarger and paper. It is the natural path for a positive
+   transparency.
 
-**1. Negative.** Your photo is RGB, but light is a spectrum. The engine rebuilds a plausible
-spectrum for every pixel (a method called spectral upsampling), then exposes the film with it.
-Each of the film's three layers responds to wavelengths with its own measured sensitivity. The
-layers develop into cyan, magenta and yellow dyes following the film's characteristic curves.
-Chemistry between layers (DIR couplers) shifts colours the way real film does. Grain, halation
-(light bouncing back through the film base) and scatter inside the emulsion happen here too.
+## What is measured, and what is modelled?
 
-**2. Enlarger.** The negative is projected through yellow, magenta and cyan dichroic filters,
-like a colour enlarger. This is where print colour and exposure are set, and where preflash and
-the contrast mask act.
+The engine descends from Andrea Volpato's [spektrafilm](https://github.com/andreavolpato/spektrafilm)
+and Akshay Sharma's [Android port](https://github.com/thetechgeekko/Spektrafilm-android).
+The catalogue combines upstream data with documented adaptations. For instance, CineStill 800T
+uses a Vision3 500T base with a different halation treatment. The app estimates missing highlight
+headroom; it does not recover a scene's original spectrum or detail clipped out of a JPEG.
 
-**3. Print.** The light lands on a virtual paper with its own sensitivities and curves, and
-develops into a print. Black-and-white films print on Multigrade, where the paper grade sets
-contrast.
+[Profile and parameter coverage](UPSTREAM_PARITY.md) · [Film catalogue](films-and-papers.md) ·
+[Notices](../NOTICE.md)
 
-**4. Scan.** The print's dyes are turned back into a spectrum, viewed under a standard light,
-and converted to the colour space you export in. Slide films skip the print: in Slide mode the
-film itself is scanned.
+## Fast, Exact and the GPU
 
-## Where the science comes from
+**Fast** is used for the interactive preview and, by default, export. It can combine print and
+scanner response in a lookup table, reduce the cost of spatial stages and sample noise differently.
+This is not a promise of file identity with **Exact**. Switching Exact export on is useful when the
+slower reference route matters more than speed.
 
-The engine is a C++ port of [spektrafilm](https://github.com/andreavolpato/spektrafilm) by Andrea
-Volpato, a research project in Python. The spectral science, the film and paper measurements and
-the lookup tables are his work. Colour matching functions, illuminants and transforms come from
-[colour-science](https://www.colour-science.org/). This app brings the engine to phones and adds
-an editor around it.
+**Vulkan** is a separate choice of execution backend. A supported operation can run on a compatible
+GPU; others remain on the CPU. A driver, memory limit or unavailable feature can force a CPU path.
+The presence of Vulkan on a phone does not prove that a particular stage used it.
 
-## How accuracy is checked
+## What the tests establish
 
-The port was done one stage at a time against the original. The Python engine ran as a
-reference (an "oracle"), its results were saved as test vectors, and each C++ stage had to match
-them before it was accepted. The match is oracle tolerance: the largest difference per value is at
-most 1e-4 and the average (RMS) at most 1e-5. Results must also be identical however many
-processor cores do the work.
+The [host test table](../tools/parity/run_engine_parity.sh) compares selected C++ stages with
+recorded reference vectors. A common exact-route tolerance is maximum absolute error of `1e-4`
+and RMS error of `1e-5`; the individual fixtures define what they check. Behaviour without a
+direct reference needs separate controls, such as effect on versus off or a known neutral input.
+Worker-count consistency, CPU/GPU agreement, image appearance and file identity are different
+questions.
 
-More than 50 of these checks run in CI, twice: once at standard compiler settings and once at the
-exact settings the released app is built with. Measured differences per stage are around 1e-7,
-far below anything visible.
+Manual CI and Release exercise two compiler settings and a separate software Vulkan suite.
+Those tests do not establish performance on a phone. The [measurement protocol](RELEASE_CHECKLIST.md#measure-a-phone)
+requires a real device and counts fresh full-resolution renders.
 
-Features the original engine does not have, such as the highlights and shadows control, the
-contrast mask, the date stamp and the black-and-white films, are checked for consistency instead:
-they must do nothing when off, and behave predictably when on.
-
-## GPU and CPU
-
-On your phone the app renders on the GPU through Vulkan, which is much faster. On each device the
-app checks the GPU against the CPU engine and falls back to the CPU automatically where they
-disagree. The CPU engine is the reference that the accuracy checks above measure. GPU results stay
-within a small tolerance of it, but are not byte-for-byte identical, and results can also differ
-slightly between phones with different processors.
-
-Two quality levels mirror the original: a smaller **preview** for interactive editing, sized for
-your phone, and the full-resolution **scan** for export.
+[Back to the guide](README.md)

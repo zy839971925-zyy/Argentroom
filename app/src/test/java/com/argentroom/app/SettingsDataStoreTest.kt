@@ -22,7 +22,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+// The Android DataStore backend chooses its atomic file move using Build.VERSION.
+// Exercise both sides of API 26 instead of relying on a host stub's default SDK.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [24, 35])
 class SettingsDataStoreTest {
     private val dir: File = Files.createTempDirectory("settings").toFile()
     private val file = File(dir, "argentroom_settings.preferences_pb")

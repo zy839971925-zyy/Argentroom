@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Film studio: copy specific to Library and the compact darkroom. -->
+<resources>
+    <string name="studio_pick_title">Choose a photo to develop</string>
+    <string name="studio_pick_body">Pick one photo without sharing your library. Your original stays untouched.</string>
+    <string name="studio_pick_photo">Open a photo</string>
+    <string name="studio_pick_file">Open a file or RAW</string>
+    <string name="studio_gallery_request">Allow photo access</string>
+    <string name="studio_gallery_settings">Manage photo access in Settings</string>
+    <string name="studio_halation">Halation</string>
+    <string name="studio_print_film">Print film</string>
+    <string name="studio_balance_mono">This black-and-white stock has no color balance to match.</string>
+    <string name="studio_balance_unavailable">Stock balance is only applied to tungsten film.</string>
+    <string name="studio_hold_original">Show original while held</string>
+    <string name="studio_develop">Develop</string>
+    <string name="studio_crop">Crop</string>
+    <string name="studio_edge">Edge</string>
+    <string name="studio_inverted_slide">This print inverts your slide. Scan it directly to see the original tones.</string>
+    <string name="studio_restore_slide">Switch to direct scan</string>
+    <string name="studio_sheet_view">Show contact sheet</string>
+    <string name="studio_list_view">Show list</string>
+    <string name="studio_filter_clear">Clear filters</string>
+    <string name="studio_no_favorites">Star a stock to find it here.</string>
+    <string name="studio_no_recents">Your recently used stocks will appear here.</string>
+    <string name="studio_shown_count">%1$d results</string>
+    <string name="studio_search_film">Name, ISO or balance</string>
+    <string name="studio_search_paper">Search print media</string>
+    <string name="studio_show_favorites">Show favorites</string>
+    <string name="studio_show_all">Show all</string>
+    <string name="studio_positive_print_note">Direct scan keeps this slide positive. Choosing a print profile will invert it.</string>
+</resources>

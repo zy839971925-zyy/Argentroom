@@ -21,6 +21,11 @@
  *      per channel must be within +-3 % of the Exact route's, and the block-mean
  *      colour must agree (block CIEDE2000 mean gate).
  *   D. Fast route is deterministic (repeat render byte-identical).
+ *   E. Without Vulkan, requesting GPU export must not prevent the R6 CPU
+ *      kernels from running. Exact with CPU noise stays byte-identical.
+ *   F. Fast sRGB scans retain the paper EDR transform after unsharp.
+ *   G. CineStill 800T + 2383, stock and Night: compare both the full frame
+ *      and the outer red halo to Exact with the app's 4 EV headroom.
  *
  * Synthetic frame: integer-built ramp + highlight blobs + 3x checker (see
  * synthetic_frame), so the input bytes do not depend on compiler or flags.
@@ -45,6 +50,9 @@
 #include <vector>
 
 #include "spektra.h"
+#ifndef SPK_TEST_V110_BASELINE
+#include "runtime/stages/scanning.h"
+#endif
 
 namespace {
 
@@ -99,13 +107,15 @@ std::vector<float> synthetic_frame() {
 }
 
 std::vector<float> render(spk_engine* eng, const std::vector<float>& img, const char* film,
-                          int fast, bool grain, bool glare) {
+                          int fast, bool grain, bool glare,
+                          int gpu_export = SPK_GPU_EXPORT_OFF) {
     spk_image in{const_cast<float*>(img.data()), kW, kH, 0};
     spk_params p{};
     p.film_profile = film;
     p.print_profile = "kodak_portra_endura";
     spk_default_params(&p);
     p.disable_buffer_memos = 1;
+    p.gpu_export = gpu_export;
 #ifndef SPK_TEST_V110_BASELINE
     p.fast_render = fast;
 #else
@@ -226,6 +236,230 @@ void noise_stats(const std::vector<float>& A, const std::vector<float>& B, doubl
     *block_de_mean = nb ? de_sum / nb : 0;
 }
 
+#ifndef SPK_TEST_V110_BASELINE
+// Hold the processed density plane fixed so a difference in grain or exposure
+// cannot hide a scanner regression. Include both rails, inter-knot densities,
+// and saturated CMY mixtures that expose errors near the sRGB clipping knees.
+void check_positive_scan(const char* assets, const char* stock, bool guards) {
+    const auto film = spk::load_profile_file(
+        std::string(assets) + "/profiles/" + stock + ".json");
+    constexpr int w = 257, h = 257;
+    std::vector<float> cmy(w * h * 3), ref(cmy.size()), fast(cmy.size()), again(cmy.size());
+    uint32_t seed = 20261212;
+    for (float& v : cmy) {
+        seed = 1664525u * seed + 1013904223u;
+        v = -0.25f + (seed >> 12) * (5.f / 1048576.f);
+    }
+    cmy[0] = -0.25f;
+    cmy[1] = std::nextafter(4.75f, 0.f);
+    cmy[2] = 0.f;
+    spk::ScanningParams normal;
+    normal.unsharp_sigma = 0.7f;
+    normal.unsharp_amount = 0.7f;
+    auto pair = [&](spk::ScanningParams p, bool expected = false) {
+        const auto before = spk::fast_positive_scans_rendered();
+        p.fast_spatial = false;
+        spk::scan(film, p, cmy.data(), w, h, ref.data());
+        p.fast_spatial = true;
+        spk::scan(film, p, cmy.data(), w, h, fast.data());
+        const bool path_ok = spk::fast_positive_scans_rendered() == before + (expected ? 1 : 0);
+        return path_ok && (expected ||
+            std::memcmp(ref.data(), fast.data(), ref.size() * sizeof(float)) == 0);
+    };
+    const bool engaged = pair(normal, true);
+    const DeStats d = de_stats(ref, fast);
+    double peak = 0;
+    for (size_t i = 0; i < cmy.size(); ++i)
+        peak = std::max(peak, std::abs(double(ref[i]) - fast[i]));
+    std::printf("I %s peak=%.8f p99=%.8f max=%.8f\n", stock, peak, d.p99, d.max);
+    check(engaged && !d.nonfinite && peak <= 1e-4 && d.p99 <= 0.002,
+          "I Fast slide scan engages and preserves direct f64 spectral response");
+    normal.fast_spatial = true;
+    spk::scan(film, normal, cmy.data(), w, h, again.data());
+    check(again == fast, "I Fast slide table builds deterministically");
+    if (!guards) return;
+    auto p = normal;
+    p.output_color_space = SPK_CS_REC2020;
+    check(pair(p), "I wide gamut retains original scanner");
+    p = normal; p.output_cctf_encoding = false;
+    check(pair(p), "I linear output retains original scanner");
+    p = normal; p.bw_xyz_correction = true; p.bw_xyz_m = 1.12; p.bw_xyz_q = -0.03;
+    check(pair(p), "I white/black correction retains original scanner");
+    p = normal; p.unsharp_sigma = 0.55f;
+    check(pair(p), "I custom sharpening retains original scanner");
+    p = normal; p.use_lut = true; p.lut_resolution = 17;
+    check(pair(p), "I preview LUT retains the original scanner");
+    p = normal; p.lens_blur = 0.5;
+    check(pair(p), "I nonzero lens blur retains the original scanner");
+    p = normal; p.scan_film = false;
+    check(pair(p), "I non-fused print keeps direct scanner");
+    for (const float v : {-0.251f, 4.75f, -2.f, 12.f, NAN, INFINITY, -INFINITY}) {
+        cmy.back() = v;
+        check(pair(normal), "I unsupported density falls back for the entire plane");
+    }
+}
+
+// Hold the fused print LUT's XYZ output fixed to isolate the scan tail. With
+// glare disabled, fast_spatial=false selects the original f64 scanner against
+// the exact same input. Exercise both dark and bright ends of the paper table.
+void check_edr_scan(const char* assets, const char* profile, float sigma) {
+    const auto paper = spk::load_profile_file(
+        std::string(assets) + "/profiles/" + profile + ".json");
+    std::printf("F paper=%s unsharp=%.2f/0.70\n", profile, sigma);
+    check(paper.edr_tone_map.available(), "F paper has an EDR map");
+    if (!paper.edr_tone_map.available()) return;
+    constexpr int w = 257, h = 131;
+    std::vector<float> xyz(w * h * 3), ref(xyz.size()), fast(xyz.size()), off(xyz.size());
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const float level = (x / 256.f) * (x / 256.f);
+            const int i = (y * w + x) * 3;
+            xyz[i] = level * (y % 2 ? 0.98f : 0.94f);
+            xyz[i + 1] = level;
+            xyz[i + 2] = level * (y % 3 ? 0.79f : 0.86f);
+        }
+    }
+    spk::ScanningParams p;
+    p.scan_film = false;
+    p.unsharp_sigma = sigma;
+    p.unsharp_amount = 0.7f;
+    p.xyz_in = xyz.data();
+    p.edr = &paper.edr_tone_map;
+    spk::scan(paper, p, xyz.data(), w, h, ref.data());
+    p.fast_spatial = true;
+    spk::scan(paper, p, xyz.data(), w, h, fast.data());
+    p.edr = nullptr;
+    spk::scan(paper, p, xyz.data(), w, h, off.data());
+    double peak = 0.0, effect = 0.0;
+    bool finite = true;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        finite &= std::isfinite(fast[i]) && std::isfinite(ref[i]);
+        peak = std::max(peak, std::abs(double(fast[i]) - ref[i]));
+        effect = std::max(effect, std::abs(double(fast[i]) - off[i]));
+    }
+    check(finite && peak <= 1e-4, "F Fast EDR matches f64 scan within 1e-4");
+    check(effect > 1e-3, "F EDR still changes the tonal extremes");
+}
+
+// Section B uses native defaults (0 EV headroom, Portra Endura). The app
+// restores 4 EV on clipped highlights, making errors in broad back reflection
+// visible far beyond the bright core. Keep the halo, disable only noise.
+void check_cinestill_halo(spk_engine* eng, const std::vector<float>& img, bool night) {
+    spk_params p{};
+    spk_default_params(&p);
+    p.film_profile = "cinestill_800t";
+    p.print_profile = "kodak_2383";
+    p.disable_buffer_memos = 1;
+    p.extended_dynamic_range = 1;
+    p.grain_active = p.glare_active = p.print_glare_active = 0;
+    if (night) {
+        p.exposure_compensation_ev = 0.3f;
+        p.halation_boost_ev = 0.6f;
+        p.halation_boost_range = 0.35f;
+        p.halation_protect_ev = 3.5f;
+        p.scanner_unsharp[0] = 0.55f;
+    }
+    auto frame = [&](int fast, float headroom) {
+        p.fast_render = fast;
+        p.halation_headroom_ev = headroom;
+        spk_image in{const_cast<float*>(img.data()), kW, kH, SPK_CS_PROPHOTO}, out{};
+        const auto status = spk_simulate(eng, &in, &p, &out);
+        std::vector<float> result;
+        if (status == SPK_OK && out.data && out.width == kW && out.height == kH)
+            result.assign(out.data, out.data + img.size());
+        else
+            check(false, "G 800T render at full dimensions");
+        if (out.data) spk_image_free(&out);
+        return result;
+    };
+    const auto ref = frame(0, 4.0f), fast = frame(1, 4.0f), zero = frame(1, 0.0f);
+    if (ref.empty() || fast.empty() || zero.empty()) return;
+    const auto stats = de_stats(ref, fast);
+    // Sample an annulus outside the white blob at (0.30, 0.40), r=0.02.
+    // Pixel-wise absolute error prevents opposite-sign lobes cancelling.
+    double error = 0.0, lift = 0.0;
+    int n = 0;
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const double dx = double(x) / kW - 0.30, dy = double(y) / kH - 0.40;
+            const double r2 = dx * dx + dy * dy;
+            if (r2 < 0.06 * 0.06 || r2 >= 0.08 * 0.08) continue;
+            const int red = 3 * (y * kW + x);
+            error += std::abs(fast[red] - ref[red]);
+            lift += fast[red] - zero[red];
+            ++n;
+        }
+    }
+    std::printf("G 800T/2383 %s dE00 mean=%.6f p99=%.6f max=%.6f halo red MAE=%.6f lift=%.6f\n",
+                night ? "Night" : "stock", stats.mean, stats.p99, stats.max, error / n, lift / n);
+    check(!stats.nonfinite && stats.mean <= 0.02 && stats.p99 <= 0.10,
+          "G 800T 4 EV Fast vs Exact colour");
+    check(error / n <= 0.005 && lift / n > 0.07,
+          "G 800T outer red halo matches Exact and retains the headroom response");
+    if (night) {
+        // 133-row margin, forced small budget: the old 4 bands can be
+        // covered by 2 without growing the largest context-inclusive window.
+        spk_set_band_render_limits(1, 380LL * kW);
+        const auto before = spk_band_render_bands();
+        const auto prepasses = spk_band_boost_prepasses();
+        const auto compact = frame(1, 4.0f);
+        check(spk_band_render_bands() - before == 2 &&
+                  spk_band_boost_prepasses() - prepasses == 1,
+              "H Fast reclaims the two outside margins, still one frame maximum");
+        if (!compact.empty()) {
+            const auto d = de_stats(fast, compact);
+            std::printf("H 800T whole vs Fast bands mean=%.6f p99=%.6f max=%.6f\n",
+                        d.mean, d.p99, d.max);
+            check(!d.nonfinite && d.mean <= 0.02 && d.p99 <= 0.10,
+                  "H Fast edge bands preserve colour at full size");
+        }
+        uint64_t cancel_at = spk_band_render_bands() + 1;
+        spk_image in{const_cast<float*>(img.data()), kW, kH, SPK_CS_PROPHOTO}, out{};
+        const auto cancelled = spk_simulate_cancellable(eng, &in, &p, &out,
+            [](void* stop) -> int {
+                return spk_band_render_bands() >= *static_cast<const uint64_t*>(stop);
+            }, &cancel_at);
+        check(cancelled == SPK_ERR_CANCELLED && !out.data &&
+                  spk_band_render_bands() == cancel_at,
+              "H cancel between edge bands returns no partial output");
+        if (out.data) spk_image_free(&out);
+        const auto exact_before = spk_band_render_bands();
+        const auto exact_banded = frame(0, 4.0f);
+        check(!exact_banded.empty() && spk_band_render_bands() - exact_before == 4,
+              "H Exact keeps its previous band and seed layout");
+        // C=M. A full-size identity crop forces the original
+        // layout and exposure schedule but sees exactly the same input pixels.
+        p.grain_active = p.glare_active = p.print_glare_active = 1;
+        p.film_format_mm = 38;
+        p.crop_size[0] = p.crop_size[1] = 1.0f;
+        p.crop = 1;
+        spk_set_band_render_limits(1, 330LL * kW);
+        const auto original = frame(1, 4.0f);
+        p.crop = 0;
+        const auto first = spk_band_render_bands();
+        const auto shared = frame(1, 4.0f);
+        if (!shared.empty() && !original.empty()) {
+            const auto d = de_stats(original, shared);
+            std::printf("J nested exposure mean=%.7f p99=%.7f max=%.7f\n",
+                        d.mean, d.p99, d.max);
+            check(!d.nonfinite && d.mean <= 0.02 && d.p99 <= 0.10,
+                  "J shared Fast exposure preserves original grain and glare");
+        }
+        check(spk_band_render_bands() - first == 5 && shared == frame(1, 4.0f),
+              "J same band layout and deterministic seeds");
+        cancel_at = spk_band_render_bands() + 1;
+        const auto stop = spk_simulate_cancellable(eng, &in, &p, &out,
+            [](void* until) -> int {
+                return spk_band_render_bands() >= *static_cast<uint64_t*>(until);
+            }, &cancel_at);
+        check(stop == SPK_ERR_CANCELLED && !out.data && spk_band_render_bands() == cancel_at,
+              "J cancel after the first core does not publish partial output");
+        if (out.data) spk_image_free(&out);
+        spk_set_band_render_limits(0, 0);
+    }
+}
+#endif
+
 bool reference_toolchain() {
     // -ffast-math -fno-finite-math-only leaves __NO_MATH_ERRNO__ set and
     // __FINITE_MATH_ONLY__ == 0 (it does not define __FAST_MATH__).
@@ -310,6 +544,48 @@ int main(int argc, char** argv) {
         }
     }
 
+#if !defined(SPK_ENABLE_VULKAN) && !defined(SPK_TEST_V110_BASELINE)
+    // ---- E. Full exports when the app requests a GPU but none is usable ----
+    // Keep a strict control and exercise the two JNI modes separately. The
+    // default Fast print LUT also selects the Fast glare field in both runs.
+    check(ex == render(eng, img, "kodak_portra_400", 0, true, true, SPK_GPU_EXPORT_CPU_NOISE),
+          "E no Vulkan: Exact with CPU noise matches strict CPU");
+    const auto fast_cpu = render(eng, img, "kodak_portra_400", 1, true, true);
+    check(!fast_cpu.empty() &&
+              fast_cpu == render(eng, img, "kodak_portra_400", 1, true, true,
+                                 SPK_GPU_EXPORT_FAST_NOISE),
+          "E no Vulkan: app Fast export uses CPU Fast including grain");
+    char marks[1536]{}, json[2048]{};
+    check(spk_stage_timings(marks, sizeof(marks)) > 0 &&
+              std::strstr(marks, "fast_film=exp1/dev1/grain1") &&
+              std::strstr(marks, "first:backend:gpu-unavailable"),
+          "E app fallback reports the actual Fast stages and backend refusal");
+    const int used = spk_stage_timings_json(json, sizeof(json));
+    check(used > 0 && used < static_cast<int>(sizeof(json)) && json[used - 1] == '}' &&
+              std::strstr(json, "\"film_route\":{") && std::strstr(json, "\"fast_grain\":1") &&
+              std::strstr(json, "\"reason\":\"gpu-unavailable\""),
+          "E app fallback telemetry fits a legacy stage JSON buffer");
+    const auto no_grain = render(eng, img, "kodak_portra_400", 1, false, false);
+    check(spk_stage_timings(marks, sizeof(marks)) > 0 &&
+              std::strstr(marks, "fast_film=exp1/dev1/grain0") &&
+              !std::strstr(marks, "gpu-unavailable"),
+          "E route counters reset; disabled grain records zero GPU errors");
+    check(!no_grain.empty() &&
+              no_grain == render(eng, img, "kodak_portra_400", 1, false, false,
+                                 SPK_GPU_EXPORT_CPU_NOISE),
+          "E no Vulkan: Fast with CPU noise retains Fast expose and develop");
+#endif
+#ifndef SPK_TEST_V110_BASELINE
+    check_edr_scan(argv[1], "kodak_supra_endura", 0.7f);
+    check_edr_scan(argv[1], "kodak_2383", 0.7f);   // CineStill stock selection
+    check_edr_scan(argv[1], "kodak_2383", 0.55f);  // CineStill Night preset
+    check_cinestill_halo(eng, img, false);
+    check_cinestill_halo(eng, img, true);
+    check_positive_scan(argv[1], "kodak_ektachrome_100", true);
+    check_positive_scan(argv[1], "fujifilm_provia_100f", false);
+    check_positive_scan(argv[1], "fujifilm_velvia_100", false);
+    check_positive_scan(argv[1], "kodak_kodachrome_64", false);
+#endif
     spk_engine_destroy(eng);
     std::printf(g_fail ? "FAILED (%d)\n" : "ALL OK\n", g_fail);
     return g_fail ? 1 : 0;

@@ -723,7 +723,7 @@ def _build_document(
     fingerprint = _sha256_bytes(fingerprint_bytes)
     quoted_version = urllib.parse.quote(version, safe="._-")
     namespace = (
-        "https://github.com/thetechgeekko/Spektrafilm-android/spdx/app/"
+        "https://github.com/zy839971925-zyy/Argentroom/spdx/app/"
         f"{quoted_version}/{source_sha}/{fingerprint}"
     )
 
@@ -747,9 +747,9 @@ def _build_document(
         "name": "Argentroom Android",
         "versionInfo": version.removeprefix("v"),
         "downloadLocation": (
-            "https://github.com/thetechgeekko/Spektrafilm-android/tree/" + source_sha
+            "https://github.com/zy839971925-zyy/Argentroom/tree/" + source_sha
         ),
-        "homepage": "https://github.com/thetechgeekko/Spektrafilm-android",
+        "homepage": "https://github.com/zy839971925-zyy/Argentroom",
         "filesAnalyzed": False,
         "licenseConcluded": "GPL-3.0-only",
         "licenseDeclared": "GPL-3.0-only",

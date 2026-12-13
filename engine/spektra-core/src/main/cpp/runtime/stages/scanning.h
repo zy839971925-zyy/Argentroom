@@ -179,7 +179,8 @@ struct ScanningParams {
     // is therefore byte-identical. The GPU scan kernels are skipped when set.
     const float* xyz_in = nullptr;
     // FAST ROUTE ONLY: the scanner spatial branch (lens blur, unsharp) runs on an
-    // f32 plane with the f32 FIR instead of the float64 plane. false = exact.
+    // f32 plane with the f32 FIR instead of the float64 plane. Also opts a
+    // guarded positive scan into the separable 81-band evaluator. false = exact.
     bool fast_spatial = false;
 
     bool allow_gpu = false;
@@ -216,6 +217,8 @@ int gpu_scan_preview_state();
 // Frames actually rendered through a GPU kernel this process (0 = the path
 // never engaged). Observability only — see spk_gpu_scan_frames.
 uint64_t gpu_scan_frames_rendered();
+// Completed direct Fast positive CPU scans (one per accepted band). Diagnostic only.
+uint64_t fast_positive_scans_rendered();
 
 // scan(): run the scanning stage on an (h x w x 3) row-major density_cmy image.
 //   in  : density_cmy, length w*h*3.

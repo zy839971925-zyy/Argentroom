@@ -1,77 +1,48 @@
-# Getting started
+# Your first print
 
-This page takes you from download to your first saved photo. It takes about five minutes.
+Start with a photo you know well. A face by a window, sunlight on a wall or a street sign at
+dusk makes it easy to see what the film is doing.
 
 ## Install
 
-1. On your phone, open the [latest release](https://github.com/thetechgeekko/Spektrafilm-android/releases/latest)
-   and download the `.apk` file.
-2. Open the downloaded file. Android asks once to allow installs from your browser or file
-   manager. Allow it, then tap **Install**.
-3. Open Spektrafilm. Three short intro screens show what it does. Tap **Get started**.
+1. Open the [official Argentroom release page](https://github.com/zy839971925-zyy/Argentroom/releases/latest).
+   Check the Android version and supported processor architectures for that release. The app
+   requires Android 7.0 or newer.
+2. Under **Assets**, choose the file ending in **.apk**. The ZIP under **Source code** is for
+   building the project, not installing it.
+3. Use Android's system installer. If it asks to trust a browser or file manager as an installation
+   source, you can revoke that permission after installing. Do not install a test APK over an
+   official release.
 
-You need Android 7.0 or later. The app is not on Google Play; GitHub releases are the only
-official source.
+## Open a photo
 
-## Updates
+The system file picker lets you select a single image without giving the app access to the
+whole gallery. Android remembers only the access you grant. If you prefer to browse the phone's
+library, use **Gallery** and grant the selection you want. A folder permission is separate.
 
-When the app opens, at most once a day, it asks GitHub whether a newer release exists. If one
-does, a **What's new** dialog shows that release's notes with three choices:
+You can also send a supported photo to Argentroom from another app. For a new shot, grant camera
+access when opening the camera. Its viewfinder shows the capture, not a finished simulation.
+Development applies the chosen look after capture.
 
-- **Update** downloads the new APK, checks that it is a genuine Spektrafilm release signed with the
-  same key as your copy, and hands it to Android's installer, where you confirm.
-- **Later** asks again another day.
-- **Skip this version** stays quiet until the next release.
+## Make one deliberate change
 
-You can turn the automatic check off in **Settings > Check for updates automatically**, and check
-by hand with **Check for updates**. A copy you built yourself is never updated in place; it gets
-an **Open release page** button instead.
+1. Choose **Portra 400** for a portrait. For a monochrome print, choose **Tri-X 400**.
+2. In **Camera**, adjust exposure for your subject rather than the brightest light in the frame.
+3. Open the comparison control. Move the divider across a face, a window or a hard shadow.
+   Zoom in before judging grain. A small preview cannot show every particle in a full-size export.
+4. For a colour negative, change just the paper and compare again. For a silver negative, try two
+   grades of Multigrade instead.
+5. Open **Export**. Choose **JPEG** and **sRGB** for an easy first share. Confirm the size, then
+   export. A gallery save creates a new file under `Pictures/Argentroom`. It does not overwrite
+   your source.
 
-## Get a photo in
+## Keep your work
 
-Tap the **Library** button at the top left of the editor. The Library has three tabs:
+The app saves edit state locally, not to an account. Keep the source available: moving it or
+revoking its access can prevent a later full-resolution export. Save your favourite recipes and
+export finished photographs before clearing data, changing signing identities or uninstalling.
 
-- **Gallery** shows the photos and RAW files on your phone, newest first, with day headers. On
-  Android 14 and later you can share only some photos with the app; tap **Change** to pick more.
-- **Folder** browses a folder you choose, such as your camera's DCIM folder or an SD card. Photos
-  you have edited carry an **Edited** badge.
-- **Albums** groups frames from anywhere. An album only lists photos, so the files stay where
-  they are. **Import photos** copies photos into an album called **Imported**.
+Updates are manual. Download a newer official APK from the same release page. If Android refuses
+an update, check the package, version and signing source before doing anything destructive.
 
-You can also share photos to Spektrafilm from any other app.
-
-In every view you can sort by date, name or size, filter by edited or not edited, search by file
-name, switch between square tiles and photo rows, and play a slideshow. Long-press to select
-several photos, then share them, add them to an album, export them together, or use **Paste
-edit** to give them the look of the photo you have open.
-
-## Your first edit
-
-<img src="images/looks-light.jpg" width="240" align="right" alt="The Looks tab with the film strip open">
-
-1. Open a photo. It fills the screen, with four tabs along the bottom: **Looks**, **Edit**,
-   **Crop** and **Masks**.
-2. Tap **Looks**. Each tile in the film strip shows your own photo through that film. Tap one.
-3. Tap **Paper** to choose what it is printed on, or **Presets** for the six built-in looks. The
-   **Amount** slider blends a preset over what you had.
-4. Open the **⋮** menu and turn on **Before / after compare** for a split view you can drag. On a
-   tablet or unfolded phone the compare button sits in the top bar; hold it to see the original.
-5. Tap the save button (the arrow pointing down) at the top. The full-quality photo goes to
-   `Pictures/Spektrafilm` in your gallery, and a bar lets you share or open it. The share button
-   next to it sends the photo straight to another app.
-
-Your edit is saved as you go, and your original file is never changed. Open the same photo later
-and the edit comes back.
-
-<br clear="right">
-
-## Quick tips
-
-- **Undo** steps back. Hold it to see every step and jump to any one.
-- **Pinch** the photo to zoom. Tap it to check fine detail at full resolution.
-- **Drag sideways on the photo** to keep adjusting the last control you touched.
-- **Quick help** in the menu points at each part of the screen.
-- Use **RAW** files when you have them. A JPEG has already been processed by your camera, so the
-  film has less to work with.
-
-Next: the [Editing guide](editing.md) explains every tab.
+[Choose a film](films-and-papers.md) · [Editing](editing.md) · [Exporting](exporting.md) · [FAQ](faq.md)

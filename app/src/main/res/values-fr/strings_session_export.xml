@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_photo_heading">Une photo · cette session</string>
+    <string name="diag_photo_running">Exportation de la photo…</string>
+    <string name="diag_photo_cancelled">Exportation annulée. Aucun temps enregistré.</string>
+    <string name="diag_photo_failed">Échec de l’exportation. Aucun temps enregistré.</string>
+    <string name="diag_photo_unconfirmed">Enregistrement non confirmé. Vérifiez la galerie avant de réessayer.</string>
+    <string name="diag_photo_untimed">Photo enregistrée. Durée indisponible.</string>
+    <string name="diag_photo_title">De l’export à l’enregistrement</string>
+    <string name="diag_photo_note">Le temps s’arrête à l’enregistrement. La galerie peut se mettre à jour plus tard.</string>
+    <string name="diag_photo_file">Fichier réutilisé</string>
+    <string name="diag_photo_reuse">Rendu réutilisé</string>
+    <string name="diag_photo_new">Nouveau rendu</string>
+    <string name="diag_photo_scene">Sans simulation de film</string>
+    <string name="diag_photo_joined">Attente du pré-rendu de cette retouche.</string>
+    <string name="diag_photo_details">Afficher le détail</string>
+    <string name="diag_photo_less">Masquer le détail</string>
+    <string name="diag_photo_decoded">Taille après décodage</string>
+    <string name="diag_photo_rendered">Taille du rendu</string>
+    <string name="diag_photo_output">Image enregistrée</string>
+    <string name="diag_photo_no_size">La réutilisation du fichier ne nécessite pas de lire ses dimensions.</string>
+    <string name="diag_photo_prepare">Préparation et recherche</string>
+    <string name="diag_photo_wait">Attente des tâches précédentes</string>
+    <string name="diag_photo_read">Décodage et métadonnées</string>
+    <string name="diag_photo_render">Rendu du film</string>
+    <string name="diag_photo_finish">Couleur, HDR et finition</string>
+    <string name="diag_photo_cache">Mise en cache du rendu</string>
+    <string name="diag_photo_write">Encodage et enregistrement</string>
+    <string name="diag_photo_after">Après enregistrement · hors total</string>
+    <string name="diag_photo_seconds">%1$s s</string>
+    <string name="diag_photo_pixels">%1$d × %2$d</string>
+</resources>

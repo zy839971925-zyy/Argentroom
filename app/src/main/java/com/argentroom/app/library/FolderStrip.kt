@@ -49,15 +49,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.silverphase.SpLoadedFor
 import com.argentroom.app.silverphase.valueFor
@@ -103,30 +111,64 @@ internal class FolderStripLooks(
     private val default: CoroutineDispatcher,
 ) {
     private val lock = Mutex()
-    private val cache = object : LruCache<String, Bitmap>(LOOK_CACHE_BYTES) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private data class Key(val frame: BrowseFrame, val lookKey: Int)
+    private val cache = object : LruCache<Key, Bitmap>(LOOK_CACHE_BYTES) {
+        override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
     }
 
-    private fun key(uri: String, lookKey: Int) = "$lookKey|$uri"
+    fun cached(frame: BrowseFrame, lookKey: Int): Bitmap? = cache.get(Key(frame, lookKey))
 
-    fun cached(uri: String, lookKey: Int): Bitmap? = cache.get(key(uri, lookKey))
-
-    /** The frame's look for [lookKey], rendered now if not cached. Null on failure. */
-    suspend fun render(uri: String, thumbnail: Bitmap, lookKey: Int): Bitmap? = lock.withLock {
-        cached(uri, lookKey)?.let { return@withLock it }
+    /** Reuse a look only when both the source pixels and the settings still match. */
+    suspend fun render(frame: BrowseFrame, thumbnail: Bitmap, lookKey: Int): Bitmap? = lock.withLock {
+        cached(frame, lookKey)?.let { return@withLock it }
         val look = PlaceholderLook.render(
             context, engine, thumbnail, state, default, maxEdge = FOLDER_STRIP_LOOK_EDGE,
         ) ?: return@withLock null
-        // Kept even when the frame that asked has gone: it is the right look for this key,
-        // and the next request for it is then free.
-        cache.put(key(uri, lookKey), look.bitmap)
         val active = currentCoroutineContext().isActive
+        if (active && frame.revision?.known == true) cache.put(Key(frame, lookKey), look.bitmap)
         PlaceholderLook.report(look, published = active, cancelled = !active)
         look.bitmap
     }
 
     private companion object {
         const val LOOK_CACHE_BYTES = 8 * 1024 * 1024
+    }
+}
+
+/** The chip and the adjacent plot must reserve the same width, including on the first frame. */
+internal data class PhoneFolderLabel(
+    val text: String,
+    val width: Dp,
+    val height: Dp,
+    val style: TextStyle,
+)
+
+@Composable
+internal fun rememberPhoneFolderLabel(position: Int, count: Int, stripShown: Boolean): PhoneFolderLabel {
+    val label = stringResource(R.string.editor_folder_strip_counter, position, count)
+    // Only this symbolic ratio is directional; keep localized digits and mirror the control itself.
+    val style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr)
+    val measurer = rememberTextMeasurer(cacheSize = 2)
+    val density = LocalDensity.current
+    return remember(label, density, measurer, style, stripShown) {
+        with(density) {
+            fun measure(s: TextStyle) = measurer.measure(label, s, softWrap = false, maxLines = 1).size
+            val natural = measure(style)
+            // Leave room for the status on the other side. Ordinary counts keep the user's
+            // full text scale; only exceptionally long numbers need a smaller single line.
+            val textLimit = if (stripShown) 128.dp else 202.dp
+            val factor = minOf(1f, textLimit.toPx() / natural.width, 44.dp.toPx() / natural.height)
+            val fitted = if (factor == 1f) style else style.copy(
+                fontSize = style.fontSize * factor, lineHeight = style.lineHeight * factor,
+            )
+            val size = if (factor == 1f) natural else measure(fitted)
+            PhoneFolderLabel(
+                label,
+                (size.width.toDp() + 16.dp).coerceIn(72.dp, 224.dp),
+                (size.height.toDp() + 2.dp).coerceIn(32.dp, 48.dp),
+                fitted,
+            )
+        }
     }
 }
 
@@ -138,6 +180,7 @@ internal fun FolderStripToggle(
     open: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    phoneLabel: PhoneFolderLabel? = null,
 ) {
     val desc = stringResource(
         if (open) R.string.editor_folder_strip_hide else R.string.editor_folder_strip_show,
@@ -157,14 +200,15 @@ internal fun FolderStripToggle(
         },
         modifier = modifier
             // 48dp touch target around a compact pill.
-            .size(width = 72.dp, height = 48.dp)
-            .padding(vertical = 8.dp)
+            .size(width = phoneLabel?.width ?: 72.dp, height = 48.dp)
+            .padding(vertical = (48.dp - (phoneLabel?.height ?: 32.dp)) / 2)
             .semantics { contentDescription = desc },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
-                text = stringResource(R.string.editor_folder_strip_counter, position, count),
-                style = MaterialTheme.typography.labelLarge,
+                text = phoneLabel?.text ?: stringResource(R.string.editor_folder_strip_counter, position, count),
+                style = phoneLabel?.style ?: MaterialTheme.typography.labelLarge,
+                maxLines = if (phoneLabel == null) Int.MAX_VALUE else 1,
             )
         }
     }
@@ -216,16 +260,16 @@ private fun FolderStripFrame(
     io: CoroutineDispatcher,
     onOpen: () -> Unit,
 ) {
-    val thumb = rememberLibraryThumbnail(frame.uri, frame.raw, dispatcher = io)
+    val thumb = rememberLibraryThumbnail(frame, dispatcher = io)
     // Keeps the last look while a newer one renders, so a settings change never flashes the
     // plain thumbnail.
-    val look by produceState<SpLoadedFor<String, Bitmap>?>(null, frame.uri, lookKey, paused, thumb, looks) {
-        looks?.cached(frame.uri, lookKey)?.let { value = SpLoadedFor(frame.uri, it); return@produceState }
+    val look by produceState<SpLoadedFor<BrowseFrame, Bitmap>?>(null, frame, lookKey, paused, thumb, looks) {
+        looks?.cached(frame, lookKey)?.let { value = SpLoadedFor(frame, it); return@produceState }
         val t = thumb ?: return@produceState
         if (paused || looks == null) return@produceState
-        looks.render(frame.uri, t, lookKey)?.let { value = SpLoadedFor(frame.uri, it) }
+        looks.render(frame, t, lookKey)?.let { value = SpLoadedFor(frame, it) }
     }
-    val shown = (looks?.cached(frame.uri, lookKey) ?: look.valueFor(frame.uri) ?: thumb)?.takeIf { !it.isRecycled }
+    val shown = (looks?.cached(frame, lookKey) ?: look.valueFor(frame) ?: thumb)?.takeIf { !it.isRecycled }
     val shape = RoundedCornerShape(if (selected) 16.dp else 12.dp)
     val desc = stringResource(R.string.editor_folder_strip_frame, index + 1, count)
     Box(
@@ -260,3 +304,50 @@ private fun FolderStripFrame(
 private val STRIP_HEIGHT = 64.dp
 private val LARGE_ITEM_WIDTH = 96.dp
 private val SMALL_ITEM_WIDTH = 44.dp
+
+/**
+ * Keep an open film strip from intercepting its own close button or painting over
+ * the live status. On a short phone these three controls share a row; otherwise
+ * the strip has the same full-width scroll area at the bottom. Only the controls
+ * are measured here: the photo and its gestures always keep their original bounds.
+ */
+internal class PhoneStripSpace(private val endInset: Dp, private val status: Boolean) {
+    fun row(): Modifier = lane(forStrip = true)
+    fun readouts(): Modifier = lane(forStrip = false)
+
+    private fun lane(forStrip: Boolean) = Modifier.layout { measurable, c ->
+        val gap = minOf(8.dp.roundToPx(), (c.maxHeight - 48.dp.roundToPx()).coerceAtLeast(0))
+        val band = STRIP_HEIGHT.roundToPx() + gap
+        // The ordinary 48dp control also fits a single caption at standard scale.
+        // Leave room for a scaled Material line plus its insets, not a fixed second row.
+        val top = if (status) maxOf(48.dp, 24.sp.toDp() + 20.dp) else 48.dp
+        val compact = c.maxHeight - band < top.roundToPx()
+        val track = (c.maxWidth - endInset.roundToPx()).coerceAtLeast(0)
+        val start = when {
+            !compact || !status -> 0
+            else -> minOf(144.dp.roundToPx(), (track - 72.dp.roundToPx()).coerceAtLeast(0))
+        }
+        val rowWidth = if (compact) track - start else c.maxWidth
+        val width = when {
+            forStrip -> rowWidth
+            compact && status -> c.maxWidth - rowWidth
+            else -> c.maxWidth
+        }
+        val height = when {
+            forStrip -> (c.maxHeight - gap).coerceAtLeast(0)
+            compact -> c.maxHeight
+            else -> c.maxHeight - band
+        }
+        val child = measurable.measure(c.copy(
+            minWidth = minOf(c.minWidth, width), maxWidth = width,
+            minHeight = minOf(c.minHeight, height), maxHeight = height,
+        ))
+        if (forStrip) {
+            layout(c.maxWidth, child.height + gap) { child.placeRelative(start, 0) }
+        } else {
+            layout(maxOf(c.minWidth, child.width), maxOf(c.minHeight, child.height)) {
+                child.placeRelative(0, 0)
+            }
+        }
+    }
+}

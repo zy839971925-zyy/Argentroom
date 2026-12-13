@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.security.MessageDigest
 
 /**
@@ -41,10 +42,15 @@ internal object SharedSourceCopies {
         intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0
 
     /** What an import produced: the URI to adopt and how it was obtained. */
-    data class Imported(val source: Uri, val copied: Boolean, val durable: Boolean, val mime: String?)
+    data class Imported(
+        val source: Uri,
+        val metadata: SourceMetadata,
+        val copied: Boolean,
+        val copyFailed: Boolean,
+    )
 
     /** A copy started for selection [selection]; adopted by the editor whenever it is shown. */
-    class PendingImport(val selection: Long, val original: Uri, val name: String, val result: Deferred<Imported>)
+    class PendingImport(val selection: Long, val result: Deferred<Imported>)
 
     /** The process-wide import in flight (or finished but not yet adopted), if any. */
     val pendingImport = MutableStateFlow<PendingImport?>(null)
@@ -74,7 +80,14 @@ internal object SharedSourceCopies {
      * the copy could not be made (the caller then falls back to the original, temporary URI).
      * Runs blocking I/O: call it off the main thread.
      */
-    fun copy(context: Context, uri: Uri, name: String, mime: String?): Uri? {
+    fun copy(
+        context: Context,
+        uri: Uri,
+        name: String,
+        mime: String?,
+        superseded: () -> Boolean = { false },
+    ): Uri? {
+        if (superseded()) return null
         val dir = File(context.filesDir, DIR)
         val target = File(dir, copyFileName(identityKey(uri.toString()), name, extensionFor(mime)))
         // Pending from before the first byte, so a concurrent [prune] spares the .partial file
@@ -82,7 +95,7 @@ internal object SharedSourceCopies {
         // be shared twice at once, and both imports land on the same name.
         synchronized(lock) { pending[target.name] = (pending[target.name] ?: 0) + 1 }
         val written = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input -> writeCopy(input, dir, target) }
+            context.contentResolver.openInputStream(uri)?.use { input -> writeCopy(input, dir, target, superseded) }
         }.getOrNull()
         val published = written?.let {
             runCatching { FileProvider.getUriForFile(context, authority(context), it) }.getOrNull()
@@ -165,14 +178,38 @@ internal object SharedSourceCopies {
      * Streams [input] to a temporary file and renames it to [target], so a failed or partial
      * copy never leaves a file the editor could adopt.
      */
-    internal fun writeCopy(input: InputStream, dir: File, target: File): File {
+    internal fun writeCopy(
+        input: InputStream,
+        dir: File,
+        target: File,
+        superseded: () -> Boolean = { false },
+    ): File {
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("cannot create $dir")
         // Unique per writer: two imports of the same photo write side by side, then each renames
         // atomically over the same identical target.
         val partial = File(dir, "${target.name}$PARTIAL${System.nanoTime()}")
         try {
-            partial.outputStream().use { out -> input.copyTo(out) }
-            if (!partial.renameTo(target)) throw IOException("cannot finish $target")
+            partial.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (superseded()) throw InterruptedIOException("import superseded")
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (count > 0) {
+                        out.write(buffer, 0, count)
+                    } else {
+                        // A misbehaving provider must not spin forever on zero-byte bulk reads.
+                        val value = input.read()
+                        if (value < 0) break
+                        out.write(value)
+                    }
+                }
+            }
+            synchronized(lock) {
+                // Serialize the final generation check with competing renames for the same URI.
+                if (superseded()) throw InterruptedIOException("import superseded")
+                if (!partial.renameTo(target)) throw IOException("cannot finish $target")
+            }
         } catch (failure: Throwable) {
             partial.delete()
             throw failure

@@ -212,15 +212,19 @@ internal fun LibraryFolderAndAlbums(
         if (tree != null) vm.chooseFolder(tree.toString())
     }
     val choose = { picker.launch(state.treeUri?.let(Uri::parse)) }
-    // The Library is where photos are opened from: one photo from anywhere on the phone,
-    // beside the folder of frames. Routed through onOpen like a tapped frame.
+    // Single picks are not frames from a previously browsed folder. Send them through the
+    // existing editor source-adoption path without attaching an unrelated swipe sequence.
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) openFrame(uri)
+        if (uri != null) onOpen(uri, emptyList())
     }
-    // RAW/DNG files are not in the photo picker; the document picker reaches them.
+    // Keep the document picker unrestricted: a RAW file may have a vendor-specific MIME.
     val rawPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) openFrame(uri)
+        if (uri != null) onOpen(uri, emptyList())
     }
+    val pickPhoto: () -> Unit = {
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    val pickFile: () -> Unit = { rawPicker.launch(arrayOf("*/*")) }
     // Import: many at once, into the Imported album. Both pickers grant reads the app may keep.
     val importPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         importInto(uris.map(Uri::toString), true)
@@ -261,7 +265,8 @@ internal fun LibraryFolderAndAlbums(
         }
     }
     val running = paste is LibraryPasteState.Running
-    NavScaffold(
+    LibraryStudioScaffold(
+        home = !selecting && !gallerySelecting && (tab != LibraryTab.FOLDER || state.folderName == null),
         title = if (selecting) {
             pluralStringResource(R.plurals.library_selected_count, selection.size, selection.size)
         } else if (gallerySelecting) {
@@ -277,19 +282,13 @@ internal fun LibraryFolderAndAlbums(
             else -> onBack
         },
         closeNavigation = selecting || gallerySelecting,
-        // The Library is the home screen (C02): no Back arrow outside selection mode.
-        showNavigation = false,
         // One host per state: beside an open album, the album's pane shows them.
         snackbarHost = { if (!albumOpen) SnackbarHost(snackbar) },
         floatingActionButton = {
             if (!selecting && !gallerySelecting) {
                 LibraryFabMenu(
-                    onOpenPhoto = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
-                    onOpenRaw = { rawPicker.launch(arrayOf("*/*")) },
+                    onOpenPhoto = pickPhoto,
+                    onOpenRaw = pickFile,
                     onImportPhotos = {
                         importPhotos.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -319,8 +318,12 @@ internal fun LibraryFolderAndAlbums(
                 }
             }
             if (!selecting && !gallerySelecting && onContinueEditing != null) {
-                androidx.compose.material3.TextButton(onClick = onContinueEditing, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.library_continue_editing))
+                IconButton(onClick = onContinueEditing) {
+                    Icon(
+                        com.argentroom.app.ui.MaterialSymbols.Tune,
+                        contentDescription = stringResource(R.string.library_continue_editing),
+                        tint = com.argentroom.app.silverphase.SpStyle.accent,
+                    )
                 }
             }
             if (selecting) {
@@ -336,15 +339,7 @@ internal fun LibraryFolderAndAlbums(
                         )
                     }
                 }
-            } else if (tab == LibraryTab.GALLERY && !gallerySelecting && galleryState.entries.isNotEmpty()) {
-                IconButton(onClick = { onSlideshow(galleryShown()) }) {
-                    Icon(SpectraIcons.Slideshow, contentDescription = stringResource(R.string.slideshow))
-                }
-                LibraryViewToggle(query, onChange = vm::setQuery)
-                LibrarySortMenu(query, onChange = vm::setQuery)
             } else if (state.treeUri != null && tab == LibraryTab.FOLDER) {
-                LibraryViewToggle(query, onChange = vm::setQuery)
-                LibrarySortMenu(query, onChange = vm::setQuery)
                 var menuOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
@@ -394,10 +389,8 @@ internal fun LibraryFolderAndAlbums(
                     LibraryTab.FOLDER -> LibraryScreen(
                         state,
                         currentUri = currentUri,
-                        onPickPhoto = {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        onPickFile = { rawPicker.launch(arrayOf("*/*")) },
+                        onPickPhoto = pickPhoto,
+                        onPickFile = pickFile,
                         selection = selection,
                         onChooseFolder = choose,
                         onOpen = openFrame,
@@ -410,6 +403,9 @@ internal fun LibraryFolderAndAlbums(
                     )
                     LibraryTab.GALLERY -> GalleryTab(
                         vm = galleryVm,
+                        onPickPhoto = pickPhoto,
+                        onPickFile = pickFile,
+                        onSlideshow = onSlideshow,
                         query = query,
                         onQueryChange = vm::setQuery,
                         currentUri = currentUri,

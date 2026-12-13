@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import com.argentroom.engine.ColorSpace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 
@@ -107,11 +108,18 @@ internal suspend fun computeProofStats(bmp: Bitmap, default: CoroutineDispatcher
         lease.use {
             val w = it.value.width
             val h = it.value.height
-            val row = IntArray(w)
+            val bandRows = encodedBandRows(w, h)
+            val strip = IntArray(w * bandRows)
             var clipped = 0
-            for (y in 0 until h) {
-                it.value.getPixels(row, 0, w, 0, y, w, 1)
-                clipped += countClipped(row, w)
+            withEncodedBitmapRows(it.value) { encoded ->
+                var y = 0
+                while (y < h) {
+                    ensureActive()
+                    val rows = minOf(bandRows, h - y)
+                    encoded.readBand(y, strip, rows)
+                    clipped += countClipped(strip, rows * w)
+                    y += rows
+                }
             }
             ProofStats(w * h, clipped)
         }

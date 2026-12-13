@@ -147,7 +147,7 @@
     <string name="editor_exporting">書き出し中…</string>
     <string name="editor_preview_desc_empty">プレビュー領域。画像はまだ読み込まれていません。</string>
     <string name="editor_preview_desc_compare">ビフォー/アフター比較。境界線をドラッグして比べます。</string>
-    <string name="editor_preview_desc_film" formatted="false">フィルムのプレビュー。ピンチまたはダブルタップでズーム、ズーム中にドラッグするとその範囲をフル解像度でレンダリング、点をタップすると100%粒状ルーペが開きます。</string>
+    <string name="editor_preview_desc_film" formatted="false">フィルムプレビュー。タップで操作部を表示または非表示にします。粒子はルーペで確認できます。</string>
     <string name="editor_preview_action_magnifier" formatted="false">中央で100%粒状ルーペを開く</string>
     <string name="editor_preview_none">プレビューはまだありません</string>
     <string name="editor_histogram">ヒストグラム</string>
@@ -157,8 +157,6 @@
     <string name="editor_decoding">デコード中…</string>
     <string name="editor_rendering">レンダリング中…</string>
     <string name="editor_pill_render_error">レンダリングエラー：%1$s</string>
-    <string name="editor_pill_rendered_in">%1$d msでレンダリング</string>
-    <string name="editor_pill_rendered_in_text">%1$d msでレンダリング</string>
     <string name="editor_pill_error">エラー：%1$s</string>
     <string name="editor_panel_title">%1$sパネル</string>
     <string name="editor_close_panel_named">%1$sパネルを閉じる</string>
@@ -580,6 +578,7 @@
     <string name="editor_hint_output">出力色空間、色域圧縮、エンコード</string>
     <string name="editor_msg_export_failed">この写真を書き出せませんでした。もう一度試すか、小さいサイズや別の形式を選んでください。</string>
     <string name="editor_msg_export_failed_memory">このサイズで書き出すにはメモリが足りません。小さいサイズを選んでください。</string>
+    <string name="editor_msg_export_source_changed">元の写真が変更されたか、読み取れなくなりました。保存はされていません。写真とアクセス権を確認してから、もう一度お試しください。</string>
     <string name="editor_msg_export_failed_raw_preview">このRAWは埋め込みの小さなプレビューとしてしか読み込めなかったため、何も保存されていません。</string>
     <string name="editor_msg_export_failed_raw_memory">このRAWをフル解像度で読み込むための空きメモリが足りないため、何も保存されていません。ほかのアプリを閉じてもう一度お試しください。</string>
     <string name="editor_msg_retry">再試行</string>

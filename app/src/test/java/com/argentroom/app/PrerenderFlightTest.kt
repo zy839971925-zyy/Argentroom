@@ -9,12 +9,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,6 +66,26 @@ class PrerenderFlightTest {
     }
 
     @Test
+    fun validatedEncodedHitCancelsEvenAMatchingFlightAndWaitsForCleanup() = runBlocking {
+        val f = flight()
+        val started = CompletableDeferred<Unit>()
+        val cleaned = AtomicBoolean(false)
+        val render = f.launch("edit-a") {
+            try {
+                started.complete(Unit)
+                awaitCancellation()
+            } finally {
+                cleaned.set(true)
+            }
+        }
+        withTimeout(5_000) { started.await() }
+        assertFalse(withTimeout(5_000) { f.settle("edit-a", encodedHit = true) })
+        assertTrue(render.isCancelled)
+        assertTrue(cleaned.get())
+        assertNull(f.inFlightKey())
+    }
+
+    @Test
     fun aNullKeyCancelsAnyFlight() = runBlocking {
         val f = flight()
         val started = CompletableDeferred<Unit>()
@@ -89,6 +111,72 @@ class PrerenderFlightTest {
         assertTrue(withTimeout(5_000) { second.await() })
         withTimeout(5_000) { first.join() }
         assertTrue(first.isCancelled)
+    }
+
+    @Test
+    fun replacementWaitsUntilNativeCleanupHasReleasedItsSlot() = runBlocking {
+        val f = flight()
+        val active = CompletableDeferred<Unit>()
+        val cleaning = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val old = f.launch("old") {
+            try {
+                active.complete(Unit)
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) {
+                    cleaning.complete(Unit)
+                    release.await()
+                }
+            }
+        }
+        withTimeout(5_000) { active.await() }
+        val successor = f.launch("new") { release.isCompleted }
+        try {
+            withTimeout(5_000) { cleaning.await() }
+            assertFalse(successor.isCompleted)
+        } finally {
+            release.complete(Unit)
+        }
+        assertTrue(withTimeout(5_000) { successor.await() })
+        withTimeout(5_000) { old.join() }
+        assertTrue(old.isCancelled)
+    }
+
+    @Test
+    fun settlingCancelledSuccessorStillWaitsForItsPredecessor() = runBlocking {
+        val f = flight()
+        val active = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val old = f.launch("old") {
+            try {
+                active.complete(Unit)
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) { release.await() }
+            }
+        }
+        withTimeout(5_000) { active.await() }
+        val successor = f.launch("new") { error("slot must still be occupied") }
+        withTimeout(5_000) { successor.cancelAndJoin() }
+        val settling = async(start = CoroutineStart.UNDISPATCHED) { f.settle(null) }
+        try {
+            assertFalse(settling.isCompleted)
+        } finally {
+            release.complete(Unit)
+        }
+        assertFalse(withTimeout(5_000) { settling.await() })
+        assertTrue(old.isCompleted)
+    }
+
+    @Test
+    fun aNewIdleProbeIsRejectedWhileAnExportOwnsTheSlot() = runBlocking {
+        val slot = AtomicBoolean(false)
+        val f = PrerenderFlight(mayStart = slot::get)
+        assertFalse(f.launch("old") { error("must not start under an active export") }.await())
+        assertNull(f.inFlightKey())
+        slot.set(true)
+        assertTrue(f.launch("new") { true }.await())
     }
 
     @Test

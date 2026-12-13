@@ -27,7 +27,7 @@
 
 #ifdef __ANDROID__
 #include <android/asset_manager_jni.h>
-#include <android/bitmap.h>             // nativePackDisplayToBitmap (#289)
+#include "io/bitmap_srgb_android.h"  // NDK bitmap ingress + AndroidBitmapInfo for #289
 #include <android/log.h>
 #include <sys/system_properties.h>   // debug.spektra.dumpparams (dump_marshalled_params)
 #endif
@@ -302,9 +302,8 @@ void log_completed_stage_timing(uint64_t expected_render_id) noexcept {
         return;
     }
     const spk::StageTimingSnapshot& snapshot = spk::stage_timing_snapshot();
-    // 1024: a full export line (every stage + gpu_halation/gpu_dir/gpu_grain/
-    // gpu_fft/gpu_scan notes) overran 512 on SM-S948W and cut gpu_scan mid-token.
-    char timings[1024];
+    // Include per-render filming route counters after the legacy GPU notes.
+    char timings[1536];
     if (spk_stage_timings(timings, sizeof(timings)) > 0) {
         const bool diffusion_ran =
             std::strstr(timings, "camera_diffusion") != nullptr;
@@ -335,7 +334,7 @@ void log_completed_stage_timing(uint64_t expected_render_id) noexcept {
                             static_cast<unsigned long long>(snapshot.render_id), heap);
     }
     if (timing_automation_enabled()) {
-        char json[2048];
+        char json[3072];
         if (spk_stage_timings_json(json, sizeof(json)) > 0) {
             __android_log_print(ANDROID_LOG_INFO, "Spektra",
                                 "stage timings json: %s", json);
@@ -2090,6 +2089,22 @@ JNI(jboolean, nativeReleaseGpuResources)(JNIEnv* env, jclass /*clazz*/) try {
 } catch (...) {
     throw_unknown_cpp_exception(env);
     return JNI_FALSE;
+}
+
+// Input stays private until the complete band sequence succeeds. On a miss
+// ImagePipeline overwrites all rows with the original color-managed path.
+JNI(jboolean, nativeUnpackSrgbBand)(JNIEnv* env, jclass /*clazz*/,
+                                     jobject bitmap, jobject output,
+                                     jint width, jint height, jint firstRow,
+                                     jint rows, jfloatArray terms) {
+#ifdef __ANDROID__
+    return spk::jni::unpack_opaque_srgb_band(
+        env, bitmap, output, width, height, firstRow, rows, terms);
+#else
+    (void)env; (void)bitmap; (void)output; (void)width; (void)height;
+    (void)firstRow; (void)rows; (void)terms;
+    return JNI_FALSE;
+#endif
 }
 
 // #289: pack the engine's display-referred float RGB straight into an

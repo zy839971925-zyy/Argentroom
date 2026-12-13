@@ -56,6 +56,13 @@ add_test(NAME spektra.stats.batched-mt19937-identity
     COMMAND spektra_batched_mt19937_regression)
 set_tests_properties(spektra.stats.batched-mt19937-identity PROPERTIES TIMEOUT 60)
 
+# Context-inclusive band planning, exhaustive odd sizes and margin floors.
+add_executable(spektra_band_partition_regression test_band_partition.cpp)
+target_compile_features(spektra_band_partition_regression PRIVATE cxx_std_17)
+target_include_directories(spektra_band_partition_regression PRIVATE ..)
+add_test(NAME spektra.fast.band-partition COMMAND spektra_band_partition_regression)
+set_tests_properties(spektra.fast.band-partition PROPERTIES TIMEOUT 60)
+
 # R6: Fast render route gate (spk_params.fast_render). Full engine, CPU only (no
 # Vulkan): Exact-route digest == v1.1.0 golden on the reference toolchain (clang 19 +
 # libc++ ship flags; SKIP elsewhere), Fast-vs-Exact CIEDE2000 mean/p99 gates for

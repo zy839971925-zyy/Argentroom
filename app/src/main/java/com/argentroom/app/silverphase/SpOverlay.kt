@@ -114,7 +114,7 @@ internal fun BoxScope.SpOverlayHost(controller: SpOverlayController) {
                     if (item.divider) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(SpStyle.rule))
                     Row(
                         Modifier.fillMaxWidth().height(ROW)
-                            .spClickable(enabled = item.enabled, role = Role.Button) {
+                            .spPressable(enabled = item.enabled, role = Role.Button, pressedScale = 0.985f) {
                                 controller.dismiss(); item.onClick()
                             }
                             .semantics { contentDescription = item.title; if (item.checked) selected = true }

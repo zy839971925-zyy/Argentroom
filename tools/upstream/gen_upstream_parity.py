@@ -125,8 +125,12 @@ def render(pin: dict, manifest: dict) -> str:
         "",
         f"- **Upstream:** [{pin['repository']}]({pin['repository']}) ({pin['license']})",
         f"- **Oracle (numeric contract):** `{o['sha'][:7]}` — {o['subject']} ({o['date']}).",
-        "  Every committed golden reproduces bit-exactly here and only here; the",
-        f"  first diverging child is `{o['drift_child']['sha'][:7]}`.",
+        "  The algorithm pin alone does not identify the profile fit. Reproduce each case with its",
+        f"  recorded assets and options. First diverging algorithm revision: `{o['drift_child']['sha'][:7]}`.",
+        f"- **Colour refit:** [`{pin['assets']['profile_refit_sha'][:7]}`]"
+        f"({pin['repository']}/commit/{pin['assets']['profile_refit_sha']}). "
+        f"**Product assets:** [Silverphase {pin['assets']['silverphase_tag']}]"
+        f"({pin['assets']['silverphase_repository']}/tree/{pin['assets']['silverphase_sha']}/engine).",
         f"- **Reviewed upstream main:** `{r['sha'][:7]}` (tree `{r['tree'][:7]}`) — "
         f"{r['subject']} ({r['date']}), reviewed {r['review_date']}.",
         f"- **Bundled assets:** {manifest['assets']['files']} files under "

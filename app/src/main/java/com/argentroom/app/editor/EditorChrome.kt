@@ -14,7 +14,11 @@ import com.argentroom.app.library.*
 import com.argentroom.app.look.*
 import com.argentroom.app.render.*
 import com.argentroom.app.ui.*
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -64,120 +68,88 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * A compact status pill overlaid in the top-start corner of the preview canvas.
- *
- * Priority: exporting > decoding > rendering > error > idle (last render time or "Ready").
- * Fades in when visible; the idle state auto-fades after 2 s using [animateFloatAsState].
- * Shows a small [SpectraLoadingIndicator] while busy.
+ * Show at most one current action. A completed preview already updates the image; it
+ * must not flash developer timing information during the old pill's fade-out.
  */
 @Composable
 internal fun StatusPill(
     exporting: Boolean,
     rendering: Boolean,
     decoding: Boolean,
-    lastRenderMs: Long?,
     renderErr: String?,
     modifier: Modifier = Modifier,
+    showActivity: Boolean = true,
 ) {
-    // Derive a single status from the priority chain.
-    val pillState: PillState = when {
+    val state = when {
         exporting -> PillState.Busy(stringResource(R.string.editor_exporting))
-        decoding  -> PillState.Busy(stringResource(R.string.editor_decoding))
+        decoding -> PillState.Busy(stringResource(R.string.editor_decoding))
         rendering -> PillState.Busy(stringResource(R.string.editor_rendering))
         renderErr != null -> PillState.Error(renderErr)
-        lastRenderMs != null -> PillState.Done(lastRenderMs)
-        else -> PillState.Hidden
+        else -> null
     }
-
-    // For the idle "Rendered in X ms" state we auto-fade after 2 s.
-    var showIdle by remember { mutableStateOf(false) }
-    LaunchedEffect(lastRenderMs, rendering, exporting, decoding, renderErr) {
-        if (pillState is PillState.Done) {
-            showIdle = true
-            delay(2000)
-            showIdle = false
-        } else {
-            showIdle = false
-        }
-    }
-
-    // C02: the "rendered in N ms" timing is developer information and no longer floats over
-    // the photograph; busy and error states still show.
-    val visible = pillState is PillState.Busy ||
-        pillState is PillState.Error ||
-        (pillState is PillState.Done && showIdle && SHOW_RENDER_TIMING_PILL)
-
-    val pillDesc = when (pillState) {
-        is PillState.Busy  -> pillState.label
-        is PillState.Error -> stringResource(R.string.editor_pill_render_error, pillState.message)
-        is PillState.Done  -> stringResource(R.string.editor_pill_rendered_in, pillState.ms)
-        PillState.Hidden   -> ""
-    }
-
-    AnimatedVisibility(
-        visible = visible,
+    val reduce = com.argentroom.app.silverphase.LocalSpReduceMotion.current
+    AnimatedContent(
+        targetState = state,
         modifier = modifier,
-        enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(180, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
-        exit  = fadeOut(animationSpec = androidx.compose.animation.core.tween(400, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SpektraBrand.scrim.copy(alpha = 0.45f),
-            contentColor = SpektraBrand.onCanvas,
-            modifier = Modifier
-                .wrapContentSize()
-                // One merged node: the spinner + text read as a single polite live status.
-                .semantics(mergeDescendants = true) {
-                    contentDescription = pillDesc
-                    liveRegion = LiveRegionMode.Polite
+        contentKey = { it != null },
+        transitionSpec = {
+            if (reduce) {
+                (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            } else {
+                (fadeIn(tween(180, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)) togetherWith
+                    fadeOut(tween(140, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))).using(null)
+            }
+        },
+        label = "previewStatus",
+    ) { item ->
+        if (item != null) {
+            val error = item is PillState.Error
+            val description = when (item) {
+                is PillState.Busy -> item.label
+                is PillState.Error -> stringResource(R.string.editor_pill_render_error, item.message)
+            }
+            // Match the error container with its *on* colour. The busy scrim has enough
+            // opacity even over a white sky; neither caption relies on the photo for contrast.
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = if (error) MaterialTheme.colorScheme.errorContainer
+                    else SpektraBrand.scrim.copy(alpha = 0.74f),
+                contentColor = if (error) MaterialTheme.colorScheme.onErrorContainer
+                    else SpektraBrand.onCanvas,
+                modifier = Modifier.wrapContentSize().clearAndSetSemantics {
+                    // One polite node, never an outgoing spinner or a duplicate text reading.
+                    if (item == state) {
+                        contentDescription = description
+                        liveRegion = LiveRegionMode.Polite
+                    }
                 },
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                when (pillState) {
-                    is PillState.Busy -> {
-                        SpectraLoadingIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = SpektraBrand.onCanvas,
-                        )
-                        Text(
-                            pillState.label,
-                            fontSize = 12.sp,
-                            color = SpektraBrand.onCanvas,
-                        )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (showActivity && !reduce && item is PillState.Busy) {
+                        SpectraLoadingIndicator(modifier = Modifier.size(18.dp), color = SpektraBrand.onCanvas)
                     }
-                    is PillState.Error -> {
-                        Text(
-                            stringResource(R.string.editor_pill_error, pillState.message),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    is PillState.Done -> {
-                        Text(
-                            stringResource(R.string.editor_pill_rendered_in_text, pillState.ms),
-                            fontSize = 12.sp,
-                            color = SpektraBrand.onCanvas.copy(alpha = 0.85f),
-                        )
-                    }
-                    PillState.Hidden -> { /* not shown */ }
+                    Text(
+                        when (item) {
+                            is PillState.Busy -> item.label
+                            is PillState.Error -> stringResource(R.string.editor_pill_error, item.message)
+                        },
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
     }
 }
 
-/** Internal sealed hierarchy for the status-pill priority logic. */
 private sealed interface PillState {
     data class Busy(val label: String) : PillState
     data class Error(val message: String) : PillState
-    data class Done(val ms: Long) : PillState
-    data object Hidden : PillState
 }
 
 /** A press-scaling icon button used in the top bar. */
@@ -743,6 +715,3 @@ internal fun Modifier.predictiveBackShrink(progress: Float): Modifier =
 
 private const val PREDICTIVE_BACK_SCALE = 0.06f
 private val PREDICTIVE_BACK_DRIFT = 16.dp
-
-
-private const val SHOW_RENDER_TIMING_PILL = false

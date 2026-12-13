@@ -91,6 +91,32 @@ fun scaleBitmapToLongEdge(bmp: Bitmap, longEdge: Int): Bitmap {
     return if (w == bmp.width && h == bmp.height) bmp else Bitmap.createScaledBitmap(bmp, w, h, true)
 }
 
+/** An explicit HDR request must never quietly become a plain JPEG. */
+internal class UltraHdrAttachmentException(cause: Throwable? = null) :
+    IOException("Ultra HDR needs an attached gain map", cause)
+
+/**
+ * A digest authenticates bytes, not the presence of an HDR payload. Previously staged
+ * SDR fallbacks can share this contract; keep float/scene reuse, but skip both encoded
+ * lookup and adoption for this format until the container can be verified reliably.
+ */
+internal val OutputDescriptor.canReuseEncodedArtifact: Boolean
+    get() = format != ExportFormat.ULTRA_HDR
+
+internal inline fun requireGainmapAttachment(
+    attach: () -> HdrGainMap.Result?,
+): HdrGainMap.Result {
+    val result = try {
+        attach()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        throw UltraHdrAttachmentException(failure)
+    }
+    // Flat scenes can legitimately produce a neutral map; headroom is not validity.
+    return result ?: throw UltraHdrAttachmentException()
+}
+
 internal fun attachRenderedGainmap(
     result: SimResult,
     base: Bitmap,
@@ -148,32 +174,48 @@ internal fun attachRenderedGainmap(
  * The gain map's pixels as a Bitmap: ALPHA_8 for a single shared gain, ARGB_8888 (R,G,B gains,
  * opaque alpha) for a per-channel map -- the two layouts android.graphics.Gainmap accepts.
  */
-private fun gainmapContent(computed: HdrGainMap.Result): Bitmap {
+internal fun gainmapContent(computed: HdrGainMap.Result): Bitmap {
     val w = computed.width
     val h = computed.height
-    if (computed.channels == 3) {
-        val a = computed.alpha
-        val pixels = IntArray(w * h) { i ->
-            val o = i * 3
-            (0xFF shl 24) or ((a[o].toInt() and 0xFF) shl 16) or
-                ((a[o + 1].toInt() and 0xFF) shl 8) or (a[o + 2].toInt() and 0xFF)
+    val config = if (computed.channels == 3) Bitmap.Config.ARGB_8888 else Bitmap.Config.ALPHA_8
+    return disposeOnFailure(
+        owned = Bitmap.createBitmap(w, h, config),
+        dispose = { it.recycle() },
+    ) { content ->
+        if (computed.channels == 3) {
+            // Half a MiB (or one unusually wide scanline), not a full-frame IntArray.
+            val rows = encodedBandRows(w, h)
+            val pixels = IntArray(w * rows)
+            val a = computed.alpha
+            var y = 0
+            while (y < h) {
+                val lines = minOf(rows, h - y)
+                var o = y * w * 3
+                for (i in 0 until w * lines) {
+                    pixels[i] = (0xFF shl 24) or ((a[o].toInt() and 0xFF) shl 16) or
+                        ((a[o + 1].toInt() and 0xFF) shl 8) or (a[o + 2].toInt() and 0xFF)
+                    o += 3
+                }
+                content.setPixels(pixels, 0, w, 0, y, w, lines)
+                y += lines
+            }
+        } else {
+            val stride = content.rowBytes
+            if (stride == w) {
+                content.copyPixelsFromBuffer(ByteBuffer.wrap(computed.alpha))
+            } else {
+                // ALPHA_8 may have padding; never interpret those bytes as the next row.
+                val staging = ByteBuffer.allocate(stride * h)
+                for (y in 0 until h) {
+                    staging.position(y * stride)
+                    staging.put(computed.alpha, y * w, w)
+                }
+                staging.rewind()
+                content.copyPixelsFromBuffer(staging)
+            }
         }
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-            setPixels(pixels, 0, w, 0, 0, w, h)
-        }
+        content
     }
-    val content = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
-    // ALPHA_8 rows can be padded, so copy row by row against the bitmap's own stride rather
-    // than assuming rowBytes == width.
-    val rowBytes = content.rowBytes
-    val staging = java.nio.ByteBuffer.allocate(rowBytes * h)
-    for (y in 0 until h) {
-        staging.position(y * rowBytes)
-        staging.put(computed.alpha, y * w, w)
-    }
-    staging.rewind()
-    content.copyPixelsFromBuffer(staging)
-    return content
 }
 
 /**
@@ -181,6 +223,8 @@ private fun gainmapContent(computed: HdrGainMap.Result): Bitmap {
  * Uses scoped storage (MediaStore RELATIVE_PATH + IS_PENDING) on API 29+, and the
  * legacy direct-file + MediaStore insert path below that. Returns the content [Uri].
  *
+ * [onCommitted] runs exactly at confirmed publication, before cancellation can discard a
+ * dispatcher return. Its URI is absent on API 24–28, where the file rename precedes indexing.
  * For TIFF, use [saveSimResultAsTiff] instead — Bitmap.compress has no TIFF support.
  */
 suspend fun saveToGallery(
@@ -190,7 +234,7 @@ suspend fun saveToGallery(
     jpegQuality: Int = 95,
     sourceExif: SourceExif = SourceExif(emptyMap()),
     displayName: String? = null,
-    onCommitted: () -> Unit = {},
+    onCommitted: (Uri?) -> Unit = {},
     /**
      * Invoked with the staged, verified artifact AFTER it has published successfully, so the
      * export cache (#179) can adopt the exact bytes that reached the gallery without re-encoding
@@ -234,9 +278,12 @@ suspend fun saveToGallery(
     }
     ensureExportActive()
 
-    // Ultra HDR: the per-pixel gain map (attachRenderedGainmap) is already on [bmp] when it
-    // reaches here; Bitmap.compress(JPEG) on API 34+ writes it as an Ultra HDR JPEG (SDR base +
-    // gain map + MPF). setGainmap mutated [bmp] in place; its pixel data is untouched.
+    // Reject an absent map before creating a stage, a journal entry or a public row.
+    // A map may be neutral for an SDR scene. This checks the encoder input, not a
+    // device codec's JPEG/R output; verify that separately on the target phone.
+    if (format == ExportFormat.ULTRA_HDR && (Build.VERSION.SDK_INT < 34 || !bmp.hasGainmap())) {
+        throw UltraHdrAttachmentException()
+    }
 
     // EXIF is only writable (via androidx ExifInterface) for JPEG targets. The exported
     // dimensions are taken from the rendered bitmap (post crop/resize/rotate).
@@ -247,8 +294,8 @@ suspend fun saveToGallery(
     // Encode completely into a unique app-private stage. This makes Bitmap.compress(false),
     // EXIF failure, ENOSPC and interruption fail before any public gallery item is visible.
     val stage = File.createTempFile("argentroom-export-", ".${format.ext}.part", ctx.cacheDir)
-    // perf r5: hash the encoded bytes as they are written, so a stage that no EXIF pass rewrites
-    // afterwards is not read back in full just to digest it.
+    // Only PNG publishes the exact encoder bytes. For JPEG (including Ultra HDR), the
+    // EXIF writer changes the file, so hash the finished stage below, not both versions.
     val writeDigest = java.security.MessageDigest.getInstance("SHA-256")
     var writtenBytes = 0L
     try {
@@ -259,14 +306,14 @@ suspend fun saveToGallery(
                 override fun write(value: Int) {
                     ensureExportActive()
                     fileOutput.write(value)
-                    writeDigest.update(value.toByte())
+                    if (!writeExif) writeDigest.update(value.toByte())
                     writtenBytes++
                 }
 
                 override fun write(buffer: ByteArray, offset: Int, length: Int) {
                     ensureExportActive()
                     fileOutput.write(buffer, offset, length)
-                    writeDigest.update(buffer, offset, length)
+                    if (!writeExif) writeDigest.update(buffer, offset, length)
                     writtenBytes += length
                     ensureExportActive()
                 }
@@ -345,7 +392,7 @@ suspend fun saveSimResultAsTiff(
     result: SimResult,
     descriptor: OutputDescriptor,
     displayName: String? = null,
-    onCommitted: () -> Unit = {},
+    onCommitted: (Uri?) -> Unit = {},
     /**
      * Invoked with the staged, verified artifact AFTER it has published successfully, so the
      * export cache (#179) can adopt the exact bytes that reached the gallery without re-encoding
@@ -459,7 +506,7 @@ internal fun publishCachedExport(
     displayName: String,
     mime: String,
     isCancelled: () -> Boolean = { false },
-    onCommitted: () -> Unit = {},
+    onCommitted: (Uri?) -> Unit = {},
 ): Uri = publishStagedToGallery(
     ctx,
     EncodedArtifact(entry.payload, entry.bytes, entry.sha256),
@@ -476,7 +523,7 @@ private fun publishStagedToGallery(
     name: String,
     mime: String,
     isCancelled: () -> Boolean = { false },
-    onCommitted: () -> Unit = {},
+    onCommitted: (Uri?) -> Unit = {},
 ): Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
     publishStagedImage(
         ctx,
@@ -484,7 +531,7 @@ private fun publishStagedToGallery(
         name,
         mime,
         isCancelled,
-        onPublished = { onCommitted() },
+        onPublished = onCommitted,
     )
 } else {
     publishLegacyArtifact(ctx, artifact, name, mime, isCancelled, onCommitted)
@@ -498,7 +545,7 @@ private fun publishLegacyArtifact(
     requestedName: String,
     mime: String,
     isCancelled: () -> Boolean = { false },
-    onCommitted: () -> Unit = {},
+    onCommitted: (Uri?) -> Unit = {},
 ): Uri {
     fun ensureExportActive() {
         if (isCancelled()) throw CancellationException("legacy export publication cancelled")
@@ -541,7 +588,9 @@ private fun publishLegacyArtifact(
         // Rename is the legacy publication linearization point. A late cancellation must
         // not turn the already-visible file into a retryable duplicate.
         destinationCommitted = true
-        onCommitted()
+        // There is no content URI until indexing below. A committed legacy file must
+        // count immediately, but a missing index must not become a shareable file:// URI.
+        onCommitted(null)
         val finalArtifact = EncodedArtifact.fromCompletedFile(destination)
         check(finalArtifact.length == artifact.length && finalArtifact.sha256 == artifact.sha256) {
             "legacy export changed during commit"
@@ -649,7 +698,7 @@ suspend fun saveLinearInputAsTiff32f(
     image: LinearImage,
     descriptor: OutputDescriptor,
     displayName: String? = null,
-    onCommitted: () -> Unit = {},
+    onCommitted: (Uri?) -> Unit = {},
 ): Uri {
     require(descriptor.format == ExportFormat.SCENE_LINEAR_TIFF &&
         descriptor.reference == OutputReference.SCENE_REFERRED &&
@@ -719,7 +768,7 @@ suspend fun saveSimResultAsPng16(
     result: SimResult,
     descriptor: OutputDescriptor,
     displayName: String? = null,
-    onCommitted: () -> Unit = {},
+    onCommitted: (Uri?) -> Unit = {},
     /**
      * Invoked with the staged, verified artifact AFTER it has published successfully, so the
      * export cache (#179) can adopt the exact bytes that reached the gallery without re-encoding

@@ -5,8 +5,7 @@ engine changes is unusual: **numbers before opinions**. Read this before opening
 
 ## The one rule that governs everything
 
-The Strict Exact CPU route must stay bit-exact against the pinned Python oracle. "Bit-exact" here
-means within the declared tolerance (`max_abs <= 1e-4`, `rms <= 1e-5`) **and** byte-identical across
+The Strict Exact CPU route must match the pinned Python oracle within the declared tolerance (`max_abs <= 1e-4`, `rms <= 1e-5`) and stay byte-identical across
 worker counts for the same build. It does not mean identical bytes across CPU architectures or
 compiler flags — `-ffast-math` reassociates, and that is expected.
 
@@ -19,8 +18,8 @@ Read [`docs/EXECUTION_INDEX.md`](docs/EXECUTION_INDEX.md). It declares which doc
 authority and which are historical evidence. Dated files (`*_2026-*`, `AUDIT.md`) record what was
 true when written; they are not a work queue.
 
-Live work is tracked in GitHub Issues. See `docs/agents/issue-tracker.md` (git history)
-for the protocol and `docs/agents/triage-labels.md` (git history) for labels.
+Check the [Argentroom issue tracker](https://github.com/zy839971925-zyy/Argentroom/issues) first.
+Do not treat a historical upstream ticket as a current request for this fork.
 
 ## Toolchain
 
@@ -33,12 +32,15 @@ for the protocol and `docs/agents/triage-labels.md` (git history) for labels.
 | Build tools | 36.0.0 |
 
 ```bash
-sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+sdkmanager "platforms;android-37.0" "platforms;android-36" "platform-tools" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
 ```
 
 ## Running the gates
 
 ```bash
+# Portable source checks (Python 3.11+, Bash)
+bash tools/ci/source_checks.sh
+
 # JVM unit tests and lint
 ./gradlew :app:testDebugUnitTest :app:lint
 
@@ -46,15 +48,15 @@ sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
 ./gradlew :app:assembleDebug
 
 # The engine parity suite — the real gate. Runs on the host g++ toolchain.
-tools/parity/run_engine_parity.sh /tmp/parity-out
+bash tools/parity/run_engine_parity.sh /tmp/parity-out
 
 # The second leg, at the flags the release APK actually ships with
 SPK_PARITY_EXTRA_FLAGS="-O3 -ffast-math -fno-finite-math-only" \
-  tools/parity/run_engine_parity.sh /tmp/parity-ship
+  bash tools/parity/run_engine_parity.sh /tmp/parity-ship
 ```
 
-Both legs must pass. CI runs them as a matrix because the release APK's numerics were otherwise
-never gated.
+Both legs must pass. See the [manual CI workflow](.github/workflows/ci.yml) and its
+[release counterpart](.github/workflows/release.yml). Read per-case skips separately.
 
 ## Things that will fail review
 
@@ -80,12 +82,13 @@ If you touch `engine/.../gpu/`, two hard-won rules apply:
 2. **Never silently clamp what the oracle does not clamp.** If the GPU cannot hold a parameter range
    inside the tolerance band, refuse the request and let the CPU render it.
 
-## The committed debug.keystore
+## Test signing
 
-`debug.keystore` in the repo root is the standard public Android debug key, committed on
-purpose so debug builds and the CI smoke builds are signed the same way on every machine (CI
-checks its SHA-256). It is not a secret and never signs a release; please don't report it as a
-leaked key.
+Some Git checkouts include a public `debug.keystore` fixture for repeat installs across
+development machines. In source archives without that file, Android Gradle Plugin uses its
+normal machine-local debug key. Both `debug` and `optimized` are **test builds**. They cannot
+upgrade an official release. Use a separate test device and back up your work
+before changing signers. Never copy a release key into the repository.
 
 ## Commits and pull requests
 

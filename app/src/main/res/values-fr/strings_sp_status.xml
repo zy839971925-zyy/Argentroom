@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_export">Exporter</string>
+    <string name="sp_state_exporting">Export en cours</string>
+    <string name="sp_state_failed">Échec du développement</string>
+    <string name="sp_state_off">Non</string>
+    <string name="sp_state_on">Oui</string>
+    <string name="sp_state_original">Original</string>
+    <string name="sp_state_preview">Aperçu ajusté</string>
+    <string name="sp_state_processing">Traitement</string>
+    <string name="sp_state_reading">Lecture</string>
+    <string name="sp_more_tools_title">Outils</string>
+    <string name="sp_more_tools_caption">Modifier cette recette.</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_show_photo">この写真でプレビュー</string>
+    <string name="studio_show_boxes">パッケージを表示</string>
+    <string name="studio_photo_caption">写真プレビュー · 粒子なし</string>
+    <string name="studio_photo_paused">プレビュー不可 · パッケージを表示中</string>
+    <string name="studio_photo_proof">写真のプレビュー</string>
+</resources>

@@ -2,14 +2,8 @@
 
 ## Supported versions
 
-| Version | Supported |
-|---|---|
-| 0.10.x | Yes — current development line |
-| < 0.10 | No |
-
 Only builds published on the [Releases](https://github.com/zy839971925-zyy/Argentroom/releases)
-page are supported. CI artifacts are development evidence, not production-signed releases, and are
-not covered by this policy.
+page are supported. Workflow artifacts, preflight candidates and local builds are not public releases.
 
 ## Reporting a vulnerability
 
@@ -38,17 +32,16 @@ no account to compromise. Realistic reports concern:
   is in [the storage contract](docs/MAINTAINERS.md#storage-and-publication).
 - **The JNI boundary.** Buffer lifetime, cancellation, and use-after-free across the native seam are
   in scope. The contract is in [the native boundary contract](docs/MAINTAINERS.md#native-boundary-and-lifetime).
-- **Release integrity.** Signing, the update advisory path
-  ([the updater contract](docs/MAINTAINERS.md#updater)), and anything that would let an
-  unofficial build present as official.
+- **Release integrity.** Signing and [official update identity](docs/MAINTAINERS.md#privacy-and-updates).
+  Only the manual release path may publish an official build.
 
 Out of scope: rendering that you disagree with aesthetically, performance, and reports produced by
 scanners without a demonstrated impact on this app.
 
 ## What the project already does
 
-Release builds are signed only inside a protected CI environment that requires maintainer approval;
-the workflow refuses to fall back to the debug key. Candidate identity is bound to source, version,
-run ID, artifact digests, both SPDX documents, and the runtime classpath, and installed-byte
-identity is proved on a device before publication. Sanitizer jobs (ASan, UBSan, TSan) and a fuzz
-job run over the native decoders in CI.
+The [manual workflow](.github/workflows/release.yml) separates unsigned checks, protected
+signing and publication. A production signer must match the previous public certificate.
+Before publication the workflow checks the installed APK against the signed candidate on an
+emulator. See [the release checklist](docs/RELEASE_CHECKLIST.md) for owner approvals,
+device checks and the exact public assets.

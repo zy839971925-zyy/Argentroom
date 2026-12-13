@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_photo_heading">今回の書き出し（1枚）</string>
+    <string name="diag_photo_running">写真を書き出し中…</string>
+    <string name="diag_photo_cancelled">書き出しをキャンセルしました。保存時間の記録はありません。</string>
+    <string name="diag_photo_failed">書き出しに失敗しました。保存時間の記録はありません。</string>
+    <string name="diag_photo_unconfirmed">保存結果を確認できません。再試行する前にギャラリーを確認してください。</string>
+    <string name="diag_photo_untimed">保存しました。時間の記録はありません。</string>
+    <string name="diag_photo_title">書き出し開始から保存まで</string>
+    <string name="diag_photo_note">保存完了までの時間です。ギャラリーへの反映が遅れることがあります。</string>
+    <string name="diag_photo_file">保存済みファイルを再利用</string>
+    <string name="diag_photo_reuse">レンダリング結果を再利用</string>
+    <string name="diag_photo_new">新たにレンダリング</string>
+    <string name="diag_photo_scene">フィルムシミュレーションなし</string>
+    <string name="diag_photo_joined">同じ編集内容の事前レンダリングを待ちました。</string>
+    <string name="diag_photo_details">内訳を表示</string>
+    <string name="diag_photo_less">内訳を閉じる</string>
+    <string name="diag_photo_decoded">デコード後のサイズ</string>
+    <string name="diag_photo_rendered">フィルム処理後のサイズ</string>
+    <string name="diag_photo_output">保存画像</string>
+    <string name="diag_photo_no_size">ファイルの再利用時は画像サイズを読み取りません。</string>
+    <string name="diag_photo_prepare">準備とキャッシュの検索</string>
+    <string name="diag_photo_wait">前の処理の待機</string>
+    <string name="diag_photo_read">デコードとメタデータ</string>
+    <string name="diag_photo_render">フィルム処理</string>
+    <string name="diag_photo_finish">色調整・HDR・仕上げ</string>
+    <string name="diag_photo_cache">レンダリングキャッシュの書き込み</string>
+    <string name="diag_photo_write">エンコードと保存</string>
+    <string name="diag_photo_after">保存後の処理（計測外）</string>
+    <string name="diag_photo_seconds">%1$s 秒</string>
+    <string name="diag_photo_pixels">%1$d × %2$d</string>
+</resources>

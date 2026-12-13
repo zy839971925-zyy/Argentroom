@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "gpu/vulkan_compute.h"
@@ -331,6 +332,21 @@ void residency_case() {
     std::printf("  residency: worst |resident - non-resident| = %.3e\n", worst);
     check(worst == 0.0, "residency changes where the bytes live and nothing else");
 
+    // Two consecutive resident passes use the same descriptor set but
+    // opposite ping-pong halves. If log10 reuses develop's bindings it
+    // reads the original input and the caller receives the stale plane.
+    std::vector<float> expected(src.size()), chained(src.size());
+    spk::gpu::FilmingStageDiagnostics log{};
+    const bool staged = spk::gpu::exposure_log10(back.data(), expected.data(), w, h, &log);
+    const bool opened = spk::gpu::frame_open(src.data(), w, h, &fo);
+    const bool ran = opened &&
+        spk::gpu::filming_develop(nullptr, npix, w, h, axis.data(), curve.data(), n, nullptr, &d1) &&
+        d1.resident && spk::gpu::exposure_log10(nullptr, nullptr, w, h, &log) &&
+        log.resident && spk::gpu::frame_close_f32(chained.data(), &fc);
+    if (opened && !ran) spk::gpu::frame_discard();
+    check(staged && ran && chained == expected,
+          "resident develop -> log10 reads the newly flipped plane exactly");
+
     // And it must fail closed: a second open without a close is a caller bug,
     // and silently reusing the plane would render the previous frame's image.
     spk::gpu::FrameDiagnostics f2{};
@@ -404,6 +420,62 @@ void boost_case(const char* label, double boost_ev, double boost_range,
     check(moved, "the CPU reference actually boosted something");
     check(max_abs <= 1e-4 * std::max(peak, 1.0), label);
 }
+
+void protected_resident_boost_case() {
+    constexpr int w = 31, h = 9;
+    for (double peak : {0.75, 0.0}) {
+        std::vector<double> src(w * h * 3, peak);
+        src.front() = -0.125;  // A zero maximum needs the CPU's explicit clear.
+        std::vector<double> out(src.size(), -1.0);
+        spk::gpu::FrameDiagnostics fd{};
+        spk::gpu::FilmingStageDiagnostics d{};
+        const bool opened = spk::gpu::frame_open(src.data(), w, h, &fd);
+        const bool ok = opened && spk::gpu::highlight_boost(nullptr, w, h, 0.6, 0.3, 4.0, &d);
+        const bool closed = opened && spk::gpu::frame_close(out.data(), &fd);
+        if (opened && !closed) spk::gpu::frame_discard();
+        check(closed && out == src && (peak > 0.0 ? ok && d.resident && d.engaged : !ok),
+              peak > 0.0 ? "protected positive maximum keeps the resident plane without replay"
+                         : "zero maximum still refuses without flipping the resident plane");
+    }
+}
+
+#if defined(SPK_ENABLE_VULKAN) && !defined(__ANDROID__)
+// Let a preview overwrite the shared reduction table after the first
+// dispatch. No sleeps, timing assumptions or races in the test itself.
+void concurrent_boost_case() {
+    constexpr int w = 101, h = 13;
+    static bool preview_ok;
+    auto interleave = [] {
+        std::thread preview([] {
+            std::vector<double> other(w * h * 3, 13.0);
+            spk::gpu::FilmingStageDiagnostics d{};
+            preview_ok = spk::gpu::highlight_boost(other.data(), w, h, 0.6, 0.3, 0.4, &d) &&
+                         d.engaged && !d.resident;
+        });
+        preview.join();
+    };
+    const std::vector<double> input(w * h * 3, 4.5);
+    auto reference = input;
+    spk::gpu::FilmingStageDiagnostics d{};
+    const bool baseline = spk::gpu::highlight_boost(reference.data(), w, h, 0.6, 0.3, 0.4, &d);
+    for (bool resident : {false, true}) {
+        auto result = input;
+        spk::gpu::FrameDiagnostics fd{};
+        const bool ready = !resident || spk::gpu::frame_open(input.data(), w, h, &fd);
+        preview_ok = false;
+        spk::gpu::set_after_boost_max_for_testing(interleave);
+        const bool ok = ready && spk::gpu::highlight_boost(
+            resident ? nullptr : result.data(), w, h, 0.6, 0.3, 0.4, &d);
+        spk::gpu::set_after_boost_max_for_testing(nullptr);
+        const bool closed = !resident || (ready && spk::gpu::frame_close(result.data(), &fd));
+        if (!closed && ready) spk::gpu::frame_discard();
+        check(baseline && reference != input && preview_ok && ok && d.resident == resident &&
+                  closed && result == reference,
+              resident ? "resident boost retains its own maximum across a concurrent preview"
+                       : "staged boost retains its own maximum across a concurrent preview");
+    }
+}
+#endif
 
 // TWO-INPUT BLENDS (#222). The diffusion resolve and the unsharp mask.
 //
@@ -665,6 +737,10 @@ int main() {
     blend_case("diffusion resolve, p_s 0.35", false, 0.35);
     blend_case("unsharp mask, amount 0.8", true, 0.8);
     boost_case("protect_ev far above the maximum (identity)", 1.0, 0.5, 12.0, false);
+    protected_resident_boost_case();
+#if defined(SPK_ENABLE_VULKAN) && !defined(__ANDROID__)
+    concurrent_boost_case();
+#endif
     residency_case();
     refusal_cases();
 

@@ -673,7 +673,7 @@ internal fun AppRoot(
                             // the photo in the editor steps to the next or previous frame the
                             // user was looking at.
                             PhotoBrowse.frames = frames.map {
-                                BrowseFrame(it.documentUri, it.isRaw)
+                                it.browseFrame()
                             }
                             // The same dispatch as a shared or picked file: the editor
                             // consumes it once it is the top entry again. Popping (not

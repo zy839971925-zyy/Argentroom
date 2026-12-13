@@ -17,6 +17,7 @@
 
 #include "gaussian_hwy.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -252,6 +253,78 @@ void gaussian_iir_plane(float* img, int w, int h, float sigma) {
 }
 
 }  // namespace
+
+// Same filter and boundary conditions as gaussian_iir_plane with f32 storage
+// and f64 feedback. Each lane is an independent scanline: no recurrence is
+// split between workers. Read directly from src and add directly to dst so
+// each signed lobe needs neither a frame copy nor a separate accumulation pass.
+void fast::yvv_add(const float* src, float* dst, float* work, int w, int h,
+                   double sigma, double weight) {
+    if (w <= 0 || h <= 0 || !(sigma >= kSmallSigmaMax) || weight == 0.0) return;
+    const YvvCoeffs c = yvv_coeffs(sigma);
+    auto step = [&](float x, double& a, double& b, double& d) {
+        const double v = c.B * x + c.B1 * a + c.B2 * b + c.B3 * d;
+        d = b; b = a; a = v;
+        return v;
+    };
+
+    // Transpose only eight rows per worker. The final partial strip has
+    // unused private lanes; only the valid rows are ever read or written.
+    constexpr int rows = 8;
+    parallel_for_weighted(0, 1 + (h - 1) / rows, 4LL * w * rows, [&](int lo, int hi) {
+        double p1[rows], p2[rows], p3[rows];
+        std::vector<float> buf(static_cast<size_t>(w) * rows);
+        for (int block = lo; block < hi; ++block) {
+            const int y = block * rows;
+            const int count = std::min(rows, h - y);
+            for (int i = 0; i < count; ++i) {
+                const float* r = src + static_cast<size_t>(y + i) * w;
+                for (int x = 0; x < w; ++x) buf[static_cast<size_t>(x) * rows + i] = r[x];
+            }
+            for (int i = 0; i < rows; ++i) p1[i] = p2[i] = p3[i] = buf[i];
+            for (int x = 0; x < w; ++x) {
+                float* r = buf.data() + static_cast<size_t>(x) * rows;
+                for (int i = 0; i < rows; ++i)
+                    r[i] = static_cast<float>(step(r[i], p1[i], p2[i], p3[i]));
+            }
+            const float* last = buf.data() + static_cast<size_t>(w - 1) * rows;
+            for (int i = 0; i < rows; ++i) p1[i] = p2[i] = p3[i] = last[i];
+            for (int x = w - 1; x >= 0; --x) {
+                float* r = buf.data() + static_cast<size_t>(x) * rows;
+                for (int i = 0; i < rows; ++i)
+                    r[i] = static_cast<float>(step(r[i], p1[i], p2[i], p3[i]));
+            }
+            for (int i = 0; i < count; ++i) {
+                float* r = work + static_cast<size_t>(y + i) * w;
+                for (int x = 0; x < w; ++x) r[x] = buf[static_cast<size_t>(x) * rows + i];
+            }
+        }
+    });
+
+    // Keep the three vertical feedback arrays together in L1.
+    constexpr int cols = 256;
+    parallel_for_weighted(0, 1 + (w - 1) / cols, 4LL * h * cols, [&](int lo, int hi) {
+        double p1[cols], p2[cols], p3[cols];
+        for (int block = lo; block < hi; ++block) {
+            const int x = block * cols;
+            const int n = std::min(cols, w - x);
+            for (int i = 0; i < n; ++i) p1[i] = p2[i] = p3[i] = work[x + i];
+            for (int y = 0; y < h; ++y) {
+                float* r = work + static_cast<size_t>(y) * w + x;
+                for (int i = 0; i < n; ++i)
+                    r[i] = static_cast<float>(step(r[i], p1[i], p2[i], p3[i]));
+            }
+            const float* last = work + static_cast<size_t>(h - 1) * w + x;
+            for (int i = 0; i < n; ++i) p1[i] = p2[i] = p3[i] = last[i];
+            for (int y = h - 1; y >= 0; --y) {
+                const float* r = work + static_cast<size_t>(y) * w + x;
+                float* out = dst + static_cast<size_t>(y) * w + x;
+                for (int i = 0; i < n; ++i)
+                    out[i] += static_cast<float>(weight * step(r[i], p1[i], p2[i], p3[i]));
+            }
+        }
+    });
+}
 
 void gaussian_blur_plane(float* img, int w, int h, float sigma, float truncate) {
     if (sigma <= 0.0f || w <= 0 || h <= 0) return;

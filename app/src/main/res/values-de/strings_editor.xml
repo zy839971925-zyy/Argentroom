@@ -149,7 +149,7 @@
     <string name="editor_exporting">Wird exportiert…</string>
     <string name="editor_preview_desc_empty">Vorschaufläche. Noch kein Bild geladen.</string>
     <string name="editor_preview_desc_compare">Vorher-Nachher-Vergleich. Zieh den Teiler, um zu vergleichen.</string>
-    <string name="editor_preview_desc_film" formatted="false">Filmvorschau. Auseinanderziehen oder doppeltippen zum Zoomen, im Zoom ziehen, um diesen Bereich in voller Auflösung zu rendern, auf einen Punkt tippen, um die 100-%-Kornlupe zu öffnen.</string>
+    <string name="editor_preview_desc_film" formatted="false">Filmvorschau. Tippen blendet die Steuerung ein oder aus. Die Lupe zeigt das Korn.</string>
     <string name="editor_preview_action_magnifier" formatted="false">100-%-Kornlupe in der Mitte öffnen</string>
     <string name="editor_preview_none">Noch keine Vorschau</string>
     <string name="editor_histogram">Histogramm</string>
@@ -159,8 +159,6 @@
     <string name="editor_decoding">Wird dekodiert…</string>
     <string name="editor_rendering">Wird gerendert…</string>
     <string name="editor_pill_render_error">Renderfehler: %1$s</string>
-    <string name="editor_pill_rendered_in">Gerendert in %1$d ms</string>
-    <string name="editor_pill_rendered_in_text">Gerendert in %1$d ms</string>
     <string name="editor_pill_error">Fehler: %1$s</string>
     <string name="editor_panel_title">Panel %1$s</string>
     <string name="editor_close_panel_named">Panel %1$s schließen</string>
@@ -582,6 +580,7 @@
     <string name="editor_hint_output">Ausgabefarbraum, Gamut-Kompression und Kodierung</string>
     <string name="editor_msg_export_failed">Das Foto konnte nicht exportiert werden. Versuche es erneut oder wähle eine kleinere Größe oder ein anderes Format.</string>
     <string name="editor_msg_export_failed_memory">Nicht genug Speicher für den Export in dieser Größe. Wähle eine kleinere Größe.</string>
+    <string name="editor_msg_export_source_changed">Das Original wurde geändert oder ist nicht mehr verfügbar. Es wurde nichts gespeichert. Prüfe das Foto und den Zugriff und versuche es erneut.</string>
     <string name="editor_msg_export_failed_raw_preview">Diese RAW-Datei konnte nur als kleine eingebettete Vorschau gelesen werden, daher wurde nichts gespeichert.</string>
     <string name="editor_msg_export_failed_raw_memory">Nicht genug freier Speicher, um diese RAW-Datei in voller Auflösung zu lesen, daher wurde nichts gespeichert. Schließe andere Apps und versuche es erneut.</string>
     <string name="editor_msg_retry">Erneut versuchen</string>

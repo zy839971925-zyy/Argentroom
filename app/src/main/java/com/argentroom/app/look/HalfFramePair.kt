@@ -196,9 +196,13 @@ internal suspend fun runHalfFramePairExport(
     BatchExportTracker.publish(BatchExportProgress(1, 0, 0, first.name, finished = false, pair = true))
     try {
         try {
-            published = exportPair(app, engine, first, second, options, keepGps) { committed = true }
+            published = exportPair(app, engine, first, second, options, keepGps) { uri ->
+                committed = true
+                published = uri
+            }
         } catch (cancel: CancellationException) {
-            throw cancel
+            // The provider may have committed before prompt dispatcher-return cancellation.
+            if (!committed) throw cancel
         } catch (t: Throwable) {
             failure = t
             Diag.w("half-frame pair export failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -230,7 +234,7 @@ internal suspend fun runHalfFramePairExport(
             bitmap = null,
             totalMs = elapsed,
             phases = ExportPhaseSnapshot(0L, 0L, 0L, 0L, 0L, 0L),
-            publishedUri = published?.toString(),
+            publishedUri = published?.toString().shareableGalleryUri(),
             publishedMimeType = options.format.mime,
         )
     }
@@ -243,7 +247,7 @@ private suspend fun exportPair(
     second: HalfFrameSource,
     options: ExportOptions,
     keepGps: Boolean,
-    onCommitted: () -> Unit,
+    onCommitted: (Uri?) -> Unit,
 ): Uri {
     val io = ProcessDispatchers.io
     val firstState = ParamsState().also { Presets.decode(first.params, it) }

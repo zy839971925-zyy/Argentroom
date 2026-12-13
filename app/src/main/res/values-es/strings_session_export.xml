@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_photo_heading">Una foto · esta sesión</string>
+    <string name="diag_photo_running">Exportando foto…</string>
+    <string name="diag_photo_cancelled">Exportación cancelada. No se midió el guardado.</string>
+    <string name="diag_photo_failed">Falló la exportación. No se midió el guardado.</string>
+    <string name="diag_photo_unconfirmed">Guardado sin confirmar. Revisa la galería antes de volver a intentarlo.</string>
+    <string name="diag_photo_untimed">Guardada. Sin datos de tiempo.</string>
+    <string name="diag_photo_title">De exportar a guardar</string>
+    <string name="diag_photo_note">El tiempo termina al guardar. La galería puede tardar en actualizarse.</string>
+    <string name="diag_photo_file">Archivo reutilizado</string>
+    <string name="diag_photo_reuse">Procesado reutilizado</string>
+    <string name="diag_photo_new">Nuevo procesado</string>
+    <string name="diag_photo_scene">Sin simulación de película</string>
+    <string name="diag_photo_joined">Se esperó al procesado previo de esta edición.</string>
+    <string name="diag_photo_details">Ver desglose</string>
+    <string name="diag_photo_less">Ocultar desglose</string>
+    <string name="diag_photo_decoded">Tamaño decodificado</string>
+    <string name="diag_photo_rendered">Tamaño procesado</string>
+    <string name="diag_photo_output">Imagen guardada</string>
+    <string name="diag_photo_no_size">Al reutilizar el archivo no se leen sus dimensiones.</string>
+    <string name="diag_photo_prepare">Preparación y búsqueda</string>
+    <string name="diag_photo_wait">Espera de tareas previas</string>
+    <string name="diag_photo_read">Decodificación y metadatos</string>
+    <string name="diag_photo_render">Simulación de película</string>
+    <string name="diag_photo_finish">Color, HDR y acabado</string>
+    <string name="diag_photo_cache">Caché del procesado</string>
+    <string name="diag_photo_write">Codificación y guardado</string>
+    <string name="diag_photo_after">Tras guardar · no incluido</string>
+    <string name="diag_photo_seconds">%1$s s</string>
+    <string name="diag_photo_pixels">%1$d × %2$d</string>
+</resources>

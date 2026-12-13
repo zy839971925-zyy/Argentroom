@@ -15,6 +15,7 @@
 package com.argentroom.app.silverphase
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -30,11 +31,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -164,17 +169,39 @@ internal fun SpFloatingPanel(
     actions: @Composable RowScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit,
 ) {
+    // Only the grip changes shape. The touch strip, panel bounds, and
+    // drag velocity still follow the gesture directly, even mid-transition.
+    val reduce = LocalSpReduceMotion.current
+    var dragging by remember(drag) { mutableStateOf(false) }
+    val grip = animateFloatAsState(
+        if (dragging) 1f else 0f,
+        when {
+            reduce -> SpMotion.snap()
+            dragging -> SpMotion.pressIn()
+            else -> SpMotion.smooth028(0.001f)
+        },
+        label = "panelGrip",
+    )
     val dragMod = Modifier.pointerInput(drag) {
         detectVerticalDragGestures(
-            onDragStart = { drag.start() },
-            onDragEnd = { drag.end() },
-            onDragCancel = { drag.end() },
+            onDragStart = { dragging = true; drag.start() },
+            onDragEnd = { dragging = false; drag.end() },
+            onDragCancel = { dragging = false; drag.end() },
         ) { ch, dy -> ch.consume(); drag.drag(dy, ch.uptimeMillis) }
     }
     Column(modifier.fillMaxSize().nestedScroll(drag.nestedScroll)) {
         // 14dp strip with the 28x3 capsule (the strip's touch height is padded to 20dp).
         Box(Modifier.fillMaxWidth().height(SpDesign.panelGrip + 6.dp).then(dragMod), contentAlignment = Alignment.Center) {
-            Box(Modifier.width(28.dp).height(3.dp).background(SpStyle.primary.copy(alpha = 0.25f), RoundedCornerShape(1.5.dp)))
+            Box(
+                Modifier.width(28.dp).height(3.dp)
+                    .graphicsLayer {
+                        val p = SpControlFeedback.fraction(if (dragging) 1f else 0f, grip.value, reduce)
+                        scaleX = if (reduce) 1f else 1f + 0.40f * p
+                        scaleY = if (reduce) 1f else 1f + 0.25f * p
+                        alpha = 0.25f + 0.38f * p
+                    }
+                    .background(SpStyle.primary, RoundedCornerShape(1.5.dp)),
+            )
         }
         Row(
             Modifier.fillMaxWidth().height(SpDesign.hitSize).padding(end = SpDesign.unit),

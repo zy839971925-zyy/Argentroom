@@ -37,9 +37,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import com.argentroom.app.masks.LocalAdjustment
-import com.argentroom.app.masks.MaskCompositor
 import com.argentroom.engine.AppRenderOutcome
 import com.argentroom.engine.RenderKind
 import com.argentroom.engine.SimResult
@@ -153,21 +151,13 @@ internal fun batchSourceKind(name: String, mimeType: String?): SourceKind? =
     when (detectSourceKind(name, mimeType)) {
         SourceFileKind.PHOTO -> SourceKind.PHOTO
         SourceFileKind.RAW -> SourceKind.RAW
-        SourceFileKind.VIDEO, SourceFileKind.MCRAW -> null
+        SourceFileKind.VIDEO, SourceFileKind.MCRAW, SourceFileKind.UNSUPPORTED -> null
     }
 
 /** Resolve picked URIs into batch sources, dropping the ones a batch cannot render. */
 internal fun resolveBatchSources(context: Context, uris: List<Uri>): List<BatchExportSource> =
     uris.distinct().mapNotNull { uri ->
-        val resolver = context.contentResolver
-        val name = runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-            ?: uri.lastPathSegment?.substringAfterLast('/')
-            ?: "photo"
-        val mime = runCatching { resolver.getType(uri) }.getOrNull()
+        val (name, mime) = readSourceMetadata(context.contentResolver, uri)
         batchSourceKind(name, mime)?.let { BatchExportSource(uri, name, it) }
     }
 
@@ -232,11 +222,17 @@ internal suspend fun runBatchExport(
                 lastPublished = exportBatchPhoto(
                     context, engine, source, edits, resolvedOptions, keepGps, index, total, fastNoise, fastRender,
                     onDecodeFailure, onImageDecoded,
-                ) { committed = true }
+                ) { uri ->
+                    committed = true
+                    lastPublished = uri
+                }
                 done++
             } catch (cancel: CancellationException) {
-                if (committed) done++
-                throw cancel
+                if (!committed) throw cancel
+                done++
+                // Cancellation cannot undo a provider commit. Stop before the next image,
+                // but do not misreport a fully published batch as cancelled on its final frame.
+                if (index != sources.lastIndex) throw cancel
             } catch (failure: Throwable) {
                 if (committed) done++ else failed++
                 Diag.w("batch export: photo ${index + 1} of $total failed: ${failure.javaClass.simpleName}")
@@ -271,7 +267,7 @@ internal suspend fun runBatchExport(
             bitmap = null,
             totalMs = elapsed,
             phases = ExportPhaseSnapshot(0L, 0L, 0L, 0L, 0L, 0L),
-            publishedUri = lastPublished?.toString(),
+            publishedUri = lastPublished?.toString().shareableGalleryUri(),
             publishedMimeType = options.format.mime,
         )
     }
@@ -295,7 +291,7 @@ private suspend fun exportBatchPhoto(
     fastRender: Boolean,
     onDecodeFailure: ((Throwable) -> Unit)?,
     onImageDecoded: ((ParamsState, Float) -> Unit)?,
-    onCommitted: () -> Unit,
+    onCommitted: (Uri?) -> Unit,
 ): Uri {
     val app = context.applicationContext
     val io = ProcessDispatchers.io
@@ -348,7 +344,9 @@ private suspend fun exportBatchPhoto(
         rawChromaNoise = state.rawChromaNoise,
         straightenDegrees = state.straightenDegrees,
     )
-    val srcExif = withContext(io) { readSourceExif(app, source.metadataUri, keepGps = keepGps) }
+    val srcExif = withContext(io) {
+        readExportSourceExif(app, source.metadataUri, descriptor, border, keepGps)
+    }
     val frameCaption = FrameCaptions.text(border.look, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))
     ExportWorkRuntime.reportStage(ExportStage.DECODE)
     val image = try {
@@ -395,44 +393,48 @@ private suspend fun exportBatchPhoto(
             OutputEncoder.ANDROID_BITMAP_PNG,
             OutputEncoder.ANDROID_BITMAP_JPEG,
             -> {
-                val full = simResultToBitmapGraded(
+                val full = simResultToBitmapGradedForExport(
                     res, cctf, state.saturation, state.vibrance, state.gamutCompress, adjustments,
+                    ProcessDispatchers.default,
                 )
                 bitmap = full
-                val photoEdge = longEdge?.let { edge ->
-                    FilmBorderGeometry.photoLongEdgeFor(border, full.width, full.height, edge, frameCaption)
-                }
-                val sized = photoEdge?.let { edge ->
-                    scaleBitmapToLongEdge(full, edge).also { scaled ->
-                        if (scaled !== full) {
-                            bitmap = scaled
-                            runCatching { full.recycle() }
+                val prepared = res.finishPackedBitmap(descriptor) { gainSource ->
+                    val photoEdge = longEdge?.let { edge ->
+                        FilmBorderGeometry.photoLongEdgeFor(border, full.width, full.height, edge, frameCaption)
+                    }
+                    val sized = photoEdge?.let { edge ->
+                        scaleBitmapToLongEdge(full, edge).also { scaled ->
+                            if (scaled !== full) {
+                                bitmap = scaled
+                                runCatching { full.recycle() }
+                            }
+                        }
+                    } ?: full
+                    if (sized.isMutable) sharpenBitmapInPlace(sized, sharpen)
+                    val layout = FilmBorderGeometry.layout(
+                        border,
+                        sized.width,
+                        sized.height,
+                        FilmBorderGeometry.frameNumberFor(source.uri.toString()),
+                        frameCaption,
+                    )
+                    val framed = layout?.let { l ->
+                        FilmBorderRenderer.render(sized, l).also {
+                            bitmap = it
+                            runCatching { sized.recycle() }
+                        }
+                    } ?: sized
+                    if (gainSource != null) {
+                        requireGainmapAttachment {
+                            attachRenderedGainmap(gainSource, framed, descriptor, layout, sceneTap)
                         }
                     }
-                } ?: full
-                if (sized.isMutable) sharpenBitmapInPlace(sized, sharpen)
-                val layout = FilmBorderGeometry.layout(
-                    border,
-                    sized.width,
-                    sized.height,
-                    FilmBorderGeometry.frameNumberFor(source.uri.toString()),
-                    frameCaption,
-                )
-                val framed = layout?.let { l ->
-                    FilmBorderRenderer.render(sized, l).also {
-                        bitmap = it
-                        runCatching { sized.recycle() }
-                    }
-                } ?: sized
-                if (descriptor.metadata.hdrGainMap != null) {
-                    runCatching {
-                        attachRenderedGainmap(res, framed, descriptor, layout, sceneTap)
-                    }.onFailure { Diag.w("batch gain map failed; exporting SDR base: $it") }
+                    framed
                 }
                 ExportWorkRuntime.reportStage(ExportStage.ENCODE)
                 withContext(io) {
                     saveToGallery(
-                        app, framed, descriptor, options.jpegQuality, srcExif,
+                        app, prepared, descriptor, options.jpegQuality, srcExif,
                         displayName = baseName, onCommitted = onCommitted,
                     )
                 }
@@ -441,18 +443,11 @@ private suspend fun exportBatchPhoto(
             OutputEncoder.NATIVE_TIFF_FLOAT32,
             OutputEncoder.NATIVE_PNG16,
             -> {
+                res.withExportGrade(
+                    cctf, state.saturation, state.vibrance, state.gamutCompress,
+                    adjustments, ProcessDispatchers.default,
+                ) { Unit }
                 ExportWorkRuntime.reportStage(ExportStage.ENCODE)
-                res.acquireDataLease().use { lease ->
-                    ColorGrade.applyInPlace(
-                        lease.data, res.width, res.height, res.colorSpace,
-                        cctf, state.saturation, state.vibrance, state.gamutCompress,
-                    )
-                    if (adjustments.isNotEmpty()) {
-                        MaskCompositor.applyInPlace(
-                            lease.data, res.width, res.height, res.colorSpace, cctf, adjustments,
-                        )
-                    }
-                }
                 withContext(io) {
                     if (descriptor.encoder == OutputEncoder.NATIVE_PNG16) {
                         saveSimResultAsPng16(app, res, descriptor, displayName = baseName, onCommitted = onCommitted)

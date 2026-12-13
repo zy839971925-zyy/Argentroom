@@ -359,7 +359,9 @@ class GitHubReleasePublisherTest(unittest.TestCase):
             "GITHUB_UPLOAD_URL": base_url,
         }
 
-    def publish(self, state: FakeGitHubState) -> github_release.PublishResult:
+    def publish(
+        self, state: FakeGitHubState, notes: pathlib.Path | None = None
+    ) -> github_release.PublishResult:
         with fake_github(state) as base_url:
             return github_release.publish_from_args(
                 [
@@ -369,9 +371,32 @@ class GitHubReleasePublisherTest(unittest.TestCase):
                     SOURCE_SHA,
                     "--assets-dir",
                     str(self.assets_dir),
+                    *(["--notes-file", str(notes)] if notes is not None else []),
                 ],
                 self.env(base_url),
             )
+
+    def test_reviewed_notes_preserve_run_marker_and_required_credits(self) -> None:
+        state = FakeGitHubState()
+        notes = pathlib.Path(self.temp.name) / "notes.md"
+        notes.write_text(
+            f"Argentroom-{TAG}.apk\n"
+            "Spektrafilm for Android by Akshay Sharma: https://github.com/thetechgeekko/Spektrafilm-android\n"
+            "Film modeling powered by spektrafilm (Andrea Volpato): https://github.com/andreavolpato/spektrafilm\n",
+            encoding="utf-8",
+        )
+        self.publish(state, notes)
+        body = str(state.releases[101]["body"])
+        self.assertTrue(body.startswith("<!-- argentroom-release-run:v2:"))
+        self.assertTrue(body.endswith(notes.read_text(encoding="utf-8").strip()))
+
+    def test_incomplete_notes_stop_before_creating_a_draft(self) -> None:
+        state = FakeGitHubState()
+        notes = pathlib.Path(self.temp.name) / "notes.md"
+        notes.write_text(f"Argentroom-{TAG}.apk", encoding="utf-8")
+        with self.assertRaisesRegex(github_release.PublishError, "upstream credits"):
+            self.publish(state, notes)
+        self.assertEqual({}, state.releases)
 
     def test_happy_path_creates_verifies_and_publishes_exact_draft(self) -> None:
         state = FakeGitHubState()

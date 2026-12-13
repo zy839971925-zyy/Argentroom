@@ -151,6 +151,31 @@ class SourceExif(val tags: Map<String, String>) {
 }
 
 /**
+ * Read optional OUTPUT tags only for a consumer. Input orientation belongs to the decoder,
+ * camera film-edge metadata has its own reader, and ICC comes from the output contract.
+ * A caption can be active without a border. Keep the exact metadata URI/GPS policy and
+ * shutter-date repair wherever tags are used. Do not skip the caller's source recheck.
+ */
+internal fun readExportSourceExif(
+    ctx: Context,
+    sourceUri: Uri?,
+    descriptor: OutputDescriptor,
+    effectiveFrame: FrameSpec,
+    keepGps: Boolean,
+): SourceExif {
+    val paintsFrame = when (descriptor.encoder) {
+        OutputEncoder.ANDROID_BITMAP_PNG, OutputEncoder.ANDROID_BITMAP_JPEG -> true
+        OutputEncoder.NATIVE_PNG16, OutputEncoder.NATIVE_TIFF_UINT16, OutputEncoder.NATIVE_TIFF_FLOAT32 -> false
+    }
+    val captionUsesTags = when (effectiveFrame.look.caption) {
+        CaptionKind.DATE, CaptionKind.SHOT_INFO -> true
+        CaptionKind.NONE, CaptionKind.CUSTOM, CaptionKind.FILM_STOCK -> false
+    }
+    if (!descriptor.metadata.copySourceExif && !(paintsFrame && captionUsesTags)) return SourceExif(emptyMap())
+    return readSourceExif(ctx, sourceUri, keepGps)
+}
+
+/**
  * Read all standard [EXIF_COPY_TAGS] from [sourceUri] (via the content resolver). Returns an
  * empty [SourceExif] if the URI is null, has no EXIF, or cannot be parsed — never throws.
  *

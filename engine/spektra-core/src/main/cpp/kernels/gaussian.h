@@ -29,6 +29,13 @@ constexpr float kSmallSigmaMax = 3.0f;
 void gaussian_blur_plane(float* img, int w, int h, float sigma,
                          float truncate = kGaussianTruncate);
 
+namespace fast {
+// Fast back-reflection lobes only, sigma >= kSmallSigmaMax. Three distinct
+// contiguous w*h planes. Adds weight * YvV(src) to dst; work is scratch.
+void yvv_add(const float* src, float* dst, float* work, int w, int h,
+             double sigma, double weight);
+}  // namespace fast
+
 // Interleaved per-channel 2D Gaussian blur, in place.
 // `img` is row-major h*w*channels (channel-interleaved). All channels share the
 // same sigma. Mirrors fast_gaussian_filter on a 3D (H,W,C) array.

@@ -254,6 +254,7 @@ std::atomic<int> g_gpu_scan_state{0};  // 0 unchecked, 1 passed, 2 failed
 // #146 on-device validation follow-up: self-check state alone cannot prove the
 // path ever ENGAGED — silence was indistinguishable from "never ran").
 std::atomic<uint64_t> g_gpu_scan_frames{0};
+std::atomic<uint64_t> g_fast_positive_scans{0};
 
 bool gpu_scan_self_check(const Profile& film,
                          const ViewingIlluminant& viewing) {
@@ -367,6 +368,10 @@ bool gpu_scan_self_check(const Profile& film,
 
 int gpu_scan_preview_state() {
     return g_gpu_scan_state.load(std::memory_order_acquire);
+}
+
+uint64_t fast_positive_scans_rendered() {
+    return g_fast_positive_scans.load(std::memory_order_relaxed);
 }
 
 uint64_t gpu_scan_frames_rendered() {
@@ -487,6 +492,72 @@ void fast_encode_span(const float* __restrict l0, const float* __restrict l1,
     }
 }
 
+// Direct positive scan, FAST one-shot only. Transmittance factorizes:
+// 10^-(base + c*C + m*M + y*Y) = 10^-base * T_C(c) * T_M(m) * T_Y(y).
+// Reuse the Vulkan spectral fold (including all missing-band semantics), not
+// a 3D colour approximation. Tables interpolate each dye independently at a
+// 1/512 density interval; the 81-band CMF integral is still evaluated per pixel.
+// A frame outside the supported domain stays on the original double pipeline.
+bool fast_positive_xyz(const Profile& film, const ViewingIlluminant& viewing,
+                       const float* density, int count, float* xyz) {
+    constexpr int N = kGpuNB, resolution = 512, steps = 5 * resolution;
+    if (count < 65536 || !film.is_positive() || film.n_samples != N) return false;
+    if (film.viewing_illuminant != "D50" ||
+        (film.stock != "kodak_ektachrome_100" && film.stock != "fujifilm_provia_100f" &&
+         film.stock != "fujifilm_velvia_100" && film.stock != "kodak_kodachrome_64"))
+        return false;
+    for (size_t k = 0; k < static_cast<size_t>(count) * 3; ++k) {
+        if (!(density[k] >= -0.25f && density[k] < 4.75f)) return false;
+    }
+    GpuScanTables t;
+    if (!build_gpu_scan_tables(film, viewing, SPK_CS_SRGB, &t)) return false;
+    float weight[3][N];
+    for (int c = 0; c < 3; ++c) {
+        for (int l = 0; l < N; ++l) {
+            const int j = l * 3 + c;
+            if (!(std::abs(t.dye[j]) <= 2.f && std::isfinite(t.icmf[j]))) return false;
+            weight[c][l] = t.icmf[j];
+        }
+    }
+    // One transient 2.37 MiB table; no persistent state or per-worker copies.
+    constexpr int stride = (steps + 1) * N;
+    std::vector<float> table(3 * stride);
+    parallel_for(0, 3 * (steps + 1), [&](int lo, int hi) {
+        for (int j = lo; j < hi; ++j) {
+            const int c = j / (steps + 1);
+            const double d = (j % (steps + 1)) * (1.0 / resolution) - 0.25;
+            for (int l = 0; l < N; ++l)
+                table[j * N + l] = static_cast<float>(std::pow(10., -d * t.dye[3 * l + c]));
+        }
+    });
+    parallel_for(0, count, [&](int lo, int hi) {
+        for (int p = lo; p < hi; ++p) {
+            const float* row[3];
+            float frac[3];
+            for (int c = 0; c < 3; ++c) {
+                const float x = density[static_cast<size_t>(p) * 3 + c] * resolution;
+                const int i = static_cast<int>(std::floor(x));
+                row[c] = table.data() + c * stride + (i + resolution / 4) * N;
+                frac[c] = x - i;
+            }
+            float X = 0, Y = 0, Z = 0;
+            for (int l = 0; l < N; ++l) {
+                float tr = 1;
+                for (int c = 0; c < 3; ++c)
+                    tr *= row[c][l] + frac[c] * (row[c][l + N] - row[c][l]);
+                X += tr * weight[0][l];
+                Y += tr * weight[1][l];
+                Z += tr * weight[2][l];
+            }
+            float* q = xyz + static_cast<size_t>(p) * 3;
+            q[0] = std::max(X, 0.f) + 1e-10f;
+            q[1] = std::max(Y, 0.f) + 1e-10f;
+            q[2] = std::max(Z, 0.f) + 1e-10f;
+        }
+    });
+    return true;
+}
+
 void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
                     const double illuminant_xyz[3], bool do_glare, const float* glare_px,
                     int width, int height, float* rgb_out) {
@@ -551,8 +622,19 @@ void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
             std::memcpy(L[c], tmp.get(), np * sizeof(float));
         }
     }
-    // 3) CAT round trip + CCTF + clip (+ tone curve), interleaved out.
+    // EDR belongs on the completed linear scan, after unsharp and before
+    // the output matrix round trip, CCTF, clip and tone curve. Keep the
+    // measured paper's double-precision transform. This stays strip-local to
+    // the encode loop, without another full-frame plane or dispatch.
+    const double* edr_y = params.edr ? edr_luminance_row(cs) : nullptr;
     parallel_for(0, npix, [&](int lo, int hi) {
+        if (params.edr) {
+            for (int p = lo; p < hi; ++p) {
+                double lin[3] = {L[0][p], L[1][p], L[2][p]};
+                edr_apply(*params.edr, edr_y, lin);
+                for (int c = 0; c < 3; ++c) L[c][p] = static_cast<float>(lin[c]);
+            }
+        }
         fast_encode_span(L[0] + lo, L[1] + lo, L[2] + lo, rgb_out + static_cast<size_t>(lo) * 3,
                          hi - lo, Mc, cctf, srgb_like, cs);
     });
@@ -712,9 +794,15 @@ void scan(const Profile& film, const ScanningParams& params,
 
     // R6 FAST ROUTE TAIL: XYZ from the fused LUT, then the same per-pixel
     // corrections, an f32 linear plane for lens blur / unsharp, and the encode.
-    // Options it does not model (gamut compression other than the legacy clip,
-    // Highlight Expansion) take the float64 tail below instead.
-    if (params.fast_spatial && params.xyz_in && params.edr == nullptr &&
+    // Restrict the EDR extension to the normal sRGB print scan with
+    // default or CineStill Night preset unsharp, or none. Other EDR
+    // settings keep the f64 tail.
+    const bool fast_edr_ok = params.edr == nullptr ||
+        (params.output_color_space == SPK_CS_SRGB && params.output_cctf_encoding &&
+         !params.tone_curve.active && !params.bw_xyz_correction && params.lens_blur == 0.0 &&
+         (!do_unsharp || (params.unsharp_amount == 0.7f &&
+                          (params.unsharp_sigma == 0.7f || params.unsharp_sigma == 0.55f))));
+    if (params.fast_spatial && params.xyz_in && fast_edr_ok &&
         (params.output_gamut_compress == OutputGamutCompress::kLegacyClip ||
          params.output_gamut_compress == OutputGamutCompress::kOff)) {
         fast_scan_tail(params, output_matrix, illuminant_xyz, do_glare, glare_px, width,
@@ -781,6 +869,23 @@ void scan(const Profile& film, const ScanningParams& params,
     }
     const bool gpu_lin_done = static_cast<bool>(lin_buf);
     if (gpu_lin_done) g_gpu_scan_frames.fetch_add(1, std::memory_order_relaxed);
+
+    // Keep GPU first. Only accelerate the ordinary FAST direct slide scan.
+    // fast_scan_tail fully materializes its linear plane before it writes RGB,
+    // so the output is safe XYZ scratch (no extra full-frame allocation).
+    if (!gpu_lin_done && params.fast_spatial && params.scan_film && !params.xyz_in &&
+        !params.use_lut && !params.edr && !params.bw_xyz_correction && !params.tone_curve.active &&
+        params.output_color_space == SPK_CS_SRGB && params.output_cctf_encoding &&
+        params.output_gamut_compress == OutputGamutCompress::kLegacyClip &&
+        params.lens_blur == 0.0 && params.unsharp_sigma == 0.7f &&
+        params.unsharp_amount == 0.7f && !do_glare &&
+        fast_positive_xyz(film, viewing, density_cmy, npix, rgb_out)) {
+        ScanningParams staged = params;
+        staged.xyz_in = rgb_out;
+        fast_scan_tail(staged, output_matrix, illuminant_xyz, false, nullptr, width, height, rgb_out);
+        g_fast_positive_scans.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
 
     // OPT-IN scanner 3D-LUT acceleration (params.use_lut, default false). Mirrors
     // scanning.py::_density_to_rgb routing the per-pixel cmy_to_log_xyz spectral

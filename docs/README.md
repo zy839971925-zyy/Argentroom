@@ -1,36 +1,31 @@
-# Spektrafilm documentation
+# The Argentroom darkroom
 
-Spektrafilm turns your phone photos and RAW files into film. These guides cover the app as it is
-in version 1.0. Start with **Getting started** if you are new, or jump to the tab you are using.
+[English](../README.md) · [简体中文](../README.zh-CN.md) · [Download the app](https://github.com/zy839971925-zyy/Argentroom/releases/latest)
 
-| Guide | What's in it |
-|---|---|
-| [Getting started](getting-started.md) | Install, the Library, your first edit in a minute, updates |
-| [Editing guide](editing.md) | Looks, Edit, Crop and Masks, tab by tab, plus history and versions |
-| [Films and papers](films-and-papers.md) | Every stock in the app, what it's good for and how to pair it |
-| [Exporting](exporting.md) | Formats, color spaces, frames and borders, LUTs, large images |
-| [How it works](how-it-works.md) | The negative, enlarger, print and scan, and how accuracy is checked |
-| [FAQ](faq.md) | Common questions, privacy, and how to report a bug |
+## Start with a photograph
 
-## For maintainers
+| I want to… | Read |
+| :--- | :--- |
+| Install the app and make a first print | [Getting started](getting-started.md) |
+| Choose between film, a preset and a paper | [Films and papers](films-and-papers.md) |
+| Adjust a portrait, compare a frame or control glow | [Editing](editing.md) |
+| Share a JPEG or preserve high-bit-depth colour | [Exporting](exporting.md) |
+| Understand what happens between exposure and scan | [Inside the engine](how-it-works.md) |
+| Find out why a single photo took so long | [Export breakdown](exporting.md#when-a-single-photo-takes-minutes) |
+| Resolve a permission, colour, storage or update issue | [FAQ](faq.md) |
 
-These files are for people building the app or changing the engine. Release and test tooling
-reads several of them, so they keep their names and places.
+## Build or review the app
 
-- [MAINTAINERS.md](MAINTAINERS.md): architecture, build, the parity gates and the engineering
-  contracts in one page
-- [EXECUTION_INDEX.md](EXECUTION_INDEX.md): which document owns what, and the toolchain pins
-- [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and
-  [PRODUCTION_READINESS_PLAN.md](PRODUCTION_READINESS_PLAN.md): how a release is qualified,
-  signed and published
-- [LICENSING.md](LICENSING.md) and [dependencies/LIBRAW.md](dependencies/LIBRAW.md): licence
-  obligations, shipped inside every release bundle
-- [PRESETS.md](PRESETS.md): the six built-in looks and their exact values
-- [UPSTREAM_PARITY.md](UPSTREAM_PARITY.md): coverage of the upstream spektrafilm parameters
-  (generated)
-- [MASK_JSON_SCHEMA.md](MASK_JSON_SCHEMA.md) and [schema/](schema/): the mask file format
-- [../CONTRIBUTING.md](../CONTRIBUTING.md), [../SECURITY.md](../SECURITY.md),
-  [../CHANGELOG.md](../CHANGELOG.md)
+- [Execution index](EXECUTION_INDEX.md): build pins, evidence boundaries and source files.
+- [Architecture](ARCHITECTURE.md) and [maintainers](MAINTAINERS.md): modules, ownership, native
+  lifetime, numerical parity, storage and device tests.
+- [Profiles and parameters](UPSTREAM_PARITY.md), [presets](PRESETS.md) and
+  [mask schema](MASK_JSON_SCHEMA.md): catalogue provenance, exact settings and file format.
+- [Release handoff](../RELEASE_HANDOFF.md), [checklist](RELEASE_CHECKLIST.md) and
+  [workflows](../.github/workflows/README.md): integrate a source snapshot and publish a checked APK.
+- [Licensing](LICENSING.md), [notices](../NOTICE.md) and [LibRaw](dependencies/LIBRAW.md):
+  attributions and source/relink materials.
+- [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md)
 
-Older research notes, audits and plans were removed for 1.0. They are still in git history, for
-example `git show 37d475e:docs/research/perf-lab.md`.
+Earlier upstream [planning notes](PRODUCTION_READINESS_PLAN.md) and performance reports are
+historical, not the instructions for a current deployment.

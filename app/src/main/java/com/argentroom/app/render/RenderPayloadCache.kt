@@ -24,10 +24,28 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import java.util.concurrent.CancellationException
 import org.json.JSONObject
 
 /** A payload buffer and the one call that gives its memory back. */
 internal class OwnedPayload(val data: ByteBuffer, val release: () -> Unit)
+
+// A full 6K float payload is hundreds of MiB. Avoid a single uninterruptible read/write
+// holding the cache lock while a different edit or a verified encoded hit is waiting.
+private const val PAYLOAD_IO_WINDOW = 4 shl 20
+
+private inline fun ByteBuffer.transferPayload(
+    isCancelled: () -> Boolean,
+    transfer: (ByteBuffer) -> Int,
+) {
+    val end = limit()
+    while (position() < end) {
+        if (isCancelled()) throw CancellationException("render payload transfer cancelled")
+        limit(position() + minOf(end - position(), PAYLOAD_IO_WINDOW))
+        if (transfer(this) <= 0) throw java.io.IOException("render payload transfer was incomplete")
+    }
+    if (isCancelled()) throw CancellationException("render payload transfer cancelled")
+}
 
 /**
  * The production payload buffer: coordinator-admitted native memory (#176), so a 150 MB
@@ -42,7 +60,10 @@ internal fun nativeOwnedPayload(bytes: Long): OwnedPayload {
         // The lease is the only remaining authority over the allocation.
         owner.close()
     }
-    return OwnedPayload(lease.data) { lease.close() }
+    // Creating the callback or wrapper can still fail after native admission.
+    return handoffOrClose(lease) { retained ->
+        OwnedPayload(retained.data) { retained.close() }
+    }
 }
 
 internal class RenderPayloadCache(
@@ -79,43 +100,63 @@ internal class RenderPayloadCache(
     }
 
     /**
-     * The stored render for [key], or null for any doubt at all. Never throws: a miss costs a
-     * re-render, while a wrong hit publishes someone else's image.
+     * The stored render for [key], or null on a miss. A cancelled lookup propagates without
+     * evicting another run's valid payload or falling back to a full re-render.
      *
      * The payload is read into a private buffer of its own (never mapped), so the export can
      * grade it in place for the native writers without those writes reaching the file, and the
      * buffer is released through the returned [SimResult]'s close, not by the collector.
      */
-    fun get(key: String): SimResult? = synchronized(lock) {
-        runCatching { read(key) }.getOrElse { failure ->
+    fun get(key: String, isCancelled: () -> Boolean = { false }): SimResult? = synchronized(lock) {
+        runCatching { read(key, isCancelled) }.getOrElse { failure ->
+            if (failure is CancellationException) throw failure
             log("pre-render payload unreadable; re-rendering", failure)
             discard()
             null
         }
     }
 
-    private fun read(key: String): SimResult? {
-        if (!metaFile.isFile || !payloadFile.isFile) return null
+    private class PayloadHeader(
+        val width: Int,
+        val height: Int,
+        val bytes: Long,
+        val colorSpace: ColorSpace,
+    )
+
+    /**
+     * A stale or truncated record must not suppress the next idle render. Use the same
+     * cheap checks before deciding to skip work and before allocating for a real restore.
+     * Called under [lock]; only a restore may discard a broken record. A readiness probe
+     * never opens the pixel file or mutates the on-disk cache.
+     */
+    private fun readableHeader(key: String, discardInvalid: Boolean): PayloadHeader? {
+        if (!payloadFile.isFile) return null
         val meta = readMeta() ?: return null
-        if (meta.optString("key") != key) return null
-        if (meta.optString("contract") != contractVersion) return null
+        if (meta.optString("key") != key || meta.optString("contract") != contractVersion) return null
         if (System.currentTimeMillis() - metaFile.lastModified() > maxAgeMillis) {
-            discard()
+            if (discardInvalid) discard()
             return null
         }
         val width = meta.optInt("width")
         val height = meta.optInt("height")
         val bytes = meta.optLong("bytes")
         if (width <= 0 || height <= 0) return null
-        // A payload truncated by a killed write or a full disk is a miss, not a crash.
-        if (bytes != payloadFile.length() || bytes != width.toLong() * height * 3L * 4L) {
-            discard()
+        // Divide the byte count, not just the first two dimensions in a product:
+        // even two positive Int dimensions times 12 can overflow Long.
+        if (bytes != payloadFile.length() || bytes % 12L != 0L || bytes / 12L != width.toLong() * height) {
+            if (discardInvalid) discard()
             return null
         }
-        // A java.nio buffer cannot exceed 2 GiB; such a payload is never written (see write).
         if (bytes > Int.MAX_VALUE) return null
         val colorSpace = runCatching { ColorSpace.valueOf(meta.optString("color_space")) }
             .getOrNull() ?: return null
+        return PayloadHeader(width, height, bytes, colorSpace)
+    }
+
+    private fun read(key: String, isCancelled: () -> Boolean): SimResult? {
+        if (isCancelled()) throw CancellationException("render payload lookup cancelled")
+        val header = readableHeader(key, discardInvalid = true) ?: return null
+        val bytes = header.bytes
         // #176: a plain read into an explicitly owned buffer replaced a PRIVATE mapping whose
         // release callback was empty. The export grades in place, so a mapping paid the
         // copy-on-write for every page anyway; this pays one copy and gets a real release.
@@ -127,17 +168,9 @@ internal class RenderPayloadCache(
             target.limit(bytes.toInt())
             java.io.RandomAccessFile(payloadFile, "r").use { file ->
                 val channel: FileChannel = file.channel
-                while (target.hasRemaining()) {
-                    if (channel.read(target) < 0) break
-                }
+                target.transferPayload(isCancelled) { channel.read(it) }
             }
-            if (target.hasRemaining()) {
-                // Shorter than its own metadata claimed a moment ago: treat as truncated.
-                owned.release()
-                discard()
-                return null
-            }
-            return SimResult.fromExternalBuffer(owned.data, width, height, colorSpace) {
+            return SimResult.fromExternalBuffer(owned.data, header.width, header.height, header.colorSpace) {
                 owned.release()
             }
         } catch (failure: Throwable) {
@@ -151,15 +184,31 @@ internal class RenderPayloadCache(
      * process killed mid-write leaves a payload no reader will accept rather than a valid-looking
      * entry holding a partial image.
      */
-    fun put(key: String, result: SimResult, scene: SceneLuma? = null): Boolean = synchronized(lock) {
-        runCatching { write(key, result, scene) }.getOrElse { failure ->
+    fun put(
+        key: String,
+        result: SimResult,
+        scene: SceneLuma? = null,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean = synchronized(lock) {
+        runCatching { write(key, result, scene, isCancelled) }.getOrElse { failure ->
+            if (failure is CancellationException) {
+                // The swap has not begun: retain any previously completed payload and tap.
+                File(root, "payload.tmp").delete()
+                throw failure
+            }
             log("pre-render payload not stored", failure)
             discard()
             false
         }
     }
 
-    private fun write(key: String, result: SimResult, scene: SceneLuma?): Boolean {
+    private fun write(
+        key: String,
+        result: SimResult,
+        scene: SceneLuma?,
+        isCancelled: () -> Boolean,
+    ): Boolean {
+        if (isCancelled()) throw CancellationException("render payload store cancelled")
         // Long arithmetic: at the 16384 px export edge, w*h*12 overflows Int (> ~178 MP),
         // which used to fail the store with a negative limit. Beyond 2 GiB no nio buffer can
         // hold the payload on restore, so it is refused here rather than written for nothing.
@@ -169,21 +218,24 @@ internal class RenderPayloadCache(
             return false
         }
         root.mkdirs()
-        metaFile.delete()
-        metaMemo = null
-        sceneFile.delete()
         val staging = File(root, "payload.tmp")
-        val written = result.acquireDataLease().use { lease ->
+        result.acquireDataLease().use { lease ->
             val source = lease.data.duplicate().order(ByteOrder.nativeOrder())
             source.position(0)
             source.limit(payloadBytes.toInt())
             // FileOutputStream truncates on open and needs no java.nio.file (API 26).
             java.io.FileOutputStream(staging).use { out ->
-                var total = 0L
-                while (source.hasRemaining()) total += out.channel.write(source)
-                total
+                source.transferPayload(isCancelled) { out.channel.write(it) }
             }
         }
+        // Once the complete temporary file is closed, invalidate the old metadata and
+        // finish this short swap without polling cancellation in the middle.
+        if (metaFile.exists() && !metaFile.delete()) {
+            staging.delete()
+            return false
+        }
+        metaMemo = null
+        sceneFile.delete()
         if (!staging.renameTo(payloadFile)) {
             staging.delete()
             return false
@@ -193,7 +245,7 @@ internal class RenderPayloadCache(
             .put("contract", contractVersion)
             .put("width", result.width)
             .put("height", result.height)
-            .put("bytes", written)
+            .put("bytes", payloadBytes)
             .put("color_space", result.colorSpace.name)
         // The Ultra HDR scene tap needs the DECODE, which a restored payload no longer has, so it
         // is stored with the render it belongs to. Optional: a payload without it is still valid.
@@ -241,17 +293,9 @@ internal class RenderPayloadCache(
         Unit
     }
 
-    /**
-     * Whether [key] is already stored, without mapping it. The idle pre-render asks this before
-     * spending ~6 s of engine time, so it must not pay for a 150 MB mapping to find out.
-     */
+    /** Metadata-only readiness check for [key]. Actual transfer can still fail at read time. */
     fun holds(key: String): Boolean = synchronized(lock) {
-        runCatching {
-            metaFile.isFile && payloadFile.isFile &&
-                readMeta()?.let {
-                    it.optString("key") == key && it.optString("contract") == contractVersion
-                } == true
-        }.getOrDefault(false)
+        runCatching { readableHeader(key, discardInvalid = false) != null }.getOrDefault(false)
     }
 
     /** Bytes currently held, for diagnostics. */
@@ -263,7 +307,12 @@ internal object RenderPayloads {
     @Volatile private var instance: RenderPayloadCache? = null
 
     /** The pre-render in flight, which an export joins or cancels (#270). */
-    val flight = PrerenderFlight()
+    val flight = PrerenderFlight(
+        mayStart = { ExportWorkRuntime.state.value !is ExportRuntimeState.Running },
+    )
+
+    /** Avoid an unnecessary idle re-render after a large Fast export. */
+    val reusePolicy = ExportReusePolicy()
 
     /** How long the editor must sit still before speculating a full-resolution render. */
     const val IDLE_DEBOUNCE_MS = 5_000L
@@ -360,6 +409,7 @@ internal object RenderPayloads {
         key: String,
         result: SimResult,
         scene: SceneLuma?,
+        isCancelled: () -> Boolean = { false },
     ): Boolean = runCatching {
         val bytes = result.width.toLong() * result.height * 3L * 4L
         if (bytes > EXPORT_REUSE_MAX_BYTES) return@runCatching false
@@ -369,10 +419,13 @@ internal object RenderPayloads {
         // Never crowd the export's own staging file out of the cache partition.
         if (cacheDir.usableSpace < bytes * 2 + (256L shl 20)) return@runCatching false
         val t0 = System.currentTimeMillis()
-        store.put(key, result, scene).also { stored ->
+        store.put(key, result, scene, isCancelled).also { stored ->
             if (stored) Diag.i("export render kept for reuse in ${System.currentTimeMillis() - t0} ms")
         }
-    }.getOrDefault(false)
+    }.getOrElse { failure ->
+        if (failure is CancellationException) throw failure
+        false
+    }
 
     fun of(context: android.content.Context): RenderPayloadCache {
         val app = context.applicationContext
@@ -403,7 +456,7 @@ internal object RenderPayloads {
             append("decode=").append(source.decodeIdentity).append('\n')
             append("params=").append(params.toString()).append('\n')
             append("engine_cs=").append(engineColorSpace?.name ?: "null").append('\n')
-            append("contract=").append(contractVersion).append('\n')
+            append("contract=").append(ExportCacheKey.pixelContract(contractVersion, params.settings.fastRender)).append('\n')
         }.toByteArray(Charsets.UTF_8)
     )
 }

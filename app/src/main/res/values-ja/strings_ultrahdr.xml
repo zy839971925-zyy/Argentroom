@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_msg_export_hdr_failed">ゲインマップを追加できなかったため、Ultra HDR ファイルは保存されませんでした。SDR で保存するには JPEG を選択してください。</string>
+</resources>

@@ -15,7 +15,7 @@ import com.argentroom.engine.LinearImage
 import com.argentroom.engine.NativeBufferOwner
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
+import java.nio.IntBuffer
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicReference
 
@@ -30,9 +30,9 @@ private const val ROT_OFFHEAP_THRESHOLD_FLOATS = 16_000_000  // ~64 MB of float3
 
 internal fun allocRotBuf(floats: Int): Pair<ByteBuffer, AutoCloseable?> {
     if (floats > ROT_OFFHEAP_THRESHOLD_FLOATS) {
-        val owner = NativeBufferOwner.allocate(floats.toLong() * 4)
-        val lease = owner.acquireDataLease()
-        owner.close()
+        // Lease construction may itself fail after native admission. Always retire
+        // the allocator; on success the acquired lease keeps the pixels alive.
+        val lease = NativeBufferOwner.allocate(floats.toLong() * 4).use { it.acquireDataLease() }
         return handoffOrClose(lease) { retainedLease ->
             retainedLease.data.order(ByteOrder.nativeOrder()) to retainedLease
         }
@@ -146,65 +146,13 @@ fun LinearImage.applyExif(
     orientation: ExifOrientation,
     isCancelled: () -> Boolean = { false },
 ): LinearImage {
-    if (orientation.isIdentity) return this
-    val flipped = if (orientation.flipH) this.flippedHorizontal(isCancelled) else this
-    return flipped.rotated(orientation.rotation, isCancelled)
+    return orientedForDecode(orientation, SourceRotation.NONE, isCancelled = isCancelled)
 }
 
 /** Return a new [LinearImage] mirrored left-to-right (horizontal flip). */
 fun LinearImage.flippedHorizontal(
     isCancelled: () -> Boolean = { false },
-): LinearImage {
-    if (isCancelled()) {
-        close()
-        throw CancellationException("source flip cancelled")
-    }
-    val ch = 3
-    val w = width
-    val h = height
-    return acquireDataLease().use { sourceLease ->
-        val leasedData = sourceLease.data
-        val sourceWindow = try {
-            checkedRotationSourceWindow(leasedData)
-        } catch (failure: Throwable) {
-            close()
-            throw failure
-        }
-        val src = sourceWindow.asFloatBuffer()
-        val (outBuf, outputLease) = try {
-            allocRotBuf(checkedRotationBytes(w, h) / Float.SIZE_BYTES)
-        } catch (failure: Throwable) {
-            close()
-            throw failure
-        }
-        val flippedResult = if (outputLease != null) {
-            LinearImage.fromDataLease(outBuf, w, h, colorSpace, outputLease)
-        } else {
-            LinearImage(outBuf, w, h, colorSpace)
-        }
-        val dst = outBuf.asFloatBuffer()
-        try {
-            for (y in 0 until h) {
-                throwIfRotationCancelled(isCancelled)
-                for (x in 0 until w) {
-                    val nx = w - 1 - x
-                    val s = (y * w + x) * ch
-                    val d = (y * w + nx) * ch
-                    dst.put(d, src.get(s))
-                    dst.put(d + 1, src.get(s + 1))
-                    dst.put(d + 2, src.get(s + 2))
-                }
-            }
-            throwIfRotationCancelled(isCancelled)
-            close()
-            flippedResult
-        } catch (failure: Throwable) {
-            flippedResult.close()
-            close()
-            throw failure
-        }
-    }
-}
+): LinearImage = applyExif(ExifOrientation(SourceRotation.NONE, true), isCancelled)
 
 // Below this many pixels a rotation is not worth spawning threads for; preview-scale
 // images stay single-threaded.
@@ -224,30 +172,8 @@ internal fun defaultRotWorkers(pixels: Long): Int =
     else Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
 
 /**
- * Return a new [LinearImage] rotated clockwise by [rotation]. [NONE] returns the input
- * unchanged (no copy). 90/270 swap width and height. Operates on the float view of the
- * native ByteBuffer.
- *
- * ## Why this is not the obvious per-pixel loop
- *
- * It used to be, and it cost **1155 ms** of a 12.5 MP export — a flat surcharge on ANY
- * non-zero rotation. The device measurement that found it noted that 180 degrees costs
- * exactly what 90 does even though 180 transposes nothing, which said the cost was the
- * loop SHAPE rather than the geometry: every branch did three `FloatBuffer.get()` and
- * three scattered indexed `put()` per pixel, single-threaded — ~75 M bounds-checked
- * buffer operations at 12.5 MP. See `docs/research/perf-lab.md` §16.6.
- *
- * So source rows are read in BULK into a plain FloatArray (sequential, unchecked), and
- * 180 — a pure reversal — writes its destination row in bulk too, with no scatter at
- * all. Only 90/270 still scatter, because their destination is a column.
- *
- * ## Worker-count invariance
- *
- * Work is split by SOURCE row. For every rotation a source row maps to a distinct
- * destination row (180) or column (90/270), so no two workers ever write the same output
- * element and the result is byte-identical for any worker count — the same contract
- * `kernels/parallel` holds natively. `RotationTest` asserts it 1-vs-8, exactly as the
- * engine parity suite does with `SPK_NUM_THREADS`.
+ * Return a new [LinearImage] rotated clockwise by [rotation]. NONE keeps the original.
+ * For 90/270 the width and height are swapped. See [orientedForDecode] for ownership.
  */
 fun LinearImage.rotated(
     rotation: SourceRotation,
@@ -263,69 +189,119 @@ internal fun LinearImage.rotatedWithWorkers(
     workers: Int,
     isCancelled: () -> Boolean = { false },
 ): LinearImage {
-    if (rotation == SourceRotation.NONE) return this
-    if (isCancelled()) {
-        close()
-        throw CancellationException("source rotation cancelled")
-    }
-    val ch = 3
-    val w = width
-    val h = height
-    return acquireDataLease().use { sourceLease ->
-    val leasedData = sourceLease.data
-    val sourceWindow = try {
-        checkedRotationSourceWindow(leasedData)
-    } catch (failure: Throwable) {
-        close()
-        throw failure
-    }
-    val transposed = rotation == SourceRotation.CW90 || rotation == SourceRotation.CW270
-    val nw = if (transposed) h else w
-    val nh = if (transposed) w else h
-    val (outBuf, outputLease) = try {
-        allocRotBuf(checkedRotationBytes(nw, nh) / Float.SIZE_BYTES)
-    } catch (failure: Throwable) {
-        close()
-        throw failure
-    }
-    val rotated = if (outputLease != null) {
-        LinearImage.fromDataLease(outBuf, nw, nh, colorSpace, outputLease)
-    } else {
-        LinearImage(outBuf, nw, nh, colorSpace)
-    }
-    val rowFloats = w * ch
-    val parallelFailure = AtomicReference<Throwable?>(null)
+    return orientedForDecode(ExifOrientation.NONE, rotation, workers, isCancelled)
+}
 
+/**
+ * Consume one exclusively owned decode: mirror in the stored pixel grid FIRST, then apply
+ * the EXIF turn and the user's turn. Quarter turns compose exactly. Do not move a mirror
+ * past a turn, or fold interpolated straightening into this integer permutation.
+ *
+ * If two turns cancel, a writable, tightly bounded input remains the owned result.
+ * A padded/offset or read-only input still gets the same normalised writable window as
+ * separate transforms would produce. No other caller may keep using a consumed image.
+ * On failure, close both owners after all workers have joined.
+ */
+internal fun LinearImage.orientedForDecode(
+    orientation: ExifOrientation,
+    manual: SourceRotation,
+    workers: Int = defaultRotWorkers(width.toLong() * height),
+    isCancelled: () -> Boolean = { false },
+): LinearImage {
+    if (orientation.isIdentity && manual == SourceRotation.NONE) return this
+    val rotation = orientation.rotation.then(manual)
+    val flip = orientation.flipH
+    var output: LinearImage? = null
+    try {
+        throwIfRotationCancelled(isCancelled)
+        acquireDataLease().use { source ->
+            val pixels = checkedRotationSourceWindow(source.data)
+            if (!flip && rotation == SourceRotation.NONE && !source.data.isReadOnly &&
+                source.data.capacity() == pixels.remaining()
+            ) {
+                throwIfRotationCancelled(isCancelled)
+                return this
+            }
+            val transposed = rotation == SourceRotation.CW90 || rotation == SourceRotation.CW270
+            val nw = if (transposed) height else width
+            val nh = if (transposed) width else height
+            val (out, lease) = allocRotBuf(pixels.remaining() / Float.SIZE_BYTES)
+            output = if (lease != null) {
+                LinearImage.fromDataLease(out, nw, nh, colorSpace, lease)
+            } else {
+                LinearImage(out, nw, nh, colorSpace)
+            }
+            orientPixels(pixels, out, width, height, rotation, flip, workers, isCancelled)
+        }
+        close()
+        return checkNotNull(output)
+    } catch (failure: Throwable) {
+        try {
+            output?.close()
+        } finally {
+            close()
+        }
+        throw failure
+    }
+}
+
+/**
+ * Copy three raw 32-bit words per pixel. No colour arithmetic or float canonicalisation:
+ * signed zero, HDR and NaN payloads are bit patterns here. Keep bulk I/O and the tiled
+ * transpose (see docs/research/perf-lab.md §16.6); a mirror alters only the destination
+ * row of a transposed column, never the run's direction.
+ */
+private fun orientPixels(
+    sourceWindow: ByteBuffer,
+    outBuf: ByteBuffer,
+    w: Int,
+    h: Int,
+    rotation: SourceRotation,
+    flip: Boolean,
+    workers: Int,
+    isCancelled: () -> Boolean,
+) {
+    val ch = 3
+    val transposed = rotation == SourceRotation.CW90 || rotation == SourceRotation.CW270
+    val parallelFailure = AtomicReference<Throwable?>(null)
     fun isWorkCancelled(): Boolean = parallelFailure.get() != null || isCancelled()
 
-    // 180: a source row becomes a destination row, reversed. Bulk in, reverse in a plain
-    // array, bulk out — no scatter anywhere.
-    fun reverseRows(src: FloatBuffer, dst: FloatBuffer, y0: Int, y1: Int) {
-        val row = FloatArray(rowFloats)
-        val out = FloatArray(rowFloats)
+    // A 180° turn reverses both axes; a source mirror cancels its X reversal.
+    fun copyRows(src: IntBuffer, dst: IntBuffer, y0: Int, y1: Int) {
+        val upsideDown = rotation == SourceRotation.CW180
+        val reverse = upsideDown != flip
+        // Bound per-worker scratch and cancellation granularity even for a wide panorama.
+        val span = minOf(w, 8192)
+        val input = IntArray(span * ch)
+        val run = if (reverse) IntArray(input.size) else input
         for (y in y0 until y1) {
-            throwIfRotationCancelled(::isWorkCancelled)
-            src.position(y * rowFloats)
-            src.get(row, 0, rowFloats)
-            var x = 0
-            while (x < w) {
-                val s = x * ch
-                val d = (w - 1 - x) * ch
-                out[d] = row[s]; out[d + 1] = row[s + 1]; out[d + 2] = row[s + 2]
-                x++
+            val dy = if (upsideDown) h - 1 - y else y
+            var left = 0
+            while (left < w) {
+                throwIfRotationCancelled(::isWorkCancelled)
+                val count = minOf(span, w - left)
+                val dx = if (reverse) w - left - count else left
+                src.position((y * w + left) * ch)
+                src.get(input, 0, count * ch)
+                if (reverse) {
+                    for (i in 0 until count) {
+                        val s = i * ch
+                        val d = (count - 1 - i) * ch
+                        run[d] = input[s]; run[d + 1] = input[s + 1]; run[d + 2] = input[s + 2]
+                    }
+                }
+                dst.position((dy * w + dx) * ch)
+                dst.put(run, 0, count * ch)
+                left += count
             }
-            dst.position((h - 1 - y) * rowFloats)
-            dst.put(out, 0, rowFloats)
         }
     }
 
     // 90/270: the destination is a COLUMN, so a row-at-a-time pass can only scatter. Work
-    // a tile at a time instead — then within a tile each source column's slice lands on a
-    // CONTIGUOUS destination column run, which bulk-writes. The transpose itself happens
-    // in plain FloatArrays, so the inner loop has no bounds-checked buffer ops at all.
-    fun transposeCols(src: FloatBuffer, dst: FloatBuffer, xStart: Int, xEnd: Int) {
-        val tile = FloatArray(ROT_TILE * ROT_TILE * ch)
-        val run = FloatArray(ROT_TILE * ch)
+    // a tile at a time so each source column makes a contiguous destination row run.
+    fun transposeCols(src: IntBuffer, dst: IntBuffer, xStart: Int, xEnd: Int) {
+        val tile = IntArray(ROT_TILE * ROT_TILE * ch)
+        val run = IntArray(ROT_TILE * ch)
         var xb = xStart
         while (xb < xEnd) {
             throwIfRotationCancelled(::isWorkCancelled)
@@ -340,11 +316,12 @@ internal fun LinearImage.rotatedWithWorkers(
                 }
                 for (i in 0 until xw) {
                     val x = xb + i
+                    val sourceX = if (flip) w - 1 - x else x
                     val drow: Int
                     val dcol0: Int
                     if (rotation == SourceRotation.CW90) {
-                        // (x,y) -> (h-1-y, x): destination row x, columns descending in y.
-                        drow = x
+                        // Destination columns descend in y.
+                        drow = sourceX
                         dcol0 = h - (yb + yh)
                         for (j in 0 until yh) {
                             val k = (yh - 1 - j) * ch
@@ -352,8 +329,8 @@ internal fun LinearImage.rotatedWithWorkers(
                             run[k] = tile[s]; run[k + 1] = tile[s + 1]; run[k + 2] = tile[s + 2]
                         }
                     } else {
-                        // (x,y) -> (y, w-1-x): destination row w-1-x, columns ascending in y.
-                        drow = w - 1 - x
+                        // Destination columns ascend in y.
+                        drow = w - 1 - sourceX
                         dcol0 = yb
                         for (j in 0 until yh) {
                             val k = j * ch
@@ -361,7 +338,7 @@ internal fun LinearImage.rotatedWithWorkers(
                             run[k] = tile[s]; run[k + 1] = tile[s + 1]; run[k + 2] = tile[s + 2]
                         }
                     }
-                    dst.position((drow * nw + dcol0) * ch)
+                    dst.position((drow * h + dcol0) * ch)
                     dst.put(run, 0, yh * ch)
                 }
                 yb += yh
@@ -370,69 +347,59 @@ internal fun LinearImage.rotatedWithWorkers(
         }
     }
 
-    // Each worker takes its OWN buffer duplicates: a FloatBuffer's position is per-view,
+    // Each worker takes its OWN buffer duplicates: an IntBuffer's position is per-view,
     // so sharing one across threads would corrupt the bulk transfers above.
     fun work(a: Int, b: Int) {
-        val src = sourceWindow.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
-        val dst = outBuf.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
-        if (transposed) transposeCols(src, dst, a, b) else reverseRows(src, dst, a, b)
+        val src = sourceWindow.duplicate().order(ByteOrder.nativeOrder()).asIntBuffer()
+        val dst = outBuf.duplicate().order(ByteOrder.nativeOrder()).asIntBuffer()
+        if (transposed) transposeCols(src, dst, a, b) else copyRows(src, dst, a, b)
     }
 
-    // Split 180 by source ROW and 90/270 by source COLUMN. In both cases the destination
+    // Split 0/180 by source ROW and 90/270 by source COLUMN. In both cases the destination
     // ROW is then a function of the split variable alone, so every worker owns whole
     // destination rows — no shared element, and no false sharing either.
-    try {
-        val axis = if (transposed) w else h
-        val n = workers.coerceIn(1, axis)
-        if (n == 1) {
-            work(0, axis)
-        } else {
-            val per = (axis + n - 1) / n
-            val threads = ArrayList<Thread>(n - 1)
-            fun guardedWork(a: Int, b: Int) {
-                try {
-                    work(a, b)
-                } catch (failure: Throwable) {
-                    parallelFailure.compareAndSet(null, failure)
-                }
-            }
+    val axis = if (transposed) w else h
+    val n = workers.coerceIn(1, minOf(axis, 8))
+    if (n == 1) {
+        work(0, axis)
+    } else {
+        val per = (axis + n - 1) / n
+        val threads = ArrayList<Thread>(n - 1)
+        fun guardedWork(a: Int, b: Int) {
             try {
-                var start = per
-                while (start < axis) {
-                    val a = start
-                    val b = minOf(start + per, axis)
-                    val thread = Thread { guardedWork(a, b) }
-                    threads += thread
-                    thread.start()
-                    start = b
-                }
-                guardedWork(0, minOf(per, axis))
+                work(a, b)
             } catch (failure: Throwable) {
                 parallelFailure.compareAndSet(null, failure)
-            } finally {
-                var interrupted = false
-                for (thread in threads) {
-                    while (thread.isAlive) {
-                        try {
-                            thread.join()
-                        } catch (failure: InterruptedException) {
-                            interrupted = true
-                            parallelFailure.compareAndSet(null, failure)
-                        }
+            }
+        }
+        try {
+            var start = per
+            while (start < axis) {
+                val a = start
+                val b = minOf(start + per, axis)
+                val thread = Thread { guardedWork(a, b) }
+                threads += thread
+                thread.start()
+                start = b
+            }
+            guardedWork(0, minOf(per, axis))
+        } catch (failure: Throwable) {
+            parallelFailure.compareAndSet(null, failure)
+        } finally {
+            var interrupted = false
+            for (thread in threads) {
+                while (thread.isAlive) {
+                    try {
+                        thread.join()
+                    } catch (failure: InterruptedException) {
+                        interrupted = true
+                        parallelFailure.compareAndSet(null, failure)
                     }
                 }
-                if (interrupted) Thread.currentThread().interrupt()
             }
-            parallelFailure.get()?.let { throw it }
+            if (interrupted) Thread.currentThread().interrupt()
         }
-        throwIfRotationCancelled(isCancelled)
-    } catch (failure: Throwable) {
-        rotated.close()
-        close()
-        throw failure
+        parallelFailure.get()?.let { throw it }
     }
-
-    close()
-    rotated
-    }
+    throwIfRotationCancelled(isCancelled)
 }

@@ -196,10 +196,19 @@ internal class EditorSourceAdoption(
         }
     }
     fun adoptIncomingImage(uri: Uri, nameHint: String? = null, mimeHint: String? = null, ownedCopy: Uri? = null) {
+        if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT) {
+            refuseUnsupported(R.string.editor_status_shared_image_unsupported, R.string.editor_snack_not_still)
+            return
+        }
+        if (nameHint == null && ownedCopy == null) {
+            // A direct OpenDocument or drop has no metadata yet. Query the provider off
+            // main and return through the same process-owned completion as shared images.
+            enqueueIncomingImage(ctx, dispatchers, sourceMutationGate, uri, preferOriginal = true)
+            return
+        }
         val name = nameHint ?: uri.lastPathSegment ?: "raw"
-        val mime = mimeHint ?: runCatching { ctx.contentResolver.getType(uri) }.getOrNull()
-        val kind = detectSourceKind(name, mime)
-        if (ownedCopy != null && (kind == SourceFileKind.MCRAW || kind == SourceFileKind.VIDEO)) {
+        val kind = detectSourceKind(name, mimeHint)
+        if (ownedCopy != null && !kind.isStill) {
             // Never copied on purpose, but a refused kind must not keep a copy either (#508).
             val app = ctx.applicationContext
             app.appContainer.processScope.launch(dispatchers.io) { SharedSourceCopies.delete(app, ownedCopy) }
@@ -217,6 +226,10 @@ internal class EditorSourceAdoption(
             SourceFileKind.VIDEO -> refuseUnsupported(
                 R.string.editor_status_video_unsupported,
                 R.string.editor_snack_video_coming,
+            )
+            SourceFileKind.UNSUPPORTED -> refuseUnsupported(
+                R.string.editor_snack_not_still,
+                R.string.editor_snack_not_still,
             )
             // A JPEG/HEIC chosen via the RAW document picker: process it on the normal photo
             // path rather than forcing it through LibRaw (which would fail, then fall back to

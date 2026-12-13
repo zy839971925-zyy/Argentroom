@@ -43,6 +43,12 @@ constexpr double kFastPyramidMinSigma = 2.0;  // smallest blur sigma at a coarse
 void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
                             const GaussTerm* terms, int nterms, float* dst);
 
+// Return a conservative row subimage whose Fast pyramid result on the
+// requested [begin,end) is identical to the full band, including its phase.
+// Values are band-relative. Unsupported/empty requests select the full band.
+void fast_multi_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
+                           int& begin, int& end);
+
 // In-place single Gaussian (same dispatch as above).
 void fast_gauss_plane(float* img, int w, int h, double sigma);
 

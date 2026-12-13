@@ -8,7 +8,9 @@
  *
  *   • DISPLAY — every preview/zoom/magnifier/export Bitmap is tagged (createBitmap with the matching
  *     android.graphics.ColorSpace, API 26+) so the system color-manages it to the panel instead of
- *     assuming sRGB. The engine's per-space CCTF (model/color_output.cpp::output_cctf_encode) matches
+ *     assuming sRGB. The scan already returns samples in that tag: direct RGBA packing and
+ *     withEncodedBitmapRows avoid a second conversion through Bitmap's sRGB int API.
+ *     The engine's per-space CCTF (model/color_output.cpp::output_cctf_encode) matches
  *     the Android named space's transfer: sRGB↔SRGB, Adobe γ(563/256)↔ADOBE_RGB, ROMM↔PRO_PHOTO_RGB,
  *     BT.2020 OETF↔BT2020, linear↔LINEAR_SRGB.
  *   • EXPORT — 16-bit TIFF/PNG embed the matching bundled ICC profile; 8-bit JPEG/PNG/UltraHDR get it

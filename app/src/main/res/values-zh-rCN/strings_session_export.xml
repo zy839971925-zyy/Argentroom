@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_photo_heading">本次会话 · 单张导出</string>
+    <string name="diag_photo_running">正在导出这张照片…</string>
+    <string name="diag_photo_cancelled">导出已取消，未记录保存耗时。</string>
+    <string name="diag_photo_failed">导出失败，未记录保存耗时。</string>
+    <string name="diag_photo_unconfirmed">尚未确认保存结果。重试前先检查相册。</string>
+    <string name="diag_photo_untimed">已保存，暂无计时数据。</string>
+    <string name="diag_photo_title">从确认导出到保存</string>
+    <string name="diag_photo_note">计时到保存完成为止，相册可能稍后才刷新。</string>
+    <string name="diag_photo_file">复用已编码文件</string>
+    <string name="diag_photo_reuse">复用渲染结果</string>
+    <string name="diag_photo_new">重新渲染</string>
+    <string name="diag_photo_scene">未使用胶片模拟</string>
+    <string name="diag_photo_joined">等待了相同编辑的预渲染。</string>
+    <string name="diag_photo_details">查看分项耗时</string>
+    <string name="diag_photo_less">收起耗时明细</string>
+    <string name="diag_photo_decoded">解码后尺寸</string>
+    <string name="diag_photo_rendered">胶片渲染尺寸</string>
+    <string name="diag_photo_output">保存尺寸</string>
+    <string name="diag_photo_no_size">直接复用文件时不另读尺寸。</string>
+    <string name="diag_photo_prepare">准备与缓存查找</string>
+    <string name="diag_photo_wait">等待前一任务</string>
+    <string name="diag_photo_read">解码与元数据</string>
+    <string name="diag_photo_render">胶片渲染</string>
+    <string name="diag_photo_finish">调色、HDR 与后期</string>
+    <string name="diag_photo_cache">写入渲染缓存</string>
+    <string name="diag_photo_write">编码与保存</string>
+    <string name="diag_photo_after">保存后处理 · 不计入上方耗时</string>
+    <string name="diag_photo_seconds">%1$s 秒</string>
+    <string name="diag_photo_pixels">%1$d × %2$d</string>
+</resources>

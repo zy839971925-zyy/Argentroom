@@ -25,7 +25,7 @@ object Links {
     const val UPSTREAM_ANDROID = "https://github.com/thetechgeekko/Spektrafilm-android"
     const val AUTHOR_INSTAGRAM = "https://www.instagram.com/akshay.pool/"
     const val AUTHOR_YOUTUBE = "https://www.youtube.com/@Akshayishere/videos"
-    const val SPEKTRAFILM = "https://github.com/Argentroom"
+    const val SPEKTRAFILM = "https://github.com/andreavolpato/spektrafilm"
     const val COLOUR_SCIENCE = "https://www.colour-science.org/"
     const val LIBRAW = "https://www.libraw.org/"
     const val LIBRAW_SOURCE = "https://github.com/LibRaw/LibRaw"

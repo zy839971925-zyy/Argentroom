@@ -12,6 +12,7 @@ import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
 import com.argentroom.app.render.*
+import com.argentroom.app.silverphase.LocalSpPhoneCanvas
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -53,7 +54,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 /**
  * The pinned preview region on the near-black canvas.
  *
- * Nothing sits on the photo but its status: the round histogram / clipping / loupe /
+ * The status and optional histogram sit on the photo: the round histogram / clipping / loupe /
  * compare / crop / rotate buttons that used to float over its bottom edge moved to the app
  * bar (Crop) and its More menu (the view toggles), and rotate lives inside Crop. The canvas
  * pattern is full-bleed content (m3-design-language, ux-flows §3, Map / canvas).
@@ -68,7 +69,6 @@ internal fun PreviewRegion(
     busy: Boolean,
     decoding: Boolean,
     exporting: Boolean,
-    lastRenderMs: Long?,
     renderErr: String?,
     compareMode: Boolean,
     showHistogram: Boolean,
@@ -96,17 +96,17 @@ internal fun PreviewRegion(
     /** The folder strip, shown from the frame counter; null when there is no folder. */
     strip: FolderStripModel? = null,
 ) {
-    // Accessibility: the canvas gestures (pinch/double-tap zoom, drag to inspect a region,
-    // tap to open the 100% grain magnifier) have no widget of their own, so the region is
-    // described and the tap-to-pick gesture gets a custom action at the frame centre. The
-    // ROI drag is bound to the live zoom state inside ZoomableImage and has no safe
-    // one-shot equivalent, so it is described only. Semantics-only: no gesture changes.
+    // A split needs both images. Until the original arrives, expose the actions
+    // that remain available on the single preview. No changes to touch handling.
+    val splitVisible = compareMode && before != null
     val previewDesc = when {
+        preview == null && placeholder != null -> stringResource(R.string.sp_state_preview)
         preview == null -> stringResource(R.string.editor_preview_desc_empty)
-        compareMode -> stringResource(R.string.editor_preview_desc_compare)
+        peekOriginal && before != null -> stringResource(R.string.tool_viewer_original_desc)
+        splitVisible -> stringResource(R.string.editor_preview_desc_compare)
         else -> stringResource(R.string.editor_preview_desc_film)
     }
-    val previewActions = if (preview != null && !compareMode) {
+    val previewActions = if (preview != null && !splitVisible) {
         listOf(
             // The magnifier moved off the tap and onto its own button, so this action
             // calls the button's handler rather than the (now unrelated) tap callback.
@@ -154,6 +154,14 @@ internal fun PreviewRegion(
     // on it scrolls the strip, never the photo.
     var stripOpen by rememberSaveable { mutableStateOf(false) }
     val stripShown = strip != null && stripOpen && !zoomed && !compareMode
+    val phone = LocalSpPhoneCanvas.current
+    val counter = if (phone && strip != null && strip.currentIndex >= 0) {
+        rememberPhoneFolderLabel(strip.currentIndex + 1, strip.frames.size, stripShown)
+    } else null
+    val counterEnd = counter?.let { it.width + 18.dp } ?: 0.dp
+    val stripSpace = if (stripShown && counter != null) {
+        PhoneStripSpace(counterEnd, busy || exporting || decoding || renderErr != null)
+    } else null
     var stripTopPx by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     val latestStripShown by rememberUpdatedState(stripShown)
     val haptics = LocalHapticFeedback.current
@@ -316,10 +324,10 @@ internal fun PreviewRegion(
             }
             when {
                 gpuActive -> Unit
-                // Holding Compare shows the whole original even over the latched split
-                // view; releasing it brings the split back.
-                bmp != null && compareMode && before != null && !peekOriginal ->
-                    CompareSlider(before = before, after = bmp)
+                // Keep the slider mounted through a hold so the user's split position
+                // survives a momentary original peek. No new render or zoom hand-off.
+                bmp != null && compareMode && before != null ->
+                    CompareSlider(before = before, after = bmp, showOriginal = peekOriginal)
                 bmp != null -> ZoomableImage(
                     bitmap = bmp,
                     // Clipping warnings: the GPU surface steps aside while they show
@@ -337,10 +345,8 @@ internal fun PreviewRegion(
                     // exists for the latched CompareSlider above, so the gesture costs no
                     // extra render.
                     //
-                    // PreviewRegion.onPointPicked is NOT nullable -- it is always the
-                    // magnifier opener -- so there is no sampler to yield to here, and a
-                    // long press is otherwise unused on this surface. The colour/WB sampler
-                    // lives behind the eyedropper (toolUi.sampleOpen), which replaces the preview outright.
+                    // A tap toggles controls. The colour/WB sampler uses its own
+                    // surface, so the hold here is free for a momentary comparison.
                     peek = before,
                     forcePeek = peekOriginal,
                     // Lightroom-style zoom: render the visible region at native resolution
@@ -357,29 +363,29 @@ internal fun PreviewRegion(
                 else -> Text(stringResource(R.string.editor_preview_none), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            // Compact translucent histogram overlaid at the TOP EDGE of the preview
-            // (Lightroom-style). Driven by the same `showHistogram` state as the
-            // Source-panel toggle. PreviewHistogramOverlay acquires an explicit read lease and
-            // samples off-main; preview retirement defers recycle until that lease closes.
-            if (showHistogram && bmp != null) {
-                PreviewHistogramOverlay(
-                    bitmap = bmp,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 4.dp),
-                )
-            }
-
-            // Status pill — top-start of the preview, over the canvas.
-            StatusPill(
+            // The optional histogram samples the same leased preview off-main. Arrange
+            // the status around it, not through it; keep the fitted image unchanged.
+            PreviewInstruments(
+                histogram = bmp?.takeIf { showHistogram },
                 exporting = exporting,
                 rendering = busy,
                 decoding = decoding,
-                lastRenderMs = lastRenderMs,
                 renderErr = renderErr,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 12.dp, top = 6.dp),
+                endInset = counterEnd,
+                modifier = stripSpace?.readouts() ?: Modifier,
+                // Preserve the caption when a long ordinal shares its row with the strip.
+                showActivity = stripSpace == null || counterEnd < 124.dp,
+                phoneAspect = when {
+                    !phone -> null
+                    !showHistogram || bmp == null || zoomed || swiping || gpuActive ||
+                        compareMode || peekOriginal || stripShown -> 0f
+                    else -> {
+                        // A long press can reveal the other frame within ZoomableImage.
+                        // Reserve the larger width; neither frame is sampled or resized here.
+                        fun Bitmap.aspect() = width.toFloat() / height
+                        maxOf(bmp.aspect(), before?.aspect() ?: 0f, placeholder?.aspect() ?: 0f)
+                    }
+                },
             )
         }
 
@@ -431,6 +437,7 @@ internal fun PreviewRegion(
                 count = strip.frames.size,
                 open = stripOpen,
                 onToggle = { stripOpen = !stripOpen },
+                phoneLabel = counter,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 12.dp),
@@ -454,7 +461,10 @@ internal fun PreviewRegion(
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = controlsBottomInset + 8.dp)
+                    .then(
+                        if (stripSpace == null) Modifier.padding(bottom = controlsBottomInset + 8.dp)
+                        else Modifier.padding(bottom = controlsBottomInset).then(stripSpace.row()),
+                    )
                     .onGloballyPositioned { stripTopPx = it.positionInParent().y },
             )
         }

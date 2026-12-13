@@ -14,7 +14,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.LruCache
+import android.os.CancellationSignal
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -62,7 +62,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalConfiguration
 import com.argentroom.app.silverphase.rememberSpLoadedValue
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,29 +71,20 @@ private const val SLIDE_MS = 4_000L
 
 /** Screen-sized frames for the slideshow: a few kept, so stepping back and forth is instant. */
 internal object SlideshowFrames {
-    private val cache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    private val cache = LibraryPreviewCache(48 * 1024 * 1024)
 
-    fun cached(uri: String): Bitmap? = cache.get(uri)
+    fun cached(key: LibraryPreviewKey): Bitmap? = cache.cached(key)
+    fun forgetMediaStore() = cache.forgetMediaStore()
 
-    /**
-     * Blocking; call on an IO dispatcher. A RAW shows the camera's embedded JPEG (what the
-     * Library's thumbnails use, larger); any other photo is decoded subsampled to about [edge]
-     * on its long side and turned upright from its EXIF orientation.
-     */
-    fun load(context: Context, uri: String, raw: Boolean, edge: Int): Bitmap? {
-        cache.get(uri)?.let { return it }
-        val parsed = Uri.parse(uri)
-        val bitmap = (if (raw) camera(context, parsed, edge) else decoded(context, parsed, edge))
-            ?: LibraryThumbnails.load(context, uri, raw)
-            ?: return null
-        cache.put(uri, bitmap)
-        return bitmap
-    }
+    /** A failed full-size decode may show a grid thumbnail. Never cache it as a large frame. */
+    suspend fun load(context: Context, key: LibraryPreviewKey): Bitmap? =
+        cache.load(key, thumbnailLane) { signal ->
+            val uri = Uri.parse(key.frame.uri)
+            if (key.frame.raw) camera(context, uri, key.edge, signal) else decoded(context, uri, key.edge, signal)
+        } ?: LibraryThumbnails.load(context, key.frame, thumbnailLane)
 
-    private fun camera(context: Context, uri: Uri, edge: Int): Bitmap? {
-        val loaded = RawCameraPreview.load(context, uri, edge) ?: return null
+    private fun camera(context: Context, uri: Uri, edge: Int, signal: CancellationSignal): Bitmap? {
+        val loaded = RawCameraPreview.load(context, uri, edge, signal) ?: return null
         return OpenPlaceholder.applyTransform(
             loaded.bitmap,
             placeholderTransform(loaded.orientation, SourceRotation.NONE),
@@ -101,17 +92,17 @@ internal object SlideshowFrames {
         )
     }
 
-    private fun decoded(context: Context, uri: Uri, edge: Int): Bitmap? = runCatching {
+    private fun decoded(context: Context, uri: Uri, edge: Int, signal: CancellationSignal): Bitmap? = runCatching {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        resolver.readPreviewStream(uri, signal) { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
         val options = BitmapFactory.Options().apply {
             inSampleSize = jpegSampleSize(bounds.outWidth, bounds.outHeight, edge)
         }
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        val bitmap = resolver.readPreviewStream(uri, signal) { BitmapFactory.decodeStream(it, null, options) }
             ?: return@runCatching null
-        val orientation = resolver.openInputStream(uri)?.use {
+        val orientation = resolver.readPreviewStream(uri, signal) {
             ExifOrientation.fromExif(
                 ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL),
             )
@@ -167,7 +158,8 @@ internal fun LibrarySlideshow(frames: List<LibraryEntry>, start: Int = 0, onClos
             controls = false
         }
     }
-    val edge = remember(ctx) {
+    val configuration = LocalConfiguration.current
+    val edge = remember(ctx, configuration) {
         val metrics = ctx.resources.displayMetrics
         maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(1024, 2560)
     }
@@ -187,9 +179,9 @@ internal fun LibrarySlideshow(frames: List<LibraryEntry>, start: Int = 0, onClos
         ) { page ->
             val entry = frames[page]
             val bitmap = rememberSpLoadedValue(
-                entry.documentUri,
+                LibraryPreviewKey(entry.browseFrame(), edge),
                 cached = SlideshowFrames::cached,
-                load = { uri -> withContext(thumbnailLane) { SlideshowFrames.load(ctx, uri, entry.isRaw, edge) } },
+                load = { SlideshowFrames.load(ctx.applicationContext, it) },
             )
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 bitmap?.let {

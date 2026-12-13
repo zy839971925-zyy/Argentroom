@@ -44,6 +44,44 @@ class HistogramTest {
         assertEquals(0, histogram.b[255])
     }
 
+    private fun sampledCoordinates(w: Int, h: Int): IntArray =
+        HistogramSamples.capture(w, h) { y, row ->
+            for (x in row.indices) row[x] = y * w + x
+        }.pixels
+
+    @Test
+    fun stratifiedSamplesAreUniqueBoundedAndStableAcrossAspectRatios() {
+        for ((w, h) in listOf(
+            1 to 1, 500 to 400, 1 to 200_001, 200_001 to 1,
+            101 to 5007, 2049 to 1365, 6000 to 4000,
+        )) {
+            val a = sampledCoordinates(w, h)
+            assertTrue("sampling changed $w × $h", a.contentEquals(sampledCoordinates(w, h)))
+            assertTrue(a.first() >= 0 && a.last() < w * h)
+            assertTrue((1 until a.size).all { a[it] > a[it - 1] })
+            if (w * h <= 200_000) {
+                assertEquals(w * h, a.size)
+            } else {
+                assertTrue("unexpected sample count ${a.size}", a.size in 190_000..200_000)
+            }
+        }
+    }
+
+    @Test
+    fun repeatedPatternsDoNotLockTheHistogramOntoTheFirstPixel() {
+        for ((w, h) in listOf(1920 to 1080, 6000 to 4000)) {
+            // The old 10- or 120-pixel grid reported all three as 100%.
+            val a = sampledCoordinates(w, h)
+            val everyTenthColumn = a.count { it % w % 10 == 0 }.toDouble() / a.size
+            val everyTenthRow = a.count { it / w % 10 == 0 }.toDouble() / a.size
+            val checkerboard = a.count { (it / w + it % w) % 2 == 0 }.toDouble() / a.size
+            assertEquals(0.1, everyTenthColumn, 0.01)
+            // Samples share a row: vertical estimates have wider error bars.
+            assertEquals(0.1, everyTenthRow, 0.02)
+            assertEquals(0.5, checkerboard, 0.01)
+        }
+    }
+
     @Test
     fun retirementRejectsNewReadersAndWaitsForExistingLease() {
         data class Resource(var physicallyRetired: Boolean = false)

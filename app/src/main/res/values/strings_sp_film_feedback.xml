@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_balance_inactive_daylight">This film is daylight-balanced. The switch takes effect when you choose a tungsten stock such as 800T.</string>
+    <string name="sp_800t_quick_hint">Highlight headroom · Try 1 EV for bright walls</string>
+    <string name="sp_800t_ev_recorded">0 EV · Base</string>
+    <string name="sp_800t_ev_soft">1 EV · Soft</string>
+    <string name="sp_800t_ev_default">4 EV · Default</string>
+    <string name="sp_800t_daylight">Look for glow around bright reflections. Any strength above zero uses the full headroom you set.</string>
+    <string name="sp_800t_recorded">0 EV keeps highlights as recorded. Bright edges can still glow.</string>
+    <string name="sp_800t_amount_zero">At zero strength, back reflection and headroom are off. Scatter can still soften the image.</string>
+    <string name="sp_800t_headroom_inactive">Choose Follow film and raise strength above zero to adjust headroom. High, Medium and Low use a different halo model.</string>
+    <string name="sp_800t_restore">Restore 800T halation</string>
+    <string name="sp_frame_effective">Effective long edge: %.2f mm</string>
+    <string name="sp_frame_limited">This frame and aspect ratio exceed the supported range. Using a %.2f mm long edge. Choose Long edge to use the nominal gate.</string>
+    <string name="sp_scan_sharpen_di">Digital Intermediate bypasses scanner sharpening. Select a paper or direct scan to apply it.</string>
+</resources>

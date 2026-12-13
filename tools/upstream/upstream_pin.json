@@ -2,12 +2,12 @@
   "schema": "spk.upstream_pin.v1",
   "repository": "https://github.com/andreavolpato/spektrafilm",
   "license": "GPL-3.0-only",
-  "license_note": "Profile JSON metadata was relicensed CC BY-SA upstream in the reviewed range; the Android bundle ships the GPLv3 c1d0e44 assets. Attribution 'Film modeling powered by spektrafilm' is mandatory.",
+  "license_note": "The Python oracle and Android engine are GPLv3. The refit colour profile data carry Andrea Volpato's CC BY-SA 4.0 notice. Silverphase product-layer silver profiles have separate provenance; see NOTICE.md and each profile's metadata.",
   "oracle": {
     "sha": "c1d0e44b962d80a51ea096d33faea346e4f3836c",
     "date": "2026-05-23",
     "subject": "docs: update high-res banner",
-    "role": "Numeric contract. Every committed golden vector reproduces bit-exactly at this commit and only this commit; the shipped default render is byte-pinned to it.",
+    "role": "Algorithm pin for the Python reference. Reproduction also requires each case's assets and options; the C06 profile and filter inputs are not the older c1d0e44 fit.",
     "drift_child": {
       "sha": "a9bccd6bf58764811eeb69883cdc9d86ab64ee18",
       "note": "First diverging commit (filming raw-scaling change, film_log_raw max_abs ~4.44 vs golden). Everything after it needs its own newer-oracle golden."
@@ -34,8 +34,12 @@
   },
   "assets": {
     "path": "engine/spektra-core/src/main/assets/spektra",
-    "provenance": "Profiles + neutral print filters: Silverphase v1.2.5 engine/resources (spektrafilm ad5c8d2 refit, CC BY-SA 4.0 profile data) since Argentroom C06; LUTs from the oracle c1d0e44 tree; Android-authored ICC/preset assets and derived stocks (tools/upstream/derive_profiles.py). The tree digest below is what CI verifies offline.",
+    "provenance": "Silverphase v1.2.5 engine/resources carries the spektrafilm ad5c8d2 colour refit plus EDR on eight print profiles; engine/resources_product supplies five silver profiles and the CineStill alias. Android expands that alias. The irradiance LUT comes from c1d0e44. See NOTICE.md, derive_profiles.py and tests/test_profile_catalog.py.",
     "files": 47,
-    "tree_sha256": "45c78bda9380f50f57b7401b3eb6df9ea9150f0df6b86c4ebf5c8253f7fb2f64"
+    "tree_sha256": "37cba522e14794d6d9ac1f4ebc2b04bfa1148f8627cc3fca2df4452c47b9f155",
+    "profile_refit_sha": "ad5c8d2b5bbf295f6d3912091f3b137b0aef805a",
+    "silverphase_repository": "https://github.com/akinal5765-byte/Silverphase",
+    "silverphase_tag": "v1.2.5",
+    "silverphase_sha": "061fc495e077643abc7686f65d306bc81aa836f3"
   }
 }

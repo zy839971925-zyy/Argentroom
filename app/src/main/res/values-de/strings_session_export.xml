@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_photo_heading">Einzelfoto · diese Sitzung</string>
+    <string name="diag_photo_running">Foto wird exportiert…</string>
+    <string name="diag_photo_cancelled">Export abgebrochen. Keine Speicherzeit erfasst.</string>
+    <string name="diag_photo_failed">Export fehlgeschlagen. Keine Speicherzeit erfasst.</string>
+    <string name="diag_photo_unconfirmed">Speichern nicht bestätigt. Prüfe vor dem nächsten Versuch die Galerie.</string>
+    <string name="diag_photo_untimed">Gespeichert. Keine Zeitmessung verfügbar.</string>
+    <string name="diag_photo_title">Vom Export bis zum Speichern</string>
+    <string name="diag_photo_note">Die Messung endet beim Speichern. Die Galerie aktualisiert sich eventuell später.</string>
+    <string name="diag_photo_file">Datei wiederverwendet</string>
+    <string name="diag_photo_reuse">Berechnung wiederverwendet</string>
+    <string name="diag_photo_new">Neu berechnet</string>
+    <string name="diag_photo_scene">Ohne Filmsimulation</string>
+    <string name="diag_photo_joined">Auf passende Vorberechnung gewartet.</string>
+    <string name="diag_photo_details">Zeiten aufschlüsseln</string>
+    <string name="diag_photo_less">Details ausblenden</string>
+    <string name="diag_photo_decoded">Bildgröße nach Dekodierung</string>
+    <string name="diag_photo_rendered">Bildgröße nach Simulation</string>
+    <string name="diag_photo_output">Gespeichertes Bild</string>
+    <string name="diag_photo_no_size">Bei der Dateiwiederverwendung wird die Bildgröße nicht gelesen.</string>
+    <string name="diag_photo_prepare">Vorbereitung und Suche</string>
+    <string name="diag_photo_wait">Auf vorherige Arbeit warten</string>
+    <string name="diag_photo_read">Dekodierung und Metadaten</string>
+    <string name="diag_photo_render">Filmberechnung</string>
+    <string name="diag_photo_finish">Farbe, HDR und Feinschliff</string>
+    <string name="diag_photo_cache">Ergebnis zwischenspeichern</string>
+    <string name="diag_photo_write">Kodierung und Speichern</string>
+    <string name="diag_photo_after">Nach dem Speichern · separat</string>
+    <string name="diag_photo_seconds">%1$s s</string>
+    <string name="diag_photo_pixels">%1$d × %2$d</string>
+</resources>

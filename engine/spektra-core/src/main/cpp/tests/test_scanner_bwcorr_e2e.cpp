@@ -228,6 +228,15 @@ int main(int argc, char** argv) {
         p.scanner_black_correction = 1;
         p.scanner_white_level = 0.98f;
         p.scanner_black_level = 0.01f;
+        const spk_params current = p;
+        // The print_portra_bwcorr oracle pins spektrafilm at c1d0e44:
+        // src/spektrafilm/runtime/params_schema.py:90 (GrainParams.density_min).
+        // PrintingStage.expose uses -density_min for the black reference even
+        // when grain is OFF. C06 moved to Silverphase's 0.03/0.03/0.03; that
+        // is a different input, not drift to hide by relaxing either tolerance.
+        p.grain_density_min[0] = 0.07f;
+        p.grain_density_min[1] = 0.08f;
+        p.grain_density_min[2] = 0.12f;
 
         spk_image tap_pcmy{};
         st = spk_simulate_tap(eng, &in_img, &p, "print_density_cmy", &tap_pcmy);
@@ -262,6 +271,22 @@ int main(int argc, char** argv) {
                 std::printf("[A on vs off] max_abs=%.6e -> %s\n", d,
                             active ? "ACTIVE" : "INERT?!");
                 all &= active;
+                // Independently exercise the shipped defaults. If density_min
+                // stops affecting the reference, this control must fail too.
+                spk_image app{};
+                if (spk_simulate(eng, &in_img, &current, &app) == SPK_OK) {
+                    const size_t n = static_cast<size_t>(npix) * 3;
+                    const double vs_off = max_abs_diff(app.data, out_off.data, n);
+                    const double vs_oracle = max_abs_diff(app.data, out.data, n);
+                    bool defaults_ok = all_finite(app.data, n) &&
+                                       vs_off > 1e-4 && vs_oracle > 1e-4;
+                    for (float density : current.grain_density_min)
+                        defaults_ok &= density == 0.03f;
+                    std::printf("[A current defaults] vs off=%.6e vs oracle input=%.6e -> %s\n",
+                                vs_off, vs_oracle, defaults_ok ? "ACTIVE" : "FAIL");
+                    all &= defaults_ok;
+                    spk_image_free(&app);
+                } else all = false;
                 spk_image_free(&out_off);
             } else all = false;
             spk_image_free(&out);

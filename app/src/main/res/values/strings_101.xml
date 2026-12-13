@@ -11,6 +11,7 @@
     <string name="settings_diag_row_note">Device and GPU, crash and exit history, the event log, and a report to export</string>
     <string name="settings_gpu_heading">Performance</string>
     <string name="settings_gpu_device">Render GPU</string>
+    <string name="settings_gpu_unavailable">Device info unavailable. Open diagnostics.</string>
     <string name="about_oss_heading">Open-source components</string>
     <string name="about_oss_note">Every library and data set built into this app, with its version, licence and source. The full licence texts are under Open-source notices.</string>
 </resources>

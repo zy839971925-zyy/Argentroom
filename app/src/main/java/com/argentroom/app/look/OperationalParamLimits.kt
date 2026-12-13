@@ -22,6 +22,9 @@ internal object OperationalParamLimits {
     val UPSCALE_FACTOR = 0f..4f
     val UPSCALE_NON_ZERO_FACTOR = 0.5f..4f
     val FILM_FORMAT_MM = 8f..120f
+    // The phone offers a physical Super 8 gate. Admit that one nominal gate
+    // (also after recipe serialization), not arbitrary sub-8 mm dimensions.
+    const val SUPER_8_MM = 5.79f
     val GRAIN_PARTICLE_AREA_UM2 = 0.2f..2f
     val GRAIN_PARTICLE_SCALE = 0.1f..5f
     val GRAIN_PARTICLE_SCALE_LAYERS = 0.25f..5f
@@ -75,8 +78,8 @@ internal object OperationalParamLimits {
         require(state.upscaleFactor == 0f || state.upscaleFactor in UPSCALE_NON_ZERO_FACTOR) {
             "input.upscaleFactor must be 0 or in $UPSCALE_NON_ZERO_FACTOR"
         }
-        require(state.filmFormatMm in FILM_FORMAT_MM) {
-            "camera.filmFormatMm must be in $FILM_FORMAT_MM"
+        require(state.filmFormatMm in FILM_FORMAT_MM || state.filmFormatMm == SUPER_8_MM) {
+            "camera.filmFormatMm must be in $FILM_FORMAT_MM or Super 8 ($SUPER_8_MM)"
         }
         require(
             state.sceneLatitudeHighlightKnee in SCENE_LATITUDE_KNEE &&

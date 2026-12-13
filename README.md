@@ -1,191 +1,137 @@
-<div align="center">
-
-<img src="docs/brand/argentroom-icon.png" width="112" alt="Argentroom app icon">
+![Argentroom · daylight, dusk, tungsten](docs/brand/darkroom.svg)
 
 # Argentroom
 
-**A darkroom in your pocket. Shoot digital, develop it on film.**
+**Develop a digital photograph on film, from the first exposure to the final print.**<br>
+An offline darkroom for Android. No account, advertising or network permission.
 
-English · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md)　/　[Download APK](https://github.com/zy839971925-zyy/Argentroom/releases/latest)　/　[Start here](docs/getting-started.md)　/　[Build](#build-from-source)
 
-[![Download APK](https://img.shields.io/badge/Download_APK-v1.2.0-c9b38a?style=for-the-badge&logo=android&logoColor=1b1813&labelColor=c9b38a&color=1b1813)](../../releases/latest)
+<p align="center">
+  <img src="docs/images/darkroom/en-gallery.png" width="24%" alt="Library">
+  <img src="docs/images/darkroom/en-stocks.png" width="24%" alt="Film selection">
+  <img src="docs/images/darkroom/en-film.png" width="24%" alt="800T halation">
+  <img src="docs/images/darkroom/en-compare.png" width="24%" alt="Compare Original and paired preview detail at 4×">
+</p>
 
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-c9b38a?labelColor=2a2620)](#install)
-[![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-c9b38a?labelColor=2a2620)](#install)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-c9b38a?labelColor=2a2620)](LICENSE)
-[![Engine](https://img.shields.io/badge/engine-C%2B%2B_%C2%B7_Vulkan-c9b38a?labelColor=2a2620)](#how-it-works)
+[Screens and sample credits](docs/images/darkroom/README.md) · Compose rendered on a host with sample data, not device captures.
 
-<sub>An unofficial, independent derivative of <a href="https://github.com/thetechgeekko/Spektrafilm-android">Spektrafilm for Android</a>, with the darkroom interface of <a href="https://github.com/akinal5765-byte/Silverphase">Silverphase</a>.<br>
-Film modeling powered by <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a>. No account, no ads, no tracking.</sub>
+## One frame, three ways
 
-</div>
+| Light | Start with | What to watch |
+| :--- | :--- | :--- |
+| A face beside a window | **Portra 400** · Portra Endura | Set exposure for skin. Look at the transition from cheek to window light. |
+| A hard line of afternoon sun | **Tri-X 400** · Multigrade | Start at grade 2, then compare grade 3. Watch the texture in the shadows. |
+| A bright sign against a dark wall | **CineStill 800T** · Vision 2383 | Compare the edge of the lettering with halation off and on. In daylight, try a glint of sunlight on glass. |
 
----
+[See all 25 looks side by side](docs/images/film-contact.png) · [Films and papers](docs/films-and-papers.md) · [6 built-in presets](docs/PRESETS.md)
 
-## Why Argentroom
+On the [contact sheet](docs/films-and-papers.md#one-target-25-profiles), compare the glow around
+the sun in **12 · 800T** and **24 · Vision3 500T**. Both use Vision 2383 and the same synthetic
+scene, so you can see the effect of the film profile without changing the paper.
 
-Most film filters are a colour LUT that nudges pixels toward a mood. Argentroom runs the
-darkroom itself: every pixel becomes a light spectrum, exposes a measured film stock, is
-projected through an enlarger onto a measured paper, and is scanned back out. The result keeps
-the things a LUT cannot: how a stock rolls off its highlights, how halation blooms red around
-a street lamp, how grain sits in the shadows.
+The film profile controls how the emulsion responds to light. The print changes how the negative
+lands on paper. Try changing just the paper, or scan the film directly. Both choices keep your
+original intact.
 
-*Argentroom* means "the room of silver": the darkroom where the image is made.
+## The darkroom
 
-## Highlights
+- **Bring in a frame.** Choose a single photo with the system picker, shoot in the app, or open
+  a supported RAW/DNG file through LibRaw. Start with one photo without granting gallery-wide access.
+- **Try a film on your photo.** In the phone’s film or paper picker, tap the picture icon
+  to [compare the visible choices](docs/films-and-papers.md#try-your-own-frame). These small,
+  grain-free previews leave the edit untouched until you choose a card.
+- **Work in the light.** Set white balance and exposure. Compare the original, tune grain and
+  halation, then use curves or local masks. The skin mask runs on your device with a bundled model.
+- **Check the edges.** Tap **Compare Original** and drag across a bright sign. If there’s room
+  below the photo, **Preview detail** shows the same area before and after at 2× or 4×.
+- **Keep the edit.** Export a fresh JPEG for sharing or a high-bit-depth PNG or TIFF for further
+  work. Use a recipe to repeat a look. A LUT carries colour, not the spatial grain or glow.
+- **Stay offline.** Photos are processed locally. The Android manifest removes network and package
+  installation permissions. You choose when to share a result or a diagnostic report.
 
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <h4>🎞️ 25 films · 9 papers</h4>
-      Portra, Ektar, Gold, Vision3, Velvia, Provia, Kodachrome, Tri-X, HP5, CineStill 800T and
-      more, each simulated from measured spectral data. Any colour film prints on any paper.
-    </td>
-    <td width="33%" valign="top">
-      <h4>🖤 A real darkroom UI</h4>
-      The Silverphase v1.2.5 interface ported to Android: film-strip looks, a quiet dark
-      workspace, continuous panel motion, and a physical film rebate around the frame.
-    </td>
-    <td width="33%" valign="top">
-      <h4>✨ Halation & grain, faithfully</h4>
-      Silverphase's grain parameters and highlight headroom for halation, so CineStill's red
-      glow appears where it should. See <a href="#fidelity-notes">fidelity notes</a>.
-    </td>
-  </tr>
-  <tr>
-    <td width="33%" valign="top">
-      <h4>📷 Built-in camera</h4>
-      Shoot straight into the darkroom and develop each frame with the look you picked.
-    </td>
-    <td width="33%" valign="top">
-      <h4>🗂️ Library & full editor</h4>
-      Exposure, white balance, tone curves, masks (radial, gradient, colour, on-device skin),
-      crop, frames, history. RAW and DNG through LibRaw; originals are never modified.
-    </td>
-    <td width="33%" valign="top">
-      <h4>🛠️ Diagnostics you can share</h4>
-      Settings → Diagnostics & error logs exports a single text report (device, GPU, process
-      exits, recent log) to attach to an issue. Nothing leaves the phone unless you send it.
-    </td>
-  </tr>
-</table>
+[Editing](docs/editing.md) · [Export formats](docs/exporting.md) · [Troubleshooting](docs/faq.md)
 
 ## Install
 
-1. Download **`Argentroom-v1.2.0-optimized-arm64.apk`** from the [latest release](../../releases/latest).
-2. Open it and allow installs from your browser or file manager when Android asks.
-3. Pick a photo, tap a film, export.
+1. Open the [latest official Release](https://github.com/zy839971925-zyy/Argentroom/releases/latest)
+   on your Android device. Choose the **APK** under **Assets**, not the source ZIP or a CI artifact.
+2. Check your device against the release notes. Android 7.0 (API 24) or newer is required.
+   Use the system installer. If asked, allow installation from that source only for this install.
+3. Launch Argentroom and open one photo. To update, download the next official APK from the same page.
 
-Requirements: Android 7.0 (API 24) or later, a 64-bit ARM phone (`arm64-v8a`), Vulkan 1.1 GPU
-recommended (Qualcomm Adreno and Arm Mali / Immortalis are both supported).
+An official update needs both a matching signing certificate and a higher version code. A test build
+may use the same application ID with a different key. **Back up your work before switching builds**:
+uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
+with its entry. The [release notes](docs/releases/v1.3.0.md) describe the 1.3.0 candidate, not
+necessarily the version currently published.
 
-> [!IMPORTANT]
-> Release builds are signed with Argentroom's own release key — the same key as **v1.1.0** — so
-> **v1.1.0 users can install this update over their existing install** (same package
-> `com.argentroom.app`, versionCode 23). If you installed an earlier **preview / test build**,
-> uninstall it first: Android refuses to update an app across different signing keys.
-> Uninstalling removes that build's local edits.
+## What the engine does
 
-Verify the download against `SHA256SUMS.txt` attached to each release:
-
-```bash
-sha256sum -c SHA256SUMS.txt
+```text
+RGB or RAW → scene light → film exposure → development → print → scan → colour-managed output
+                                                     ↳ direct film scan
 ```
 
-## What's new in 1.2.0
+The C++ engine combines spectral data with spatial effects. Fast previews and exports use
+approximations such as a fused print-and-scan lookup table. **Settings → Export → Exact export**
+selects the slower reference path for export. The editor still previews in Fast mode. Grain patterns
+and small colour differences can vary. Vulkan accelerates eligible operations; the CPU remains
+available when an operation or device is unsupported.
 
-- **Fast render route (new default).** Previews and exports now run the engine's Fast route:
-  the print exposure, print development and scanner integral are fused into one lookup table,
-  halation / scatter / DIR blur runs in 32-bit float, and grain keeps the same strength with a
-  different pattern. Host-measured (CPU sandbox, not a phone): a 12 MP export went from 18.0 s to
-  2.06 s (≈ 8.7×). See [`docs/PERF_R6_REPORT.md`](docs/PERF_R6_REPORT.md) — phone and GPU
-  timings are not measured yet.
-- **Need v1.1.0-identical output?** Turn on **Settings → Export → "Exact export / 精确导出（逐字节一致，较慢）"**.
-  Exports (and the idle export pre-render) then use the old Exact route, byte-identical to v1.1.0,
-  at the old speed. The editor preview always uses the Fast route.
+**800T is a simulation**, derived from the Vision3 500T profile with a different backing and
+halation treatment. It is not a separate laboratory measurement. A flat sky should not turn red:
+look for a bright edge against a darker surround. Halation and white balance are separate controls.
 
-## How it works
+**White wall too bright?** Under **Film → Halation → Follow film**, try **1 EV** instead
+of the default **4 EV**. At **0 EV**, recorded highlights can still glow. Even a small
+nonzero strength uses the full headroom you set. At zero strength, both the back
+reflection and the boost switch off. [Compare the three levels on your photo](docs/editing.md#compare-highlights-on-this-photo)
+before you apply one.
 
-```
- Your photo ─▶ Spectral upsampling ─▶ Film exposure ─▶ Development ─▶ Enlarger ─▶ Paper ─▶ Scan ─▶ Export
-               (RGB → spectrum)       (measured        (couplers,      (CMY        (measured  (to your
-                                       sensitivities)   grain,          filtration) dyes)      colour space)
-                                                        halation)
-```
+**Where did the time go?** After exporting one photo, open **Settings → Diagnostics and
+error logs** and tap [Show breakdown](docs/exporting.md#when-a-single-photo-takes-minutes).
+Compare rendering against reading and writing. A reused file is not a new render.
+Work after the save is listed separately.
 
-The engine is a native C++ port of Andrea Volpato's [spektrafilm](https://github.com/andreavolpato/spektrafilm),
-inherited from Spektrafilm for Android and checked stage by stage against the Python original.
-Heavy stages run on the GPU through Vulkan compute, with the CPU engine as the reference.
-
-## Fidelity notes
-
-Argentroom follows spektrafilm and Silverphase v1.2.5 as its references and says so where it
-departs from them:
-
-| Area | Behaviour | Source |
-|---|---|---|
-| Film and paper profiles | 34 profiles, redistributed unmodified | spektrafilm / Silverphase |
-| Grain | Silverphase v1.2.5 `GrainParams` | Silverphase |
-| Halation headroom | 4 EV default for stills | Silverphase |
-| Headroom edge feathering | **Argentroom-specific.** The headroom gain is feathered at its edge so bright areas bloom smoothly instead of showing a step. Labelled in the in-app help. | Argentroom |
+The [engine tests](tools/parity/run_engine_parity.sh) compare reference stages against their
+recorded oracle tolerance. Those tests check numerical agreement, not export speed. A host timing
+or emulator run is not a phone benchmark. See [how the engine works](docs/how-it-works.md) and
+[how to measure an uncached export](docs/RELEASE_CHECKLIST.md#measure-a-phone).
 
 ## Build from source
+
+Use JDK 21, the Android SDK and the [pinned tools](docs/EXECUTION_INDEX.md). A first build needs
+network access for dependencies; the installed app does not.
 
 ```bash
 git clone https://github.com/zy839971925-zyy/Argentroom.git
 cd Argentroom
-./gradlew :app:assembleOptimized -Pspk.abis=arm64-v8a   # everyday build, public debug key
-./gradlew :app:assembleRelease  -Pspk.abis=arm64-v8a    # unsigned unless keystore.properties exists
+./gradlew :app:assembleDebug -Pspk.abis=arm64-v8a
 ```
 
-JDK 21, Android SDK platform 37, build-tools 36.0.0, NDK 28.2.13676358 and CMake 3.22.1 are required. To sign a release locally, create
-`keystore.properties` in the project root (it is git-ignored, never commit it):
+For a source ZIP, start in the extracted folder and run the last command. Use `x86_64` for a
+matching emulator. The test APK lands in `app/build/outputs/apk/debug/`. Do not publish it.
 
-```properties
-storeFile=/absolute/path/argentroom-release.p12
-storePassword=…
-keyAlias=argentroom
-keyPassword=…
-```
+[Contribute](CONTRIBUTING.md) · [Check the source](tools/ci/source_checks.sh) ·
+[Release handoff](RELEASE_HANDOFF.md) · [Report an issue](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose)
 
-More in [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Credits and license
 
-## Reporting a bug
-
-Open an [issue](../../issues/new/choose) and attach the report from
-**Settings → Diagnostics & error logs → Export**. Please include your phone model and what you
-did just before the problem.
-
-## Credits
-
-Argentroom stands on the work of others. Please star them.
-
-- **[spektrafilm](https://github.com/andreavolpato/spektrafilm)** by **Andrea Volpato**: the
-  spectral film science, profiles and LUTs.
-- **[Spektrafilm for Android](https://github.com/thetechgeekko/Spektrafilm-android)** by
-  **Akshay Sharma**: the Android app and C++/Vulkan engine Argentroom is built from.
-- **[Silverphase](https://github.com/akinal5765-byte/Silverphase)** by its contributors
-  (akinal5765-byte): the darkroom interface, film rebate, grain and halation behaviour, and
-  film artwork (CC BY-SA 4.0).
-- **[SpektraLab](https://github.com/JamesQiu2005/SpektraLab)** and
-  **[SpektraLab-Android](https://github.com/SAINTTaiYi/SpektraLab-Android)**: Vulkan reference work.
-- **[colour-science](https://www.colour-science.org/)**, **[LibRaw](https://www.libraw.org/)**,
-  Google **Material Symbols**, and the **[pixls.us](https://pixls.us)** community.
-
-Full notices: [NOTICE.md](NOTICE.md) and the in-app About screen.
-
-## License
-
-Code: **GPL-3.0-or-later** ([LICENSE](LICENSE)). spektrafilm profile data and LUTs, and the
-Silverphase artwork: **CC BY-SA 4.0**. Bundled fonts: SIL OFL. Details in [NOTICE.md](NOTICE.md).
-
-Argentroom is an **unofficial derivative**. It is not affiliated with or endorsed by the
-spektrafilm, Spektrafilm for Android or Silverphase authors. Film stock names are trademarks of
-their owners and are used only to describe what is simulated.
-
-Under GPLv3 §7(b), any work based on this one must keep this attribution visible:
+Argentroom is an independent derivative. It is not affiliated with or endorsed by the upstream
+projects or the owners of the film trademarks.
 
 > **Spektrafilm for Android** by **Akshay Sharma** — <https://github.com/thetechgeekko/Spektrafilm-android>
+>
 > Film modeling powered by **spektrafilm** (Andrea Volpato) — <https://github.com/andreavolpato/spektrafilm>
 
-<div align="center"><sub>Made with patience, silver and light.</sub></div>
+The darkroom interface, film art and reference behaviours draw on
+[Silverphase](https://github.com/akinal5765-byte/Silverphase) v1.2.5 by akinal5765-byte and
+contributors. Thanks to [SpektraLab](https://github.com/JamesQiu2005/SpektraLab),
+[SpektraLab-Android](https://github.com/SAINTTaiYi/SpektraLab-Android),
+[colour-science](https://www.colour-science.org/), [LibRaw](https://www.libraw.org/),
+Google Material Symbols and the [pixls.us](https://pixls.us) community.
+
+Combined application: [GPL-3.0-only](LICENSE). Preserve both attribution lines above. Profile data, LUTs and film art
+include CC BY-SA 4.0 material. Bundled fonts are under the SIL Open Font License.
+See [third-party notices](NOTICE.md) and the [licensing record](docs/LICENSING.md).

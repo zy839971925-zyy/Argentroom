@@ -34,19 +34,47 @@ data class StockGroup(val id: String, val title: String, val order: Int)
 /** True when this entry is a colour-reversal (slide) film — the "view as positive" stocks. */
 fun StockEntry.isReversal(): Boolean = groupId == StockCatalog.GROUP_COLOR_REVERSAL
 
-/**
- * "ISO 400 · Tungsten" — whichever of the two the catalog actually has, joined only when both
- * are present. Print papers carry neither and get a blank line rather than a stray separator.
- */
+/** Describe the *active* output, not the stock's default. A wide-editor or
+ * restored session can request a paper even for a normally direct-scanned slide. */
+internal enum class StockOutput { PRINT, POSITIVE_SCAN, DIRECT_SCAN, DIGITAL_INTERMEDIATE }
+
+internal fun stockOutput(positive: Boolean, scanFilm: Boolean, digitalIntermediate: Boolean) = when {
+    scanFilm && positive -> StockOutput.POSITIVE_SCAN
+    scanFilm -> StockOutput.DIRECT_SCAN
+    digitalIntermediate && !positive -> StockOutput.DIGITAL_INTERMEDIATE
+    else -> StockOutput.PRINT
+}
+
+// The engine catalogue stores the rated index in its legacy "iso" field for
+// pushed Portra; Silverphase supplies the box speed. Keep exposure settings and
+// both source catalogues unchanged. Motion picture stocks are rated in EI.
+private fun portraPushFactor(id: String) = when (id) {
+    "kodak_portra_800_push1" -> 2
+    "kodak_portra_800_push2" -> 4
+    else -> 1
+}
+
+internal fun stockSpeedLabel(id: String, speed: Double, unit: String): String {
+    fun number(x: Double) = if (x == x.toLong().toDouble()) x.toLong().toString() else x.toString()
+    val factor = portraPushFactor(id)
+    if (factor == 1) return "$unit ${number(speed)}"
+    val nominal = if (unit == "EI") speed / factor else speed
+    return "ISO ${number(nominal)} · EI ${number(nominal * factor)}"
+}
+
+/** Speed and balance if present; print media have neither. */
 fun StockEntry.specLine(): String =
-    listOfNotNull(iso?.let { "ISO $it" }, balance?.takeIf { it.isNotBlank() })
+    listOfNotNull(iso?.let {
+        val rated = groupId == "motion_picture_negative" || portraPushFactor(id) > 1
+        stockSpeedLabel(id, it.toDouble(), if (rated) "EI" else "ISO")
+    }, balance?.takeIf { it.isNotBlank() })
         .joinToString(" · ")
 
 /**
  * An option shown in a profile dropdown.
  *
  * [spec] and [summary] carry the catalog detail that [StockCatalog.optionsFor] used to throw
- * away: `catalog.json` populates iso/balance/summary for all 28 stocks, and the picker collapsed
+ * away: `catalog.json` supplies stock details, and the picker collapsed
  * every entry to a bare name. Choosing a film is the single most product-defining act in this
  * app; it should not be a text menu with the descriptions deleted.
  */

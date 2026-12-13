@@ -28,6 +28,14 @@ import com.argentroom.app.library.*
 import com.argentroom.engine.ColorSpace
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 
 object ColorGrade {
 
@@ -53,19 +61,96 @@ object ColorGrade {
         val chroma = isActive(saturation, vibrance)
         val gamut = GamutCompress.isActive(gamutCompress)
         if (!chroma && !gamut) return
+        gradeRange(
+            data, cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut,
+            0, w * h, BAND_PIXELS, job = null,
+        )
+    }
+
+    /** Small images stay on their caller. Large edits share at most three existing CPU workers. */
+    internal fun exportLanes(pixels: Int, processors: Int): Int = when {
+        pixels < 2_000_000 || processors < 3 -> 1
+        processors < 6 -> 2
+        else -> 3
+    }
+
+    /**
+     * Solely for private, discardable export pixels on a background dispatcher. A cancelled
+     * export can leave completed bands in [data]. Structured children must all finish before
+     * the owner can touch the image again, start mask work, or close the data lease.
+     *
+     * Each lane has an independent view, RGB triple and band. Split the previous 64 Ki-pixel
+     * band budget across them, not one budget per CPU. Do not split any RGB triple.
+     */
+    internal suspend fun applyForExport(
+        data: ByteBuffer,
+        w: Int,
+        h: Int,
+        cs: ColorSpace,
+        cctfEncoded: Boolean,
+        saturation: Float,
+        vibrance: Float,
+        gamutCompress: Float,
+        dispatcher: CoroutineDispatcher,
+        lanes: Int? = null,
+    ) {
+        val chroma = isActive(saturation, vibrance)
+        val gamut = GamutCompress.isActive(gamutCompress)
+        if (!chroma && !gamut) return
+        require(w > 0 && h > 0 && w.toLong() * h <= data.remaining() / (3 * Float.SIZE_BYTES))
+        val n = w * h
+        val workers = lanes ?: exportLanes(n, Runtime.getRuntime().availableProcessors())
+        require(workers in 1..3 && workers <= n)
+        currentCoroutineContext().ensureActive()
+        if (workers == 1) {
+            gradeRange(
+                data.duplicate(), cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut,
+                0, n, BAND_PIXELS, currentCoroutineContext().job,
+            )
+            return
+        }
+        coroutineScope {
+            List(workers) { lane ->
+                val start = (n.toLong() * lane / workers).toInt()
+                val end = (n.toLong() * (lane + 1) / workers).toInt()
+                val view = data.duplicate()
+                async(dispatcher) {
+                    gradeRange(
+                        view, cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut,
+                        start, end, BAND_PIXELS / workers, coroutineContext.job,
+                    )
+                }
+            }.awaitAll()
+        }
+    }
+
+    private fun gradeRange(
+        data: ByteBuffer,
+        cs: ColorSpace,
+        cctfEncoded: Boolean,
+        saturation: Float,
+        vibrance: Float,
+        gamutCompress: Float,
+        chroma: Boolean,
+        gamut: Boolean,
+        from: Int,
+        n: Int,
+        scratchPixels: Int,
+        job: Job?,
+    ) {
         val sat = saturation / 100f
         val vib = vibrance / 100f
         val f = data.order(ByteOrder.nativeOrder()).asFloatBuffer()
         val rgb = FloatArray(3)  // reused per pixel for the gamut-compress triple (no per-pixel alloc)
-        val n = w * h
         // perf r5: one bulk read and one bulk write per band instead of six bounds-checked
         // absolute FloatBuffer get/put calls per pixel (perf-lab §16.9 measured per-element
         // buffer ops at ~half the loop's cost). The per-element arithmetic is unchanged, so the
-        // output is bit-identical (ColorGradeBandTest pins that against the per-pixel loop).
-        val bandPixels = minOf(n, BAND_PIXELS)
+        // output is bit-identical (PerfR5Test pins that against the per-pixel loop).
+        val bandPixels = minOf(n - from, scratchPixels)
         val band = FloatArray(bandPixels * 3)
-        var start = 0
+        var start = from
         while (start < n) {
+            job?.ensureActive()
             val count = minOf(bandPixels, n - start)
             val base = start * 3
             f.position(base)
@@ -100,6 +185,7 @@ object ColorGrade {
                 band[k + 2] = OutputCctf.encode(cs, b2, cctfEncoded)
                 k += 3
             }
+            job?.ensureActive()
             f.position(base)
             f.put(band, 0, count * 3)
             start += count

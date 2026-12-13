@@ -41,7 +41,7 @@ internal class LibraryViewModel(
     private val lister: LibraryLister,
     private val io: CoroutineDispatcher,
     /** True when a saved edit exists for a document URI. Blocking; called on [io]. */
-    private val hasEdit: (documentUri: String) -> Boolean = { false },
+    private val hasEdit: LibraryEditLookup = LibraryEditLookup { false },
     /** Pastes the look of the photo at the first URI onto the targets. Called on [io]. */
     private val pasteLook: suspend (sourceUri: String, targets: List<LookSync.Target>) -> LookSync.Result =
         { _, _ -> LookSync.Result(0, 0, noSource = true) },
@@ -88,9 +88,8 @@ internal class LibraryViewModel(
             runCatching { queryStore.save(query) }.onFailure { Diag.w("library query save failed: ${it.message}") }
         }
         // A frame the new filter hides cannot stay selected: actions would reach it unseen.
-        if (query.narrows) {
-            val shown = visibleEntries().mapTo(HashSet()) { it.documentUri }
-            _selection.value = _selection.value.filterTo(LinkedHashSet()) { it in shown }
+        if (query.narrows && _selection.value.isNotEmpty()) {
+            _selection.value = retainedSelection(_selection.value, visibleEntries())
         }
     }
 
@@ -202,8 +201,9 @@ internal class LibraryViewModel(
      * selection when the drag began). Dragging back past a frame unselects it again, as in
      * Photos, because the range is recomputed from the anchor every time.
      */
-    fun selectRange(anchorUri: String, toUri: String, base: Set<String>) {
-        _selection.value = selectionRange(visibleEntries(), anchorUri, toUri, base)
+    fun selectRange(shown: List<LibraryEntry>, anchorUri: String, toUri: String, base: Set<String>) {
+        // Reuse the exact grid order instead of sorting the whole folder on every drag tick.
+        _selection.value = selectionRange(shown, anchorUri, toUri, base)
     }
 
     /** A day header's Select: selects the day, or clears it when it is all selected already. */
@@ -259,6 +259,8 @@ internal class LibraryViewModel(
     /** Re-read the folder. Called when the screen is shown, so new frames appear. */
     fun refresh() {
         val tree = store.treeUri ?: run {
+            loadJob?.cancel()
+            clearFolderRows()
             _state.value = LibraryUiState()
             return
         }
@@ -276,7 +278,7 @@ internal class LibraryViewModel(
                     // that have none here; before the badges are read, so they show at once.
                     runCatching { sidecars.importMissing(frames, listed.rows) }
                         .onFailure { Diag.w("sidecar import failed: ${it.message}") }
-                    listed.copy(rows = markEdited(frames, hasEdit)) to listed.rows
+                    listed.copy(rows = markEdited(frames, coroutineContext[Job], hasEdit)) to listed.rows
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -290,14 +292,16 @@ internal class LibraryViewModel(
                 lastRows = result.second
                 lastRowsTree = tree
             }
-            if (listing != null) {
-                // A frame that left the folder, or that the active filter or search now hides
-                // (a sidecar import can make an unedited frame edited), cannot stay selected:
-                // a paste would reach it unseen.
-                val present = applyLibraryQuery(listing.rows, _query.value).mapTo(HashSet()) { it.documentUri }
-                _selection.value = _selection.value.filterTo(LinkedHashSet()) { it in present }
+            if (listing == null) {
+                clearFolderRows()
+            } else {
+                if (_selection.value.isNotEmpty()) {
+                    // A replaced, hidden or missing frame must not inherit a batch action.
+                    val shown = if (_query.value.narrows) applyLibraryQuery(listing.rows, _query.value) else listing.rows
+                    _selection.value = retainedSelection(_selection.value, shown, _state.value.entries)
+                }
+                measureAspects(listing.rows)
             }
-            if (listing != null) measureAspects(listing.rows)
             _state.value = if (listing == null) {
                 LibraryUiState(treeUri = tree, folderName = _state.value.folderName, unreadable = true)
             } else {
@@ -316,7 +320,7 @@ internal class LibraryViewModel(
         // Record the folder before taking its grant, so a source restore running meanwhile
         // already counts the grant as the Library's and does not release it.
         store.treeUri = treeUri
-        _selection.value = emptySet()
+        clearFolderRows()
         if (!store.takeGrant(treeUri)) {
             // Without a persisted grant the folder would vanish on the next cold start; still
             // show it for this session rather than refusing the pick outright.
@@ -337,12 +341,20 @@ internal class LibraryViewModel(
         }
     }
 
+    private fun clearFolderRows() {
+        _selection.value = emptySet()
+        lastRows = emptyList()
+        lastRowsTree = null
+        measureAspects(emptyList())
+    }
+
     /** Forget the folder and its grant. */
     fun forgetFolder() {
         store.treeUri ?: return
         loadJob?.cancel()
         store.treeUri = null
-        _selection.value = emptySet()
+        clearFolderRows()
+        saveAfterGrant = null
         releaseUnused()
         _state.value = LibraryUiState()
     }
@@ -408,9 +420,11 @@ internal class LibraryViewModel(
         }
 
         /** A frame is edited when the editor saved a recipe for its URI (see [Recipes.keyFor]). */
-        fun androidEditLookup(context: Context): (String) -> Boolean {
+        fun androidEditLookup(context: Context): LibraryEditLookup {
             val app = context.applicationContext
-            return { uri -> Recipes.exists(app, Recipes.keyFor(Uri.parse(uri))) }
+            return SavedEditLookup({ Recipes.directory(app) }) { uri ->
+                Recipes.exists(app, Recipes.keyForDocumentUri(uri))
+            }
         }
 
         /**
@@ -456,4 +470,3 @@ internal class LibraryViewModel(
         }
     }
 }
-

@@ -30,6 +30,29 @@ class SourceDetectTest {
         assertTrue(isNonRawImage("document:42", "image/heic"))
     }
 
+    @Test fun providerParametersAvifAndEmbeddedPreviewsKeepTheirActualIntent() {
+        assertEquals(SourceFileKind.PHOTO, detectSourceKind("42", " IMAGE/AVIF ; foo=bar"))
+        assertEquals(SourceFileKind.PHOTO, detectSourceKind("scan.jfif", "application/octet-stream"))
+        assertEquals(SourceFileKind.PHOTO, detectSourceKind("42", "image/jpeg; charset=binary"))
+        assertEquals(SourceFileKind.RAW, detectSourceKind("camera.DNG", "image/jpeg"))
+        assertEquals(SourceFileKind.RAW, detectSourceKind("preview.jpg", "image/x-sony-arw"))
+        assertEquals(SourceFileKind.VIDEO, detectSourceKind("42", " Video/MP4; codecs=av1"))
+    }
+
+    @Test fun unrelatedDocumentsAreNotPhotosOrRawButUnknownCameraTypesRemainRaw() {
+        for (hint in listOf(
+            "42" to "application/pdf", "notes.PDF" to "application/octet-stream",
+            "42" to "audio/flac", "notes.csv" to null, "42" to "application/zip",
+        )) {
+            val kind = detectSourceKind(hint.first, hint.second)
+            assertEquals(hint.toString(), SourceFileKind.UNSUPPORTED, kind)
+            assertFalse(kind.isStill)
+        }
+        assertEquals(SourceFileKind.RAW, detectSourceKind("42", "application/x-private-camera"))
+        assertEquals(SourceFileKind.RAW, detectSourceKind("42", "image/tiff"))
+        assertTrue(detectSourceKind("42", "application/octet-stream").isStill)
+    }
+
     @Test
     fun rawAndDng_stayOnRawPath() {
         assertFalse(isNonRawImage("shot.dng", "image/x-adobe-dng"))

@@ -9,6 +9,7 @@
 package com.argentroom.app.source
 
 import com.argentroom.app.*
+import com.argentroom.libraw.RawFormats
 import java.util.Locale
 
 /**
@@ -17,9 +18,11 @@ import java.util.Locale
  * anything tiff/x-* (and anything unknown) must stay on the RAW path.
  */
 private val NON_RAW_IMAGE_EXTENSIONS =
-    setOf("jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp")
+    setOf("jpg", "jpeg", "jpe", "jfif", "png", "heic", "heif", "avif", "webp", "gif", "bmp")
 private val NON_RAW_IMAGE_MIME_TYPES =
-    setOf("image/jpeg", "image/png", "image/heic", "image/heif", "image/webp", "image/gif", "image/bmp")
+    setOf("image/jpeg", "image/png", "image/heic", "image/heif", "image/avif", "image/webp", "image/gif", "image/bmp")
+
+private fun String?.baseMimeType(): String? = this?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
 
 /**
  * True iff [name] (a file name / path / content-URI last segment) and/or [mimeType] positively
@@ -33,9 +36,11 @@ private val NON_RAW_IMAGE_MIME_TYPES =
  * default to the RAW path.
  */
 internal fun isNonRawImage(name: String, mimeType: String?): Boolean {
+    // A few providers return the MIME of an embedded JPEG preview for the RAW document.
+    if (RawFormats.isRawFileName(name) || RawFormats.isRawMimeType(mimeType)) return false
     val ext = name.substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)
     if (ext in NON_RAW_IMAGE_EXTENSIONS) return true
-    val mime = mimeType?.lowercase(Locale.ROOT) ?: return false
+    val mime = mimeType.baseMimeType() ?: return false
     return mime in NON_RAW_IMAGE_MIME_TYPES
 }
 
@@ -51,7 +56,22 @@ private val VIDEO_EXTENSIONS =
     setOf("mp4", "m4v", "mov", "qt", "mkv", "webm", "3gp", "3gpp", "avi", "ts", "mts", "m2ts", "insv")
 
 /** How a picked file must be routed. Exhaustive: every picked URI is exactly one of these. */
-internal enum class SourceFileKind { PHOTO, RAW, VIDEO, MCRAW }
+internal enum class SourceFileKind {
+    PHOTO, RAW, VIDEO, MCRAW, UNSUPPORTED;
+
+    val isStill: Boolean get() = this == PHOTO || this == RAW
+}
+
+// The OpenDocument picker intentionally accepts */*. An opaque document ID must
+// still be allowed to represent a RAW. Only reject positive, unrelated file types.
+private val NON_IMAGE_DOCUMENT_EXTENSIONS = setOf(
+    "pdf", "txt", "csv", "json", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+    "zip", "rar", "7z", "tar", "gz", "apk", "mp3", "wav", "flac", "m4a", "ogg", "aac",
+)
+private val NON_IMAGE_DOCUMENT_MIMES = setOf(
+    "application/pdf", "application/zip", "application/gzip", "application/json",
+    "application/vnd.android.package-archive", "application/msword",
+)
 
 /**
  * The single routing decision for a picked/shared file, in priority order:
@@ -59,9 +79,11 @@ internal enum class SourceFileKind { PHOTO, RAW, VIDEO, MCRAW }
  *  1. `.mcraw` — MotionCam RAW video, its own container and its own decoder.
  *  2. video — by extension or by a `video/` MIME type.
  *  3. positively-known still photo — [isNonRawImage].
- *  4. everything else, including anything ambiguous — RAW.
+ *  4. a known camera RAW, even with an ambiguous or misleading provider MIME.
+ *  5. definite non-image documents, archives and audio — refuse without copying.
+ *  6. everything else, including anything ambiguous — RAW.
  *
- * Rule 4 is the pre-existing deliberate default (a genuine DNG arrives as an extension-less content
+ * Rule 6 is the pre-existing deliberate default (a genuine DNG arrives as an extension-less content
  * URI reported as `image/tiff`, so unknown must mean RAW). Video is checked BEFORE it precisely
  * because that default would otherwise swallow clips: `isNonRawImage("clip.mp4", "video/mp4")` is
  * false, so before this function a picked video was handed to LibRaw and failed as a corrupt RAW.
@@ -69,9 +91,14 @@ internal enum class SourceFileKind { PHOTO, RAW, VIDEO, MCRAW }
 internal fun detectSourceKind(name: String, mimeType: String?): SourceFileKind {
     if (McrawContainer.isMcrawFileName(name)) return SourceFileKind.MCRAW
     val ext = name.substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)
-    val mime = mimeType?.lowercase(Locale.ROOT)
+    val mime = mimeType.baseMimeType()
     if (ext in VIDEO_EXTENSIONS || mime?.startsWith("video/") == true) return SourceFileKind.VIDEO
-    return if (isNonRawImage(name, mimeType)) SourceFileKind.PHOTO else SourceFileKind.RAW
+    if (isNonRawImage(name, mime)) return SourceFileKind.PHOTO
+    if (RawFormats.isRawFileName(name) || RawFormats.isRawMimeType(mime)) return SourceFileKind.RAW
+    if (ext in NON_IMAGE_DOCUMENT_EXTENSIONS || mime in NON_IMAGE_DOCUMENT_MIMES ||
+        mime?.startsWith("audio/") == true || mime?.startsWith("text/") == true
+    ) return SourceFileKind.UNSUPPORTED
+    return SourceFileKind.RAW
 }
 
 /**

@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Every channel at the top of the scale: nothing left to print. */
@@ -53,9 +54,13 @@ internal const val CLIP_LOW_SOME: Int = 0x993DC8FF.toInt()
  * The thresholds match the histogram's clipped bins (0 and 255), so the overlay lights exactly
  * where the wedges count.
  */
-internal fun classifyClipping(pixels: IntArray, out: IntArray) {
-    require(out.size >= pixels.size) { "clip mask output too small" }
-    for (i in pixels.indices) {
+internal fun classifyClipping(pixels: IntArray, out: IntArray) =
+    classifyClipping(pixels, out, pixels.size)
+
+/** [pixels] and [out] may be the same strip. Ignore the unused tail of its last band. */
+internal fun classifyClipping(pixels: IntArray, out: IntArray, count: Int) {
+    require(count >= 0 && count <= pixels.size && count <= out.size) { "clip mask output too small" }
+    for (i in 0 until count) {
         val c = pixels[i]
         val r = (c shr 16) and 0xFF
         val g = (c shr 8) and 0xFF
@@ -73,28 +78,37 @@ internal fun classifyClipping(pixels: IntArray, out: IntArray) {
 }
 
 /**
- * Build a same-size ARGB mask of [bmp]'s clipped pixels, or null when the frame was already
- * retired. Runs entirely on [default] and holds a preview read lease while it reads pixels.
+ * Build a same-size ARGB mask of [bmp]'s clipped pixels under a preview read lease.
+ * The bitmap itself is full size. Do not also allocate a managed IntArray(w*h):
+ * that one scratch array alone costs 96 MB on a 6000×4000 image.
  */
 internal suspend fun computeClipMask(bmp: Bitmap, default: CoroutineDispatcher): Bitmap? =
     withContext(default) {
         val lease = acquirePreviewLease(bmp) ?: return@withContext null
-        val w: Int
-        val h: Int
-        val mask: IntArray
         lease.use {
-            w = it.value.width
-            h = it.value.height
-            mask = IntArray(w * h)
-            val row = IntArray(w)
-            val outRow = IntArray(w)
-            for (y in 0 until h) {
-                it.value.getPixels(row, 0, w, 0, y, w, 1)
-                classifyClipping(row, outRow)
-                System.arraycopy(outRow, 0, mask, y * w, w)
+            val w = it.value.width
+            val h = it.value.height
+            val bandRows = encodedBandRows(w, h)
+            val strip = IntArray(w * bandRows)
+            disposeOnFailure(
+                owned = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888),
+                dispose = { mask -> mask.recycle() },
+            ) { mask ->
+                withEncodedBitmapRows(it.value) { encoded ->
+                    var y = 0
+                    while (y < h) {
+                        ensureActive()
+                        val count = minOf(bandRows, h - y)
+                        encoded.readBand(y, strip, count)
+                        classifyClipping(strip, strip, count * w)
+                        mask.setPixels(strip, 0, w, 0, y, w, count)
+                        y += count
+                    }
+                }
+                ensureActive()
+                mask
             }
         }
-        Bitmap.createBitmap(mask, w, h, Bitmap.Config.ARGB_8888)
     }
 
 /**

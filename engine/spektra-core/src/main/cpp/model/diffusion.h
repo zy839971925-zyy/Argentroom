@@ -69,6 +69,9 @@ struct HalationParams {
     // maximum (kHeadroomClipFromEv -1 .. kHeadroomClipToEv -0.25) and
     // headroom_from_ev .. headroom_to_ev over mid-grey 0.184.
     bool back_reflection = false;
+    // Fast bands only: first source row BEFORE any film-edge transform.
+    // Anchors the headroom feather cells to a single full-frame grid.
+    int headroom_source_y0 = 0;
     // Silverphase HalationParams::base_thickness_um. With back_reflection the
     // halation (Step 3 of apply_halation_um) is Silverphase's fitted
     // back-reflection PSF (model/halation_psf.h, pipeline.cpp halation_blurs)
@@ -121,6 +124,8 @@ struct HalationParams {
 // np.max(raw) over a (h, w, 3) irradiance image, as apply_highlight_boost scales
 // by it. Parallel and byte-identical for any worker count (max is associative).
 double highlight_boost_max(const double* raw, int w, int h);
+// Same reduction on an f32 device readback, without a widened RGB plane.
+double highlight_boost_max_f32(const float* raw, int w, int h);
 
 void apply_highlight_boost(double* raw, int w, int h, const HalationParams& params,
                            bool allow_gpu = false);

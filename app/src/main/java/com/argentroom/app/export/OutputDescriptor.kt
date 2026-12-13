@@ -197,7 +197,7 @@ class OutputDescriptor private constructor(
             }
             if (format == ExportFormat.ULTRA_HDR) {
                 require(colorSpace == ColorSpace.SRGB) {
-                    "The classified Ultra HDR placeholder contract requires an encoded sRGB base"
+                    "Ultra HDR requires an encoded sRGB base"
                 }
             }
             val minimumApi = when {

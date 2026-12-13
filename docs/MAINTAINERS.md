@@ -6,10 +6,6 @@ For people building the app or changing the engine. User guides start at [README
 workflows and tests outrank prose: if this page and the code disagree, the code is right and
 this page needs fixing.
 
-Before 1.0 each contract below had its own long document. They were folded into this page; the
-full text, with its verification records, is in git history, for example
-`git show 37d475e:docs/TRANSACTIONAL_STORAGE.md`.
-
 ## Architecture
 
 ```text
@@ -27,7 +23,7 @@ SpektraEngine JNI facade --> libspektra.so
         |
         +-- look bake: synthetic lattice, spatial/stochastic effects off --> .cube / CLF
         +-- Strict Exact CPU: f64 where parity requires it (the reference)
-        +-- Fast GPU: Vulkan compute, self-tested per device, falls back to CPU
+        +-- Fast: CPU approximations and eligible Vulkan stages with CPU fallback
         v
 native-owned float32 RGB result + explicit lease
         v
@@ -38,14 +34,13 @@ JPEG / PNG8 / PNG16 / TIFF16 / TIFF32F / Ultra HDR --> digest-verified publicati
 
 | Module | What it is |
 |---|---|
-| `:app` | `com.argentroom.app`. Compose UI, editor state (`EditorViewModel` and friends), Library, recipes, presets, masks, preview and export orchestration, updater. Manual DI in `AppContainer`. |
+| `:app` | `com.argentroom.app`. Compose UI, editor state (`EditorViewModel` and friends), Library, recipes, presets, masks, preview and export orchestration. No in-app updates. Manual DI in `AppContainer`. |
 | `:engine:spektra-core` | `libspektra.so` and the Kotlin facade `SpektraEngine` / `SpektraParams`. Profiles, spectral LUTs and ICC profiles under `src/main/assets/spektra/`. |
 | `:lib:libraw` | `libsfraw.so`, patched LibRaw: RAW/DNG to linear ProPhoto RGB. See [lib/libraw/README.md](../lib/libraw/README.md). |
 | `:lib:tiffwriter`, `:lib:pngwriter` | 16-bit and float TIFF/PNG writers. |
 | `baselineprofile` | Baseline and startup profiles. |
 
-Engine layout (`engine/spektra-core/src/main/cpp/`): `spektra_jni.cpp` is the single native
-boundary; `runtime/stages/` holds `filming`, `printing`, `scanning`, `crop_resize` and
+Engine layout (`engine/spektra-core/src/main/cpp/`): `spektra_jni.cpp` contains the engine JNI entry points; `runtime/stages/` holds `filming`, `printing`, `scanning`, `crop_resize` and
 `autoexposure`; `model/` the photographic math; `kernels/` the hot numeric primitives; `gpu/`
 the Vulkan route.
 
@@ -58,28 +53,28 @@ JDK 21, NDK r28c (`28.2.13676358`), CMake 3.22.1, build-tools 36.0.0. Exact pins
 ./gradlew :app:assembleDebug        # debug APK, all three ABIs
 ./gradlew :app:testDebugUnitTest    # JVM unit tests
 ./gradlew :app:lint                 # abortOnError, no baseline
-python tools/docs/check_docs_consistency.py   # before any docs change lands
+bash tools/ci/source_checks.sh       # Python 3.11+, no SDK or signing key
 ```
 
-Dependency locking is strict; a bump needs new lockfiles, written by CI (`run-ci` +
-`write-locks` labels on the PR).
+Dependency locking is strict. Update affected lockfiles together with a dependency change.
+Review their diff and do a clean build; CI does not write or commit locks for you.
 
 ## Engine parity
 
-The prime rule: every engine stage matches the upstream Python spektrafilm oracle within
-**oracle tolerance** (`max_abs <= 1e-4`, `rms <= 1e-5`) and is byte-identical across worker
-counts. Any change under `engine/spektra-core/src/main/cpp/**` must keep the host parity suite
+The reference stages covered by the Python spektrafilm fixtures must remain within
+**oracle tolerance** (`max_abs <= 1e-4`, `rms <= 1e-5`) and remain byte-identical across worker
+counts for the same build. Any change under `engine/spektra-core/src/main/cpp/**` must keep the host parity suite
 green:
 
 ```bash
-tools/parity/run_engine_parity.sh                         # the -O2 leg
-SPK_PARITY_EXTRA_FLAGS="-O3 -ffast-math -fno-finite-math-only" tools/parity/run_engine_parity.sh
+bash tools/parity/run_engine_parity.sh                    # the -O2 leg
+SPK_PARITY_EXTRA_FLAGS="-O3 -ffast-math -fno-finite-math-only" bash tools/parity/run_engine_parity.sh
 ```
 
 CI runs both legs. The parity build has no Vulkan, so it says nothing about `gpu/`; run
-`tools/gpu_gates/run_gpu_gates.sh` (lavapipe) for GPU changes, and check that it reports
+`SPK_GPU_VALIDATE=1 bash tools/gpu_gates/run_gpu_gates.sh` (lavapipe) for GPU changes, and check that it reports
 `engaged=1`. `-fno-finite-math-only` is required: scanning relies on NaN propagation. A new
-engine `.cpp` must be added to `CMakeLists.txt` by hand; `tools/arm64_check/check_android_link.sh`
+engine `.cpp` must be added to `CMakeLists.txt` by hand; `bash tools/arm64_check/check_android_link.sh`
 catches a missing one. The oracle and golden format are in [tools/parity/](../tools/parity/).
 
 ## Export identity contract
@@ -139,119 +134,81 @@ patches and their licence route are in [lib/libraw/README.md](../lib/libraw/READ
 and embedded-preview ladder when memory is short. If LibRaw cannot read a DNG, Android's decoder
 is used and the app says the result is display-referred.
 
-## Storage and native-safety device gate
+## Device and instrumentation checks
 
-[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) requires this gate for every candidate. The JVM suites
-(`ExportTransactionTest`, `AtomicJsonStoreTest`, `SourceAccessTest`,
-`ExportForegroundServiceGenerationGateTest`, `RecipeOperationGateTest`, `RecipeDocumentCodecTest`,
-`MasksRoundTripTest`, `PresetsRoundTripTest`) cover the failure and state machine; the device
-gate adds real MediaStore rows, injected out-of-space and interrupted-close faults, a revoked
-persistable grant, and a real `seed -> force-stop -> recover` process-death sequence.
+The minified target and its instrumentation must agree on class and member descriptors. Review
+`app/proguard-rules.pro`, the `androidTest` entry points and
+[the release-DEX gate](../tools/r8_check/check_release_dex.sh) together after any Kotlin API or
+package move. Check synthetic default-argument bridges as well as the direct method. A JVM
+class-file check is useful early feedback; only the optimized APK proves the members survived R8.
+
+The wrapper feeds the manual checks and the generated JNI inventory to a
+[single-pass verifier](../tools/r8_check/dex_boundary.py). It reads the default plain output
+of [Android's dexdump](https://android.googlesource.com/platform/art/+/master/dexdump/dexdump.cc)
+from every `classes*.dex`. Overloads are valid when the requested prototype is present, and
+an inherited Kotlin facade can cross DEX boundaries. Identical requirements from the two
+lists are each checked. Conflicting owners, duplicate class or member definitions, broken
+name/type records and truncated output fail rather than borrowing a match from a neighbour.
+Only `java.lang.Object` may lack a superclass. Exported native-method checks that can name
+only a method still require a method (a field of the same name is not a match).
+
+Run `python3 -m unittest discover -s tools/release/tests -p 'test_dex_boundary.py'` for
+the small offline fixtures. These model text records, not the shipping DEX. An SDK update
+still needs a fresh optimized-APK check with its own build-tools.
 
 ### Offline JVM command
 
-Run from the repository root with Android Studio's bundled JDK (or another project-compatible JDK).
-All dependencies must already be present in the Gradle cache:
+With the pinned toolchain and dependencies already cached:
 
-```powershell
-.\gradlew.bat --offline :app:testDebugUnitTest `
-  --tests "com.argentroom.app.ExportTransactionTest" `
-  --tests "com.argentroom.app.AtomicJsonStoreTest" `
-  --tests "com.argentroom.app.ExportForegroundServiceGenerationGateTest" `
-  --tests "com.argentroom.app.SourceAccessTest" `
-  --tests "com.argentroom.app.RecipeOperationGateTest" `
-  --tests "com.argentroom.app.RecipeDocumentCodecTest" `
-  --tests "com.argentroom.app.masks.MasksRoundTripTest"
+```bash
+./gradlew --offline :app:testDebugUnitTest :engine:spektra-core:testDebugUnitTest \
+  :lib:libraw:testDebugUnitTest :lib:pngwriter:testDebugUnitTest :lib:tiffwriter:testDebugUnitTest
 ```
 
 ### API 29+ device gate
 
-The complete storage gate requires an API 29+ device with writable external MediaStore. The custom
-instrumentation targets the minified `release` app, so a repository without `keystore.properties`
-produces an unsigned target APK. For local testing only, sign a copy with the repository's public debug
-key so it matches the Android-test APK. Never distribute this locally signed candidate.
+Use a dedicated, authorized test device with writable MediaStore. To exercise the release
+instrumentation locally on Windows PowerShell, provide matching test-signed artifacts:
 
 ```powershell
-# Build offline, align and locally sign both APKs, then run the complete gate.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File `
-  .\tools\android\run_release_device_gate.ps1 `
-  -Build `
-  -Serial '<adb-serial>'
-
-# Or verify a specific already-signed candidate pair without rebuilding it.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File `
-  .\tools\android\run_release_device_gate.ps1 `
-  -AppApk '<path-to-signed-app.apk>' `
-  -TestApk '<path-to-signed-androidTest.apk>' `
-  -Serial '<adb-serial>'
+.\tools\android\run_release_device_gate.ps1 `
+  -AppApk '<path-to-test-signed-app.apk>' `
+  -TestApk '<path-to-matching-androidTest.apk>' `
+  -DeviceSerial '<adb-serial>'
 ```
 
-`run_release_device_gate.ps1` is PowerShell 5.1-compatible and fail-closed. One centralized native
-invoker checks every Gradle/build-tool/ADB exit code. Before either replace-only install, it pulls any
-currently installed app and test base APK and requires their single signer to match the candidate pair;
-an absent package is allowed, but a mismatched installed signer aborts without changing device data.
-It then requires the registered runner, runs the full release instrumentation twice, rejects every
-`FAIL`, and asserts all ticket #170/#172 `PASS` markers plus `INSTRUMENTATION_CODE: -1`. Its real
-`seed -> force-stop -> recover` sequence requires the same token in both phases. It then runs the
-ticket #181 `ticket181_phase=a11y` accessibility scan (`TICKET181_ACCESSIBILITY: PASS`) and pulls its
-per-screen node dumps and screenshots into `<evidence>/accessibility/`. Finally it pulls both
-installed packages and requires candidate-equal SHA-256 bytes and signer digests before emitting
-`RELEASE_DEVICE_GATE: PASS`.
+The [device script](../tools/android/run_release_device_gate.ps1) also supports `-Build` for
+a local test-only build. A checkout can contain a public debug fixture; an extracted archive
+uses the Android user home's debug keystore. Run `:app:assembleOptimized` first to provision
+that test identity when needed. Do not run with local production signing configuration, upload
+the evidence directory or uninstall an existing user installation to force a test to pass.
 
-`-ExecutionPolicy Bypass` above applies only to that child PowerShell process; it does not change the
-machine or user execution policy. It keeps the documented command usable when direct `.ps1` launch is
-disabled. Omit it only on a machine whose existing policy already permits the checked-in script.
+The release workflow runs its [own emulator gate](../tools/ci/release_device_smoke.sh) on the
+exact signed candidate. The host JVM, emulator, physical ARM64 render harness and actual editor
+measurement serve different purposes. See [the measurement protocol](RELEASE_CHECKLIST.md#measure-a-phone).
 
-If install reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the installed target uses another signing
-key. Back up any app-private work before explicitly uninstalling it; do not make uninstall an automatic
-test step. The instrumentation deletes its two successfully published duplicate-name images in a
-`finally` block and deletes its process-recovery row. If the runner itself is killed, launch the target
-once to recover tagged pending rows and prior-process cache stages, then remove any published
-`Spektrafilm_ticket170_duplicate.png` test images from the gallery. You can remove only the test package
-afterward with:
+## Privacy and updates
 
-```powershell
-& $adb uninstall com.argentroom.app.test
-```
+The [manifest](../app/src/main/AndroidManifest.xml) strips `INTERNET`, network-state access and
+package-install permission. The old updater metadata helpers remain available for compatibility
+tests, but there is no active update checker, installer or online flavour. Official upgrades are
+manual via [GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases/latest).
 
-## Updater
+Skin masking uses the bundled model covered by [NOTICE.md](../NOTICE.md). The app verifies the
+local copy rather than downloading it. Diagnostic reports remain local unless the user shares
+them. Do not assume reports are anonymous. Review the content before publishing a reproducer.
 
-The only metadata request is `GET https://api.github.com/repos/thetechgeekko/Spektrafilm-android/releases/latest`,
-at most once a day (switchable) or on demand, fail-closed on scheme, host and path. The integrity
-gate is signing-certificate continuity, not the asset digest:
+## Release and attribution
 
-1. Before the installer, `UpdateVerifier` requires package `com.argentroom.app`, a strictly
-   higher `versionCode`, a `versionName` equal to the tag, and signers that include every
-   certificate of the installed app (or a proven v3 rotation lineage).
-2. Android's installer enforces continuity again, and the user confirms. Nothing installs
-   silently.
+Use the [manual release checklist](RELEASE_CHECKLIST.md). Its signing and publication environments
+are separate; both are skipped by default. The app's GPLv3 attribution and the LibRaw source
+route are documented in [LICENSING.md](LICENSING.md) and [NOTICE.md](../NOTICE.md). Keep
+`app/src/main/assets/legal/argentroom/NOTICE.md` and the root notice byte-identical. A notice or
+profile change needs fresh asset validation, not just a documentation edit.
 
-A debug or self-built copy is never updated in place. A Play install is never auto-checked.
+## README art
 
-## Privacy
-
-No analytics, advertising SDK, account, crash uploader or image service. Network use is limited
-to the update check, an update the user accepted, and the one-time skin-mask model download
-(a pinned, versioned URL whose size and SHA-256 are compiled in). Diagnostics stay on the device,
-are redacted (URIs, paths, file names, GPS and camera metadata) and leave only through Copy or
-Share. `allowBackup` is false; the backup rules allowlist only two settings records for OEM
-transfers that honour them.
-
-## Release
-
-Releases are cut only through `release.yml` and the protected signing environment, following
-[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and
-[PRODUCTION_READINESS_PLAN.md](PRODUCTION_READINESS_PLAN.md). Tags are `vMAJOR.MINOR.PATCH`.
-Licence obligations, including the GPLv3 §7(b) attribution and the LibRaw route, are in
-[LICENSING.md](LICENSING.md) and [../NOTICE.md](../NOTICE.md). Any edit to `NOTICE.md` must be
-copied to `app/src/main/assets/legal/spektrafilm/NOTICE.md` and re-pinned (SHA-256) in `ci.yml`
-and `release.yml`.
-
-## Rebuilding the README art
-
-```bash
-python3 tools/readme/make_readme_art.py --fonts /path/to/fonts
-```
-
-It reads phone captures from `docs/images/raw/` and writes the banner, framed screens and
-pipeline diagram to `docs/images/` in light and dark. The fonts it needs are listed in the script.
+The [darkroom cover](brand/darkroom.svg) is a self-contained vector illustration, not a sample
+render. It uses outlined Playfair Display and DM Mono lettering, with no runtime font fetch.
+Older artwork under `images/` is historical. Use current Compose captures, label their render
+environment and preserve image provenance when replacing screenshots.

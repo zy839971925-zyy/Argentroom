@@ -35,6 +35,7 @@ import com.argentroom.app.source.*
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 
 internal object ExportCacheKey {
 
@@ -86,7 +87,7 @@ internal object ExportCacheKey {
     ): String {
         val text = buildString {
             line("schema", SCHEMA)
-            line("contract", contractVersion)
+            line("contract", pixelContract(contractVersion, params.settings.fastRender))
 
             line("source.sha256", source.contentSha256)
             line("source.bytes", source.bytes)
@@ -118,6 +119,7 @@ internal object ExportCacheKey {
             line("out.range", descriptor.range.name)
             line("out.encoder", descriptor.encoder.name)
             line("out.quantizer", descriptor.quantizer.name)
+            bitmapPackingContract(descriptor)?.let { line("out.packing", it) }
             // A data class, not an enum: its own toString renders every field.
             line("out.metadata", descriptor.metadata)
             line("out.exportClass", descriptor.existingExportClass.id)
@@ -147,13 +149,20 @@ internal object ExportCacheKey {
      * without needing a File. Returns null when the source cannot be read — the caller must then
      * treat the export as uncacheable rather than fall back to a weaker identity.
      */
-    fun digestSource(open: () -> InputStream?): Pair<String, Long>? = runCatching {
+    fun digestSource(open: () -> InputStream?): Pair<String, Long>? = digestSource({ false }, open)
+
+    fun digestSource(
+        isCancelled: () -> Boolean,
+        open: () -> InputStream?,
+    ): Pair<String, Long>? = runCatching {
+        if (isCancelled()) throw CancellationException("export source digest cancelled")
         val digest = MessageDigest.getInstance("SHA-256")
         var total = 0L
         val stream = open() ?: return null
         stream.use { input ->
             val buffer = ByteArray(1 shl 16)
             while (true) {
+                if (isCancelled()) throw CancellationException("export source digest cancelled")
                 val read = input.read(buffer)
                 if (read <= 0) break
                 digest.update(buffer, 0, read)
@@ -162,7 +171,10 @@ internal object ExportCacheKey {
         }
         // hex of the accumulated digest — NOT sha256Hex, which would hash the hash.
         if (total <= 0L) null else ExportCache.hex(digest.digest()) to total
-    }.getOrNull()
+    }.getOrElse { failure ->
+        if (failure is CancellationException) throw failure
+        null
+    }
 
     fun digestFile(file: File): Pair<String, Long>? =
         if (!file.isFile) null else digestSource { file.inputStream() }
@@ -176,6 +188,19 @@ internal object ExportCacheKey {
     fun contractVersion(versionCode: Int, versionName: String, numericContract: String): String =
         "app$versionCode/$versionName/$numericContract"
 
+    // The Fast band planner changes stochastic tile seeds. Both pristine and encoded
+    // cache entries need a new namespace, but Exact still uses its original planner.
+    internal fun pixelContract(contract: String, fastRender: Boolean): String =
+        if (fastRender) "$contract/fast-bands-v2" else contract
+
+    // Corrected wide-gamut 8-bit containers must not reuse bytes that were previously
+    // converted via sRGB. No change to pristine floats, high-bit writers or sRGB.
+    internal fun bitmapPackingContract(descriptor: OutputDescriptor): String? =
+        when (descriptor.metadata.bitmapColorSpaceName) {
+            null, "SRGB" -> null
+            else -> "encoded-rgb-v1"
+        }
+
     internal fun sha256Hex(bytes: ByteArray): String =
         ExportCache.hex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
@@ -187,5 +212,7 @@ internal object ExportCacheKey {
      * revision, a rebuilt LUT asset, a compiler flag change. It is deliberately manual: nothing
      * else can know that two builds produce different pixels from the same inputs.
      */
-    const val NUMERIC_CONTRACT = "engine-2026-09-02"
+    // Fast CPU fallback now uses the Fast kernels even when Vulkan cannot engage.
+    // Both the finished container and pristine float payload must miss old results.
+    const val NUMERIC_CONTRACT = "engine-2026-12-12-fast-fallback"
 }

@@ -54,46 +54,10 @@ internal fun EditorIncomingImageEffects(
             setStatus(ctx.getString(R.string.editor_status_shared_image_unsupported))
             return@LaunchedEffect
         }
-        if (SharedSourceCopies.grantIsPersistable(intent)) {
-            adoptIncomingImage(incoming, null, null, null)
-            return@LaunchedEffect
-        }
-        // #508: a temporary grant dies with the process (update, reboot, background kill), so
-        // keep a private working copy while it is still readable and open that instead -- unless
-        // the photo is already durably readable (a Library frame under its folder's tree grant),
-        // which keeps its own URI and so its recipe. The copy runs in the PROCESS scope and is
-        // parked in [SharedSourceCopies.pendingImport]: leaving the editor mid-copy no longer
-        // drops the photo, the effect below adopts it on return. The selection is claimed now,
-        // so a photo picked while a large copy runs wins and the late copy is discarded.
-        val selection = sourceMutationGate.begin()
-        val name = incoming.lastPathSegment ?: "raw"
-        val app = ctx.applicationContext // outlives this Activity, like the process scope
-        val result = app.appContainer.processScope.async(dispatchers.io) {
-            val mime = runCatching { app.contentResolver.getType(incoming) }.getOrNull()
-            // An Imported-album copy is the app's own file: as durable as a persisted grant.
-            val durable = AlbumImports.isCopy(app, incoming.toString()) ||
-                PhoneGallery.isReadable(app, incoming.toString()) || runCatching {
-                SharedSourceCopies.alreadyDurable(incoming.toString(), AndroidUriGrantBackend(app).persistedReads())
-            }.getOrDefault(false)
-            // Kinds the editor refuses (video, .mcraw) are never copied: adoption turns them
-            // away anyway, and a clip can be gigabytes.
-            val refused = detectSourceKind(name, mime).let { it == SourceFileKind.VIDEO || it == SourceFileKind.MCRAW }
-            val copy = if (durable || refused) null else SharedSourceCopies.copy(app, incoming, name, mime)
-            // Swiping from the copy still walks the folder or Gallery it was opened from.
-            copy?.let { PhotoBrowse.rememberOrigin(it.toString(), incoming.toString()) }
-            SharedSourceCopies.Imported(source = copy ?: incoming, copied = copy != null, durable = durable, mime = mime)
-        }
-        val superseded = SharedSourceCopies.pendingImport.getAndUpdate {
-            SharedSourceCopies.PendingImport(selection, incoming, name, result)
-        }
-        // A share that arrives before the previous one was adopted replaces it; nothing will
-        // adopt the older copy, so delete it once it lands instead of keeping it as pending.
-        if (superseded != null) {
-            app.appContainer.processScope.launch(dispatchers.io) {
-                val stale = runCatching { superseded.result.await() }.getOrNull() ?: return@launch
-                if (stale.copied) SharedSourceCopies.delete(app, stale.source)
-            }
-        }
+        enqueueIncomingImage(
+            ctx, dispatchers, sourceMutationGate, incoming,
+            preferOriginal = SharedSourceCopies.grantIsPersistable(intent),
+        )
     }
     val pendingImport by SharedSourceCopies.pendingImport.collectAsStateWithLifecycle()
     LaunchedEffect(pendingImport) {
@@ -110,13 +74,13 @@ internal fun EditorIncomingImageEffects(
             }
             return@LaunchedEffect
         }
-        if (!imported.copied && !imported.durable) {
+        if (imported.copyFailed) {
             Diag.w("shared source copy failed; opening it for this session only")
         }
         adoptIncomingImage(
             imported.source,
-            pending.name,
-            imported.mime,
+            imported.metadata.name,
+            imported.metadata.mime,
             imported.source.takeIf { imported.copied },
         )
     }
@@ -127,4 +91,69 @@ internal fun EditorIncomingImageEffects(
         launcherShortcut.value = null
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
+}
+
+/**
+ * Claim the selection before making any provider call. A slow metadata query or private copy
+ * must neither block Compose nor steal the editor back from a newer pick. The process owns
+ * the pending import across Activity recreation, including the existing #508 copy fallback.
+ *
+ * OpenDocument and explicitly persistable senders keep their original URI: the source
+ * coordinator takes the actual grant in its serialized acquire/save/rollback transaction.
+ */
+internal fun enqueueIncomingImage(
+    ctx: Context,
+    dispatchers: AppDispatchers,
+    gate: LatestSourceMutationGate,
+    incoming: Uri,
+    preferOriginal: Boolean,
+) {
+    val selection = gate.begin()
+    val app = ctx.applicationContext
+    val process = app.appContainer.processScope
+    val result = process.async(dispatchers.io) {
+        prepareIncomingImage(app, incoming, preferOriginal) { gate.isCurrent(selection) }
+    }
+    val superseded = SharedSourceCopies.pendingImport.getAndUpdate {
+        SharedSourceCopies.PendingImport(selection, result)
+    }
+    // Only one effect may claim a result. If this job replaced it first, the process
+    // is responsible for releasing the old copy and its pending-file ownership.
+    if (superseded != null) {
+        process.launch(dispatchers.io) {
+            val stale = runCatching { superseded.result.await() }.getOrNull() ?: return@launch
+            if (stale.copied) SharedSourceCopies.delete(app, stale.source)
+        }
+    }
+}
+
+/** Blocking I/O only. A refused document must never be copied or become the current source. */
+internal fun prepareIncomingImage(
+    app: Context,
+    incoming: Uri,
+    preferOriginal: Boolean,
+    isCurrent: () -> Boolean,
+): SharedSourceCopies.Imported {
+    val metadata = readSourceMetadata(app.contentResolver, incoming)
+    val needsCopy = isCurrent() && metadata.kind.isStill && !preferOriginal &&
+        !AlbumImports.isCopy(app, incoming.toString()) &&
+        !SharedSourceCopies.isCopy(app, incoming.toString()) &&
+        !PhoneGallery.isReadable(app, incoming.toString()) &&
+        !runCatching {
+            SharedSourceCopies.alreadyDurable(incoming.toString(), AndroidUriGrantBackend(app).readableGrants())
+        }.getOrDefault(false)
+    // The provider's display name is a routing hint, never a local path. Preserve the
+    // original URI-derived copy name so existing recipe identities remain stable.
+    val copy = if (needsCopy) {
+        SharedSourceCopies.copy(app, incoming, incoming.lastPathSegment ?: "raw", metadata.mime) {
+            !isCurrent()
+        }
+    } else null
+    if (copy != null && isCurrent()) {
+        PhotoBrowse.rememberOrigin(copy.toString(), incoming.toString())
+    }
+    return SharedSourceCopies.Imported(
+        source = copy ?: incoming, metadata = metadata,
+        copied = copy != null, copyFailed = needsCopy && copy == null,
+    )
 }

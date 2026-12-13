@@ -39,12 +39,15 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CoroutineDispatcher
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * A compact, translucent histogram overlaid on the TOP EDGE of the live preview
- * (Lightroom-mobile style). Sampling and binning both run off-main under an explicit read lease.
+ * (Lightroom-mobile style). Sampling and binning run off-main. Only sampling holds a read lease.
  * Replacing the bitmap resets the remembered bins synchronously, and retirement defers recycle
  * until any already-running reader releases its lease.
  */
@@ -118,48 +121,99 @@ private fun Histogram.clipped(bin: Int): Boolean {
     return worst.toFloat() / total.toFloat() > CLIP_FRACTION
 }
 
-/** Bitmap-independent immutable sample set; safe to bin after its Bitmap is retired. */
-internal class HistogramSamples internal constructor(pixels: IntArray) {
-    internal val pixels: IntArray = pixels.copyOf()
+/** Capture once while leased, bin later without touching the bitmap. */
+internal class HistogramSamples private constructor(size: Int) {
+    internal val pixels = IntArray(size)
+
+    internal constructor(pixels: IntArray) : this(pixels.size) {
+        pixels.copyInto(this.pixels)
+    }
+
+    companion object {
+        private const val BUDGET = 200_000
+
+        /**
+         * One sample per 2D cell. A fixed seed jitters positions inside cells to avoid
+         * locking onto fine grids. The same preview always produces the same bins.
+         * Applying the pixel-count ratio to both axes squared the decimation, leaving
+         * just 1,700 samples on a 24 MP image.
+         */
+        internal fun capture(
+            width: Int,
+            height: Int,
+            readRow: (Int, IntArray) -> Unit,
+        ): HistogramSamples {
+            val row = IntArray(width)
+            val total = width.toLong() * height
+            if (total <= BUDGET) {
+                val result = HistogramSamples(total.toInt())
+                for (y in 0 until height) {
+                    readRow(y, row)
+                    row.copyInto(result.pixels, y * width)
+                }
+                return result
+            }
+            // Start with nearly square cells. On small previews, prefer reading
+            // some extra rows so horizontal patterns are also well represented.
+            val targetRows = max(
+                sqrt(BUDGET.toDouble() * height / width).roundToInt(),
+                6 * BUDGET / width,
+            ).coerceIn(1, minOf(height, BUDGET))
+            val columns = minOf(width, (BUDGET + targetRows - 1) / targetRows)
+            val rows = minOf(height, BUDGET / columns)
+            val edges = IntArray(columns + 1) { (it.toLong() * width / columns).toInt() }
+            val result = HistogramSamples(rows * columns)
+            val jitter = HistogramJitter()
+            var start = 0
+            var index = 0
+            for (j in 1..rows) {
+                val end = (j.toLong() * height / rows).toInt()
+                readRow(jitter.between(start, end), row)
+                for (i in 0 until columns) {
+                    result.pixels[index++] = row[jitter.between(edges[i], edges[i + 1])]
+                }
+                start = end
+            }
+            return result
+        }
+    }
 }
 
-/** Capture stride-decimated pixels while the caller holds a preview read lease. */
-private fun sampleHistogram(bmp: Bitmap): HistogramSamples {
-    val w = bmp.width
-    val h = bmp.height
-    val total = w.toLong() * h.toLong()
-    val targetSamples = 200_000L
-    val stride = max(1, (total / targetSamples).toInt())
-    val sampledWidth = (w + stride - 1) / stride
-    val sampledHeight = (h + stride - 1) / stride
-    val samples = IntArray(sampledWidth * sampledHeight)
-    val row = IntArray(w)
-    var sampleIndex = 0
-    var sy = 0
-    while (sy < h) {
-        bmp.getPixels(row, 0, w, 0, sy, w, 1)
-        var sx = 0
-        while (sx < w) {
-            samples[sampleIndex++] = row[sx]
-            sx += stride
-        }
-        sy += stride
+/** Local xorshift state, independent of the engine’s grain seeds and worker order. */
+private class HistogramJitter {
+    private var state = 0x53c41e37
+
+    fun between(start: Int, end: Int): Int {
+        if (end - start == 1) return start
+        var x = state
+        x = x xor (x shl 13)
+        x = x xor (x ushr 17)
+        x = x xor (x shl 5)
+        state = x
+        return start + (((x ushr 1).toLong() * (end - start)) ushr 31).toInt()
     }
-    check(sampleIndex == samples.size) { "histogram sample geometry mismatch" }
-    return HistogramSamples(samples)
 }
 
 /**
- * Sample a bitmap (stride-decimated for speed) into 256-bin RGB + luma histograms. The entire
+ * Sample a bitmap on a stratified grid into 256-bin RGB + luma histograms. The entire
  * Bitmap access runs on the injected default dispatcher and is protected from deterministic recycle by a read
  * lease. A frame retired before the worker acquires it produces no histogram.
  */
 suspend fun computeHistogram(bmp: Bitmap, default: CoroutineDispatcher): Histogram? = withContext(default) {
     val lease = previewBitmapReadLeases.acquire(bmp) ?: return@withContext null
-    lease.use { computeHistogram(sampleHistogram(it.value)) }
+    val samples = lease.use {
+        withEncodedBitmapRows(it.value) { encoded ->
+            HistogramSamples.capture(bmp.width, bmp.height) { y, into ->
+                ensureActive()
+                encoded.read(y, into)
+            }
+        }
+    }
+    ensureActive()
+    computeHistogram(samples)
 }
 
-/** Bin a Bitmap-independent sample captured by [sampleHistogram]. */
+/** Bin a Bitmap-independent sample captured by [HistogramSamples.capture]. */
 internal fun computeHistogram(samples: HistogramSamples): Histogram {
     val r = IntArray(256); val g = IntArray(256); val b = IntArray(256); val l = IntArray(256)
     for (c in samples.pixels) {

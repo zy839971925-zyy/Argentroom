@@ -18,20 +18,27 @@ package com.argentroom.app.render
 
 import com.argentroom.app.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal class PrerenderFlight(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + ProcessDispatchers.default),
+    private val mayStart: () -> Boolean = { true },
 ) {
     private class Flight(val key: String, val deferred: Deferred<Boolean>)
 
     private val lock = Any()
+    private val renderSlot = Mutex()
+    private val outstanding = mutableSetOf<Deferred<Boolean>>()
     private var current: Flight? = null
 
     /**
@@ -40,15 +47,27 @@ internal class PrerenderFlight(
      * cancellation decides whether the flight lives on for an export to join.
      */
     fun launch(key: String, render: suspend () -> Boolean): Deferred<Boolean> {
-        val deferred = scope.async(start = CoroutineStart.LAZY) { render() }
+        val deferred: Deferred<Boolean>
         val previous = synchronized(lock) {
+            // An export may start while an idle task is probing memory, after the last
+            // Main-thread check. Never add a speculative flight after that export settled.
+            if (!mayStart()) return CompletableDeferred(false)
             val old = current
+            deferred = scope.async(start = CoroutineStart.LAZY) {
+                // Cancellation of a JNI render is a request; its finally blocks may still
+                // hold hundreds of MiB. Only one speculative allocation may be live.
+                renderSlot.withLock { render() }
+            }
+            outstanding.add(deferred)
             current = Flight(key, deferred)
             old
         }
         previous?.deferred?.cancel()
         deferred.invokeOnCompletion {
-            synchronized(lock) { if (current?.deferred === deferred) current = null }
+            synchronized(lock) {
+                outstanding.remove(deferred)
+                if (current?.deferred === deferred) current = null
+            }
         }
         deferred.start()
         return deferred
@@ -57,24 +76,30 @@ internal class PrerenderFlight(
     /**
      * Called by an export before it reads the payload store. A flight for [key] is joined, so
      * the payload it is writing is there to read; any other flight (or every flight, for a null
-     * key) is cancelled and waited out, so the export never renders alongside it. Returns true
+     * key or a verified [encodedHit]) is cancelled and waited out. An already encoded image
+     * needs no float payload, even when that payload has the same key. Returns true
      * when a flight for [key] was joined. A cancelled export cancels the flight it was joining.
      */
-    suspend fun settle(key: String?): Boolean {
-        val flight = synchronized(lock) { current } ?: return false
-        val joining = key != null && flight.key == key
-        if (!joining) flight.deferred.cancel()
+    suspend fun settle(key: String?, encodedHit: Boolean = false): Boolean {
+        val (flight, pending) = synchronized(lock) {
+            if (outstanding.isEmpty()) return false
+            current to outstanding.toList()
+        }
+        // A just-cancelled successor may have disappeared while its predecessor still
+        // drains. Join every owner, not only the newest key, before admitting the export.
+        val join = flight?.takeIf { !encodedHit && key != null && it.key == key }?.deferred
+        pending.forEach { if (it !== join) it.cancel() }
         try {
-            flight.deferred.join()
+            pending.joinAll()
         } catch (cancelled: CancellationException) {
             // The export was cancelled while joining. The editor effect has already left this
             // flight to it, so nothing else would stop the render: cancel it here and wait for
             // its cleanup, so a cancelled export leaves no full-resolution render behind.
-            flight.deferred.cancel()
-            withContext(NonCancellable) { flight.deferred.join() }
+            pending.forEach { it.cancel() }
+            withContext(NonCancellable) { pending.joinAll() }
             throw cancelled
         }
-        return joining
+        return join != null
     }
 
     /** The key in flight, for tests and diagnostics. */

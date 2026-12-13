@@ -1,6 +1,6 @@
 /*
  * Silverphase Android port — the seven process panels. GPLv3.
- * Order, labels, ranges, steps and display formats follow ProcessControls.swift and
+ * Labels, ranges, steps and display formats follow ProcessControls.swift and
  * MobileProcessContract (ProcessContract.swift / DesktopControlDefaults.json). Every row is
  * bound to the Argentroom-for-Android ParamsState field that drives the same engine stage;
  * the mapping and its status (exact / equivalent / missing) is recorded in
@@ -14,12 +14,14 @@ import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
 import com.argentroom.app.look.*
 import com.argentroom.app.render.*
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.argentroom.app.editor.PARAM_DEFAULTS
 import com.argentroom.app.R
@@ -29,7 +31,15 @@ import com.argentroom.libraw.WhiteBalance
 import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.pow
-import kotlin.math.sqrt
+
+/** Daylight and Tungsten are fixed presets, not the as-shot state. */
+internal val WhiteBalance.isAsShot: Boolean get() = this == WhiteBalance.AS_SHOT
+
+internal fun WhiteBalance.withAsShot(enabled: Boolean): WhiteBalance = when {
+    enabled -> WhiteBalance.AS_SHOT
+    isAsShot -> WhiteBalance.CUSTOM
+    else -> this
+}
 
 /** What the panels need from the editor beyond ParamsState. */
 internal interface SpEditorHost : SpMaterialHost {
@@ -57,29 +67,16 @@ internal interface SpEditorHost : SpMaterialHost {
     fun setDigitalIntermediateBlueCompensation(on: Boolean) { state.digitalIntermediateBlueCompensation = on }
 }
 
-/** MobileProcessContract.ui.frames. */
-internal data class SpFrame(val id: String, val short: Double, val long: Double)
-
-internal val SP_FRAMES = listOf(
-    SpFrame("Super 8", 4.01, 5.79), SpFrame("16mm", 7.49, 10.26), SpFrame("Super 16", 7.41, 12.52),
-    SpFrame("Super 35", 14.0, 24.89), SpFrame("65mm", 23.01, 52.63), SpFrame("110", 13.0, 17.0),
-    SpFrame("APS", 16.7, 30.2), SpFrame("135", 24.0, 36.0), SpFrame("120", 56.0, 56.0), SpFrame("Custom", 24.0, 36.0),
-)
-
-/** Silverphase-only UI keys that have no ParamsState field (film-frame helpers). Per editor session. */
-internal class SpUiKeys {
-    var filmFrame by mutableStateOf("135")
-    var filmSide by mutableStateOf("short")
-    var sideUnit by mutableStateOf("mm")
-    var sideLengthMM by mutableStateOf(24.0)
-}
-
-private const val GRAIN_BASE_AREA = 0.2   // ParamsState default particle area (µm²) = size scale 1
 private const val GLARE_BASE_PERCENT = 0.03 // argentroom glare.percent default = glare amount 1
-private const val SCANNER_BASE = 0.7      // scanner unsharp amount at UI strength 1 (ProcessContract)
+
 
 @Composable
-internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, ui: SpUiKeys) {
+internal fun ColumnScope.SpProcessControls(
+    stage: SpStage,
+    host: SpEditorHost,
+    ui: SpUiKeys,
+    headroomContact: (@Composable () -> LiveContact?)? = null,
+) {
     val s = host.state
     val ctx = LocalContext.current
     val film = SpCatalog.stock(ctx, s.filmProfile)
@@ -103,6 +100,7 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
     when (stage) {
         SpStage.CAMERA -> {
             val pair = when {
+                host.digitalIntermediate -> (film?.name ?: spS(R.string.sp_film)) + " · " + spS(R.string.sp_digital_intermediate)
                 s.scanFilm -> film?.name ?: spS(R.string.sp_film)
                 else -> (film?.name ?: spS(R.string.sp_film)) + " · " + (paper?.name ?: spS(R.string.sp_paper))
             }
@@ -161,7 +159,6 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
                         else -> s.rawWhiteBalance = WhiteBalance.CUSTOM
                     }
                 }
-                val custom = s.rawWhiteBalance == WhiteBalance.CUSTOM
                 num(spS(R.string.sp_temperature_k), s.rawTemperature.toDouble(), 2000.0, 12000.0, 5500.0, step = 100.0, digits = 0, help = R.string.sp_help_temperature) {
                     s.rawWhiteBalance = WhiteBalance.CUSTOM; s.rawTemperature = it.toFloat()
                 }
@@ -169,7 +166,9 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
                 num(spS(R.string.sp_tint), (s.rawTint - 1.0) * 300.0, -150.0, 150.0, 0.0, step = 5.0, digits = 0, help = R.string.sp_help_tint) {
                     s.rawWhiteBalance = WhiteBalance.CUSTOM; s.rawTint = (1.0 + it / 300.0).toFloat()
                 }
-                SpFlag(spS(R.string.sp_temperature_as_shot), !custom, en) { if (it) s.rawWhiteBalance = WhiteBalance.AS_SHOT }
+                SpFlag(spS(R.string.sp_temperature_as_shot), s.rawWhiteBalance.isAsShot, en) {
+                    s.rawWhiteBalance = s.rawWhiteBalance.withAsShot(it)
+                }
                 SpTextAction(spS(R.string.sp_restore_as_shot_white_balance), en) {
                     s.rawWhiteBalance = WhiteBalance.AS_SHOT; s.rawTemperature = PARAM_DEFAULTS.rawTemperature; s.rawTint = PARAM_DEFAULTS.rawTint
                 }
@@ -183,7 +182,18 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
             num(spS(R.string.sp_creative_tint), s.creativeWbTint.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_creative_wb) {
                 s.creativeWbTint = it.toFloat()
             }
-            SpFlag(spS(R.string.sp_balance_to_film), s.balanceToFilmStock, en, help = R.string.sp_help_balance_to_film) { s.balanceToFilmStock = it }
+            // The catalogue's balance tag mirrors the profile illuminant. Do not read
+            // the full spectral profile on the UI thread just to label this switch.
+            val balance = StockCatalog.entry(ctx, s.filmProfile)?.balance
+            SpFlag(
+                spS(R.string.sp_balance_to_film), s.balanceToFilmStock, en && balance == "tungsten",
+                help = R.string.sp_help_balance_to_film,
+            ) { s.balanceToFilmStock = it }
+            when {
+                filmMono -> SpHelp(spS(R.string.studio_balance_mono))
+                balance == "daylight" -> SpHelp(spS(R.string.sp_balance_inactive_daylight))
+                balance != "tungsten" -> SpHelp(spS(R.string.studio_balance_unavailable))
+            }
             SpSectionTitle(spS(R.string.sp_lens_diffusion))
             SpChoice(
                 spS(R.string.sp_colour_filter), s.cameraFilter,
@@ -197,63 +207,105 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
 
         SpStage.FILM -> {
             SpPhoneMaterialModule(host, paper = false, enabled = en, onOrigin = { host.materialOrigin(false, it) }) { host.openMaterials(paper = false) }
-            SpSectionTitle(spS(R.string.sp_frame))
-            SpChoice(spS(R.string.sp_film_format), ui.filmFrame, SP_FRAMES.map { it.id to (if (it.id == "Custom") spS(R.string.sp_custom) else it.id) }, enabled = en, help = R.string.sp_help_film_format) { id ->
-                ui.filmFrame = id
-                SP_FRAMES.firstOrNull { it.id == id }?.takeIf { id != "Custom" }?.let { f ->
-                    ui.sideLengthMM = if (ui.filmSide == "long") f.long else f.short
-                }
-                applyFilmFormat(s, ui, host.imageAspect)
-            }
-            SpChoice(spS(R.string.sp_size_basis), ui.filmSide, listOf("short" to spS(R.string.sp_short), "long" to spS(R.string.sp_long_edge)), enabled = en) { side ->
-                ui.filmSide = side
-                SP_FRAMES.firstOrNull { it.id == ui.filmFrame }?.takeIf { it.id != "Custom" }?.let { f ->
-                    ui.sideLengthMM = if (side == "long") f.long else f.short
-                }
-                applyFilmFormat(s, ui, host.imageAspect)
-            }
-            SpChoice(spS(R.string.sp_length_unit), ui.sideUnit, listOf("mm" to "mm", "cm" to "cm", "inch" to "inch"), enabled = en) { ui.sideUnit = it }
-            val factor = when (ui.sideUnit) { "inch" -> 25.4; "cm" -> 10.0; else -> 1.0 }
-            num(
-                spS(R.string.sp_reference_size, ui.sideUnit), ui.sideLengthMM / factor, 4 / factor, 200 / factor, 24 / factor,
-                digits = if (ui.sideUnit == "inch") 3 else 1, enabled = ui.filmFrame == "Custom",
-            ) { ui.sideLengthMM = it * factor; applyFilmFormat(s, ui, host.imageAspect) }
-
-            SpSectionTitle(spS(R.string.sp_grain_halation))
-            SpFlag(spS(R.string.sp_grain), s.grainActive, en, help = R.string.sp_help_grain) { s.grainActive = it }
-            val grainOn = s.grainActive
-            num(spS(R.string.sp_grain_strength), s.grainAmount.toDouble(), 0.0, 2.0, 1.0, step = 0.05, enabled = grainOn, help = R.string.sp_help_grain) { s.grainAmount = it.toFloat() }
-            SpFlag(spS(R.string.sp_sub_layers), s.grainSublayersActive, en && grainOn && !filmMono, help = R.string.sp_help_sublayers) { s.grainSublayersActive = it }
-            // grain_size_scale: area = base · scale² (Silverphase pipeline.cpp: particle_area_um2·size_scale²).
-            num(spS(R.string.sp_grain_size), sqrt(s.grainParticleAreaUm2 / GRAIN_BASE_AREA), 0.5, 2.0, 1.0, step = 0.1, enabled = grainOn, help = R.string.sp_help_grain_size) {
-                s.grainParticleAreaUm2 = (GRAIN_BASE_AREA * it * it).toFloat()
-            }
-            // _grainSoftness · 0.65 = grain_softness = film_render.grain.blur.
-            num(spS(R.string.sp_grain_softness), s.grainBlur / 0.65, 0.0, 2.0, 1.0, step = 0.1, enabled = grainOn, help = R.string.sp_help_grain_softness) {
-                s.grainBlur = (it * 0.65).toFloat()
-            }
-            // ProcessControls.swift `_halation`: the anti-halation layer, named by how much
-            // halation it lets through (no layer = High ... strong layer = Low), plus Off.
-            val halMode = if (!s.halationActive) "off" else s.antihalationMode.takeIf { it in com.argentroom.engine.ANTIHALATION_MODES } ?: "profile"
-            SpChoice(
-                spS(R.string.sp_film_halation), halMode,
+            // Open 800T on its defining control, not a page of frame measurements. An
+            // explicit section choice then follows this photo until it leaves the editor.
+            val section = ui.filmSection ?: if (s.filmProfile == CINESTILL_800T) {
+                SpFilmSection.HALATION
+            } else SpFilmSection.GRAIN
+            SpOptionRail(
                 listOf(
-                    "profile" to spS(R.string.sp_follow_film), "none" to spS(R.string.sp_halation_high),
-                    "weak" to spS(R.string.sp_halation_medium), "strong" to spS(R.string.sp_halation_low),
-                    "off" to spS(R.string.sp_off),
-                ), enabled = en, help = R.string.sp_help_halation) { id ->
-                if (id == "off") s.halationActive = false
-                else { s.halationActive = true; host.setAntihalationMode(id) }
+                    SpFilmSection.GRAIN to spS(R.string.sp_grain),
+                    SpFilmSection.HALATION to spS(R.string.studio_halation),
+                    SpFilmSection.FRAME to spS(R.string.sp_frame),
+                ),
+                current = section,
+                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+            ) { ui.filmSection = it }
+            // Replace old rows immediately, rather than keeping two live sets of sliders.
+            key(section) {
+                val opened = remember { android.os.SystemClock.uptimeMillis() }
+                Column(Modifier.spListEntrance(0, opened, LocalSpReduceMotion.current)) {
+                    when (section) {
+                        SpFilmSection.GRAIN -> {
+                            SpFlag(spS(R.string.sp_grain), s.grainActive, en, help = R.string.sp_help_grain) { s.grainActive = it }
+                            val grainOn = s.grainActive
+                            num(spS(R.string.sp_grain_strength), s.grainAmount.toDouble(), 0.0, 2.0, 1.0, step = 0.05, enabled = grainOn, help = R.string.sp_help_grain) { s.grainAmount = it.toFloat() }
+                            SpFlag(spS(R.string.sp_sub_layers), s.grainSublayersActive, en && grainOn && !filmMono, help = R.string.sp_help_sublayers) { s.grainSublayersActive = it }
+                            // grain_size_scale: area = base · scale² (Silverphase pipeline.cpp: particle_area_um2·size_scale²).
+                            num(spS(R.string.sp_grain_size), SpGrainSize.scale(s.grainParticleAreaUm2), SpGrainSize.min, SpGrainSize.max, 1.0, step = 0.1, enabled = grainOn, help = R.string.sp_help_grain_size) {
+                                s.grainParticleAreaUm2 = SpGrainSize.areaUm2(it)
+                            }
+                            // _grainSoftness · 0.65 = grain_softness = film_render.grain.blur.
+                            num(spS(R.string.sp_grain_softness), s.grainBlur / 0.65, 0.0, 2.0, 1.0, step = 0.1, enabled = grainOn, help = R.string.sp_help_grain_softness) {
+                                s.grainBlur = (it * 0.65).toFloat()
+                            }
+                        }
+                        SpFilmSection.HALATION -> {
+                            // ProcessControls.swift `_halation`: the anti-halation layer, named by how much
+                            // halation it lets through (no layer = High ... strong layer = Low), plus Off.
+                            val halMode = if (!s.halationActive) "off" else s.antihalationMode.takeIf { it in com.argentroom.engine.ANTIHALATION_MODES } ?: "profile"
+                            SpChoice(
+                                spS(R.string.sp_film_halation), halMode,
+                                listOf(
+                                    "profile" to spS(R.string.sp_follow_film), "none" to spS(R.string.sp_halation_high),
+                                    "weak" to spS(R.string.sp_halation_medium), "strong" to spS(R.string.sp_halation_low),
+                                    "off" to spS(R.string.sp_off),
+                                ), enabled = en, help = R.string.sp_help_halation) { id ->
+                                if (id == "off") s.halationActive = false
+                                else { s.halationActive = true; host.setAntihalationMode(id) }
+                            }
+                            val halOn = s.halationActive
+                            val halo = s.cineStillHalo()
+                            if (halo != null && halo.followsStock) {
+                                // Keep the rail mounted across zero so the strength ruler does
+                                // not shift under a dragging finger. Zero only disables the rail.
+                                SpHeadroomShortcuts(halo, en) { s.halationHeadroomEv = it }
+                            }
+                            num(spS(R.string.sp_halation_strength), s.halHalationAmount.toDouble(), 0.0, 4.0, 1.0, step = 0.1, enabled = halOn, help = R.string.sp_help_halation_strength) { s.halHalationAmount = it.toFloat() }
+                            if (halo != null) {
+                                num(
+                                    spS(R.string.sp_highlight_headroom_ev), halo.headroomEv.toDouble(), 0.0, 8.0,
+                                    SILVERPHASE_HEADROOM_EV.toDouble(), step = 0.1,
+                                    enabled = halo.canAdjustHeadroom, help = R.string.sp_help_headroom,
+                                ) { s.halationHeadroomEv = it.toFloat() }
+                                SpHelp(spS(halo.guidance()))
+                                if (halo.canAdjustHeadroom) {
+                                    headroomContact?.invoke()?.let { photo ->
+                                        SpHeadroomPhoto(halo, photo, en) { s.halationHeadroomEv = it }
+                                    }
+                                } else {
+                                    SpTextAction(spS(R.string.sp_800t_restore), en) {
+                                        s.restoreCineStillHalo(host::setAntihalationMode)
+                                    }
+                                }
+                            }
+                            num(spS(R.string.sp_scatter), s.halScatterAmount.toDouble(), 0.0, 1.0, 1.0, step = 0.1, enabled = halOn, help = R.string.sp_help_scatter) { s.halScatterAmount = it.toFloat() }
+                        }
+                        SpFilmSection.FRAME -> {
+                            val frame = ui.frame(s)
+                            val aspect = host.imageAspect
+                            SpChoice(spS(R.string.sp_film_format), frame.id, SP_FRAMES.map { it.id to (if (it.id == "Custom") spS(R.string.sp_custom) else it.id) }, enabled = en, help = R.string.sp_help_film_format) { id ->
+                                ui.selectFrame(s, spFrameChoice(id, frame.side, aspect, frame.longMm / spSideFactor(frame.side, aspect)))
+                            }
+                            SpChoice(spS(R.string.sp_size_basis), frame.side, listOf("short" to spS(R.string.sp_short), "long" to spS(R.string.sp_long_edge)), enabled = en) { side ->
+                                // Changing the units/basis of a custom size must not resize the negative.
+                                ui.selectFrame(s, spFrameChoice(frame.id, side, aspect, frame.longMm / spSideFactor(side, aspect)))
+                            }
+                            SpChoice(spS(R.string.sp_length_unit), ui.sideUnit, listOf("mm" to "mm", "cm" to "cm", "inch" to "inch"), enabled = en) { ui.sideUnit = it }
+                            val factor = when (ui.sideUnit) { "inch" -> 25.4; "cm" -> 10.0; else -> 1.0 }
+                            val longFactor = factor * spSideFactor(frame.side, aspect)
+                            val range = OperationalParamLimits.FILM_FORMAT_MM
+                            num(
+                                spS(R.string.sp_reference_size, ui.sideUnit), frame.referenceMm / factor,
+                                minOf(range.start / longFactor, frame.referenceMm / factor),
+                                maxOf(range.endInclusive / longFactor, frame.referenceMm / factor), 35.0 / longFactor,
+                                digits = if (ui.sideUnit == "inch") 3 else 2, enabled = frame.id == "Custom",
+                            ) { ui.selectFrame(s, spFrameChoice("Custom", frame.side, aspect, it * factor)) }
+                            SpHelp(spS(if (frame.limited) R.string.sp_frame_limited else R.string.sp_frame_effective, frame.longMm))
+                        }
+                    }
+                }
             }
-            val halOn = s.halationActive
-            num(spS(R.string.sp_halation_strength), s.halHalationAmount.toDouble(), 0.0, 4.0, 1.0, step = 0.1, enabled = halOn, help = R.string.sp_help_halation_strength) { s.halHalationAmount = it.toFloat() }
-            // The CineStill back-reflection headroom only exists while the film's own (no-layer)
-            // tag is followed; Silverphase also disables it at halation strength 0.
-            if (s.filmProfile == "cinestill_800t") num(
-                spS(R.string.sp_highlight_headroom_ev), s.halationHeadroomEv.toDouble(), 0.0, 8.0, 4.0, step = 0.1,
-                enabled = halOn && halMode == "profile" && s.halHalationAmount != 0f, help = R.string.sp_help_headroom,
-            ) { s.halationHeadroomEv = it.toFloat() }
-            num(spS(R.string.sp_scatter), s.halScatterAmount.toDouble(), 0.0, 1.0, 1.0, step = 0.1, enabled = halOn, help = R.string.sp_help_scatter) { s.halScatterAmount = it.toFloat() }
         }
 
         SpStage.DEVELOPMENT -> {
@@ -269,6 +321,12 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
         SpStage.PRINT -> {
             SpPhoneMaterialModule(host, paper = true, enabled = en, onOrigin = { host.materialOrigin(true, it) }) { host.openMaterials(paper = true) }
             val positive = film?.isPositive == true
+            // Old or wide-editor recipes may still print a reversal onto negative paper.
+            // Explain its inverted polarity. Never rewrite a restored recipe behind the user's back.
+            if (positive && !s.scanFilm) {
+                SpHelp(spS(R.string.studio_inverted_slide))
+                SpTextAction(spS(R.string.studio_restore_slide), en, SpStyle.accent) { host.setPaper(null) }
+            }
             SpFlag(spS(R.string.sp_scan_film_directly), s.scanFilm, en && !positive, help = R.string.sp_help_scan_direct) { s.scanFilm = it }
             SpFlag(spS(R.string.sp_digital_intermediate), host.digitalIntermediate, en && host.digitalIntermediateAvailable, help = R.string.sp_help_di) { on ->
                 if (on) host.setDigitalIntermediate() else host.clearDigitalIntermediate()
@@ -293,10 +351,9 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
                     num(spS(R.string.sp_yellow_y), s.printYFilterShift.toDouble(), -50.0, 50.0, 0.0, step = 1.0, help = R.string.sp_help_filter_y) { s.printYFilterShift = it.toFloat() }
                     num(spS(R.string.sp_magenta_m), s.printMFilterShift.toDouble(), -50.0, 50.0, 0.0, step = 1.0, help = R.string.sp_help_filter_m) { s.printMFilterShift = it.toFloat() }
                 }
-                var printEffects by rememberSaveable { mutableStateOf(true) }
+                val printEffects = ui.printEnabled(s)
                 SpFlag(spS(R.string.sp_print_effects), printEffects, en, help = R.string.sp_help_print_effects) { on ->
-                    printEffects = on
-                    if (!on) { s.preflashExposure = 0f; s.glareActive = false }
+                    ui.setPrintEnabled(s, on)
                 }
                 num(spS(R.string.sp_pre_flash), s.preflashExposure.toDouble(), 0.0, 0.05, 0.0, step = 0.005, digits = 3, enabled = printEffects, entryHi = 1.0, help = R.string.sp_help_preflash) {
                     s.preflashExposure = it.toFloat()
@@ -309,15 +366,16 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
 
         SpStage.OUTPUT -> {
             SpSectionTitle(spS(R.string.sp_scan_rendering))
-            val (sigma, amount) = s.scanUnsharpMask
-            val sharpOn = amount > 0f
-            var lastStrength by rememberSaveable { mutableStateOf(1.0) }
-            SpFlag(spS(R.string.sp_scan_sharpening), sharpOn, en, help = R.string.sp_help_scan_sharpen) { on ->
-                s.scanUnsharpMask = sigma to if (on) (SCANNER_BASE * lastStrength).toFloat() else 0f
+            val amount = s.scanUnsharpMask.second
+            val scannerAvailable = !host.digitalIntermediate
+            val sharpOn = scannerAvailable && amount > 0f
+            SpFlag(spS(R.string.sp_scan_sharpening), sharpOn, en && scannerAvailable, help = R.string.sp_help_scan_sharpen) { on ->
+                ui.setSharpenEnabled(s, on)
             }
-            num(spS(R.string.sp_sharpening_strength), if (sharpOn) amount / SCANNER_BASE else lastStrength, 0.0, 2.0, 1.0, step = 0.1, enabled = sharpOn, help = R.string.sp_help_scan_sharpen) {
-                lastStrength = it; s.scanUnsharpMask = sigma to (SCANNER_BASE * it).toFloat()
+            num(spS(R.string.sp_sharpening_strength), amount / SCANNER_BASE, 0.0, 2.0, 1.0, step = 0.1, enabled = sharpOn, help = R.string.sp_help_scan_sharpen) {
+                ui.setSharpenAmount(s, (SCANNER_BASE * it).toFloat())
             }
+            if (!scannerAvailable) SpHelp(spS(R.string.sp_scan_sharpen_di))
             SpFlag(spS(R.string.sp_paper_glare), s.glareActive && !printBypassed, en && !printBypassed, help = R.string.sp_help_paper_glare) { s.glareActive = it }
             num(spS(R.string.sp_glare_strength), s.glarePercent / GLARE_BASE_PERCENT, 0.0, 4.0, 1.0, step = 0.1, enabled = !printBypassed && s.glareActive, help = R.string.sp_help_glare_strength) {
                 s.glarePercent = (GLARE_BASE_PERCENT * it).toFloat()
@@ -356,13 +414,6 @@ internal fun ColumnScope.SpProcessControls(stage: SpStage, host: SpEditorHost, u
 
         SpStage.FILM_EDGE -> SpFilmEdgeControls(s, en, host::interaction)
     }
-}
-
-/** MobileProcessContract.wire: film_format_mm from the chosen side length and photo aspect. */
-internal fun applyFilmFormat(s: ParamsState, ui: SpUiKeys, aspect: Float) {
-    val a = if (aspect > 0f) maxOf(aspect, 1f / aspect).toDouble() else 1.5
-    val long = if (ui.filmSide == "long") ui.sideLengthMM else ui.sideLengthMM * a
-    s.filmFormatMm = long.coerceIn(4.0, 200.0).toFloat()
 }
 
 @Composable

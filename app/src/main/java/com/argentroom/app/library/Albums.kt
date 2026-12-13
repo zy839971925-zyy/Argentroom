@@ -19,6 +19,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,7 +42,8 @@ internal data class AlbumItem(
     /** The folder grant the item is read through, or null when it holds its own grant. */
     val treeUri: String?,
 ) {
-    fun toEntry(edited: Boolean = false) = LibraryEntry(uri, name, mimeType, modifiedMs, sizeBytes, edited)
+    fun toEntry(edited: Boolean = false, listing: LibraryRevision.ListingScope? = null) =
+        LibraryEntry(uri, name, mimeType, modifiedMs, sizeBytes, edited, listing?.let { LibraryRevision(0L, listing = it) })
 
     companion object {
         fun of(entry: LibraryEntry, treeUri: String?) =
@@ -310,7 +312,7 @@ internal class FileAlbumStore(private val file: File) : AlbumStore {
 internal class AlbumsViewModel(
     private val store: AlbumStore,
     private val io: CoroutineDispatcher,
-    private val hasEdit: (documentUri: String) -> Boolean = { false },
+    private val hasEdit: LibraryEditLookup = LibraryEditLookup { false },
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
     aspectReader: LibraryAspectReader = LibraryAspectReader { null },
@@ -572,6 +574,8 @@ internal class AlbumsViewModel(
 
     /** The album's frames as Library entries, with Edited marks read on [io]; measures their shapes. */
     suspend fun entriesOf(album: Album): List<LibraryEntry> = withContext(io) {
-        album.items.map { item -> item.toEntry(edited = runCatching { hasEdit(item.uri) }.getOrDefault(false)) }
+        // Album metadata was recorded at import. Never use its date to validate a current thumbnail.
+        val scope = LibraryRevision.ListingScope()
+        markEdited(album.items.map { it.toEntry(listing = scope) }, coroutineContext[Job], hasEdit)
     }.also(aspectTracker::measure)
 }

@@ -1,3 +1,5 @@
+> **Historical performance notes only.** For the current Argentroom source package, use [RELEASE_HANDOFF.md](RELEASE_HANDOFF.md).
+
 # HANDOFF — R6 (v1.2.0 / versionCode 23) — Fast render route
 
 Branch `perf/r6-speed`, fast-forward from `e082b8a` (v1.1.0). Not released, not pushed.

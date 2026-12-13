@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_msg_export_hdr_failed">게인 맵을 첨부할 수 없어 Ultra HDR 파일을 저장하지 못했습니다. SDR 사본을 저장하려면 JPEG를 선택하세요.</string>
+</resources>

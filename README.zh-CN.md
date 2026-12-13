@@ -1,173 +1,99 @@
-<div align="center">
-
-<img src="docs/brand/argentroom-icon.png" width="112" alt="Argentroom 应用图标">
+![Argentroom · 日光、蓝调时刻与钨丝灯](docs/brand/darkroom.svg)
 
 # Argentroom
 
-**装进口袋的暗房。用数码拍，用胶片冲。**
+**把一张数码照片，放进手机里的暗房。**<br>
+从选胶片、调曝光到换相纸，整套流程都在 Android 设备上完成。无需账号，没有广告，也不申请联网权限。
 
-[English](README.md) · 简体中文
+[English](README.md) · **简体中文**　/　[下载 APK](https://github.com/zy839971925-zyy/Argentroom/releases/latest)　/　[入门](docs/getting-started.md)　/　[从源码构建](#从源码构建)
 
-[![下载 APK](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v1.0.2-c9b38a?style=for-the-badge&logo=android&logoColor=1b1813&labelColor=c9b38a&color=1b1813)](../../releases/latest)
+<p align="center">
+  <img src="docs/images/darkroom/zh-gallery.png" width="24%" alt="图库">
+  <img src="docs/images/darkroom/zh-stocks.png" width="24%" alt="胶片选择">
+  <img src="docs/images/darkroom/zh-film.png" width="24%" alt="800T 光晕">
+  <img src="docs/images/darkroom/zh-compare.png" width="24%" alt="原图对比与 4 倍预览细节">
+</p>
 
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-c9b38a?labelColor=2a2620)](#安装)
-[![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-c9b38a?labelColor=2a2620)](#安装)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-c9b38a?labelColor=2a2620)](LICENSE)
-[![Engine](https://img.shields.io/badge/engine-C%2B%2B_%C2%B7_Vulkan-c9b38a?labelColor=2a2620)](#原理)
+[实绘界面与示例来源](docs/images/darkroom/README.md) · Android 35 主机端 Compose，使用示例数据，非真机截图。
 
-<sub>基于 <a href="https://github.com/thetechgeekko/Spektrafilm-android">Spektrafilm for Android</a> 的非官方独立衍生版，界面移植自 <a href="https://github.com/akinal5765-byte/Silverphase">Silverphase</a>。<br>
-胶片建模由 <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> 驱动。无需账号，无广告，无追踪。</sub>
+## 先挑一张你熟悉的照片
 
-</div>
+| 画面 | 从这组搭配开始 | 试着看这里 |
+| :--- | :--- | :--- |
+| 窗边的人像 | **Portra 400** · Portra Endura | 以肤色为准调整曝光，看看脸颊到窗边亮部的过渡。 |
+| 午后斜照的墙面 | **Tri-X 400** · Multigrade | 先用 2 号反差，再换到 3 号。留意阴影里的纹理。 |
+| 暗墙上的霓虹招牌 | **CineStill 800T** · Vision 2383 | 开关光晕，比较发光文字的外沿。白天也能试，找一处玻璃反光就好。 |
 
----
+[一张图看 25 款胶片](docs/images/film-contact.png) · [胶片与 9 种印放介质](docs/films-and-papers.md) · [6 款内置预设](docs/PRESETS.md)
 
-## 为什么是 Argentroom
+打开[对照图](docs/films-and-papers.md#one-target-25-profiles)，看看 **12 号 800T** 和 **24 号 Vision3 500T** 里太阳周围的光。两张都用 Vision 2383 印放同一个合成场景，只换胶片。
 
-多数胶片滤镜只是一张颜色 LUT，把像素往某种氛围上推。Argentroom 做的是暗房本身：每个像素先变成一段光谱，
-曝光到实测的胶片上，再经放大机投射到实测的相纸上，最后扫描输出。于是 LUT 做不到的东西都留了下来：
-胶片高光怎样柔和地滚降，路灯周围怎样泛起红色光晕，颗粒怎样落在暗部。
+胶片决定光如何落在乳剂上，相纸影响成片的反差与颜色。同一张底片，试试只换相纸，或者跳过印放，直接扫描胶片。原图始终保留。
 
-「Argentroom」由 argent（银）与 room（房间）组成，意思就是成像的那间暗房。
+## 在暗房里
 
-## 亮点
+- **选片。** 用系统文件选择器打开一张照片，无需授权整个相册。也可以用内置相机拍摄，或通过 LibRaw 打开支持的 RAW、DNG 文件。
+- **试片。** 在手机的胶片或相纸列表里，点星标旁的图片图标，[用同一张照片比较几种效果](docs/films-and-papers.md#try-your-own-frame)。试片不含颗粒，点选卡片才会应用。
+- **冲洗。** 调好白平衡和曝光，对比原图，再加入颗粒、光晕、曲线和局部蒙版。肤色蒙版使用随应用打包的本地模型。
+- **看细节。** 点「原图对比」，把分界线拖到招牌边缘。照片下方留白足够时，「预览细节」会并排显示同一处的原图和成片预览，可选 2 倍或 4 倍。
+- **出片。** 分享时选 JPEG，需要后期时选高位深 PNG 或 TIFF。想复用整套效果就保存配方；LUT 能记录颜色变换，不能复现空间颗粒和光晕。
+- **离线。** 照片在本机处理。应用清单移除了网络和安装其他应用的权限。成片与诊断报告由你决定是否分享。
 
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <h4>🎞️ 25 款胶片 · 9 款相纸</h4>
-      Portra、Ektar、Gold、Vision3、Velvia、Provia、Kodachrome、Tri-X、HP5、CineStill 800T 等，
-      全部基于实测光谱数据模拟。任意彩色胶片可配任意相纸。
-    </td>
-    <td width="33%" valign="top">
-      <h4>🖤 真正的暗房界面</h4>
-      完整移植 Silverphase v1.2.5 界面：胶片条选片、安静的深色工作区、连续形变的面板动效，
-      以及画面四周的物理片边。
-    </td>
-    <td width="33%" valign="top">
-      <h4>✨ 光晕与颗粒，忠于原作</h4>
-      采用 Silverphase 的颗粒参数与光晕高光余量，CineStill 的红晕会出现在它该出现的地方。
-      见<a href="#还原度说明">还原度说明</a>。
-    </td>
-  </tr>
-  <tr>
-    <td width="33%" valign="top">
-      <h4>📷 内置相机</h4>
-      直接拍进暗房，每一张都按你选好的胶片冲洗。
-    </td>
-    <td width="33%" valign="top">
-      <h4>🗂️ 图库与完整编辑器</h4>
-      曝光、白平衡、曲线、蒙版（径向、渐变、色彩、端侧人像皮肤）、裁切、画框、历史记录。
-      RAW / DNG 经 LibRaw 解码，原图永不修改。
-    </td>
-    <td width="33%" valign="top">
-      <h4>🛠️ 可分享的诊断报告</h4>
-      设置 → 诊断与错误日志，可导出一份文本报告（设备、GPU、进程退出记录、近期日志），
-      方便附在 Issue 里。除非你主动发送，任何数据都不离开手机。
-    </td>
-  </tr>
-</table>
+[编辑指南](docs/editing.md) · [导出格式](docs/exporting.md) · [常见问题](docs/faq.md)
 
-## 安装
+## 安装与升级
 
-1. 在 [最新 Release](../../releases/latest) 下载 **`Argentroom-v1.2.0-optimized-arm64.apk`**。
-2. 打开安装；系统询问时，允许浏览器或文件管理器安装应用。
-3. 选一张照片，点一款胶片，导出。
+1. 在手机上打开[官方最新 Release](https://github.com/zy839971925-zyy/Argentroom/releases/latest)。在 **Assets** 里选 **APK**，不要下载源码压缩包或测试构建。
+2. 需要 Android 7.0（API 24）或更高版本。先核对该版说明里的处理器架构，再用系统安装器打开文件。如需临时授权安装来源，装好后即可收回。
+3. 首次打开，选一张照片就能开始。以后从同一页面下载新版，应用不会自行检查更新。
 
-要求：Android 7.0（API 24）及以上，64 位 ARM 手机（`arm64-v8a`），推荐支持 Vulkan 1.1 的 GPU
-（高通 Adreno 与 Arm Mali / Immortalis 均已适配）。
+正式版覆盖安装需要同一签名证书和更高的版本代码。测试版即使包名相同，签名也可能不同。**切换版本前先备份作品**，卸载会清空本地编辑记录。如果 Release 提供 `SHA256SUMS.txt`，可将 APK 的 SHA-256 与对应一行核对。[1.3.0 版本说明](docs/releases/v1.3.0.md)描述的是此源码候选版，实际已发布版本以官方页面为准。
 
-> [!IMPORTANT]
-> 正式版使用 Argentroom 自己的发布密钥签名，与 **v1.1.0 相同**，所以 **v1.1.0 用户可以直接覆盖安装本更新**
-> （包名仍为 `com.argentroom.app`，versionCode 23）。如果你装过**预览版 / 测试版**，请先卸载：Android 不允许跨签名覆盖安装。
-> 卸载会清除该测试版里的本地编辑记录。
+## 胶片效果从哪里来
 
-可用每个 Release 附带的 `SHA256SUMS.txt` 校验下载：
-
-```bash
-sha256sum -c SHA256SUMS.txt
+```text
+数码图像或 RAW → 场景光线 → 胶片曝光 → 显影 → 印放 → 扫描 → 色彩管理与输出
+                                         ↳ 直接扫描底片
 ```
 
-## 1.2.0 新功能
+C++ 引擎把光谱模型和空间效果结合起来。默认的快速路线把印放与扫描等步骤融合到查找表里。开启 **设置 → 导出 → 精确导出** 后，导出改走较慢的参考流程，预览仍使用快速路线。两条路线的颗粒分布和部分色彩可能略有差别。符合条件的步骤用 Vulkan 加速，不满足条件时可回退到 CPU。
 
-- **快速渲染路线（新默认）。** 预览和导出默认使用引擎的快速路线：印放曝光、显影和扫描积分合并为一张查找表，
-  光晕 / 散射 / DIR 模糊改为 32 位浮点，颗粒强度不变、图样不同。在主机 CPU 沙箱（非手机）上实测，12 MP 导出由 18.0 秒降到 2.06 秒（约 8.7 倍）。
-  详见 [`docs/PERF_R6_REPORT.md`](docs/PERF_R6_REPORT.md)；手机与 GPU 耗时尚未实测。
-- **需要与 v1.1.0 逐字节一致？** 打开 **设置 → 导出 →「精确导出（逐字节一致，较慢）」**。
-  导出（及常驻导出预渲染）会改回旧的精确路线，与 v1.1.0 逐字节一致，速度回到旧版。编辑器预览始终使用快速路线。
+**800T 是模拟结果。** 它以 Vision3 500T 的配置为基础，调整防光晕背层和光晕处理，并非独立实测的一组光谱数据。光晕主要出现在明暗交界处，不该把整片天空都染红。画面偏冷则要看白平衡，和光晕是两件事。
 
-## 原理
+**白墙太亮？** 在 **胶片 → 光晕 → 跟随胶片** 里，试着把高光余量从默认的 **4 EV** 降到 **1 EV**。选 **0 EV** 也可能看见反光边缘的红晕。只要强度大于零，设定的高光余量就会完整生效；把强度归零，背层反射和额外的高光提升才会一起关闭。手机上可以[先看三张高光小样](docs/editing.md#compare-highlights-on-this-photo)，选好再应用。
 
-```
- 你的照片 ─▶ 光谱上采样 ─▶ 胶片曝光 ─▶ 显影 ─▶ 放大机 ─▶ 相纸 ─▶ 扫描 ─▶ 导出
-            (RGB→光谱)   (实测感光度)  (成色剂、    (CMY 滤光)  (实测染料) (到目标色彩空间)
-                                       颗粒、光晕)
-```
+**导出慢在哪一步？** 单张导出后，打开 **设置 → 诊断与错误日志**，点[查看分项耗时](docs/exporting.md#when-a-single-photo-takes-minutes)。
+可以看到解码、胶片渲染和编码保存各花了多久。直接复用文件不算一次新渲染，保存后的处理时间也会单列。
 
-引擎是 Andrea Volpato 的 [spektrafilm](https://github.com/andreavolpato/spektrafilm) 的原生 C++ 移植，
-继承自 Spektrafilm for Android，并逐级与 Python 原版核对。重计算阶段经 Vulkan compute 在 GPU 上运行，
-CPU 引擎作为参照。
-
-## 还原度说明
-
-Argentroom 以 spektrafilm 与 Silverphase v1.2.5 为基准，凡有偏离都会写明：
-
-| 项目 | 行为 | 来源 |
-|---|---|---|
-| 胶片与相纸档案 | 34 份档案，原样再分发 | spektrafilm / Silverphase |
-| 颗粒 | Silverphase v1.2.5 `GrainParams` | Silverphase |
-| 光晕高光余量 | 静态照片默认 4 EV | Silverphase |
-| 余量边缘羽化 | **Argentroom 独有。** 对余量增益的边缘做羽化，亮区自然泛光，不再出现断层。应用内帮助已标注。 | Argentroom |
+[引擎回归测试](tools/parity/run_engine_parity.sh)检查数值误差是否在参考容差内，并不衡量手机导出速度。桌面 CPU 或模拟器的成绩不能代替真机结果。参见[引擎原理](docs/how-it-works.md)与[无缓存真机测速](docs/RELEASE_CHECKLIST.md#measure-a-phone)。
 
 ## 从源码构建
+
+准备 JDK 21、Android SDK 和[指定版本的工具链](docs/EXECUTION_INDEX.md)。首次构建需要联网拉取依赖，安装后的应用无需联网。
 
 ```bash
 git clone https://github.com/zy839971925-zyy/Argentroom.git
 cd Argentroom
-./gradlew :app:assembleOptimized -Pspk.abis=arm64-v8a   # 日常构建，公开调试密钥
-./gradlew :app:assembleRelease  -Pspk.abis=arm64-v8a    # 无 keystore.properties 时不签名
+./gradlew :app:assembleDebug -Pspk.abis=arm64-v8a
 ```
 
-需要 JDK 21、Android SDK platform 37、build-tools 36.0.0、NDK 28.2.13676358 与 CMake 3.22.1。本地签名发布版，请在项目根目录创建 `keystore.properties`
-（已被 git 忽略，切勿提交）：
+如果拿到的是完整源码 ZIP，解压后进入项目目录，只执行最后一行。使用 x86_64 模拟器时，把 ABI 改为 `x86_64`。测试 APK 位于 `app/build/outputs/apk/debug/`，不能当正式版发布。
 
-```properties
-storeFile=/absolute/path/argentroom-release.p12
-storePassword=…
-keyAlias=argentroom
-keyPassword=…
-```
+[参与开发](CONTRIBUTING.md) · [源码检查](tools/ci/source_checks.sh) · [交接与发布](RELEASE_HANDOFF.md) · [反馈问题](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose)
 
-更多见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+## 鸣谢与许可
 
-## 反馈问题
-
-请提交 [Issue](../../issues/new/choose)，并附上 **设置 → 诊断与错误日志 → 导出** 的报告，
-写明手机型号和出问题前做了什么。
-
-## 致谢
-
-Argentroom 建立在许多人的工作之上，请也去给他们点个 Star。
-
-- **[spektrafilm](https://github.com/andreavolpato/spektrafilm)**，作者 **Andrea Volpato**：光谱胶片科学、档案与 LUT。
-- **[Spektrafilm for Android](https://github.com/thetechgeekko/Spektrafilm-android)**，作者 **Akshay Sharma**：Argentroom 所基于的安卓应用与 C++/Vulkan 引擎。
-- **[Silverphase](https://github.com/akinal5765-byte/Silverphase)** 及其贡献者（akinal5765-byte）：暗房界面、片边、颗粒与光晕行为，以及胶片封面（CC BY-SA 4.0）。
-- **[SpektraLab](https://github.com/JamesQiu2005/SpektraLab)** 与 **[SpektraLab-Android](https://github.com/SAINTTaiYi/SpektraLab-Android)**：Vulkan 参考实现。
-- **[colour-science](https://www.colour-science.org/)**、**[LibRaw](https://www.libraw.org/)**、Google **Material Symbols**，以及 **[pixls.us](https://pixls.us)** 社区。
-
-完整声明见 [NOTICE.md](NOTICE.md) 与应用内「关于」页。
-
-## 许可
-
-代码：**GPL-3.0-or-later**（[LICENSE](LICENSE)）。spektrafilm 档案数据与 LUT、Silverphase 封面：**CC BY-SA 4.0**。
-内置字体：SIL OFL。详见 [NOTICE.md](NOTICE.md)。
-
-Argentroom 是**非官方衍生版**，与 spektrafilm、Spektrafilm for Android、Silverphase 的作者无隶属或背书关系。
-胶片名称为其各自所有者的商标，仅用于说明模拟对象。
-
-依据 GPLv3 §7(b)，任何基于本项目的作品都须保留以下署名：
+Argentroom 是独立衍生项目，不代表上游项目或胶片商标持有人，也未获其背书。
 
 > **Spektrafilm for Android** by **Akshay Sharma** — <https://github.com/thetechgeekko/Spektrafilm-android>
+>
 > Film modeling powered by **spektrafilm** (Andrea Volpato) — <https://github.com/andreavolpato/spektrafilm>
 
-<div align="center"><sub>以耐心、银盐与光写成。</sub></div>
+暗房界面、胶片美术和部分效果参考 akinal5765-byte 与贡献者的
+[Silverphase](https://github.com/akinal5765-byte/Silverphase) v1.2.5。感谢
+[SpektraLab](https://github.com/JamesQiu2005/SpektraLab)、
+[SpektraLab-Android](https://github.com/SAINTTaiYi/SpektraLab-Android)、
+[colour-science](https://www.colour-science.org/)、[LibRaw](https://www.libraw.org/)、
+Google Material Symbols 和 [pixls.us](https://pixls.us) 社区。
+
+应用整体采用 [GPL-3.0-only](LICENSE)，分发时请保留上面两条署名。胶片配置、查找表与胶片美术中包含 CC BY-SA 4.0 素材，随附字体采用 SIL Open Font License。详见[第三方声明](NOTICE.md)与[许可记录](docs/LICENSING.md)。

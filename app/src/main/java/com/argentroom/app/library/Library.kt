@@ -25,7 +25,7 @@ import android.graphics.Point
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.LruCache
+import android.os.CancellationSignal
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.ViewModel
 import com.argentroom.libraw.RawFormats
@@ -34,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,8 +53,13 @@ internal data class LibraryEntry(
     val sizeBytes: Long,
     /** A saved edit (recipe) exists for this frame, so reopening it restores the edit. */
     val edited: Boolean = false,
+    /** MediaStore's capture date is for sorting only. SAF already gives us modification time. */
+    val sourceRevision: LibraryRevision? = null,
 ) {
-    val isRaw: Boolean get() = detectSourceKind(name, mimeType) == SourceFileKind.RAW
+    // Classify once, usually while listing on IO, rather than parsing a MIME on every
+    // search, thumbnail recomposition and editor neighbour-map creation.
+    val kind = detectSourceKind(name, mimeType)
+    val isRaw: Boolean get() = kind == SourceFileKind.RAW
 }
 
 /**
@@ -64,27 +70,43 @@ internal data class LibraryEntry(
 internal fun libraryEntriesOf(rows: List<LibraryEntry>): List<LibraryEntry> = rows
     .filter { row ->
         if (row.mimeType == "vnd.android.document/directory") return@filter false
-        when (detectSourceKind(row.name, row.mimeType)) {
+        when (row.kind) {
             SourceFileKind.PHOTO -> true
             // Listing is stricter than opening: an unknown file opened on purpose goes to the
             // RAW path (see detectSourceKind), but a folder also holds sidecars, .xmp, .txt and
             // the like, which must not show up as frames. So a RAW frame needs a known RAW
             // extension or a RAW MIME type (a provider may hide the extension).
             SourceFileKind.RAW -> RawFormats.isRawFileName(row.name) || RawFormats.isRawMimeType(row.mimeType)
-            SourceFileKind.VIDEO, SourceFileKind.MCRAW -> false
+            SourceFileKind.VIDEO, SourceFileKind.MCRAW, SourceFileKind.UNSUPPORTED -> false
         }
     }
     .sortedWith(compareByDescending<LibraryEntry> { it.modifiedMs }.thenBy { it.name.lowercase(Locale.ROOT) })
+    // Providers can repeat an item (e.g. a pagination boundary). Lazy lists need unique keys.
+    .distinctBy { it.documentUri }
 
 /**
  * Marks the entries that already carry a saved edit. A lookup that throws counts as not
  * edited: the badge is a hint, and a failed check must not hide the frame.
  */
-internal fun markEdited(entries: List<LibraryEntry>, hasEdit: (documentUri: String) -> Boolean): List<LibraryEntry> =
-    entries.map { entry ->
-        val edited = runCatching { hasEdit(entry.documentUri) }.getOrDefault(false)
+internal fun markEdited(
+    entries: List<LibraryEntry>,
+    job: Job? = null,
+    hasEdit: LibraryEditLookup,
+): List<LibraryEntry> {
+    job?.ensureActive()
+    val lookup = hasEdit.forListing(entries.size)
+    return entries.map { entry ->
+        job?.ensureActive()
+        val edited = try {
+            lookup(entry.documentUri)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
         if (edited == entry.edited) entry else entry.copy(edited = edited)
     }
+}
 
 /** How the Library orders its frames. */
 internal enum class LibrarySort { DATE, NAME, SIZE }
@@ -136,7 +158,7 @@ internal data class LibraryQuery(
  */
 internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery): List<LibraryEntry> {
     val words = query.text.lowercase(Locale.ROOT).split(' ', '\t').filter { it.isNotEmpty() }
-    val shown = entries.filter { entry ->
+    val shown = if (!query.narrows) entries else entries.filter { entry ->
         val kept = when (query.filter) {
             null -> true
             LibraryFilter.RAW -> entry.isRaw
@@ -144,7 +166,7 @@ internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery)
             LibraryFilter.EDITED -> entry.edited
             LibraryFilter.NOT_EDITED -> !entry.edited
         }
-        kept && words.all { entry.name.lowercase(Locale.ROOT).contains(it) }
+        kept && (words.isEmpty() || entry.name.lowercase(Locale.ROOT).let { name -> words.all(name::contains) })
     }
     val byName = compareBy<LibraryEntry> { it.name.lowercase(Locale.ROOT) }.thenBy { it.documentUri }
     val primary: Comparator<LibraryEntry> = when (query.sort) {
@@ -155,6 +177,24 @@ internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery)
     val ordered = if (query.descending) primary.reversed() else primary
     val unknownSizeLast = compareBy<LibraryEntry> { query.sort == LibrarySort.SIZE && it.sizeBytes < 0 }
     return shown.sortedWith(unknownSizeLast.then(ordered).then(byName))
+}
+
+/** A reused URI must not silently transfer an existing batch selection to another photo. */
+internal fun retainedSelection(
+    selection: Set<String>,
+    shown: List<LibraryEntry>,
+    previous: List<LibraryEntry>? = null,
+): Set<String> {
+    if (selection.isEmpty()) return selection
+    val before = previous?.asSequence()?.filter { it.documentUri in selection }?.associateBy { it.documentUri }
+    val retained = HashSet<String>()
+    for (entry in shown) {
+        val uri = entry.documentUri
+        if (uri in selection && (before == null || before[uri]?.browseFrame() == entry.browseFrame())) {
+            retained += uri
+        }
+    }
+    return selection.filterTo(LinkedHashSet()) { it in retained }
 }
 
 /**
@@ -261,18 +301,19 @@ internal fun interface LibraryAspectReader {
 
 /**
  * Frame shapes already read, for the whole process: reopening the Library lays out justified
- * rows at once instead of reflowing while headers are read again. Keyed by URI and date, so
+ * rows at once instead of reflowing while headers are read again. Keyed by source revision, so
  * a replaced file is read afresh. Bounded; cleared rather than evicted, as an overflow only
  * means some shapes are read again.
  */
 internal object LibraryAspectCache {
     private const val MAX = 8_000
-    private val map = java.util.concurrent.ConcurrentHashMap<String, Float>()
-    private fun key(entry: LibraryEntry) = entry.documentUri + "@" + entry.modifiedMs
-    fun get(entry: LibraryEntry): Float? = map[key(entry)]
+    private val map = java.util.concurrent.ConcurrentHashMap<BrowseFrame, Float>()
+    fun get(entry: LibraryEntry): Float? = map[entry.browseFrame()]
     fun put(entry: LibraryEntry, aspect: Float) {
+        val frame = entry.browseFrame()
+        if (frame.revision?.known != true) return
         if (map.size >= MAX) map.clear()
-        map[key(entry)] = aspect
+        map[frame] = aspect
     }
     fun clear() = map.clear()
 }
@@ -301,16 +342,19 @@ internal fun listTree(resolver: ContentResolver, tree: Uri): LibraryListing {
         DocumentsContract.Document.COLUMN_SIZE,
     )
     val rows = ArrayList<LibraryEntry>()
+    val scope = LibraryRevision.ListingScope()
     val cursor = resolver.query(children, projection, null, null, null)
         ?: error("provider returned no cursor")
     cursor.use { c ->
         while (c.moveToNext()) {
             val id = c.getString(0) ?: continue
+            val modified = if (c.isNull(3)) 0L else c.getLong(3)
             rows += LibraryEntry(
                 documentUri = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(),
                 name = c.getString(1) ?: continue,
                 mimeType = c.getString(2),
-                modifiedMs = if (c.isNull(3)) 0L else c.getLong(3),
+                modifiedMs = modified,
+                sourceRevision = if (modified > 0L) null else LibraryRevision(0L, listing = scope),
                 sizeBytes = if (c.isNull(4)) -1L else c.getLong(4),
             )
         }
@@ -325,64 +369,61 @@ internal fun listTree(resolver: ContentResolver, tree: Uri): LibraryListing {
  */
 internal object LibraryThumbnails {
     private const val EDGE_PX = 320
-    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private val cache = LibraryPreviewCache(16 * 1024 * 1024)
+
+    fun cached(frame: BrowseFrame): Bitmap? = cache.cached(LibraryPreviewKey(frame, EDGE_PX))
+    fun forgetMediaStore() = cache.forgetMediaStore()
+
+    suspend fun load(context: Context, frame: BrowseFrame, io: CoroutineDispatcher): Bitmap? =
+        cache.load(LibraryPreviewKey(frame, EDGE_PX), io) { signal -> decode(context, frame, signal) }
+
+    private fun decode(context: Context, frame: BrowseFrame, signal: CancellationSignal): Bitmap? {
+        val uri = Uri.parse(frame.uri)
+        // CR3, 3FR and IIQ often have a camera JPEG but no readable EXIF thumbnail.
+        if (frame.raw) camera(context, uri, signal)?.let { return it }
+        signal.throwIfCanceled()
+        embedded(context, uri, signal)?.let { return it }
+        signal.throwIfCanceled()
+        if (uri.authority != MediaStore.AUTHORITY) provided(context, uri, signal)?.let { return it }
+        signal.throwIfCanceled()
+        return resolved(context, uri, frame.raw, signal)
     }
 
-    fun cached(uri: String): Bitmap? = cache.get(uri)
-
-    /**
-     * Blocking; call on an IO dispatcher. A RAW tries the camera's own embedded JPEG first: it
-     * is sharper than the 160 px EXIF thumbnail, and for CR3, 3FR, IIQ and other containers
-     * ExifInterface cannot read it is the only embedded image there is.
-     */
-    fun load(context: Context, uri: String, raw: Boolean): Bitmap? {
-        cache.get(uri)?.let { return it }
-        val parsed = Uri.parse(uri)
-        val bitmap = (if (raw) camera(context, parsed) else null)
-            ?: embedded(context, parsed)
-            ?: provided(context, parsed)
-            ?: resolved(context, parsed)
-            ?: return null
-        cache.put(uri, bitmap)
-        return bitmap
-    }
-
-    private fun camera(context: Context, uri: Uri): Bitmap? {
-        val loaded = RawCameraPreview.load(context, uri, EDGE_PX) ?: return null
+    private fun camera(context: Context, uri: Uri, signal: CancellationSignal): Bitmap? {
+        val loaded = RawCameraPreview.load(context, uri, EDGE_PX, signal) ?: return null
         return OpenPlaceholder.applyTransform(
             loaded.bitmap,
             placeholderTransform(loaded.orientation, SourceRotation.NONE),
         )
     }
 
-    private fun embedded(context: Context, uri: Uri): Bitmap? = runCatching {
-        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+    private fun embedded(context: Context, uri: Uri, signal: CancellationSignal): Bitmap? = runCatching {
+        context.contentResolver.openFileDescriptor(uri, "r", signal)?.use { pfd ->
             val exif = ExifInterface(pfd.fileDescriptor)
             if (!exif.hasThumbnail()) return@use null
             val thumb = exif.thumbnailBitmap ?: return@use null
             val orientation = ExifOrientation.fromExif(
                 exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL),
             )
-            OpenPlaceholder.applyTransform(thumb, placeholderTransform(orientation, SourceRotation.NONE))
+            OpenPlaceholder.applyTransform(thumb, placeholderTransform(orientation, SourceRotation.NONE), maxEdge = EDGE_PX)
         }
     }.getOrNull()
 
-    private fun provided(context: Context, uri: Uri): Bitmap? = runCatching {
-        DocumentsContract.getDocumentThumbnail(context.contentResolver, uri, Point(EDGE_PX, EDGE_PX), null)
+    private fun provided(context: Context, uri: Uri, signal: CancellationSignal): Bitmap? = runCatching {
+        DocumentsContract.getDocumentThumbnail(context.contentResolver, uri, Point(EDGE_PX, EDGE_PX), signal)
     }.getOrNull()
 
     /**
      * MediaStore photos (the Gallery tab, the photo picker) are not documents, so the call
      * above has nothing for them; the resolver's own thumbnail does, already upright.
      */
-    private fun resolved(context: Context, uri: Uri): Bitmap? =
+    private fun resolved(context: Context, uri: Uri, raw: Boolean, signal: CancellationSignal): Bitmap? =
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             runCatching {
-                context.contentResolver.loadThumbnail(uri, android.util.Size(EDGE_PX, EDGE_PX), null)
+                context.contentResolver.loadThumbnail(uri, android.util.Size(EDGE_PX, EDGE_PX), signal)
             }.getOrNull()
-        } else if (uri.authority == MediaStore.AUTHORITY) {
-            sampled(context, uri)
+        } else if (!raw && uri.authority == MediaStore.AUTHORITY) {
+            sampled(context, uri, signal)
         } else {
             null
         }
@@ -392,22 +433,23 @@ internal object LibraryThumbnails {
      * down to about the cell size, and turn it upright from its EXIF orientation. Only for
      * MediaStore photos (camera JPEGs, screenshots), never a RAW, which [camera] covers.
      */
-    private fun sampled(context: Context, uri: Uri): Bitmap? = runCatching {
+    private fun sampled(context: Context, uri: Uri, signal: CancellationSignal): Bitmap? = runCatching {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        resolver.readPreviewStream(uri, signal) { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= EDGE_PX) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = jpegSampleSize(bounds.outWidth, bounds.outHeight, EDGE_PX)
+        }
+        val bitmap = resolver.readPreviewStream(uri, signal) { BitmapFactory.decodeStream(it, null, options) }
             ?: return@runCatching null
-        val orientation = resolver.openInputStream(uri)?.use { input ->
+        val orientation = resolver.readPreviewStream(uri, signal) { input ->
             ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         } ?: ExifInterface.ORIENTATION_NORMAL
         OpenPlaceholder.applyTransform(
             bitmap,
             placeholderTransform(ExifOrientation.fromExif(orientation), SourceRotation.NONE),
+            maxEdge = EDGE_PX,
         )
     }.getOrNull()
 }
@@ -441,6 +483,7 @@ internal class LibraryAspects(
             missing.chunked(BATCH).forEach { batch ->
                 val read = withContext(io) {
                     batch.mapNotNull { entry ->
+                        ensureActive()
                         val aspect = runCatching { reader.aspect(entry) }.getOrNull()
                             ?.takeIf { it.isFinite() && it > 0f }
                             ?: return@mapNotNull null

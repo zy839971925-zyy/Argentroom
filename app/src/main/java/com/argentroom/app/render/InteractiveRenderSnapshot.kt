@@ -64,9 +64,10 @@ internal data class InteractiveRenderSnapshot(
 /** Must be called on the UI thread that owns [ParamsState]. */
 internal fun ParamsState.captureInteractiveRenderSnapshot(
     renderKey: Int,
+    params: SpektraParams = toParams(),
 ): InteractiveRenderSnapshot = InteractiveRenderSnapshot(
     renderKey = renderKey,
-    params = toParams(),
+    params = params,
     cctfEncoded = savingCctfEncoding,
     saturation = saturation,
     vibrance = vibrance,

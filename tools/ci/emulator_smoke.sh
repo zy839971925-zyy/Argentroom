@@ -13,7 +13,13 @@ set -euo pipefail
 # file by both workflows, so it simply runs top-level now.
 mkdir -p emulator-artifacts
 
-APK=$(ls apk/*.apk | head -1)
+shopt -s nullglob
+apks=(apk/*.apk)
+if [ "${#apks[@]}" -ne 1 ]; then
+  echo "Expected exactly one debug APK"
+  exit 1
+fi
+APK="${apks[0]}"
 echo "Installing APK: $APK"
 adb install -r "$APK"
 
@@ -66,7 +72,7 @@ sleep 4
 adb shell cmd uimode night no
 sleep 4
 adb logcat -b events -d > emulator-artifacts/events-uimode.txt || true
-if ! grep -i "relaunch" emulator-artifacts/events-uimode.txt | grep -q "com.argentroom.app"; then
+if ! grep -i "relaunch" emulator-artifacts/events-uimode.txt | grep -F "com.argentroom.app" > /dev/null; then
   echo "SMOKE TEST FAILED: the uiMode toggle left no wm_relaunch event for com.argentroom.app,"
   echo "so the no-relaunch check below would pass vacuously on this image."
   grep -i "relaunch" emulator-artifacts/events-uimode.txt || true
@@ -89,7 +95,7 @@ sleep 2
 adb shell wm size reset
 sleep 3
 adb logcat -b events -d > emulator-artifacts/events-large-screen.txt || true
-if grep -i "relaunch" emulator-artifacts/events-large-screen.txt | grep -q "com.argentroom.app"; then
+if grep -i "relaunch" emulator-artifacts/events-large-screen.txt | grep -F "com.argentroom.app" > /dev/null; then
   echo "SMOKE TEST FAILED: MainActivity was relaunched by a resize/rotation (see configChanges)."
   grep -i "relaunch" emulator-artifacts/events-large-screen.txt || true
   exit 1
@@ -106,9 +112,9 @@ echo "--- Asserting no FATAL EXCEPTION in com.argentroom.app ---"
 # on separate lines, so scan the lines *following* each fatal marker for
 # our package. UnsatisfiedLinkError lines name our .so directly.
 if grep -A4 -E "FATAL EXCEPTION" emulator-artifacts/logcat.txt \
-     | grep -q "com.argentroom.app" \
+     | grep -F "com.argentroom.app" > /dev/null \
    || grep -E "UnsatisfiedLinkError" emulator-artifacts/logcat.txt \
-     | grep -q -E "libspektra|libsfraw|libsftiff|com.argentroom.app"; then
+     | grep -E "libspektra|libsfraw|libsftiff|libsfpng|com[.]argentroom[.]app" > /dev/null; then
   echo "SMOKE TEST FAILED: fatal crash or UnsatisfiedLinkError detected in com.argentroom.app"
   grep -A6 -E "FATAL EXCEPTION|UnsatisfiedLinkError" emulator-artifacts/logcat.txt || true
   exit 1
@@ -116,7 +122,7 @@ fi
 
 echo "--- Asserting MainActivity is the resumed/focused activity ---"
 ACTIVITIES=$(adb shell dumpsys activity activities 2>/dev/null || true)
-if echo "$ACTIVITIES" | grep -q "com.argentroom.app/.MainActivity"; then
+if grep -Fq "com.argentroom.app/.MainActivity" <<< "$ACTIVITIES"; then
   echo "SMOKE TEST PASSED: MainActivity is present in the activity stack."
 else
   echo "SMOKE TEST FAILED: com.argentroom.app/.MainActivity not found in activity stack."

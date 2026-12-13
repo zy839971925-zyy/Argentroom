@@ -9,7 +9,15 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** One frame a swipe in the editor can open. URIs are strings so this stays JVM-testable. */
-internal data class BrowseFrame(val uri: String, val raw: Boolean)
+internal data class BrowseFrame(
+    val uri: String,
+    val raw: Boolean,
+    val sizeBytes: Long = -1L,
+    val revision: LibraryRevision? = null,
+)
+
+internal fun LibraryEntry.browseFrame() =
+    BrowseFrame(documentUri, isRaw, sizeBytes, sourceRevision ?: LibraryRevision(modifiedMs))
 
 /**
  * The Library folder the photo in the editor was opened from, in grid order, so a sideways
@@ -28,6 +36,13 @@ internal object PhotoBrowse {
      * back to that frame, so swiping still finds its neighbours.
      */
     private val origins = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun forgetMediaStore() {
+        if (frames.firstOrNull()?.revision?.mediaVolume != null) {
+            frames = emptyList()
+            origins.clear()
+        }
+    }
 
     /** [copy] stands in for [original]. */
     fun rememberOrigin(copy: String, original: String) {

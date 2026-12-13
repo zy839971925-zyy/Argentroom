@@ -12,6 +12,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ColorSpace as AndroidColorSpace
 import android.os.Build
 import com.argentroom.engine.ColorSpace
+import com.argentroom.engine.LinearImage
 import com.argentroom.pngwriter.PngWriter
 import com.argentroom.tiffwriter.ExifColorSpace
 import com.argentroom.tiffwriter.TiffWriter
@@ -36,6 +37,8 @@ object OutputContractInstrumentationChecks {
         ultraHdrContractIsClassifiedAndSpatial()
         bitmapTagsAndSdrEncodersRoundTrip(context)
         nativeDisplayPackMatchesSetPixels()
+        nativeBitmapIngressMatchesGetPixels()
+        compareReferenceMatchesLocalTransfer()
 
         val descriptor = rendered(
             ExportFormat.TIFF,
@@ -49,6 +52,106 @@ object OutputContractInstrumentationChecks {
         png16RoundTrip(context, icc)
         tiff16RoundTrip(context, icc)
         tiff32fRoundTrip(context, icc)
+    }
+
+    /**
+     * Compare against the old expression on the device's own Math.pow, outside timed runs.
+     * Use the production image entry point (already retained for the benchmark), never a
+     * test hook in the pixel loop. Each requested transition lands on the red channel after
+     * the matrix: the green input corrects the rounding error of the inverse red scale.
+     */
+    private fun compareReferenceMatchesLocalTransfer() {
+        val exceptional = floatArrayOf(-1f, -0f, 0f, 1f, 4f, Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY)
+        val count = 255 * 7 + exceptional.size
+        val source = ByteBuffer.allocateDirect(count * 12).order(ByteOrder.nativeOrder())
+        val f = source.asFloatBuffer()
+        val expected = IntArray(count)
+        var index = 0
+
+        fun add(position: Int, r: Float, g: Float) {
+            f.put(r); f.put(g); f.put(0f)
+            val red = legacyDisplayByte(2.0340429f * r - .7275221f * g)
+            val green = legacyDisplayByte(-.2289921f * r + 1.2317125f * g)
+            val blue = legacyDisplayByte(-.0085287f * r - .1532223f * g)
+            expected[position] = 0xFF000000.toInt() or (red shl 16) or (green shl 8) or blue
+        }
+        for (value in 1..255) {
+            var lo = 0
+            var hi = 1f.toRawBits()
+            while (lo + 1 < hi) {
+                val mid = lo + (hi - lo) / 2
+                if (legacyDisplayByte(java.lang.Float.intBitsToFloat(mid)) >= value) hi = mid else lo = mid
+            }
+            for (step in -3..3) {
+                val wanted = java.lang.Float.intBitsToFloat(hi + step)
+                val r = wanted / 2.0340429f
+                val g = (2.0340429f * r - wanted) / .7275221f
+                require(2.0340429f * r - .7275221f * g == wanted) { "missed compare boundary $value" }
+                add(index++, r, g)
+            }
+        }
+        for (v in exceptional) add(index++, v, 0f)
+        for (space in arrayOf("ProPhoto RGB", "ACES2065-1")) {
+            LinearImage(source, count, 1, space).use { image ->
+                val actual = linearToDisplayArgb(image)
+                require(actual.size == count)
+                for (i in 0 until count) {
+                    require(actual[i] == expected[i]) { "compare transfer mismatch: $space at sample $i" }
+                }
+            }
+        }
+    }
+
+    private fun legacyDisplayByte(v: Float): Int {
+        val x = if (v < 0f) 0f else if (v > 1f) 1f else v
+        val encoded = if (x <= .0031308f) 12.92f * x
+            else 1.055f * Math.pow(x.toDouble(), 1.0 / 2.4).toFloat() - .055f
+        return (encoded * 255f + .5f).toInt()
+    }
+
+    /**
+     * Check the actual libjnigraphics storage layout, not just a host RGBA fixture.
+     * The odd width crosses the 512 Ki-pixel band boundary with a short final band.
+     * This runs only in the release smoke, outside every timed capture.
+     */
+    private fun nativeBitmapIngressMatchesGetPixels() {
+        val w = 1031
+        val h = 511
+        val src = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
+            src.setHasAlpha(false)
+            val row = IntArray(w)
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    val r = (x * 17 + y * 31) and 255
+                    val g = (x * 13 + y * 43 + 7) and 255
+                    val b = (x * 5 + y * 11 + 137) and 255
+                    row[x] = (255 shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                src.setPixels(row, 0, w, 0, y, w, 1)
+            }
+            val fast = DecodeTimings()
+            bitmapToLinearProPhoto(src, true, { false }, fast).use { converted ->
+                require(fast.usedNativeIngress == (Build.VERSION.SDK_INT >= 30)) {
+                    "unexpected opaque sRGB ingress on API ${Build.VERSION.SDK_INT}"
+                }
+                // The pixel values remain opaque but the alpha flag forces the legacy path.
+                src.setHasAlpha(true)
+                val reference = DecodeTimings()
+                bitmapToLinearProPhoto(src, true, { false }, reference).use { software ->
+                    require(!reference.usedNativeIngress) { "alpha-capable bitmap took direct ingress" }
+                    converted.acquireDataLease().use { a ->
+                        software.acquireDataLease().use { b ->
+                            require(a.data.remaining() == w * h * 12 && a.data == b.data) {
+                                "opaque NDK conversion differs from Android getPixels RGB32F"
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            src.recycle()
+        }
     }
 
     /**
@@ -119,10 +222,10 @@ object OutputContractInstrumentationChecks {
             }
         }
 
-        // Exercise both platform encoders in sRGB and a wide-gamut profile. Reopening the bytes
-        // proves Bitmap.compress preserved the descriptor-selected tag, not merely the source Bitmap.
+        // Reopen every supported tag. A matching tag alone cannot detect a second
+        // transform through sRGB: check an encoded patch as well.
         for (format in listOf(ExportFormat.JPEG, ExportFormat.PNG)) {
-            for (space in listOf(ColorSpace.SRGB, ColorSpace.ADOBE_RGB)) {
+            for (space in bitmapSpaces) {
                 val descriptor = rendered(format, space, OutputBitDepth.UINT8)
                     .requireExportable(Build.VERSION.SDK_INT)
                 val bitmap = bitmapFor(space)
@@ -158,13 +261,24 @@ object OutputContractInstrumentationChecks {
                         require(reopened.colorSpace?.id == expected.id) {
                             "$format reopened as ${reopened.colorSpace}, expected $expected"
                         }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val color = reopened.getColor(8, 8)
+                            val expectedCodes = intArrayOf(26, 128, 230)
+                            val tolerance = if (format == ExportFormat.JPEG) 3 else 0
+                            for (channel in 0..2) {
+                                val code = Math.round(color.getComponent(channel) * 255f)
+                                require(kotlin.math.abs(code - expectedCodes[channel]) <= tolerance) {
+                                    "$format $space channel $channel reopened as $code"
+                                }
+                            }
+                        }
                         require(!reopened.hasAlpha() || android.graphics.Color.alpha(reopened.getPixel(0, 0)) == 255) {
                             "$format violated the opaque-alpha contract"
                         }
                     } finally {
                         reopened.recycle()
                     }
-                    if (space == ColorSpace.ADOBE_RGB) {
+                    if (space != ColorSpace.SRGB) {
                         val carriesProfile = if (format == ExportFormat.JPEG) {
                             containsAscii(bytes, "ICC_PROFILE")
                         } else {
@@ -286,8 +400,8 @@ object OutputContractInstrumentationChecks {
     )
 
     /**
-     * #289: the native pack must leave the same bytes in an sRGB Bitmap as the Kotlin
-     * packToArgb + setPixels path it replaces, on the real device Bitmap layout (stride,
+     * #289: the native pack and fallback must leave the same bytes in every tagged
+     * Bitmap as packToArgb + sRGB setPixels, on the real device Bitmap layout (stride,
      * byte order), including NaN, negatives, values above 1 and a non-zero buffer offset.
      */
     private fun nativeDisplayPackMatchesSetPixels() {
@@ -309,48 +423,65 @@ object OutputContractInstrumentationChecks {
         for (sample in samples) buffer.putFloat(sample)
         buffer.position(offsetBytes)
 
-        val native = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        // Compare only pixel rows: padding need not be initialized, and getPixels
+        // would hide this bug by translating the destination back into sRGB.
+        fun raw(bitmap: Bitmap): ByteArray {
+            val data = ByteBuffer.allocate(bitmap.byteCount)
+            bitmap.copyPixelsToBuffer(data)
+            return ByteArray(n * 4).also { bytes ->
+                for (y in 0 until h) {
+                    val start = y * bitmap.rowBytes
+                    data.array().copyInto(bytes, y * w * 4, start, start + w * 4)
+                }
+            }
+        }
         val reference = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        try {
-            require(
-                com.argentroom.engine.SpektraEngine.packDisplayToBitmap(
-                    buffer, offsetBytes, w, h, native,
-                ),
-            ) { "native display pack declined a plain ARGB_8888 bitmap" }
+        val expected = try {
             val ints = IntArray(n)
             packToArgb(samples, ints, n)
             reference.setPixels(ints, 0, w, 0, 0, w, h)
-            val a = ByteBuffer.allocate(native.byteCount)
-            val b = ByteBuffer.allocate(reference.byteCount)
-            native.copyPixelsToBuffer(a)
-            reference.copyPixelsToBuffer(b)
-            require(Arrays.equals(a.array(), b.array())) {
-                "native display pack bytes differ from packToArgb + setPixels"
-            }
-            // simResultToBitmap must take the native route and land on the same bytes.
-            val viaHelper = simResultToBitmap(buffer.duplicate().apply { position(offsetBytes) }, w, h)
-            try {
-                val c = ByteBuffer.allocate(viaHelper.byteCount)
-                viaHelper.copyPixelsToBuffer(c)
-                require(Arrays.equals(c.array(), b.array())) {
-                    "simResultToBitmap bytes differ from packToArgb + setPixels"
-                }
-            } finally {
-                viaHelper.recycle()
-            }
+            raw(reference)
         } finally {
-            native.recycle()
             reference.recycle()
+        }
+        val heap = ByteBuffer.allocate(buffer.capacity()).order(ByteOrder.nativeOrder()).apply {
+            position(offsetBytes)
+            asFloatBuffer().put(samples)
+        }
+        for (space in ColorSpace.entries) {
+            val name = ColorManagement.displayColorSpaceName(space) ?: continue
+            val tag = namedColorSpace(name)
+            val native = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, true, tag)
+            try {
+                require(com.argentroom.engine.SpektraEngine.packDisplayToBitmap(
+                    buffer, offsetBytes, w, h, native,
+                )) { "native display pack declined ARGB_8888 $space" }
+                require(raw(native).contentEquals(expected)) { "native pack changed $space samples" }
+            } finally {
+                native.recycle()
+            }
+            for (input in listOf(buffer, heap)) {
+                val viaHelper = simResultToBitmap(input, w, h, space)
+                try {
+                    require(viaHelper.colorSpace?.id == tag.id && raw(viaHelper).contentEquals(expected)) {
+                        "display pack changed $space samples or tag (direct=${input.isDirect})"
+                    }
+                    require(input.position() == offsetBytes) { "display pack consumed its input" }
+                } finally {
+                    viaHelper.recycle()
+                }
+            }
         }
     }
 
     private fun bitmapFor(space: ColorSpace): Bitmap {
-        val samples = floatArrayOf(0.1f, 0.5f, 0.9f, 1f, 0.25f, 0f)
-        val buffer = ByteBuffer.allocateDirect(samples.size * Float.SIZE_BYTES)
+        // A uniform tile avoids JPEG chroma subsampling at pixel boundaries.
+        val samples = floatArrayOf(0.1f, 0.5f, 0.9f)
+        val buffer = ByteBuffer.allocateDirect(32 * 32 * samples.size * Float.SIZE_BYTES)
             .order(ByteOrder.nativeOrder())
-        for (sample in samples) buffer.putFloat(sample)
+        repeat(32 * 32) { for (sample in samples) buffer.putFloat(sample) }
         buffer.flip()
-        return simResultToBitmap(buffer, 2, 1, space)
+        return simResultToBitmap(buffer, 32, 32, space)
     }
 
     private fun namedColorSpace(name: String): AndroidColorSpace =

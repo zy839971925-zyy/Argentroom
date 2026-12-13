@@ -127,6 +127,10 @@
 # constructs, so without this R8 deletes its constructor (InstantiationError in the test APK).
 -keep class com.argentroom.app.render.DecodeTimings { *; }
 -keep class com.argentroom.app.look.ParamsState { *; }
+# The separate #177 APK calls exactly this production export-route mapper.
+-keep class com.argentroom.app.settings.AppSettingsKt {
+    public static com.argentroom.engine.SpektraParams forAppExport(com.argentroom.engine.SpektraParams,boolean,boolean);
+}
 -keep class com.argentroom.app.look.BuiltInPresets { *; }
 -keep class com.argentroom.app.look.BuiltInPreset { *; }
 -keep class com.argentroom.app.look.ColorGrade { *; }
@@ -136,6 +140,11 @@
 # types and compile to separate classes that a bare keep would not cover.
 -keep class com.argentroom.app.export.ExportCache** { *; }
 -keep class com.argentroom.app.export.HdrGainMap** { *; }
+# The optional JPEG/R round trip supplies a synthetic, quarter-resolution scene
+# to the shipping gain-map path. The test APK constructs only this value type.
+-keepclassmembers class com.argentroom.app.render.SceneLuma {
+    public <init>(int, int, float[]);
+}
 # Same boundary for the pre-render payload store: the app only ever constructs it with default
 # arguments, so R8 rewrote the constructor the (unminified) instrumentation calls and the check
 # died with NoSuchMethodError on a device.

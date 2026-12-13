@@ -127,10 +127,10 @@ internal fun rememberNeighbourBitmap(
     io: CoroutineDispatcher,
     default: CoroutineDispatcher,
 ): Bitmap? {
-    val thumb = rememberLibraryThumbnail(frame?.uri, raw = frame?.raw == true, dispatcher = io)
+    val thumb = rememberLibraryThumbnail(frame, dispatcher = io)
     // (uri, look) so a look never outlives the frame it was rendered for.
-    val look by produceState<Pair<String, Bitmap>?>(null, frame, thumb, engine) {
-        if (value?.first != frame?.uri) value = null
+    val look by produceState<Pair<BrowseFrame, Bitmap>?>(null, frame, thumb, engine) {
+        if (value?.first != frame) value = null
         val f = frame ?: return@produceState
         val t = thumb ?: return@produceState
         val e = engine ?: return@produceState
@@ -139,9 +139,9 @@ internal fun rememberNeighbourBitmap(
         snapshotFlow { busy() }.first { !it }
         val rendered = PlaceholderLook.render(context, e, t, own, default) ?: return@produceState
         val active = isActive
-        if (active) value = f.uri to rendered.bitmap
+        if (active) value = f to rendered.bitmap
         PlaceholderLook.report(rendered, published = active, cancelled = !active)
     }
-    return look?.takeIf { it.first == frame?.uri }?.second ?: thumb
+    return look?.takeIf { it.first == frame }?.second ?: thumb
 }
 

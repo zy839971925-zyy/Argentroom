@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.argentroom.app.silverphase.SpProcessControls
+import com.argentroom.app.silverphase.SpQuickActions
 import com.argentroom.app.silverphase.spHoldToCompare
 import com.argentroom.app.silverphase.spS
 import androidx.lifecycle.Lifecycle
@@ -209,11 +210,11 @@ internal fun EditorScreen(
     // Time to full display (MAD audit fix 4): the editor is fully drawn once the first
     // rendered preview is on screen, so startup can be measured as TTFD.
     ReportDrawnWhen { preview != null }
-    val beforePreviewState = screen.beforePreviewState
-    var beforePreview by beforePreviewState
-    // The histogram captures its pixels during composition and never retains either Bitmap.
-    // Once a frame is replaced (or the editor leaves composition), no asynchronous reader can
-    // still touch it, so release the native pixel storage deterministically after composition.
+    // Key disposal by the actual pixels. A look-only edit rebinds the original to
+    // a new render key but borrows the same Bitmap, which must remain on screen.
+    val beforePreview = screen.beforePreviewState.value?.bitmap
+    // Retire replaced previews after composition. An off-main histogram sample
+    // already in progress keeps a read lease until it has copied its pixels.
     DisposableEffect(preview) {
         val owned = preview
         onDispose { owned?.let(::retirePreviewBitmap) }
@@ -226,8 +227,6 @@ internal fun EditorScreen(
     var previewBusy by previewBusyState
     val decodingState = screen.decodingState
     var decoding by decodingState
-    val lastRenderMsState = screen.lastRenderMsState
-    var lastRenderMs by lastRenderMsState
     val renderErrState = screen.renderErrState
     var renderErr by renderErrState
     // Seed the export sheet and phase machine from the checkpoint once (EditorExportRestore.kt).
@@ -688,18 +687,25 @@ internal fun EditorScreen(
     // --- Photo info (PhotoInfo.kt) ---
     // Read on demand, off the main thread, for the photo on screen; a source change while it
     // loads drops the result instead of showing the previous photo's facts.
-    var photoInfo by screen.photoInfoState
+    val detailsUri = sourceUri.takeIf { sourceRenderAllowed }
+    val detailsOwner = screen.metadataEpoch.longValue
+    var photoInfo by remember(detailsUri, detailsOwner) { mutableStateOf<PhotoInfo?>(null) }
     fun openPhotoInfo() {
-        val uri = sourceUri ?: return
+        val uri = detailsUri ?: return
         val name = sourceName
+        // The menu can outlive its composition. Test the live grant and generation
+        // again on the worker and on return, not only when building the action.
+        fun current() = screen.metadataEpoch.longValue == detailsOwner &&
+            !sourceAuthorizationRequired && sourceUri == uri
+        if (!current()) return
         scope.launch {
             val info = withContext(dispatchers.io) {
-                runCatching { readPhotoInfo(ctx, uri, name, null, null) }.getOrNull()
+                if (!current()) null
+                else runCatching { readPhotoInfo(ctx, uri, name, null, null) }.getOrNull()
             }
-            if (info != null && sourceUri == uri) photoInfo = info
+            if (info != null && current()) photoInfo = info
         }
     }
-    LaunchedEffect(sourceUri) { photoInfo = null }
     // Narrow editor panels share the phone toolbar anchors, set by the editor body.
     var spNarrow by remember { mutableStateOf(false) }
     var spMenuAnchor by remember { mutableStateOf<com.argentroom.app.silverphase.SpOrigin?>(null) }
@@ -1237,7 +1243,6 @@ internal fun EditorScreen(
             busy = previewBusy,
             decoding = decoding,
             exporting = exportInFlight,
-            lastRenderMs = lastRenderMs,
             renderErr = renderErr,
             compareMode = viewerUi.compare,
             showHistogram = viewerUi.histogram,
@@ -1302,8 +1307,9 @@ internal fun EditorScreen(
     // ===================== SILVERPHASE PHONE EDITOR (port) =====================
     // Narrow windows (ordinary phones in portrait) use the Silverphase v1.2.5 iPhone layout;
     // wide windows keep the existing pane layout (EditorBody/EditorTopBar) unchanged.
-    val spUi = remember { com.argentroom.app.silverphase.SpUiKeys() }
+    val spUi = remember(session, sourceUri) { com.argentroom.app.silverphase.SpUiKeys() }
     val spMemory = remember(ctx) { com.argentroom.app.silverphase.SpMaterialMemory(ctx) }
+    val spContactLane = remember(session) { kotlinx.coroutines.sync.Mutex() }
     var spStageId by rememberSaveable { mutableStateOf<String?>(null) }
     val spStage = com.argentroom.app.silverphase.SpStage.entries.firstOrNull { it.id == spStageId }
     var spMaterials by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -1311,13 +1317,6 @@ internal fun EditorScreen(
     var spToolsOpen by rememberSaveable { mutableStateOf(false) }
     var spToolName by rememberSaveable { mutableStateOf<String?>(null) }
     val spTool = spToolName?.let { n -> Category.entries.firstOrNull { it.name == n } }
-    var spPixelSize by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(sourceUri) {
-        val uri = sourceUri
-        spPixelSize = if (uri == null) null else withContext(dispatchers.io) {
-            com.argentroom.app.silverphase.spReadPixelSize(ctx, uri)
-        }
-    }
     val spReduceMotion = com.argentroom.app.silverphase.LocalSpReduceMotion.current
     val spPrintIds = remember(printGroups) { printGroups.flatMap { g -> g.options.map { it.id } } }
     fun spResetCategories(vararg cats: Category) {
@@ -1400,7 +1399,7 @@ internal fun EditorScreen(
         // Silverphase Digital Intermediate: scan_film wins (ProcessContract.wire), and a
         // positive film has no negative to reverse, so it is not offered there.
         override val digitalIntermediate: Boolean
-            get() = session.params.digitalIntermediate && !session.params.scanFilm
+            get() = session.params.digitalIntermediate && !session.params.scanFilm && digitalIntermediateAvailable
         override val digitalIntermediateAvailable: Boolean
             get() = com.argentroom.app.silverphase.SpCatalog.stock(ctx, session.params.filmProfile)?.isPositive != true
         override fun setDigitalIntermediate() {
@@ -1449,13 +1448,13 @@ internal fun EditorScreen(
                 newFilm = stock.id, oldPrint = oldPrint, newPrint = newPrint, remembered = s.lastColourPrint,
             )
             if (newPrint != oldPrint) s.printProfile = newPrint
-            // Silverphase: a positive film is scanned directly; leaving one returns to the print.
-            if (stock.isPositive) s.scanFilm = true else if (oldPositive) s.scanFilm = false
-            // A positive film cannot carry the Digital Intermediate.
-            if (stock.isPositive) s.digitalIntermediate = false
+            val route = FilmRoute(s.scanFilm, s.digitalIntermediate).changeFilm(oldPositive, stock.isPositive)
+            s.scanFilm = route.scanFilm
+            s.digitalIntermediate = route.digitalIntermediate
         }
         override fun setPaper(stock: com.argentroom.app.silverphase.SpStock?) {
             val s = session.params
+            if (stock != null && !SilverPrint.canPair(s.filmProfile, stock.id)) return
             // Choosing a paper (or none) leaves the Digital Intermediate, which replaces the paper.
             s.digitalIntermediate = false
             if (stock == null) { s.scanFilm = true; return }
@@ -1473,12 +1472,13 @@ internal fun EditorScreen(
                 spResetCategories(Category.COUPLERS)
             }
             com.argentroom.app.silverphase.SpStage.PRINT -> {
+                spUi.resetPrintMemory()
                 state.morphActive = PARAM_DEFAULTS.morphActive
                 state.morphGammaFactor = PARAM_DEFAULTS.morphGammaFactor
                 spResetCategories(Category.PRINT_EXPOSURE, Category.PRINT_COLOR, Category.PREFLASH, Category.ENLARGER)
             }
             com.argentroom.app.silverphase.SpStage.OUTPUT -> {
-                state.extendedDynamicRange = PARAM_DEFAULTS.extendedDynamicRange
+                spUi.resetOutput(state, PARAM_DEFAULTS)
                 spResetCategories(Category.SCANNER, Category.GLARE)
             }
             com.argentroom.app.silverphase.SpStage.GEOMETRY -> {
@@ -1492,11 +1492,10 @@ internal fun EditorScreen(
             com.argentroom.app.silverphase.SpStage.FILM_EDGE -> spResetCategories(Category.DATE_STAMP)
         }
     }
-    // C05: the export state carries its percentage, so a long export reads as moving.
-    val spExportFraction by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
+    // C05: the export state carries its own percentage. Observe it in the phone status
+    // slot only; reading its ticks here would invalidate the entire editor (#270).
     val spStatusText = when {
-        exportInFlight -> stringResource(R.string.sp_state_exporting) +
-            (if (spExportFraction > 0f) " ${(spExportFraction * 100).toInt().coerceIn(0, 99)}%" else "")
+        exportInFlight -> null
         viewerUi.originalPeek -> stringResource(R.string.sp_state_original)
         decoding -> stringResource(R.string.sp_state_reading)
         previewBusy -> stringResource(R.string.sp_state_processing)
@@ -1522,8 +1521,25 @@ internal fun EditorScreen(
                 if (want == null) activeCategory = null else openCategory(want)
             }
         }
+        val hasPhoto = preview != null || gpuProxy != null
+        // The GPU can show its fit proxy before the first pair of CPU comparison frames
+        // arrives. Do not switch it off and present an empty canvas during that interval.
+        val canCompare = !ownCanvas && preview != null && beforePreview != null && !exportInFlight
+        val canUndo = !exportInFlight && (editHistory.canUndo || cropDraft?.touched == true)
+        val canRedo = !exportInFlight && editHistory.canRedo && cropDraft?.touched != true
+        val hasHistory = !exportInFlight && (editHistory.canUndo || editHistory.canRedo)
+        val showHistory: () -> Unit = {
+            historySheet = historyTimeline(editHistory.snapshotState(), snapshotNow())
+        }
+        val compareAction: () -> Unit = { viewerVm.onAction(EditorViewerAction.ToggleCompare) }
+        val peekAction: (Boolean) -> Unit = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) }
         com.argentroom.app.silverphase.SpPhoneEditorBody(
             stage = spStage,
+            quickActions = if (sourceUri == null && !hasPhoto) null else SpQuickActions(
+                canUndo = canUndo, canRedo = canRedo, compareEnabled = canCompare,
+                comparing = viewerUi.compare, onUndo = ::doUndo, onRedo = ::doRedo,
+                onHistory = showHistory.takeIf { hasHistory }, onCompare = compareAction, onPeekOriginal = peekAction,
+            ),
             onStage = { st -> spMaterials = null; spToolsOpen = false; spToolName = null; spStageId = st.id },
             onClosePanel = { spMaterials = null; spStageId = null },
             onResetStage = ::spResetStage,
@@ -1554,7 +1570,6 @@ internal fun EditorScreen(
             onMenuOrigin = { spMenuAnchor = it },
             onExportOrigin = { spExportAnchor = it },
             menuItems = {
-                val hasPhoto = preview != null || gpuProxy != null
                 listOf(
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_photos)) {
                         closeCrop()
@@ -1563,19 +1578,17 @@ internal fun EditorScreen(
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_files)) {
                         closeCrop(); rawPicker.launch(arrayOf("*/*"))
                     },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_undo), editHistory.canUndo || cropDraft?.touched == true, divider = true) { doUndo() },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_redo), editHistory.canRedo && cropDraft?.touched != true) { doRedo() },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_edit_history), editHistory.canUndo || editHistory.canRedo) {
-                        historySheet = historyTimeline(editHistory.snapshotState(), snapshotNow())
-                    },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_undo), canUndo, divider = true) { doUndo() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_redo), canRedo) { doRedo() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_edit_history), hasHistory) { showHistory() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_reset_this_photo), sourceUri != null) {
                         spStageId = null; spToolName = Category.SOURCE.name; spToolsOpen = true
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_zoom_to_fit), hasPhoto && !ownCanvas, divider = true) {
                         viewerVm.requestZoom(ViewerZoom.FIT)
                     },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_compare_original), hasPhoto && !ownCanvas, checked = viewerUi.compare && !ownCanvas) {
-                        viewerVm.onAction(EditorViewerAction.ToggleCompare)
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_compare_original), canCompare, checked = viewerUi.compare && !ownCanvas) {
+                        compareAction()
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_histogram), hasPhoto && !ownCanvas, checked = viewerUi.histogram && !ownCanvas) {
                         viewerVm.onAction(EditorViewerAction.ToggleHistogram)
@@ -1584,7 +1597,7 @@ internal fun EditorScreen(
                         viewerVm.onAction(EditorViewerAction.ToggleClipWarnings)
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_loupe), hasPhoto) { openMagnifier(0.5f, 0.5f) },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_photo_info), sourceUri != null, divider = true) { openPhotoInfo() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_photo_info), detailsUri != null, divider = true) { openPhotoInfo() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_share), exportDone && exportLastShare != null) { closeCrop(); requestShare() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_more_tools)) {
                         spStageId = null; spMaterials = null; spToolName = null; spToolsOpen = true
@@ -1598,18 +1611,26 @@ internal fun EditorScreen(
             slots = com.argentroom.app.silverphase.SpPhoneSlots(
                 canvas = {
                     Box(
-                        Modifier.fillMaxSize().spHoldToCompare((preview != null || gpuProxy != null) && !ownCanvas) { on ->
-                            viewerVm.onAction(EditorViewerAction.SetOriginalPeek(on))
-                        },
+                        // In split view a held finger belongs to the divider; a user can
+                        // still peek at the full original by holding the toolbar control.
+                        Modifier.fillMaxSize().spHoldToCompare(canCompare && !viewerUi.compare, peekAction),
                     ) { previewRegion(0.dp, false) }
                 },
                 status = {
-                    com.argentroom.app.silverphase.SpStatusOverlay(
-                        fileName = sourceName,
-                        pixelSize = spPixelSize,
-                        state = spStatusText,
-                        progress = if (exportInFlight) spExportFraction else null,
+                    val dimensions = com.argentroom.app.silverphase.rememberSpPixelSize(
+                        ctx, detailsUri, detailsOwner, !viewerUi.chromeHidden, dispatchers.io,
                     )
+                    // Keep status transitions within one photo. Never fade old dimensions
+                    // beneath the next file name, even after re-authorising the same URI.
+                    key(detailsUri, detailsOwner) {
+                        com.argentroom.app.silverphase.SpExportStatus(
+                            fileName = sourceName,
+                            pixelSize = dimensions,
+                            idleText = spStatusText,
+                            exporting = exportInFlight,
+                            fractions = ExportWorkRuntime.progress,
+                        )
+                    }
                 },
                 empty = if (sourceUri == null && preview == null) ({
                     com.argentroom.app.silverphase.SpEmptyEditor {
@@ -1617,9 +1638,67 @@ internal fun EditorScreen(
                     }
                 }) else null,
                 materialList = { paper ->
-                    com.argentroom.app.silverphase.SpMaterialList(spHost, paper, spMemory, spHost.enabled)
+                    val uri = sourceUri?.toString()?.takeIf { spMaterials == paper && sourceRenderAllowed }
+                    val contact = uri?.let { photo ->
+                        val frame = screen.beforePreviewState.value?.proofFrame(photo, previewRevision)
+                        val displayed = preview
+                        val tick = previewTick
+                        val epoch = remember(displayed, frame, tick) { Any() }
+                        val vm = if (paper) printPreviewVm else filmPreviewVm
+                        // Check both before and after background work. A replacement at the
+                        // same URI cannot borrow the old source or publish into its UI.
+                        fun current() = frame != null && !frame.retired && displayed != null &&
+                            spMaterials == paper && spHost.enabled && renderErr == null && !decoding && !previewBusy &&
+                            !sourceAuthorizationRequired && sourceUri?.toString() == photo &&
+                            preview === displayed && previewTick == tick &&
+                            screen.beforePreviewState.value?.proofFrame(photo, previewRevision) === frame
+
+                        LiveContact(
+                            photo, epoch.takeIf { current() }, spContactLane, ::current,
+                            session = {
+                                val pinned = checkNotNull(frame)
+                                editorStockSession(ctx, state, !paper, photo, pinned) {
+                                    stockProofSource(sourceCache.acquire(pinned), dispatchers)
+                                }
+                            },
+                            render = vm::renderTile,
+                        )
+                    }
+                    com.argentroom.app.silverphase.SpMaterialList(
+                        spHost, paper, spMemory, spHost.enabled, contact,
+                    )
                 },
-                panelContent = { st -> SpProcessControls(st, spHost, spUi) },
+                panelContent = { st ->
+                    SpProcessControls(st, spHost, spUi) {
+                        val photo = sourceUri?.toString() ?: return@SpProcessControls null
+                        val frame = screen.beforePreviewState.value?.proofFrame(photo, previewRevision)
+                        val displayed = preview
+                        val tick = previewTick
+                        val halo = state.cineStillHalo()
+                        val epoch = remember(displayed, frame, tick) { Any() }
+
+                        fun current() = frame != null && !frame.retired && displayed != null &&
+                            spStageId == com.argentroom.app.silverphase.SpStage.FILM.id &&
+                            spMaterials == null && !spToolsOpen && spHost.enabled &&
+                            (spUi.filmSection == null ||
+                                spUi.filmSection == com.argentroom.app.silverphase.SpFilmSection.HALATION) &&
+                            halo?.canAdjustHeadroom == true && state.cineStillHalo() == halo &&
+                            renderErr == null && !decoding && !previewBusy && !sourceAuthorizationRequired &&
+                            sourceUri?.toString() == photo && preview === displayed && previewTick == tick &&
+                            screen.beforePreviewState.value?.proofFrame(photo, previewRevision) === frame
+
+                        LiveContact(
+                            photo, epoch.takeIf { current() }, spContactLane, ::current,
+                            session = {
+                                val pinned = checkNotNull(frame)
+                                editorHeadroomSession(state, photo, pinned) {
+                                    stockProofSource(sourceCache.acquire(pinned), dispatchers)
+                                }
+                            },
+                            render = filmPreviewVm::renderTile,
+                        )
+                    }
+                },
                 toolsContent = {
                     val tool = spTool
                     if (tool != null) {
@@ -1685,7 +1764,7 @@ internal fun EditorScreen(
                     )
                     onOpenLibrary()
                 },
-                onPhotoInfo = sourceUri?.let { { openPhotoInfo() } },
+                onPhotoInfo = detailsUri?.let { { openPhotoInfo() } },
                 // The canvas tools that used to float on the photo (EditorPreviewRegion.kt).
                 hasPhoto = preview != null || gpuProxy != null,
                 onCrop = { toolVm.onAction(EditorToolAction.OpenCrop) },
@@ -1819,7 +1898,7 @@ internal fun EditorScreen(
             if (spNarrow) {
                 val info = photoInfo
                 val history = historySheet
-                var displayedInfo by remember { mutableStateOf(info) }
+                var displayedInfo by remember(detailsUri, detailsOwner) { mutableStateOf(info) }
                 var displayedHistory by remember { mutableStateOf(history) }
                 androidx.compose.runtime.SideEffect {
                     if (info != null) displayedInfo = info

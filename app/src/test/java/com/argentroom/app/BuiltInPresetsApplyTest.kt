@@ -13,6 +13,24 @@ import java.io.File
 class BuiltInPresetsApplyTest {
 
     @Test
+    fun cineStillLookPrintsOn2383EvenAfterDigitalIntermediate() {
+        val state = ParamsState().apply {
+            digitalIntermediate = true
+            digitalIntermediateBlueCompensation = true
+            halationHeadroomEv = 2.5f
+        }
+        val look = loadPreset("cinestill_800t")
+        BuiltInPresets.apply(look.copy(params = JSONObject("""{"camera":{"autoExposure":true}}""")), state)
+        assertEquals(true, state.digitalIntermediate)
+        BuiltInPresets.apply(look, state)
+        assertEquals("kodak_2383", state.printProfile)
+        assertEquals(false, state.scanFilm)
+        assertEquals(false, state.digitalIntermediate)
+        assertEquals(true, state.digitalIntermediateBlueCompensation)
+        assertEquals(2.5f, state.halationHeadroomEv)
+    }
+
+    @Test
     fun aLookLeavesOmittedControlsAlone() {
         val preset = loadPreset("portra_400")
         val state = ParamsState().apply {

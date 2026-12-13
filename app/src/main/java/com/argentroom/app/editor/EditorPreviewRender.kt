@@ -31,12 +31,14 @@ import com.argentroom.engine.SpektraEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /** Live DRAFT pass; see the comment at its LaunchedEffect in EditorScreen. */
 internal suspend fun CoroutineScope.runDraftPreviewPass(
     dispatchers: AppDispatchers,
+    editingHalation: Boolean,
     /** True while an on-photo tool or before/after compare is up: no draft pass then. */
     draftSuppressed: () -> Boolean,
     ctx: Context,
@@ -75,7 +77,10 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
     val fullEdge = state.previewMaxSize.coerceAtLeast(256)
     // Grade-only edit? Re-grade the retained full-quality settle result in
     // pure Kotlin — zero native work, and it beats a low-res draft on quality.
-    gradeCache.lookup(gradeCacheKey(fullEdge))?.let { pristine ->
+    val key = gradeCacheKey(fullEdge)
+    val grade = state.captureInteractiveRenderSnapshot(previewRevision.hashCode(), key.engineParams)
+    val adjustments = grade.localAdjustments.withSkinField(grade.params.io)
+    gradeCache.lookup(key)?.let { pristine ->
         val gradeResult = try {
             runCatching {
                 withOwnedContext(
@@ -86,9 +91,9 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
                 ) {
                     pristine.withScratch { scratch ->
                         gradeBufferToBitmap(scratch, pristine.width,
-                            pristine.height, pristine.colorSpace, state.savingCctfEncoding,
-                            state.saturation, state.vibrance, state.gamutCompress,
-                            state.localAdjustments.withSkinField(state.cropIo()))
+                            pristine.height, pristine.colorSpace, grade.cctfEncoded,
+                            grade.saturation, grade.vibrance, grade.gamutCompress,
+                            adjustments)
                     }
                 }
             }
@@ -114,6 +119,9 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
     // an untouched install renders exactly as before.
     val draftEdge = minOf(settings.effectiveDraftEdge(), fullEdge)
     if (draftEdge >= fullEdge) return // no meaningful step-down to draft
+    // Use the same main-thread snapshot as the lookup. A concurrent edit must not
+    // mix one film's decode with another film's parameters on the render thread.
+    val draftParams = key.engineParams.interactiveProof(draftEdge, editingHalation)
     val proxyRequest = cachedSourceDecodeRequest(sourceCache, fullEdge)
     val proxyLease = sourceCache.acquire(
         proxyRequest.ticket,
@@ -136,7 +144,7 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
                     val draftStartNs = System.nanoTime()
                     e.simulatePreview(
                         lease.image,
-                        state.toParams(previewMaxSizeOverride = draftEdge, skipGrainHalation = true),
+                        draftParams,
                         cancellation = cancellation,
                     ).also {
                         // Only a completed native render reaches here (cancel/failure
@@ -148,7 +156,7 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
                     }
                 }.use { res ->
                     renderId = res.renderId
-                    simResultToBitmapGraded(res, state.savingCctfEncoding, state.saturation, state.vibrance, state.gamutCompress, state.localAdjustments.withSkinField(state.cropIo()))
+                    simResultToBitmapGraded(res, grade.cctfEncoded, grade.saturation, grade.vibrance, grade.gamutCompress, adjustments)
                 }
             }
         }
@@ -189,10 +197,9 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
     scheduleZoomPrewarm: () -> Unit,
     engineState: State<SpektraEngine?>,
     previewState: MutableState<Bitmap?>,
-    beforePreviewState: MutableState<Bitmap?>,
+    beforePreviewState: MutableState<OriginalPreview?>,
     cropFreePreviewState: MutableState<Bitmap?>,
     decodingState: MutableState<Boolean>,
-    lastRenderMsState: MutableState<Long?>,
     previewBusyState: MutableState<Boolean>,
     renderErrState: MutableState<String?>,
     statusState: MutableState<String>,
@@ -203,7 +210,6 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
     var preview by previewState
     var beforePreview by beforePreviewState
     var decoding by decodingState
-    var lastRenderMs by lastRenderMsState
     var previewBusy by previewBusyState
     var renderErr by renderErrState
     var status by statusState
@@ -237,6 +243,8 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
         // Key built on MAIN (reads Compose state); the same snapshot renders below,
         // so the key and the render can never disagree.
         val cacheKey = gradeCacheKey(fullEdge)
+        val grade = state.captureInteractiveRenderSnapshot(previewRevision.hashCode(), cacheKey.engineParams)
+        val adjustments = grade.localAdjustments.withSkinField(grade.params.io)
         val cacheStoreTicket = gradeCache.beginStore(cacheKey)
         val cached = gradeCache.lookup(cacheKey)
         val prevBefore = beforePreview
@@ -246,14 +254,9 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
             runCatching {
                 withOwnedContext(
                     context = dispatchers.default,
-                    dispose = { submission: Triple<Bitmap, Bitmap, Boolean> ->
-                        if (!submission.second.isRecycled) submission.second.recycle()
-                        if (submission.third && !submission.first.isRecycled) {
-                            submission.first.recycle()
-                        }
-                    },
+                    dispose = SettledPreview::discard,
                 ) {
-                    if (cached != null && prevBefore != null) {
+                    if (cached != null && prevBefore != null && prevBefore.canRegrade(cacheKey)) {
                         // Grade-only edit (identical engine inputs): re-grade the retained
                         // pristine engine result — ZERO native work. The ungraded `before`
                         // is unchanged by construction.
@@ -262,12 +265,12 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                         try {
                             val rendered = cached.withScratch { scratch ->
                                 gradeBufferToBitmap(scratch, cached.width,
-                                    cached.height, cached.colorSpace, state.savingCctfEncoding,
-                                    state.saturation, state.vibrance, state.gamutCompress,
-                                    state.localAdjustments.withSkinField(cacheKey.engineParams.io))
+                                    cached.height, cached.colorSpace, grade.cctfEncoded,
+                                    grade.saturation, grade.vibrance, grade.gamutCompress,
+                                    adjustments)
                             }
                             after = rendered
-                            val submission = Triple(prevBefore, rendered, false)
+                            val submission = SettledPreview(prevBefore, rendered, prevBefore)
                             transferred = true
                             submission
                         } finally {
@@ -287,12 +290,14 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                         try {
                             val submission = loadSourceCachedForPreview(fullEdge).use { lease ->
                                 decoding = false
-                                // Cut to the engine's crop box so compare/peek register (#254).
-                                val ownedBefore = beforeFrameBitmap(lease.image, cacheKey.engineParams)
-                                before = ownedBefore
-                                // Fit preview skips grain/halation (the user's "grain at 100%" choice): they
-                                // are rendered by the zoom ROI, the magnifier and export, never the fit settle.
-                                // Render with cacheKey.engineParams — the exact snapshot the key hashed.
+                                // Compare/peek uses the same immutable source and engine crop
+                                // (#254). A look change should not rematrix the original.
+                                val original = OriginalPreview.prepare(lease, cacheKey, prevBefore) {
+                                    ensureActive()
+                                }
+                                if (original.bitmap !== prevBefore?.bitmap) before = original.bitmap
+                                // The settled fit keeps the full grain/halo settings. Render
+                                // with cacheKey.engineParams — the exact snapshot the key hashed.
                                 val ownedAfter = runCancellableNative(
                                     onLateResult = { late ->
                                         late.reportOutcome(AppRenderOutcome.SUPERSEDED)
@@ -324,11 +329,11 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                                     }
                                     val rendered = simResultToBitmapGraded(
                                         res,
-                                        state.savingCctfEncoding,
-                                        state.saturation,
-                                        state.vibrance,
-                                        state.gamutCompress,
-                                        state.localAdjustments.withSkinField(cacheKey.engineParams.io),
+                                        grade.cctfEncoded,
+                                        grade.saturation,
+                                        grade.vibrance,
+                                        grade.gamutCompress,
+                                        adjustments,
                                     ).also { bitmap -> after = bitmap }
                                     // The test seam is exactly the completed native settle's
                                     // production completion-before-publication boundary. The
@@ -337,22 +342,20 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                                         .awaitCompletedPreviewBeforePublication(previewProbeLabel)
                                     rendered
                                 }
-                                Triple(ownedBefore, ownedAfter, true)
+                                SettledPreview(original, ownedAfter, prevBefore)
                             }
                             if (completionProbeHeld) {
                                 // B cancels this LaunchedEffect while A is held. Complete the
                                 // actual gate decision and full resource cleanup synchronously
                                 // here, before withOwnedContext's prompt-cancellation return can
-                                // discard the owned Triple. This branch is test-armed only.
+                                // discard the pending preview. This branch is test-armed only.
                                 val claimed = publicationGate.tryClaim(publicationTicket)
                                 editorProbe.publishPreviewDecision(
                                     previewProbeLabel,
                                     claimed,
                                 )
                                 SimResult.reportOutcome(renderId, AppRenderOutcome.SUPERSEDED)
-                                val (probeBefore, probeAfter, ownsProbeBefore) = submission
-                                if (!probeAfter.isRecycled) probeAfter.recycle()
-                                if (ownsProbeBefore && !probeBefore.isRecycled) probeBefore.recycle()
+                                submission.discard()
                                 completionProbeHandled = true
                                 editorProbe.publishPreviewCleanup(previewProbeLabel)
                             }
@@ -379,20 +382,20 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
         )
         if (!isActive || !publicationClaimed) {
             SimResult.reportOutcome(renderId, AppRenderOutcome.SUPERSEDED)
-            result.getOrNull()?.let { (before, after, ownsBefore) ->
-                if (!after.isRecycled) after.recycle()
-                if (ownsBefore && !before.isRecycled) before.recycle()
-            }
+            result.getOrNull()?.discard()
             editorProbe.publishPreviewCleanup(previewProbeLabel)
             return
         }
-        result.onSuccess { (before, after, _) ->
-            beforePreview = before; preview = after
+        result.onSuccess { submission ->
+            val after = submission.after
+            submission.before.markSettled(previewRevision)
+            beforePreview = submission.before
+            preview = after
             // The Crop tab draws on this frame only when it was rendered without the crop.
             cropFreePreviewState.value = after.takeIf { !cacheKey.engineParams.io.crop }
             SimResult.reportOutcome(renderId, AppRenderOutcome.CONSUMED)
             editorProbe.publishLivePreview(previewProbeLabel)
-            lastRenderMs = System.currentTimeMillis() - renderStart
+            val lastRenderMs = System.currentTimeMillis() - renderStart
             Diag.i("render mode=preview ${after.width}x${after.height} ${after.width * after.height}px ${lastRenderMs}ms")
             if (zoomPrewarmEligible) scheduleZoomPrewarm()
             renderErr = null

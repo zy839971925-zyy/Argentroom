@@ -318,9 +318,17 @@ internal fun SettingsScreen(
         )
 
         // --- 1.0.1: Performance (which GPU renders) ---
-        val gpuLine by produceState(initialValue = "…") {
+        val gpuUnavailable = stringResource(R.string.settings_gpu_unavailable)
+        val gpuLine by produceState(initialValue = "…", key1 = gpuUnavailable) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.argentroom.engine.SpektraEngine.gpuDeviceInfo().substringBefore(';')
+                // This row is informational. Keep diagnostics and all other controls usable
+                // if a device cannot link the native renderer; never infer an active GPU.
+                try {
+                    com.argentroom.engine.SpektraEngine.gpuDeviceInfo()
+                        .substringBefore(';').trim().ifEmpty { gpuUnavailable }
+                } catch (_: LinkageError) {
+                    gpuUnavailable
+                }
             }
         }
         SettingsGroup(
@@ -339,7 +347,7 @@ internal fun SettingsScreen(
 
         // --- Diagnostics (1.0.1: error logs, exit history, export) ---
         SettingsGroup(
-            stringResource(R.string.screen_settings_updates_heading),
+            stringResource(R.string.screen_settings_diagnostics_logs),
             buildList<@Composable () -> Unit> {
                 // Argentroom C06: update check / auto-update rows removed (offline runtime).
                 add {

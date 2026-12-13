@@ -29,12 +29,14 @@ class AboutLegalNoticeTest {
 
     @Test
     fun projectLegalLinksUseCanonicalRepository() {
-        val canonicalRoot = "https://github.com/thetechgeekko/Spektrafilm-android"
+        val canonicalRoot = "https://github.com/zy839971925-zyy/Argentroom"
 
-        assertTrue(Links.SOURCE.startsWith(canonicalRoot))
-        assertTrue(Links.RELEASES.startsWith(canonicalRoot))
-        assertTrue(Links.ISSUES.startsWith(canonicalRoot))
-        assertTrue(Links.NEW_ISSUE.startsWith(canonicalRoot))
+        assertEquals("$canonicalRoot/", Links.SOURCE)
+        assertEquals("$canonicalRoot/releases", Links.RELEASES)
+        assertEquals("$canonicalRoot/issues", Links.ISSUES)
+        assertEquals("$canonicalRoot/issues/new", Links.NEW_ISSUE)
+        assertEquals("https://github.com/thetechgeekko/Spektrafilm-android", Links.UPSTREAM_ANDROID)
+        assertEquals("https://github.com/andreavolpato/spektrafilm", Links.SPEKTRAFILM)
         assertTrue(Links.LIBRAW_SOURCE == "https://github.com/LibRaw/LibRaw")
         assertTrue(
             Links.LIBRAW_0222_ARCHIVE ==

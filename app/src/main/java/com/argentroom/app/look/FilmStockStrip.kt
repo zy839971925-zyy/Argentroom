@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argentroom.app.silverphase.SpArtworkReveal
 import com.argentroom.app.silverphase.spPressFeedback
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
 
 /** Height of the carousel, and so of every tile. Leaves the photo most of a compact panel. */
@@ -107,24 +106,13 @@ internal fun FilmStockStrip(
     val latestStocks by rememberUpdatedState(stocks)
     val state = rememberCarouselState(initialItem = stripSelectedIndex(stocks, selectedId)) { latestStocks.size }
     val currentSource = previewHost.sourceUri
-    LaunchedEffect(sourceKey, currentSource, paused) {
-        if (paused || currentSource == null) return@LaunchedEffect
-        val owner = Any()
-        val activeHost = host
-        try {
-            activeHost.open(owner)
-            // Ask again for the tiles on screen (the large one and those after it) whenever the
-            // carousel settles on another one: a request made before the photo was decoded
-            // (the strip opens with a new photo, before its first render) was dropped, and the
-            // per-tile request below does not rerun for a tile that stayed composed.
-            snapshotFlow { state.currentItem }.collectLatest { first ->
-                for (i in first until first + STRIP_REQUEST_AHEAD) {
-                    latestStocks.getOrNull(i)?.let { activeHost.request(it.id) }
-                }
+    BindVisibleStockPreviews(previewHost, sourceKey, paused) { activeHost ->
+        // Re-request the current window, including tiles that stayed composed while the
+        // strip paused or their original request was dropped before the photo was ready.
+        snapshotFlow { state.currentItem }.collectLatest { first ->
+            for (i in first until first + STRIP_REQUEST_AHEAD) {
+                latestStocks.getOrNull(i)?.let { activeHost.request(it.id) }
             }
-            awaitCancellation()
-        } finally {
-            activeHost.close(owner)
         }
     }
     val frames by previewHost.previews.collectAsStateWithLifecycle()

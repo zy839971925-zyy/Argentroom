@@ -156,8 +156,8 @@ void expose_f32_gain(const float* rgb, double gain, int width, int height,
 // 2D geometry; otherwise the correction is pointwise. npix == width*height.
 //
 // `release_log_raw`, when given, must own `log_raw`; it is emptied right after
-// the DIR-coupler step, its last reader, so the grain step runs without it
-// (#300, export peak memory). Output is unaffected.
+// the DIR-coupler step, its last reader. Only device-local grain may reuse the
+// dead storage as its rollback-safe result plane. Output is unaffected.
 void develop(const float* log_raw, int width, int height, const Profile& film,
              const FilmingParams& params, float* density_cmy_out,
              FloatBuffer* release_log_raw = nullptr);

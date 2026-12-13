@@ -11,15 +11,9 @@ import com.argentroom.app.look.*
 import com.argentroom.app.ui.*
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +28,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,70 +85,28 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.argentroom.app.silverphase.LocalSpReduceMotion
-import com.argentroom.app.silverphase.SpHaptics
-import com.argentroom.app.silverphase.SpMotion
-import com.argentroom.app.silverphase.SpStyle
-import com.argentroom.app.silverphase.spPressFeedback
+import com.argentroom.app.silverphase.SpOptionRail
 import com.argentroom.app.silverphase.spPressable
-import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private val ALBUM_CARD_MIN = 156.dp
 private val ALBUM_CORNER = 16.dp
 
-/** Folder | Gallery | Albums, under the app bar (Pen board, "Library"). */
+/** A single-row Library switcher; each tab has a full 48dp hit area. */
 @Composable
 internal fun LibraryTabs(tab: LibraryTab, onTab: (LibraryTab) -> Unit) {
-    val order = listOf(
-        LibraryTab.GALLERY to R.string.library_tab_gallery,
-        LibraryTab.ALBUMS to R.string.library_tab_albums,
-        LibraryTab.FOLDER to R.string.library_tab_folder,
+    SpOptionRail(
+        options = listOf(
+            LibraryTab.GALLERY to stringResource(R.string.library_tab_gallery),
+            LibraryTab.ALBUMS to stringResource(R.string.library_tab_albums),
+            LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
+        ),
+        current = tab,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        labelStyle = MaterialTheme.typography.labelLarge,
+        onSelect = onTab,
     )
-    val reduceMotion = LocalSpReduceMotion.current
-    val view = LocalView.current
-    val pill = RoundedCornerShape(15.dp)
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .height(36.dp)
-            .background(SpStyle.primary.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-            .padding(3.dp),
-    ) {
-        val segment = maxWidth / order.size
-        val targetOffset = segment * order.indexOfFirst { it.first == tab }
-        val offset by animateDpAsState(
-            targetOffset, if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(0.25.dp), label = "libraryTabPill",
-        )
-        Box(Modifier.offset(x = offset).width(segment).fillMaxHeight().background(SpStyle.primary.copy(alpha = 0.16f), pill))
-        Row(Modifier.fillMaxSize().selectableGroup()) {
-            order.forEach { (t, label) ->
-                val selected = t == tab
-                val press = remember { MutableInteractionSource() }
-                val color by animateColorAsState(
-                    if (selected) SpStyle.primary else SpStyle.secondary, SpMotion.easeOut(160), label = "libraryTabColor",
-                )
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(pill)
-                        .selectable(
-                            selected = selected, role = Role.Tab, interactionSource = press, indication = null,
-                            onClick = { if (!selected) SpHaptics.select(view); onTab(t) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(label), style = MaterialTheme.typography.labelLarge, color = color,
-                        modifier = Modifier.spPressFeedback(press),
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** The Albums tab: a New album card, then one card per album with its cover and count. */
@@ -250,7 +201,8 @@ private fun AlbumCard(album: Album, onClick: () -> Unit) {
 /** An album's cover, or the album glyph while it has none or it is still loading. */
 @Composable
 private fun AlbumCover(item: AlbumItem?, modifier: Modifier) {
-    val thumb = rememberLibraryThumbnail(item?.uri, raw = item?.toEntry()?.isRaw == true)
+    val frame = remember(item) { item?.toEntry(listing = LibraryRevision.ListingScope())?.browseFrame() }
+    val thumb = rememberLibraryThumbnail(frame)
     Box(
         modifier
             .clip(RoundedCornerShape(ALBUM_CORNER))

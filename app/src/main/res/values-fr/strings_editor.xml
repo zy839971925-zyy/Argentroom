@@ -151,7 +151,7 @@
     <string name="editor_exporting">Export en cours…</string>
     <string name="editor_preview_desc_empty">Zone d’aperçu. Aucune image chargée pour l’instant.</string>
     <string name="editor_preview_desc_compare">Comparaison avant/après. Faites glisser le séparateur pour comparer.</string>
-    <string name="editor_preview_desc_film" formatted="false">Aperçu du film. Pincez ou touchez deux fois pour zoomer, faites glisser en zoom pour rendre cette zone en pleine résolution, touchez un point pour ouvrir la loupe de grain à 100 %.</string>
+    <string name="editor_preview_desc_film" formatted="false">Aperçu du film. Touchez pour afficher ou masquer les commandes. Utilisez la loupe pour voir le grain.</string>
     <string name="editor_preview_action_magnifier" formatted="false">Ouvrir la loupe de grain à 100 % au centre</string>
     <string name="editor_preview_none">Pas encore d’aperçu</string>
     <string name="editor_histogram">Histogramme</string>
@@ -161,8 +161,6 @@
     <string name="editor_decoding">Décodage…</string>
     <string name="editor_rendering">Rendu…</string>
     <string name="editor_pill_render_error">Erreur de rendu : %1$s</string>
-    <string name="editor_pill_rendered_in">Rendu en %1$d ms</string>
-    <string name="editor_pill_rendered_in_text">Rendu en %1$d ms</string>
     <string name="editor_pill_error">Erreur : %1$s</string>
     <string name="editor_panel_title">Panneau %1$s</string>
     <string name="editor_close_panel_named">Fermer le panneau %1$s</string>
@@ -584,6 +582,7 @@
     <string name="editor_hint_output">Espace colorimétrique de sortie, compression de gamut et encodage</string>
     <string name="editor_msg_export_failed">Impossible d\'exporter cette photo. Réessayez, ou choisissez une taille plus petite ou un autre format.</string>
     <string name="editor_msg_export_failed_memory">Mémoire insuffisante pour exporter à cette taille. Essayez une taille plus petite.</string>
+    <string name="editor_msg_export_source_changed">L’original a changé ou n’est plus disponible. Rien n’a été enregistré. Vérifiez la photo et les droits d’accès avant de réessayer.</string>
     <string name="editor_msg_export_failed_raw_preview">Ce RAW n\'a pu être lu que sous forme de sa petite vignette intégrée, rien n\'a donc été enregistré.</string>
     <string name="editor_msg_export_failed_raw_memory">Mémoire libre insuffisante pour lire ce RAW en pleine résolution, rien n\'a donc été enregistré. Fermez d\'autres apps et réessayez.</string>
     <string name="editor_msg_retry">Réessayer</string>

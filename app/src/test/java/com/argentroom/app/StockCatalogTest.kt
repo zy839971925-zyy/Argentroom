@@ -12,6 +12,7 @@ package com.argentroom.app
 import com.argentroom.app.editor.*
 import com.argentroom.app.look.*
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +37,48 @@ class StockCatalogTest {
         assertFalse(entry("motion_picture_negative").isReversal())
         assertFalse(entry("print_paper").isReversal())
         assertFalse(entry("").isReversal())
+    }
+
+    @Test
+    fun outputCardReflectsExplicitOverrideAndScanPrecedence() {
+        for (di in listOf(false, true)) {
+            assertEquals(StockOutput.POSITIVE_SCAN, stockOutput(true, true, di))
+            assertEquals(StockOutput.PRINT, stockOutput(true, false, di))
+            assertEquals(StockOutput.DIRECT_SCAN, stockOutput(false, true, di))
+        }
+        assertEquals(StockOutput.DIGITAL_INTERMEDIATE, stockOutput(false, false, true))
+        assertEquals(StockOutput.PRINT, stockOutput(false, false, false))
+    }
+
+    @Test
+    fun showBoxSpeedAndRatedIndexWithoutChangingTheExposure() {
+        assertEquals("ISO 800 · EI 1600", stockSpeedLabel("kodak_portra_800_push1", 800.0, "ISO"))
+        assertEquals("ISO 800 · EI 3200",
+            entry("color_negative").copy(id = "kodak_portra_800_push2", iso = 3200).specLine())
+        assertEquals("EI 500", entry("motion_picture_negative").copy(iso = 500).specLine())
+        assertEquals("ISO 800 · tungsten",
+            entry("color_negative").copy(id = "cinestill_800t", iso = 800, balance = "tungsten").specLine())
+        assertEquals("", entry("print_paper").copy(iso = null).specLine())
+    }
+
+    @Test
+    fun phoneAndWideSpeedLabelsAgreeForEveryStock() {
+        val engine = JSONObject(repoFile("engine/spektra-core/src/main/assets/spektra/catalog.json").readText())
+            .getJSONObject("stocks")
+        val phone = JSONObject(repoFile("app/src/main/assets/silverphase/stock_catalog.json").readText())
+            .getJSONArray("stocks")
+        assertEquals(engine.length(), phone.length())
+        for (i in 0 until phone.length()) {
+            val s = phone.getJSONObject(i)
+            val id = s.getString("id")
+            val wide = engine.getJSONObject(id)
+            val label = if (s.isNull("nominalSpeed")) "" else
+                stockSpeedLabel(id, s.getDouble("nominalSpeed"), s.getString("speedUnit"))
+            val item = entry(wide.getString("group")).copy(
+                id = id, iso = if (wide.isNull("iso")) null else wide.getInt("iso"),
+            )
+            assertEquals(id, label, item.specLine())
+        }
     }
 
     @Test

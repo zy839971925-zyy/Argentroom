@@ -21,6 +21,8 @@
  */
 package com.argentroom.app.diagnostics
 
+import com.argentroom.app.export.sessionExportTiming
+
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import android.app.ActivityManager
@@ -109,6 +111,7 @@ object DiagLog {
     }
 
     fun clear(context: Context) {
+        sessionExportTiming.clear()
         val d = File(context.filesDir, DIR)
         File(d, FILE).delete(); File(d, OLD).delete()
         log('I', "event log cleared by the user")

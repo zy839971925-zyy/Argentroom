@@ -1,0 +1,44 @@
+# Argentroom automation
+
+| Workflow | Start | Result |
+| --- | --- | --- |
+| [Build](build.yml) | Pull request, push to main, manual | Test-signed optimized APK for ARM64. Not a Release. |
+| [CI](ci.yml) | Manual | Host parity on two compiler settings, software Vulkan, offline contracts, JVM tests, Android 35 smoke. No publication. |
+| [Release](release.yml) | Manual on the official main branch | Default: unsigned preflight only. With explicit publish enabled: check an existing tag, sign under protection, exercise that APK, then publish its verified asset set. |
+
+See [the release handoff](../../RELEASE_HANDOFF.md) and [checklist](../../docs/RELEASE_CHECKLIST.md)
+for prerequisites. Never upload a test APK as a stable release. Never commit production signing files.
+The Gradle wrapper, action commits and Android tool versions are pinned. Changes to those pins
+need review together with the [source checks](../../tools/ci/source_checks.sh).
+
+## Evidence boundaries
+
+- The [parity table](../../tools/parity/run_engine_parity.sh) is shared by CI and Release.
+  Each compiler leg builds a fresh set of engine objects and links each native fixture against it.
+  Software Vulkan tests run on Mesa lavapipe. Neither check establishes mobile performance.
+- Both workflows invoke the [same committed fourteen-suite ASan+UBSan/TSan runner](../../tools/release/run_native_safety.sh).
+  Its exact fourteen-suite host inventory covers native regression cases. The locked eight
+  ASan+UBSan plus six TSan inventory is checked by the release contract tests. The Android JNI
+  bridge is exercised separately by the emulator, not by a host-only test.
+- An upload receipt includes the source commit, workflow run, attempt, artifact ID and digest.
+  Re-run **all** jobs after a failed release. A partial re-run must not reuse older receipts.
+- The signing job never runs Gradle. It checks the production certificate, aligns the candidate
+  and verifies the exact installed base APK against the signed artifact. The x86_64 emulator is a
+  compatibility check, not a measurement of ARM64 performance.
+- Public Release assets are limited to the app APK, LibRaw source/relink bundle, two SPDX
+  documents and a checksum list. Do not put device logs, instrumentation, signing files or
+  debugging symbols in the public Release. Workflow artifacts in a public repository can also
+  be readable: generate evidence from synthetic data only.
+
+## Source and changes
+
+The candidate, attestation and Android smoke steps adapt
+[Spektrafilm for Android at bb53c80](https://github.com/thetechgeekko/Spektrafilm-android/tree/bb53c80ab81f6f1d885ff613f4218f83c6c87f65/.github/workflows)
+by Akshay Sharma (GPLv3). Argentroom keeps its own identity and release history, removes automatic
+tag publishing, checks both shipping ABIs, qualifies software Vulkan and separates the signing
+and publishing environments. The CI workflow is scoped to checked-in deterministic tests and
+source integrity; it does not claim parity with every upstream research job.
+
+[GitHub environment protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) ·
+[Artifact metadata](https://docs.github.com/en/rest/actions/artifacts) ·
+[Release API](https://docs.github.com/en/rest/releases/releases)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_balance_inactive_daylight">これはデーライト用フィルムです。800T などのタングステン用フィルムを選ぶと、この設定が反映されます。</string>
+    <string name="sp_800t_quick_hint">ハイライトの余裕 · 白い壁が明るすぎる場合は 1 EV をお試しください</string>
+    <string name="sp_800t_ev_recorded">0 EV · 基準</string>
+    <string name="sp_800t_ev_soft">1 EV · 弱め</string>
+    <string name="sp_800t_ev_default">4 EV · 標準</string>
+    <string name="sp_800t_daylight">強い反射の縁で赤い光のにじみを確認します。強度が 0 より大きいと、設定した余裕がすべて適用されます。</string>
+    <string name="sp_800t_recorded">0 EV では記録されたハイライトの明るさを維持します。明るい縁のにじみは残ることがあります。</string>
+    <string name="sp_800t_amount_zero">強度が 0 のときは裏面反射とハイライトの余裕が無効です。散乱で画像が柔らかくなることはあります。</string>
+    <string name="sp_800t_headroom_inactive">フィルムに合わせ、強度を 0 より大きくしてください。強・中・弱では別のハレーションモデルが使われます。</string>
+    <string name="sp_800t_restore">800T のハレーションを復元</string>
+    <string name="sp_frame_effective">実際の長辺：%.2f mm</string>
+    <string name="sp_frame_limited">この画面サイズと縦横比の組み合わせは範囲外です。長辺を %.2f mm に調整します。公称寸法を使うには長辺を選んでください。</string>
+    <string name="sp_scan_sharpen_di">デジタル中間素材ではスキャナーのシャープ処理が無効です。印画紙または直接スキャンを選んでください。</string>
+</resources>

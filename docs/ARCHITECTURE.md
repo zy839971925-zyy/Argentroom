@@ -1,4 +1,4 @@
-# Argentroom architecture (1.0.1)
+# Argentroom architecture
 
 Argentroom is one Android app module (`app/`) on top of a native film engine
 (`engine/spektra-core`) and three small native libraries (`lib/libraw`, `lib/pngwriter`,
@@ -41,7 +41,7 @@ Arrows point down: a feature may use the layers below it, never a sibling featur
 | `.library` | Library, albums, phone gallery, viewer, slideshow, versions. |
 | `.settings` | Settings, About (with the open-source component list), help, language, welcome. |
 | `.diagnostics` | Crash capture, the persistent event log, Android exit history, device/GPU summary, the report export, release test probes (Ticket139*). |
-| `.update` | The (currently disabled) self-update path, kept for the GitHub release channel. |
+| `.update` | Offline compatibility code for release metadata. No runtime network permission or in-app installer. |
 
 ## Engine
 

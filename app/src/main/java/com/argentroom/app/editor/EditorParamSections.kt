@@ -375,6 +375,14 @@ internal fun SimulationSection(
             SimPart.SCENE_LATITUDE -> SceneLatitudeGroup(s)
             SimPart.DATE_STAMP -> DateStampGroup(s, photoDateStamp)
             SimPart.PAPER -> {
+                val slide = StockCatalog.isReversalFilm(LocalContext.current, s.filmProfile)
+                if (slide) {
+                    Text(
+                        stringResource(if (s.scanFilm) R.string.studio_positive_print_note else R.string.studio_inverted_slide),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 StockPickerField(
                     label = stringResource(R.string.editor_sim_print_profile),
                     selectedId = s.printProfile,
@@ -383,8 +391,10 @@ internal fun SimulationSection(
                     previewHost = printPreviewHost,
                 )
                 // Slide mode skips the paper altogether, so it sits with the paper choice.
-                SwitchRow(stringResource(R.string.editor_sim_slide_mode), s.scanFilm, { s.scanFilm = it },
-                    stringResource(R.string.editor_sim_slide_mode_tooltip))
+                SwitchRow(stringResource(R.string.editor_sim_slide_mode), s.scanFilm, {
+                    s.scanFilm = it
+                    if (slide) s.digitalIntermediate = false
+                }, stringResource(R.string.editor_sim_slide_mode_tooltip))
                 OutlinedButton(
                     onClick = onOpenPrintCurves,
                     modifier = Modifier.fillMaxWidth(),

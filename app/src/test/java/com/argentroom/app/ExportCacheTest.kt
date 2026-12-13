@@ -11,11 +11,13 @@ import com.argentroom.app.editor.*
 import com.argentroom.app.export.*
 import java.io.File
 import java.io.OutputStream
+import java.util.concurrent.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -45,6 +47,18 @@ class ExportCacheTest {
 
     private fun ExportCache.putBytes(key: String, bytes: ByteArray): Boolean =
         put(key) { sink: OutputStream -> sink.write(bytes) }
+
+    @Test
+    fun cancelledValidationPreservesACompleteEntry() {
+        val c = cache()
+        val bytes = payload(320 * 1024)
+        assertTrue(c.putBytes("cached", bytes))
+        var checks = 0
+        assertThrows(CancellationException::class.java) {
+            c.get("cached") { ++checks >= 3 }
+        }
+        assertArrayEquals(bytes, requireNotNull(c.get("cached")).payload.readBytes())
+    }
 
     @Test
     fun `a committed entry reads back byte-for-byte`() {

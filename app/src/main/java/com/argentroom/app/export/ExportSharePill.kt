@@ -19,6 +19,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -88,13 +91,24 @@ internal val EXPORT_PILL_ICON_WIDTH = 4.dp + SHARE_WIDTH + 2.dp + SHARE_WIDTH + 
 /** The shared fill the export's progress paints, start to end (mirrored in RTL). */
 private fun DrawScope.drawProgressFill(fraction: Float, color: Color) {
     if (fraction <= 0f) return
-    val w = size.width * fraction.coerceIn(0f, 1f)
+    val w = size.width * activeExportFraction(fraction)
     val x = if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f
     drawRect(color, topLeft = Offset(x, 0f), size = Size(w, size.height))
 }
 
+/**
+ * The runtime, not a rounded meter, confirms publication. A long ENCODE can reach
+ * 0.9965. Even a literal 1 may arrive a frame before the terminal state does.
+ */
+internal fun activeExportFraction(raw: Float): Float =
+    if (raw.isFinite()) raw.coerceIn(0f, 0.99f) else 0f
+
+/** Match the status line and notification: completed whole percents, not rounded ones. */
+internal fun NumberFormat.runningExportLabel(fraction: Float): String =
+    format((activeExportFraction(fraction) * 100f).toInt() / 100.0)
+
 @Composable
-private fun rememberPercentFormat(): NumberFormat {
+internal fun rememberExportPercentFormat(): NumberFormat {
     val locale = LocalConfiguration.current.locales[0]
     return remember(locale) { NumberFormat.getPercentInstance(locale) }
 }
@@ -124,6 +138,7 @@ internal fun ExportSharePill(
      * other actions never get pushed over each other.
      */
     maxWidth: Dp = Dp.Infinity,
+    fractions: StateFlow<Float> = ExportWorkRuntime.progress,
 ) {
     val motion = MaterialTheme.motionScheme
     val scheme = MaterialTheme.colorScheme
@@ -145,10 +160,12 @@ internal fun ExportSharePill(
         motion.fastSpatialSpec(),
         label = "exportGrow",
     )
-    val fraction by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
+    val fraction = if (exporting) {
+        activeExportFraction(fractions.collectAsStateWithLifecycle().value)
+    } else 0f
     val shownFraction by animateFloatAsState(
-        if (exporting) fraction else 0f,
-        motion.defaultEffectsSpec(),
+        fraction,
+        if (LocalSpReduceMotion.current) snap() else motion.defaultEffectsSpec(),
         label = "exportFill",
     )
     var showCheck by remember { mutableStateOf(false) }
@@ -159,7 +176,7 @@ internal fun ExportSharePill(
         }
         showCheck = false
     }
-    val percent = rememberPercentFormat()
+    val percent = rememberExportPercentFormat()
     val exportLabel = stringResource(R.string.editor_action_export)
     val busyLabel = stringResource(R.string.editor_exporting)
     val shareLabel = stringResource(R.string.editor_export_share)
@@ -212,7 +229,7 @@ internal fun ExportSharePill(
                         if (!labelled && !exporting) contentDescription = exportLabel
                         if (exporting) {
                             contentDescription = busyLabel
-                            progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
+                            progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
                         }
                     },
             ) {
@@ -239,7 +256,7 @@ internal fun ExportSharePill(
                         Text(exportLabel, modifier = Modifier.alpha(if (exporting) 0f else 1f))
                         if (exporting) {
                             Text(
-                                percent.format(fraction.coerceIn(0f, 1f).toDouble()),
+                                percent.runningExportLabel(fraction),
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -277,15 +294,19 @@ internal fun ExportSharePill(
  * fixed safelight tones instead of the theme's.
  */
 @Composable
-internal fun ExportProgressPill(onDarkroom: Boolean, modifier: Modifier = Modifier) {
+internal fun ExportProgressPill(
+    onDarkroom: Boolean,
+    modifier: Modifier = Modifier,
+    fractions: StateFlow<Float> = ExportWorkRuntime.progress,
+) {
     val scheme = MaterialTheme.colorScheme
-    val fraction by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
+    val fraction = activeExportFraction(fractions.collectAsStateWithLifecycle().value)
     val shown by animateFloatAsState(
         fraction,
-        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        if (LocalSpReduceMotion.current) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "maskFill",
     )
-    val percent = rememberPercentFormat()
+    val percent = rememberExportPercentFormat()
     val track = if (onDarkroom) SpektraBrand.onDarkroom.copy(alpha = 0.12f) else scheme.primaryContainer
     val fill = if (onDarkroom) SpektraBrand.onDarkroom.copy(alpha = 0.30f) else scheme.primary.copy(alpha = 0.35f)
     val text = if (onDarkroom) SpektraBrand.onDarkroom else scheme.onPrimaryContainer
@@ -296,11 +317,11 @@ internal fun ExportProgressPill(onDarkroom: Boolean, modifier: Modifier = Modifi
             .clip(CircleShape)
             .background(track)
             .drawBehind { drawProgressFill(shown, fill) }
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f) },
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) },
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            percent.format(fraction.coerceIn(0f, 1f).toDouble()),
+            percent.runningExportLabel(fraction),
             color = text,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 24.dp),

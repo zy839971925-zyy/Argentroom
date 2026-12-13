@@ -369,6 +369,40 @@ inline uint64_t stage_timing_render_id() {
     return stage_timing_snapshot().render_id;
 }
 
+// Actual filming paths, not request flags. Accumulate over every band. GPU
+// events are operation outcomes (one resident chain or individual staged
+// operations), NOT dispatches; a gated-off effect is not a GPU refusal.
+// Use the outer render's publish/reset lifecycle, separate from the legacy
+// timing snapshot. Only film-stage and reason literals may be retained.
+struct FilmRouteCounts {
+    uint32_t fast_expose = 0, fast_develop = 0, fast_grain = 0;
+    uint32_t gpu_calls = 0, gpu_engaged = 0;
+    const char* first_refused = nullptr;
+    const char* reason = nullptr;
+};
+struct FilmRouteState {
+    FilmRouteCounts current, completed;
+};
+inline FilmRouteState& film_routes() {
+    static thread_local FilmRouteState routes;
+    return routes;
+}
+inline void note_fast_film_stage(uint32_t FilmRouteCounts::*field) {
+    const auto& st = stage_timing_state();
+    if (st.depth > 0 && !st.stage_suppression_depth) ++(film_routes().current.*field);
+}
+inline void note_gpu_film_route(const char* stage, bool engaged, const char* reason) {
+    const auto& st = stage_timing_state();
+    if (st.depth <= 0 || st.stage_suppression_depth) return;
+    auto& r = film_routes().current;
+    ++r.gpu_calls;
+    if (engaged) ++r.gpu_engaged;
+    else if (!r.first_refused) {
+        r.first_refused = stage;
+        r.reason = reason && *reason ? reason : "unknown";
+    }
+}
+
 // One diffusion convolution's transform choice. `unclamped_n` is what the
 // selector would have picked against the ceiling alone, so n < unclamped_n is
 // exactly "the memory budget made this slower".
@@ -672,6 +706,7 @@ public:
                 export_progress_serial().fetch_add(1, std::memory_order_relaxed);
             }
             state.current = StageTimingSnapshot{};
+            film_routes().current = {};
             state.current.render_id = next_stage_timing_render_id();
             state.current.kind = kind;
             state.current.outcome = RTO_RUNNING;
@@ -705,6 +740,7 @@ public:
                                     .count();
         state.current.outcome = state.failed ? RTO_ERROR : RTO_OK;
         state.completed = state.current;
+        film_routes().completed = film_routes().current;
         if (state.progress_on) {
             if (!state.failed) export_progress_ppm().store(1000000, std::memory_order_relaxed);
             state.progress_on = false;
@@ -836,6 +872,15 @@ inline int stage_timings_format(char* buf, int cap) {
     if (snapshot.gpu_submissions && off < cap - 1) {
         int n = std::snprintf(buf + off, static_cast<size_t>(cap - off),
                               "%sgpu_submits=%u", off ? " " : "", snapshot.gpu_submissions);
+        if (n > 0) off += n;
+    }
+    const auto& f = film_routes().completed;
+    if ((f.fast_expose || f.fast_develop || f.fast_grain || f.gpu_calls) && off < cap - 1) {
+        int n = std::snprintf(buf + off, static_cast<size_t>(cap - off),
+                              "%sfast_film=exp%u/dev%u/grain%u gpu_film=ok%u/calls%u/first:%s:%s",
+                              off ? " " : "", f.fast_expose, f.fast_develop, f.fast_grain,
+                              f.gpu_engaged, f.gpu_calls, f.first_refused ? f.first_refused : "-",
+                              f.reason ? f.reason : "-");
         if (n > 0) off += n;
     }
     if (cap > 0) buf[off < cap ? off : cap - 1] = '\0';
@@ -1019,6 +1064,26 @@ inline int stage_timings_json_format(char* buf, int cap) {
         snapshot.gpu_pointwise.self_test_buffer_allocations,
         static_cast<unsigned long long>(
             snapshot.gpu_pointwise.self_test_static_upload_bytes));
+    // Extend only a complete object, never truncate the existing v1 payload
+    // just to squeeze another field into a legacy caller's fixed buffer.
+    const auto& f = film_routes().completed;
+    if (off > 0 && off < cap - 1 && buf[off - 1] == '}') {
+        char extra[384];
+        constexpr int size = sizeof(extra);
+        int len = 0;
+        stage_timing_append(extra, size, &len,
+            ",\"film_route\":{\"fast_expose\":%u,\"fast_develop\":%u,\"fast_grain\":%u,"
+            "\"gpu_calls\":%u,\"gpu_engaged\":%u,\"first_refused\":\"",
+            f.fast_expose, f.fast_develop, f.fast_grain, f.gpu_calls, f.gpu_engaged);
+        stage_timing_append_json_string(extra, size, &len, f.first_refused ? f.first_refused : "");
+        stage_timing_append(extra, size, &len, "\",\"reason\":\"");
+        stage_timing_append_json_string(extra, size, &len, f.reason ? f.reason : "");
+        stage_timing_append(extra, size, &len, "\"}}");
+        if (len < size - 1 && len <= cap - off) {
+            --off;
+            stage_timing_append(buf, cap, &off, "%s", extra);
+        }
+    }
     buf[off < cap ? off : cap - 1] = '\0';
     return off;
 }

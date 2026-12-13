@@ -1,105 +1,121 @@
-# Editing guide
+# Editing a frame
 
-The editor has four tabs along the bottom. **Looks** picks the film and the paper, **Edit**
-fine-tunes everything, **Crop** frames the shot and **Masks** changes one part of the photo. Tap a
-tab to open its tools; tap it again, or swipe the panel down, to see the whole photo.
+Start with the scene, choose a film and then adjust the print. Change one thing at a time so that
+you can tell which control produced the difference. The darkroom shows shorter stage names on
+compact screens.
 
-Every change is saved as you go. Your original file is never changed.
+## A first pass through the controls
 
-## Looks
+| Stage | What to do first |
+| :--- | :--- |
+| **Camera** | Set exposure and white balance for the subject. Decide whether a highlight should keep texture or go white. |
+| **Film** | Pick a stock and format. Compare a daylight-balanced negative, a tungsten stock and a silver film. |
+| **Development** | Inspect the response of bright and dark areas. Start at the stock defaults before changing the curve or grain. |
+| **Color Print** | Choose a print medium and adjust its exposure and filtration. For silver film choose a Multigrade contrast grade. |
+| **Scan** | Set output colour and judge contrast in the target viewing space. Direct film scans skip the print. |
+| **Composition** | Straighten and crop the photograph. Check the actual edges after rotation. |
+| **Film Edge** | Add a rebate or border if it serves the photograph. Check the frame in the export format you intend to use. |
 
-<img src="images/looks-light.jpg" width="220" align="right" alt="The Looks tab">
+Some tools depend on the input, route or selected film. A paper setting cannot alter a direct
+film scan. A RAW-only control cannot restore sensor data to a JPEG.
 
-**Film stock.** The strip shows your photo through each film. Tap a tile to switch. The card
-below names the film, its speed and whether it is balanced for daylight or tungsten light. Tap
-**Change** for the full list, or tap the film's name to see its curves (spectral sensitivity,
-characteristic curves and dye spectra).
+## Work on a small screen
 
-**Paper.** What the negative is printed on. A colour film prints on any paper. Black-and-white
-films print on Multigrade, where you also get a paper grade.
+Scroll inside **More Tools** to reach the last controls. With large text or an open keyboard,
+the phone editor gives the photo what space it can after reserving a full row of controls.
+The histogram can move beside a narrow preview or step aside to keep the photo, status and
+folder counter readable. Turning it off does not change the fit. Close the filmstrip by
+tapping the frame number again. [See the layout example](images/darkroom/README.md#small-screen).
 
-**Presets.** The six built-in looks and the ones you save. The **Amount** slider mixes the preset
-over your previous settings, from 0% (before) to 100% (full). Save your own with **Save current
-as preset**, share them as `.json` files, and import presets others send you.
+## Compare before you commit
 
-**Source.** Pick another photo, open a RAW or DNG, show the histogram, or reset all edits.
+Tap **Compare Original**. The original is on the left, the edit on the right. Drag the divider
+through a high-contrast edge. On the phone, hold the same toolbar button to see the whole
+original and release to return to your split.
 
-Slide films (Velvia, Provia, Ektachrome, Kodachrome) are positives. When you pick one, the app
-offers **Slide mode**, which shows the film itself instead of a print.
+If there’s enough space below the picture, **Preview detail** shows two close-ups of the same
+point. Tap or drag on the picture to choose that point. Try **2×** for a cheek beside a window
+or **4×** for the edge of a letter on a neon sign. Tap the detail heading to collapse it. With
+a keyboard, use the arrow keys on the divider. Screen readers can adjust the split and move
+the detail up or down from its heading.
 
-<br clear="right">
+These are magnifications of the two loaded previews, not new full-resolution renders. For
+a final check of fine grain, leave comparison and inspect the export at its actual pixel size.
+If a short window or open panel leaves no room, the ordinary divider still works.
 
-## Edit
+Use Undo and Redo to test one decision at a time. A saved version lets you keep another treatment
+without duplicating the source photograph.
 
-<img src="images/edit-light.jpg" width="220" align="right" alt="The Edit tab, Light section">
+## What to try with 800T
 
-The sections run along the top of the panel. Swipe them sideways. A dot marks a section you
-changed, and each tool has its own reset. Drag sideways on the photo to keep adjusting the last
-control you touched, or tap a value to type an exact number.
+1. Choose **CineStill 800T** and a **Vision 2383** print. A preset sets more than the stock:
+   if the two look different, compare their exposure and highlight settings.
+2. Find a bright edge against a dark surround. By day, try a reflection in a window or the lit
+   side of a white car against shade. At night, try lettering on a dark sign.
+3. Open **Film → Halation → Follow film**. Set **Highlight headroom** to **0 EV** and compare
+   halation off and on. Reflected light can still spread around a bright edge at 0 EV.
+4. With strength above zero, tap **1 EV** for broad, bright areas, then try the **4 EV** default
+   on small lamps. The ruler also accepts intermediate values. The shortcuts change only
+   headroom. They do not choose a stock, apply a preset or switch the export quality.
+5. For a cool cast in daylight, try **Balance to film’s light**. It changes the lighting
+   adaptation of this tungsten-balanced stock, not the presence of halation.
 
-| Section | Tools |
-|---|---|
-| **Light** | Camera exposure and auto-exposure, tone curve (master and per channel) and contrast, highlights and shadows (fits a scene wider than the film before exposure), contrast mask |
-| **Color** | White balance (eyedropper, warmth, tint; Kelvin and as-shot for RAW files; balance to film stock), saturation and vibrance, print color (enlarger yellow and magenta), film color character (DIR couplers) |
-| **Film** | Film format (8 mm to 120, which scales grain and halation), grain, halation and scatter, camera diffusion filter |
-| **Print** | Print exposure and paper grade, preflash, enlarger lens blur and print diffusion |
-| **Effects** | Viewing glare, camera lens blur, date stamp (an LED date imprint that develops with the film) |
-| **Detail** | Scan sharpening and white and black points, RAW clean-up (hot pixels, chroma noise) |
-| **Frame** | A print border or film strip around the photo, with colour, aspect and caption |
-| **Output** | Output color space, gamut compression and preview size |
-| **Lab** | Spectral input options and experimental density curves, for people who want the raw controls |
+**Why can the first step change a whole wall?** Any positive strength applies the full
+headroom you selected. Strength sets the reflection, while headroom estimates extra light near
+clipped highlights before exposing the film. It can brighten large areas, but it cannot
+recover detail the camera never recorded. At zero strength, the back reflection and this
+extra light are off. Scatter can still soften the picture.
 
-**Balance to film stock** is the digital version of an 85 filter. A tungsten film such as Vision3
-500T or CineStill 800T renders a daylight scene blue, the way real film does. Turn this on to warm
-the input to the film's reference light.
+**白天拍 800T**：先找玻璃反光与阴影的交界。进入 **胶片 → 光晕 → 跟随胶片**，把高光
+余量设为 **0 EV**，开关光晕看反光边缘。白墙或天空太亮时试 **1 EV**，夜间小灯可试
+默认的 **4 EV**。光晕强度只要大于零，设定的余量就会完整生效；把强度调到零，背层
+反射和额外的高光提升才会一起关闭。独立的散射仍可能让画面变柔。
 
-**Grain** is a particle simulation, not a texture overlay. It is random, so the preview can differ
-slightly between renders, and it is computed at full resolution on export.
+A daylight-balanced film may look unchanged when a daylight scene is already neutral. Compare
+two different stocks or print media to test film selection separately from white balance.
 
-<br clear="right">
+## Compare highlights on this photo
 
-## Crop
+On the phone, open **Film → Halation → Follow film** with 800T and a strength above zero.
+Wait for the preview to settle, then tap **Compare highlights on this photo**.
+The **three buttons inside the comparison** switch between drafts. Only **Use** changes
+the edit. The shortcuts outside the comparison apply immediately.
 
-<img src="images/crop-light.jpg" width="220" align="right" alt="The Crop tab">
+**Daylight · 日光**　4 EV → 1 EV
 
-- Drag a corner or an edge of the frame to crop. Drag inside it to move.
-- **Straighten**: drag the ruler sideways to tilt the photo. Double-tap it to level the photo at 0°.
-- **Aspect ratio**: Free, Original, 1:1, 4:5, 3:4, 2:3, 9:16 and more, in portrait or landscape.
-- **Rotate** turns the photo 90° at a time. **Reset** returns to the full photo.
+<p align="center">
+  <img src="images/darkroom/800t-oia-4.png" width="43%" alt="Daylight at 4 EV: neighbouring white walls merge into a bright area">
+  <img src="images/darkroom/800t-oia-1.png" width="43%" alt="The same frame at 1 EV: shaded faces and roof lines separate">
+</p>
 
-The crop is applied when you leave the tab.
+Watch the shaded side of the wall, not the sky. At 1 EV the white buildings are easier
+to tell apart. The heading still says **4 EV**: that’s the value the editor will keep if
+you cancel.
 
-<br clear="right">
+**Night signs · 夜间灯牌**　1 EV → 4 EV
 
-## Masks
+<p align="center">
+  <img src="images/darkroom/800t-hong-kong-1.png" width="39%" alt="夜间 1 EV：留意画面中间灯牌的蓝底和红字">
+  <img src="images/darkroom/800t-hong-kong-4.png" width="39%" alt="同一张照片的 4 EV 试片：发光字更亮，周围仍有暗部">
+</p>
 
-<img src="images/masks-light.jpg" width="220" align="right" alt="The Masks tab">
+在手机上选择 800T，进入 **胶片 → 光晕 → 跟随胶片**。把光晕强度调到零以上，等主预览稳定后点
+**用这张照片对比高光**。先看上面白墙的阴影，再看夜景中央的灯牌。对比框里的三张小样只供预览，
+点「应用」才会写入；点「取消」会保留原来的值，包括自定义余量。对比框外的快捷按钮则会直接生效。
 
-A mask limits a set of adjustments to one area. Masks work on the finished image, so the film
-render underneath is untouched.
+These [host-rendered examples](images/darkroom/README.md) use the same 800T and Vision 2383
+settings for each pair. The small, grain-free drafts compare brightness. Check the main
+preview for the shape of the halo. 这些无颗粒小样用来比亮度，光晕边缘请看主预览。
 
-- **Radial mask** targets a spot, such as a face. Drag it on the photo, then set its size and
-  feather.
-- **Gradient mask** ramps across the frame, such as darkening a sky from the top.
-- **Skin (AI)** finds the people in the photo and selects their face skin, body skin or both, with
-  edge softness and expand controls. It runs on your phone. The first time, the app downloads the
-  model (about 16 MB) from Google; your photo is never uploaded.
+## Local adjustments and reuse
 
-Each mask has exposure, temperature, tint, saturation, hue shift, contrast, highlights, shadows,
-whites, blacks, clarity, texture and sharpness. **Limit to tones** restricts a mask to a brightness range, and **Limit to a color** to one colour
-family, each with an eyedropper to pick from the photo.
-**Invert** applies the adjustment outside the mask, and **Mask opacity** sets how strong it is.
+Masks let you adjust selected parts of an image. Gradient and radial masks work well for broad
+lighting changes; colour and tone limits can refine the selection. A skin mask runs locally
+with the bundled segmentation model. Inspect the mask edge and use moderate opacity around hair
+and fine detail.
 
-<br clear="right">
+A recipe preserves editing choices. A LUT is a colour transform: it does not carry the exact
+grain pattern, halation, crop or local masks. Export a rendered image when another person needs
+to see the finished treatment.
 
-## History, versions and sharing an edit
-
-- **Undo and Redo** are at the top. Hold Undo to see the history and jump to any step.
-- **Versions** keep several looks of the same photo. Save the current look under a name, then
-  switch between them. A version keeps its crop and masks.
-- **Copy settings** and **Paste settings** move a whole edit between photos. **Apply previous
-  edit** gives this photo the look of the last one you edited. In the Library, **Paste edit** does
-  the same for many photos at once.
-- **Photo info** in the menu shows the camera, lens, exposure and file details.
-
-Next: [Films and papers](films-and-papers.md), or [Exporting](exporting.md) when you are done.
+[Film and paper guide](films-and-papers.md) · [Export options](exporting.md) · [Common questions](faq.md)

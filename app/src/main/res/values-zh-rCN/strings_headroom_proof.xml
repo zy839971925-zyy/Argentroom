@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_800t_proof">用这张照片对比高光</string>
+    <string name="sp_800t_proof_current">800T · 当前余量 %1$s EV</string>
+    <string name="sp_800t_proof_tip">无颗粒小样只用来比较亮度。0 EV 仍可能有光晕，边缘请看主预览。</string>
+    <string name="sp_800t_proof_apply">应用 %1$d EV</string>
+    <string name="sp_800t_proof_failed">暂时无法试片</string>
+    <string name="sp_800t_proof_ev">%1$d EV</string>
+</resources>

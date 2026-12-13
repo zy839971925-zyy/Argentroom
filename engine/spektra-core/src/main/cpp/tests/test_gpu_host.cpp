@@ -40,6 +40,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -303,6 +304,89 @@ void run_cinestill_halation_route(spk_engine* eng, bool gpu_present) {
         if (!render(eng, p, true, &gpu)) return;
         check((spk_gpu_halation_frames() > before_preview) == gpu_present,
               label + ": Fast GPU preview halation engagement");
+    }
+}
+
+// Exercise the actual frame/band planner at a 6K-equivalent pixel pitch on a
+// narrow strip. The diagonal lamp edges cross unaligned 5-row headroom cells.
+// +0.6 EV boost makes the bands use staged filming; zero permits resident.
+void run_cinestill_headroom_bands(spk_engine* eng, bool gpu_present) {
+    for (int scan : {0, 1}) {
+        const int w = scan ? 65 : 69, h = scan ? 4097 : 3999;
+        std::vector<float> frame(static_cast<size_t>(w) * h * 3);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const double light = (3 * x + 4 * (y + 5)) % 257 < 49 ? 2.45
+                    : (y % 97 < 17 && x > 38 ? 2.7 : 0.18 + 0.08 * x / w);
+                for (int c = 0; c < 3; ++c)
+                    frame[(y * w + x) * 3 + c] = static_cast<float>(light * (1 - c * 0.12));
+            }
+        }
+        spk_params p{};
+        spk_default_params(&p);
+        p.film_profile = "cinestill_800t";
+        p.print_profile = "kodak_portra_endura";
+        p.scan_film = scan;
+        p.film_format_mm = scan ? 23.9f : 23.33f;
+        p.disable_buffer_memos = 1;
+        p.fast_render = 1;
+        p.gpu_export = SPK_GPU_EXPORT_FAST_NOISE;
+        p.halation_active = 1;
+        p.halation_headroom_ev = 4.0f;
+        p.halation_boost_ev = scan ? 0.0f : 0.6f;
+        p.grain_active = p.glare_active = p.print_glare_active = 0;
+        p.dir_couplers_active = p.auto_exposure = 0;
+        p.lens_blur_um = p.scanner_lens_blur = 0.0f;
+        p.scanner_unsharp[0] = p.scanner_unsharp[1] = 0.0f;
+        p.output_color_space = SPK_CS_SRGB;
+        p.output_cctf_encoding = 1;
+        spk_image in{frame.data(), w, h, SPK_CS_PROPHOTO};
+        const auto gpu_before = spk_gpu_halation_frames();
+        const auto bands_before = spk_band_render_bands();
+        spk_image whole{}, strips{};
+        spk_set_band_render_limits(0, 0);
+        const auto a = spk_simulate(eng, &in, &p, &whole);
+        const bool unbanded = spk_band_render_bands() == bands_before;
+        spk_set_band_render_limits(1, int64_t(w) * (scan ? 2675 : 2501));
+        const auto b = spk_simulate(eng, &in, &p, &strips);
+        spk_set_band_render_limits(0, 0);
+        const auto bands = spk_band_render_bands() - bands_before;
+        bool ok = a == SPK_OK && b == SPK_OK && unbanded && bands > 1 &&
+                  whole.width == w && whole.height == h && strips.width == w && strips.height == h;
+        double peak = 0.0;
+        for (size_t i = 0; ok && i < frame.size(); ++i) {
+            const double d = std::fabs(double(whole.data[i]) - strips.data[i]);
+            ok = std::isfinite(d);
+            peak = std::max(peak, d);
+        }
+        const auto engaged = spk_gpu_halation_frames() - gpu_before;
+        if (gpu_present && scan && ok) {
+            // Recompute with the f64 staged bridge instead of packed resident
+            // headroom. This comparison is byte-exact, not a CPU tolerance.
+            const char* previous = std::getenv("SPK_GPU_RESIDENT");
+            const bool had_value = previous != nullptr;
+            const std::string saved = previous ? previous : "";
+            spk_image staged{};
+            const bool disabled = setenv("SPK_GPU_RESIDENT", "0", 1) == 0;
+            const auto result = spk_simulate(eng, &in, &p, &staged);
+            if (had_value) setenv("SPK_GPU_RESIDENT", saved.c_str(), 1);
+            else unsetenv("SPK_GPU_RESIDENT");
+            check(disabled && result == SPK_OK && staged.width == w && staged.height == h &&
+                      spk_gpu_halation_frames() == gpu_before + engaged + 1 &&
+                      std::memcmp(whole.data, staged.data, frame.size() * sizeof(float)) == 0,
+                  "packed 800T resident headroom matches staged f64 bridge exactly");
+            spk_image_free(&staged);
+        }
+        spk_image_free(&whole);
+        spk_image_free(&strips);
+        // With no ICD the Fast CPU blur is approximate. Bound it to one
+        // encoded 8-bit level; on Vulkan require the normal parity tolerance.
+        const double limit = gpu_present ? 1e-4 : 1.0 / 255.0;
+        std::printf("CineStill headroom: scan=%d bands=%llu GPU=%llu peak=%.7g\n",
+                    scan, (unsigned long long)bands, (unsigned long long)engaged, peak);
+        check(ok && peak <= limit && (!gpu_present || engaged == bands + 1),
+              scan ? "CineStill scan headroom stays anchored across bands"
+                   : "CineStill print headroom stays anchored across bands");
     }
 }
 
@@ -1153,15 +1237,16 @@ int main(int argc, char** argv) {
     run_neutral_filter_failure_contract(argv[1]);
     run_engine_asset_cap_contract(argv[1]);
     run_cinestill_halation_route(eng, spk::gpu::available());
+    run_cinestill_headroom_bands(eng, spk::gpu::available());
 
-    // First pass assumes a GPU; if nothing engaged (state stays 0), rerun all
-    // assertions in fallback mode instead.
-    run_all(eng, /*gpu_present=*/true);
+    // Select the same backend as the contracts above. Running a speculative
+    // GPU pass and resetting g_fail on fallback would also erase real
+    // failures such as an unanchored 800T headroom grid on a CPU-only host.
+    const bool gpu_present = spk::gpu::available();
+    run_all(eng, gpu_present);
     int st = spk_gpu_scan_state();
-    if (st == 0) {
-        std::printf("info: no GPU engaged (state=0) — validating fallback law only\n");
-        g_fail = 0;
-        run_all(eng, /*gpu_present=*/false);
+    if (!gpu_present) {
+        std::printf("info: no Vulkan device — validating fallback law only\n");
         check(spk_gpu_scan_state() == 0, "self-check never ran without a GPU");
         run_release_resources_contract(eng, /*gpu_present=*/false);
     } else {
@@ -1181,7 +1266,7 @@ int main(int argc, char** argv) {
         check(spk_gpu_print_frames() > 0,
               "print-expose offload engaged (spk_gpu_print_frames > 0)");
     }
-    if (st == 0) {
+    if (!gpu_present) {
         check(spk_gpu_scan_frames() == 0,
               "frames counter stays 0 without a GPU");
         check(spk_gpu_print_frames() == 0,

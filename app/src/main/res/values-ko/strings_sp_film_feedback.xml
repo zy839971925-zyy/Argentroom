@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_balance_inactive_daylight">이 필름은 주광용입니다. 800T 같은 텅스텐 필름을 선택하면 이 설정이 적용됩니다.</string>
+    <string name="sp_800t_quick_hint">하이라이트 여유 · 벽이 너무 밝으면 1 EV를 사용해 보세요</string>
+    <string name="sp_800t_ev_recorded">0 EV · 기준</string>
+    <string name="sp_800t_ev_soft">1 EV · 부드럽게</string>
+    <string name="sp_800t_ev_default">4 EV · 기본값</string>
+    <string name="sp_800t_daylight">밝게 반사된 부분의 가장자리에서 붉은 빛 번짐을 확인하세요. 강도가 0보다 크면 설정한 여유가 모두 적용됩니다.</string>
+    <string name="sp_800t_recorded">0 EV에서는 기록된 하이라이트 밝기를 유지합니다. 밝은 가장자리의 빛 번짐은 남을 수 있습니다.</string>
+    <string name="sp_800t_amount_zero">강도가 0이면 뒷면 반사와 하이라이트 여유가 꺼집니다. 산란으로 부드러워지는 효과는 남을 수 있습니다.</string>
+    <string name="sp_800t_headroom_inactive">필름 프로필을 따르도록 선택하고 강도를 0보다 높이세요. 강, 중, 약은 다른 빛 번짐 모델을 사용합니다.</string>
+    <string name="sp_800t_restore">800T 빛 번짐 복원</string>
+    <string name="sp_frame_effective">적용된 긴 변: %.2f mm</string>
+    <string name="sp_frame_limited">이 프레임과 화면 비율은 지원 범위를 벗어납니다. 긴 변을 %.2f mm로 조정합니다. 원래 규격을 사용하려면 긴 변을 선택하세요.</string>
+    <string name="sp_scan_sharpen_di">디지털 중간 단계에서는 스캐너 선명화가 적용되지 않습니다. 인화지나 직접 스캔을 선택하세요.</string>
+</resources>

@@ -46,18 +46,21 @@ def pixel(x: int, y: int, width: int, height: int) -> tuple[int, int, int]:
 
 
 def raw_scanlines(width: int, height: int) -> bytes:
-    rows = bytearray()
+    # The pattern varies in y only by chroma band and checker parity. Reuse
+    # those eight rows, including the filter byte. Do not change deflate framing.
+    bank: dict[tuple[int, int], bytes] = {}
+    rows = []
     for y in range(height):
-        rows.append(0)  # PNG filter type 0 (None) keeps the bytes closed-form
-        row = bytearray(width * 3)
-        for x in range(width):
-            r, g, b = pixel(x, y, width, height)
-            i = x * 3
-            row[i] = r
-            row[i + 1] = g
-            row[i + 2] = b
-        rows += row
-    return bytes(rows)
+        key = (y * 4 // height, (y >> 3) & 1)
+        if key not in bank:
+            row = bytearray(1 + width * 3)  # filter type 0 (None)
+            for x in range(width):
+                r, g, b = pixel(x, y, width, height)
+                i = 1 + x * 3
+                row[i], row[i + 1], row[i + 2] = r, g, b
+            bank[key] = bytes(row)
+        rows.append(bank[key])
+    return b"".join(rows)
 
 
 def _chunk(tag: bytes, payload: bytes) -> bytes:

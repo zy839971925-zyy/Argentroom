@@ -3,8 +3,8 @@
  */
 package com.argentroom.app
 
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Records the irreversible destination-publication linearization point from the worker thread.
@@ -16,15 +16,33 @@ import java.util.concurrent.atomic.AtomicLong
  * dispatcher return. The outer failure classifier can then make publication win over late cancel.
  */
 internal class ExportCommitLinearization {
-    private val published = AtomicBoolean(false)
+    // Atomic together: a dispatcher-return cancellation must not observe “published”
+    // without the MediaStore handle that arrived in that very same callback.
+    private class Publication(val contentUri: String?)
+
+    private val publication = AtomicReference<Publication?>(null)
 
     val isPublished: Boolean
-        get() = published.get()
+        get() = publication.get() != null
 
-    fun markPublished() {
-        published.set(true)
+    val contentUri: String?
+        get() = publication.get()?.contentUri
+
+    fun markPublished(uri: String? = null) {
+        publication.compareAndSet(null, Publication(uri.shareableGalleryUri()))
+    }
+
+    /** On API 24–28 the rename commits before indexing. Only a content URI is shareable. */
+    fun rememberLegacyIndex(uri: String) {
+        val content = uri.shareableGalleryUri() ?: return
+        val confirmed = publication.get() ?: return
+        if (confirmed.contentUri == null) publication.compareAndSet(confirmed, Publication(content))
     }
 }
+
+/** A legacy rename can succeed even when MediaStore indexing fails. Never share file://. */
+internal fun String?.shareableGalleryUri(): String? =
+    this?.takeIf { it.startsWith("content://") && it.length > "content://".length }
 
 internal data class RoiRenderPublicationTicket(
     val renderKey: Int,

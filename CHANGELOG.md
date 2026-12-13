@@ -1,8 +1,38 @@
 # Changelog
 
-## Unreleased
+## Argentroom v1.3.0 (versionCode 24) · release candidate
 
-## Argentroom v1.2.0 (versionCode 23) — unreleased — performance round R6 (Fast render route)
+- **Film.** Clearer daylight and tungsten feedback and direct scans for slide film.
+  Compare 0, 1 and 4 EV of 800T highlight headroom without changing halo strength.
+  The 800T profile retains its documented Vision3 base.
+- **Library.** Visible thumbnails share in-flight reads and refresh when the source changes.
+  Album edit badges use a directory index rather than checking every frame separately.
+- **Export.** Fast rendering reduces repeated work, with CPU/GPU fallback checks and a guarded
+  sRGB bitmap path. Ultra HDR selects the same highlight percentile with bounded scratch
+  storage. Optional sharpening on large images uses a 64 KiB lookup table. JPEG output
+  with EXIF skips the checksum of the intermediate file, not the final verification.
+  Long exports have clearer feedback and cancellation remains available.
+- **Editor.** Opt-in film and paper proofs on your own photo. Compare paired preview details
+  at 2× or 4× when space allows. Animations respect reduced-motion settings.
+- **Distribution.** Manual unsigned preflight, protected signing and separate publication.
+  The planned stable APK adds x86_64 to arm64-v8a so an emulator can verify the exact artifact.
+  The test-only ARM64 build remains separate.
+- **Measurement.** [Fresh phone renders](docs/RELEASE_CHECKLIST.md#measure-a-phone) and actual
+  editor-to-gallery latency are distinct. No desktop timing is a promise about an Android phone.
+
+**中文**
+
+- 日光与钨丝灯平衡增加状态提示，正片直扫更明确。800T 可单独比较 0、1、4 EV 高光余量。
+- 图库合并重复的缩略图读取，按来源变化刷新。相册通过目录索引标识已有编辑的照片。
+- 快速渲染减少重复计算；对符合条件的 sRGB 位图启用原生转换，保留原有回退路线。
+- 手机选片可用自己的照片试胶片和相纸；原图对比支持 2 倍、4 倍并排查看预览细节。
+- 减少 Ultra HDR 亮部统计的临时内存占用，并优化可选锐化和带元数据的 JPEG 导出。
+- 正式候选改为双 64 位架构，先预检，再经授权签名和发布。测试构建不能当作正式版。
+- 手机速度需按无缓存、全分辨率、含编码和写入的流程实测，主机数据不代表手机达标。
+
+[Candidate notes / 候选版说明](docs/releases/v1.3.0.md)
+
+## Argentroom v1.2.0 (versionCode 23) · Fast render route
 
 - **New default: Fast render route.** Previews and exports now run the engine's Fast route
   (`spk_params.fast_render`): the print exposure, print development and scanner integral are fused

@@ -25,6 +25,11 @@ import com.argentroom.engine.Rgb2Raw
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** A named paper plus an explicit print route must not be bypassed by a previous DI. */
+internal fun JSONObject.requestsBuiltInPrint(): Boolean =
+    optJSONObject("io")?.opt("scanFilm") == false &&
+        !isNull("printProfile") && optString("printProfile").isNotBlank()
+
 /** A built-in preset's metadata + its raw authored `params` object. */
 data class BuiltInPreset(
     val id: String,
@@ -118,6 +123,7 @@ object BuiltInPresets {
     private fun applyParams(p: JSONObject, s: ParamsState) {
         if (p.has("filmProfile")) s.filmProfile = p.optString("filmProfile", s.filmProfile)
         if (p.has("printProfile")) s.printProfile = p.optString("printProfile", s.printProfile)
+        if (p.requestsBuiltInPrint()) s.digitalIntermediate = false
 
         p.optJSONObject("io")?.let { io ->
             if (io.has("inputColorSpace")) s.inputColorSpace = io.optString("inputColorSpace", s.inputColorSpace)

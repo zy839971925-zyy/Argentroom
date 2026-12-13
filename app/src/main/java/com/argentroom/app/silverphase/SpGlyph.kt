@@ -33,6 +33,8 @@ internal enum class SpGlyph {
     MENU,            // ellipsis.circle
     CLOSE,           // xmark
     SEARCH,          // magnifyingglass
+    GRID,            // contact sheet
+    LIST,            // list
     CHECK,           // checkmark
     CHEVRON_RIGHT,   // chevron.right
     CHEVRON_DOWN,    // chevron.down
@@ -59,6 +61,12 @@ internal enum class SpGlyph {
 @Composable
 internal fun SpGlyphIcon(glyph: SpGlyph, color: Color, modifier: Modifier) {
     Canvas(modifier) { drawGlyph(glyph, color) }
+}
+
+/** Draw-phase colour for repeated animated glyphs; don't recompose every label in a rail. */
+@Composable
+internal fun SpGlyphIcon(glyph: SpGlyph, modifier: Modifier, tint: () -> Color) {
+    Canvas(modifier) { drawGlyph(glyph, tint()) }
 }
 
 private fun DrawScope.drawGlyph(g: SpGlyph, c: Color) {
@@ -100,6 +108,19 @@ private fun DrawScope.drawGlyph(g: SpGlyph, c: Color) {
         }
         SpGlyph.CLOSE -> { line(4.5f to 4.5f, 15.5f to 15.5f); line(15.5f to 4.5f, 4.5f to 15.5f) }
         SpGlyph.SEARCH -> { drawCircle(c, 6f * u, p(8.5f, 8.5f), style = stroke); line(13f to 13f, 17.5f to 17.5f) }
+        SpGlyph.GRID -> {
+            rrect(2f, 2f, 8f, 8f, 1.5f)
+            rrect(12f, 2f, 18f, 8f, 1.5f)
+            rrect(2f, 12f, 8f, 18f, 1.5f)
+            rrect(12f, 12f, 18f, 18f, 1.5f)
+        }
+        SpGlyph.LIST -> {
+            for (i in 0..2) {
+                val y = 4f + i * 6
+                drawCircle(c, 1.25f * u, p(3f, y))
+                line(7f to y, 18f to y)
+            }
+        }
         SpGlyph.CHECK -> line(3.5f to 10.5f, 8f to 15f, 16.5f to 5f)
         SpGlyph.CHEVRON_RIGHT -> line(7.5f to 3.5f, 14f to 10f, 7.5f to 16.5f)
         SpGlyph.CHEVRON_DOWN -> line(3.5f to 7.5f, 10f to 14f, 16.5f to 7.5f)

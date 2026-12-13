@@ -172,8 +172,8 @@ class AppSettings private constructor(
      * Settings > "Exact export" (R6). OFF by default, for new AND existing installs: the key
      * is new in 1.2.0, so no install has a stored value and everyone starts on the Fast
      * render route (spk_params.fast_render). ON switches full-resolution exports (and the
-     * idle export pre-render) to the Exact route, byte-identical to v1.1.0 and ~9x slower
-     * on the host CPU bench. The interactive editor preview always uses Fast.
+     * idle export pre-render) to the reference path. The interactive editor preview still
+     * uses Fast. Changing render algorithms can change output on either path.
      */
     override var exactExport: Boolean
         get() = exactExportOrDefault(store[KEY_EXACT_EXPORT])

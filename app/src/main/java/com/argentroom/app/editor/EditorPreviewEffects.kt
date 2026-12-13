@@ -19,6 +19,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
@@ -77,7 +78,6 @@ internal fun EditorPreviewEffects(
     val previewState = screen.previewState
     val beforePreviewState = screen.beforePreviewState
     val decodingState = screen.decodingState
-    val lastRenderMsState = screen.lastRenderMsState
     val previewBusyState = screen.previewBusyState
     val renderErrState = screen.renderErrState
     val gpuGainState = screen.gpuGainState
@@ -101,9 +101,8 @@ internal fun EditorPreviewEffects(
         // so the engine must not have cut it already. Part of the key, so the cropped and the
         // crop-free renders are cached apart.
         // 1.0.1: the settled fit preview carries grain and halation, as Silverphase's settled
-        // preview is a "full" reprint (MobileEngine spk_reprint "full"); only the drag-time
-        // draft ("live", _interactivePreview) leaves them out. C06 skipped them here, so the
-        // fit view showed no CineStill halo until a zoom render.
+        // preview is a "full" reprint (MobileEngine spk_reprint "full"). Drafts have a
+        // separate policy; C06 skipped both here and lost the CineStill halo until zoom.
         val params = state.toParams()
         return GradeCache.Key(
             engineParams = if (toolVm.current.cropOpen) {
@@ -139,9 +138,13 @@ internal fun EditorPreviewEffects(
     // previewTick++ rescues that by accident; the key makes it deliberate.
     // Honest scope: this was written while chasing a cold-start hang and did NOT fix it.
     // It closes a real race that is simply not the one observed there.
+    // A main-thread snapshot, not Compose state or another effect key. A halo drag can
+    // keep its own effect visible without starting additional renders or polling the UI.
+    val restingHalo = remember(state, sourceUri) { arrayOf(snapshot.value.filmRender.halation) }
     LaunchedEffect(previewTick, sourceRenderAllowed, engine) {
         runDraftPreviewPass(
             dispatchers,
+            editingHalation = restingHalo[0] != snapshot.value.filmRender.halation,
             draftSuppressed = { toolVm.current.anyOverlayOpen || viewerVm.current.compare },
             ctx = ctx,
             state = state,
@@ -214,7 +217,6 @@ internal fun EditorPreviewEffects(
             beforePreviewState = beforePreviewState,
             cropFreePreviewState = screen.cropFreePreviewState,
             decodingState = decodingState,
-            lastRenderMsState = lastRenderMsState,
             previewBusyState = previewBusyState,
             renderErrState = renderErrState,
             statusState = statusState,
@@ -284,6 +286,7 @@ internal fun EditorPreviewEffects(
             draftDeadline[0] = SystemClock.uptimeMillis() + 80L
         } else {
             draftDeadline[0] = 0L
+            restingHalo[0] = snapshot.value.filmRender.halation
         }
         previewTick++
     }
@@ -298,14 +301,12 @@ internal fun EditorPreviewEffects(
     // Keyed on previewTick, which the effect above bumps for EVERY render-affecting edit:
     // that avoids adding a fourth hand-maintained key list to the three this file already
     // warns about, and Compose's own cancellation is the latest-wins rule for free.
-    val prerenderDigestState = remember(sourceUri) { mutableStateOf<Pair<String, Long>?>(null) }
-    var prerenderDigest by prerenderDigestState
-    // Stood down after a speculative render ran the source out of memory. Keyed on
-    // sourceUri like the digest, so a different photo gets a fresh chance.
+    // Stand down after a speculative OOM. A different source gets a fresh chance.
+    // Do not keep a content digest in Compose: an existing URI may be rewritten.
     val prerenderOutOfMemoryState = remember(sourceUri) { mutableStateOf(false) }
-    var prerenderOutOfMemory by prerenderOutOfMemoryState
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(
-        previewTick, sourceRenderAllowed, sourceUri, exportOptions,
+        lifecycle, previewTick, sourceRenderAllowed, sourceUri, exportOptions,
         state.outputColorSpace, state.savingCctfEncoding,
         // A real export must not compete with a speculative one for the same eight cores:
         // as a key, this cancels any pre-render in flight the moment an export starts.
@@ -313,21 +314,22 @@ internal fun EditorPreviewEffects(
         // Same for a run the editor does not own (a batch export): the runtime is busy.
         exportRuntimeStateState.value is ExportRuntimeState.Running,
     ) {
-        runSpeculativePrerender(
-            dispatchers,
-            exportVm,
-            ctx = ctx,
-            state = state,
-            sourceRenderAllowed = sourceRenderAllowed,
-            currentSourceDecodeRequest = currentSourceDecodeRequest,
-            engineState = engineState,
-            previewBusyState = previewBusyState,
-            sourceState = sourceState,
-            prerenderDigestState = prerenderDigestState,
-            prerenderOutOfMemoryState = prerenderOutOfMemoryState,
-            previewState = previewState,
-            decodingState = decodingState,
-        )
+        lifecycle.runVisiblePrerender {
+            runSpeculativePrerender(
+                dispatchers,
+                exportVm,
+                ctx = ctx,
+                state = state,
+                sourceRenderAllowed = sourceRenderAllowed,
+                currentSourceDecodeRequest = currentSourceDecodeRequest,
+                engineState = engineState,
+                previewBusyState = previewBusyState,
+                sourceState = sourceState,
+                prerenderOutOfMemoryState = prerenderOutOfMemoryState,
+                previewState = previewState,
+                decodingState = decodingState,
+            )
+        }
     }
 }
 

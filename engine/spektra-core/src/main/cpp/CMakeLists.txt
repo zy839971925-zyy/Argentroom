@@ -45,6 +45,7 @@ add_library(spektra SHARED
         kernels/fft_convolve.cpp            # O(n log n) diffusion PSF convolution (#160)
         kernels/tonecurve.cpp               # optional 1D tone curve on final display RGB
         kernels/half.cpp                    # fp16 (NEON) <-> f32 conversion (preview proxy storage)
+        kernels/unpack_srgb.cpp             # opaque sRGB RGBA8 Bitmap -> linear ProPhoto RGB32F
         kernels/pack_display.cpp            # display float RGB -> RGBA8 Bitmap pack (#289)
         kernels/fast_blur.cpp               # R6 Fast route: f32 FIR + pyramid Gaussians
         kernels/fast_math.cpp               # R6 Fast route: normal-deviate table
@@ -88,6 +89,11 @@ add_library(spektra SHARED
         runtime/stages/autoexposure.cpp      # center-weighted metering -> EV gain (M7)
         gpu/vulkan_compute.cpp               # OPT-IN Vulkan compute fast-path (stub unless SPK_ENABLE_VULKAN)
 )
+
+# The input's matrix products are pre-rounded in Kotlin; preserve (r+g)+b
+# exactly even when all other engine translation units use -ffast-math.
+set_source_files_properties(kernels/unpack_srgb.cpp PROPERTIES
+        COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
 
 target_include_directories(spektra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

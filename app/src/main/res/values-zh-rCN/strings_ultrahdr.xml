@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_msg_export_hdr_failed">无法附加增益图，未保存 Ultra HDR 文件。可改用 JPEG 保存 SDR 副本。</string>
+</resources>

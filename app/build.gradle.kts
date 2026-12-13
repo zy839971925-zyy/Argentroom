@@ -51,23 +51,24 @@ android {
         applicationId = "com.argentroom.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.2.0"
+        versionCode = 24
+        versionName = "1.3.0"
         testInstrumentationRunner = "com.argentroom.app.ReleaseCandidateSmokeInstrumentation"
         ndk { abiFilters += ((project.findProperty("spk.abis") as String?)?.split(",")?.map { it.trim() } ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")) }
     }
 
     signingConfigs {
-        // Pin DEBUG signing to a committed keystore (standard public debug creds) so every
-        // build — CI, any cloud container, every contributor — signs with ONE identical key,
-        // and a freshly built debug APK always installs OVER a previous one. AGP otherwise
-        // auto-generates a random ~/.android/debug.keystore per machine, whose differing
-        // signature makes Android reject the update ("App not installed"). Not a release key.
-        getByName("debug") {
-            storeFile = rootProject.file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        // A Git checkout can include the legacy public test fixture; source-only
+        // archives do not. Without it keep AGP's standard, machine-local debug key.
+        // Neither key is an acceptable production signer.
+        val sharedDebugKey = rootProject.file("debug.keystore")
+        if (sharedDebugKey.isFile) {
+            getByName("debug") {
+                storeFile = sharedDebugKey
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
         if (hasReleaseKeystore) {
             create("release") {
@@ -108,8 +109,8 @@ android {
             }
         }
         // Argentroom C02: an everyday, non-debuggable build. Same R8/resource shrinking and
-        // native libs as `release`, signed with the committed PUBLIC debug key (not a release
-        // key), so it installs over the earlier debug APKs with the same package and data.
+        // native libs as `release`, but signed for testing. In-place installs require a
+        // matching debug certificate. Do not distribute this variant as a release.
         // A debuggable APK runs Compose un-AOT'd with debug checks on, which is a large part of
         // the jank users see on C01r; this variant is the one to judge smoothness with.
         create("optimized") {
@@ -189,7 +190,7 @@ baselineProfile {
 
 // The plugin derives `nonMinifiedRelease` (profile generation) and `benchmarkRelease`
 // (macrobenchmarks) from `release`, which carries no signing config outside the protected
-// release job. Sign only those two device-test variants with the committed public debug key
+// release job. Sign only those two device-test variants with the configured debug key
 // so they install; `release` itself stays unsigned.
 androidComponents {
     // The plugin turns unit tests off for those two variants, but AGP's Compose Preview
@@ -307,6 +308,9 @@ tasks.register("writeReleaseRuntimeClasspath") {
 // Print the assertion message of a failing JVM test in the build log (CI artifacts are not
 // always reachable, and "AssertionError at Foo.kt:61" alone says nothing).
 tasks.withType<Test>().configureEach {
+    // Robolectric's ParcelFileDescriptor.close() models Android's ownership transfer
+    // via java.io.FileDescriptor.fd. JDK 21 needs this only in the forked test JVM.
+    jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
     testLogging {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         showStackTraces = false

@@ -897,6 +897,28 @@ class SpektraEngine private constructor(
             return nativePackDisplayToBitmap(src, byteOffset, width, height, bitmap)
         }
 
+        /**
+         * One private band of an opaque, software sRGB bitmap (API 30+). [terms] is
+         * [input channel][8-bit value][output channel] of pre-rounded contributions.
+         * False means discard or overwrite ALL rows, even those previously completed.
+         * [output] must be an isolated, full-range RGB32F destination, not a published frame.
+         */
+        @JvmStatic
+        fun unpackSrgbBand(
+            bitmap: android.graphics.Bitmap,
+            output: ByteBuffer,
+            width: Int,
+            height: Int,
+            firstRow: Int,
+            rows: Int,
+            terms: FloatArray,
+        ): Boolean {
+            if (!output.isDirect || output.isReadOnly || output.position() != 0 ||
+                output.limit() != output.capacity()
+            ) return false
+            return nativeUnpackSrgbBand(bitmap, output, width, height, firstRow, rows, terms)
+        }
+
         /** Instrumentation-only observation of the real Kotlin -> JNI marshaller. */
         @JvmStatic
         internal fun debugMarshalledParams(params: Any?): String =
@@ -912,6 +934,15 @@ class SpektraEngine private constructor(
         @JvmStatic private external fun nativeExportProgressSerial(): Long
         @JvmStatic private external fun nativeReleaseGpuResources(): Boolean
         @JvmStatic private external fun nativeCpuTopology(): LongArray
+        @JvmStatic private external fun nativeUnpackSrgbBand(
+            bitmap: android.graphics.Bitmap,
+            output: ByteBuffer,
+            width: Int,
+            height: Int,
+            firstRow: Int,
+            rows: Int,
+            terms: FloatArray,
+        ): Boolean
         @JvmStatic private external fun nativePackDisplayToBitmap(
             src: ByteBuffer,
             byteOffset: Int,

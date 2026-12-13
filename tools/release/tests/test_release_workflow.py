@@ -40,7 +40,8 @@ SPEKTRA_CPP = (ROOT / "engine/spektra-core/src/main/cpp/spektra.cpp").read_text(
 
 def workflow_job_block(workflow: str, name: str) -> str:
     marker = f"  {name}:\n"
-    start = workflow.index(marker)
+    # Match a job, not an identically named workflow_dispatch input.
+    start = workflow.index("\n" + marker, workflow.index("\njobs:\n")) + 1
     match = re.search(r"(?m)^  [a-z0-9][a-z0-9-]*:\n", workflow[start + len(marker) :])
     end = len(workflow) if match is None else start + len(marker) + match.start()
     return workflow[start:end]
@@ -202,6 +203,16 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         ):
             self.assertIn(exact_check, R8_DEX_CHECK)
 
+    def test_release_compare_probe_uses_the_retained_image_api(self) -> None:
+        probe = (ROOT / "app/src/androidTest/java/com/argentroom/app/OutputContractInstrumentationChecks.kt").read_text(encoding="utf-8")
+        self.assertIn("        compareReferenceMatchesLocalTransfer()", probe)
+        self.assertIn("linearToDisplayArgb(image)", probe)
+        self.assertIn("LinearImage(source, count, 1, space)", probe)
+        self.assertIn("'Lcom/argentroom/app/render/ImagePipelineKt;' method 'linearToDisplayArgb' "
+                      "'(Lcom/argentroom/engine/LinearImage;)[I'", R8_DEX_CHECK)
+        self.assertIn("'Lcom/argentroom/engine/LinearImage;' method '<init>' "
+                      "'(Ljava/nio/ByteBuffer;IILjava/lang/String;)V'", R8_DEX_CHECK)
+
     def test_release_dex_gate_checks_exact_native_tuple_prototypes(self) -> None:
         self.assertIn(
             'check_member "Lkotlin/Triple;" method "$m" "()Ljava/lang/Object;"',
@@ -214,53 +225,53 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
 
     def test_release_instrumentation_app_owned_abi_survives_r8(self) -> None:
         for boundary_type in (
-            "com.argentroom.app.EngineHolder",
-            "com.argentroom.app.ExportWorkRuntime",
-            "com.argentroom.app.ExportRuntimeState",
-            "com.argentroom.app.ExportRuntimeState$*",
-            "com.argentroom.app.ExportTerminalOutcome",
-            "com.argentroom.app.ExportTerminalOutcome$*",
-            "com.argentroom.app.ExportPhaseSnapshot",
-            "com.argentroom.app.ExportFormat",
-            "com.argentroom.app.PendingExportBackend$DefaultImpls",
+            "com.argentroom.app.render.EngineHolder",
+            "com.argentroom.app.export.ExportWorkRuntime",
+            "com.argentroom.app.export.ExportRuntimeState",
+            "com.argentroom.app.export.ExportRuntimeState$*",
+            "com.argentroom.app.export.ExportTerminalOutcome",
+            "com.argentroom.app.export.ExportTerminalOutcome$*",
+            "com.argentroom.app.export.ExportPhaseSnapshot",
+            "com.argentroom.app.export.ExportFormat",
+            "com.argentroom.app.export.PendingExportBackend$DefaultImpls",
         ):
             self.assertIn(f"-keep class {boundary_type} {{ *; }}", PROGUARD_RULES)
 
         for exact_check in (
-            "check_member 'Lcom/argentroom/app/PendingExportBackend$DefaultImpls;' "
+            "check_member 'Lcom/argentroom/app/export/PendingExportBackend$DefaultImpls;' "
             "method 'pendingTokens' "
-            "'(Lcom/argentroom/app/PendingExportBackend;)Ljava/util/Set;'",
-            "check_member 'Lcom/argentroom/app/EngineHolder;' field 'INSTANCE' "
-            "'Lcom/argentroom/app/EngineHolder;'",
-            "check_member 'Lcom/argentroom/app/EngineHolder;' method 'get' "
+            "'(Lcom/argentroom/app/export/PendingExportBackend;)Ljava/util/Set;'",
+            "check_member 'Lcom/argentroom/app/render/EngineHolder;' field 'INSTANCE' "
+            "'Lcom/argentroom/app/render/EngineHolder;'",
+            "check_member 'Lcom/argentroom/app/render/EngineHolder;' method 'get' "
             "'(Landroid/content/Context;)Lcom/argentroom/engine/SpektraEngine;'",
-            "check_member 'Lcom/argentroom/app/ExportWorkRuntime;' field 'INSTANCE' "
-            "'Lcom/argentroom/app/ExportWorkRuntime;'",
-            "check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method 'getState' "
+            "check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' field 'INSTANCE' "
+            "'Lcom/argentroom/app/export/ExportWorkRuntime;'",
+            "check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method 'getState' "
             "'()Lkotlinx/coroutines/flow/StateFlow;'",
-            "check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method 'launch' "
-            "'(Landroid/content/Context;Lcom/argentroom/app/ExportFormat;J"
+            "check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method 'launch' "
+            "'(Landroid/content/Context;Lcom/argentroom/app/export/ExportFormat;J"
             "Lkotlin/jvm/functions/Function1;)Ljava/lang/Long;'",
-            "check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method 'cancel' '(J)Z'",
-            "check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method "
-            "'claimFinished' '(J)Lcom/argentroom/app/ExportTerminalOutcome;'",
-            "check_member 'Lcom/argentroom/app/ExportRuntimeState$Finished;' method "
+            "check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method 'cancel' '(J)Z'",
+            "check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method "
+            "'claimFinished' '(J)Lcom/argentroom/app/export/ExportTerminalOutcome;'",
+            "check_member 'Lcom/argentroom/app/export/ExportRuntimeState$Finished;' method "
             "'getRunId' '()J'",
-            "check_member 'Lcom/argentroom/app/ExportRuntimeState$Finished;' method "
-            "'getOutcome' '()Lcom/argentroom/app/ExportTerminalOutcome;'",
-            "check_member 'Lcom/argentroom/app/ExportRuntimeState$Running;' method "
+            "check_member 'Lcom/argentroom/app/export/ExportRuntimeState$Finished;' method "
+            "'getOutcome' '()Lcom/argentroom/app/export/ExportTerminalOutcome;'",
+            "check_member 'Lcom/argentroom/app/export/ExportRuntimeState$Running;' method "
             "'getRunId' '()J'",
             # #162 added publishedUri + publishedMimeType, so the constructor the
             # release AndroidTest dex resolves now carries two trailing Strings.
-            "check_member 'Lcom/argentroom/app/ExportTerminalOutcome$Success;' method "
-            "'<init>' '(Lcom/argentroom/app/ExportFormat;JLandroid/graphics/Bitmap;J"
-            "Lcom/argentroom/app/ExportPhaseSnapshot;Ljava/lang/String;Ljava/lang/String;)V'",
-            "check_member 'Lcom/argentroom/app/ExportPhaseSnapshot;' method '<init>' "
+            "check_member 'Lcom/argentroom/app/export/ExportTerminalOutcome$Success;' method "
+            "'<init>' '(Lcom/argentroom/app/export/ExportFormat;JLandroid/graphics/Bitmap;J"
+            "Lcom/argentroom/app/export/ExportPhaseSnapshot;Ljava/lang/String;Ljava/lang/String;)V'",
+            "check_member 'Lcom/argentroom/app/export/ExportPhaseSnapshot;' method '<init>' "
             "'(JJJJJJ)V'",
-            "check_member 'Lcom/argentroom/app/ExportFormat;' field 'PNG16' "
-            "'Lcom/argentroom/app/ExportFormat;'",
-            "check_class 'Lcom/argentroom/app/ExportRuntimeState$Idle;'",
-            "check_class 'Lcom/argentroom/app/ExportTerminalOutcome$Cancelled;'",
+            "check_member 'Lcom/argentroom/app/export/ExportFormat;' field 'PNG16' "
+            "'Lcom/argentroom/app/export/ExportFormat;'",
+            "check_class 'Lcom/argentroom/app/export/ExportRuntimeState$Idle;'",
+            "check_class 'Lcom/argentroom/app/export/ExportTerminalOutcome$Cancelled;'",
         ):
             self.assertIn(exact_check, R8_DEX_CHECK)
 
@@ -508,7 +519,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             "locked eight\nASan+UBSan plus six TSan inventory",
             "same committed fourteen-suite ASan+UBSan/TSan runner",
         ):
-            self.assertIn(documented_count, WORKFLOW_README)
+            self.assertIn(" ".join(documented_count.split()), " ".join(WORKFLOW_README.split()))
         self.assertIn("bounded tc_lut-cache lifetime/concurrency", CI)
 
     def test_engine_rejects_wrong_spectra_lut_shape_before_cache_publication(self) -> None:
@@ -541,18 +552,56 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("JNI safety helpers + engine C cancellation ABI", CI)
         self.assertIn("JNI safety helpers + engine C cancellation ABI", RELEASE)
 
-    def test_ci_json_profile_gates_are_fail_closed_and_bounded(self) -> None:
+    def test_shared_json_profile_and_catalog_regressions_are_required(self) -> None:
+        # This fork uses the checked-in deterministic native suite plus its
+        # catalog tests. The absent upstream experimental CI matrix is not a
+        # substitute for either one.
         qualifier = workflow_job_block(CI, "native-safety-writers")
-        self.assertIn("--no-tests=error", qualifier)
-        self.assertIn("-R '^spektra\\.json-profile\\.hostile-inputs$'", qualifier)
-        for bound in (
-            "-runs=1000",
-            "-max_total_time=30",
-            "-max_len=1048577",
-            "-rss_limit_mb=1024",
-            "-timeout=10",
-        ):
-            self.assertEqual(1, qualifier.count(bound))
+        runner = NATIVE_SAFETY_RUNNER.read_text(encoding="utf-8")
+        self.assertIn("set -euo pipefail", qualifier)
+        self.assertIn("test_profile_catalog.py", qualifier)
+        self.assertNotIn("|| true", qualifier)
+        self.assertIn("engine-json-profile-hostile-inputs|engine-json-profile", runner)
+        self.assertIn("engine-npy-hostile-inputs|engine-npy", runner)
+
+    def test_only_explicit_manual_publish_can_reach_signing_and_publication(self) -> None:
+        triggers = RELEASE.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertNotIn("push:", triggers)
+        self.assertNotIn("pull_request:", triggers)
+        self.assertIn("default: false", triggers)
+        for name, environment in (("sign-candidate", "release-signing"), ("publish", "release-publication")):
+            job = job_block(name)
+            self.assertIn("if: inputs.publish && github.ref == 'refs/heads/main'", job)
+            self.assertIn("environment: " + environment, job)
+            self.assertNotIn("contents: write", job)
+        for name in ("resolve-release", "qualify-libraw", "qualify-native-safety", "build-release-candidate"):
+            self.assertNotIn("secrets.", job_block(name))
+            self.assertNotIn("environment:", job_block(name))
+        self.assertIn("needs: [resolve-release, sign-candidate]", job_block("publish"))
+        self.assertGreaterEqual(RELEASE.count("bash tools/release/check_tag_state.sh"), 5)
+        self.assertIn("SPK_GPU_VALIDATE:", job_block("qualify-native-safety"))
+        self.assertIn("tools/gpu_gates/run_gpu_gates.sh", job_block("qualify-native-safety"))
+        self.assertIn("tools/ci/source_checks.sh", job_block("build-release-candidate"))
+
+    def test_actions_are_pinned_and_publication_requires_app_identity(self) -> None:
+        build = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        for text in (RELEASE, CI, build):
+            refs = re.findall(r"uses: ([^\s]+)", text)
+            self.assertTrue(refs)
+            for ref in refs:
+                self.assertRegex(ref, r"^[A-Za-z0-9/-]+@[0-9a-f]{40}$")
+            self.assertNotIn("permissions: write-all", text)
+            self.assertEqual(text.count("actions/checkout@"), text.count("persist-credentials: false"))
+        signed = job_block("sign-candidate")
+        self.assertLess(signed.index("Validate expected published certificate"), signed.index("Sign exact candidate"))
+        self.assertIn("check_candidate.py --tag", signed)
+        self.assertIn("--public-dir publish", job_block("publish"))
+        self.assertIn("digest-mismatch: error", job_block("publish"))
+        self.assertIn("needs.sign-candidate.outputs.artifact_digest", job_block("publish"))
+        self.assertIn("-Pspk.abis=arm64-v8a,x86_64", job_block("build-release-candidate"))
+        self.assertIn("--optimized", build)
+        self.assertNotIn("secrets.", build + CI)
 
     def test_engine_boundary_instrumentation_is_a_recurring_ci_gate(self) -> None:
         android = workflow_job_block(CI, "android")
@@ -571,7 +620,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             1,
             emulator.count(
                 "reactivecircus/android-emulator-runner@"
-                "4c44018e59b437e86cdfc41da381398f93ed8808"
+                "a421e43855164a8197daf9d8d40fe71c6996bb0d"
             ),
         )
         self.assertNotIn("actions/cache", emulator)
@@ -600,7 +649,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("engine-boundary-debug-androidTest.apk", candidate)
 
         create = step_block(candidate, "Stage hash-bound candidate and compliance materials")
-        protected = job_block("sign-and-publish")
+        protected = job_block("sign-candidate")
         verify = step_block(protected, "Verify candidate identity, gates, and transport hashes")
         for block in (create, verify):
             self.assertIn("--engine-instrumentation-apk", block)
@@ -654,7 +703,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
 
     def test_exact_candidate_runs_every_required_gate_before_publication(self) -> None:
         candidate = job_block("build-release-candidate")
-        protected = job_block("sign-and-publish")
+        protected = job_block("sign-candidate")
         self.assertIn(
             "needs: [resolve-release, qualify-libraw, qualify-native-safety]",
             candidate,
@@ -688,7 +737,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             "Verify signed R8, legal, and 16 KiB invariants",
             "Run exact signed candidate instrumentation and API smoke",
             "Stage signed release artifacts and provenance",
-            "Attach verified set to GitHub Release",
+            "Upload only the verified publication set",
         )
         for left, right in zip(protected_steps, protected_steps[1:]):
             self.assertLess(protected.index(f"- name: {left}"), protected.index(f"- name: {right}"))
@@ -768,7 +817,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
 
     def test_candidate_download_is_exact_id_and_rerun_bound(self) -> None:
         candidate = job_block("build-release-candidate")
-        protected = job_block("sign-and-publish")
+        protected = job_block("sign-candidate")
         self.assertIn("artifact_id: ${{ steps.candidate-upload.outputs.artifact-id }}", candidate)
         self.assertIn(
             "artifact_digest: ${{ steps.candidate-upload.outputs.artifact-digest }}",
@@ -869,7 +918,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
 
     def test_attestation_is_created_and_reverified_not_trusted_as_text(self) -> None:
         candidate = job_block("build-release-candidate")
-        protected = job_block("sign-and-publish")
+        protected = job_block("sign-candidate")
         create = step_block(candidate, "Stage hash-bound candidate and compliance materials")
         verify = step_block(protected, "Verify candidate identity, gates, and transport hashes")
         self.assertIn("gate_attestation.py create", create)
@@ -885,14 +934,17 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
                 self.assertIn(binding, block)
 
     def test_secret_scope_cleans_key_and_protected_job_never_builds(self) -> None:
-        protected = job_block("sign-and-publish")
+        protected = job_block("sign-candidate")
         sign = step_block(protected, "Sign exact candidate and instrumentation APK")
         cleanup = step_block(protected, "Verify signing material cleanup")
         self.assertNotIn("./gradlew", protected)
         self.assertIn("actions: read", protected)
         self.assertIn("contents: read", protected)
         self.assertNotIn("contents: write", protected)
-        self.assertEqual(1, protected.count("secrets.RELEASE_GITHUB_TOKEN"))
+        self.assertNotIn("secrets.RELEASE_GITHUB_TOKEN", protected)
+        self.assertEqual(1, job_block("publish").count("secrets.RELEASE_GITHUB_TOKEN"))
+        self.assertNotIn("secrets.SIGNING_", job_block("publish"))
+        self.assertNotIn("./gradlew", job_block("publish"))
         self.assertIn("trap cleanup_key EXIT", sign)
         self.assertIn("--out signed/app-release.apk", sign)
         self.assertIn("--out signed/app-release-gate-androidTest.apk", sign)
@@ -914,20 +966,20 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("super.onCreate(arguments);", RUNNER)
         self.assertIn("start();", RUNNER)
 
-    def test_public_release_carries_only_apk_and_libraw_bundle(self) -> None:
-        protected = job_block("sign-and-publish")
+    def test_public_release_carries_only_app_license_and_integrity_materials(self) -> None:
+        protected = job_block("sign-candidate")
         stage = step_block(protected, "Stage signed release artifacts and provenance")
-        self.assertIn('cp "out/$NAME" "out/$BUNDLE_NAME" publish/', stage)
-        self.assertIn('test "$(find publish -maxdepth 1 -type f | wc -l)" -eq 2', stage)
-        publish = step_block(protected, "Attach verified set to GitHub Release")
+        self.assertIn('cp "out/$NAME" "out/$BUNDLE_NAME" "out/$LIBRAW_SBOM_NAME" "out/$APP_SBOM_NAME" publish/', stage)
+        self.assertIn('sha256sum -c SHA256SUMS.txt', stage)
+        self.assertIn('--public-dir publish', stage)
+        publish = step_block(job_block("publish"), "Attach verified set to GitHub Release")
         self.assertIn("--assets-dir publish", publish)
         self.assertNotIn("--assets-dir out", publish)
         retained = step_block(protected, "Upload immutable signed artifacts")
         self.assertIn("out/", retained)
 
     def test_publisher_requires_immutable_releases_and_exact_ids(self) -> None:
-        protected = job_block("sign-and-publish")
-        publish = step_block(protected, "Attach verified set to GitHub Release")
+        publish = step_block(job_block("publish"), "Attach verified set to GitHub Release")
         self.assertIn("secrets.RELEASE_GITHUB_TOKEN", publish)
         self.assertIn("tools/release/github_release.py", publish)
         self.assertIn("/immutable-releases", PUBLISHER)

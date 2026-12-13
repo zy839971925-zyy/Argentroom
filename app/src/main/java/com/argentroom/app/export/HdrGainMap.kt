@@ -197,11 +197,6 @@ internal object HdrGainMap {
         return Result(alpha, mapW, mapH, ratioMax, maxRatio, gained, channels = n)
     }
 
-    /** Midtone band used to match the scene's exposure to the render's. */
-    private const val MATCH_LO = 0.10f
-    private const val MATCH_HI = 0.50f
-    /** Fewest midtone cells for a trustworthy exposure match; fewer and the scene is ignored. */
-    private const val MIN_MATCH_CELLS = 64
     private const val LUT_SIZE = 4096
     /** The scene contributes only from here (SDR linear luminance) up, fully from [SCENE_FULL]. */
     private const val SCENE_START = 0.55f
@@ -239,8 +234,9 @@ internal object HdrGainMap {
         val decodeLut = FloatArray(LUT_SIZE) { i ->
             OutputCctf.decode(colorSpace, i / (LUT_SIZE - 1f), cctfEncoded)
         }
+        val white = OutputCctf.decode(colorSpace, 1f, cctfEncoded) + epsilonSdr
         val sdrY = FloatArray(cells)
-        val renderLog = FloatArray(cells * n)
+        val logs = FloatArray(cells * n)
         // One map row per task, in parallel: this pass reads every pixel of the export (12-50 MP)
         // and was ~0.8 s single-threaded on a phone. Every cell is computed by one task in a
         // fixed order and the per-row tallies are reduced in row order afterwards, so the result
@@ -263,25 +259,36 @@ internal object HdrGainMap {
                     val row = y * width
                     for (x in x0 until x1) {
                         val o = (row + x) * 3
-                        val ratio = pixelRatio(rgb, o, colorSpace, cctfEncoded, epsilonSdr, epsilonHdr)
+                        // One read and at most one HDR transfer per channel. SDR luma,
+                        // the shared maximum and the three optional logs use these same
+                        // samples; maintain the original Float/Double accumulation order.
+                        val red = rgb.get(o)
+                        val green = rgb.get(o + 1)
+                        val blue = rgb.get(o + 2)
+                        val r = encodedRatio(red, colorSpace, cctfEncoded, white, epsilonHdr)
+                        val g = encodedRatio(green, colorSpace, cctfEncoded, white, epsilonHdr)
+                        val b = encodedRatio(blue, colorSpace, cctfEncoded, white, epsilonHdr)
+                        var ratio = 1f
+                        if (r > ratio) ratio = r
+                        if (g > ratio) ratio = g
+                        if (b > ratio) ratio = b
                         if (ratio > 1.0001f) gainedRow++
                         if (ratio > maxRow) maxRow = ratio
                         if (n == 1) {
                             if (ratio > 1f) logSum[0] += ln(ratio.toDouble()) / LOG2
                         } else if (ratio > 1f) {
-                            for (ch in 0 until 3) {
-                                val r = channelRatio(rgb, o, ch, colorSpace, cctfEncoded, epsilonSdr, epsilonHdr)
-                                if (r > 1f) logSum[ch] += ln(r.toDouble()) / LOG2
-                            }
+                            if (r > 1f) logSum[0] += ln(r.toDouble()) / LOG2
+                            if (g > 1f) logSum[1] += ln(g.toDouble()) / LOG2
+                            if (b > 1f) logSum[2] += ln(b.toDouble()) / LOG2
                         }
-                        lumSum += sdrLuminance(rgb, o, decodeLut)
+                        lumSum += sdrLuminance(red, green, blue, decodeLut)
                         count++
                     }
                 }
                 val c = my * mapW + mx
                 if (count > 0) {
                     sdrY[c] = (lumSum / count).toFloat()
-                    for (ch in 0 until n) renderLog[c * n + ch] = (logSum[ch] / count).toFloat()
+                    for (ch in 0 until n) logs[c * n + ch] = (logSum[ch] / count).toFloat()
                 }
             }
             rowGained[my] = gainedRow
@@ -294,18 +301,14 @@ internal object HdrGainMap {
             if (rowMax[my] > maxRatio) maxRatio = rowMax[my]
         }
 
-        // Exposure match on the midtones.
-        val ratios = ArrayList<Float>()
-        for (c in 0 until cells) {
-            val sy = scene.y[c]
-            if (sdrY[c] in MATCH_LO..MATCH_HI && sy > 1e-5f) ratios.add(sdrY[c] / sy)
-        }
-        if (ratios.size < MIN_MATCH_CELLS) return null
-        ratios.sort()
-        val k = ratios[ratios.size / 2]
+        // No boxed list of every midtone, nor an extra channel-sized copy for the
+        // highlight percentile. Selection preserves the original exact sorted ranks.
+        val ranks = HdrRanks()
+        val k = ranks.exposure(sdrY, scene.y) ?: return null
         if (!(k > 0f) || !k.isFinite()) return null
 
-        val logs = FloatArray(cells * n)
+        // Each log is read for the last time immediately before its scene adjustment.
+        // Reuse the buffer in place rather than allocating a second FloatArray(cells * n).
         var maxLog = 0f
         var sceneGained = 0
         for (c in 0 until cells) {
@@ -318,13 +321,19 @@ internal object HdrGainMap {
             }
             if (sceneLog > 0.001f) sceneGained++
             for (ch in 0 until n) {
-                val l = max(renderLog[c * n + ch], sceneLog)
+                val l = max(logs[c * n + ch], sceneLog)
                 logs[c * n + ch] = l
                 if (l > maxLog) maxLog = l
             }
         }
         val logCeiling = (ln(ratioMaxCeiling.toDouble()) / LOG2).toFloat()
-        val logRatioMax = min(min(maxLog, highlightPercentileLog(logs) + PERCENTILE_MARGIN_EV), logCeiling)
+        // Use the 99.9th percentile of GAINED samples (not all samples), plus a small
+        // margin. A tiny glint should neither stretch the scale nor disappear into the
+        // shadows. When the margin alone covers every sample, the rank cannot bind.
+        val highlightScale = if (maxLog <= PERCENTILE_MARGIN_EV) maxLog else {
+            min(maxLog, ranks.highlight(logs) + PERCENTILE_MARGIN_EV)
+        }
+        val logRatioMax = min(highlightScale, logCeiling)
         val alpha = ByteArray(cells * n)
         if (logRatioMax <= 0.0001f) {
             return Result(alpha, mapW, mapH, 1f, maxRatio, gained, sceneCells = 0, exposureMatch = k, channels = n)
@@ -345,25 +354,6 @@ internal object HdrGainMap {
     }
 
     /**
-     * The headroom scale is fitted to the bright END of the highlights, not their single brightest
-     * cell: the 99.9th percentile of the cells that gain at all, plus [PERCENTILE_MARGIN_EV]. A
-     * sun or a specular glint then cannot stretch the scale and leave every other highlight in
-     * the bottom of the 8-bit range (and, on a panel with less headroom than the file claims,
-     * scaled down with it). Percentile over GAINED cells, not all cells, so a small light source
-     * in a dark frame still gets its headroom. rawr fits its ceiling the same way.
-     */
-    private fun highlightPercentileLog(logs: FloatArray): Float {
-        var count = 0
-        for (l in logs) if (l > 0.001f) count++
-        if (count == 0) return 0f
-        val gainedLogs = FloatArray(count)
-        var j = 0
-        for (l in logs) if (l > 0.001f) gainedLogs[j++] = l
-        gainedLogs.sort()
-        return gainedLogs[min(count - 1, (count * HIGHLIGHT_PERCENTILE).toInt())]
-    }
-
-    /**
      * 8-bit code for a normalized gain [g], with a 4x4 ordered dither: a smooth HDR sky spans few
      * codes at quarter resolution, and plain rounding bands it. Deterministic (no RNG), and exact
      * at both ends, so a no-gain cell stays 0 and a full-gain cell stays 255.
@@ -374,7 +364,6 @@ internal object HdrGainMap {
     }
 
     private val BAYER4 = intArrayOf(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
-    private const val HIGHLIGHT_PERCENTILE = 0.999f
     private const val PERCENTILE_MARGIN_EV = 0.25f
     private const val SHOULDER_KNEE = 0.8f
 
@@ -388,13 +377,12 @@ internal object HdrGainMap {
      * Rec.709 weights for every output space: an approximation, but this only gates where the
      * scene contributes and matches exposure, both of which are ratios within one image.
      */
-    private fun sdrLuminance(rgb: FloatBuffer, offset: Int, decodeLut: FloatArray): Float {
-        fun ch(i: Int): Float {
-            val e = rgb.get(offset + i)
+    private fun sdrLuminance(r: Float, g: Float, b: Float, decodeLut: FloatArray): Float {
+        fun channel(e: Float): Float {
             if (e.isNaN()) return 0f
             return decodeLut[(e.coerceIn(0f, 1f) * (LUT_SIZE - 1) + 0.5f).toInt()]
         }
-        return 0.2126f * ch(0) + 0.7152f * ch(1) + 0.0722f * ch(2)
+        return 0.2126f * channel(r) + 0.7152f * channel(g) + 0.0722f * channel(b)
     }
 
     /**
@@ -430,8 +418,18 @@ internal object HdrGainMap {
         val encoded = rgb.get(offset + channel)
         if (encoded.isNaN()) return 1f
         if (encoded <= 1f) return 1f // at or below white: this channel needs no gain
-        val hdrLinear = OutputCctf.decode(colorSpace, encoded, cctfEncoded)
-        val sdrLinear = OutputCctf.decode(colorSpace, 1f, cctfEncoded)
-        return (hdrLinear + epsilonHdr) / (sdrLinear + epsilonSdr)
+        val white = OutputCctf.decode(colorSpace, 1f, cctfEncoded) + epsilonSdr
+        return encodedRatio(encoded, colorSpace, cctfEncoded, white, epsilonHdr)
+    }
+
+    private fun encodedRatio(
+        encoded: Float,
+        colorSpace: ColorSpace,
+        cctfEncoded: Boolean,
+        white: Float,
+        epsilonHdr: Float,
+    ): Float {
+        if (!(encoded > 1f)) return 1f // including NaN, as in the render-only path
+        return (OutputCctf.decode(colorSpace, encoded, cctfEncoded) + epsilonHdr) / white
     }
 }

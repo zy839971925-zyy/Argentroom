@@ -9,8 +9,9 @@
  *
  * Film modeling powered by spektrafilm (GPLv3). FAST ROUTE ONLY: the same
  * operators as model/diffusion.cpp::apply_halation_um and the DIR-coupler
- * diffusion in model/couplers.cpp, with every Gaussian (including the 3-term
- * exponential-PSF mixture) evaluated by kernels/fast_blur.h in float32. The
+ * diffusion in model/couplers.cpp, using f32 planes. Films with the signed
+ * back-reflection PSF retain separate scatter and reflection and the reference
+ * YvV response above the FIR threshold (f64 feedback, f32 storage). The
  * weights, sigmas, order of the two halation steps and the renormalisation are
  * those of the exact pass.
  */
@@ -41,11 +42,13 @@ void diffuse_dir_correction_fast(double* correction, int w, int h, double size_p
 // with every 1D curve resampled on kCurveTableSamples uniform knots (f32) and
 // planar f32 buffers. Returns false (writing nothing) for curves it cannot
 // tabulate (a non-increasing exposure axis), so the caller runs the exact code.
+// If a valid row window is passed, only that output window is guaranteed.
 constexpr int kCurveTableSamples = 8192;
 bool develop_density_fast(const float* log_raw, int w, int h, const float* log_exposure,
                           const float* ndc, int n, bool positive_film,
                           const float gamma[3], const DirCouplersParams& dir,
-                          double pixel_size_um, float* density_out);
+                          double pixel_size_um, float* density_out,
+                          int need_row_begin = 0, int need_row_end = -1);
 
 }  // namespace fast
 }  // namespace spk

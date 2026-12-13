@@ -18,6 +18,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.CancellationSignal
 import com.argentroom.libraw.EmbeddedRawPreview
 import com.argentroom.libraw.RawDecoder
 import kotlin.math.max
@@ -32,9 +33,11 @@ internal object RawCameraPreview {
      * or null when there is none (or the provider gives no seekable file). Blocking; call on an
      * IO dispatcher.
      */
-    fun load(ctx: Context, uri: Uri, targetEdge: Int): Loaded? = runCatching {
-        ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+    fun load(ctx: Context, uri: Uri, targetEdge: Int, signal: CancellationSignal? = null): Loaded? = runCatching {
+        signal?.throwIfCanceled()
+        ctx.contentResolver.openFileDescriptor(uri, "r", signal)?.use { pfd ->
             val preview = RawDecoder.extractEmbeddedPreview(pfd.fd, targetEdge) ?: return@use null
+            signal?.throwIfCanceled()
             val bitmap = decodeJpeg(preview.jpeg, targetEdge) ?: return@use null
             Loaded(bitmap, orientationForLibRawFlip(preview.libRawFlip))
         }

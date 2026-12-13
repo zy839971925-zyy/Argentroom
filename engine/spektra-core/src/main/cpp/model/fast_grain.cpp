@@ -66,11 +66,24 @@ bool grain_fast_supported(const GrainParams& grain, double pixel_size_um) {
     return true;
 }
 
+void grain_input_rows(const GrainParams& grain, int height, int& begin, int& end) {
+    begin = 0;
+    end = height;
+    if (grain.need_row_begin < 0 || grain.need_row_begin >= grain.need_row_end ||
+        grain.need_row_end > height || !(grain.blur < kFastPyramidSigma)) return;
+    const int radius = grain.blur > 0.0 ? static_cast<int>(3.0 * grain.blur + 0.5) + 1 : 0;
+    begin = std::max(0, grain.need_row_begin - radius);
+    end = grain.need_row_end + std::min(height - grain.need_row_end, radius);
+}
+
 void apply_grain_fast(const float* density_cmy, int width, int height, const float* ndc,
                       const float* layers, int n, bool positive_film,
                       const double density_max_layers[9], double pixel_size_um,
                       const GrainParams& grain, float* out) {
-    const int npix = width * height;
+    int r0, r1;
+    grain_input_rows(grain, height, r0, r1);
+    const int rows = r1 - r0;
+    const int npix = width * rows;
 
     // Per-cell constants, exactly as apply_grain_to_density_layers derives them.
     double dmax_total[3] = {0, 0, 0};
@@ -142,15 +155,6 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
         }
     }
 
-    // Rows the caller needs (r5 band window); others are left at 0.
-    int r0 = 0, r1 = height;
-    {
-        int a = 0, b = height;
-        if (grain_layers_sample_window(density_max_layers, width, height, pixel_size_um, grain, &a, &b)) {
-            r0 = a;
-            r1 = b;
-        }
-    }
     float inv_k[kMaxPoissonIter + 2];
     for (int i = 1; i < kMaxPoissonIter + 2; ++i) inv_k[i] = 1.0f / static_cast<float>(i);
     inv_k[0] = 0.0f;
@@ -191,19 +195,17 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
     float* P[3] = {pl.get(), pl.get() + np, pl.get() + 2 * np};
     {
         ScopedGrainPhase _p(GrainPhase::Sampler);
-        parallel_for_weighted(0, height, static_cast<long long>(width) * 12, [&](int ylo, int yhi) {
+        parallel_for_weighted(0, rows, static_cast<long long>(width) * 12, [&](int ylo, int yhi) {
             for (int y = ylo; y < yhi; ++y) {
-                const size_t row = static_cast<size_t>(y) * width;
-                if (y < r0 || y >= r1) {
-                    for (int c = 0; c < 3; ++c) std::fill(P[c] + row, P[c] + row + width, 0.0f);
-                    continue;
-                }
+                // The plane is local but the density and the noise hash address
+                // the ORIGINAL band; cropping must not reseed even one grain.
+                const size_t row = static_cast<size_t>(r0 + y) * width;
                 for (int c = 0; c < 3; ++c) {
                     const ChannelTable& T = tab[c];
                     const float* __restrict mu = mom[c].mu.data();
                     const float* __restrict sd = mom[c].sd.data();
                     const unsigned char* __restrict sm = mom[c].small.data();
-                    float* __restrict o = P[c] + row;
+                    float* __restrict o = P[c] + static_cast<size_t>(y) * width;
                     const float lo = T.lo, sc = T.scale;
                     const float tmax = static_cast<float>(kGrainSamples - 1) - 1e-3f;
                     const uint32_t sdc = seed_c[c];
@@ -260,10 +262,11 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
             std::unique_ptr<float[]> tmp(new float[np]);
             const GaussTerm t{grain.blur, 1.0};
             for (int c = 0; c < 3; ++c) {
-                fast_multi_gauss_plane(P[c], width, height, 0.0f, &t, 1, tmp.get());
+                fast_multi_gauss_plane(P[c], width, rows, 0.0f, &t, 1, tmp.get());
                 std::memcpy(P[c], tmp.get(), np * sizeof(float));
             }
         }
+        out += static_cast<size_t>(r0) * width * 3;
         parallel_for(0, npix, [&](int lo, int hi) {
             for (int p = lo; p < hi; ++p) {
                 out[static_cast<size_t>(p) * 3] = P[0][p];
@@ -272,7 +275,6 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
             }
         });
     }
-    (void)npix;
 }
 
 }  // namespace fast

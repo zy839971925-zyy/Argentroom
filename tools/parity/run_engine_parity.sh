@@ -1,24 +1,12 @@
 #!/usr/bin/env bash
-# Local runner for the CI `engine-parity` job (.github/workflows/ci.yml).
-#
-# Builds and runs every host stage-parity test with the SAME argv the workflow
-# uses, so a local run is the same gate CI applies. Not itself a CI job — the
-# workflow remains the source of truth; keep the two in sync when tests are
-# added.
-#
-# Usage:  tools/parity/run_engine_parity.sh [build_dir]
-# Env:    JOBS=<n>   parallel compile jobs (default: CPU count)
-#
-# NOTE: a plain run reproduces the workflow's -O2 leg only. CI runs the same
-# tests TWICE, the second at the flags the engine actually ships with. To
-# reproduce that leg locally (measured green, and 20% larger codegen, so it is a
-# genuinely different binary rather than a no-op):
-#
+# A single stage-parity table for local checks, CI and release.
+# Usage: [JOBS=4] bash tools/parity/run_engine_parity.sh [build_dir]
+# The default leg uses -O2. For the shipping leg:
 #   SPK_PARITY_EXTRA_FLAGS="-O3 -ffast-math -fno-finite-math-only" \
 #     bash tools/parity/run_engine_parity.sh
-#
-# The flags land after this script's own -O2, and the last -O wins.
-set -uo pipefail
+# Extra optimization flags come last. Objects are shared only WITHIN a fresh
+# invocation, never across flag legs or different checkouts.
+set -euo pipefail
 shopt -s nullglob
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,7 +15,11 @@ ASSET="$ROOT/engine/spektra-core/src/main/assets/spektra"
 G="$ROOT/tools/parity/goldens"
 LUT="$ASSET/luts/spectral_upsampling/irradiance_xy_tc.npy"
 OUT="${1:-${TMPDIR:-/tmp}/spk-parity}"
-JOBS="${JOBS:-$( (nproc 2>/dev/null || sysctl -n hw.ncpu) )}"
+JOBS="${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
+if [[ ! $JOBS =~ ^[1-9][0-9]*$ ]]; then
+  echo "engine-parity: JOBS must be a positive integer" >&2
+  exit 2
+fi
 
 mkdir -p "$OUT"
 # Resolve to an absolute path BEFORE the cd below. A relative build_dir (as
@@ -48,12 +40,10 @@ DEF=(-DSPK_TEST_DIR="\"$CPP/tests\"")
 #   SPK_PARITY_EXTRA_SRC="/path/to/highway/hwy/*.cc" \
 #     bash tools/parity/run_engine_parity.sh
 #
-# This does not touch the (test, argv) table, so the CI drift check above still
-# compares like for like.
 read -r -a EXTRA_FLAGS <<< "${SPK_PARITY_EXTRA_FLAGS:-}"
 read -r -a EXTRA_SRC <<< "${SPK_PARITY_EXTRA_SRC:-}"
 
-# The (test, argv) table, mirroring the workflow's build_run calls in order.
+# The source of truth for the (test, argv) table. CI calls this script directly.
 TESTS=(
   "test_simulate_e2e|$ASSET|$G/scan_portra|tests/scan_portra_input_rgb.f64|$G"
   "test_filming|$ASSET/profiles/kodak_portra_400.json|$G/scan_portra|$LUT|tests/scan_portra_input_rgb.f64"
@@ -90,6 +80,7 @@ TESTS=(
   "test_tonecurve|$ASSET/profiles/kodak_portra_400.json|$G/scan_portra"
   "test_half"
   "test_pack_display"
+  "test_unpack_srgb"
   "test_bake_lut|$ASSET"
   "test_params_passthrough|$ASSET|tests/scan_portra_input_rgb.f64"
   "test_highlight_boost_e2e|$ASSET|$G/scan_portra_boost|tests/scan_portra_input_rgb.f64|$G"
@@ -101,8 +92,10 @@ TESTS=(
   "test_print_spatial_e2e|$ASSET|$G/print_portra_spatial|tests/scan_portra_input_rgb.f64|$G"
   "test_stage_timings|$ASSET"
   "test_band_render|$ASSET"
+  "test_band_partition"
   "test_band_seam_sweep|$ASSET"
   "test_fast_route|$ASSET"
+  "test_fast_windows|$ASSET"
   "test_grain|$G/scan_portra/film_density_cmy.spkvec|tests/grain_ref_density.spkvec"
   "test_grain_sublayer|$G/scan_portra/film_density_cmy.spkvec|tests/grain_sublayer_ref_density.spkvec|$ASSET/profiles/kodak_portra_400.json"
   "test_glare_sampler"
@@ -112,47 +105,73 @@ TESTS=(
 
 echo "engine-parity: ${#TESTS[@]} tests -> $OUT (jobs=$JOBS)"
 
-# Drift guard: the workflow is the source of truth. If a test is added there and
-# not here (or vice versa) this script would silently under-test, so fail loudly
-# on a count mismatch rather than reporting a green run over a stale table.
-WF="$ROOT/.github/workflows/ci.yml"
-if [ -f "$WF" ]; then
-  wf_count="$(grep -cE '^ *build_run ' "$WF" || true)"
-  if [ "$wf_count" -ne "${#TESTS[@]}" ]; then
-    echo "engine-parity: TABLE DRIFT — ci.yml runs $wf_count tests, this script ${#TESTS[@]}."
-    echo "  Sync tools/parity/run_engine_parity.sh with .github/workflows/ci.yml."
+# A new directory per invocation prevents stale objects or old executables from
+# turning a failed compile into a pass. Keep build logs and run output in OUT.
+OBJ=$(mktemp -d "$OUT/.engine-objects.XXXXXXXX")
+trap 'rm -f -- "$OBJ"/*.o; rmdir -- "$OBJ"' EXIT
+COMMON=(-std=c++17 -O2 -pthread -I. -I"$ROOT/tools/parity" "${DEF[@]}"
+        ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"})
+SRC+=(${EXTRA_SRC[@]+"${EXTRA_SRC[@]}"})
+objects=()
+fft_objects=()
+hook=-DSPK_FFT_CONVOLVE_TEST_HOOKS=1
+pids=()
+
+# Bash 3.2 on macOS has no wait -n. Throttle by the running count, then check
+# each child status explicitly: a bare 'wait' loses individual failures.
+track() {
+  pids+=("$1")
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 0.1; done
+}
+join_all() {
+  local pid failed=0
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+  done
+  pids=()
+  if [ "$failed" -ne 0 ]; then
+    echo "engine-parity: BUILD FAILURES" >&2
     exit 1
   fi
-fi
+}
+build() {
+  local log="$1" label="$2"
+  shift 2
+  if ! g++ "${COMMON[@]}" "$@" > "$log" 2>&1; then
+    echo "$label: FAIL (build)" >&2
+    sed -n '1,15p' "$log" >&2
+    return 1
+  fi
+}
 
-# --- compile (parallel) -----------------------------------------------------
-pids=()
+# All tests share the same engine. Only test_fft_convolve and the corresponding
+# implementation TU need the hook; retain normal linking order for both.
+for i in "${!SRC[@]}"; do
+  src="${SRC[$i]}"
+  obj="$OBJ/$i.o"
+  build "$OUT/engine-$i.build" "$src" -c "$src" -o "$obj" &
+  track "$!"
+  objects+=("$obj")
+  if [ "$src" = kernels/fft_convolve.cpp ]; then
+    obj="$OBJ/fft-hook.o"
+    build "$OUT/fft-hook.build" "$src (test hooks)" "$hook" -c "$src" -o "$obj" &
+    track "$!"
+  fi
+  fft_objects+=("$obj")
+done
+join_all
+
 for entry in "${TESTS[@]}"; do
   name="${entry%%|*}"
-  test_defs=()
-  if [ "$name" = "test_fft_convolve" ]; then
-    test_defs=(-DSPK_FFT_CONVOLVE_TEST_HOOKS=1)
+  if [ "$name" = test_fft_convolve ]; then
+    build "$OUT/$name.build" "$name" "$hook" "tests/$name.cpp" "${fft_objects[@]}" -o "$OUT/$name" &
+  else
+    build "$OUT/$name.build" "$name" "tests/$name.cpp" "${objects[@]}" -o "$OUT/$name" &
   fi
-  ( g++ -std=c++17 -O2 -pthread -I. -I"$ROOT/tools/parity" "${DEF[@]}" \
-      "${test_defs[@]}" \
-      ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
-      "tests/$name.cpp" "${SRC[@]}" ${EXTRA_SRC[@]+"${EXTRA_SRC[@]}"} \
-      -o "$OUT/$name" 2> "$OUT/$name.build" ) &
-  pids+=($!)
-  # Throttle without `wait -n` (absent from the bash 3.2 shipped on macOS).
-  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 0.2; done
+  track "$!"
 done
-wait
-
+join_all
 fail=0
-for entry in "${TESTS[@]}"; do
-  name="${entry%%|*}"
-  if [ ! -x "$OUT/$name" ]; then
-    echo "$name: FAIL (build)"; sed -n '1,15p' "$OUT/$name.build"; fail=1
-  fi
-done
-[ "$fail" -eq 0 ] || { echo "engine-parity: BUILD FAILURES"; exit 1; }
-
 # --- run --------------------------------------------------------------------
 for entry in "${TESTS[@]}"; do
   name="${entry%%|*}"
@@ -167,9 +186,11 @@ for entry in "${TESTS[@]}"; do
   elif [ ! -s "$OUT/$name.out" ]; then
     echo "$name: FAIL (no output)"; fail=1
   elif grep -qiE "FAIL" "$OUT/$name.out"; then
-    echo "$name: FAIL"; grep -iE "FAIL" "$OUT/$name.out" | head -n 6; fail=1
+    echo "$name: FAIL"; grep -im 6 "FAIL" "$OUT/$name.out"; fail=1
   else
     echo "$name: ok"
+    # Keep conditional toolchain-only reference skips visible in CI.
+    grep -iE "^SKIP( |:)" "$OUT/$name.out" || true
   fi
 done
 

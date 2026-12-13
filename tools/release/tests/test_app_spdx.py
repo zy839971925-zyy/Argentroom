@@ -181,7 +181,7 @@ class AppSpdxCliTest(unittest.TestCase):
         )
         self.assertTrue(
             document["documentNamespace"].startswith(
-                "https://github.com/thetechgeekko/Spektrafilm-android/spdx/app/"
+                "https://github.com/zy839971925-zyy/Argentroom/spdx/app/"
             )
         )
 

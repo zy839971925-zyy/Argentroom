@@ -4,6 +4,8 @@
  */
 package com.argentroom.app;
 
+import com.argentroom.app.diagnostics.Ticket139EditorTestBridge;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.Instrumentation;
@@ -52,6 +54,7 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
     private static final String TICKET177_PHASE_PREVIEW = "preview";
     private static final String TICKET177_PHASE_PRERENDER = "prerender";
     private static final String TICKET177_PHASE_PREPARE = "prepare";
+    private static final String TICKET177_PHASE_HDR_CODEC = "hdr-codec";
     private static final String ARG_TICKET177_CORPUS = "ticket177_corpus";
     private static final String ARG_TICKET177_SOURCE = "ticket177_source";
     private static final String ARG_TICKET177_RUNS = "ticket177_runs";
@@ -61,8 +64,10 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
     private static final String ARG_TICKET177_PARALLEL_POOL = "ticket177_parallel_pool";
     private static final String ARG_TICKET177_CHUNKS_PER_WORKER = "ticket177_chunks_per_worker";
     private static final String ARG_TICKET177_BYPASS_CACHE = "ticket177_bypass_cache";
-    // #148: measure the experimental Fast GPU export route ("1") instead of the exact CPU one.
+    // Backend, R6 math and noise are independent switches.
     private static final String ARG_TICKET177_GPU_EXPORT = "ticket177_gpu_export";
+    private static final String ARG_TICKET177_FAST_RENDER = "ticket177_fast_render";
+    private static final String ARG_TICKET177_FAST_NOISE = "ticket177_fast_noise";
     private static final String ARG_TICKET177_EXPECT_APP_SHA256 =
             "ticket177_expect_app_sha256";
 
@@ -95,7 +100,16 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
             final String rawPath = arguments.getString(ARG_TICKET158_RAW_PATH, "");
             final boolean ticket141Mode = arguments.containsKey(ARG_TICKET141_WIDTH)
                     || arguments.containsKey(ARG_TICKET141_FORCE_DENIAL);
-            if (ticket141Mode) {
+            if (TICKET177_PHASE_HDR_CODEC.equals(ticket177Phase)) {
+                require(!ticket141Mode && rawUri.isEmpty() && rawPath.isEmpty(),
+                        "HDR codec mode cannot be combined with a RAW or mask probe");
+                final String expectedApp = arguments.getString(
+                        ARG_TICKET177_EXPECT_APP_SHA256, "").trim().toLowerCase(Locale.ROOT);
+                require(isSha256(expectedApp),
+                        "ticket177_expect_app_sha256 must be exactly 64 hex digits");
+                results.putString("stream", Ticket177BenchmarkChecks.hdrCodec(
+                        getTargetContext(), expectedApp));
+            } else if (ticket141Mode) {
                 require(phase.isEmpty() && ticket139Phase.isEmpty() && ticket181Phase.isEmpty()
                                 && rawUri.isEmpty() && rawPath.isEmpty(),
                         "ticket #141 mode is mutually exclusive with other ticket modes");
@@ -243,15 +257,21 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
                 com.argentroom.engine.SpektraEngine.setParallelChunksPerWorker(chunksPerWorker);
                 final boolean gpuExport =
                         "1".equals(arguments.getString(ARG_TICKET177_GPU_EXPORT, "0"));
+                final boolean fastRender = "1".equals(arguments.getString(
+                        ARG_TICKET177_FAST_RENDER, gpuExport ? "1" : "0"));
+                final boolean fastNoise = "1".equals(arguments.getString(
+                        ARG_TICKET177_FAST_NOISE, gpuExport ? "1" : "0"));
+                require(!fastNoise || gpuExport, "fast noise requires a GPU export request");
                 final String benchStream = Ticket177BenchmarkChecks.run(
                         getTargetContext(), corpus, source, runs,
                         arguments.getString(ARG_TICKET177_CELLS, ""), expectedApp,
                         "1".equals(arguments.getString(ARG_TICKET177_BYPASS_CACHE, "0")),
-                        gpuExport);
+                        gpuExport, fastRender, fastNoise);
                 final String stream = "TICKET182_PARALLEL_POOL: mode=" + poolMode
                         + " chunks_per_worker=" + chunksPerWorker
                         + " workers=" + com.argentroom.engine.SpektraEngine.parallelPoolWorkers()
                         + "\nTICKET148_GPU_EXPORT: enabled=" + gpuExport
+                        + " fast_render=" + fastRender + " fast_noise=" + fastNoise
                         + "\n" + benchStream;
                 results.putString("stream", stream);
                 if (!stream.contains("TICKET177_BENCH: PASS\n")) {
@@ -335,7 +355,11 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
                                     ARG_TICKET158_RAW_PATH, "").isEmpty();
             final boolean ticket141Mode = arguments.containsKey(ARG_TICKET141_WIDTH)
                     || arguments.containsKey(ARG_TICKET141_FORCE_DENIAL);
-            final String marker = ticket141Mode
+            final boolean hdrCodec = TICKET177_PHASE_HDR_CODEC.equals(
+                    arguments.getString(ARG_TICKET177_PHASE, ""));
+            final String marker = hdrCodec
+                    ? "HDR_CODEC"
+                    : ticket141Mode
                     ? "TICKET141_MASK_MEMORY"
                     : rawMode
                     ? "TICKET158_RAW_RELEASE_R8"

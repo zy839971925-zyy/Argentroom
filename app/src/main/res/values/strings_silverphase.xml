@@ -14,6 +14,7 @@
     <string name="sp_blacks">Blacks</string>
     <string name="sp_bottom_left">Bottom left</string>
     <string name="sp_bottom_right">Bottom right</string>
+    <string name="sp_bw_paper_only">B&amp;W paper required</string>
     <string name="sp_cancel">Cancel</string>
     <string name="sp_center">Center</string>
     <string name="sp_center_weighted">Center weighted</string>
@@ -100,7 +101,7 @@
     <string name="sp_help_grain_softness">Smooths the grained density image, separately from particle size. 1× preserves the original softness; 0× disables this smoothing. Fine image texture can also soften.</string>
     <string name="sp_help_halation">Light reflected back into the emulsion by the film base, the source of halation. Follow film uses the selected film\'s own anti-halation layer; High, Medium and Low set a layer that lets through more or less halation; Off switches the stage out of the render.</string>
     <string name="sp_help_halation_strength">A multiplier on the chosen halation setting: 1× leaves it as chosen, up to 4× amplifies the reflection.</string>
-    <string name="sp_help_headroom">Estimates light lost in clipped highlights before film exposure. 0 EV uses the recorded light; applies to CineStill\'s default back-reflection model. Argentroom feathers the boosted area\'s edge (not upstream behaviour) so a phone JPEG\'s hard clip does not leave a step.</string>
+    <string name="sp_help_headroom">Estimates light lost where highlights clipped, before the film is exposed. Try 1 EV for a bright sky or 4 EV for small lights at night. At 0 EV, the original light can still form a halo. This cannot recover detail the camera did not record.</string>
     <string name="sp_help_highlight_expansion">Expands compressed highlight detail in the completed paper image, using the paper\'s measured tone map. Not available when the print is bypassed or on a black-and-white paper.</string>
     <string name="sp_help_hint">Long-press a name or tap ⓘ for help</string>
     <string name="sp_help_lens_diffusion">Simulates a diffusion filter in front of the camera lens, before film exposure. Separate from film halation.</string>
@@ -139,7 +140,7 @@
     <string name="sp_metering_exposure">Metering &amp; Exposure</string>
     <string name="sp_metering_mode">Metering Mode</string>
     <string name="sp_more_tools">More Tools (Android)…</string>
-    <string name="sp_more_tools_caption">Tools from Argentroom for Android that Silverphase iOS has no screen for; they edit the same recipe as the seven stages.</string>
+    <string name="sp_more_tools_caption">Edit this recipe.</string>
     <string name="sp_more_tools_title">More Tools</string>
     <string name="sp_negative_response">Negative Response</string>
     <string name="sp_no_cover">(no cover art; generic icon)</string>
@@ -177,6 +178,7 @@
     <string name="sp_scan_rendering">Scan Rendering</string>
     <string name="sp_scan_sharpening">Scan Sharpening</string>
     <string name="sp_scatter">Scatter</string>
+    <string name="sp_clear_search">Clear search</string>
     <string name="sp_search_materials">Search materials</string>
     <string name="sp_selected">Selected</string>
     <string name="sp_settings">Settings</string>

@@ -42,7 +42,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
- * The Gallery tab body: asks for photo access when the app has none, says so when the user
+ * The Gallery tab body: offers a single-photo picker before broader access, says so when the user
  * allowed only some photos (Android 14), else the phone's photos in the Library's grid with the
  * Library's sort, filter, search and view.
  */
@@ -52,6 +52,9 @@ internal fun GalleryTab(
     query: LibraryQuery,
     onQueryChange: (LibraryQuery) -> Unit,
     currentUri: String?,
+    onPickPhoto: () -> Unit,
+    onPickFile: () -> Unit,
+    onSlideshow: (List<LibraryEntry>) -> Unit,
     onOpen: (uri: Uri, frames: List<LibraryEntry>) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -78,21 +81,17 @@ internal fun GalleryTab(
         }
         Unit
     }
-    // C03: on first use the photo permission is asked for right away (once), instead of waiting
-    // for a tap on the Allow button; later refusals keep the explanatory screen and its button.
-    LaunchedEffect(state.access) {
-        if (state.access != GalleryAccess.NONE) return@LaunchedEffect
-        val prefs = ctx.getSharedPreferences("argentroom_gallery", android.content.Context.MODE_PRIVATE)
-        if (prefs.getBoolean("auto_asked", false)) return@LaunchedEffect
-        prefs.edit().putBoolean("auto_asked", true).apply()
-        ask.launch(PhoneGallery.permissions())
-    }
+    // Gallery composes behind onboarding too. Never request a permission from composition or
+    // onResume: the system picker grants just the selected item, and works after a denial.
     when {
-        state.access == GalleryAccess.NONE -> LibraryMessage(
-            title = stringResource(R.string.gallery_access_title),
-            body = stringResource(R.string.gallery_access_body),
-            action = stringResource(if (refused) R.string.gallery_open_settings else R.string.gallery_allow),
-            onAction = request,
+        state.access == GalleryAccess.NONE -> StudioStart(
+            onPickPhoto = onPickPhoto,
+            onPickFile = onPickFile,
+            secondaryAction = stringResource(
+                if (refused) R.string.studio_gallery_settings else R.string.studio_gallery_request,
+            ),
+            onSecondaryAction = request,
+            gallery = true,
         )
         state.failed -> LibraryMessage(
             title = stringResource(R.string.gallery_failed_title),
@@ -120,8 +119,9 @@ internal fun GalleryTab(
                 )
                 return@Column
             }
-            LibraryFindBar(query, onQueryChange)
             val shown = remember(state.entries, query) { applyLibraryQuery(state.entries, query) }
+            LaunchedEffect(shown) { vm.retainVisible(shown) }
+            LibraryFindBar(query, onQueryChange, onSlideshow = { onSlideshow(shown) }, hasFrames = shown.isNotEmpty())
             if (shown.isEmpty()) {
                 LibraryMessage(
                     title = stringResource(R.string.library_no_match_title),

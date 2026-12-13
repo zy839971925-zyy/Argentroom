@@ -15,10 +15,12 @@ import com.argentroom.engine.SpektraParams
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CancellationException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,6 +51,90 @@ class RenderPayloadCacheTest {
         val floats = buffer.asFloatBuffer()
         for (i in 0 until width * height * 3) floats.put(i, fill(i))
         return SimResult.fromExternalBuffer(buffer, width, height, ColorSpace.SRGB) { }
+    }
+
+    @Test fun idleReadinessMatchesExportWithoutLoadingAnyPixels() {
+        val bins = File(root, "payload.bin")
+        val meta = File(root, "payload.json")
+        val hour = 3_600_000L
+        val cases = listOf(
+            "fresh", "23h", "25h", "short", "extended", "empty", "no-meta", "no-pixels",
+            "invalid-json", "zero-width", "negative-height", "bytes", "color", "other-key",
+            "other-build", "old-during-stage", "staged-only", "staged-and-old",
+        )
+        for (case in cases) {
+            val normal = cache()
+            result(4, 3) { it * .125f }.use { assertTrue(normal.put("k", it)) }
+            assertTrue(normal.holds("k")) // warm the metadata memo before changing a file
+            val before = allocations
+            val request = if (case == "other-key" || case == "staged-and-old") "new" else "k"
+            val store = if (case == "other-build") cache("different") else normal
+            fun change(field: String, value: Any) {
+                meta.writeText(org.json.JSONObject(meta.readText()).put(field, value).toString())
+                assertTrue(meta.setLastModified(System.currentTimeMillis() - 100_000L))
+            }
+            when (case) {
+                "23h" -> assertTrue(meta.setLastModified(System.currentTimeMillis() - 23 * hour))
+                "25h" -> assertTrue(meta.setLastModified(System.currentTimeMillis() - 25 * hour))
+                "short" -> bins.writeBytes(bins.readBytes().copyOf(8))
+                "extended" -> bins.appendBytes(byteArrayOf(0))
+                "empty" -> bins.writeBytes(ByteArray(0))
+                "no-meta" -> assertTrue(meta.delete())
+                "no-pixels" -> assertTrue(bins.delete())
+                "invalid-json" -> meta.writeText("{ \"key\": \"k\"")
+                "zero-width" -> change("width", 0)
+                "negative-height" -> change("height", -3)
+                "bytes" -> change("bytes", 12L)
+                "color" -> change("color_space", "UNKNOWN")
+                "old-during-stage", "staged-and-old", "staged-only" -> {
+                    File(root, "payload.tmp").writeBytes(byteArrayOf(7))
+                    if (case == "staged-only") {
+                        assertTrue(meta.delete())
+                        assertTrue(bins.delete())
+                    }
+                }
+            }
+            val entries = root.listFiles().orEmpty().associate { it.name to it.length() }
+            val held = store.holds(request)
+            assertEquals("no pixel allocation: $case", before, allocations)
+            assertEquals("read-only probe: $case", entries, root.listFiles().orEmpty().associate { it.name to it.length() })
+            val restored = store.get(request)?.use { it.width == 4 && it.height == 3 } == true
+            val expected = case in setOf("fresh", "23h", "old-during-stage")
+            assertEquals("actual restore: $case", expected, restored)
+            assertEquals("idle readiness: $case", restored, held)
+            assertEquals(allocations, releases)
+            if (case in setOf("other-key", "other-build", "staged-and-old")) {
+                requireNotNull(normal.get("k")).close()
+            }
+        }
+    }
+
+    @Test
+    fun cancelledRestoreReleasesThePrivateCopyButKeepsThePayload() {
+        val c = cache()
+        result(1024, 512) { 0.125f }.use { assertTrue(c.put("k", it)) }
+        var checks = 0
+        assertThrows(CancellationException::class.java) { c.get("k") { ++checks >= 3 } }
+        assertEquals(1, allocations)
+        assertEquals(1, releases)
+        requireNotNull(c.get("k")).use { assertEquals(1024, it.width) }
+        assertEquals(2, allocations)
+        assertEquals(2, releases)
+    }
+
+    @Test
+    fun cancelledReplacementLeavesThePreviousRenderAndNoStage() {
+        val c = cache()
+        result(3, 2) { 0.125f }.use { assertTrue(c.put("first", it)) }
+        result(1024, 512) { 0.5f }.use { candidate ->
+            var checks = 0
+            assertThrows(CancellationException::class.java) {
+                c.put("new", candidate) { ++checks >= 3 }
+            }
+        }
+        assertTrue(!File(root, "payload.tmp").exists())
+        assertNull(c.get("new"))
+        requireNotNull(c.get("first")).use { assertEquals(3, it.width) }
     }
 
     @Test

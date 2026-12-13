@@ -65,7 +65,7 @@ internal class EditorScreenState {
 
     // The rendered preview and the compare "before" frame.
     val previewState: MutableState<Bitmap?> = mutableStateOf(null)
-    val beforePreviewState: MutableState<Bitmap?> = mutableStateOf(null)
+    val beforePreviewState: MutableState<OriginalPreview?> = mutableStateOf(null)
 
     /**
      * The published preview when it was rendered WITHOUT the engine crop (the Crop tab's render),
@@ -75,7 +75,6 @@ internal class EditorScreenState {
     val cropFreePreviewState: MutableState<Bitmap?> = mutableStateOf(null)
     val previewBusyState: MutableState<Boolean> = mutableStateOf(false)
     val decodingState: MutableState<Boolean> = mutableStateOf(false)
-    val lastRenderMsState: MutableState<Long?> = mutableStateOf(null)
     val renderErrState: MutableState<String?> = mutableStateOf(null)
     val previewTickState: MutableIntState = mutableIntStateOf(0)
 
@@ -113,8 +112,8 @@ internal class EditorScreenState {
     val liveCursorMutatedState: MutableState<Boolean> = mutableStateOf(false)
     // Hold Undo: the whole history as a named list (timeline, index of the live state).
     val historySheetState: MutableState<Pair<List<EditSnapshot>, Int>?> = mutableStateOf(null)
-    // Photo info sheet, read on demand for the photo on screen.
-    val photoInfoState: MutableState<PhotoInfo?> = mutableStateOf(null)
+    // Original-size and on-demand metadata belong to this source, not every use of its URI.
+    val metadataEpoch: MutableLongState = mutableLongStateOf(0L)
     val pendingPresetExportState: MutableState<String?> = mutableStateOf(null)
     // What the running export rendered, so Share stays current until the next edit.
     val exportBaselineState: MutableState<Pair<EditSnapshot, Category?>?> = mutableStateOf(null)
@@ -130,6 +129,7 @@ internal class EditorScreenState {
 
     /** Retire every source-derived resource before committing a different source identity. */
     fun retireSourceResources(zoom: EditorZoomController) {
+        metadataEpoch.longValue++
         publicationGate.invalidate()
         sourceCache.invalidate()
         zoomSourceCache.invalidate()

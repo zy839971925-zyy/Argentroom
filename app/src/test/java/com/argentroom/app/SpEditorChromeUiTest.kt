@@ -1,0 +1,162 @@
+/* Argentroom — real phone controls, accessible shortcuts and cancellation. GPL-3.0-or-later. */
+package com.argentroom.app
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.argentroom.app.editor.CompareSlider
+import com.argentroom.app.silverphase.*
+import com.argentroom.app.ui.SpektraTheme
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp-port-mdpi")
+class SpEditorChromeUiTest {
+    @get:Rule(order = 0) val hostActivity = ComposeHostActivityRule()
+    @get:Rule(order = 1) val compose = createComposeRule()
+
+    private val resources get() = RuntimeEnvironment.getApplication().resources
+    private fun action(id: Int) = compose.onNodeWithContentDescription(resources.getString(id))
+
+    @Before fun bind() = SpText.bind(resources)
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h600dp-port-mdpi")
+    fun historyAndCompareHaveDistinct48DpActionsEvenAt320() {
+        val history = mutableListOf<String>()
+        val peeks = mutableListOf<Boolean>()
+        var comparing by mutableStateOf(false)
+        var visible by mutableStateOf(true)
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(LocalSpReduceMotion provides true) {
+                    if (visible) SpEditorTopBar(
+                        onBack = {}, exportVisible = true, exportEnabled = true, onExport = {},
+                        onMenu = {}, onMenuOrigin = {}, onExportOrigin = {},
+                        actions = SpQuickActions(
+                            canUndo = true, canRedo = false, compareEnabled = true, comparing = comparing,
+                            onUndo = { history += "undo" }, onRedo = { history += "redo" },
+                            onHistory = { history += "timeline" }, onCompare = { comparing = !comparing },
+                            onPeekOriginal = { peeks += it },
+                        ),
+                    )
+                }
+            }
+        }
+        val buttons = listOf(R.string.sp_back_to_library, R.string.sp_undo, R.string.sp_redo,
+            R.string.sp_compare_original, R.string.sp_export, R.string.sp_menu)
+        val bounds = buttons.map { action(it).assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot }
+        val minTouch = with(compose.density) { 48.dp.toPx() } - .5f
+        assertTrue(bounds.all { it.width >= minTouch && it.height >= minTouch })
+        assertTrue(bounds.zipWithNext().none { it.first.overlaps(it.second) })
+        action(R.string.sp_undo).performClick().performSemanticsAction(SemanticsActions.OnLongClick)
+        action(R.string.sp_redo).assertIsNotEnabled()
+        assertEquals(listOf("undo", "timeline"), history)
+        val compare = action(R.string.sp_compare_original)
+        compare.assertIsOff().performClick().assertIsOn()
+        // A screen-reader long click has no Release and must not leave the original latched.
+        compare.performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.runOnIdle { assertEquals(listOf(true, false), peeks); peeks.clear() }
+        compare.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(900)
+        compose.runOnIdle { assertEquals(listOf(true), peeks); visible = false }
+        compose.waitForIdle()
+        assertEquals(listOf(true, false), peeks)
+        assertTrue("A hold cannot toggle split compare", comparing)
+    }
+
+    @Test fun fixedRailCommitsOnceAndDoesNotSelectOnCancel() {
+        val selected = mutableListOf<SpStage>()
+        compose.setContent {
+            SpProcessTabs(SpStage.FILM, true, false, { selected += it }, Modifier.testTag("rail"))
+        }
+        action(R.string.sp_stage_film).assertIsSelected()
+        val rail = compose.onNodeWithTag("rail")
+        rail.performTouchInput { down(centerLeft); moveTo(center); cancel() }
+        compose.runOnIdle { assertTrue(selected.isEmpty()) }
+        rail.performTouchInput { down(center); moveTo(centerRight); up() }
+        compose.runOnIdle { assertEquals(listOf(SpStage.FILM_EDGE), selected) }
+        action(R.string.sp_stage_geometry).performClick()
+        compose.runOnIdle { assertEquals(listOf(SpStage.FILM_EDGE, SpStage.GEOMETRY), selected) }
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    fun largeTextRailCanReachEveryStageWithFullSemantics() {
+        var selected by mutableStateOf<SpStage?>(SpStage.FILM)
+        compose.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, 2f), LocalSpReduceMotion provides true) {
+                SpProcessTabs(selected, true, true, { selected = it })
+            }
+        }
+        for (stage in SpStage.entries) {
+            val tab = action(stage.titleRes)
+            tab.performScrollTo().assertIsDisplayed().assertHasClickAction().performClick()
+            tab.assertIsSelected()
+            val bounds = tab.fetchSemanticsNode().touchBoundsInRoot
+            assertTrue(bounds.width >= with(compose.density) { 48.dp.toPx() } - .5f)
+            assertEquals(stage, selected)
+        }
+    }
+
+    @Test fun peekingSurvivesRecompositionAndEndsOnDisable() {
+        var enabled by mutableStateOf(true)
+        var generation by mutableStateOf(0)
+        val events = mutableListOf<Pair<Int, Boolean>>()
+        compose.setContent {
+            val captured = generation
+            Box(Modifier.size(280.dp).testTag("canvas").spHoldToCompare(enabled) { events += captured to it })
+        }
+        val canvas = compose.onNodeWithTag("canvas")
+        canvas.performTouchInput { down(center); moveTo(topLeft); up() }
+        compose.mainClock.advanceTimeBy(320)
+        assertTrue(events.isEmpty())
+        canvas.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(320)
+        compose.runOnIdle { assertEquals(listOf(0 to true), events); generation = 1 }
+        compose.runOnIdle { enabled = false }
+        compose.waitForIdle()
+        assertEquals(listOf(0 to true, 1 to false), events)
+        canvas.performTouchInput { up() }
+        assertEquals(2, events.size)
+    }
+
+    @Test fun splitIsAdjustableAndSurvivesAFullOriginalPeek() {
+        val before = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888)
+        val after = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888)
+        var peek by mutableStateOf(false)
+        compose.setContent { Box(Modifier.fillMaxSize()) { CompareSlider(before, after, showOriginal = peek) } }
+        val slider = action(R.string.tool_viewer_compare_desc)
+        fun position() = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        assertEquals(.5f, position(), .001f)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.23f)) }
+        assertEquals(.23f, position(), .001f)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertFalse(it(Float.NaN)) }
+        compose.runOnIdle { peek = true }
+        action(R.string.sp_state_original).assertIsDisplayed()
+        compose.runOnIdle { peek = false }
+        assertEquals(.23f, position(), .001f)
+        slider.performTouchInput { click(centerRight) }
+        assertTrue(position() > .95f)
+    }
+}

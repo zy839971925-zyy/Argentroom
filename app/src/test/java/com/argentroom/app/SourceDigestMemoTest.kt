@@ -9,8 +9,11 @@ package com.argentroom.app
 import com.argentroom.app.export.*
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -36,6 +39,53 @@ class SourceDigestMemoTest {
         assertEquals(expected, memo.of(f))
         assertEquals(expected, memo.of(f))
         assertEquals(1, memo.fullDigests)
+    }
+
+    @Test fun sameSecondMiddleRewriteDetectedByChangeNanos() {
+        val f = file(384 * 1024)
+        val memo = SourceDigestMemo()
+        val first = statOf(f).copy(changeNanos = 3)
+        val old = memo.digest(f.path, { first }, { f.inputStream() })
+        RandomAccessFile(f, "rw").use { file ->
+            file.seek(190 * 1024L)
+            file.write(99)
+        }
+        val updated = memo.digest(f.path, { first.copy(changeNanos = 4) }, { f.inputStream() })
+        assertNotEquals(old, updated)
+        assertEquals(ExportCacheKey.digestFile(f), updated)
+    }
+
+    @Test fun nonSeekingProviderUsesBoundedBulkReads() {
+        val f = file(2 * 1024 * 1024)
+        var reads = 0
+        val memo = SourceDigestMemo()
+        fun open() = object : java.io.FilterInputStream(f.inputStream()) {
+            override fun skip(n: Long): Long = 0
+            override fun read(): Int = error("must not perform a byte-by-byte scan")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                reads++
+                return super.read(b, off, len)
+            }
+        }
+        val digest = memo.digest(f.path, { statOf(f) }, ::open)
+        assertEquals(ExportCacheKey.digestFile(f), digest)
+        assertTrue("unbounded provider reads: $reads", reads in 1..128)
+    }
+
+    @Test fun cancellationDuringFullDigestClosesTheProviderAndDoesNotMemoize() {
+        val f = file(384 * 1024)
+        var closed = false
+        var checks = 0
+        val memo = SourceDigestMemo()
+        val input = object : java.io.FilterInputStream(f.inputStream()) {
+            override fun close() { closed = true; super.close() }
+        }
+        assertThrows(CancellationException::class.java) {
+            memo.digest(f.path, { null }, { input }) { ++checks >= 4 }
+        }
+        assertTrue(closed)
+        assertEquals(ExportCacheKey.digestFile(f), memo.of(f))
+        assertEquals(2, memo.fullDigests)
     }
 
     @Test fun headChangeWithSameStatIsDetected() {

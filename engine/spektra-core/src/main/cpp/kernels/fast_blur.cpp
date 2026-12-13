@@ -50,65 +50,15 @@ void kernel_1d(double sigma, std::vector<float>* k, int* radius) {
     *radius = r;
 }
 
-// Separable FIR, src -> dst (may alias), reflect edges.
-void fir_plane(const float* src, int w, int h, double sigma, float* dst) {
-    std::vector<float> K;
-    int r = 0;
-    if (sigma > 0.0) kernel_1d(sigma, &K, &r);
-    if (r == 0) {
-        if (dst != src) std::memcpy(dst, src, sizeof(float) * static_cast<size_t>(w) * h);
-        return;
-    }
-    std::unique_ptr<float[]> tmp(new float[static_cast<size_t>(w) * h]);
-    float* T = tmp.get();
-    const float* Kp = K.data();
-    // Vertical pass.
-    parallel_for_weighted(0, h, w, [&](int lo, int hi) {
-        for (int i = lo; i < hi; ++i) {
-            float* trow = T + static_cast<size_t>(i) * w;
-            {
-                const float* s0 = src + static_cast<size_t>(reflect(i - r, h)) * w;
-                const float k0 = Kp[0];
-                for (int j = 0; j < w; ++j) trow[j] = k0 * s0[j];
-            }
-            for (int k = 1; k <= 2 * r; ++k) {
-                const float* s = src + static_cast<size_t>(reflect(i - r + k, h)) * w;
-                const float kw = Kp[k];
-                for (int j = 0; j < w; ++j) trow[j] += kw * s[j];
-            }
-        }
-    });
-    // Horizontal pass through a reflected row buffer.
-    parallel_for_weighted(0, h, w, [&](int lo, int hi) {
-        std::vector<float> pad(static_cast<size_t>(w + 2 * r));
-        for (int i = lo; i < hi; ++i) {
-            const float* trow = T + static_cast<size_t>(i) * w;
-            for (int j = 0; j < w + 2 * r; ++j) pad[static_cast<size_t>(j)] = trow[reflect(j - r, w)];
-            float* orow = dst + static_cast<size_t>(i) * w;
-            const float* pp = pad.data();
-            {
-                const float k0 = Kp[0];
-                for (int j = 0; j < w; ++j) orow[j] = k0 * pp[j];
-            }
-            for (int k = 1; k <= 2 * r; ++k) {
-                const float kw = Kp[k];
-                const float* q = pp + k;
-                for (int j = 0; j < w; ++j) orow[j] += kw * q[j];
-            }
-        }
-    });
-}
-
-// dst (+)= alpha*src + sum_t weight_t * FIR(sigma_t)(src), all terms at full
-// resolution, processed in row strips so the vertical-pass rows and the
-// horizontal temp stay in cache. accumulate=false overwrites dst. src and dst
-// must not alias.
+// Strip-fused separable FIR at one resolution. Vertical and horizontal
+// intermediates stay in cache. src and dst must not alias.
+enum class StripInit { ScaleSource, BaseAndIdentity, Zero };
 void fir_multi_strip(const float* src, int w, int h, float alpha,
-                     const std::vector<std::pair<double, double>>& terms, bool accumulate,
+                     const std::vector<std::pair<double, double>>& terms, StripInit init,
                      float* dst) {
     struct K { std::vector<float> k; int r; float wt; };
     std::vector<K> ks;
-    float alpha_eff = alpha;
+    float alpha_eff = init == StripInit::BaseAndIdentity ? 0.0f : alpha;
     for (const auto& t : terms) {
         K k;
         if (t.first > 0.0) kernel_1d(t.first, &k.k, &k.r); else { k.r = 0; k.k.assign(1, 1.0f); }
@@ -130,7 +80,14 @@ void fir_multi_strip(const float* src, int w, int h, float alpha,
             for (int y = y0; y < y1; ++y) {
                 float* orow = dst + static_cast<size_t>(y) * w;
                 const float* srow = src + static_cast<size_t>(y) * w;
-                if (accumulate) {
+                if (init == StripInit::Zero) {
+                    // Coarse levels have only positive-radius kernels. As before,
+                    // start their sum at +0, even for signed input or negative taps.
+                    std::fill(orow, orow + w, 0.0f);
+                } else if (init == StripInit::BaseAndIdentity) {
+                    // Keep the two multiplies separate, as in the original
+                    // two-pass version; combining the weights changes rounding.
+                    for (int x = 0; x < w; ++x) orow[x] = alpha * srow[x];
                     for (int x = 0; x < w; ++x) orow[x] += alpha_eff * srow[x];
                 } else {
                     for (int x = 0; x < w; ++x) orow[x] = alpha_eff * srow[x];
@@ -246,11 +203,40 @@ int pick_level(double sigma, int w, int h) {
     return L;
 }
 
+double level_sigma(double sigma, int level) {
+    if (!level) return sigma;
+    const double var = sigma * sigma - (std::pow(4.0, level) - 1.0) / 3.0;
+    return std::sqrt(std::max(var, 0.0)) / std::pow(2.0, level);
+}
+
 }  // namespace
+
+void fast_multi_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
+                           int& begin, int& end) {
+    const auto whole = [&]() { begin = 0; end = h; };
+    if (begin < 0 || begin >= end || end > h || w <= 0) return whole();
+    int reach = 0, phase = 1;
+    for (int t = 0; t < nterms; ++t) {
+        if (terms[t].weight == 0.0) continue;
+        const double sigma = terms[t].sigma;
+        if (!(sigma > 0.0)) continue;
+        const int l = pick_level(sigma, w, h);
+        const int f = 1 << l;
+        // In full rows: radius * f for the FIR, < 2*f of bilinear
+        // ancestors, and < f of box-down footprint. Round outward.
+        const double rows = (3.0 * level_sigma(sigma, l) + 3.5) * f;
+        if (!(rows < h)) return whole();
+        reach = std::max(reach, static_cast<int>(std::ceil(rows)));
+        phase = std::max(phase, f);
+    }
+    begin = std::max(0, begin - reach) / phase * phase;
+    end += std::min(h - end, reach);
+    // Even the deepest level must still pass pick_level's size gate.
+    if (phase > 1 && end - begin < 16 * phase) return whole();
+}
 
 void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
                             const GaussTerm* terms, int nterms, float* dst) {
-    const size_t np = static_cast<size_t>(w) * h;
     int Lmax = 0;
     std::vector<int> lev(static_cast<size_t>(std::max(nterms, 0)));
     for (int t = 0; t < nterms; ++t) {
@@ -268,50 +254,40 @@ void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
         down2(U.view, U.w, U.h, L.data.get(), L.w, L.h);
         L.view = L.data.get();
     }
-    // Accumulators; level 0 is dst.
-    std::vector<std::unique_ptr<float[]>> A(static_cast<size_t>(Lmax + 1));
-    parallel_for_weighted(0, h, w, [&](int lo, int hi) {
-        for (size_t i = static_cast<size_t>(lo) * w; i < static_cast<size_t>(hi) * w; ++i)
-            dst[i] = alpha * src[i];
-    });
-    for (int l = 1; l <= Lmax; ++l) {
-        const size_t n = static_cast<size_t>(P[static_cast<size_t>(l)].w) * P[static_cast<size_t>(l)].h;
-        A[static_cast<size_t>(l)].reset(new float[n]);
-        std::fill(A[static_cast<size_t>(l)].get(), A[static_cast<size_t>(l)].get() + n, 0.0f);
-    }
-    // Level-0 terms: one strip-fused pass over the full-resolution plane.
-    {
-        std::vector<std::pair<double, double>> t0;
-        for (int t = 0; t < nterms; ++t)
-            if (lev[static_cast<size_t>(t)] == 0) t0.push_back({terms[t].sigma, terms[t].weight});
-        if (!t0.empty()) {
-            fir_multi_strip(src, w, h, 0.0f, t0, /*accumulate=*/true, dst);
-        }
-    }
-    std::unique_ptr<float[]> scratch;
-    for (int t = 0; t < nterms; ++t) {
-        const int l = lev[static_cast<size_t>(t)];
-        if (l <= 0) continue;
-        const Level& L = P[static_cast<size_t>(l)];
+    // Accumulate each level directly in strips, in the original term order.
+    // A level depends on its own source and only the next coarser result.
+    // Avoid a full-plane scratch allocation and two sweeps per coarse term,
+    // and release each source and accumulator as soon as it is consumed.
+    std::unique_ptr<float[]> coarse;
+    for (int l = Lmax; l >= 0; --l) {
+        Level& L = P[static_cast<size_t>(l)];
         const size_t n = static_cast<size_t>(L.w) * L.h;
-        if (!scratch) scratch.reset(new float[np]);
-        const double var = terms[t].sigma * terms[t].sigma - (std::pow(4.0, l) - 1.0) / 3.0;
-        const double sl = std::sqrt(std::max(var, 0.0)) / std::pow(2.0, l);
-        fir_plane(L.view, L.w, L.h, sl, scratch.get());
-        float* acc = l == 0 ? dst : A[static_cast<size_t>(l)].get();
-        const float wt = static_cast<float>(terms[t].weight);
-        const float* sp = scratch.get();
-        parallel_for_weighted(0, L.h, L.w, [&](int lo, int hi) {
-            for (size_t i = static_cast<size_t>(lo) * L.w; i < static_cast<size_t>(hi) * L.w; ++i)
-                acc[i] += wt * sp[i];
-        });
-        (void)n;
-    }
-    for (int l = Lmax; l >= 1; --l) {
-        const Level& L = P[static_cast<size_t>(l)];
-        const Level& U = P[static_cast<size_t>(l - 1)];
-        float* up = l - 1 == 0 ? dst : A[static_cast<size_t>(l - 1)].get();
-        up2_add(A[static_cast<size_t>(l)].get(), L.w, L.h, up, U.w, U.h);
+        std::unique_ptr<float[]> storage(l ? new float[n] : nullptr);
+        float* acc = l ? storage.get() : dst;
+        std::vector<std::pair<double, double>> local;
+        for (int t = 0; t < nterms; ++t) {
+            if (lev[static_cast<size_t>(t)] != l) continue;
+            local.emplace_back(level_sigma(terms[t].sigma, l), terms[t].weight);
+        }
+        if (l) {
+            // pick_level ensures a coarse kernel has positive radius.
+            if (local.empty()) std::fill(acc, acc + n, 0.0f);
+            else fir_multi_strip(L.view, L.w, L.h, 0.0f, local, StripInit::Zero, acc);
+            L.data.reset();
+            L.view = nullptr;
+        } else if (local.empty()) {
+            parallel_for_weighted(0, h, w, [&](int lo, int hi) {
+                for (size_t i = static_cast<size_t>(lo) * w; i < static_cast<size_t>(hi) * w; ++i)
+                    dst[i] = alpha * src[i];
+            });
+        } else {
+            fir_multi_strip(src, w, h, alpha, local, StripInit::BaseAndIdentity, dst);
+        }
+        if (coarse) {
+            const Level& C = P[static_cast<size_t>(l + 1)];
+            up2_add(coarse.get(), C.w, C.h, acc, L.w, L.h);
+        }
+        coarse = std::move(storage);
     }
 }
 
@@ -320,7 +296,7 @@ void fast_gauss_plane(float* img, int w, int h, double sigma) {
     if (pick_level(sigma, w, h) == 0) {
         std::unique_ptr<float[]> src(new float[static_cast<size_t>(w) * h]);
         std::memcpy(src.get(), img, sizeof(float) * static_cast<size_t>(w) * h);
-        fir_multi_strip(src.get(), w, h, 0.0f, {{sigma, 1.0}}, /*accumulate=*/false, img);
+        fir_multi_strip(src.get(), w, h, 0.0f, {{sigma, 1.0}}, StripInit::ScaleSource, img);
         return;
     }
     std::unique_ptr<float[]> src(new float[static_cast<size_t>(w) * h]);

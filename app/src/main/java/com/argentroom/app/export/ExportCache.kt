@@ -31,6 +31,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import org.json.JSONObject
 
 /**
@@ -70,18 +71,20 @@ internal class ExportCache(
     private fun metaFile(key: String) = File(root, "$key.json")
 
     /**
-     * The entry for [key], or null for any doubt whatsoever. Never throws: a cache is an
-     * optimization, and a failure to read one must degrade to a normal render.
+     * Read failures degrade to a miss. Cancellation is neither a miss nor corruption:
+     * propagate it without evicting the validated container or launching a fresh render.
      */
-    fun get(key: String): ExportCacheEntry? = synchronized(lock) {
-        runCatching { readValidated(key) }.getOrElse { failure ->
+    fun get(key: String, isCancelled: () -> Boolean = { false }): ExportCacheEntry? = synchronized(lock) {
+        runCatching { readValidated(key, isCancelled) }.getOrElse { failure ->
+            if (failure is CancellationException) throw failure
             log("cache read failed for $key; treating as a miss", failure)
             discard(key)
             null
         }
     }
 
-    private fun readValidated(key: String): ExportCacheEntry? {
+    private fun readValidated(key: String, isCancelled: () -> Boolean): ExportCacheEntry? {
+        if (isCancelled()) throw CancellationException("export cache lookup cancelled")
         val payload = payloadFile(key)
         val meta = metaFile(key)
         // Metadata is renamed last, so its absence means the write never completed.
@@ -100,7 +103,7 @@ internal class ExportCache(
             return discardAnd(key, "age ${age}ms outside the budget")
         }
         val recordedDigest = parsed.optString("sha256")
-        val actualDigest = digestOf(payload)
+        val actualDigest = digestOf(payload, isCancelled)
         if (!recordedDigest.equals(actualDigest, ignoreCase = true)) {
             return discardAnd(key, "payload digest mismatch")
         }
@@ -258,11 +261,12 @@ internal class ExportCache(
         }
     }
 
-    private fun digestOf(file: File): String {
+    private fun digestOf(file: File, isCancelled: () -> Boolean): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { source ->
             val buffer = ByteArray(DEFAULT_BUFFER)
             while (true) {
+                if (isCancelled()) throw CancellationException("export cache validation cancelled")
                 val read = source.read(buffer)
                 if (read <= 0) break
                 digest.update(buffer, 0, read)

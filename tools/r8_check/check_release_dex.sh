@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# JVM descriptors below must contain literal $ for nested classes and synthetic bridges.
+# shellcheck disable=SC2016
 # Argentroom for Android — assert the R8-minified dex still contains every
 # member required across JNI and the separately packaged AndroidTest boundary.
 # Port of spektrafilm (GPLv3) by Andrea Volpato — film modeling powered by spektrafilm.
@@ -26,8 +28,9 @@
 #
 # USAGE
 #   tools/r8_check/check_release_dex.sh <path-to-minified.apk> [build-tools-dir]
-# In CI, run it after :app:assembleRelease (see .github/workflows/r8-smoke.yml).
+# In CI, run it after :app:assembleRelease (see .github/workflows/release.yml).
 set -euo pipefail
+shopt -s nullglob
 
 APK="${1:-}"
 BT="${2:-${ANDROID_HOME:-/opt/android-sdk}/build-tools/36.0.0}"
@@ -38,8 +41,14 @@ BT="${2:-${ANDROID_HOME:-/opt/android-sdk}/build-tools/36.0.0}"
 # because a silent absence shipped.
 if [ -z "$APK" ]; then
     GUESS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/app/build/outputs/apk/release"
-    APK=$(ls -1 "$GUESS"/*.apk 2>/dev/null | head -1 || true)
-    [ -n "$APK" ] && echo "no APK given; using $APK"
+    candidates=("$GUESS"/*.apk)
+    if [ "${#candidates[@]}" -gt 1 ]; then
+        echo "FAIL: multiple release APKs; pass the intended candidate explicitly"
+        exit 2
+    elif [ "${#candidates[@]}" -eq 1 ]; then
+        APK="${candidates[0]}"
+        echo "no APK given; using $APK"
+    fi
 fi
 [ -n "$APK" ] || { echo "usage: $0 <apk> [build-tools-dir]"; echo "  (and no APK found under app/build/outputs/apk/release/ to fall back on)"; exit 2; }
 [ -f "$APK" ] || { echo "FAIL: no such APK: $APK"; exit 2; }
@@ -57,11 +66,11 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 unzip -oq "$APK" 'classes*.dex' -d "$WORK"
-DEXES=$(ls "$WORK"/classes*.dex 2>/dev/null || true)
-[ -n "$DEXES" ] || { echo "FAIL: no classes*.dex inside $APK"; exit 2; }
+DEXES=("$WORK"/classes*.dex)
+[ "${#DEXES[@]}" -gt 0 ] || { echo "FAIL: no classes*.dex inside $APK"; exit 2; }
 
 DUMP="$WORK/dump.txt"
-for d in $DEXES; do "$DEXDUMP" "$d" >> "$DUMP"; done
+for d in "${DEXES[@]}"; do "$DEXDUMP" "$d" >> "$DUMP"; done
 [ -s "$DUMP" ] || { echo "FAIL: dexdump produced no output — the parse below would be vacuous"; exit 2; }
 
 # Guard against source drift: if spektra_jni.cpp starts crossing a kotlin type
@@ -80,107 +89,22 @@ if [ -f "$JNI" ]; then
     fi
 fi
 
-# Assert a class/member exists in the exact shape used at runtime. Isolating a
-# class and pairing each member name with its own type/prototype prevents an
-# R8-strengthened return type from falsely passing a name-only check.
-rc=0
-class_block() {
-    local desc="$1"
-    awk -v d="Class descriptor  : '$desc'" '
-        index($0, d) { inblk=1; next }
-        inblk && /Class descriptor  :/ { exit }
-        inblk { print }' "$DUMP"
-}
-
+# Record requirements first. Searching the entire dump once per getter, overload
+# and superclass made this gate scale with the product of app size and ABI size.
+# The verifier pairs names with their own type and section in one pass. The
+# Kotlin multifile facades below need superclass edges, not declared methods.
+BOUNDARIES="$WORK/boundaries.tsv"
 check_class() {
-    local desc="$1" block
-    block=$(class_block "$desc")
-    if [ -z "$block" ]; then
-        echo "FAIL: class $desc not found in the dex at all (parse failure, or R8 removed the whole class)"
-        rc=1
-        return
-    fi
-    echo "  ok   $desc class"
+    printf '%s\tclass\n' "$1" >> "$BOUNDARIES"
 }
-
-class_superclass() {
-    local desc="$1" block
-    block=$(class_block "$desc")
-    sed -n "s/^[[:space:]]*Superclass[[:space:]]*: '\([^']*\)'.*/\1/p" <<< "$block"
-}
-
-# Kotlin multifile facades in the locked stdlib are intentionally empty. Calls
-# to their static owner resolve through the generated superclass chain, so a
-# declaring-member-only check on the facade would be a false failure.
-check_superclass_ancestor() {
-    local child="$1" ancestor="$2" current="$1" parent steps=0
-    while [ "$steps" -lt 32 ]; do
-        parent=$(class_superclass "$current")
-        if [ -z "$parent" ]; then
-            echo "  FAIL $child superclass ancestor $ancestor  <-- hierarchy ended at $current"
-            rc=1
-            return
-        fi
-        if [ "$parent" = "$ancestor" ]; then
-            echo "  ok   $child superclass ancestor $ancestor"
-            return
-        fi
-        if [ "$parent" = "$current" ] || [ "$parent" = 'Ljava/lang/Object;' ]; then
-            echo "  FAIL $child superclass ancestor $ancestor  <-- hierarchy ended at $parent"
-            rc=1
-            return
-        fi
-        current="$parent"
-        steps=$((steps + 1))
-    done
-    echo "  FAIL $child superclass ancestor $ancestor  <-- hierarchy exceeded 32 levels"
-    rc=1
-}
-
-check_direct_interface() {
-    local desc="$1" interface="$2" block
-    block=$(class_block "$desc")
-    if [ -z "$block" ]; then
-        echo "FAIL: class $desc not found while checking interface $interface"
-        rc=1
-        return
-    fi
-    if grep -Eq "^[[:space:]]*#[0-9]+[[:space:]]*: '$interface'[[:space:]]*$" <<< "$block"; then
-        echo "  ok   $desc direct interface $interface"
-        return
-    fi
-    echo "  FAIL $desc direct interface $interface  <-- external invoke-interface contract changed"
-    rc=1
-}
-
 check_member() {
-    local desc="$1" kind="$2" name="$3" expected_type="${4:-}" block
-    block=$(class_block "$desc")
-    if [ -z "$block" ]; then
-        # Class absent entirely: a parse failure or a fully-shrunk class. Either
-        # way this is NOT a pass — distinguishing it from "member missing" is
-        # what stops a broken parser from reporting success.
-        echo "FAIL: class $desc not found in the dex at all (parse failure, or R8 removed the whole class)"
-        rc=1
-        return
-    fi
-    if ! grep -q "name          : '$name'" <<< "$block"; then
-        echo "  FAIL $desc $kind $name  <-- R8 removed a required runtime-boundary member"
-        rc=1
-        return
-    fi
-    if [ -n "$expected_type" ] && ! awk -v n="$name" -v t="$expected_type" '
-        BEGIN { q = sprintf("%c", 39) }
-        index($0, "name          : " q n q) { candidate=1; next }
-        candidate && index($0, "type          : " q t q) { found=1; exit }
-        candidate && index($0, "name          : " q) { candidate=0 }
-        END { exit(found ? 0 : 1) }' <<< "$block"
-    then
-        echo "  FAIL $desc $kind $name $expected_type  <-- required member has the wrong field type/method prototype"
-        rc=1
-        return
-    fi
-    echo "  ok   $desc $kind $name${expected_type:+ $expected_type}"
+    printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-}" >> "$BOUNDARIES"
+}
+check_superclass_ancestor() {
+    printf '%s\tancestor\t%s\n' "$1" "$2" >> "$BOUNDARIES"
+}
+check_direct_interface() {
+    printf '%s\tinterface\t%s\n' "$1" "$2" >> "$BOUNDARIES"
 }
 
 echo "checking $(basename "$APK") for the members spektra_jni.cpp resolves by string"
@@ -201,95 +125,122 @@ done
 # App-owned ABI invoked from the separate release AndroidTest APK. A source keep
 # rule is not evidence: assert the exact field types and method prototypes that
 # the test dex resolves after the target APK has been minified.
-check_member 'Lcom/argentroom/app/PendingExportBackend$DefaultImpls;' method 'pendingTokens' '(Lcom/argentroom/app/PendingExportBackend;)Ljava/util/Set;'
-check_member 'Lcom/argentroom/app/EngineHolder;' field 'INSTANCE' 'Lcom/argentroom/app/EngineHolder;'
-check_member 'Lcom/argentroom/app/EngineHolder;' method 'get' '(Landroid/content/Context;)Lcom/argentroom/engine/SpektraEngine;'
-check_member 'Lcom/argentroom/app/ExportWorkRuntime;' field 'INSTANCE' 'Lcom/argentroom/app/ExportWorkRuntime;'
-check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method 'getState' '()Lkotlinx/coroutines/flow/StateFlow;'
-check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method 'launch' '(Landroid/content/Context;Lcom/argentroom/app/ExportFormat;JLkotlin/jvm/functions/Function1;)Ljava/lang/Long;'
-check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method 'cancel' '(J)Z'
-check_member 'Lcom/argentroom/app/ExportWorkRuntime;' method 'claimFinished' '(J)Lcom/argentroom/app/ExportTerminalOutcome;'
-check_member 'Lcom/argentroom/app/ExportRuntimeState$Finished;' method 'getRunId' '()J'
-check_member 'Lcom/argentroom/app/ExportRuntimeState$Finished;' method 'getOutcome' '()Lcom/argentroom/app/ExportTerminalOutcome;'
-check_member 'Lcom/argentroom/app/ExportRuntimeState$Running;' method 'getRunId' '()J'
-check_member 'Lcom/argentroom/app/ExportTerminalOutcome$Success;' method '<init>' '(Lcom/argentroom/app/ExportFormat;JLandroid/graphics/Bitmap;JLcom/argentroom/app/ExportPhaseSnapshot;Ljava/lang/String;Ljava/lang/String;)V'
-check_member 'Lcom/argentroom/app/ExportPhaseSnapshot;' method '<init>' '(JJJJJJ)V'
-check_member 'Lcom/argentroom/app/ExportFormat;' field 'PNG16' 'Lcom/argentroom/app/ExportFormat;'
-check_class 'Lcom/argentroom/app/ExportRuntimeState$Idle;'
-check_class 'Lcom/argentroom/app/ExportTerminalOutcome$Cancelled;'
+check_member 'Lcom/argentroom/app/export/PendingExportBackend$DefaultImpls;' method 'pendingTokens' '(Lcom/argentroom/app/export/PendingExportBackend;)Ljava/util/Set;'
+check_member 'Lcom/argentroom/app/render/EngineHolder;' field 'INSTANCE' 'Lcom/argentroom/app/render/EngineHolder;'
+check_member 'Lcom/argentroom/app/render/EngineHolder;' method 'get' '(Landroid/content/Context;)Lcom/argentroom/engine/SpektraEngine;'
+check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' field 'INSTANCE' 'Lcom/argentroom/app/export/ExportWorkRuntime;'
+check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method 'getState' '()Lkotlinx/coroutines/flow/StateFlow;'
+check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method 'launch' '(Landroid/content/Context;Lcom/argentroom/app/export/ExportFormat;JLkotlin/jvm/functions/Function1;)Ljava/lang/Long;'
+check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method 'cancel' '(J)Z'
+check_member 'Lcom/argentroom/app/export/ExportWorkRuntime;' method 'claimFinished' '(J)Lcom/argentroom/app/export/ExportTerminalOutcome;'
+check_member 'Lcom/argentroom/app/export/ExportRuntimeState$Finished;' method 'getRunId' '()J'
+check_member 'Lcom/argentroom/app/export/ExportRuntimeState$Finished;' method 'getOutcome' '()Lcom/argentroom/app/export/ExportTerminalOutcome;'
+check_member 'Lcom/argentroom/app/export/ExportRuntimeState$Running;' method 'getRunId' '()J'
+check_member 'Lcom/argentroom/app/export/ExportTerminalOutcome$Success;' method '<init>' '(Lcom/argentroom/app/export/ExportFormat;JLandroid/graphics/Bitmap;JLcom/argentroom/app/export/ExportPhaseSnapshot;Ljava/lang/String;Ljava/lang/String;)V'
+check_member 'Lcom/argentroom/app/export/ExportPhaseSnapshot;' method '<init>' '(JJJJJJ)V'
+check_member 'Lcom/argentroom/app/export/ExportFormat;' field 'PNG16' 'Lcom/argentroom/app/export/ExportFormat;'
+check_class 'Lcom/argentroom/app/export/ExportRuntimeState$Idle;'
+check_class 'Lcom/argentroom/app/export/ExportTerminalOutcome$Cancelled;'
 
 # Ticket #139's separate test APK has exactly one target-app bridge. Assert every descriptor the
 # instrumentation resolves so a passing source keep rule can never hide a broken final APK.
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' field 'INSTANCE' 'Lcom/argentroom/app/Ticket139EditorTestBridge;'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'arm' '()V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'reset' '()V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'requestDestination' '(Ljava/lang/String;)J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'currentDestination' '()Ljava/lang/String;'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'hostGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'checkpointGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'requestSourceProbe' '(Ljava/lang/String;)J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'currentProbeSource' '()Ljava/lang/String;'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'sourceRetirementGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'liveEditorReadyGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'livePreviewGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'currentLivePreviewSource' '()Ljava/lang/String;'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'previewCompletionEnteredGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'previewCompletionCleanupGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'overlayDraftGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'currentOverlayDraftTool' '()Ljava/lang/String;'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'requestExportProbe' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'exportProbeHandledGeneration' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyRevokedExportProbe' '(J)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'prepareActivityProbe' '(Landroid/content/Context;)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'prepareAuthorizedMaskActivityProbe' '(Landroid/content/Context;)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyActivityCursor' '(Landroid/content/Context;Ljava/lang/String;)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'expectActivityExportRun' '(J)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyOverlayDraft' '(JLjava/lang/String;)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'prepareProcessDeathProbe' '(Landroid/content/Context;)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'beginProcessDeathExportProbe' '(Landroid/content/Context;)J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyProcessDeathSeedAfterLaunch' '(Landroid/content/Context;J)Ljava/lang/String;'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'abortProcessDeathExportProbe' '(J)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyProcessRecoveryBeforeLaunch' '(Landroid/content/Context;)Ljava/lang/String;'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyProcessRecoveryAfterLaunch' '(Landroid/content/Context;)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifySourceProbeAfterSwitch' '(Landroid/content/Context;Ljava/lang/String;J)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyLiveEditorCursor' '(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'armCompletedPreviewProbe' '()J'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'releaseCompletedPreviewProbe' '(J)V'
-check_member 'Lcom/argentroom/app/Ticket139EditorTestBridge;' method 'verifyCompletedPreviewProbe' '(J)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' field 'INSTANCE' 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'arm' '()V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'reset' '()V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'requestDestination' '(Ljava/lang/String;)J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'currentDestination' '()Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'hostGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'checkpointGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'requestSourceProbe' '(Ljava/lang/String;)J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'currentProbeSource' '()Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'sourceRetirementGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'liveEditorReadyGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'livePreviewGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'currentLivePreviewSource' '()Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'previewCompletionEnteredGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'previewCompletionCleanupGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'overlayDraftGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'currentOverlayDraftTool' '()Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'requestExportProbe' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'exportProbeHandledGeneration' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyRevokedExportProbe' '(J)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'prepareActivityProbe' '(Landroid/content/Context;)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'prepareAuthorizedMaskActivityProbe' '(Landroid/content/Context;)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyActivityCursor' '(Landroid/content/Context;Ljava/lang/String;)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'expectActivityExportRun' '(J)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyOverlayDraft' '(JLjava/lang/String;)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'prepareProcessDeathProbe' '(Landroid/content/Context;)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'beginProcessDeathExportProbe' '(Landroid/content/Context;)J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyProcessDeathSeedAfterLaunch' '(Landroid/content/Context;J)Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'abortProcessDeathExportProbe' '(J)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyProcessRecoveryBeforeLaunch' '(Landroid/content/Context;)Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyProcessRecoveryAfterLaunch' '(Landroid/content/Context;)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifySourceProbeAfterSwitch' '(Landroid/content/Context;Ljava/lang/String;J)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyLiveEditorCursor' '(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'armCompletedPreviewProbe' '()J'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'releaseCompletedPreviewProbe' '(J)V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'verifyCompletedPreviewProbe' '(J)V'
 
 # Ticket #181's accessibility scan (same test APK) walks the editor categories by tab label.
-check_member 'Lcom/argentroom/app/Category;' method 'values' '()[Lcom/argentroom/app/Category;'
-check_member 'Lcom/argentroom/app/Category;' method 'getLabelRes' '()I'
-check_member 'Lcom/argentroom/app/Category;' field 'GRAIN' 'Lcom/argentroom/app/Category;'
+check_member 'Lcom/argentroom/app/editor/Category;' method 'values' '()[Lcom/argentroom/app/editor/Category;'
+check_member 'Lcom/argentroom/app/editor/Category;' method 'getLabelRes' '()I'
+check_member 'Lcom/argentroom/app/editor/Category;' field 'GRAIN' 'Lcom/argentroom/app/editor/Category;'
 
 # Ticket #177's benchmark phase drives the production export path across the APK boundary.
-check_member 'Lcom/argentroom/app/ImagePipelineKt;' method 'decodeToLinearProPhoto' '(Landroid/content/Context;Landroid/net/Uri;ILkotlin/jvm/functions/Function0;Lcom/argentroom/app/DecodeTimings;)Lcom/argentroom/engine/LinearImage;'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'decodeToLinearProPhoto' '(Landroid/content/Context;Landroid/net/Uri;ILkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;)Lcom/argentroom/engine/LinearImage;'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'bitmapToLinearProPhoto' '(Landroid/graphics/Bitmap;ZLkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;)Lcom/argentroom/engine/LinearImage;'
+# #174 observes the original/compare transfer through the public image API.
+check_member 'Lcom/argentroom/engine/LinearImage;' method '<init>' '(Ljava/nio/ByteBuffer;IILjava/lang/String;)V'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'linearToDisplayArgb' '(Lcom/argentroom/engine/LinearImage;)[I'
 # #198: the bench's decode breakdown sink; app code never constructs or reads it.
-check_member 'Lcom/argentroom/app/DecodeTimings;' method '<init>' '()V'
-check_member 'Lcom/argentroom/app/DecodeTimings;' method 'getBitmapDecodeMs' '()J'
-check_member 'Lcom/argentroom/app/DecodeTimings;' method 'getGetPixelsMs' '()J'
-check_member 'Lcom/argentroom/app/DecodeTimings;' method 'getConvertMs' '()J'
-check_member 'Lcom/argentroom/app/GalleryExportKt;' method 'saveSimResultAsTiff' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
-check_member 'Lcom/argentroom/app/GalleryExportKt;' method 'saveSimResultAsPng16' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/render/DecodeTimings;' method '<init>' '()V'
+check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getBitmapDecodeMs' '()J'
+check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getGetPixelsMs' '()J'
+check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getConvertMs' '()J'
+check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getUsedNativeIngress' '()Z'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsTiff' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsTiff$default' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsPng16' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsPng16$default' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;'
 # #174's output-contract check packs a reference row and calls the 3-argument helper.
-check_member 'Lcom/argentroom/app/DisplayBitmapsKt;' method 'packToArgb' '([F[II)V'
-check_member 'Lcom/argentroom/app/DisplayBitmapsKt;' method 'simResultToBitmap$default' '(Ljava/nio/ByteBuffer;IILcom/argentroom/engine/ColorSpace;ILjava/lang/Object;)Landroid/graphics/Bitmap;'
-check_member 'Lcom/argentroom/app/DisplayBitmapsKt;' method 'simResultToBitmapGraded' '(Lcom/argentroom/engine/SimResult;ZFFFLjava/util/List;Lcom/argentroom/engine/RenderCancellation;)Landroid/graphics/Bitmap;'
+check_member 'Lcom/argentroom/app/render/DisplayBitmapsKt;' method 'packToArgb' '([F[II)V'
+check_member 'Lcom/argentroom/app/render/DisplayBitmapsKt;' method 'simResultToBitmap$default' '(Ljava/nio/ByteBuffer;IILcom/argentroom/engine/ColorSpace;ILjava/lang/Object;)Landroid/graphics/Bitmap;'
+check_member 'Lcom/argentroom/app/render/DisplayBitmapsKt;' method 'simResultToBitmapGraded' '(Lcom/argentroom/engine/SimResult;ZFFFLjava/util/List;Lcom/argentroom/engine/RenderCancellation;)Landroid/graphics/Bitmap;'
 # The instrumentation calls these with default arguments, so the call it actually makes is the
 # synthetic $default bridge; both it and the full method are pinned to today's prototypes
 # (the old 3-arg toParams / 3-arg attachRenderedGainmap entries had drifted after new params).
-check_member 'Lcom/argentroom/app/ParamsState;' method 'toParams' '(Ljava/lang/Integer;Ljava/lang/Float;ZLjava/lang/String;Ljava/lang/String;)Lcom/argentroom/engine/SpektraParams;'
-check_member 'Lcom/argentroom/app/ParamsState;' method 'toParams$default' '(Lcom/argentroom/app/ParamsState;Ljava/lang/Integer;Ljava/lang/Float;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/argentroom/engine/SpektraParams;'
-check_member 'Lcom/argentroom/app/BuiltInPresets;' method 'load' '(Landroid/content/Context;)Ljava/util/List;'
-check_member 'Lcom/argentroom/app/ExportClock;' method 'exifDateTime' '()Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/look/ParamsState;' method 'toParams' '(Ljava/lang/Integer;Ljava/lang/Float;ZLjava/lang/String;Ljava/lang/String;)Lcom/argentroom/engine/SpektraParams;'
+check_member 'Lcom/argentroom/app/look/ParamsState;' method 'toParams$default' '(Lcom/argentroom/app/look/ParamsState;Ljava/lang/Integer;Ljava/lang/Float;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/argentroom/engine/SpektraParams;'
+check_member 'Lcom/argentroom/app/settings/AppSettingsKt;' method 'forAppExport' '(Lcom/argentroom/engine/SpektraParams;ZZ)Lcom/argentroom/engine/SpektraParams;'
+check_member 'Lcom/argentroom/app/look/BuiltInPresets;' method 'load' '(Landroid/content/Context;)Ljava/util/List;'
+check_member 'Lcom/argentroom/app/export/ExportClock;' method 'exifDateTime' '()Ljava/lang/String;'
 # #179/#140: the benchmark also drives the export cache and the render-derived gain map.
-check_member 'Lcom/argentroom/app/ExportCaches;' method 'of' '(Landroid/content/Context;)Lcom/argentroom/app/ExportCache;'
-check_member 'Lcom/argentroom/app/ExportCaches;' method 'contractVersionOf' '(Landroid/content/Context;)Ljava/lang/String;'
-check_member 'Lcom/argentroom/app/ExportCache;' method 'get' '(Ljava/lang/String;)Lcom/argentroom/app/ExportCacheEntry;'
-check_member 'Lcom/argentroom/app/ExportCache;' method 'adopt' '(Ljava/lang/String;Ljava/io/File;JLjava/lang/String;)Z'
-check_member 'Lcom/argentroom/app/ExportCacheKey;' method 'digestSource' '(Lkotlin/jvm/functions/Function0;)Lkotlin/Pair;'
-check_member 'Lcom/argentroom/app/GalleryExportKt;' method 'attachRenderedGainmap' '(Lcom/argentroom/engine/SimResult;Landroid/graphics/Bitmap;Lcom/argentroom/app/OutputDescriptor;Lcom/argentroom/app/BorderLayout;Lcom/argentroom/app/SceneLuma;)Lcom/argentroom/app/HdrGainMap$Result;'
-check_member 'Lcom/argentroom/app/GalleryExportKt;' method 'attachRenderedGainmap$default' '(Lcom/argentroom/engine/SimResult;Landroid/graphics/Bitmap;Lcom/argentroom/app/OutputDescriptor;Lcom/argentroom/app/BorderLayout;Lcom/argentroom/app/SceneLuma;ILjava/lang/Object;)Lcom/argentroom/app/HdrGainMap$Result;'
+check_member 'Lcom/argentroom/app/export/ExportCaches;' method 'of' '(Landroid/content/Context;)Lcom/argentroom/app/export/ExportCache;'
+check_member 'Lcom/argentroom/app/export/ExportCaches;' method 'contractVersionOf' '(Landroid/content/Context;)Ljava/lang/String;'
+check_member 'Lcom/argentroom/app/export/ExportCache;' method 'get' '(Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Lcom/argentroom/app/export/ExportCacheEntry;'
+check_member 'Lcom/argentroom/app/export/ExportCache;' method 'get$default' '(Lcom/argentroom/app/export/ExportCache;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lcom/argentroom/app/export/ExportCacheEntry;'
+check_member 'Lcom/argentroom/app/export/ExportCache;' method 'adopt' '(Ljava/lang/String;Ljava/io/File;JLjava/lang/String;)Z'
+check_member 'Lcom/argentroom/app/export/ExportCacheKey;' method 'digestSource' '(Lkotlin/jvm/functions/Function0;)Lkotlin/Pair;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'attachRenderedGainmap' '(Lcom/argentroom/engine/SimResult;Landroid/graphics/Bitmap;Lcom/argentroom/app/export/OutputDescriptor;Lcom/argentroom/app/look/BorderLayout;Lcom/argentroom/app/render/SceneLuma;)Lcom/argentroom/app/export/HdrGainMap$Result;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'attachRenderedGainmap$default' '(Lcom/argentroom/engine/SimResult;Landroid/graphics/Bitmap;Lcom/argentroom/app/export/OutputDescriptor;Lcom/argentroom/app/look/BorderLayout;Lcom/argentroom/app/render/SceneLuma;ILjava/lang/Object;)Lcom/argentroom/app/export/HdrGainMap$Result;'
+# The opt-in JPEG/R probe crosses the same app/test APK boundary. Check the
+# actual member descriptors, not just a successful in-memory host encode.
+check_member 'Lcom/argentroom/app/export/ExportExifKt;' method 'readSourceExif' '(Landroid/content/Context;Landroid/net/Uri;Z)Lcom/argentroom/app/export/SourceExif;'
+check_member 'Lcom/argentroom/app/export/ExportExifKt;' method 'writeExifToPath' '(Ljava/lang/String;Lcom/argentroom/app/export/SourceExif;IILcom/argentroom/app/export/OutputExifColorSpace;)V'
+check_member 'Lcom/argentroom/app/export/ExportFormat;' field 'ULTRA_HDR' 'Lcom/argentroom/app/export/ExportFormat;'
+check_member 'Lcom/argentroom/app/export/HdrGainMap$Result;' method 'getExposureMatch' '()F'
+check_member 'Lcom/argentroom/app/export/HdrGainMap$Result;' method 'getRatioMax' '()F'
+check_member 'Lcom/argentroom/app/export/OutputBitDepth;' field 'UINT8' 'Lcom/argentroom/app/export/OutputBitDepth;'
+check_member 'Lcom/argentroom/app/export/OutputDescriptor$Companion;' method 'rendered' '(Lcom/argentroom/app/export/ExportFormat;Lcom/argentroom/engine/ColorSpace;ZLcom/argentroom/app/export/OutputBitDepth;)Lcom/argentroom/app/export/OutputDescriptor;'
+check_member 'Lcom/argentroom/app/export/OutputDescriptor;' field 'Companion' 'Lcom/argentroom/app/export/OutputDescriptor$Companion;'
+check_member 'Lcom/argentroom/app/export/OutputDescriptor;' method 'getMetadata' '()Lcom/argentroom/app/export/OutputMetadataPolicy;'
+check_member 'Lcom/argentroom/app/export/OutputMetadataPolicy;' method 'getExifColorSpace' '()Lcom/argentroom/app/export/OutputExifColorSpace;'
+check_member 'Lcom/argentroom/app/render/DisplayBitmapsKt;' method 'simResultToBitmap' '(Ljava/nio/ByteBuffer;IILcom/argentroom/engine/ColorSpace;)Landroid/graphics/Bitmap;'
+check_member 'Lcom/argentroom/app/render/SceneLuma;' method '<init>' '(II[F)V'
+check_member 'Lcom/argentroom/engine/ColorSpace;' field 'SRGB' 'Lcom/argentroom/engine/ColorSpace;'
+check_member 'Lcom/argentroom/engine/SimResult$Companion;' method 'fromExternalBuffer' '(Ljava/nio/ByteBuffer;IILcom/argentroom/engine/ColorSpace;Lkotlin/jvm/functions/Function1;)Lcom/argentroom/engine/SimResult;'
+check_member 'Lcom/argentroom/engine/SimResult;' field 'Companion' 'Lcom/argentroom/engine/SimResult$Companion;'
+check_member 'Lcom/argentroom/engine/SimResult;' method 'close' '()V'
 check_member 'Lkotlin/io/CloseableKt;' method 'closeFinally' '(Ljava/io/Closeable;Ljava/lang/Throwable;)V'
 check_member 'Lkotlin/jvm/internal/Ref$ObjectRef;' method '<init>' '()V'
 
@@ -381,7 +332,6 @@ done
 # above stay as the documented origin of this check. Today these all survive only
 # because proguard-rules.pro keeps com.argentroom.** wholesale; this is what
 # makes narrowing that rule safe.
-echo "checking every member native code resolves by name (jni_inventory.py)"
 PY=""
 for cand in python3 python; do
     if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
@@ -394,18 +344,7 @@ INVENTORY="$WORK/jni_inventory.tsv"
 "$PY" "$(dirname "${BASH_SOURCE[0]}")/jni_inventory.py" > "$INVENTORY" \
     || { echo "FAIL: jni_inventory.py could not attribute every JNI literal (see above)"; exit 1; }
 [ -s "$INVENTORY" ] || { echo "FAIL: jni_inventory.py produced no requirements — the check would be vacuous"; exit 2; }
-inventory_rows=0
-while IFS=$'\t' read -r inv_desc inv_kind inv_name inv_sig; do
-    inventory_rows=$((inventory_rows + 1))
-    if [ "$inv_kind" = "class" ]; then
-        check_class "$inv_desc"
-    else
-        check_member "$inv_desc" "$inv_kind" "$inv_name" "$inv_sig"
-    fi
-done < "$INVENTORY"
-echo "  ($inventory_rows native-resolved requirements checked)"
-
-if [ "$rc" -ne 0 ]; then
+if ! "$PY" "$(dirname "${BASH_SOURCE[0]}")/dex_boundary.py" "$DUMP" "$BOUNDARIES" "$INVENTORY"; then
     echo
     echo "release-dex: FAILED — the minified APK is missing a required JNI/test boundary member."
     echo "Fix the matching keep rule in app/proguard-rules.pro before shipping."

@@ -32,7 +32,9 @@ import com.argentroom.engine.RenderKind
 import com.argentroom.engine.SpektraEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -230,6 +232,8 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
                         val cause = outcome.cause
                         val message = ctx.getString(
                             when {
+                                cause is ExportSourceChangedException ->
+                                    R.string.editor_msg_export_source_changed
                                 cause is ExportSourceDegradedException && cause.previewOnly ->
                                     R.string.editor_msg_export_failed_raw_preview
                                 cause is ExportSourceDegradedException ->
@@ -238,6 +242,7 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
                                     cause.status == com.argentroom.libraw.DecodeStatus.NO_MEMORY ->
                                     R.string.editor_msg_export_failed_raw_memory
                                 isMemoryExhaustion(cause) -> R.string.editor_msg_export_failed_memory
+                                cause is UltraHdrAttachmentException -> R.string.editor_msg_export_hdr_failed
                                 else -> R.string.editor_msg_export_failed
                             },
                         )
@@ -274,14 +279,12 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
     engineState: State<SpektraEngine?>,
     previewBusyState: MutableState<Boolean>,
     sourceState: State<EditorSourceState>,
-    prerenderDigestState: MutableState<Pair<String, Long>?>,
     prerenderOutOfMemoryState: MutableState<Boolean>,
     previewState: State<Bitmap?>,
     decodingState: State<Boolean>,
 ) {
     val engine by engineState
     var previewBusy by previewBusyState
-    var prerenderDigest by prerenderDigestState
     var prerenderOutOfMemory by prerenderOutOfMemoryState
     val activeEngine = engine ?: return
     val activeUri = sourceState.value.uri?.let(Uri::parse) ?: return
@@ -314,11 +317,20 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
         else descriptor.applyTo(renderParams)
     val request = runCatching { currentSourceDecodeRequest() }.getOrNull()
         ?: return
-    // The source cannot change under a stable Uri, so hash it once per source, not once
-    // per idle: it is a full read of the file (~37 MB on the bench corpus).
-    val digest = prerenderDigest ?: withContext(dispatchers.io) {
-        SourceDigests.of(app, activeUri)
-    }?.also { prerenderDigest = it } ?: return
+    if (request.uri != activeUri) return
+    // Gate before hashing: a weak provider may need a complete source read. A
+    // canceled debounce or a memory refusal should not re-read an entire RAW.
+    val sourcePixels = withContext(dispatchers.io) { mediaStorePixelCount(app, activeUri) }
+    // Two readings a few seconds apart: one taken right after the system reclaimed cached
+    // memory overstated what the render would have (5.7 GB, falling to 1.9 GB mid-render).
+    if (!withContext(dispatchers.io) { RenderPayloads.shouldPrerender(app, sourcePixels) }) return
+    delay(RenderPayloads.PRERENDER_RECHECK_MS)
+    if (!withContext(dispatchers.io) { RenderPayloads.shouldPrerender(app, sourcePixels) }) return
+    // Resolve current bytes after the last delay, never a digest remembered by URI.
+    val digest = withContext(dispatchers.io) {
+        val probeJob = currentCoroutineContext().job
+        SourceDigests.of(app, activeUri) { !probeJob.isActive }
+    } ?: return
     // #492: opening the store, the contract version and the holds() probe all read files
     // (StrictMode caught up to ~39 ms on Main per idle pass), so they run on IO.
     val (store, key, held) = withContext(dispatchers.io) {
@@ -333,13 +345,7 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
         )
         Triple(store, key, store.holds(key))
     }
-    if (held) return
-    val sourcePixels = withContext(dispatchers.io) { mediaStorePixelCount(app, activeUri) }
-    // Two readings a few seconds apart: one taken right after the system reclaimed cached
-    // memory overstated what the render would have (5.7 GB, falling to 1.9 GB mid-render).
-    if (!RenderPayloads.shouldPrerender(app, sourcePixels)) return
-    delay(RenderPayloads.PRERENDER_RECHECK_MS)
-    if (!RenderPayloads.shouldPrerender(app, sourcePixels)) return
+    if (RenderPayloads.reusePolicy.suppressIdle(key) || held) return
     val startedMs = System.currentTimeMillis()
     // #270: the render runs as a tracked flight, not as this effect's child, so an
     // export of this very edit can join it instead of throwing it away (see
@@ -351,6 +357,13 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
             // this payload will not have: take it now and store it alongside.
             var sceneTap: SceneLuma? = null
             val rendered = try {
+                // A provider can replace the image between probing and decoding.
+                // Never place those pixels in the store under the earlier key.
+                val current = withContext(dispatchers.io) {
+                    val probeJob = currentCoroutineContext().job
+                    SourceDigests.of(app, activeUri) { !probeJob.isActive }
+                }
+                requireSameExportSource(digest, current)
                 runCancellableNative(
                     onLateResult = { late ->
                         late.reportOutcome(AppRenderOutcome.CANCELLED)
@@ -370,7 +383,13 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
                 releaseGpuAfterFullResRender("pre-render")
             }
             rendered.use {
-                val stored = store.put(key, it, sceneTap)
+                val flightJob = currentCoroutineContext().job
+                val stored = try {
+                    store.put(key, it, sceneTap) { !flightJob.isActive }
+                } catch (cancelled: CancellationException) {
+                    it.reportOutcome(AppRenderOutcome.CANCELLED)
+                    throw cancelled
+                }
                 // A stored payload WAS consumed — its bytes outlive the result. One that
                 // could not be stored is a render nothing ever used.
                 it.reportOutcome(

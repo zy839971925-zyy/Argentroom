@@ -101,7 +101,7 @@
     <string name="screen_howto_s3_step0b">设置中包含导出默认值、色彩管理与应用诊断。</string>
     <string name="screen_howto_s4_title">选择风格</string>
     <string name="screen_howto_s4_p1">从这里开始，为照片找到合适的胶片特性：</string>
-    <string name="screen_howto_s4_step1" formatted="false">打开风格，从胶片条或胶片选择器中选择胶片：共有 %1$d 种配置文件，分为彩色负片、反转片、电影胶片和印片胶片。每一项都显示 ISO、色彩平衡和一句特性说明。</string>
+    <string name="screen_howto_s4_step1" formatted="false">打开“风格”，从 %1$d 种配置中选择胶片。ISO 是胶片的标称感光度，EI 是测光时使用的曝光指数。增感冲洗的胶片会同时标出两者，例如 ISO 800 · EI 1600。</string>
     <string name="screen_howto_s4_step2">如果想要放印效果（负片→放大机→相纸），还要在风格的相纸中选择相纸。保持默认即可得到直接扫描负片的效果。</string>
     <string name="screen_howto_s4_step3">调整曝光滑块，使模拟曝光变亮或变暗。也可点按自动，让应用为场景测光。自动曝光以中灰为目标，弹出列表提供 7 种测光模式（中央重点、矩阵、点测光等）。</string>
     <string name="screen_howto_s4_step4" formatted="false">想快速开始，打开风格并选择预设。共有 %1$d 种内置、经过考证的胶片到放印风格。点按一个即可载入全部参数，再从那里微调。</string>

@@ -31,6 +31,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +76,44 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.silverphase.spPressable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+/**
+ * Collection is lifecycle-aware, but the producer lives in the shared ViewModel. Pair each
+ * visible interval with a distinct owner, including a trip through the system photo picker.
+ * Another visible owner can keep the same session open. A recomposition alone must not
+ * restart it; on resume read the newest host and look instead of the original closure.
+ */
+@Composable
+internal fun BindVisibleStockPreviews(
+    host: StockPreviewHost?,
+    sourceKey: Any? = null,
+    paused: Boolean = false,
+    visible: suspend (StockPreviewHost) -> Unit = {},
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val current by rememberUpdatedState(host)
+    val onVisible by rememberUpdatedState(visible)
+    val uri = host?.sourceUri
+    val frames = host?.previews
+    LaunchedEffect(lifecycle, uri, frames, sourceKey, paused) {
+        if (paused || uri == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val active = current?.takeIf { it.sourceUri == uri && it.previews === frames }
+                ?: return@repeatOnLifecycle
+            val owner = Any()
+            try {
+                active.open(owner)
+                currentCoroutineContext().ensureActive()
+                onVisible(active)
+                awaitCancellation()
+            } finally {
+                active.close(owner)
+            }
+        }
+    }
+}
 
 /**
  * The field that stands where the dropdown used to: the current stock, its spec line, and a
@@ -145,17 +187,7 @@ private fun StockBrowserSheet(
     // sheet, so the previews never compete with an interactive render.
     // A source change opens a fresh session even while the sheet remains on screen.
     val sourceUri = previewHost?.sourceUri
-    LaunchedEffect(sourceUri) {
-        val host = previewHost ?: return@LaunchedEffect
-        if (sourceUri == null) return@LaunchedEffect
-        val owner = Any()
-        try {
-            host.open(owner)
-            awaitCancellation()
-        } finally {
-            host.close(owner)
-        }
-    }
+    BindVisibleStockPreviews(previewHost)
     val previews = previewHost?.previews?.collectAsStateWithLifecycle()?.value?.forSource(sourceUri)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Text(

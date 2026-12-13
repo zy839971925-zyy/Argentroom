@@ -253,8 +253,27 @@ internal object ExportWorkRuntime {
         startedAtMillis: Long,
         sourceIdentity: ExportSourceIdentity,
         work: suspend () -> ExportTerminalOutcome,
+    ): Long? = launch(context, format, startedAtMillis, sourceIdentity, null) { prepareRender ->
+        // A batch, pair or camera run cannot reuse an editor's single-image pre-render.
+        // Wait for cancellation and GPU cleanup before allocating its first full-size input.
+        RenderPayloads.flight.settle(null)
+        prepareRender()
+        work()
+    }
+
+    // Preserve the two existing launch signatures for batch, camera and instrumentation.
+    fun launch(
+        context: Context,
+        format: ExportFormat,
+        startedAtMillis: Long,
+        sourceIdentity: ExportSourceIdentity,
+        trace: EditorExportTrace?,
+        work: suspend (prepareRender: () -> Unit) -> ExportTerminalOutcome,
     ): Long? = synchronized(lock) {
-        if (activeJob?.isActive == true) return@synchronized null
+        // A cancelling Job is already !isActive while it still owns native buffers, the
+        // foreground generation and possibly a provider commit. Admit its successor only
+        // after publishFinished has reconciled all three, including a late success.
+        if (mutableState.value is ExportRuntimeState.Running) return@synchronized null
         terminalExpiryJob?.cancel()
         terminalExpiryJob = null
         (mutableState.value as? ExportRuntimeState.Finished)
@@ -267,15 +286,22 @@ internal object ExportWorkRuntime {
         stopEngineTicker()
         progressModel.reset()
         mutableProgress.value = 0f
+        sessionExportTiming.begin(singlePhoto = trace != null)
         mutableState.value = ExportRuntimeState.Running(runId, format, sourceIdentity)
         ExportForegroundService.start(appContext, runId, startedAtMillis)
         val job = scope.launch {
-            // GPU buffers grown by earlier previews or a previous export would otherwise
-            // still hold budget the full-res render needs (#258: ~470 MB of 512 MB). No-op
-            // without a GPU context or while a preview frame holds the context.
-            releaseGpuAfterFullResRender("before export")
+            var prepared = false
             val outcome = try {
-                work()
+                work {
+                    // Retire preview buffers before allocating full-res data (#258).
+                    // A validated container hit never allocates any: do not wait behind
+                    // the GPU lock or discard a warm preview context on that route.
+                    check(!prepared) { "render preparation already performed" }
+                    prepared = true
+                    trace?.enter(EditorExportTrace.Step.GPU_BEFORE)
+                    releaseGpuAfterFullResRender("before export")
+                    trace?.enter(EditorExportTrace.Step.SETUP)
+                }
             } catch (_: CancellationException) {
                 ExportTerminalOutcome.Cancelled(
                     format = format,
@@ -292,8 +318,17 @@ internal object ExportWorkRuntime {
             }
             // Before publishing, so a follow-up export the UI starts on the terminal
             // transition already sees the budget without this one's GPU buffers (#269).
-            releaseGpuAfterFullResRender("export")
-            publishFinished(runId, sourceIdentity, outcome)
+            if (prepared) {
+                trace?.enter(EditorExportTrace.Step.GPU_AFTER)
+                releaseGpuAfterFullResRender("export")
+            }
+            if (trace != null) runCatching {
+                Diag.i(trace.finish(runId, outcome is ExportTerminalOutcome.Success))
+            }
+            val reading = if (trace != null && outcome is ExportTerminalOutcome.Success) {
+                runCatching { trace.reading(format) }.getOrNull()
+            } else null
+            publishFinished(runId, sourceIdentity, outcome, reading)
         }
         activeJob = job
         job.invokeOnCompletion { cause ->
@@ -346,12 +381,16 @@ internal object ExportWorkRuntime {
         runId: Long,
         sourceIdentity: ExportSourceIdentity,
         outcome: ExportTerminalOutcome,
+        reading: ExportReading.Saved? = null,
     ) {
         synchronized(lock) {
             val current = mutableState.value
             if (current !is ExportRuntimeState.Running || current.runId != runId) return
             stopEngineTicker()
             if (outcome is ExportTerminalOutcome.Success) mutableProgress.value = 1f
+            // Same generation check as the terminal outcome. This also handles a
+            // cancellation before the job first ran, without reviving a cleared card.
+            sessionExportTiming.complete(outcome, reading)
             mutableState.value = ExportRuntimeState.Finished(runId, outcome, sourceIdentity)
             terminalExpiryJob?.cancel()
             terminalExpiryJob = scope.launch {

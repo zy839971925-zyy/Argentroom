@@ -7,6 +7,9 @@
  */
 package com.argentroom.app;
 
+import com.argentroom.app.diagnostics.Ticket139EditorTestBridge;
+import com.argentroom.app.editor.Category;
+
 import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
 import android.app.Instrumentation;

@@ -320,7 +320,13 @@ if ($PSCmdlet.ParameterSetName -eq 'Build') {
     $sourceTest = Require-File `
         -Path (Join-Path $repoRoot 'app\build\outputs\apk\androidTest\release\app-release-androidTest.apk') `
         -Label 'built release instrumentation APK'
-    $debugKey = Require-File -Path (Join-Path $repoRoot 'debug.keystore') -Label 'repository debug keystore'
+    $testKey = Join-Path $repoRoot 'debug.keystore'
+    if (-not (Test-Path -LiteralPath $testKey -PathType Leaf)) {
+        # Source archives omit the public fixture. Use only the normal AGP debug key.
+        $androidHome = if ($env:ANDROID_USER_HOME) { $env:ANDROID_USER_HOME } else { Join-Path $HOME '.android' }
+        $testKey = Join-Path $androidHome 'debug.keystore'
+    }
+    $debugKey = Require-File -Path $testKey -Label 'debug keystore (run :app:assembleOptimized first)'
     $alignedApp = Join-Path $EvidenceDir 'local-app-aligned.apk'
     $alignedTest = Join-Path $EvidenceDir 'local-test-aligned.apk'
     $AppApk = Join-Path $EvidenceDir 'local-app-signed.apk'

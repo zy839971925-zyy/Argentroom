@@ -1,79 +1,72 @@
-# FAQ
+# Common questions
 
-## Is it free?
+## Where do I install or update?
 
-Yes. Spektrafilm is free and open source under the GPLv3. There are no ads, no account and no
-in-app purchases.
+Use [Argentroom on GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases/latest).
+Check the version and supported processor in the release notes. Download the APK, not a source
+archive. Android 7.0 or newer is required. The app has no automatic update checker or installer.
 
-## Why isn't it on Google Play?
+**Android says “App not installed”.** Check space, processor architecture, version and signing
+source. A development build can share the same package name but use a different key. Never
+uninstall as your first step: it removes local edits. Back up the work you need first.
 
-It is distributed as an APK on [GitHub Releases](https://github.com/thetechgeekko/Spektrafilm-android/releases),
-and updates itself from there. Only download it from that page.
+## Can I use one image without sharing my whole gallery?
 
-## Which phones does it run on?
+Yes. Use the system file picker. Browsing Gallery and opening the camera request separate
+permissions. If access to a file expires, pick the original again. Keep it available while you
+still need full-resolution exports.
 
-Android 7.0 or later, on 64-bit ARM (most phones), 32-bit ARM and x86_64. It renders on the GPU
-through Vulkan where the phone supports it and falls back to the CPU otherwise. A phone with more
-memory handles larger photos and bigger previews; the app picks a preview size for your phone
-automatically.
+## Does the app upload photos?
+
+No. Runtime network permissions are removed. There is no account or cloud editor. Even the
+skin-segmentation model ships inside the app. A system picker can still show cloud files from
+a separate provider, and an app you choose for sharing has its own privacy policy.
+
+Diagnostics are prepared locally. Review reports before sending them, particularly when reporting
+a bug publicly. Do not share personal photos, device identifiers, precise location or private file paths.
 
 ## Which files can I open?
 
-JPEG, HEIC and most camera RAW and DNG files. RAW files are decoded with
-[LibRaw](https://www.libraw.org/). If a DNG can't be read as RAW, the app opens it through
-Android's own decoder and tells you so. Video and MotionCam `.mcraw` clips are not supported yet.
+Common Android image formats depend on the platform decoder. Supported RAW and DNG files use
+LibRaw. A camera JPEG includes the maker's processing; RAW has different starting colour,
+contrast and sharpening. Availability of an original RAW and its embedded preview are separate:
+a preview alone does not prove full RAW decoding.
 
-## Why does my RAW look different from my camera's JPEG?
+## Why does 800T look blue in daylight?
 
-Your camera's JPEG already has the camera maker's colour, contrast and sharpening baked in. A RAW
-file has none of that, so Spektrafilm starts from the scene itself and the film does the work.
-That is why RAW files give the most faithful film looks. If the white balance is off, use the
-eyedropper in **Edit > Color**, or set the camera white balance there.
+It is tungsten-balanced. Turn on **Balance to film’s light** to adapt the scene, or choose a
+daylight-balanced stock. That switch can have no visible effect with a daylight-balanced film.
+It is not a general film-strength control.
 
-## Why does my photo look blue with CineStill 800T or Vision3 500T?
+## Why is there little or no glow in a daytime photo?
 
-Those are tungsten films, balanced for indoor light. In daylight real tungsten film turns blue
-too. Turn on **Balance to film stock** in **Edit > Color** to correct it, the way an 85 filter
-would.
+Halation is light spreading near bright edges, not a uniform warm overlay. Compare a bright
+reflection next to a dark object, with the same exposure and print, then toggle halation.
+A uniformly bright wall has little contrast to show. See [the 800T walkthrough](editing.md#what-to-try-with-800t).
 
-## Why does the grain change between previews?
+## Why does one step of 800T strength brighten so much?
 
-Grain is simulated as random silver or dye particles, so every render is a little different, just
-like two prints from two frames. The export renders grain at full resolution.
+In **Follow film**, raising strength above zero also turns on the full **Highlight headroom**
+setting. Try **1 EV** for a broad bright sky or **0 EV** for no extra light. A highlight can
+still cast a halo at 0 EV. **4 EV** is the stock default, often useful on small lights at night.
+The setting is independent of the strength of the reflection.
 
-## Does the app change my original photo?
+## A slide looks like a negative. Why?
 
-No. The app only reads your photo. Edits are stored as a small recipe file keyed to that photo,
-and the export is saved as a new file in `Pictures/Spektrafilm`.
+Check whether the recipe prints a positive onto a negative-print medium. Try a direct film scan.
+Changing a paper control while scanning the film directly will have no effect.
 
-## Privacy: does anything leave my phone?
+## Why does the preview differ from the export?
 
-Your photos never leave your phone unless you share or export them yourself. There is no
-analytics, no advertising SDK, no account and no crash uploader. The app only goes online for:
+The editor uses a smaller Fast preview. Grain is scale-dependent, and the optional Exact export
+route uses a different computation. Compare at the same size in a colour-managed viewer before
+judging small differences. Large shifts, missing edits, seams or a stale frame deserve a report.
 
-- **Update checks.** At most once a day it asks GitHub whether a new release exists. You can turn
-  this off in Settings. An update is only downloaded when you tap **Update**.
-- **The skin mask model.** The first time you use **Skin (AI)**, the app downloads the
-  segmentation model (about 16 MB) from Google's model storage. The app checks the file against a
-  fixed fingerprint before using it. Your photo is not sent anywhere; the model runs on the phone.
+## How do I report a problem?
 
-GPS location is removed from exports unless you turn on **Preserve location (GPS)**. Crash
-reports stay on the phone in **Diagnostics** (editor menu) until you choose to copy or share them.
+Use [Argentroom Issues](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose).
+Include app version, phone model, Android version, source size, selected film and paper, export
+format, the last successful step and what you expected. Prefer a synthetic image that reproduces
+the issue. For a private security report, follow [the reporting policy](../SECURITY.md).
 
-## Which languages does the app speak?
-
-English, German, French, Spanish, Brazilian Portuguese, Japanese, Korean and Simplified Chinese.
-The app follows your phone's language. To pick another one for Spektrafilm only, use
-**Settings > App language**.
-
-## Can I use the looks in other apps?
-
-Yes, as a 3D LUT. **Looks > Presets** can bake the current look into a `.cube` or `.clf` file.
-A LUT carries colour only, not grain, halation or other effects. See [Exporting](exporting.md#3d-luts).
-
-## How do I report a bug or ask for a feature?
-
-Open an issue on [GitHub Issues](https://github.com/thetechgeekko/Spektrafilm-android/issues). It
-helps to include your phone model, the app version (in **About**), and what you did. If the app
-crashed, **Diagnostics** in the editor menu can copy a report with file names and locations removed.
-For a security problem, follow [SECURITY.md](../SECURITY.md) instead of opening a public issue.
+[Back to the guide](README.md)

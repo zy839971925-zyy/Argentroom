@@ -163,7 +163,7 @@ class FixtureRepository:
             " old reviewed line\n"
         ).encode()
         notice = (
-            "// Modified by Argentroom Android contributors, 2026-08-30; see the\n"
+            "// Modified by Spektrafilm Android contributors, 2026-08-30; see the\n"
             "// corresponding source distribution's bundled patch manifest.\n"
         )
         patch_parts: list[str] = []
@@ -177,7 +177,7 @@ class FixtureRepository:
                     f"+++ b/{relative}\n",
                     "@@ -1 +1,3 @@\n",
                     f"-{old}\n",
-                    "+// Modified by Argentroom Android contributors, 2026-08-30; see the\n",
+                    "+// Modified by Spektrafilm Android contributors, 2026-08-30; see the\n",
                     "+// corresponding source distribution's bundled patch manifest.\n",
                     f"+{new}\n",
                 )
@@ -363,7 +363,7 @@ endfunction()
         legal_assets.mkdir(parents=True)
         (legal_assets / "NOTICE.md").write_bytes((root / "NOTICE.md").read_bytes())
         (legal_assets / "LICENSE.GPL-3.0").write_bytes((root / "LICENSE").read_bytes())
-        about = root / "app/src/main/java/com/argentroom/app"
+        about = root / "app/src/main/java/com/argentroom/app/settings"
         about.mkdir(parents=True)
         (about / "AboutScreen.kt").write_text(
             f'internal const val LIBRAW_DISTRIBUTION_ROUTE = "{route}"\n{route_prose}',
@@ -424,7 +424,7 @@ class LibRawBundleCliTest(unittest.TestCase):
                 self.assertEqual(
                     (
                         b"prior hardening line\n"
-                        b"// Modified by Argentroom Android contributors, 2026-08-30; see the\n"
+                        b"// Modified by Spektrafilm Android contributors, 2026-08-30; see the\n"
                         b"// corresponding source distribution's bundled patch manifest.\n"
                         b"new reviewed line\n"
                     ),
@@ -1141,7 +1141,7 @@ class LibRawBundleCliTest(unittest.TestCase):
 
             self.assertIn(f"Modification date: `{BUNDLE_TOOL.MODIFICATION_DATE}`", modifications)
             self.assertIn(
-                "Contributor: `Argentroom Android contributors`", modifications
+                "Contributor: `Spektrafilm Android contributors`", modifications
             )
             self.assertIn(f"## Modified upstream files ({BUNDLE_TOOL.MODIFIED_FILE_COUNT})", modifications)
             modified_lines = [

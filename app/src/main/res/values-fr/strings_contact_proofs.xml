@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_show_photo">Aperçu sur cette photo</string>
+    <string name="studio_show_boxes">Afficher les emballages</string>
+    <string name="studio_photo_caption">Aperçu photo · sans grain</string>
+    <string name="studio_photo_paused">Aperçu indisponible · emballages affichés</string>
+    <string name="studio_photo_proof">Aperçu photo</string>
+</resources>

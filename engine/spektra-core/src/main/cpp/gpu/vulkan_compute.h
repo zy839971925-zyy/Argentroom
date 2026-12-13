@@ -259,6 +259,12 @@ bool gaussian_blur_rgb(double* rgb, int width, int height,
 bool gaussian_blur_rgb_f32(float* rgb, int width, int height,
                            const double sigma_px[3]);
 
+// Out-of-place f32 blur for a caller that already owns two disjoint planes.
+// Unlike the in-place API, row/column submissions can leave partial writes
+// in dst on refusal. The input is never modified; retry from src, not dst.
+bool gaussian_blur_rgb_f32_to(const float* src, float* dst, int width, int height,
+                              const double sigma_px[3]);
+
 // Viewing-glare field on the GPU (#215; shader gpu/glare.comp).
 //
 // model/glare.cpp::compute_random_glare_amount in one dispatch: the per-pixel
@@ -308,10 +314,10 @@ bool glare_field(float* field, int width, int height, const GlareRequest& reques
 //
 // Ports the SAMPLER of model/grain.cpp::layer_particle_model -- the
 // Poisson(lam) -> Binomial(seeds, p) draw that is 94.6% of the grain stage and
-// the largest single item in a full-resolution export. The spatial parts of the
-// stage (the per-particle dye-cloud blur, add_micro_structure, the final 0.65 px
-// blur) stay on the host, as does the /n_sub and the -= density_min tail: those
-// are frame-level parameters, and the kernel derives none of its own.
+// the largest single item in a full-resolution export. The sampler carries the
+// dye-cloud blur up to kGrainMaxBlurRadius, including halos at band edges.
+// Active micro-structure still refuses this route. The host owns the tail
+// (density_min and final blur) and derives all frame-level parameters.
 //
 // FAST GPU, and an approximation with a MEASURED bound rather than a hoped-for
 // one. The shader implements only the Normal-approximation branches of
@@ -354,6 +360,18 @@ struct GrainCell {
     double blur_sigma_px = 0.0;
 };
 
+// The optional device-local producer of the nine cells. Interpolation uses
+// the same filming_stage.comp mode, table packing and f32 values as grain_layers.
+// density_cmy and the sampler's destination must not overlap: a band can need
+// input from an earlier output row, and a refused pass must be safe to retry.
+struct GrainLayerSource {
+    const float* density_cmy = nullptr;          // npix * 3, including all halo rows
+    const float* density_curves = nullptr;       // points * 3, normalized
+    const float* density_curves_layers = nullptr; // points * 9, raw
+    uint32_t points = 0;
+    bool positive_film = false;
+};
+
 struct GrainSampleRequest {
     // npix * cell_count floats, index p * cell_count + k, matching `cells`.
     // WHOLE FRAME on the host; the pass uploads it in row bands with a halo
@@ -368,6 +386,8 @@ struct GrainSampleRequest {
     // Test hook: input + output bytes per band in place of the default cap. The
     // band height never changes a value, only how many dispatches it takes.
     uint64_t band_bytes_override = 0;
+    // Exactly one source: density_cells (legacy) OR layer_source (9 cells).
+    const GrainLayerSource* layer_source = nullptr;
 };
 
 struct GrainSampleDiagnostics {
@@ -378,6 +398,11 @@ struct GrainSampleDiagnostics {
     uint32_t max_blur_radius = 0;  // widest dye-cloud kernel carried this frame
     uint64_t samples = 0;          // npix * cell_count
     uint64_t out_of_branch = 0;   // samples the CPU would have drawn from another branch
+    bool layers_on_device = false; // interpolation + sampling in the same submission
+    // Actual mapped image-plane copy sizes, incl. repeated halo, not driver
+    // traffic. Excludes tables, padding and the atomic statistics counter.
+    uint64_t input_bytes = 0;
+    uint64_t output_bytes = 0;
     double upload_ms = 0.0;
     double gpu_ms = 0.0;
     double readback_ms = 0.0;
@@ -568,13 +593,16 @@ bool blend_mix(const double* a, const double* b, double* out, int width, int hei
 // it, and a second dispatch applies the map. The kernel still owns no parameter.
 //
 // `rgb` is width*height*3 f64, boosted IN PLACE, and may be null when a frame is
-// resident. Returns false without touching it on any refusal -- including the
-// cases the CPU treats as identities (boost_ev <= 0, raw_x0 == max_raw), which
-// are left to the CPU rather than reproduced, because an identity is cheaper to
-// skip than to dispatch.
+// resident. Returns false without touching it on refusal, including a disabled
+// boost and a zero frame maximum. A positive, fully protected resident frame
+// succeeds after the maximum reduction without changing or flipping the plane.
+// The corresponding staged identity is still left to the CPU.
 bool highlight_boost(double* rgb, int width, int height, double boost_ev,
                      double boost_range, double protect_ev,
                      FilmingStageDiagnostics* diagnostics);
+#if defined(SPK_ENABLE_VULKAN) && !defined(__ANDROID__)
+void set_after_boost_max_for_testing(void (*hook)());
+#endif
 
 // f32 FFT convolution on the GPU (#216; shader gpu/fft_convolve.comp).
 //

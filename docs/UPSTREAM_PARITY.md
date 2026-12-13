@@ -13,10 +13,11 @@ input, not coverage claims.
 
 - **Upstream:** [https://github.com/andreavolpato/spektrafilm](https://github.com/andreavolpato/spektrafilm) (GPL-3.0-only)
 - **Oracle (numeric contract):** `c1d0e44` — docs: update high-res banner (2026-05-23).
-  Every committed golden reproduces bit-exactly here and only here; the
-  first diverging child is `a9bccd6`.
+  The algorithm pin alone does not identify the profile fit. Reproduce each case with its
+  recorded assets and options. First diverging algorithm revision: `a9bccd6`.
+- **Colour refit:** [`ad5c8d2`](https://github.com/andreavolpato/spektrafilm/commit/ad5c8d2b5bbf295f6d3912091f3b137b0aef805a). **Product assets:** [Silverphase v1.2.5](https://github.com/akinal5765-byte/Silverphase/tree/061fc495e077643abc7686f65d306bc81aa836f3/engine).
 - **Reviewed upstream main:** `3bb2c2d` (tree `0aaea99`) — fix: vlog midgray exposure (2026-06-06), reviewed 2026-09-01.
-- **Bundled assets:** 47 files under `engine/spektra-core/src/main/assets/spektra`, tree digest `45c78bda9380f50f…`
+- **Bundled assets:** 47 files under `engine/spektra-core/src/main/assets/spektra`, tree digest `37cba522e14794d6…`
 - **Track-only branches:** `couplers-tuning-iterations@a273e49`, `dev@6cd00c8`, `experimental@28bf883`.
 
 ## Status vocabulary
@@ -29,7 +30,7 @@ input, not coverage claims.
 | inapplicable | Not applicable here — desktop-only, or ruled out by the pinned baseline; rationale given |
 | missing | Applicable and absent; owned by the linked atomic ticket |
 
-**Totals:** 14 matched, 9 adapted, 7 extension, 7 inapplicable, 1 missing (38 items).
+**Totals:** 12 matched, 11 adapted, 7 extension, 7 inapplicable, 1 missing (38 items).
 
 ## Runtime stages and taps
 
@@ -56,8 +57,8 @@ input, not coverage claims.
 
 | Upstream item | Status | Android / evidence |
 |---|---|---|
-| All 28 film/paper profiles, spectral LUTs and neutral print filters at oracle c1d0e44 | matched | Bundled under engine/spektra-core/src/main/assets/spektra (tree digest pinned in upstream_pin.json); loaders io/npy_lut.cpp + profiles/; docs-consistency counts the built-in presets |
-| Profile JSON refit of 28/29 stocks + neutral_print_filters.json (commit ad5c8d2, deltas to 0.43 ≈ 570× parity tolerance) | matched | Argentroom C06 bundles 28 Silverphase v1.2.5 profiles and neutral print filters (spektrafilm ad5c8d2 refit, with Silverphase EDR tables) via tools/upstream/sync_silverphase_profiles.py; cinestill_800t is re-derived. Native SDR goldens execute the pinned c1d0e44 Python algorithms on the C06 profiles and filters, with input hashes recorded in each case manifest. |
+| 28 colour film/print profiles, neutral print filters and spectral irradiance LUT at oracle c1d0e44 | adapted | The irradiance_xy_tc.npy blob matches the oracle. The colour profiles and filters use the later refit below, not the Android upstream's old density curves. Full bundle: 25 capture films, 9 print media. Asset tree pinned in upstream_pin.json; cross-catalogue and route checks in tests/test_profile_catalog.py. |
+| Colour profiles and neutral print filters refit (spektrafilm ad5c8d2) | adapted | 20 capture profiles match the refit; eight colour output profiles add Silverphase EDR tables. All 28 JSON files match Silverphase v1.2.5 engine/resources byte for byte. Its 160 TH-KG3 filter triples are supplemented by eight CineStill copies and four silver grade-2 entries. The SDR reference uses the pinned Python algorithms with the bundled inputs. |
 
 ## GUI-visible behavior
 
@@ -79,11 +80,11 @@ input, not coverage claims.
 | Upstream item | Status | Android / evidence |
 |---|---|---|
 | — | extension | RAW/DNG import via patched LibRaw 0.22.2 through an ACES intermediate → linear ProPhoto (lib:libraw, oracle-locked CAT02 white balance #192), hostile-corpus sanitizer/fuzz gates (#165) |
-| — | extension | Fail-closed OutputDescriptor export matrix (#174): JPEG, PNG, PNG16, TIFF16, TIFF32F, scene-linear TIFF32F; Ultra HDR explicit and release-blocked (#140); 16-bit native writers lib:tiffwriter/lib:pngwriter |
+| — | extension | Fail-closed OutputDescriptor export matrix (#174): JPEG, PNG, PNG16, TIFF16, TIFF32F, scene-linear TIFF32F; Ultra HDR: Android 14+, encoded sRGB base and a render-derived spatial gain map (#140); JPEG/R file retention needs a device check; 16-bit native writers lib:tiffwriter/lib:pngwriter |
 | — | extension | Masks/local adjustments, presets/recipes with versioned transactional storage (#170), process-death recovery (#139), foreground export service, render-local stage timing `spk.stage_timings.v1` (#163) |
 | — | extension | Capability-gated Fast GPU Vulkan route (pointwise resident chain) separate from the Strict Exact CPU route; tolerance-qualified, never presented as bit-identical (#126 contract, docs/research/gpu-bit-exact.md) |
 | — | extension | Spectral 3D-LUT memo + byte-budgeted tc_lut_cache LRU (#142); gates `lut_cache_e2e`, `lut_accel`, `tc-lut` stats surface |
-| — | extension | CineStill 800T (`cinestill_800t`): kodak_vision3_500t's c1d0e44 data copied unchanged with info use=still, antihalation=no (upstream's own no-backing halation preset), target_print=kodak_portra_endura, plus 500T's neutral print filters under the new id. Generated by tools/upstream/derive_profiles.py (--check); pinned by DerivedProfilesTest. Idea from the SpektraLab port's alias profiles (GPLv3, Hanze Qiu). Adds files only, so every existing golden is unchanged |
+| — | extension | CineStill 800T (`cinestill_800t`) expands Silverphase v1.2.5's product alias of the refit `kodak_vision3_500t`. No independent spectral data: use=still, antihalation=no (back reflection), target_print=kodak_2383 inherited from 500T. The profile copies 500T's neutral packs. See tools/upstream/derive_profiles.py --check, DerivedProfilesTest and tests/test_profile_catalog.py. |
 | — | extension | Black-and-white stocks: Kodak Tri-X 400, T-Max 100, Ilford HP5 Plus 400, Fujifilm Neopan Acros 100 II and Ilford Multigrade IV RC (GPLv3 datasheet builds by Hanze Qiu, unmodified), three-channel profiles tagged channel_model=bw that the parser now accepts. They ship no Hanatos2025 adaptation window, so build_filming_tc_lut takes the bare-sensitivity branch when a profile has none (every oracle profile has one, so their path is unchanged). Multigrade's filter-2 pack is in neutral_print_filters.json; the app's Paper grade control sends grades 00-5 as c/m/y_filter_neutral + print_exposure with the database lookup off, and pairs silver films with silver paper (SilverPrint.kt, SilverPrintTest). Grain sub-layers are forced off on silver films. Gated by test_bw_print_e2e (neutral, rising, grades hold mid-grey, contrast rises 00-5, thread identity). Adds files and a branch no oracle profile reaches, so every existing golden is unchanged |
 
 ## Reviewed upstream delta (c1d0e44 → 3bb2c2d)

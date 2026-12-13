@@ -35,10 +35,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -251,7 +254,25 @@ internal fun LibraryDestination(
             }
         }
         // Composed last, so its BackHandler wins over the album's and the Library's.
-        slideshow?.let { frames -> LibrarySlideshow(frames, onClose = { slideshow = null }) }
+        slideshow?.let { frames ->
+            val fromGallery = frames.firstOrNull()?.sourceRevision?.mediaVolume != null
+            if (fromGallery) {
+                val gallery by galleryVm.state.collectAsStateWithLifecycle()
+                val allowed = remember(gallery.entries, frames) {
+                    if (gallery.entries.isEmpty()) false else {
+                        val current = gallery.entries.associateBy { it.documentUri }
+                        frames.all { it.browseFrame() == current[it.documentUri]?.browseFrame() }
+                    }
+                }
+                // Composed thumbnails can outlive cache eviction. Remove the whole slide
+                // immediately when a grant or source revision changed under it.
+                if (!allowed || gallery.access == GalleryAccess.NONE || gallery.failed) {
+                    LaunchedEffect(frames) { slideshow = null }
+                    return@let
+                }
+            }
+            LibrarySlideshow(frames, onClose = { slideshow = null })
+        }
     }
 }
 
@@ -270,7 +291,7 @@ internal fun LibraryScreen(
     query: LibraryQuery = LibraryQuery(),
     onQueryChange: (LibraryQuery) -> Unit = {},
     aspects: Map<String, Float> = emptyMap(),
-    onSelectRange: (String, String, Set<String>) -> Unit = { _, _, _ -> },
+    onSelectRange: (List<LibraryEntry>, String, String, Set<String>) -> Unit = { _, _, _, _ -> },
     onToggleDay: (List<String>) -> Unit = {},
     onPickPhoto: (() -> Unit)? = null,
     onPickFile: (() -> Unit)? = null,
@@ -322,7 +343,7 @@ internal fun LibraryScreen(
             } else {
                 LibraryGrid(
                     shown, query, aspects, currentUri, selection, onOpen, onToggleSelected,
-                    onSelectRange = onSelectRange,
+                    onSelectRange = { anchor, to, base -> onSelectRange(shown, anchor, to, base) },
                     onToggleDay = onToggleDay,
                 )
             }
@@ -336,36 +357,50 @@ internal fun LibraryScreen(
  * and at large font sizes rather than wrapping into a second row.
  */
 @Composable
-internal fun LibraryFindBar(query: LibraryQuery, onChange: (LibraryQuery) -> Unit) {
+internal fun LibraryFindBar(
+    query: LibraryQuery,
+    onChange: (LibraryQuery) -> Unit,
+    onSlideshow: (() -> Unit)? = null,
+    hasFrames: Boolean = true,
+) {
+    val focus = LocalFocusManager.current
     Column(Modifier.fillMaxWidth()) {
         val searchLabel = stringResource(R.string.library_search_hint)
-        TextField(
-            value = query.text,
-            onValueChange = { onChange(query.copy(text = it.take(MAX_SEARCH_CHARS))) },
-            singleLine = true,
-            placeholder = { Text(searchLabel) },
-            leadingIcon = { Icon(SpectraIcons.Search, contentDescription = null) },
-            trailingIcon = if (query.text.isEmpty()) null else {
-                {
-                    IconButton(onClick = { onChange(query.copy(text = "")) }) {
-                        Icon(SpectraIcons.Cancel, contentDescription = stringResource(R.string.library_search_clear))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextField(
+                value = query.text,
+                onValueChange = { onChange(query.copy(text = it.take(MAX_SEARCH_CHARS))) },
+                singleLine = true,
+                placeholder = { Text(searchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(SpectraIcons.Search, contentDescription = null) },
+                trailingIcon = if (query.text.isEmpty()) null else {
+                    {
+                        IconButton(onClick = { onChange(query.copy(text = "")) }) {
+                            Icon(SpectraIcons.Cancel, contentDescription = stringResource(R.string.library_search_clear))
+                        }
                     }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            shape = RoundedCornerShape(28.dp),
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-                .semantics { contentDescription = searchLabel },
-        )
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                shape = RoundedCornerShape(28.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+                modifier = Modifier.weight(1f).semantics { contentDescription = searchLabel },
+            )
+            LibraryViewToggle(query, onChange)
+            LibrarySortMenu(query, onChange)
+            if (onSlideshow != null) IconButton(onClick = onSlideshow, enabled = hasFrames) {
+                Icon(SpectraIcons.Slideshow, contentDescription = stringResource(R.string.slideshow))
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -488,7 +523,7 @@ internal fun LibrarySelectionBar(
         shadowElevation = 6.dp,
         modifier = modifier,
     ) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp)) {
             // The look comes from the photo open in the editor; without one there is nothing
             // to paste, and the snackbar says so.
             LibraryBarAction(SpectraIcons.Presets, R.string.library_paste_edit, pasteEnabled, onPaste)
@@ -511,7 +546,7 @@ internal fun LibraryActionPill(modifier: Modifier = Modifier, content: @Composab
         shadowElevation = 6.dp,
         modifier = modifier,
     ) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) { content() }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp)) { content() }
     }
 }
 
@@ -551,7 +586,8 @@ internal fun shareLibraryFrames(ctx: android.content.Context, frames: List<Libra
 @Composable
 internal fun LibraryMessage(title: String, body: String, action: String, onAction: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().padding(bottom = 80.dp).verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -568,7 +604,7 @@ internal fun LibraryMessage(title: String, body: String, action: String, onActio
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Button(onClick = onAction) { Text(action) }
+        Button(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(action) }
     }
 }
 
@@ -591,7 +627,7 @@ internal fun LibraryFabMenu(
     val closeLabel = stringResource(R.string.screen_close)
     FloatingActionButtonMenu(
         expanded = expanded,
-        modifier = Modifier.navigationBarsPadding(),
+        // Scaffold already positions the FAB above navigation bars.
         button = {
             ToggleFloatingActionButton(
                 checked = expanded,
@@ -601,7 +637,7 @@ internal fun LibraryFabMenu(
                 },
             ) {
                 Icon(
-                    if (checkedProgress > 0.5f) SpectraIcons.Cancel else SpectraIcons.OpenPhoto,
+                    if (checkedProgress > 0.5f) SpectraIcons.Cancel else MaterialSymbols.Add,
                     contentDescription = null,
                 )
             }
@@ -636,36 +672,14 @@ internal fun LibraryFabMenu(
 }
 
 
-/** The Library's first-run state: open a photo without choosing a folder. */
+/** A single pick does not require the user to grant a folder. */
 @Composable
 internal fun LibraryStartMessage(onPickPhoto: () -> Unit, onPickFile: (() -> Unit)?, onChooseFolder: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            SpectraIcons.SourceImage,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(44.dp),
-        )
-        Text(stringResource(R.string.library_start_title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(
-            stringResource(R.string.library_start_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.size(4.dp))
-        Button(onClick = onPickPhoto, modifier = Modifier.widthIn(min = 220.dp).heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.library_start_pick_photo))
-        }
-        if (onPickFile != null) OutlinedButton(onClick = onPickFile, modifier = Modifier.widthIn(min = 220.dp).heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.library_start_pick_file))
-        }
-        TextButton(onClick = onChooseFolder, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.library_choose_folder))
-        }
-    }
+    StudioStart(
+        onPickPhoto = onPickPhoto,
+        onPickFile = onPickFile,
+        secondaryAction = stringResource(R.string.library_choose_folder),
+        onSecondaryAction = onChooseFolder,
+        gallery = false,
+    )
 }

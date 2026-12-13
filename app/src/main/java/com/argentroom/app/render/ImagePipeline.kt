@@ -21,6 +21,7 @@ import android.os.Build
 import androidx.exifinterface.media.ExifInterface
 import com.argentroom.engine.LinearImage
 import com.argentroom.engine.NativeBufferOwner
+import com.argentroom.engine.SpektraEngine
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -68,6 +69,16 @@ private fun srgbToLinear(c: Float): Float =
  */
 private val SRGB_TO_LINEAR_8BIT: FloatArray = FloatArray(256) { srgbToLinear(it / 255f) }
 
+// The exact Float products from the legacy per-pixel matrix, not a new CCTF
+// approximation. The native loop only has to gather three triples and add them
+// in the same (red + green) + blue order. Kept private and immutable after init.
+private val SRGB_PROPHOTO_TERMS: FloatArray by lazy {
+    FloatArray(3 * 256 * 3) { i ->
+        val sample = i / 3
+        SRGB_TO_PROPHOTO[(i % 3) * 3 + sample / 256] * SRGB_TO_LINEAR_8BIT[sample % 256]
+    }
+}
+
 /** Optional wall-clock breakdown of [decodeToLinearProPhoto], for the #177 bench (#198). */
 class DecodeTimings {
     /** Platform codec into a Bitmap ([decodeDownscaled]). */
@@ -76,12 +87,54 @@ class DecodeTimings {
     var getPixelsMs: Long = 0
     /** The whole conversion ([bitmapToLinearProPhoto]), staging included. */
     var convertMs: Long = 0
+    /** True only if every source band completed through the direct NDK bitmap path. */
+    var usedNativeIngress: Boolean = false
 }
 
-/** sRGB OETF: scene-linear (0..1) -> display sRGB (0..1). */
-private fun linearToSrgb(c: Float): Float {
-    val v = c.coerceIn(0f, 1f)
-    return if (v <= 0.0031308f) v * 12.92f else (1.055f * Math.pow(v.toDouble(), 1.0 / 2.4).toFloat() - 0.055f)
+/**
+ * Exact RGB8 encoding for a linear channel, including the original Float arithmetic.
+ *
+ * A 1/4096 interval spans at most one byte transition: 12.92 × 255 / 4096 < 1
+ * at the steepest point of the sRGB curve. Locate each transition once on the
+ * Float bit lattice instead of approximating the curve or calling pow per pixel.
+ * 20 KiB, initialized only when a compare or skin reference first needs it.
+ */
+internal object DisplaySrgbByte {
+    private const val BUCKETS = 4096
+    private val base = ByteArray(BUCKETS)
+    private val crossover = FloatArray(BUCKETS)
+
+    private fun encode(v: Float): Int {
+        val transfer = if (v <= .0031308f) v * 12.92f
+            else 1.055f * Math.pow(v.toDouble(), 1.0 / 2.4).toFloat() - .055f
+        return (transfer * 255f + .5f).toInt().coerceIn(0, 255)
+    }
+
+    init {
+        var value = 0
+        for (i in 0 until BUCKETS) {
+            val next = (i + 1).toFloat() / BUCKETS
+            val high = encode(next)
+            base[i] = value.toByte()
+            var hi = next.toRawBits()
+            if (high > value) {
+                var lo = (i.toFloat() / BUCKETS).toRawBits()
+                while (lo + 1 < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (encode(Float.fromBits(mid)) > value) hi = mid else lo = mid
+                }
+            }
+            crossover[i] = Float.fromBits(hi)
+            value = high
+        }
+    }
+
+    fun encodeClamped(v: Float): Int {
+        if (!(v > 0f)) return 0 // Includes NaN, matching the old Float.toInt() conversion.
+        if (v >= 1f) return 255
+        val i = (v * BUCKETS).toInt()
+        return (base[i].toInt() and 255) + if (v >= crossover[i]) 1 else 0
+    }
 }
 
 /** ProPhoto RGB (D50) linear -> sRGB (D65) linear 3x3, row-major (inverse of [SRGB_TO_PROPHOTO]). */
@@ -98,31 +151,45 @@ private val PROPHOTO_TO_SRGB = floatArrayOf(
  * approximation, then sRGB-encoded. This is only a viewing reference, not a render path.
  */
 fun linearToDisplayBitmap(img: LinearImage): Bitmap =
-    Bitmap.createBitmap(linearToDisplayArgb(img), img.width, img.height, Bitmap.Config.ARGB_8888)
+    displayRegionBitmap(img, CropBox(0, 0, img.width, img.height))
 
 /** [img] as display-sRGB packed ARGB (`width*height`, row-major), the pixels [linearToDisplayBitmap] shows. */
-fun linearToDisplayArgb(img: LinearImage): IntArray {
-    val w = img.width
-    val h = img.height
+fun linearToDisplayArgb(img: LinearImage): IntArray =
+    displayRegionArgb(img, CropBox(0, 0, img.width, img.height))
+
+/** Read only the visible rectangle. No duplicate RGB32F image is needed for a crop. */
+internal fun displayRegionArgb(img: LinearImage, box: CropBox, checkpoint: () -> Unit = {}): IntArray {
+    require(box.x0 >= 0 && box.y0 >= 0 && box.width >= 1 && box.height >= 1 &&
+        box.width <= img.width - box.x0 && box.height <= img.height - box.y0) {
+        "compare box $box outside ${img.width}x${img.height}"
+    }
+    checkpoint()
     return img.acquireDataLease().use { lease ->
-        val data = lease.data
-        val f = data.asFloatBuffer()
+        val f = checkedRgbFloatWindow(lease.data, img.width, img.height, "compare")
         val m = PROPHOTO_TO_SRGB
-        val px = IntArray(w * h)
-        for (p in 0 until w * h) {
-            val i = p * 3
-            val pr = f.get(i); val pg = f.get(i + 1); val pb = f.get(i + 2)
-            val rl = m[0] * pr + m[1] * pg + m[2] * pb
-            val gl = m[3] * pr + m[4] * pg + m[5] * pb
-            val bl = m[6] * pr + m[7] * pg + m[8] * pb
-            val r = (linearToSrgb(rl) * 255f + 0.5f).toInt().coerceIn(0, 255)
-            val g = (linearToSrgb(gl) * 255f + 0.5f).toInt().coerceIn(0, 255)
-            val b = (linearToSrgb(bl) * 255f + 0.5f).toInt().coerceIn(0, 255)
-            px[p] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        val pixels = IntArray(box.width * box.height)
+        var out = 0
+        for (y in 0 until box.height) {
+            if (y > 0 && y % 16 == 0) checkpoint()
+            var i = ((y + box.y0) * img.width + box.x0) * 3
+            repeat(box.width) {
+                val pr = f.get(i); val pg = f.get(i + 1); val pb = f.get(i + 2)
+                i += 3
+                val r = DisplaySrgbByte.encodeClamped(m[0] * pr + m[1] * pg + m[2] * pb)
+                val g = DisplaySrgbByte.encodeClamped(m[3] * pr + m[4] * pg + m[5] * pb)
+                val b = DisplaySrgbByte.encodeClamped(m[6] * pr + m[7] * pg + m[8] * pb)
+                pixels[out++] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
         }
-        px
+        checkpoint()
+        pixels
     }
 }
+
+internal fun displayRegionBitmap(img: LinearImage, box: CropBox, checkpoint: () -> Unit = {}): Bitmap =
+    Bitmap.createBitmap(
+        displayRegionArgb(img, box, checkpoint), box.width, box.height, Bitmap.Config.ARGB_8888,
+    )
 
 /**
  * The BEFORE frame of the compare viewer and the press-and-hold peek: the decoded source cut to
@@ -130,17 +197,16 @@ fun linearToDisplayArgb(img: LinearImage): IntArray {
  * already in [src] (a decode-time input). Without the cut, the whole uncropped source was drawn
  * into the cropped after frame's aspect box, letterboxed and at the wrong size (#254).
  */
-fun beforeFrameBitmap(src: LinearImage, params: com.argentroom.engine.SpektraParams): Bitmap {
+fun beforeFrameBitmap(src: LinearImage, params: com.argentroom.engine.SpektraParams): Bitmap =
+    displayRegionBitmap(src, beforeFrameBox(src, params))
+
+internal fun beforeFrameBox(src: LinearImage, params: com.argentroom.engine.SpektraParams): CropBox {
     val io = params.io
-    if (!io.crop) return linearToDisplayBitmap(src)
-    val box = engineCropBox(src.width, src.height, io.cropCenter, io.cropSize)
-    if (box.width < 1 || box.height < 1) return linearToDisplayBitmap(src)
-    val cropped = cropLinearImageBox(src, box)
-    return try {
-        linearToDisplayBitmap(cropped)
-    } finally {
-        cropped.close()
+    if (io.crop) {
+        val box = engineCropBox(src.width, src.height, io.cropCenter, io.cropSize)
+        if (box.width > 0 && box.height > 0) return box
     }
+    return CropBox(0, 0, src.width, src.height)
 }
 
 /**
@@ -225,6 +291,35 @@ internal fun checkedRgbFloatByteWindow(
     return logical.slice().order(ByteOrder.nativeOrder())
 }
 
+/**
+ * AndroidBitmapInfo supplies alpha/hardware flags from API 30. Earlier platforms,
+ * premultiplied/transparent pixels, gain maps, wide/linear or unknown profiles
+ * stay on Bitmap.getPixels, whose conversion to sRGB is part of the input contract.
+ * A failing band never publishes a partial image; the caller overwrites from row zero.
+ */
+internal inline fun tryOpaqueSrgbBands(
+    src: Bitmap,
+    bandRows: Int,
+    isCancelled: () -> Boolean,
+    convert: (firstRow: Int, rows: Int) -> Boolean,
+): Boolean {
+    if (Build.VERSION.SDK_INT < 30 || src.isRecycled || bandRows <= 0 ||
+        src.config != Bitmap.Config.ARGB_8888 || src.hasAlpha() ||
+        src.colorSpace != android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB) ||
+        (Build.VERSION.SDK_INT >= 34 && src.hasGainmap())
+    ) return false
+    val height = src.height
+    var y = 0
+    while (y < height) {
+        if (isCancelled()) throw CancellationException("bitmap conversion cancelled")
+        val rows = minOf(bandRows, height - y)
+        if (!convert(y, rows)) return false
+        y += rows
+    }
+    if (isCancelled()) throw CancellationException("bitmap conversion cancelled")
+    return true
+}
+
 fun bitmapToLinearProPhoto(
     src: Bitmap,
     offHeap: Boolean = false,
@@ -236,25 +331,17 @@ fun bitmapToLinearProPhoto(
     val h = src.height
     val byteCount = checkedRgbFloatByteCount(w, h, "bitmap conversion")
     if (isCancelled()) throw CancellationException("bitmap conversion cancelled")
-    val nativeOwner = if (offHeap) NativeBufferOwner.allocate(byteCount.toLong()) else null
-    val nativeLease = nativeOwner?.acquireDataLease()
-    val buf = if (offHeap) {
-        checkNotNull(nativeLease).data
+    // The owner is closed even if constructing its first lease fails. The lease keeps
+    // the buffer live until LinearImage.close(), including cancellation/fallback.
+    val nativeLease = if (offHeap) {
+        NativeBufferOwner.allocate(byteCount.toLong()).use { it.acquireDataLease() }
+    } else null
+    val buf = (nativeLease?.data ?: ByteBuffer.allocateDirect(byteCount)).order(ByteOrder.nativeOrder())
+    val image = if (nativeLease != null) {
+        LinearImage.fromDataLease(buf, w, h, "ProPhoto RGB", nativeLease)
     } else {
-        ByteBuffer.allocateDirect(byteCount)
-    }.order(ByteOrder.nativeOrder())
-    val image = try {
-        if (nativeLease != null) {
-            LinearImage.fromDataLease(buf, w, h, "ProPhoto RGB", nativeLease)
-        } else {
-            LinearImage(buf, w, h, colorSpace = "ProPhoto RGB")
-        }
-    } catch (failure: Throwable) {
-        nativeOwner?.close()
-        throw failure
+        LinearImage(buf, w, h, colorSpace = "ProPhoto RGB")
     }
-    nativeOwner?.close()
-    val f = buf.asFloatBuffer()
     val m = SRGB_TO_PROPHOTO
     val lut = SRGB_TO_LINEAR_8BIT
     // Read pixels in horizontal strips: avoids a full IntArray(w*h) (4 B/px) managed spike.
@@ -262,6 +349,24 @@ fun bitmapToLinearProPhoto(
     val bandRows = (512 * 1024 / w).coerceIn(1, h)
     var getPixelsNs = 0L
     try {
+        val direct = tryOpaqueSrgbBands(src, bandRows, isCancelled) { y, rows ->
+            try {
+                SpektraEngine.unpackSrgbBand(src, buf, w, h, y, rows, SRGB_PROPHOTO_TERMS)
+            } catch (_: LinkageError) {
+                // Older or unavailable native library: keep the original software path.
+                false
+            }
+        }
+        timings?.usedNativeIngress = direct
+        if (direct) {
+            timings?.let {
+                it.getPixelsMs = 0L
+                it.convertMs = (System.nanoTime() - convertStart) / 1_000_000L
+            }
+            return image
+        }
+        // Start again at row zero. A rejected band may have written preceding pixels.
+        val f = buf.asFloatBuffer()
         val rowPix = IntArray(w * bandRows)
         // Converted band, written with one bulk put: the per-sample indexed put on a direct
         // FloatBuffer was the other half of the old per-pixel cost. Same float expressions in
