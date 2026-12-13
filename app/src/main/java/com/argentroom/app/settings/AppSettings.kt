@@ -57,7 +57,7 @@ class AppSettings private constructor(
         set(v) { store.edit { it[KEY_SEEN_ONBOARDING] = v } }
 
     /**
-     * Whether the app has already asked for POST_NOTIFICATIONS (at the first Export tap). It is
+     * Whether the app has already asked for POST_NOTIFICATIONS (in setup or at first export). It is
      * asked once; after that the system setting is the user's to change, and the app never
      * prompts again on its own.
      */
@@ -239,6 +239,14 @@ class AppSettings private constructor(
             store.edit { if (v == null) it.remove(KEY_LIBRARY_QUERY) else it[KEY_LIBRARY_QUERY] = v }
         }
 
+    override var studioStyle: StudioStyle
+        get() = StudioStyle.fromKey(store[KEY_STUDIO_STYLE])
+        set(v) { store.edit { it[KEY_STUDIO_STYLE] = v.key } }
+
+    override var reduceTransparency: Boolean
+        get() = store[KEY_REDUCE_TRANSPARENCY] ?: false
+        set(v) { store.edit { it[KEY_REDUCE_TRANSPARENCY] = v } }
+
     override var theme: ThemeMode
         get() = runCatching { ThemeMode.valueOf(store[KEY_THEME] ?: ThemeMode.SYSTEM.name) }
             .getOrDefault(ThemeMode.SYSTEM)
@@ -385,6 +393,9 @@ class AppSettings private constructor(
         // SharedPreferences file (not migrated to DataStore) so a shell can still set it.
         private const val KEY_BIG_CORES = "big_cores_experiment"
         private const val LEGACY_KEY_BIG_CORES = "big_cores"
+        // DataStore-only keys: there are no legacy SharedPreferences values to migrate.
+        private val KEY_STUDIO_STYLE = stringPreferencesKey("studio_style")
+        private val KEY_REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
         private val KEY_THEME = stringPreferencesKey("theme")
         private val KEY_LIBRARY_TREE = stringPreferencesKey("library_tree_uri")
         private val KEY_LIBRARY_QUERY = stringPreferencesKey("library_query")

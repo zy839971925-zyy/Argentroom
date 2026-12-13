@@ -17,6 +17,7 @@ import com.argentroom.app.source.*
 import com.argentroom.app.ui.*
 import com.argentroom.app.update.*
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -30,6 +31,12 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.argentroom.app.silverphase.spChromeSurface
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -347,7 +354,12 @@ internal fun AppRoot(
             }
         }
     }
-    var showOnboarding by remember { mutableStateOf(!settings.seenOnboarding) }
+    // Keep the navigation stack (and any shared photo) intact behind a modal first-use page.
+    var firstRun by remember { mutableStateOf(!settings.seenOnboarding) }
+    var reviewAccess by rememberSaveable { mutableStateOf(false) }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
+    val showSetup = firstRun || reviewAccess
+    val heldShortcut = remember { mutableStateOf<LauncherShortcut?>(null) }
     // Quick help ("Show me"): the More menu opens it, and it opens once by itself the first
     // time the editor is shown after onboarding.
     val quickHelp = remember { QuickHelpState() }
@@ -355,6 +367,8 @@ internal fun AppRoot(
     val currentRoute = backStack.lastOrNull() ?: LibraryRoute
     var galleryLaunch by remember { mutableIntStateOf(0) }
     val screen = currentRoute.screen
+    val inDarkroom = screen == Screen.EDITOR || screen == Screen.CAMERA
+    StudioBarContrast(dark = inDarkroom || MaterialTheme.colorScheme.surface.luminance() < .5f)
 
     /**
      * Every stack change goes through here. Returning to the editor from a sub-screen
@@ -380,7 +394,8 @@ internal fun AppRoot(
     // A photo shared or opened with the app while the Library is the home screen goes straight
     // to the editor, which consumes the intent once it is the top entry.
     val pendingIncomingImage by incomingImageIntent
-    LaunchedEffect(pendingIncomingImage) {
+    LaunchedEffect(pendingIncomingImage, firstRun) {
+        if (firstRun) return@LaunchedEffect
         if (pendingIncomingImage != null && backStack.lastOrNull() != EditorRoute) {
             growIntoEditor = true
             popToEditor()
@@ -391,7 +406,8 @@ internal fun AppRoot(
     // to the editor. Open photo: back to the editor, which consumes the request itself (it
     // owns the photo picker), so it is NOT cleared here.
     val pendingShortcut by launcherShortcut
-    LaunchedEffect(pendingShortcut) {
+    LaunchedEffect(pendingShortcut, showSetup, showGuide) {
+        if ((showSetup || showGuide) && pendingShortcut == LauncherShortcut.OPEN_PHOTO) return@LaunchedEffect
         when (pendingShortcut) {
             LauncherShortcut.LIBRARY -> {
                 launcherShortcut.value = null
@@ -513,7 +529,7 @@ internal fun AppRoot(
     Box(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .background(if (inDarkroom) SpektraBrand.canvasNearBlack else MaterialTheme.colorScheme.surface),
     ) {
         // NavDisplay gives each entry its own rememberSaveable bucket, so EditorScreen's
         // source identity and rotation survive a trip to Settings and back (without that
@@ -548,55 +564,57 @@ internal fun AppRoot(
                     // composes it before the pop commits, while its identity is still
                     // unreconciled.
                     if (!editorAuthorityReady || backStack.lastOrNull() != EditorRoute) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().background(SpektraBrand.canvasNearBlack), contentAlignment = Alignment.Center) {
                             SpectraLoadingIndicator(
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = SpektraBrand.onCanvas,
                                 modifier = Modifier.semantics {
                                     contentDescription = res.getString(R.string.editor_loading)
                                 },
                             )
                         }
                     } else key(editorCompositionGeneration) {
-                        // Full screen editing: system bars hide while the editor is on top
-                        // and come back on any other screen.
-                        ImmersiveSystemBars(enabled = settingsUi.fullScreenEditing)
-                        EditorScreen(
-                            dispatchers = dispatchers,
-                            editorVm = editorVm,
-                            exportVm = exportVm,
-                            exportPresetVm = exportPresetVm,
-                            filmPreviewVm = filmPreviewVm,
-                            printPreviewVm = printPreviewVm,
-                            presetPreviewVm = presetPreviewVm,
-                            presetVm = presetVm,
-                            toolVm = toolVm,
-                            versionsVm = versionsVm,
-                            viewerVm = viewerVm,
-                            incomingImageIntent = incomingImageIntent,
-                            launcherShortcut = launcherShortcut,
-                            setEditorShortcutHandler = { host.editorShortcutHandler = it },
-                            heldDropPermissions = heldDropPermissions,
-                            requestDragAndDropPermissions = { host.requestDragAndDropPermissions(it) },
-                            lifecycle = host.lifecycle,
-                            onBackPressedDispatcher = host.onBackPressedDispatcher,
-                            settings = settings,
-                            restoration = activeRestoration,
-                            sessionRestoreNotice = pendingSessionRestoreNotice,
-                            onSessionRestoreNoticeConsumed = { pendingSessionRestoreNotice = null },
-                            onSessionCheckpoint = acceptEditorSession,
-                            activeCategoryState = editorCategory,
-                            onOpenSettings = { push(SettingsRoute) },
-                            onOpenAbout = { push(AboutRoute) },
-                            onOpenLibrary = { push(LibraryRoute) },
-                            onProfileGroups = { f, p -> settingsFilmGroups = f; settingsPrintGroups = p },
-                            onOpenFilmCurves = { id, name ->
-                                FilmCurvesRoute(id, name).let { lastFilmCurves = it; push(it) }
-                            },
-                            onOpenPrintCurves = { id, name ->
-                                PrintCurvesRoute(id, name).let { lastPrintCurves = it; push(it) }
-                            },
-                            onSettingsAction = onSettingsAction,
-                        )
+                        Darkroom {
+                            // Full screen editing: system bars hide while the editor is on top
+                            // and come back on any other screen.
+                            ImmersiveSystemBars(enabled = settingsUi.fullScreenEditing)
+                            EditorScreen(
+                                dispatchers = dispatchers,
+                                editorVm = editorVm,
+                                exportVm = exportVm,
+                                exportPresetVm = exportPresetVm,
+                                filmPreviewVm = filmPreviewVm,
+                                printPreviewVm = printPreviewVm,
+                                presetPreviewVm = presetPreviewVm,
+                                presetVm = presetVm,
+                                toolVm = toolVm,
+                                versionsVm = versionsVm,
+                                viewerVm = viewerVm,
+                                incomingImageIntent = incomingImageIntent,
+                                launcherShortcut = if (showSetup || showGuide) heldShortcut else launcherShortcut,
+                                setEditorShortcutHandler = { host.editorShortcutHandler = it },
+                                heldDropPermissions = heldDropPermissions,
+                                requestDragAndDropPermissions = { host.requestDragAndDropPermissions(it) },
+                                lifecycle = host.lifecycle,
+                                onBackPressedDispatcher = host.onBackPressedDispatcher,
+                                settings = settings,
+                                restoration = activeRestoration,
+                                sessionRestoreNotice = pendingSessionRestoreNotice,
+                                onSessionRestoreNoticeConsumed = { pendingSessionRestoreNotice = null },
+                                onSessionCheckpoint = acceptEditorSession,
+                                activeCategoryState = editorCategory,
+                                onOpenSettings = { push(SettingsRoute) },
+                                onOpenAbout = { push(AboutRoute) },
+                                onOpenLibrary = { push(LibraryRoute) },
+                                onProfileGroups = { f, p -> settingsFilmGroups = f; settingsPrintGroups = p },
+                                onOpenFilmCurves = { id, name ->
+                                    FilmCurvesRoute(id, name).let { lastFilmCurves = it; push(it) }
+                                },
+                                onOpenPrintCurves = { id, name ->
+                                    PrintCurvesRoute(id, name).let { lastPrintCurves = it; push(it) }
+                                },
+                                onSettingsAction = onSettingsAction,
+                            )
+                        }
                     }
                 }
                 entry<SettingsRoute> {
@@ -617,7 +635,8 @@ internal fun AppRoot(
                             onAction = onSettingsAction,
                             filmGroups = settingsFilmGroups,
                             printGroups = settingsPrintGroups,
-                            onShowOnboarding = { showOnboarding = true; popToEditor() },
+                            onShowOnboarding = { showGuide = true },
+                            onReviewAccess = { reviewAccess = true },
                             onOpenDiagnostics = { open(SettingsDetail.DIAGNOSTICS) },
                             onOpenAbout = { open(SettingsDetail.ABOUT) },
                             onOpenHowTo = { open(SettingsDetail.HOW_TO) },
@@ -644,6 +663,10 @@ internal fun AppRoot(
                     }
                 }
                 entry<LibraryRoute> {
+                    // Start the first listing only after Android's answer. No hidden loading,
+                    // duplicate access prompt or stale empty gallery beneath the setup page.
+                    if (firstRun) return@entry
+                    val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
                     // Scoped to this entry (#453): cleared when the Library is popped. Its
                     // writes run on the app's process scope, so leaving never cuts one short.
                     val libraryVm: LibraryViewModel =
@@ -665,7 +688,7 @@ internal fun AppRoot(
                         onBack = { (ctx as? android.app.Activity)?.moveTaskToBack(true) },
                         onContinueEditing = activeRestoration.source.uri?.let { { growIntoEditor = true; popToEditor() } },
                         launchGeneration = galleryLaunch,
-                        onOpenCamera = { push(CameraRoute) },
+                        onOpenCamera = if (hasCamera) ({ push(CameraRoute) }) else null,
                         onOpenSettings = { push(SettingsRoute) },
                         onOpen = { uri, frames ->
                             // The frames on screen, in grid order (the folder after sort,
@@ -685,15 +708,22 @@ internal fun AppRoot(
                     )
                 }
                 entry<CameraRoute> {
-                    com.argentroom.app.camera.SpCameraScreen(
-                        onClose = { pop() },
-                        onOpenInEditor = { uri ->
-                            PhotoBrowse.frames = listOf(BrowseFrame(uri.toString(), com.argentroom.app.camera.SpCameraStorage.isDng(ctx, uri)))
-                            incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri)
-                            growIntoEditor = true
-                            popToEditor()
-                        },
-                    )
+                    Darkroom {
+                        val originals = com.argentroom.app.camera.rememberLegacyCameraRoll()
+                        com.argentroom.app.camera.SpCameraScreen(
+                            onClose = { pop() },
+                            previousOriginal = originals.firstOrNull(),
+                            onOpenInEditor = { uri ->
+                                val roll = if (uri in originals) originals else listOf(uri)
+                                PhotoBrowse.frames = roll.map {
+                                    BrowseFrame(it.toString(), com.argentroom.app.camera.SpCameraStorage.isDng(ctx, it))
+                                }
+                                incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri)
+                                growIntoEditor = true
+                                popToEditor()
+                            },
+                        )
+                    }
                 }
                 entry<FilmCurvesRoute> { route ->
                     ProfileCurvesScreen(
@@ -712,22 +742,58 @@ internal fun AppRoot(
             },
         )
 
-        if (showOnboarding && (screen == Screen.EDITOR || screen == Screen.LIBRARY)) {
-            WelcomeFlow(onFinish = { settings.seenOnboarding = true; showOnboarding = false })
+        if (showSetup) {
+            val finish = {
+                if (firstRun) settings.seenOnboarding = true
+                firstRun = false
+                reviewAccess = false
+            }
+            StudioModal(finish) {
+                StudioSetup(
+                    firstRun = firstRun,
+                    style = settingsUi.studioStyle,
+                    onStyle = { onSettingsAction(SettingsAction.SetStudioStyle(it)) },
+                    onRequested = { requested ->
+                        // A denial here is an answer too. Do not ask again on the first
+                        // Export tap or automatically when the camera opens.
+                        if (android.Manifest.permission.POST_NOTIFICATIONS in requested) {
+                            settings.askedNotificationPermission = true
+                        }
+                        if (android.Manifest.permission.CAMERA in requested) {
+                            com.argentroom.app.camera.SpCameraPrefs(appContext).askedPermission = true
+                        }
+                    },
+                    onFinish = finish,
+                )
+            }
+        } else if (showGuide) {
+            StudioModal({ showGuide = false }) { WelcomeFlow(onFinish = { showGuide = false }) }
         }
 
         // Quick help: after onboarding, the first time the editor is shown, then from More.
-        if (!showOnboarding && !settings.seenEditorCoach && screen == Screen.EDITOR) {
+        if (!showSetup && !showGuide && !settings.seenEditorCoach && screen == Screen.EDITOR) {
             LaunchedEffect(Unit) {
                 settings.seenEditorCoach = true
                 quickHelp.open()
             }
         }
-        if (quickHelp.sheetOpen && screen == Screen.EDITOR) {
+        if (!showSetup && !showGuide && quickHelp.sheetOpen && screen == Screen.EDITOR) {
             QuickHelpSheet(quickHelp, onOpenGuide = { push(HowToRoute) })
         }
         if (screen == Screen.EDITOR) QuickHelpPulse(quickHelp)
     }
+    }
+}
+
+/** A separate window prevents touches, keyboard focus and TalkBack reaching the covered editor. */
+@Composable
+private fun StudioModal(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        StudioBarContrast(dark = MaterialTheme.colorScheme.surface.luminance() < .5f)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, content = content)
     }
 }
 
@@ -754,17 +820,43 @@ internal fun NavScaffold(
     snackbarHost: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    val glass = LocalStudioChrome.current.glass
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     androidx.compose.material3.Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(if (glass) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = floatingActionButton,
         snackbarHost = snackbarHost,
         topBar = {
-            // M3 Expressive flexible bar: larger emphasized title that folds into the bar.
-            MediumFlexibleTopAppBar(
+            if (glass) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            title, style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    },
+                    navigationIcon = {
+                        if (showNavigation || closeNavigation) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.padding(horizontal = 6.dp).spChromeSurface(shape = CircleShape),
+                            ) {
+                                Icon(
+                                    if (closeNavigation) SpectraIcons.Cancel else SpectraIcons.Back,
+                                    contentDescription = stringResource(
+                                        if (closeNavigation) R.string.screen_close else R.string.editor_nav_back,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                    actions = actions,
+                )
+            } else MediumFlexibleTopAppBar(
                 title = {
                     Text(
                         title,
@@ -812,8 +904,11 @@ internal fun AppContent(host: AppHost, settings: AppSettings) {
     val updateUi by updateVm.uiState.collectAsStateWithLifecycle()
     // Argentroom C06: no launch-time update check -- the app makes no network requests.
     val reduceMotion by rememberSpReduceMotion()
-    SpektraTheme(dark = dark, dynamicColor = settingsUi.dynamicColor) {
-        CompositionLocalProvider(LocalSpReduceMotion provides reduceMotion) {
+    CompositionLocalProvider(LocalSpReduceMotion provides reduceMotion) {
+        SpektraTheme(
+            dark = dark, dynamicColor = settingsUi.dynamicColor,
+            studioStyle = settingsUi.studioStyle, reduceTransparency = settingsUi.reduceTransparency,
+        ) {
             AppRoot(
                 host = host,
                 settings = settings,

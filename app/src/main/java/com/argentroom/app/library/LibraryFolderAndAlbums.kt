@@ -304,7 +304,7 @@ internal fun LibraryFolderAndAlbums(
                 IconButton(onClick = onOpenCamera) {
                     com.argentroom.app.silverphase.SpGlyphIcon(
                         com.argentroom.app.silverphase.SpGlyph.CAMERA,
-                        com.argentroom.app.silverphase.SpStyle.primary,
+                        MaterialTheme.colorScheme.onSurface,
                         Modifier.size(22.dp).semantics { contentDescription = res.getString(R.string.spcam_entry) },
                     )
                 }
@@ -322,7 +322,7 @@ internal fun LibraryFolderAndAlbums(
                     Icon(
                         com.argentroom.app.ui.MaterialSymbols.Tune,
                         contentDescription = stringResource(R.string.library_continue_editing),
-                        tint = com.argentroom.app.silverphase.SpStyle.accent,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
             }

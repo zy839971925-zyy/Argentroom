@@ -40,6 +40,8 @@ import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
+import com.argentroom.app.silverphase.spChromeSurface
+import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpectraIcons
 
 /**
@@ -58,9 +60,11 @@ internal fun LibraryStudioScaffold(
     snackbarHost: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val glass = LocalStudioChrome.current.glass
+    val colors = MaterialTheme.colorScheme
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = SpStyle.canvas,
+        containerColor = colors.surface,
         floatingActionButton = floatingActionButton,
         snackbarHost = snackbarHost,
         topBar = {
@@ -71,11 +75,13 @@ internal fun LibraryStudioScaffold(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (home) SpGlyphIcon(SpGlyph.APERTURE, SpStyle.accent, Modifier.size(23.dp))
+                        if (home && glass) SpGlyphIcon(SpGlyph.APERTURE, colors.primary, Modifier.size(23.dp))
                         Text(
                             if (home) stringResource(R.string.app_name) else title,
-                            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.6).sp),
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = if (glass) MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.5).sp)
+                                else MaterialTheme.typography.titleLarge,
+                            fontWeight = if (glass) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -84,8 +90,13 @@ internal fun LibraryStudioScaffold(
                         Icon(SpectraIcons.Cancel, contentDescription = stringResource(R.string.screen_close))
                     }
                 },
-                actions = actions,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = SpStyle.canvas),
+                actions = {
+                    if (glass) Row(
+                        Modifier.padding(end = 6.dp).spChromeSurface(radius = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically, content = actions,
+                    ) else actions()
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
             )
         },
     ) { insets ->
@@ -113,6 +124,7 @@ internal fun StudioStart(
         val clearFab = 80.dp
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
         val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
+        val glass = LocalStudioChrome.current.glass
         Column(
             Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(bottom = clearFab)
                 .verticalScroll(rememberScrollState()).heightIn(min = room)
@@ -139,7 +151,9 @@ internal fun StudioStart(
             Button(
                 onClick = onPickPhoto,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SpStyle.accent, contentColor = SpStyle.ink),
+                colors = if (glass) ButtonDefaults.buttonColors(
+                    containerColor = SpStyle.accent, contentColor = SpStyle.ink,
+                ) else ButtonDefaults.buttonColors(),
             ) {
                 Icon(SpectraIcons.OpenPhoto, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
@@ -149,9 +163,9 @@ internal fun StudioStart(
                 Spacer(Modifier.height(10.dp))
                 FilledTonalButton(
                     onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = SpStyle.well, contentColor = SpStyle.primary,
-                    ),
+                    colors = if (glass) ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = SpStyle.primary,
+                    ) else ButtonDefaults.filledTonalButtonColors(),
                 ) {
                     Icon(SpectraIcons.ImportRaw, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
@@ -180,7 +194,9 @@ private fun StudioStockFan() {
     ) {
         val coverWidth = maxWidth * 0.47f
         val shape = RoundedCornerShape(8.dp)
-        val glow = remember { Brush.radialGradient(listOf(SpStyle.accent.copy(alpha = .17f), Color.Transparent)) }
+        val accent = MaterialTheme.colorScheme.primary
+        val tick = MaterialTheme.colorScheme.onSurface.copy(alpha = .28f)
+        val glow = remember(accent) { Brush.radialGradient(listOf(accent.copy(alpha = .17f), Color.Transparent)) }
         Canvas(Modifier.fillMaxSize()) {
             drawRect(glow)
             // The registration marks are decorative. They never receive pointer input.
@@ -188,7 +204,7 @@ private fun StudioStockFan() {
                 val x = center.x + size.width * i / 14f
                 val h = if (i % 3 == 0) 6.dp.toPx() else 3.dp.toPx()
                 drawLine(
-                    if (i == 0) SpStyle.accent else SpStyle.muted,
+                    if (i == 0) accent else tick,
                     Offset(x, size.height - h), Offset(x, size.height), strokeWidth = 1.dp.toPx(),
                 )
             }

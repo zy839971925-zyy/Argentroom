@@ -42,6 +42,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -182,7 +190,32 @@ internal fun Modifier.spPressFeedback(
     }
 }
 
-/** A ripple-free tap target with press feedback on everything after it in the chain. */
+/** Contact light follows the actual press point. Never open another pointer recognizer. */
+@Composable
+internal fun Modifier.studioPressLight(interaction: InteractionSource): Modifier {
+    if (LocalStudioChrome.current.opaque) return this
+    val contact = remember(interaction) { mutableStateOf(Offset.Unspecified) }
+    val pressed by interaction.collectIsPressedAsState()
+    LaunchedEffect(interaction) {
+        interaction.interactions.collect {
+            if (it is PressInteraction.Press) contact.value = it.pressPosition
+        }
+    }
+    val alpha = animateFloatAsState(
+        if (pressed) .24f else 0f,
+        if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.easeOut(if (pressed) 70 else 220),
+        label = "contactLight",
+    )
+    return drawWithCache {
+        val point = contact.value.takeIf { it.isSpecified } ?: Offset(size.width * .5f, size.height * .5f)
+        val light = Brush.radialGradient(
+            listOf(Color.White, Color.Transparent), center = point, radius = size.maxDimension.coerceAtLeast(1f),
+        )
+        onDrawBehind { if (alpha.value > 0f) drawRect(light, alpha = alpha.value) }
+    }
+}
+
+/** Press feedback on everything after it in the chain. */
 internal fun Modifier.spPressable(
     enabled: Boolean = true,
     role: Role = Role.Button,
@@ -190,8 +223,15 @@ internal fun Modifier.spPressable(
     onClick: () -> Unit,
 ): Modifier = composed {
     val src = remember { MutableInteractionSource() }
-    this.spPressFeedback(src, enabled, pressedScale)
-        .clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick)
+    if (LocalStudioChrome.current.glass) {
+        this.spPressFeedback(src, enabled, pressedScale)
+            .clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick)
+    } else {
+        this.clickable(
+            interactionSource = src, indication = LocalIndication.current,
+            enabled = enabled, role = role, onClick = onClick,
+        )
+    }
 }
 
 /**

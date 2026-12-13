@@ -61,6 +61,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.Checkbox
+import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -142,25 +147,30 @@ internal fun SpSectionTitle(title: String) {
     )
 }
 
-/** flag(): label left, a 14dp checkbox square right; 48dp row (iOS 44). Long-press shows help. */
+/** One logical checkbox with an independent help affordance; labels wrap at larger text sizes. */
 @Composable
 internal fun SpFlag(title: String, value: Boolean, enabled: Boolean = true, @StringRes help: Int? = null, onChange: (Boolean) -> Unit) {
     var helpOpen by rememberSaveable(title) { mutableStateOf(false) }
     val on = spS(R.string.sp_state_on); val off = spS(R.string.sp_state_off)
+    val glass = LocalStudioChrome.current.glass
     // C05: enabled state, box ring and check animate; the box dips under the finger.
     val rowAlpha by animateFloatAsState(if (enabled) 1f else 0.45f, SpMotion.easeOut(200), label = "flagEnabled")
     val ring by animateColorAsState(if (value) SpStyle.accent else SpStyle.primary.copy(alpha = 0.3f), SpMotion.easeOut(160), label = "flagRing")
     val press = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().height(SpStyle.row)
+            Modifier.fillMaxWidth().heightIn(min = SpStyle.row)
                 .graphicsLayer { alpha = rowAlpha }
                 .combinedClickable(
                     enabled = enabled, role = Role.Checkbox,
-                    interactionSource = press, indication = null,
+                    interactionSource = press, indication = if (glass) null else LocalIndication.current,
                     onLongClick = if (help != null) ({ helpOpen = !helpOpen }) else null,
                 ) { onChange(!value) }
-                .semantics { contentDescription = title; stateDescription = if (value) on else off },
+                .semantics {
+                    contentDescription = title
+                    toggleableState = ToggleableState(value)
+                    stateDescription = if (value) on else off
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -171,12 +181,13 @@ internal fun SpFlag(title: String, value: Boolean, enabled: Boolean = true, @Str
                     contentAlignment = Alignment.CenterStart,
                 ) { SpInfoMark(helpOpen) }
             }
-            Box(
-                Modifier.spPressFeedback(press, enabled, pressedScale = 0.8f).size(14.dp)
-                    .border(1.dp, ring, RoundedCornerShape(3.dp)),
+            if (!glass) Checkbox(checked = value, onCheckedChange = null, enabled = enabled)
+            else Box(
+                Modifier.spPressFeedback(press, enabled, pressedScale = 0.8f).size(18.dp)
+                    .border(1.5.dp, ring, RoundedCornerShape(5.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                SpPopIn(value) { SpGlyphIcon(SpGlyph.CHECK, SpStyle.accent, Modifier.size(9.dp)) }
+                SpPopIn(value) { SpGlyphIcon(SpGlyph.CHECK, SpStyle.accent, Modifier.size(12.dp)) }
             }
         }
         SpHelpReveal(helpOpen, help)

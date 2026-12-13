@@ -19,6 +19,7 @@ import com.argentroom.app.R
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
@@ -39,14 +40,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -96,6 +98,16 @@ internal enum class SpStage(
     FILM_EDGE("filmEdge", R.string.sp_stage_film_edge, R.string.studio_edge, SpGlyph.DASHED);
 
     val title: String get() = spS(titleRes)
+
+    val materialIcon get() = when (this) {
+        CAMERA -> SpectraIcons.Input
+        FILM -> SpectraIcons.StageFilm
+        DEVELOPMENT -> SpectraIcons.StageLook
+        PRINT -> SpectraIcons.StagePrint
+        OUTPUT -> SpectraIcons.StageScan
+        GEOMETRY -> SpectraIcons.Crop
+        FILM_EDGE -> SpectraIcons.AspectRatio
+    }
 }
 
 @Composable
@@ -110,6 +122,8 @@ internal fun SpProcessTabs(
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
     val stages = SpStage.entries
+    val glass = LocalStudioChrome.current.glass
+    val colors = MaterialTheme.colorScheme
     val currentSelect by rememberUpdatedState(onSelect)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
@@ -120,10 +134,19 @@ internal fun SpProcessTabs(
         labels.map { measurer.measure(it, textStyle, maxLines = 1).size }
     }
     val inline = with(density) { labelSizes.maxOf { it.height }.toDp() > 25.dp }
-    val minWidth = with(density) { labelSizes.maxOf { it.width }.toDp() } + if (inline) 44.dp else 8.dp
+    val minWidth = with(density) { labelSizes.maxOf { it.width }.toDp() } + if (inline) 44.dp else 14.dp
     val scroll = rememberScrollState()
     // The segment under the finger while tracking (the moving lens), else null.
     var tracking by remember { mutableStateOf<Int?>(null) }
+    // The continuous coordinate is read only in draw. Selecting a different film stage
+    // (and invalidating its preview) remains strictly a release action.
+    val contact = remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val follow = animateFloatAsState(
+        if (enabled && glass && dragging && !reduceMotion) 1f else 0f,
+        if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(if (dragging) 70 else 120),
+        label = "scrubFollow",
+    )
     val hover = tracking.takeIf { enabled }
     val lensIndex = hover ?: stage?.ordinal
     // Keep the last lens position while closing. A new press positions it under the finger.
@@ -191,36 +214,53 @@ internal fun SpProcessTabs(
                                 break
                             }
                             tracking = idx
+                            if (kotlin.math.abs(ch.position.x - down.position.x) > viewConfiguration.touchSlop) {
+                                dragging = true
+                            }
+                            if (dragging) {
+                                val logical = if (rtl) size.width - ch.position.x else ch.position.x
+                                contact.floatValue = (logical * stages.size / size.width - .5f)
+                                    .coerceIn(0f, stages.lastIndex.toFloat())
+                            }
                             if (ch.positionChange().getDistanceSquared() > 0f) ch.consume()
                             event = awaitPointerEvent()
                         }
                     } finally {
                         // Pointer input is also cancelled on disable or a direction change.
                         tracking = null
+                        dragging = false
                     }
                 }
             }
         Box(Modifier.fillMaxSize().then(gestures)) {
-            // The lens moves in placement. No stage or film preview is mutated until release.
-            Box(
-                Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(((segW * lensPos.value) + 3.dp).roundToPx(), 4.dp.roundToPx()) }
-                    .width((segW - 6.dp).coerceAtLeast(0.dp)).height(SpDesign.tabsHeight - 8.dp)
-                    .graphicsLayer { scaleX = lensScale.value; scaleY = lensScale.value; alpha = lensAlpha.value }
-                    .background(SpStyle.primary.copy(alpha = if (hover != null) 0.16f else 0.11f), RoundedCornerShape(24.dp)),
-            )
-            Row(Modifier.fillMaxHeight().then(if (scrollable) Modifier else Modifier.fillMaxWidth()).selectableGroup()) {
+            val pitch = with(density) { if (scrollable) segW.roundToPx().toFloat() else segW.toPx() }
+            Row(
+                Modifier.fillMaxHeight().then(if (scrollable) Modifier else Modifier.fillMaxWidth())
+                    .selectableGroup()
+                    .studioLens(
+                        segment = segW,
+                        positionPx = {
+                            val at = lensPos.value
+                            pitch * (at + (contact.floatValue - at) * follow.value)
+                        },
+                        opacity = { lensAlpha.value }, expansion = { lensScale.value },
+                    ),
+            ) {
                 for (s in stages) {
                     val press = remember { MutableInteractionSource() }
                     val focused by press.collectIsFocusedAsState()
                     val active = s == stage
                     val highlighted = lensIndex == s.ordinal
                     val color = androidx.compose.animation.animateColorAsState(
-                        if (highlighted) SpStyle.accent else SpStyle.primary,
+                        when {
+                            !glass -> if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
+                            highlighted -> SpStyle.accent
+                            else -> SpStyle.primary
+                        },
                         if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(180), label = "tabColor",
                     )
                     val pop = animateFloatAsState(
-                        if (highlighted && !reduceMotion) 1.10f else 1f,
+                        if (glass && highlighted && !reduceMotion) 1.08f else 1f,
                         if (reduceMotion) SpMotion.snap() else SpMotion.pop(0.001f), label = "tabPop",
                     )
                     val commit = { SpHaptics.select(view); currentSelect(s) }
@@ -228,7 +268,8 @@ internal fun SpProcessTabs(
                         Modifier.width(segW)
                             .selectable(
                                 selected = active, enabled = enabled, role = Role.Tab,
-                                interactionSource = press, indication = null, onClick = commit,
+                                interactionSource = press, indication = if (glass) null else LocalIndication.current,
+                                onClick = commit,
                             )
                             .semantics { contentDescription = s.title }
                     } else {
@@ -258,9 +299,11 @@ internal fun SpProcessTabs(
                         contentAlignment = Alignment.Center,
                     ) {
                         val icon: @Composable () -> Unit = {
-                            SpGlyphIcon(s.glyph, Modifier.size(20.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
-                                color.value
-                            }
+                            if (glass) {
+                                SpGlyphIcon(s.glyph, Modifier.size(20.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+                                    color.value
+                                }
+                            } else Icon(s.materialIcon, null, Modifier.size(22.dp), tint = color.value)
                         }
                         val label: @Composable () -> Unit = {
                             BasicText(

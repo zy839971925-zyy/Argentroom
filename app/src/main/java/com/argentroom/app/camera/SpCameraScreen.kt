@@ -170,6 +170,7 @@ internal fun SpCameraScreen(
     onClose: () -> Unit,
     onOpenInEditor: (Uri) -> Unit,
     modifier: Modifier = Modifier,
+    previousOriginal: Uri? = null,
 ) {
     val ctx = LocalContext.current
     SpText.bind(ctx.resources)
@@ -179,13 +180,8 @@ internal fun SpCameraScreen(
     }
     BackHandler(onBack = onClose)
 
-    val permissions = remember {
-        buildList {
-            add(Manifest.permission.CAMERA)
-            // Gallery export below API 29 writes public Pictures storage (GalleryExport.kt).
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }.toTypedArray()
-    }
+    // The preview needs CAMERA only. Legacy public storage is optional, reviewed at the shutter.
+    val permissions = remember { arrayOf(Manifest.permission.CAMERA) }
     fun cameraGranted() =
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var granted by remember { mutableStateOf(cameraGranted()) }
@@ -235,7 +231,10 @@ internal fun SpCameraScreen(
                     },
                 )
             }
-            else -> SpCameraContent(prefs = prefs, onClose = onClose, onOpenInEditor = onOpenInEditor)
+            else -> SpCameraContent(
+                prefs = prefs, onClose = onClose, onOpenInEditor = onOpenInEditor,
+                previousOriginal = previousOriginal,
+            )
         }
         if (!granted || !hasHardware) {
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
@@ -258,6 +257,7 @@ private fun SpCameraContent(
     prefs: SpCameraPrefs,
     onClose: () -> Unit,
     onOpenInEditor: (Uri) -> Unit,
+    previousOriginal: Uri?,
 ) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext
@@ -414,6 +414,7 @@ private fun SpCameraContent(
     // --- shots -------------------------------------------------------------------------------
     val shots by SpCameraDevelop.shots.collectAsStateWithLifecycle()
     val latest = shots.lastOrNull()
+    val initialShot = remember { latest?.id ?: 0L }
     val developing = shots.count { it.phase == SpShotPhase.WAITING || it.phase == SpShotPhase.DEVELOPING }
     val exportProgress by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
     var capturing by remember { mutableStateOf(false) }
@@ -431,6 +432,13 @@ private fun SpCameraContent(
             SpShotPhase.WAITING, SpShotPhase.DEVELOPING -> seenDeveloping += shot.id
             SpShotPhase.DONE -> if (seenDeveloping.remove(shot.id)) say(app.getString(R.string.spcam_saved))
             SpShotPhase.FAILED -> if (seenDeveloping.remove(shot.id)) say(app.getString(R.string.spcam_develop_failed))
+            SpShotPhase.APP_ONLY, SpShotPhase.RETAIN_FAILED -> if (seenDeveloping.remove(shot.id) || shot.id > initialShot) {
+                say(app.getString(when {
+                    shot.phase == SpShotPhase.RETAIN_FAILED -> R.string.studio_camera_original_failed
+                    shot.failed -> R.string.studio_camera_recipe_failed
+                    else -> R.string.studio_camera_saved_private
+                }))
+            }
         }
     }
 
@@ -447,10 +455,13 @@ private fun SpCameraContent(
     var flyFrom by remember { mutableStateOf(Rect.Zero) }
     var flyTo by remember { mutableStateOf(Rect.Zero) }
     val ready = imageCapture != null && !capturing && !cameraIssue
+    val chooseSave = rememberCameraSaveChoice()
 
     fun shoot() {
         val capture = imageCapture ?: return
         if (capturing || cameraIssue) return
+        val destination = chooseSave()
+        if (destination == CameraSaveChoice.REVIEW) return
         capturing = true
         view.performHapticFeedback(
             if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY,
@@ -489,11 +500,14 @@ private fun SpCameraContent(
                 return
             }
             if (input == Input.JPEG) target.dng.delete()
-            val queued = runCatching { SpCameraDevelop.submit(app, target, recipe, latent, input == Input.RAW) }
+            val privateShot = destination == CameraSaveChoice.APP_ONLY
+            val queued = runCatching {
+                SpCameraDevelop.submit(app, target, recipe, latent, input == Input.RAW, appOnly = privateShot)
+            }
             if (queued.isFailure) {
                 latent?.recycle()
                 Diag.w("camera queue failed: ${queued.exceptionOrNull()?.javaClass?.simpleName}")
-                say(app.getString(R.string.spcam_develop_failed))
+                say(app.getString(if (privateShot) R.string.studio_camera_original_failed else R.string.spcam_develop_failed))
                 return
             }
             val root = rootCoords
@@ -756,14 +770,19 @@ private fun SpCameraContent(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     LatestShot(
                         shot = latest,
+                        hasPrevious = previousOriginal != null,
                         waiting = developing,
                         progress = if (latest?.phase == SpShotPhase.DEVELOPING) exportProgress else null,
                         rotation = controlRotation,
                         modifier = Modifier.onGloballyPositioned { thumbCoords = it },
                     ) {
-                        val shot = latest ?: return@LatestShot
+                        val shot = latest ?: run {
+                            previousOriginal?.let(onOpenInEditor)
+                            return@LatestShot
+                        }
                         when (shot.phase) {
-                            SpShotPhase.DONE, SpShotPhase.FAILED -> onOpenInEditor(shot.original)
+                            SpShotPhase.DONE, SpShotPhase.FAILED, SpShotPhase.APP_ONLY,
+                            SpShotPhase.RETAIN_FAILED -> onOpenInEditor(shot.original)
                             else -> say(app.getString(R.string.spcam_latest_developing))
                         }
                     }

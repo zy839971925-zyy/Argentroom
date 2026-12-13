@@ -3,6 +3,7 @@ package com.argentroom.app.silverphase
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,6 +13,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -24,8 +26,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.argentroom.app.ui.LocalStudioChrome
 
 /**
  * Used in the Library and the Film inspector. Allow the whole label to scroll into view at
@@ -43,15 +45,22 @@ internal fun <T> SpOptionRail(
 ) {
     if (options.isEmpty()) return
     val reduce = LocalSpReduceMotion.current
+    val chrome = LocalStudioChrome.current
+    val colors = MaterialTheme.colorScheme
     val view = LocalView.current
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val minWidth = remember(options, density, measurer, labelStyle) {
-        options.maxOf { (_, label) -> measurer.measure(label, labelStyle, maxLines = 1).size.width } +
-            with(density) { 20.dp.roundToPx() }
+    val labelSizes = remember(options, density, measurer, labelStyle) {
+        options.map { (_, label) -> measurer.measure(label, labelStyle, maxLines = 1).size }
+    }
+    val minWidth = with(density) {
+        maxOf(SpDesign.hitSize.roundToPx(), labelSizes.maxOf { it.width } + 24.dp.roundToPx())
+    }
+    val railHeight = with(density) {
+        maxOf(SpDesign.hitSize, labelSizes.maxOf { it.height }.toDp() + 16.dp)
     }
     val scroll = rememberScrollState()
-    val pill = RoundedCornerShape(24.dp)
+    val pill = RoundedCornerShape(percent = 50)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val viewport = constraints.maxWidth
         val width = maxOf(minWidth, viewport / options.size)
@@ -69,28 +78,33 @@ internal fun <T> SpOptionRail(
             if (reduce) scroll.scrollTo(center) else scroll.animateScrollTo(center, SpMotion.smooth028(.5f))
         }
         Box(
-            Modifier.fillMaxWidth().height(SpDesign.hitSize).clip(pill)
-                .background(SpStyle.primary.copy(alpha = .055f)).horizontalScroll(scroll),
+            Modifier.fillMaxWidth().height(railHeight).clip(pill)
+                .background(if (chrome.glass) colors.surfaceContainerHigh else colors.surfaceContainer)
+                .horizontalScroll(scroll),
         ) {
-            if (selectedIndex >= 0) {
-                Box(
-                    Modifier.offset { IntOffset(offset.value, 0) }
-                        .width(segment).fillMaxHeight().padding(4.dp)
-                        .background(SpStyle.accent.copy(alpha = if (enabled) .15f else .06f), pill),
-                )
-            }
-            Row(Modifier.fillMaxHeight().selectableGroup()) {
+            Row(
+                Modifier.fillMaxHeight().selectableGroup().studioLens(
+                    segment, positionPx = { offset.value.toFloat() },
+                    opacity = { when { selectedIndex < 0 -> 0f; !enabled -> .45f; else -> 1f } },
+                ),
+            ) {
                 options.forEach { (item, label) ->
                     val selected = item == current
                     val press = remember { MutableInteractionSource() }
                     val tint = animateColorAsState(
-                        if (!enabled) SpStyle.muted else if (selected) SpStyle.accent else SpStyle.secondary,
+                        when {
+                            !enabled -> colors.onSurface.copy(alpha = .38f)
+                            !selected -> colors.onSurfaceVariant
+                            chrome.glass -> SpStyle.accent
+                            else -> colors.onSecondaryContainer
+                        },
                         if (reduce) SpMotion.snap() else SpMotion.easeOut(160), label = "optionTint",
                     )
                     Box(
                         Modifier.width(segment).fillMaxHeight().clip(pill)
                             .selectable(
-                                selected = selected, enabled = enabled, role = role, interactionSource = press, indication = null,
+                                selected = selected, enabled = enabled, role = role, interactionSource = press,
+                                indication = if (chrome.glass) null else LocalIndication.current,
                                 onClick = { if (!selected) { SpHaptics.select(view); onSelect(item) } },
                             ),
                         contentAlignment = Alignment.Center,

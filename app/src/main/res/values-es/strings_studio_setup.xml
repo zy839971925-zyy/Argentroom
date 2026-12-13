@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_setup_title">Elige tu cuarto oscuro</string>
+    <string name="studio_style">Estilo de interfaz</string>
+    <string name="studio_style_material_note">El tema y los colores del fondo se aplican a la galería y los ajustes. El editor se mantiene oscuro para apreciar el color.</string>
+    <string name="studio_opaque">Reducir transparencia</string>
+    <string name="studio_opaque_note">Controles opacos sin refracción. Se activa al aumentar el contraste del sistema.</string>
+    <string name="studio_access">Permisos</string>
+    <string name="studio_access_note">Elige qué activar y confirma en Android. Puedes omitir todo y editar una foto con el selector.</string>
+    <string name="studio_access_photos">Fototeca</string>
+    <string name="studio_access_photos_note">Explora tus fotos en la app. Desde Android 14 puedes limitar la selección.</string>
+    <string name="studio_access_camera">Cámara</string>
+    <string name="studio_access_camera_note">Haz fotos con aspecto de película.</string>
+    <string name="studio_access_save">Guardar en Imágenes</string>
+    <string name="studio_access_save_note">Esta versión de Android necesita acceso al almacenamiento para exportar a la galería.</string>
+    <string name="studio_access_gps">Ubicación en las fotos</string>
+    <string name="studio_access_gps_note">Solo lee GPS existente, no tu ubicación actual. Se omite al exportar por defecto.</string>
+    <string name="studio_access_notifications">Avisos de exportación</string>
+    <string name="studio_access_notifications_note">Sigue el progreso fuera de la app. Puedes exportar sin este permiso.</string>
+    <string name="studio_access_review">Revisar todos los permisos</string>
+    <string name="studio_access_selection">Revisar selección</string>
+    <string name="studio_access_later">Continuar sin dar acceso</string>
+    <string name="studio_access_allowed">Permitido</string>
+    <string name="studio_access_some">Solo fotos seleccionadas</string>
+    <string name="studio_access_off">No permitido</string>
+    <string name="studio_access_manage">Gestionar en ajustes de Android</string>
+    <string name="studio_access_result">Puedes cambiarlo en Ajustes → Permisos.</string>
+    <string name="studio_access_failed">Android no pudo abrir la solicitud. Puedes continuar y cambiar los permisos en los ajustes del sistema.</string>
+    <string name="studio_camera_storage_note">Esta versión de Android requiere permiso para guardar la copia en la galería. Puedes conservar el original y la receta solo en la app. Vuelve a pulsar el disparador tras elegir.</string>
+    <string name="studio_camera_allow_save">Permitir guardar en la galería</string>
+    <string name="studio_camera_private_action">Guardar solo en la app</string>
+    <string name="studio_camera_saved_private">Guardado solo en la app. Toca la miniatura para editar.</string>
+    <string name="studio_camera_recipe_failed">El original se conservó en la app, pero no se pudo guardar la receta. Toca la miniatura para editar.</string>
+    <string name="studio_camera_original_failed">No se pudo guardar el original. Toca la miniatura para intentar abrir el archivo temporal.</string>
+</resources>

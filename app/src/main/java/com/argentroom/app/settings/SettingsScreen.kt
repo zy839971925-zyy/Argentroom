@@ -89,6 +89,7 @@ internal fun SettingsScreen(
     filmGroups: List<DropdownGroup>,
     printGroups: List<DropdownGroup>,
     onShowOnboarding: () -> Unit,
+    onReviewAccess: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenHowTo: () -> Unit = {},
@@ -113,10 +114,32 @@ internal fun SettingsScreen(
             .padding(bottom = 24.dp),
     ) {
         // --- Appearance ---
+        Text(
+            stringResource(R.string.studio_style),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+        )
+        StudioStylePicker(state.studioStyle, { onAction(SettingsAction.SetStudioStyle(it)) })
+        val material = state.studioStyle == StudioStyle.MATERIAL
+        if (material) Text(
+            stringResource(R.string.studio_style_material_note),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
         SettingsGroup(
             stringResource(R.string.screen_settings_appearance),
             buildList<@Composable () -> Unit> {
-                add {
+                if (!material) add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.studio_opaque),
+                        icon = MaterialSymbols.Contrast,
+                        note = stringResource(R.string.studio_opaque_note),
+                        checked = state.reduceTransparency,
+                        onCheckedChange = { onAction(SettingsAction.SetReduceTransparency(it)) },
+                    )
+                }
+                if (material) add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_theme),
                         icon = MaterialSymbols.Contrast,
@@ -127,7 +150,7 @@ internal fun SettingsScreen(
                     )
                 }
                 // Only offered where the platform can actually do it (API 31+).
-                if (dynamicColorSupported) add {
+                if (material && dynamicColorSupported) add {
                     SettingToggleRow(
                         title = stringResource(R.string.screen_settings_dynamic_color),
                         icon = MaterialSymbols.Palette,
@@ -153,6 +176,13 @@ internal fun SettingsScreen(
                         trailing = MaterialSymbols.OpenInNew,
                         supporting = stringResource(R.string.screen_settings_language_note, currentAppLanguageLabel(ctx)),
                         onClick = { ctx.startActivity(appLanguageSettingsIntent(ctx)) },
+                    )
+                }
+                add {
+                    NavRow(
+                        title = stringResource(R.string.studio_access),
+                        icon = MaterialSymbols.PhotoLibrary, trailing = MaterialSymbols.ChevronRight,
+                        onClick = onReviewAccess,
                     )
                 }
             },
@@ -444,7 +474,19 @@ private fun SettingsGroup(
             .padding(start = 16.dp, top = 24.dp, bottom = 8.dp)
             .semantics { heading() },
     )
-    Column(verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP)) {
+    if (LocalStudioChrome.current.glass) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth()) {
+                rows.forEachIndexed { i, row ->
+                    if (i > 0) androidx.compose.material3.HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f),
+                    )
+                    row()
+                }
+            }
+        }
+    } else Column(verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP)) {
         rows.forEachIndexed { i, row ->
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -645,7 +687,8 @@ private fun SettingToggleRow(
             )
         }
         // The row owns the toggle; a null callback keeps the Switch from adding a second node.
-        Switch(checked = checked, onCheckedChange = null)
+        if (LocalStudioChrome.current.glass) StudioGlassSwitch(checked)
+        else Switch(checked = checked, onCheckedChange = null)
     }
 }
 

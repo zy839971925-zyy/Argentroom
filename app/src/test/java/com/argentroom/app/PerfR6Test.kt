@@ -89,6 +89,8 @@ class PerfR6Test {
 
     @Test fun `the settings screen writes exact export through`() {
         val store = object : SettingsStore {
+            override var studioStyle = StudioStyle.GLASS
+            override var reduceTransparency = false
             override var theme = ThemeMode.SYSTEM
             override var dynamicColor = true
             override var fullScreenEditing = true

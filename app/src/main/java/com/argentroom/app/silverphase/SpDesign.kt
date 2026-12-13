@@ -11,6 +11,9 @@
 package com.argentroom.app.silverphase
 
 import com.argentroom.app.editor.*
+import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.ui.SpectraIcons
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +21,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -92,9 +98,9 @@ internal object SpDesign {
 
 /** MobileStyle (MobileCameraChrome.swift). */
 internal object SpStyle {
-    /** UIColor.systemOrange in the dark appearance (#FF9F0A); light is #FF9500. The app is dark-only. */
+    /** Darkroom accent. The Material library can independently follow the system. */
     val accent = Color(0xFFFF9F0A)
-    /** sRGB #181818, every page. */
+    /** Neutral darkroom, independent of wallpaper. */
     val canvas = Color(0xFF181818)
     val radius = 16.dp
     val row = SpDesign.hitSize
@@ -116,29 +122,35 @@ internal object SpStyle {
     val glassFill = Color(0xF5222224)
 }
 
-/**
- * ChromeSurface: the one glass surface every floating panel reuses. iOS draws the system
- * Liquid Glass; Android has no equivalent system material, so this is the documented
- * fallback the handoff allows — a dark translucent plane with a hairline rim and a faint top
- * sheen — which is also exactly what iOS shows under Reduce Transparency (solid colour).
- * No second blur layer is ever stacked on top (DESIGN.md: 不额外叠加模糊或另一套玻璃材质).
- */
+/** Opposing highlights, not a flat white outline. Shared with the expanding inspector. */
+internal val studioEdge = Brush.linearGradient(
+    0f to Color(0xAAE5F1FF), .22f to Color(0x48FFFFFF), .43f to Color(0x16FFFFFF),
+    .61f to Color(0x0FFFFFFF), .86f to Color(0x40FFF3DF), 1f to Color(0x83FFF9EF),
+)
+
+private val studioSheen = Brush.verticalGradient(
+    0f to Color(0x1FD8E8FF), .24f to Color(0x09FFFFFF),
+    .62f to Color(0x00FFFFFF), 1f to Color(0x10FFE7CC),
+)
+
+/** Use one dark backing over a photograph. No blur/readback of the live image. */
+@Composable
 internal fun Modifier.spChromeSurface(
     radius: Dp = SpStyle.radius,
     shape: Shape = RoundedCornerShape(radius),
     reduceTransparency: Boolean = false,
-): Modifier = this
-    .shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.4f), spotColor = Color.Black.copy(alpha = 0.4f))
-    .clip(shape)
-    .background(if (reduceTransparency) Color(0xFF2A2A2C) else Color(0xE0262628))
-    .background(
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.07f),
-            0.35f to Color.White.copy(alpha = 0.015f),
-            1f to Color.Transparent,
-        ),
-    )
-    .border(0.75.dp, Color.White.copy(alpha = 0.14f), shape)
+): Modifier {
+    val chrome = LocalStudioChrome.current
+    if (!chrome.glass) return clip(MaterialTheme.shapes.large)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    if (reduceTransparency || chrome.opaque) return clip(shape)
+        .background(Color(0xFF242426)).border(1.dp, Color(0xFF818184), shape)
+    return shadow(6.dp, shape, ambientColor = Color(0x42000000), spotColor = Color(0x52000000))
+        .clip(shape)
+        .background(Color(0xDF202124))
+        .background(studioSheen)
+        .border(.85.dp, studioEdge, shape)
+}
 
 /** ChromeButton + ToolbarGlyph: 20dp glyph centred in a 48dp Android touch target. */
 @Composable
@@ -152,6 +164,35 @@ internal fun SpChromeButton(
     tint: Color? = null,
     onClick: () -> Unit,
 ) {
+    if (!LocalStudioChrome.current.glass) {
+        val colors = MaterialTheme.colorScheme
+        val ink = tint ?: when {
+            !enabled -> colors.onSurface.copy(alpha = .38f)
+            selected -> colors.primary
+            else -> colors.onSurface
+        }
+        val icon = when (glyph) {
+            SpGlyph.BACK -> SpectraIcons.Back
+            SpGlyph.EXPORT -> SpectraIcons.Export
+            SpGlyph.MENU -> SpectraIcons.MoreVert
+            SpGlyph.CLOSE -> SpectraIcons.Cancel
+            SpGlyph.SEARCH -> SpectraIcons.Search
+            SpGlyph.CHECK -> SpectraIcons.Check
+            SpGlyph.PLUS -> SpectraIcons.Add
+            SpGlyph.GRID -> SpectraIcons.GridView
+            SpGlyph.EYEDROPPER -> SpectraIcons.Eyedropper
+            else -> null
+        }
+        IconButton(
+            onClick = onClick, enabled = enabled,
+            modifier = modifier.size(SpDesign.hitSize).semantics { contentDescription = title },
+        ) {
+            val size = Modifier.size(if (glyphSize == SpDesign.glyphSize) 24.dp else glyphSize)
+            if (icon != null) Icon(icon, contentDescription = null, modifier = size, tint = ink)
+            else SpGlyphIcon(glyph, ink, size)
+        }
+        return
+    }
     val color = tint ?: when {
         !enabled -> SpStyle.muted
         selected -> SpStyle.accent
@@ -165,6 +206,7 @@ internal fun SpChromeButton(
     Box(
         modifier
             .size(SpDesign.hitSize)
+            .studioPressLight(press)
             .clickable(
                 interactionSource = press,
                 indication = null,
@@ -214,11 +256,12 @@ internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp =
     }
 }
 
-/** Plain tap target without ripple (iOS buttons in this UI have no ink). */
+/** Keep Android touch feedback in Material; glass uses an illuminated contact point. */
 internal fun Modifier.spClickable(enabled: Boolean = true, role: Role = Role.Button, onClick: () -> Unit): Modifier =
     composed {
         clickable(
             interactionSource = remember { MutableInteractionSource() },
-            indication = null, enabled = enabled, role = role, onClick = onClick,
+            indication = if (LocalStudioChrome.current.glass) null else LocalIndication.current,
+            enabled = enabled, role = role, onClick = onClick,
         )
     }

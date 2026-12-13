@@ -19,6 +19,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.graphicsLayer
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.spChromeSurface
+import com.argentroom.app.silverphase.spPressFeedback
+import com.argentroom.app.silverphase.studioPressLight
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -629,7 +638,28 @@ internal fun LibraryFabMenu(
         expanded = expanded,
         // Scaffold already positions the FAB above navigation bars.
         button = {
-            ToggleFloatingActionButton(
+            if (LocalStudioChrome.current.glass) {
+                val press = remember { MutableInteractionSource() }
+                val angle = animateFloatAsState(
+                    if (expanded) 45f else 0f,
+                    if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(.01f),
+                    label = "importMenu",
+                )
+                Box(
+                    Modifier.size(56.dp).spChromeSurface(shape = CircleShape).studioPressLight(press)
+                        .clickable(
+                            interactionSource = press, indication = null, role = Role.Button,
+                            onClick = { expanded = !expanded },
+                        ).semantics { contentDescription = if (expanded) closeLabel else openLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        MaterialSymbols.Add, contentDescription = null,
+                        modifier = Modifier.size(28.dp).spPressFeedback(press).graphicsLayer { rotationZ = angle.value },
+                        tint = if (expanded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else ToggleFloatingActionButton(
                 checked = expanded,
                 onCheckedChange = { expanded = it },
                 modifier = Modifier.semantics {

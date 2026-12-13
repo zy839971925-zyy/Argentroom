@@ -294,6 +294,7 @@ internal fun Shutter(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun LatestShot(
     shot: SpCameraShot?,
+    hasPrevious: Boolean = false,
     waiting: Int,
     progress: Float?,
     rotation: Float,
@@ -304,7 +305,7 @@ internal fun LatestShot(
     Box(
         modifier
             .size(56.dp)
-            .spClickable(enabled = shot != null, onClick = onClick)
+            .spClickable(enabled = shot != null || hasPrevious, onClick = onClick)
             .semantics { contentDescription = title },
         contentAlignment = Alignment.Center,
     ) {
@@ -363,7 +364,7 @@ internal fun LatestShot(
                         .padding(top = 2.dp),
                 )
             }
-        } else if (shot?.phase == SpShotPhase.FAILED) {
+        } else if (shot?.failed == true) {
             Box(
                 Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(SpStyle.destructive),
             )

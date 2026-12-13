@@ -45,6 +45,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -283,27 +285,30 @@ internal fun spektraDarkScheme(): ColorScheme = darkColorScheme(
 internal fun SpektraTheme(
     dark: Boolean,
     dynamicColor: Boolean,
+    studioStyle: StudioStyle = StudioStyle.GLASS,
+    reduceTransparency: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Argentroom C02: Silverphase is dark-only (DESIGN.md: #181818 on every page). The stored
-    // ThemeMode / Material You preferences are kept (data compatibility) but no longer switch
-    // the app to a light or wallpaper-tinted scheme: a light surface behind the editor canvas
-    // was the root cause of the C01r white bands above and below the photo.
-    @Suppress("UNUSED_VARIABLE") val ignoredPreference = dark to (dynamicColor && dynamicColorSupported)
-    val scheme = silverphaseDarkScheme()
-    // Reduced motion (Developer options / Accessibility "Remove animations" sets the animator
-    // scale to 0): slides, morphs and bounces become short fades (Pen board, "Reduced motion").
-    val reduceMotion = remember(context) {
-        android.provider.Settings.Global.getFloat(
-            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-        ) == 0f
+    val chrome = rememberStudioChrome(studioStyle, reduceTransparency)
+    // ThemeMode and Material You govern browsing. Darkroom() isolates colour-critical work.
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val scheme = remember(chrome.glass, dark, dynamicColor, context, configuration) {
+        when {
+            chrome.glass -> silverphaseDarkScheme()
+            dynamicColor && Build.VERSION.SDK_INT >= 31 ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dark -> spektraDarkScheme()
+            else -> spektraLightScheme()
+        }
     }
-    MaterialExpressiveTheme(
-        colorScheme = scheme,
-        motionScheme = if (reduceMotion) ReducedMotionScheme else MotionScheme.expressive(),
-        content = content,
-    )
+    CompositionLocalProvider(LocalStudioChrome provides chrome) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = if (LocalSpReduceMotion.current) ReducedMotionScheme else MotionScheme.expressive(),
+            content = content,
+        )
+    }
 }
 
 /** Spatial motion snaps; effects (colour, alpha) keep a short fade. */
