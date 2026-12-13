@@ -836,6 +836,10 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
         OutputContractInstrumentationChecks.run(targetContext);
         StorageReliabilityChecks.run(targetContext);
 
+        // The app's cold-start root is the Library. Seed and explicitly open the editor before
+        // testing its process-owned export observer; otherwise nothing is mounted to claim the
+        // retained result after Activity recreation and the probe waits forever for Idle.
+        Ticket139SessionChecks.prepareActivityProbe(targetContext);
         final Intent launch = targetContext.getPackageManager()
                 .getLaunchIntentForPackage(TARGET_PACKAGE);
         require(launch != null, "launcher intent missing");
@@ -846,25 +850,54 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
         require(
                 "com.argentroom.app.MainActivity".equals(activity.getClass().getName()),
                 "unexpected launch activity: " + activity.getClass().getName());
-        waitForIdleSync();
 
-        final long recreationProbe =
-                StorageReliabilityChecks.beginActivityRecreationExportProbe(targetContext);
-        final ActivityMonitor recreationMonitor = addMonitor(
-                "com.argentroom.app.MainActivity", null, false);
+        long recreationProbe = 0L;
         Activity recreated = null;
+        ActivityMonitor recreationMonitor = null;
         try {
+            Ticket139EditorTestBridge.requestDestination("EDITOR");
+            waitForTicket139Destination("EDITOR", 20_000L);
+            waitForTicket139LiveReadyAfter(0L, 45_000L);
+            waitForTicket139CheckpointAfter(0L, 45_000L);
+            Ticket139SessionChecks.verifyActivityCursor(targetContext, "IDLE");
+            Ticket139EditorTestBridge.verifyLiveEditorCursor(
+                    targetContext, "ACTIVITY", "IDLE");
+
+            recreationProbe = StorageReliabilityChecks.beginActivityRecreationExportProbe(
+                    targetContext);
+            final long hostBeforeRecreation = Ticket139EditorTestBridge.hostGeneration();
+            final long readyBeforeRecreation =
+                    Ticket139EditorTestBridge.liveEditorReadyGeneration();
+            final long checkpointBeforeRecreation =
+                    Ticket139EditorTestBridge.checkpointGeneration();
+            recreationMonitor = addMonitor(
+                    "com.argentroom.app.MainActivity", null, false);
             runOnMainSync(activity::recreate);
             recreated = waitForMonitorWithTimeout(recreationMonitor, 15_000L);
             require(recreated != null, "MainActivity recreation timed out");
             require(recreated != activity, "Activity.recreate reused the old instance");
-            waitForIdleSync();
+            waitForTicket139HostAfter(hostBeforeRecreation, 20_000L);
+            waitForTicket139Destination("EDITOR", 20_000L);
+            waitForTicket139LiveReadyAfter(readyBeforeRecreation, 45_000L);
+            waitForTicket139CheckpointAfter(checkpointBeforeRecreation, 45_000L);
+            Ticket139SessionChecks.verifyActivityCursor(targetContext, "RUNNING");
+            Ticket139EditorTestBridge.verifyLiveEditorCursor(
+                    targetContext, "ACTIVITY", "RUNNING");
+
+            final long checkpointBeforeTerminal =
+                    Ticket139EditorTestBridge.checkpointGeneration();
             StorageReliabilityChecks.completeActivityRecreationExportProbe(
                     targetContext, recreationProbe);
-            waitForIdleSync();
+            recreationProbe = 0L;
+            waitForTicket139CheckpointAfter(checkpointBeforeTerminal, 20_000L);
+            Ticket139SessionChecks.verifyActivityCursor(targetContext, "SUCCESS");
+            Ticket139EditorTestBridge.verifyLiveEditorCursor(
+                    targetContext, "ACTIVITY", "SUCCESS");
         } finally {
-            removeMonitor(recreationMonitor);
-            StorageReliabilityChecks.abortActivityRecreationExportProbe(recreationProbe);
+            if (recreationMonitor != null) removeMonitor(recreationMonitor);
+            if (recreationProbe != 0L) {
+                StorageReliabilityChecks.abortActivityRecreationExportProbe(recreationProbe);
+            }
             final Activity finalRecreated = recreated;
             runOnMainSync(() -> {
                 if (finalRecreated != null && !finalRecreated.isFinishing()) {
@@ -872,6 +905,8 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
                 }
                 if (!activity.isFinishing()) activity.finish();
             });
+            waitForIdleSync();
+            Ticket139EditorTestBridge.reset();
         }
     }
 

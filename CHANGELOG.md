@@ -1,5 +1,18 @@
 # Changelog
 
+## Argentroom v1.3.2 (versionCode 26) · release candidate
+
+- **Release checks.** Carries the v1.3.1 app changes unchanged. The signed API 35 smoke test now
+  opens the Editor after a Library cold start and waits for the recreated Editor before checking
+  the process-owned export handoff. No imaging behavior or defaults changed.
+
+**中文**
+
+- 正式版验收修正：沿用 v1.3.1 候选版的应用改动。签名版 API 35 测试现在会在图库冷启动后
+  显式进入编辑器，并等待重建后的编辑器就绪再检查进程级导出交接；没有更改成像行为或默认值。
+
+[Release notes / 版本说明](docs/releases/v1.3.2.md)
+
 ## Argentroom v1.3.1 (versionCode 25) · release candidate
 
 - **Film.** Clearer daylight and tungsten feedback and direct scans for slide film.
