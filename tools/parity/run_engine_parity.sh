@@ -104,6 +104,12 @@ TESTS=(
   "test_binomial_shortcircuit"
 )
 
+# GNU ld wrapping simulates an available backend that declines the fused
+# sampler. Other hosts still run the normal no-device and edge gates.
+if [[ "$(uname -s)" == Linux ]]; then
+  TESTS+=("test_grain_refusal|$ASSET")
+fi
+
 echo "engine-parity: ${#TESTS[@]} tests -> $OUT (jobs=$JOBS)"
 
 # A new directory per invocation prevents stale objects or old executables from
@@ -164,7 +170,12 @@ join_all
 
 for entry in "${TESTS[@]}"; do
   name="${entry%%|*}"
-  if [ "$name" = test_fft_convolve ]; then
+  if [ "$name" = test_grain_refusal ]; then
+    build "$OUT/$name.build" "$name" "tests/$name.cpp" "${objects[@]}" \
+      -Wl,--wrap=_ZN3spk3gpu9availableEv \
+      -Wl,--wrap=_ZN3spk20try_gpu_grain_layersEPKfiiS1_S1_ibPKddRKNS_11GrainParamsEPfS7_ \
+      -o "$OUT/$name" &
+  elif [ "$name" = test_fft_convolve ]; then
     build "$OUT/$name.build" "$name" "$hook" "tests/$name.cpp" "${fft_objects[@]}" -o "$OUT/$name" &
   else
     build "$OUT/$name.build" "$name" "tests/$name.cpp" "${objects[@]}" -o "$OUT/$name" &

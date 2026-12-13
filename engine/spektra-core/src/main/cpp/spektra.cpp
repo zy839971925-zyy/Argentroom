@@ -1267,6 +1267,7 @@ inline bool one_shot_render(const spk_params* p) noexcept {
 // after band.
 struct BandFrame {
     spk::OverscanBand edge;
+    spk::FastGrainFrame* grain_frame = nullptr;
     int frame_width = 0;
     int frame_height = 0;
     int y0 = 0;           // first frame row of this band, margin included
@@ -2612,6 +2613,7 @@ spk_status run_scan_film(spk_engine* eng, const spk_image* in, const spk_params*
     // grain take their f32 / moment-matched implementations. All false (exact)
     // unless the caller asked for it.
     apply_fast_route_flags(fparams, p);
+    if (band) fparams.grain_frame = band->grain_frame;
 
     // 3) Build (or reuse the engine-cached) Hanatos2025 filming tc_lut (D55
     //    reference illuminant). Cached by film id — byte-identical to rebuilding
@@ -3259,6 +3261,7 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // grain take their f32 / moment-matched implementations. All false (exact)
     // unless the caller asked for it.
     apply_fast_route_flags(fparams, p);
+    if (band) fparams.grain_frame = band->grain_frame;
     if (band && band->edge_log_out) {
         // A pre-grain pass only: never run for camera diffusion, lens blur,
         // a legacy date stamp or a tap. run_banded owns the private output.
@@ -4463,7 +4466,7 @@ spk_image band_rows(const spk_image* in, int col0, int row0, int width, int y0, 
 
 // Render `in` band by band into a freshly malloc'd frame (see BandPlan).
 spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
-                      const BandPlan& plan, spk_image* out,
+                      const BandPlan& plan, spk::FastGrainFrame& grain_frame, spk_image* out,
                       spk_cancel_check cancel, void* cancel_user_data) try {
     const int w = plan.width, h = plan.height;
     const size_t row_floats = static_cast<size_t>(w) * 3;
@@ -4480,6 +4483,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
     bp.crop = 0;
     bp.upscale_factor = 1.0f;
     BandFrame band;
+    band.grain_frame = &grain_frame;
     band.frame_width = w;
     band.frame_height = h;
     band.pixel_size_um = plan.pixel_size_um;
@@ -5486,8 +5490,21 @@ spk_status spk_simulate_cancellable(spk_engine* eng, const spk_image* in,
         return timing.finish(SPK_ERR_OOM);
     }
     if (band_plan.active) {
-        return timing.finish(
-            run_banded(eng, in, p, band_plan, out, cancel, cancel_user_data));
+        spk::FastGrainFrame grain_frame;
+        for (;;) {
+            try {
+                return timing.finish(run_banded(eng, in, p, band_plan, grain_frame, out,
+                                                 cancel, cancel_user_data));
+            } catch (const spk::RetryFastGrain&) {
+                // No row has been published. A late device refusal gets
+                // exactly one fresh CPU-grain render with the original plan.
+                if (cancellation_requested(cancel, cancel_user_data))
+                    return timing.finish(SPK_ERR_CANCELLED);
+                if (grain_frame.force_cpu) return timing.finish(SPK_ERR_INTERNAL);
+                grain_frame = {false, true};
+                ++spk::edge_work().grain_restart;
+            }
+        }
     }
     const int64_t whole_limit =
         g_whole_frame_pixel_limit.load(std::memory_order_relaxed);

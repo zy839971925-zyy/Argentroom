@@ -69,6 +69,14 @@ void camera_tone_apply(const CameraToneParams& p, double rgb[3]);
 struct OverscanPlan;
 struct OverscanBand;
 
+// Render-local only. All bands and pre-passes must use the same grain
+// realization. Never store this choice in a profile, engine, or cache.
+struct FastGrainFrame {
+    bool device_sampled = false;
+    bool force_cpu = false;
+};
+struct RetryFastGrain {};
+
 struct FilmingParams {
     InputColorSpace input_color_space = InputColorSpace::kProPhotoRGB;
     bool input_cctf_decoding = false;
@@ -106,6 +114,7 @@ struct FilmingParams {
     const OverscanBand* overscan_band = nullptr;
     // One bounded Fast exposure into the uncommitted band destination.
     bool packed_edge_prefix = false;
+    FastGrainFrame* grain_frame = nullptr;
 
     // Density-curve gamma (scalar broadcast to all three channels).
     float density_curve_gamma[3] = {1.0f, 1.0f, 1.0f};

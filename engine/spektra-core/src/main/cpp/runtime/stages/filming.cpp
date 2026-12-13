@@ -1604,9 +1604,17 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
     const bool grain_on = params.grain.active && grain_amount > 0.0;
     const bool with_layers = grain_on && params.grain.sublayers_active &&
         static_cast<int>(film.density_curves_layers.size()) == n * 9;
-    const bool device_layers = with_layers && params.allow_gpu_filming &&
-        params.grain.allow_gpu_sampler && n >= 2 && gpu::available() &&
-        !gpu::frame_active(width, height);
+    const bool fast_capable = with_layers && n >= 2 && params.grain.fast_model &&
+        fast::grain_fast_supported(params.grain, params.pixel_size_um);
+    // The alternate realization is allowed only for Fast + Fast Noise.
+    // Unsupported grain, Exact and a live resident frame keep their routes.
+    const bool eligible = fast_capable && params.grain.fast_sampler;
+    auto* selection = eligible ? params.grain_frame : nullptr;
+    const bool pinned_cpu = selection && selection->force_cpu;
+    const bool device_wanted = with_layers && params.allow_gpu_filming &&
+        params.grain.allow_gpu_sampler && n >= 2 && !pinned_cpu;
+    const bool resident = device_wanted && gpu::frame_active(width, height);
+    const bool device_layers = device_wanted && !resident && gpu::available();
     FloatBuffer recycled;
     if (release_log_raw) {
         log_raw = nullptr;
@@ -1672,11 +1680,26 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
                     film.density_curves_layers.data(), n, film.is_positive(),
                     density_max_layers, params.pixel_size_um, grain, tmp, result)) {
                 if (grain_amount != 1.0) mix_grain(density_cmy_out, result);
+                if (selection) selection->device_sampled = true;
                 return;
             }
             // A failed submission may have written part of tmp, never the
             // input. Release scratch before retrying the original routes.
             FloatBuffer().swap(recycled);
+        }
+        if (eligible && !resident) {
+            // Refusal is atomic: even dirty producer scratch cannot change
+            // the original density. Do not allocate nine floats per pixel
+            // trying the older particle path after the fused pass declined.
+            if (device_wanted || (selection && selection->device_sampled))
+                ++edge_work().grain_fallback;
+            if (selection && selection->device_sampled) {
+                // An earlier band already used the GPU realization. The
+                // destination is private; unwind it and start from row zero.
+                throw RetryFastGrain{};
+            }
+            grain.allow_gpu_sampler = false;
+            if (selection) selection->force_cpu = true;
         }
         // Pre-grain density, kept only when the mix will run.
         std::unique_ptr<float[]> grain_in;
@@ -1692,8 +1715,7 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
             // R6 Fast route: the moment-matched model (model/fast_grain.h) reads
             // the layer curves as 1D tables instead of a 9-plane layer buffer.
             // The GPU particle sampler, when its latch is on, keeps precedence.
-            const bool fast_grain = grain.fast_model && !grain.allow_gpu_sampler &&
-                                    fast::grain_fast_supported(grain, params.pixel_size_um);
+            const bool fast_grain = fast_capable && !grain.allow_gpu_sampler;
             if (fast_grain) {
                 fast::apply_grain_fast(density_cmy_out, width, height, ndc.data(),
                                        film.density_curves_layers.data(), n,
