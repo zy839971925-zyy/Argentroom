@@ -865,6 +865,10 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
 
             recreationProbe = StorageReliabilityChecks.beginActivityRecreationExportProbe(
                     targetContext);
+            // Bind the exact running export to the pre-launch oracle before recreation,
+            // exactly as runTicket139ActivityChecks does; without this the RUNNING cursor
+            // check cannot verify the export generation (v1.3.3 signed-smoke failure).
+            Ticket139EditorTestBridge.expectActivityExportRun(recreationProbe);
             final long hostBeforeRecreation = Ticket139EditorTestBridge.hostGeneration();
             final long readyBeforeRecreation =
                     Ticket139EditorTestBridge.liveEditorReadyGeneration();

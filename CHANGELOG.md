@@ -1,5 +1,24 @@
 # Changelog
 
+## Argentroom v1.3.4 (versionCode 28) · release candidate
+
+- **Release check.** Carries the v1.3.3 app changes unchanged, including the restored
+  editor tool-cursor preservation. The signed release-candidate smoke now binds the exact
+  running export to the pre-launch cursor oracle before Activity recreation, matching the
+  ticket #139 Activity path; the v1.3.3 candidate path omitted that binding, so its signed
+  smoke stopped at the RUNNING check before the exact run-id comparison could run. The check
+  itself is unchanged and still requires the exact run id. No imaging behavior or defaults
+  changed.
+
+**中文**
+
+- 发布检查：沿用 v1.3.3 的应用改动不变，包括编辑器工具游标恢复保留。签名候选验收现在会在
+  Activity 重建前把确切的运行中导出编号绑定到启动前游标预言机，与 ticket #139 的 Activity
+  路径一致；v1.3.3 候选路径缺少这一步，签名验收在运行中检查时停下，未能执行确切编号比对。
+  校验本身未放宽，仍要求编号完全一致。没有更改成像行为或默认值。
+
+[Release notes / 版本说明](docs/releases/v1.3.4.md)
+
 ## Argentroom v1.3.3 (versionCode 27) · release candidate
 
 - **Editor restore.** Carries the v1.3.2 app changes. A checkpointed Crop/category tool
