@@ -1,5 +1,24 @@
 # Changelog
 
+## Argentroom v1.3.5 (versionCode 29) · release candidate
+
+- **Controls.** Choose Liquid Glass or Material 3 at setup or later in Settings. Glass refraction
+  stays on supported control rails, not the picture. Reduce transparency for solid controls.
+- **Access.** Review optional permissions or skip them all. Android 7–9 can retain a camera
+  original and recipe in-app without a gallery write. No new manifest permission.
+- **Fast export.** Eligible physical-edge renders reuse exposure work and limit repeated scan
+  and print work across bands. Fast Noise restarts privately on late device refusal instead of
+  mixing samplers. New Fast cache namespace; Exact remains selectable. See the
+  [host results and limits](docs/PERF_EDGE_EXPORT.md) before comparing phone performance.
+
+**中文**
+
+- 界面：首启或在设置中切换 Liquid Glass 与 Material 3。局部折射只用于支持的控件，不改变照片。可开启「降低透明度」。
+- 权限：可逐项确认或全部跳过。Android 7–9 没有相册写入权限时，可在应用内保留原片与配方。未新增清单权限。
+- 导出：部分带片边的 Fast 渲染复用曝光结果，减少分带重复计算。设备中途无法完成 Fast Noise 时，丢弃未发布结果并统一重算。更新 Fast 缓存标识，保留 Exact。
+
+[Release notes / 版本说明](docs/releases/v1.3.5.md)
+
 ## Argentroom v1.3.4 (versionCode 28) · release candidate
 
 - **Release check.** Carries the v1.3.3 app changes unchanged, including the restored

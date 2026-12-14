@@ -14,6 +14,13 @@ dusk makes it easy to see what the film is doing.
    source, you can revoke that permission after installing. Do not install a test APK over an
    official release.
 
+## Choose the controls
+
+Choose **Liquid Glass** for reflective controls or **Material 3** for tonal surfaces.
+Switch later under **Settings → Interface style**. Neither selection is part of your recipe.
+You can review the access options or skip them all. To revisit them, open **Settings → Permissions**.
+On Android 14 or newer you can grant access to selected photos only.
+
 ## Open a photo
 
 The system file picker lets you select a single image without giving the app access to the
@@ -22,7 +29,9 @@ library, use **Gallery** and grant the selection you want. A folder permission i
 
 You can also send a supported photo to Argentroom from another app. For a new shot, grant camera
 access when opening the camera. Its viewfinder shows the capture, not a finished simulation.
-Development applies the chosen look after capture.
+Development applies the chosen look after capture. On Android 7–9, if you decline gallery writes,
+you can keep just the original and recipe in the app. Press the shutter again after choosing.
+Open the thumbnail to edit; export a copy before uninstalling.
 
 ## Make one deliberate change
 

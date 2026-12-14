@@ -16,8 +16,8 @@ Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. 
 - [ ] Run [CI](../.github/workflows/ci.yml) manually on `main`. Check each stage, including
       software Vulkan, numerical fixtures, native safety checks, JVM suites and emulator smoke.
       Review individual skips. A passing wrapper is not evidence for a skipped hardware path.
-- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.4`
-      and **publish unchecked**. The tag can be absent. Signing and publication must be skipped.
+- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.5`
+      and **both sign_only and publish unchecked**. The tag can be absent. Signing and publication must be skipped.
       Require a valid unsigned candidate, the APK gate companion, dual-ABI libraries, R8/JNI
       checks, 16 KiB checks, exact source/relink archive and both SPDX documents.
 - [ ] Prepare release evidence with synthetic or consented photos. Review portrait, landscape,
@@ -29,6 +29,11 @@ Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. 
       and switch between drafts. Check cancel, background/return and a different source. Only
       an explicit **Use** should change the value. Check an unavailable draft and a large-font
       landscape layout. On a silver stock, check the film edge inscription against the export.
+- [ ] Check both [interface styles](STUDIO_STYLES_AND_ACCESS.md), skip/deny and selected-photo access.
+      With the same source, recipe, renderer, seed and output settings, switching styles must not alter
+      the render or cache key. On API 24–28 check that a private capture stays private after recovery.
+      Review the [Fast strip test limits](PERF_EDGE_EXPORT.md), including non-finite input findings,
+      memory pressure, cancellation and a late device-noise refusal. Verify on actual hardware.
 - [ ] During a long export, check that progress stays readable with reduced motion and TalkBack.
       Background the editor, return, and verify the final state against the saved file.
 - [ ] Record a physical phone check as described below. Missing hardware is a missing result,
@@ -106,7 +111,7 @@ as part of a routine release.
 Recheck the pinned certificate and environment configuration before approval. `release-signing`
 approval is required for either signed route; `release-publication` approval applies only when using
 the in-workflow publisher. The expected public artifact is `com.argentroom.app`, version
-1.3.4 (code 28), both `arm64-v8a` and `x86_64`, signed with the new v1.3.0 certificate above.
+1.3.5 (code 29), both `arm64-v8a` and `x86_64`, signed with the new v1.3.0 certificate above.
 It is a fresh install relative to v1.2.0, not a cover upgrade. A green **Build** or an
 `optimized` filename does not qualify: that artifact uses a debug certificate. If the
 configured certificate differs from the pin, the approved key is unavailable, or a digest,
@@ -129,7 +134,7 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
    performance test. The x86_64 libraries add download size versus the earlier ARM64-only APK.
 5. The `sign_only` job leaves only the five public assets as a short-lived artifact. Download that
    artifact whose name starts with `public-` (not the internal `signed-release-` artifact), without rebuilding or replacing files. With the owner's explicit publication authority,
-   create a draft using the authenticated `gh` CLI, upload the five named files above, compare their
+   create a draft using the authenticated `gh` CLI, upload the five named files below, compare their
    remote SHA-256 digests with `SHA256SUMS.txt`, and verify the tag still points to the reviewed SHA.
    Publish the draft only after those checks pass. This route does not use or set
    `RELEASE_GITHUB_TOKEN`; the alternative in-workflow `publish` path still requires it and the
@@ -139,14 +144,14 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
 ## Verify the public release
 
 Check the [published page](https://github.com/zy839971925-zyy/Argentroom/releases) for the right
-repository, tag, commit, notes, attribution and immutable status. For v1.3.4 the five uploaded
+repository, tag, commit, notes, attribution and immutable status. For v1.3.5 the five uploaded
 files are:
 
 ```text
-Argentroom-v1.3.4.apk
-Argentroom-v1.3.4-libraw-source-relink.zip
-Argentroom-v1.3.4-app.spdx.json
-Argentroom-v1.3.4-libraw.spdx.json
+Argentroom-v1.3.5.apk
+Argentroom-v1.3.5-libraw-source-relink.zip
+Argentroom-v1.3.5-app.spdx.json
+Argentroom-v1.3.5-libraw.spdx.json
 SHA256SUMS.txt
 ```
 

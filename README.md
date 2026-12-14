@@ -36,6 +36,10 @@ original intact.
 
 ## The darkroom
 
+Choose **Liquid Glass** or **Material 3** on first launch or in **Settings → Interface style**.
+[The controls](docs/STUDIO_STYLES_AND_ACCESS.md) change, not the photo. You can skip all setup
+permissions and open one picture with the system picker. The sample screens above predate this change.
+
 - **Bring in a frame.** Choose a single photo with the system picker, shoot in the app, or open
   a supported RAW/DNG file through LibRaw. Start with one photo without granting gallery-wide access.
 - **Try a film on your photo.** In the phone’s film or paper picker, tap the picture icon
@@ -58,13 +62,14 @@ original intact.
    on your Android device. Choose the **APK** under **Assets**, not the source ZIP or a CI artifact.
 2. Check your device against the release notes. Android 7.0 (API 24) or newer is required.
    Use the system installer. If asked, allow installation from that source only for this install.
-3. Launch Argentroom and open one photo. To update, download the next official APK from the same page.
+3. Choose a style, review or skip permissions, then open one photo. To update, download the next official APK from the same page.
 
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. The [release notes](docs/releases/v1.3.4.md) describe the 1.3.4 candidate, not
-necessarily the version currently published.
+with its entry. The [release notes](docs/releases/v1.3.5.md) describe the 1.3.5 candidate, not
+necessarily the version currently published. See the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
+for host-only performance, image comparisons and device checks still needed.
 
 ## What the engine does
 
