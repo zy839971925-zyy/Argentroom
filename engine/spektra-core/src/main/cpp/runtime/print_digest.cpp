@@ -66,7 +66,9 @@ bool resolve_neutral_cc_string(const std::string& json_text,
                                double cc_out[3]) {
     if (cc_out == nullptr) return false;
     try {
-        const json::ValuePtr root = json::parse(json_text);
+        // 97 colour films per illuminant. Keep the smaller bound for profiles.
+        const json::ValuePtr root =
+            json::Parser(json_text, json::Parser::Document::NeutralFilters).parse();
         const json::Value& r = *root;
 
         // filters.get(print_stock, {}).get(illuminant, {}).get(film_stock)

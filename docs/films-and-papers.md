@@ -1,8 +1,7 @@
 # Films and papers
 
-Argentroom offers **25 film profiles** and **9 print media**. The catalogue includes
-push-processed variants, derived profiles and silver stocks. It is not a set of 25 separate
-laboratory measurements. See the [stock catalogue](../app/src/main/assets/silverphase/stock_catalog.json)
+Argentroom offers **117 film profiles** and **9 print media**. The catalogue includes
+push-processed variants, derived profiles and silver stocks. The original contact sheet below covers 25 of them. See the [stock catalogue](../app/src/main/assets/silverphase/stock_catalog.json)
 and [profile provenance](UPSTREAM_PARITY.md).
 
 Changing film usually picks its intended paper. A preset can deliberately choose a different
@@ -188,7 +187,7 @@ These print on Ilford Multigrade IV RC, where **Paper grade** sets contrast from
 The "Known for" notes describe each stock's usual reputation, not a measurement. Try them on the same
 photograph and compare the sky, skin and shadows before deciding.
 
-## The six built-in looks
+## Six featured looks from the 117 presets
 
 | Look | Film on paper | For |
 |---|---|---|

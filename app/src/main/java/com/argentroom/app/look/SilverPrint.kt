@@ -41,6 +41,20 @@ object SilverPrint {
         "ilford_hp5_plus_400",
         "kodak_tmax_100",
         "fujifilm_neopan_acros_100_ii",
+        "fujifilm_neopan_1600",
+        "fujifilm_neopan_400",
+        "ilford_delta_100",
+        "ilford_delta_3200",
+        "ilford_delta_400",
+        "ilford_fp4_plus_125",
+        "ilford_ortho_plus_80",
+        "ilford_pan_f_plus_50",
+        "ilford_sfx_200",
+        "ilford_xp2_super_400",
+        "kodak_double_x_5222",
+        "kodak_plus_x_125",
+        "kodak_tmax_400",
+        "kodak_tmax_p3200",
     )
 
     const val DEFAULT_GRADE = "2"

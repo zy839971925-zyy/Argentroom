@@ -61,7 +61,7 @@ object BuiltInPresets {
      * paper it prints on.
      *
      * A reversal preset with `io.scanFilm` scans the negative directly and never runs the
-     * print stage, so naming its paper would be a lie — four of the shipped presets are in
+     * print stage, so naming its paper would be a lie — the Slide presets are in
      * this case. Say what actually happens instead.
      */
     internal fun specLine(

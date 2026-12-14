@@ -17,7 +17,7 @@ input, not coverage claims.
   recorded assets and options. First diverging algorithm revision: `a9bccd6`.
 - **Colour refit:** [`ad5c8d2`](https://github.com/andreavolpato/spektrafilm/commit/ad5c8d2b5bbf295f6d3912091f3b137b0aef805a). **Product assets:** [Silverphase v1.2.5](https://github.com/akinal5765-byte/Silverphase/tree/061fc495e077643abc7686f65d306bc81aa836f3/engine).
 - **Reviewed upstream main:** `3bb2c2d` (tree `0aaea99`) — fix: vlog midgray exposure (2026-06-06), reviewed 2026-09-01.
-- **Bundled assets:** 47 files under `engine/spektra-core/src/main/assets/spektra`, tree digest `37cba522e14794d6…`
+- **Bundled assets:** 139 files under `engine/spektra-core/src/main/assets/spektra`, tree digest `69413f6ba4145292…`
 - **Track-only branches:** `couplers-tuning-iterations@a273e49`, `dev@6cd00c8`, `experimental@28bf883`.
 
 ## Status vocabulary

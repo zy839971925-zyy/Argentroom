@@ -98,7 +98,10 @@ public:
 
 class Parser {
 public:
-    explicit Parser(const std::string& text) : s_(text), n_(text.size()) {}
+    enum class Document { Profile, NeutralFilters };
+    explicit Parser(const std::string& text, Document doc = Document::Profile)
+        : s_(text), n_(text.size()),
+          member_limit_(doc == Document::NeutralFilters ? 128 : kMaxObjectMembers) {}
 
     ValuePtr parse() {
         if (n_ > kMaxInputBytes)
@@ -114,6 +117,7 @@ private:
     const std::string& s_;
     size_t pos_ = 0;
     size_t n_;
+    const size_t member_limit_;
     size_t nodes_ = 0;
 
     [[noreturn]] void fail(const std::string& msg) {
@@ -165,7 +169,7 @@ private:
         size_t members = 0;
         while (true) {
             // Check before parsing/allocating the next key or child value.
-            if (members >= kMaxObjectMembers) fail("object member limit exceeded");
+            if (members >= member_limit_) fail("object member limit exceeded");
             if (nodes_ >= kMaxNodes) fail("node limit exceeded");
             skip_ws();
             if (peek() != '"') fail("expected string key");
@@ -401,7 +405,10 @@ private:
         char* end = nullptr;
         errno = 0;
         const double number = std::strtod(token.c_str(), &end);
-        if (errno == ERANGE || end != token.c_str() + token.size() ||
+        // Fitted curve tails can be subnormal (Velvia 50, 64T). strtod
+        // signals ERANGE for these as well as for overflow.
+        if ((errno == ERANGE && std::fabs(number) >= 1.0) ||
+            end != token.c_str() + token.size() ||
             !std::isfinite(number))
             fail("number is out of range");
         auto v = make_value(Type::Number);

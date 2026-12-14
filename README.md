@@ -24,7 +24,7 @@ An offline darkroom for Android. No account, advertising or network permission.
 | A hard line of afternoon sun | **Tri-X 400** · Multigrade | Start at grade 2, then compare grade 3. Watch the texture in the shadows. |
 | A bright sign against a dark wall | **CineStill 800T** · Vision 2383 | Compare the edge of the lettering with halation off and on. In daylight, try a glint of sunlight on glass. |
 
-[See all 25 looks side by side](docs/images/film-contact.png) · [Films and papers](docs/films-and-papers.md) · [6 built-in presets](docs/PRESETS.md)
+[See 25 sample looks side by side](docs/images/film-contact.png) · [Films and papers](docs/films-and-papers.md) · [117 built-in presets](docs/PRESETS.md)
 
 On the [contact sheet](docs/films-and-papers.md#one-target-25-profiles), compare the glow around
 the sun in **12 · 800T** and **24 · Vision3 500T**. Both use Vision 2383 and the same synthetic

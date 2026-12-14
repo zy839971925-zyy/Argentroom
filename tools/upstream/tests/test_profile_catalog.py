@@ -24,7 +24,7 @@ class ProfileCatalogTest(unittest.TestCase):
     def test_both_pickers_resolve_the_same_profiles_and_routes(self):
         phone = read(REPO / "app/src/main/assets/silverphase/stock_catalog.json")["stocks"]
         wide = read(ASSETS / "catalog.json")["stocks"]
-        self.assertEqual((25, 9), (len(FILMS), len(PAPERS)))
+        self.assertEqual((117, 9), (len(FILMS), len(PAPERS)))
         self.assertEqual(len(PROFILES), len(phone))
         self.assertEqual(set(PROFILES), {s["id"] for s in phone})
         self.assertEqual(set(PROFILES), set(wide))
@@ -72,12 +72,16 @@ class ProfileCatalogTest(unittest.TestCase):
 
     def test_print_packs_and_derived_stock(self):
         silver = {s for s in FILMS if PROFILES[s]["info"]["channel_model"] == "bw"}
+        # Product data supplies no colour packs for these two direct scans.
+        scans = {"kodak_ektachrome_100d_7294", "kodak_ektachrome_e100_2"}
+        for stock in scans:
+            self.assertEqual("positive", PROFILES[stock]["info"]["type"])
         self.assertEqual(PAPERS, set(FILTERS))
         for paper in PAPERS:
             with self.subTest(paper=paper):
                 packs = FILTERS[paper]["TH-KG3"]
                 # Colour film on Multigrade uses the explicit grade control, not a missing pack.
-                self.assertEqual(silver if paper == SILVER else FILMS - silver, set(packs))
+                self.assertEqual(silver if paper == SILVER else FILMS - silver - scans, set(packs))
                 for triple in packs.values():
                     self.assertEqual(3, len(triple))
                     self.assertTrue(all(map(math.isfinite, triple)))

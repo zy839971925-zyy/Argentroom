@@ -88,6 +88,7 @@ TESTS=(
   "test_date_stamp_e2e|$ASSET|$G/scan_portra|tests/scan_portra_input_rgb.f64"
   "test_contrast_mask_e2e|$ASSET|$G/scan_portra|tests/scan_portra_input_rgb.f64"
   "test_bw_print_e2e|$ASSET"
+  "test_stock_routes|$ASSET"
   "test_spatial_decouple_e2e|$ASSET|$G/scan_portra_lensblur_nohalation|tests/scan_portra_input_rgb.f64|$G"
   "test_print_spatial_e2e|$ASSET|$G/print_portra_spatial|tests/scan_portra_input_rgb.f64|$G"
   "test_stage_timings|$ASSET"

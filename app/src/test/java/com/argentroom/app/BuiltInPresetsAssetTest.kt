@@ -68,16 +68,20 @@ class BuiltInPresetsAssetTest {
     }
 
     @Test
-    fun theSixLooksShipInOrder() {
-        // The roster is a product decision (docs/PRESETS.md), not an accident of the asset:
-        // the six films photographers most often buy, name and emulate. Changing it should
-        // fail here and be made on purpose.
+    fun keepFeaturedLooksAndCoverEveryFilmExactlyOnce() {
         val arr = presetsArray()
         val ids = (0 until arr.length()).map { arr.getJSONObject(it).optString("id") }
         assertEquals(
             listOf("portra_400", "gold_200", "ektar_100", "cinestill_800t", "kodachrome_64", "tri_x_400"),
-            ids,
+            ids.take(6),
         )
+        val stocks = JSONObject(repoFile("$assetBase/catalog.json").readText()).getJSONObject("stocks")
+        val films = stocks.keys().asSequence().filter { stocks.getJSONObject(it).getString("kind") == "film" }.toSet()
+        val covered = (0 until arr.length()).map {
+            arr.getJSONObject(it).getJSONObject("params").getString("filmProfile")
+        }
+        assertEquals(films, covered.toSet())
+        assertEquals(films.size, covered.size)
     }
 
     @Test
@@ -207,7 +211,14 @@ class BuiltInPresetsAssetTest {
                 }
             }
         }
-        assertEquals(listOf("kodachrome_64"), scanning)
+        assertTrue("kodachrome_64" in scanning)
+        val stocks = JSONObject(repoFile("$assetBase/catalog.json").readText()).getJSONObject("stocks")
+        for (i in 0 until arr.length()) {
+            val item = arr.getJSONObject(i)
+            val key = item.getJSONObject("params").getString("filmProfile")
+            val slide = stocks.getJSONObject(key).getString("group") == "color_reversal"
+            assertEquals(key, slide, item.getString("id") in scanning)
+        }
         for (id in scanning) {
             val group = (0 until arr.length())
                 .map { arr.getJSONObject(it) }

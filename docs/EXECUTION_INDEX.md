@@ -27,7 +27,7 @@ for a source archive. This page describes this tree, not a claim that a build ha
 | Build system | AGP `9.5.0`, Kotlin `2.4.21`, Gradle `9.6.1` |
 | Native | NDK `28.2.13676358`, CMake `3.22.1` |
 | RAW | Patched LibRaw `0.22.2`. Upstream archive verified by SHA-256. |
-| Engine table | 57 cases per leg + 1 Linux-only GNU ld refusal probe (58 on CI), `-O2` and `-O3 -ffast-math -fno-finite-math-only`. Read the logs for conditional skips. |
+| Engine table | 58 cases per leg + 1 Linux-only GNU ld refusal probe (59 on CI), `-O2` and `-O3 -ffast-math -fno-finite-math-only`. Read the logs for conditional skips. |
 | ABI | Optimized test build: `arm64-v8a`. Release candidate: `arm64-v8a,x86_64`. |
 
 The Android build needs platforms 37.0 and 36, platform tools, the pinned native tools and a

@@ -229,6 +229,7 @@ int main(int argc, char** argv) {
     check(rejects_json("{\"a\":1,\"\\u0061\":2}"),
           "json rejects decoded-equivalent duplicate keys");
     check(rejects_json("+1"), "json rejects leading plus");
+    check(accepts_json("8.5e-309"), "json accepts finite fitted spectral tails");
     check(rejects_json("1e309"), "json rejects non-finite number");
     check(rejects_json("01") && rejects_json("1.") && rejects_json("1e") &&
               rejects_json("--1"),
