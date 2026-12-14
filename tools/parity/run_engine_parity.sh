@@ -178,7 +178,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${SPK_PARITY_EXTRA_FLAGS:-}" == -O3* ]];
     src="${SRC[$i]}"
     if [[ -f "$OBJ/base/$src" ]]; then
       echo "Recompile v1.3.6 $src"
-      build "$OUT/base-$i.build" "$src" -c "$OBJ/base/$src" -o "$OBJ/base-$i.o"
+      build "$OUT/base-$i.build" "$src" -iquote "$(dirname "$src")" -c "$OBJ/base/$src" -o "$OBJ/base-$i.o"
       baseline[i]="$OBJ/base-$i.o"
     fi
   done
