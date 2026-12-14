@@ -64,11 +64,11 @@ def check_certificate(value: str) -> None:
             "Certificate does not match Argentroom's published signing identity")
 
 
-def check_badging(badging: str, version: Version) -> None:
+def check_badging(badging: str, version: Version, package: str = APPLICATION_ID) -> None:
     lines = badging.splitlines()
     packages = [line for line in lines if line.startswith("package: ")]
     require(len(packages) == 1, "Missing or ambiguous Android package")
-    for key, value in (("name", APPLICATION_ID), ("versionName", version.tag[1:]),
+    for key, value in (("name", package), ("versionName", version.tag[1:]),
                        ("versionCode", str(version.code))):
         require(re.findall(rf"(?:^|\s){key}='([^']*)'", packages[0]) == [value],
                 f"Unexpected APK {key}")
@@ -120,7 +120,7 @@ def check_apk(path: Path, aapt: Path, version: Version, abis: dict[str, int]) ->
     require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= APK_LIMIT,
             "Missing or oversized APK")
     badging = subprocess.check_output([aapt, "dump", "badging", path], text=True)
-    check_badging(badging, version)
+    check_badging(badging, version, APPLICATION_ID + ".speed" if abis == TEST_ABIS else APPLICATION_ID)
     with zipfile.ZipFile(path) as archive:
         check_native(archive, abis)
         check_legal(archive, ROOT)

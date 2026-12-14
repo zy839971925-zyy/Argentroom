@@ -62,14 +62,7 @@ android {
         // archives do not. Without it keep AGP's standard, machine-local debug key.
         // Neither key is an acceptable production signer.
         val sharedDebugKey = rootProject.file("debug.keystore")
-        if (sharedDebugKey.isFile) {
-            getByName("debug") {
-                storeFile = sharedDebugKey
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
-        }
+        // Keep AGP’s runner-local debug keystore for this isolated test build.
         if (hasReleaseKeystore) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
@@ -115,6 +108,8 @@ android {
         // the jank users see on C01r; this variant is the one to judge smoothness with.
         create("optimized") {
             initWith(getByName("release"))
+            // This test branch can coexist with the signed production app.
+            applicationIdSuffix = ".speed"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             isDebuggable = false
