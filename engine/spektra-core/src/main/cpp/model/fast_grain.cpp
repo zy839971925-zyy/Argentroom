@@ -259,12 +259,15 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
     // interleave into `out`.
     {
         ScopedGrainPhase _p(GrainPhase::Final);
+        // Keep the filtered plane and recycle its consumed input as scratch.
+        std::unique_ptr<float[]> filtered;
         if (grain.blur > 0.0) {
-            std::unique_ptr<float[]> tmp(new float[np]);
+            filtered.reset(new float[np]);
+            float* scratch = filtered.get();
             const GaussTerm t{grain.blur, 1.0};
             for (int c = 0; c < 3; ++c) {
-                fast_multi_gauss_plane(P[c], width, rows, 0.0f, &t, 1, tmp.get());
-                std::memcpy(P[c], tmp.get(), np * sizeof(float));
+                fast_multi_gauss_plane(P[c], width, rows, 0.0f, &t, 1, scratch);
+                std::swap(P[c], scratch);
             }
         }
         out += static_cast<size_t>(r0) * width * 3;

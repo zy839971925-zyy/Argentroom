@@ -751,7 +751,9 @@ void apply_highlight_headroom(Sample* raw, int w, int h, const HalationParams& h
     const int phase = hal.headroom_source_y0 % f;
     const int cw = (w + f - 1) / f, ch = (h + phase + f - 1) / f;
     std::vector<double> coarse(static_cast<size_t>(cw) * ch, 0.0);
-    parallel_for(0, ch, [&](int lo, int hi) {
+    // One item covers a strip of f source rows. Counting just the
+    // coarse rows serializes even a 50 MP image below the pixel cutoff.
+    parallel_for_weighted(0, ch, int64_t(w) * f, [&](int lo, int hi) {
         for (int cy = lo; cy < hi; ++cy) {
             const int y0 = std::max(0, cy * f - phase);
             const int y1 = std::min(h, (cy + 1) * f - phase);
@@ -766,7 +768,7 @@ void apply_highlight_headroom(Sample* raw, int w, int h, const HalationParams& h
         }
     });
     gaussian_blur_plane_d(coarse.data(), cw, ch, sigma_px / f);
-    parallel_for(0, h, [&](int lo, int hi) {
+    parallel_for_weighted(0, h, w, [&](int lo, int hi) {
         for (int y = lo; y < hi; ++y) {
             const double fy = std::clamp((y + phase + 0.5) / f - 0.5, 0.0, double(ch - 1));
             const int yA = static_cast<int>(fy), yB = std::min(ch - 1, yA + 1);

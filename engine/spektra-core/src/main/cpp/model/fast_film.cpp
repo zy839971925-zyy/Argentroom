@@ -343,11 +343,14 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
                 C[c][p] = sv[0] * Mf[0 * 3 + c] + sv[1] * Mf[1 * 3 + c] + sv[2] * Mf[2 * 3 + c];
         }
     });
+    // Keep the filtered plane and recycle its consumed input as scratch.
+    std::unique_ptr<float[]> filtered;
     if (!t.empty()) {
-        std::unique_ptr<float[]> tmp(new float[np]);
+        filtered.reset(new float[np]);
+        float* scratch = filtered.get();
         for (int c = 0; c < 3; ++c) {
-            fast_multi_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), tmp.get());
-            std::memcpy(C[c], tmp.get(), np * sizeof(float));
+            fast_multi_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), scratch);
+            std::swap(C[c], scratch);
         }
     }
     parallel_for(0, npix, [&](int lo, int hi) {

@@ -18,6 +18,7 @@
 #include "gaussian_hwy.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -271,10 +272,17 @@ void fast::yvv_add(const float* src, float* dst, float* work, int w, int h,
     // Transpose only eight rows per worker. The final partial strip has
     // unused private lanes; only the valid rows are ever read or written.
     constexpr int rows = 8;
-    parallel_for_weighted(0, 1 + (h - 1) / rows, 4LL * w * rows, [&](int lo, int hi) {
+    // On cancellable exports a weighted chunk can be just eight rows.
+    // Allocate the transposed strip once per worker, not per chunk.
+    const int blocks = 1 + (h - 1) / rows;
+    const int threads = std::max(1, std::min(parallel_num_threads(), blocks));
+    std::atomic<int> next{0};
+    detail::parallel_dispatch_dynamic(threads, [&](std::atomic<bool>* stop) {
         double p1[rows], p2[rows], p3[rows];
         std::vector<float> buf(static_cast<size_t>(w) * rows);
-        for (int block = lo; block < hi; ++block) {
+        while (!stop || !stop->load(std::memory_order_relaxed)) {
+            const int block = next.fetch_add(1, std::memory_order_relaxed);
+            if (block >= blocks) return;
             const int y = block * rows;
             const int count = std::min(rows, h - y);
             for (int i = 0; i < count; ++i) {

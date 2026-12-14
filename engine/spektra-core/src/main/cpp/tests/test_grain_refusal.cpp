@@ -111,6 +111,48 @@ int main(int argc, char** argv) {
         run(0, retry);
         check(!std::memcmp(first.data, retry.data, bytes), "fresh render after cancellation");
     }
+    // A working device is not always the lower-memory implementation.
+    // Force the 800T export planner on a small portrait, including a short
+    // final core. The successful stub writes conspicuous constant grain.
+    p.scan_film = 0;
+    p.film_profile = "cinestill_800t";
+    p.grain_amount = 1.f;
+    p.halation_active = p.extended_dynamic_range = 1;
+    p.halation_headroom_ev = 4;
+    p.halation_halation_spatial_scale = 1.25f;
+    p.film_format_mm = 56;
+    p.overscan_active = 1;
+    p.overscan_format = "120_645";
+    p.overscan_mode = "strip";
+    for (int edge : {1, 0}) {
+        p.overscan_active = edge;
+        Output compact, reference, mixed, strict;
+        const auto first = spk_band_render_bands();
+        const auto work = run(1000, compact);
+        const auto bands = spk_band_render_bands() - first;
+        check(!calls && bands >= 4 && work.shared == unsigned(edge) &&
+              work.fast_grain >= unsigned(compact.height) &&
+              work.fast_grain < 2u * unsigned(compact.height) &&
+              !work.grain_fallback && !work.grain_restart,
+              "wide Fast bands avoid full GPU overlap before first submission");
+        check(spk::film_routes().completed.fast_develop == bands,
+              "windowed Fast development throughout");
+        available = false;
+        run(0, reference);
+        check(compact.width == reference.width && compact.height == reference.height &&
+              !std::memcmp(compact.data, reference.data,
+                  size_t(compact.width) * compact.height * 3 * sizeof(float)),
+              "wide Fast agrees with compact backend including tail and seams");
+        available = true;
+        p.grain_amount = .42f;
+        const auto mix_work = run(1000, mixed);
+        check(calls > 1 && !mix_work.fast_grain, "mixed grain retains the device path");
+        p.grain_amount = 1.f;
+        p.fast_render = 0;
+        const auto exact_work = run(1000, strict);
+        check(calls > 1 && !exact_work.fast_grain, "Exact retains the device path");
+        p.fast_render = 1;
+    }
     spk_set_band_render_limits(0, 0);
     spk_engine_destroy(engine);
     std::puts("test_grain_refusal: ALL OK");

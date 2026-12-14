@@ -26,7 +26,8 @@ class ExportCacheKeyTest {
         val fast = ExportCacheKey.pixelContract(contract, true)
         assertNotEquals(contract, fast)
         assertNotEquals("$contract/fast-bands-v2", fast)
-        assertEquals("$contract/fast-bands-v3", fast)
+        assertNotEquals("$contract/fast-bands-v3", fast)
+        assertEquals("$contract/fast-bands-v4", fast)
     }
 
 
