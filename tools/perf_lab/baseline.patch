@@ -1,0 +1,314 @@
+diff --git a/kernels/gaussian.cpp b/kernels/gaussian.cpp
+index 1835a33..f53cdf5 100644
+--- a/kernels/gaussian.cpp
++++ b/kernels/gaussian.cpp
+@@ -18,7 +18,6 @@
+ #include "gaussian_hwy.h"
+ 
+ #include <algorithm>
+-#include <atomic>
+ #include <cmath>
+ #include <cstring>
+ #include <vector>
+@@ -272,17 +271,10 @@ void fast::yvv_add(const float* src, float* dst, float* work, int w, int h,
+     // Transpose only eight rows per worker. The final partial strip has
+     // unused private lanes; only the valid rows are ever read or written.
+     constexpr int rows = 8;
+-    // On cancellable exports a weighted chunk can be just eight rows.
+-    // Allocate the transposed strip once per worker, not per chunk.
+-    const int blocks = 1 + (h - 1) / rows;
+-    const int threads = std::max(1, std::min(parallel_num_threads(), blocks));
+-    std::atomic<int> next{0};
+-    detail::parallel_dispatch_dynamic(threads, [&](std::atomic<bool>* stop) {
++    parallel_for_weighted(0, 1 + (h - 1) / rows, 4LL * w * rows, [&](int lo, int hi) {
+         double p1[rows], p2[rows], p3[rows];
+         std::vector<float> buf(static_cast<size_t>(w) * rows);
+-        while (!stop || !stop->load(std::memory_order_relaxed)) {
+-            const int block = next.fetch_add(1, std::memory_order_relaxed);
+-            if (block >= blocks) return;
++        for (int block = lo; block < hi; ++block) {
+             const int y = block * rows;
+             const int count = std::min(rows, h - y);
+             for (int i = 0; i < count; ++i) {
+diff --git a/model/fast_film.cpp b/model/fast_film.cpp
+index ac4f027..25e9a62 100644
+--- a/model/fast_film.cpp
++++ b/model/fast_film.cpp
+@@ -343,14 +343,11 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
+                 C[c][p] = sv[0] * Mf[0 * 3 + c] + sv[1] * Mf[1 * 3 + c] + sv[2] * Mf[2 * 3 + c];
+         }
+     });
+-    // Keep the filtered plane and recycle its consumed input as scratch.
+-    std::unique_ptr<float[]> filtered;
+     if (!t.empty()) {
+-        filtered.reset(new float[np]);
+-        float* scratch = filtered.get();
++        std::unique_ptr<float[]> tmp(new float[np]);
+         for (int c = 0; c < 3; ++c) {
+-            fast_multi_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), scratch);
+-            std::swap(C[c], scratch);
++            fast_multi_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), tmp.get());
++            std::memcpy(C[c], tmp.get(), np * sizeof(float));
+         }
+     }
+     parallel_for(0, npix, [&](int lo, int hi) {
+diff --git a/model/fast_grain.cpp b/model/fast_grain.cpp
+index 9ffd1e1..06994ce 100644
+--- a/model/fast_grain.cpp
++++ b/model/fast_grain.cpp
+@@ -259,15 +259,12 @@ void apply_grain_fast(const float* density_cmy, int width, int height, const flo
+     // interleave into `out`.
+     {
+         ScopedGrainPhase _p(GrainPhase::Final);
+-        // Keep the filtered plane and recycle its consumed input as scratch.
+-        std::unique_ptr<float[]> filtered;
+         if (grain.blur > 0.0) {
+-            filtered.reset(new float[np]);
+-            float* scratch = filtered.get();
++            std::unique_ptr<float[]> tmp(new float[np]);
+             const GaussTerm t{grain.blur, 1.0};
+             for (int c = 0; c < 3; ++c) {
+-                fast_multi_gauss_plane(P[c], width, rows, 0.0f, &t, 1, scratch);
+-                std::swap(P[c], scratch);
++                fast_multi_gauss_plane(P[c], width, rows, 0.0f, &t, 1, tmp.get());
++                std::memcpy(P[c], tmp.get(), np * sizeof(float));
+             }
+         }
+         out += static_cast<size_t>(r0) * width * 3;
+diff --git a/runtime/stages/filming.cpp b/runtime/stages/filming.cpp
+index e70fd10..cf9160e 100644
+--- a/runtime/stages/filming.cpp
++++ b/runtime/stages/filming.cpp
+@@ -751,9 +751,7 @@ void apply_highlight_headroom(Sample* raw, int w, int h, const HalationParams& h
+     const int phase = hal.headroom_source_y0 % f;
+     const int cw = (w + f - 1) / f, ch = (h + phase + f - 1) / f;
+     std::vector<double> coarse(static_cast<size_t>(cw) * ch, 0.0);
+-    // One item covers a strip of f source rows. Counting just the
+-    // coarse rows serializes even a 50 MP image below the pixel cutoff.
+-    parallel_for_weighted(0, ch, int64_t(w) * f, [&](int lo, int hi) {
++    parallel_for(0, ch, [&](int lo, int hi) {
+         for (int cy = lo; cy < hi; ++cy) {
+             const int y0 = std::max(0, cy * f - phase);
+             const int y1 = std::min(h, (cy + 1) * f - phase);
+@@ -768,7 +766,7 @@ void apply_highlight_headroom(Sample* raw, int w, int h, const HalationParams& h
+         }
+     });
+     gaussian_blur_plane_d(coarse.data(), cw, ch, sigma_px / f);
+-    parallel_for_weighted(0, h, w, [&](int lo, int hi) {
++    parallel_for(0, h, [&](int lo, int hi) {
+         for (int y = lo; y < hi; ++y) {
+             const double fy = std::clamp((y + phase + 0.5) / f - 0.5, 0.0, double(ch - 1));
+             const int yA = static_cast<int>(fy), yB = std::min(ch - 1, yA + 1);
+diff --git a/spektra.cpp b/spektra.cpp
+index 38c0f5b..62221b6 100644
+--- a/spektra.cpp
++++ b/spektra.cpp
+@@ -1094,8 +1094,7 @@ void apply_user_halation(spk::HalationParams& h, const spk_params* p) {
+     h.headroom_ev = std::isfinite(hev) ? std::clamp(static_cast<double>(hev), 0.0, 8.0) : 0.0;
+ }
+ 
+-void apply_fast_route_flags(spk::FilmingParams& fp, const spk_params* p,
+-                            bool compact_bands = false) {
++void apply_fast_route_flags(spk::FilmingParams& fp, const spk_params* p) {
+     const bool fast = p->fast_render != 0;
+     fp.halation.fast = fast;
+     fp.dir_couplers.fast = fast;
+@@ -1104,14 +1103,12 @@ void apply_fast_route_flags(spk::FilmingParams& fp, const spk_params* p,
+     // The app requests GPU export even when there is no Vulkan compute device.
+     // The R6 fused CPU kernels check these latches BEFORE any GPU dispatch can
+     // refuse: leaving them set selects staged exposure/develop and allocates
+-    // nine floats per pixel for the old grain path. Use Fast for a missing
+-    // backend and for selected wide bands on an available device.
+-    // In a wide band the device develops, diffuses and samples the entire
+-    // overlap. The compact Fast path bounds all three to the print window.
+-    // Commit to one grain realization for the frame, before any GPU attempt.
++    // nine floats per pixel for the old grain path. Re-enable Fast eligibility
++    // only for an unavailable backend. Keep the chosen RNG for unsupported
++    // grain configurations, all per-effect gates, Exact and preview unchanged.
+     if (fast && p->gpu_export != SPK_GPU_EXPORT_OFF && p->allow_gpu_scan &&
+-        (compact_bands || !spk::gpu::available())) {
+-        if (!compact_bands) spk::note_gpu_film_route("backend", false, "gpu-unavailable");
++        !spk::gpu::available()) {
++        spk::note_gpu_film_route("backend", false, "gpu-unavailable");
+         fp.allow_gpu_filming = false;
+         fp.allow_gpu_halation = false;
+         fp.dir_couplers.allow_gpu_diffusion = false;
+@@ -1271,7 +1268,6 @@ inline bool one_shot_render(const spk_params* p) noexcept {
+ struct BandFrame {
+     spk::OverscanBand edge;
+     spk::FastGrainFrame* grain_frame = nullptr;
+-    bool compact_film = false;  // decided once, never from a clipped end band
+     int frame_width = 0;
+     int frame_height = 0;
+     int y0 = 0;           // first frame row of this band, margin included
+@@ -1316,8 +1312,7 @@ struct BandFrame {
+     int film_in_top_rows = 0;
+     const float* film_in_rest = nullptr;
+     // A physical Fast gate can share a single pre-grain exposure. These
+-    // pointers are disjoint in time. edge_log_in borrows contiguous rows
+-    // of the private frame through the last read in develop().
++    // pointers are disjoint in time. The saved top rows reuse film_in_top.
+     float* edge_log_out = nullptr;
+     const float* edge_log_in = nullptr;
+     // Pre-grain exposure only; valid for the first two nested CPU bands.
+@@ -3265,7 +3260,7 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
+     // R6 Fast route (spk_params.fast_render): the film side's spatial passes and
+     // grain take their f32 / moment-matched implementations. All false (exact)
+     // unless the caller asked for it.
+-    apply_fast_route_flags(fparams, p, band && band->compact_film);
++    apply_fast_route_flags(fparams, p);
+     if (band) fparams.grain_frame = band->grain_frame;
+     if (band && band->edge_log_out) {
+         // A pre-grain pass only: never run for camera diffusion, lens blur,
+@@ -3718,12 +3713,13 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
+         const bool prefix = band && band->prefix_log;
+         spk::FloatBuffer local_log;
+         auto& film_log_raw = prefix ? *band->prefix_log : local_log;
+-        const float* borrowed = band ? band->edge_log_in : nullptr;
+-        if (!prefix && !borrowed) film_log_raw.resize(out_elems);
+-        if (borrowed) {
+-            if (prefix || tap_log_raw || band->y0 < 0 ||
+-                height > band->frame_height - band->y0 || width != band->frame_width)
+-                return SPK_ERR_INTERNAL;
++        if (!prefix) film_log_raw.resize(out_elems);
++        if (band && band->edge_log_in) {
++            const size_t top = size_t(band->film_in_top_rows) * width * 3;
++            if (top > out_elems || (top && !band->film_in_top)) return SPK_ERR_INTERNAL;
++            if (top) std::memcpy(film_log_raw.data(), band->film_in_top, top * sizeof(float));
++            std::memcpy(film_log_raw.data() + top, band->edge_log_in,
++                        (out_elems - top) * sizeof(float));
+         } else if (prefix) {
+             if (!pin.direct || source_width != band->frame_width || band->y0 ||
+                 source_height != height || band->prefix_rows < height ||
+@@ -3759,9 +3755,9 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
+         { std::vector<double>().swap(pin.rgb); }
+ 
+         film_density_cmy.resize(out_elems);
+-        const bool retain_log = borrowed || (prefix && band->index == 0);
+-        spk::develop(borrowed ? borrowed : film_log_raw.data(), width, height, film, fparams,
+-                     film_density_cmy.data(), retain_log ? nullptr : &film_log_raw);
++        spk::develop(film_log_raw.data(), width, height, film, fparams,
++                     film_density_cmy.data(),
++                     prefix && band->index == 0 ? nullptr : &film_log_raw);  // last read (#300)
+         spk::apply_overscan_negative(film_edge,
+             film_density_cmy.data() + size_t(win0) * width * 3,
+             (band ? band->y0 : 0) + win0, win1 - win0);
+@@ -3981,8 +3977,8 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
+         // The glare field is drawn for the whole band and read through the window.
+         sparams.glare_frame_rows = height;
+         sparams.glare_row0 = win0;
+-        // Only the core is copied out by run_banded. Leave the unused
+-        // FloatBuffer margins untouched instead of faulting in every page.
++        // Rows outside the window are never read (run_banded keeps the core).
++        std::fill(final_rgb->begin(), final_rgb->end(), 0.0f);
+         spk::scan(prnt, sparams, print_density_cmy.data(), width, win1 - win0,
+                   final_rgb->data() + static_cast<size_t>(win0) * width * 3);
+     } else {
+@@ -4577,23 +4573,15 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
+     const int64_t ceiling = g_whole_frame_pixel_limit.load(std::memory_order_relaxed);
+     const int64_t shared_cap = 2 * (ceiling > 0 ? std::min<int64_t>(ceiling, 32LL << 20)
+                                                : 32LL << 20);
+-    const bool wide_fast_print = p->fast_render && !p->scan_film &&
+-        !p->digital_intermediate && !p->digital_intermediate_route &&
++    bool shared_edge = sizeof(size_t) >= 8 && signed_gate &&
++        p->fast_render && !p->scan_film && !p->crop && !p->digital_intermediate &&
++        !p->digital_intermediate_route && !p->date_stamp_active &&
+         !p->camera_diffusion_active && !p->enlarger_diffusion_active &&
+         !p->contrast_mask_active && !wide_margin_reuse_enabled() &&
+-        !(p->lens_blur_um > 0) && (!p->grain_active || compact_grain) &&
+-        plan.bands >= 4 && 2LL * plan.margin_rows >= plan.core_rows;
+-    bool shared_edge = sizeof(size_t) >= 8 && signed_gate && wide_fast_print &&
+-        !p->crop && !p->date_stamp_active && p->halation_boost_ev == 0 &&
++        !(p->lens_blur_um > 0) && p->halation_boost_ev == 0 &&
++        (!p->grain_active || compact_grain) && plan.bands >= 4 &&
++        plan.margin_rows * 2 >= plan.core_rows &&
+         std::max(frame_pixels, input_pixels) <= std::min(shared_cap, 3 * strip_pixels);
+-    // For a signed film with wide margins, a single 8912 x 2520 band
+-    // can require two 514 MiB double DIR planes plus GPU staging. Reuse
+-    // the existing windowed Fast implementation even with Vulkan present.
+-    // The same sampler must win for *all* bands, including a narrow retry
+-    // after a failed shared allocation. Keep Exact, CPU Noise, unsupported
+-    // grain and multi-pass film/print effects on their original routes.
+-    band.compact_film = wide_fast_print && (signed_gate || headroom_banded) &&
+-        p->gpu_export == SPK_GPU_EXPORT_FAST_NOISE && band_window_enabled();
+     constexpr double kExposureShare = 0.38;
+     // Only compact the ordinary Fast print pass. Keep the original core
+     // size for the highlight maximum pre-pass, the old margins everywhere,
+@@ -4607,7 +4595,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
+         !plan.edge.params && !plan.edge.layout.valid && !spk::date_imprint_wanted(*p) &&
+         !p->camera_diffusion_active && !p->enlarger_diffusion_active &&
+         !p->contrast_mask_active && !wide_margin_reuse_enabled() &&
+-        (band.compact_film || !p->allow_gpu_scan || !spk::gpu::available())) {
++        (!p->allow_gpu_scan || !spk::gpu::available())) {
+         if (!p->grain_active)
+             edges = spk::edge_partition(h, plan.core_rows, plan.margin_rows);
+         else if (compact_grain && p->halation_boost_ev >= 0 && w == in->width &&
+@@ -4773,8 +4761,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
+         !p->scan_film && plan.margin_rows > 2 * plan.print_margin_rows + 32;
+     const bool reuse_film =
+         film_reuse_enabled() && (mask_pass || enlarger_pass || wide_film_margin);
+-    // Shared exposure defers output here. Film reuse saves input here.
+-    std::vector<float> carry;
++    std::vector<float> carry;  // the final pass's top margin rows, saved before overwrite
+     // Print-raw reuse: the storing pass also runs the GPU print integral on its
+     // core rows and keeps that output in `frame` instead of the film density, so
+     // the later passes skip the integral. It needs every band's integral on the
+@@ -4931,11 +4918,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
+         // releases it at the normal last use. Never alias input or output.
+         band.prefix_log = prefix && i < 2 ? &prefix_log : nullptr;
+         band.prefix_rows = band.prefix_log ? 3 * pass_core : 0;
+-        if (shared_edge) {
+-            // The preceding core has kept [y0, core0) in log exposure.
+-            // Develop can borrow the whole band without a second RGB copy.
+-            band.edge_log_in = frame.get() + size_t(y0) * row_floats;
+-        } else if (reuse_film) {
++        if (reuse_film || shared_edge) {
+             // Rows above core0 were overwritten by the previous band's output;
+             // they come from `carry`, saved before that write.
+             const int top = core0 - y0;
+@@ -4944,7 +4927,9 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
+             }
+             band.film_in_top = top > 0 ? carry.data() : nullptr;
+             band.film_in_top_rows = top;
+-            band.film_in_rest = frame.get() + static_cast<size_t>(core0) * row_floats;
++            const auto* rest = frame.get() + static_cast<size_t>(core0) * row_floats;
++            if (shared_edge) band.edge_log_in = rest;
++            else band.film_in_rest = rest;
+         }
+         spk::FloatBuffer rgb;
+         int ow = w, oh = y1 - y0;
+@@ -4954,23 +4939,8 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
+             return st != SPK_OK ? st : SPK_ERR_INTERNAL;
+         }
+         g_bands_rendered.fetch_add(1, std::memory_order_relaxed);
+-        int ready_end = core1;
+-        if (shared_edge) {
+-            // The top margin has now had its last reader. Commit the
+-            // previous core's pending pixels and defer just the new tail.
+-            // A short final core needs no tail, even if shorter than M.
+-            if (carry.size() != size_t(core0 - y0) * row_floats) return SPK_ERR_INTERNAL;
+-            if (!carry.empty())
+-                std::memcpy(frame.get() + size_t(y0) * row_floats, carry.data(),
+-                            carry.size() * sizeof(float));
+-            if (i + 1 < pass_bands) {
+-                ready_end -= pass_margin;
+-                if (ready_end < core0) return SPK_ERR_INTERNAL;
+-                carry.assign(rgb.data() + size_t(ready_end - y0) * row_floats,
+-                             rgb.data() + size_t(core1 - y0) * row_floats);
+-            }
+-        } else if (reuse_film && i + 1 < pass_bands) {
+-            // Preserve the next top margin of film density.
++        if ((reuse_film || shared_edge) && i + 1 < pass_bands) {
++            // Preserve the next top margin of film density or pre-grain log.
+             const int next_core0 = core1;
+             const int next_y0 = std::max(0, next_core0 - pass_margin);
+             if (next_y0 < core0) return SPK_ERR_INTERNAL;  // margin wider than a core
+@@ -4979,7 +4949,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
+         }
+         std::memcpy(frame.get() + static_cast<size_t>(core0) * row_floats,
+                     rgb.data() + static_cast<size_t>(core0 - y0) * row_floats,
+-                    row_floats * static_cast<size_t>(ready_end - core0) * sizeof(float));
++                    row_floats * static_cast<size_t>(core1 - core0) * sizeof(float));
+     }
+     if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
+     out->data = frame.release();
