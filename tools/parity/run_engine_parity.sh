@@ -171,12 +171,12 @@ join_all
 # v1.3.6, keep flags, runner, cancellable owner, inputs and assets identical.
 if [[ "${GITHUB_ACTIONS:-}" == true && "${SPK_PARITY_EXTRA_FLAGS:-}" == -O3* ]]; then
   mkdir -p "$OBJ/base"
-  cp -r "$CPP/." "$OBJ/base/"
+  cp --parents spektra.cpp kernels/gaussian.cpp model/fast_film.cpp model/fast_grain.cpp runtime/stages/filming.cpp "$OBJ/base/"
   patch --quiet -d "$OBJ/base" -p1 < "$ROOT/tools/perf_lab/baseline.patch"
   baseline=("${objects[@]}")
   for i in "${!SRC[@]}"; do
     src="${SRC[$i]}"
-    if ! cmp -s "$OBJ/base/$src" "$src"; then
+    if [[ -f "$OBJ/base/$src" ]]; then
       echo "Recompile v1.3.6 $src"
       build "$OUT/base-$i.build" "$src" -c "$OBJ/base/$src" -o "$OBJ/base-$i.o"
       baseline[i]="$OBJ/base-$i.o"
@@ -184,6 +184,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${SPK_PARITY_EXTRA_FLAGS:-}" == -O3* ]];
   done
   build "$OUT/before.build" before "$ROOT/tools/perf_lab/edge_host.cpp" "${baseline[@]}" -o "$OUT/before"
   build "$OUT/after.build" after "$ROOT/tools/perf_lab/edge_host.cpp" "${objects[@]}" -o "$OUT/after"
+  rm -r -- "$OBJ/base"
   export SPK_BENCH_CANCELLABLE=1
   for edge in 1 0; do
     for version in before after after before; do
