@@ -268,12 +268,11 @@ internal fun SpRulerRow(
         Modifier.fillMaxWidth().padding(bottom = 8.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
     ) {
-        // C02: 44dp rows as RulerParameterRow.swift (44 + 44 + 8); the value box keeps a 48dp-wide
-        // target and the ruler strip takes the whole row width, so nothing falls under 44dp.
-        Row(Modifier.fillMaxWidth().heightIn(min = SpDesign.iosHitSize), verticalAlignment = Alignment.CenterVertically) {
+        // Use separate 48dp Android targets. Expanded hit slop on two 44dp siblings overlaps.
+        Row(Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize), verticalAlignment = Alignment.CenterVertically) {
             SpHelpLabel(title, help, helpOpen, { helpOpen = !helpOpen }, Modifier.weight(1f))
             Box(
-                Modifier.widthIn(min = SpDesign.hitSize).height(SpDesign.iosHitSize)
+                Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
                     .drawBehind {
                         val fraction = SpControlFeedback.fraction(markTarget, mark.value, reduce)
                         if (fraction > 0f) {
@@ -303,7 +302,7 @@ internal fun SpRulerRow(
             onDragging = { dragging -> if (!dragging) preview = null; onInteraction(dragging) },
             onReset = { preview = null; onReset() },
             // The whole strip takes the horizontal drag: no need to hit a tick.
-            modifier = Modifier.fillMaxWidth().height(SpDesign.iosHitSize)
+            modifier = Modifier.fillMaxWidth().height(SpDesign.hitSize)
                 .semantics {
                     contentDescription = title
                     stateDescription = formatFixed(shown, fractionDigits)
@@ -313,6 +312,7 @@ internal fun SpRulerRow(
                     progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), rLo.toFloat()..rHi.toFloat(), steps)
                     if (enabled) {
                         setProgress { target ->
+                            if (!target.isFinite()) return@setProgress false
                             onInteraction(true)
                             onValue(SpRulerScale.quantized(target.toDouble(), rLo, rHi, resolution))
                             onInteraction(false)

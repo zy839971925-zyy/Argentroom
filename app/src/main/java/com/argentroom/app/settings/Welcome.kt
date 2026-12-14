@@ -1,5 +1,5 @@
 /*
- * Argentroom for Android — first-run intro. GPLv3.
+ * Argentroom for Android — replayable editing guide. GPLv3.
  * Film modeling powered by spektrafilm.
  *
  * Three pages, one idea and one looping animation each (the "simple intro" Akshay picked on
@@ -9,8 +9,7 @@
  *   (3) Save it         — a wavy progress line fills and a cookie-shaped tick pops.
  *
  * The sample photo is drawn in code (no bundled image) and the looks are colour matrices,
- * so the intro costs nothing at first launch and never waits on the engine. Shown once,
- * gated by AppSettings.seenOnboarding. Reduced motion freezes every loop on a still frame.
+ * so the guide never waits on the engine. Reduced motion freezes every loop on a still frame.
  */
 package com.argentroom.app.settings
 
@@ -74,7 +73,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.platform.LocalContext
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -108,19 +107,14 @@ private val INTRO_PAGES = listOf(
 )
 
 /**
- * Full-screen first-run intro. [onFinish] runs on Skip or Get started; the host marks
- * onboarding seen and dismisses this, leaving the user on the editor's Open-a-photo screen.
+ * Replayable sample in Settings. [StudioSetup] owns first use and permission review.
+ * Finishing this visual guide does not change any access decision or editing session.
  */
 @Composable
 fun WelcomeFlow(onFinish: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { INTRO_PAGES.size })
     val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
-    val reduceMotion = remember(ctx) {
-        android.provider.Settings.Global.getFloat(
-            ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-        ) == 0f
-    }
+    val reduceMotion = LocalSpReduceMotion.current
     val scene = remember { introSceneBitmap() }
     val last = pagerState.currentPage == INTRO_PAGES.lastIndex
     val pageIndicator = stringResource(

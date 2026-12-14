@@ -5,9 +5,25 @@ import java.io.File
 import java.io.IOException
 import java.util.Properties
 
+/** On API 29+ scoped MediaStore never depends on a legacy storage permission. */
+internal enum class CameraSaveChoice { ALBUM, REVIEW, APP_ONLY }
+
+internal fun cameraSaveChoice(api: Int, writeGranted: Boolean, appOnlyChosen: Boolean): CameraSaveChoice = when {
+    api >= 29 || writeGranted -> CameraSaveChoice.ALBUM
+    appOnlyChosen -> CameraSaveChoice.APP_ONLY
+    else -> CameraSaveChoice.REVIEW
+}
+
+/** A later grant or process restart must not publish a capture deliberately kept private. */
+internal fun keepShotPrivate(api: Int, writeGranted: Boolean, appOnlyAtShutter: Boolean): Boolean =
+    appOnlyAtShutter || (api <= 28 && !writeGranted)
+
 /** A capture is staged until its selected original is kept for the editor. */
 internal class SpCameraCaptureFiles(private val directory: File, private val stem: String) {
-    data class Request(val film: String, val metering: String, val exposureEv: Float, val useDng: Boolean)
+    data class Request(
+        val film: String, val metering: String, val exposureEv: Float, val useDng: Boolean,
+        val appOnly: Boolean = false,
+    )
 
     private val staging = File(directory, STAGING)
     val jpeg = File(staging, "$stem.jpg")
@@ -32,6 +48,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             setProperty("metering", request.metering)
             setProperty("exposureEv", request.exposureEv.toString())
             setProperty("useDng", request.useDng.toString())
+            if (request.appOnly) setProperty("appOnly", "true")
         }
         try {
             temporary.outputStream().use {
@@ -57,6 +74,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             metering = properties.getProperty("metering").orEmpty(),
             exposureEv = properties.getProperty("exposureEv")?.toFloatOrNull()?.takeIf(Float::isFinite) ?: 0f,
             useDng = properties.getProperty("useDng") == "true",
+                appOnly = properties.getProperty("appOnly") == "true",
         )
     }.getOrNull()
 
@@ -86,6 +104,14 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     companion object {
         private const val STAGING = "staging"
+
+        /** Private originals only. Never expose a journal, an in-flight capture or a zero-byte file. */
+        fun retainedOriginals(directory: File, prefix: String): List<File> {
+            val name = Regex(Regex.escape(prefix) + """_\d{8}_\d{6}_\d{3}(?:_\d+)?\.(?:jpg|dng)""")
+            return directory.listFiles().orEmpty()
+                .filter { name.matches(it.name) && it.isFile && it.length() > 0L }
+                .sortedByDescending { it.name }
+        }
 
         /** Format the local shutter date embedded in app-generated camera names for EXIF. */
         fun shutterDate(filename: String, prefix: String): String? {

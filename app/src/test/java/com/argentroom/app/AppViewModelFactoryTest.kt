@@ -16,6 +16,8 @@ import org.junit.Test
 
 class AppViewModelFactoryTest {
     private object Store : SettingsStore {
+        override var studioStyle = StudioStyle.GLASS
+        override var reduceTransparency = false
         override var theme = ThemeMode.SYSTEM
         override var dynamicColor = true
         override var fullScreenEditing = true

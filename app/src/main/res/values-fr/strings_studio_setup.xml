@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_setup_title">Choisissez votre chambre noire</string>
+    <string name="studio_style">Style de l’interface</string>
+    <string name="studio_style_material_note">Le thème et les couleurs du fond d’écran s’appliquent à la galerie et aux réglages. L’éditeur reste sombre pour mieux juger les couleurs.</string>
+    <string name="studio_opaque">Réduire la transparence</string>
+    <string name="studio_opaque_note">Commandes opaques sans réfraction. Automatique si le contraste du système est augmenté.</string>
+    <string name="studio_access">Autorisations</string>
+    <string name="studio_access_note">Choisissez les fonctions puis confirmez dans Android. Vous pouvez tout ignorer et sélectionner une photo à retoucher.</string>
+    <string name="studio_access_photos">Photothèque</string>
+    <string name="studio_access_photos_note">Parcourez les photos dans l’app. Dès Android 14, limitez l’accès à une sélection.</string>
+    <string name="studio_access_camera">Appareil photo</string>
+    <string name="studio_access_camera_note">Prenez des photos au rendu argentique.</string>
+    <string name="studio_access_save">Enregistrer dans Images</string>
+    <string name="studio_access_save_note">Cette version d’Android exige l’accès au stockage pour exporter vers la galerie.</string>
+    <string name="studio_access_gps">Lieu de prise de vue</string>
+    <string name="studio_access_gps_note">Lit les données GPS existantes, pas votre position actuelle. Par défaut, les exports excluent le GPS.</string>
+    <string name="studio_access_notifications">Notifications d’export</string>
+    <string name="studio_access_notifications_note">Suivez la progression hors de l’app. L’export reste possible sans cette autorisation.</string>
+    <string name="studio_access_review">Vérifier les autorisations</string>
+    <string name="studio_access_selection">Vérifier la sélection</string>
+    <string name="studio_access_later">Continuer sans autoriser</string>
+    <string name="studio_access_allowed">Autorisé</string>
+    <string name="studio_access_some">Photos sélectionnées uniquement</string>
+    <string name="studio_access_off">Non autorisé</string>
+    <string name="studio_access_manage">Gérer dans les paramètres Android</string>
+    <string name="studio_access_result">Vous pourrez modifier l’accès dans Réglages → Autorisations.</string>
+    <string name="studio_access_failed">Android n’a pas pu ouvrir la demande. Continuez et modifiez les autorisations dans les paramètres système.</string>
+    <string name="studio_camera_storage_note">Cette version d’Android exige une autorisation pour enregistrer le tirage dans la galerie. Vous pouvez garder l’original et la recette dans l’app. Appuyez à nouveau sur le déclencheur après votre choix.</string>
+    <string name="studio_camera_allow_save">Autoriser l’enregistrement</string>
+    <string name="studio_camera_private_action">Garder dans l’app uniquement</string>
+    <string name="studio_camera_saved_private">Enregistré dans l’app uniquement. Touchez la vignette pour modifier.</string>
+    <string name="studio_camera_recipe_failed">Original conservé dans l’app, mais recette non enregistrée. Touchez la vignette pour modifier.</string>
+    <string name="studio_camera_original_failed">Impossible d’enregistrer l’original. Touchez la vignette pour essayer d’ouvrir le fichier temporaire.</string>
+</resources>

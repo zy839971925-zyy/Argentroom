@@ -13,6 +13,8 @@ import org.junit.Test
 class SettingsViewModelTest {
     /** In-memory store that clamps like AppSettings does. */
     private class FakeStore : SettingsStore {
+        override var studioStyle = StudioStyle.GLASS
+        override var reduceTransparency = false
         override var theme = ThemeMode.SYSTEM
         override var dynamicColor = true
         override var fullScreenEditing = true
@@ -36,6 +38,20 @@ class SettingsViewModelTest {
 
     private val edges = AutoPreviewEdges(PreviewTier.MAX, 1024, 512)
 
+    @Test fun lookAndTransparencySurviveModelRecreationWithoutChangingExportOrTheme() {
+        val store = FakeStore()
+        SettingsViewModel(store, edges).apply {
+            onAction(SettingsAction.SetReduceTransparency(true))
+            onAction(SettingsAction.SetStudioStyle(StudioStyle.MATERIAL))
+        }
+        val restored = SettingsViewModel(store, edges).uiState.value
+        assertEquals(StudioStyle.MATERIAL, restored.studioStyle)
+        assertTrue(restored.reduceTransparency)
+        assertFalse(restored.keepGps)
+        assertEquals(ThemeMode.SYSTEM, restored.theme)
+        assertTrue(restored.dynamicColor)
+    }
+
     @Test fun fastExportNoiseRequiresAnExplicitOptIn() {
         val store = FakeStore()
         val model = SettingsViewModel(store, edges)
@@ -58,6 +74,8 @@ class SettingsViewModelTest {
         val store = FakeStore()
         val vm = SettingsViewModel(store, edges)
         val actions = listOf(
+            SettingsAction.SetStudioStyle(StudioStyle.MATERIAL),
+            SettingsAction.SetReduceTransparency(true),
             SettingsAction.SetTheme(ThemeMode.LIGHT),
             SettingsAction.SetDynamicColor(false),
             SettingsAction.SetFullScreenEditing(false),
@@ -74,6 +92,9 @@ class SettingsViewModelTest {
         )
         actions.forEach(vm::onAction)
         val s = vm.uiState.value
+        assertEquals(StudioStyle.MATERIAL, s.studioStyle)
+        assertEquals(StudioStyle.MATERIAL, store.studioStyle)
+        assertTrue(store.reduceTransparency && s.reduceTransparency)
         assertEquals(ThemeMode.LIGHT, s.theme); assertEquals(ThemeMode.LIGHT, store.theme)
         assertFalse(s.dynamicColor); assertFalse(store.dynamicColor)
         assertFalse(s.fullScreenEditing); assertFalse(store.fullScreenEditing)

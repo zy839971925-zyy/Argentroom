@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import com.argentroom.app.library.*
 import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.ui.SpektraTheme
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.*
@@ -49,7 +50,7 @@ class LibraryStudioUiTest {
         }
     }
 
-    private fun start() {
+    private fun start(style: StudioStyle = StudioStyle.GLASS) {
         val library = LibraryViewModel(
             object : LibraryFolderStore {
                 override var treeUri: String? = null
@@ -68,7 +69,7 @@ class LibraryStudioUiTest {
         )
         compose.setContent {
             val density = LocalDensity.current.density
-            SpektraTheme(dark = true, dynamicColor = false) {
+            SpektraTheme(dark = false, dynamicColor = false, studioStyle = style) {
                 CompositionLocalProvider(
                     LocalActivityResultRegistryOwner provides owner,
                     LocalDensity provides Density(density, 1.5f),
@@ -125,7 +126,7 @@ class LibraryStudioUiTest {
     }
 
     @Test fun decliningBrowseStillLeavesAPicker() {
-        start()
+        start(StudioStyle.MATERIAL)
         press(R.string.studio_gallery_request)
         val request = requests.single()
         assertTrue(request.contract is ActivityResultContracts.RequestMultiplePermissions)

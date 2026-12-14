@@ -18,9 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- API 35+: export runs as mediaProcessing (ExportForegroundService.foregroundServiceTypeFor). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
-    <!-- API 33+: without this the ongoing-export notification is not shown. The
-         service still gets foreground priority either way, so no runtime prompt is
-         raised for it — the speed-up does not depend on the user granting this. -->
+    <!-- API 33+: export notifications. Optional at setup or on first export; denial
+         does not prevent the foreground service from working. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Legacy gallery export (API <= 28) writes to public Pictures storage.
@@ -29,12 +28,12 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
     <!-- API 29+: MediaStore redacts the GPS bytes from a photo's stream unless the app holds
-         this and opens the original-media form of the URI. Requested only when the user has
-         turned "Include location (GPS)" on for a MediaStore photo (#261); denial means the
-         export is written without GPS, nothing else. Ignored below API 29. -->
+         this and opens the original-media form of the URI. Optional during setup or
+         when keeping GPS on a MediaStore export (#261). Granting this does not enable
+         location export; the independent preference defaults off. Ignored below API 29. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
-    <!-- The Library's Gallery tab lists the phone's photos (MediaStore). Asked for only when
-         the user opens that tab; Android 14+ may grant just a selection of photos instead. -->
+    <!-- Gallery browsing is opt-in during setup or on the Gallery tab. Android 14+
+         can grant just a selection. The single-image Photo Picker is independent. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission
@@ -44,8 +43,8 @@
     <!-- Large screens / desktop windowing: ChromeOS laptops and DeX with a mouse have no
          touchscreen. Nothing in the editor needs one (every gesture has a click or keyboard
          path), so do not let the store filter those devices out. -->
-    <!-- In-app camera ("拍摄直出", camera/SpCameraScreen.kt), restored in C05. Asked for only
-         when the camera is opened. The camera is optional hardware: without one the camera
+    <!-- In-app camera ("拍摄直出", camera/SpCameraScreen.kt). Requested in setup or
+         on entering the camera. The camera is optional hardware: without one the camera
          screen says so and the rest of the app works unchanged, so no device is filtered out. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature

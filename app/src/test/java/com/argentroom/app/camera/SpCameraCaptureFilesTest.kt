@@ -7,6 +7,52 @@ import java.nio.file.Files
 
 class SpCameraCaptureFilesTest {
     @Test
+    fun retainedRollSurvivesRestartAndDoesNotExposeStagingOrUnrelatedFiles() = withCapture { capture ->
+        val dir = capture.original(false).parentFile!!
+        capture.jpeg.writeBytes(byteArrayOf(12))
+        capture.enqueue(request.copy(useDng = false, appOnly = true))
+        assertEquals(emptyList<java.io.File>(), SpCameraCaptureFiles.retainedOriginals(dir, "Argentroom"))
+        val old = capture.keepOriginal(false)
+        val new = dir.resolve("Argentroom_20261214_152731_612.dng").apply { writeBytes(byteArrayOf(16)) }
+        dir.resolve("Argentroom_20261214_152731_613.jpg").createNewFile()
+        dir.resolve("other.jpg").writeBytes(byteArrayOf(42))
+        dir.resolve("Argentroom_20261214_152731_615.jpg").mkdir()
+        assertEquals(listOf(new, old), SpCameraCaptureFiles.retainedOriginals(dir, "Argentroom"))
+    }
+
+    @Test
+    fun oldDevicesCanChoosePrivateCaptureAndLaterResumeDirectPublishing() {
+        for (api in 24..28) {
+            assertEquals(CameraSaveChoice.REVIEW, cameraSaveChoice(api, false, false))
+            assertEquals(CameraSaveChoice.APP_ONLY, cameraSaveChoice(api, false, true))
+            // After a grant in Settings, only NEW captures may go to the gallery.
+            assertEquals(CameraSaveChoice.ALBUM, cameraSaveChoice(api, true, true))
+            assertEquals(true, keepShotPrivate(api, true, true))
+            assertEquals(false, keepShotPrivate(api, true, false))
+            // Permission was revoked between pressing the shutter and running the queue.
+            assertEquals(true, keepShotPrivate(api, false, false))
+        }
+        for (api in 29..37) {
+            assertEquals(CameraSaveChoice.ALBUM, cameraSaveChoice(api, false, false))
+            assertEquals(false, keepShotPrivate(api, false, false))
+        }
+    }
+
+    @Test
+    fun aPrivateShotCannotBecomeAPublicPrintOnQueueRecovery() = withCapture { capture ->
+        capture.jpeg.writeBytes(byteArrayOf(17))
+        val privateShot = request.copy(useDng = false, appOnly = true)
+        capture.enqueue(privateShot)
+        val restored = checkNotNull(capture.readQueued())
+        assertEquals(privateShot, restored)
+        assertEquals(true, keepShotPrivate(28, true, restored.appOnly))
+        val retained = capture.keepOriginal(restored.useDng)
+        assertEquals(17.toByte(), retained.readBytes().single())
+        assertNull(capture.readQueued())
+        assertNull(capture.readInterrupted())
+    }
+
+    @Test
     fun pendingRequestIsReadableAfterReopeningTheDirectory() = withCapture { capture ->
         capture.jpeg.writeBytes(byteArrayOf(1))
         capture.dng.writeBytes(byteArrayOf(2))

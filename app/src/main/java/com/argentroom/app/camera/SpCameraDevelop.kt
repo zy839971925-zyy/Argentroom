@@ -47,6 +47,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -121,7 +122,7 @@ internal data class SpCameraRecipe(
     val exposureEv: Float,
 )
 
-internal enum class SpShotPhase { WAITING, DEVELOPING, DONE, FAILED }
+internal enum class SpShotPhase { WAITING, DEVELOPING, DONE, FAILED, APP_ONLY, RETAIN_FAILED }
 
 /** One shot of this session, newest last in [SpCameraDevelop.shots]. */
 @Immutable
@@ -157,6 +158,7 @@ internal object SpCameraDevelop {
         val capture: SpCameraCaptureFiles,
         val recipe: SpCameraRecipe,
         var useDng: Boolean,
+        val appOnly: Boolean,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + ProcessDispatchers.default)
@@ -170,15 +172,24 @@ internal object SpCameraDevelop {
     /** This process's shots, oldest first; the camera's thumbnail shows the last one. */
     val shots: StateFlow<List<SpCameraShot>> = mutable.asStateFlow()
 
-    fun submit(context: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe, latent: Bitmap?, useDng: Boolean) {
+    fun submit(
+        context: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe, latent: Bitmap?,
+        useDng: Boolean, appOnly: Boolean = false,
+    ) {
         val app = context.applicationContext
         try {
-            capture.enqueue(SpCameraCaptureFiles.Request(recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng))
+            capture.enqueue(SpCameraCaptureFiles.Request(recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly))
         } catch (failure: Exception) {
-            runCatching { capture.keepOriginal(useDng) }
+            val retained = runCatching { capture.keepOriginal(useDng) }.getOrNull()
+            if (appOnly && retained != null) {
+                // The journal failed, but do not lose the surviving original or claim a saved recipe.
+                addShot(app, retained, recipe, latent, SpShotPhase.APP_ONLY, failed = true)
+                Diag.w("camera private journal failed: ${failure.javaClass.simpleName}")
+                return
+            }
             throw failure
         }
-        enqueue(app, capture, recipe, latent, useDng)
+        enqueue(app, capture, recipe, latent, useDng, appOnly)
     }
 
     /** Restore only work from the prior process. A running job may already have published. */
@@ -195,7 +206,7 @@ internal object SpCameraDevelop {
                         addShot(app, original, interrupted.recipe(), latent = null, phase = SpShotPhase.FAILED)
                     }
                     queued != null && capture.jpeg.length() > 0L ->
-                        enqueue(app, capture, queued.recipe(), latent = null, useDng = queued.useDng)
+                        enqueue(app, capture, queued.recipe(), latent = null, useDng = queued.useDng, appOnly = queued.appOnly)
                     else -> capture.discard()
                 }
             }.onFailure { Diag.w("camera recovery failed: ${it.javaClass.simpleName}") }
@@ -205,15 +216,21 @@ internal object SpCameraDevelop {
     private fun SpCameraCaptureFiles.Request.recipe(): SpCameraRecipe =
         SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv)
 
-    private fun enqueue(app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe, latent: Bitmap?, useDng: Boolean) {
+    private fun enqueue(
+        app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe, latent: Bitmap?,
+        useDng: Boolean, appOnly: Boolean,
+    ) {
         val raw = useDng && capture.dng.length() > 0L
         val file = if (raw) capture.dng else capture.jpeg
         val id = addShot(app, file, recipe, latent, SpShotPhase.WAITING)
         ensureWorker()
-        queue.trySend(Pending(id, app, capture, recipe, raw)).getOrThrow()
+        queue.trySend(Pending(id, app, capture, recipe, raw, appOnly)).getOrThrow()
     }
 
-    private fun addShot(app: Context, file: File, recipe: SpCameraRecipe, latent: Bitmap?, phase: SpShotPhase): Long {
+    private fun addShot(
+        app: Context, file: File, recipe: SpCameraRecipe, latent: Bitmap?, phase: SpShotPhase,
+        failed: Boolean = phase == SpShotPhase.FAILED,
+    ): Long {
         val id = ids.incrementAndGet()
         val shot = SpCameraShot(
             id = id,
@@ -224,7 +241,7 @@ internal object SpCameraDevelop {
             latent = latent?.asImageBitmap(),
             developed = null,
             resultUri = null,
-            failed = phase == SpShotPhase.FAILED,
+            failed = failed,
         )
         mutable.update { (it + shot).takeLast(MAX_KEPT) }
         return id
@@ -258,6 +275,10 @@ internal object SpCameraDevelop {
     }
 
     private suspend fun developOne(p: Pending) {
+        if (keepShotPrivate(Build.VERSION.SDK_INT, p.app.canPublishCameraShot(), p.appOnly)) {
+            keepPhotoInApp(p)
+            return
+        }
         val outcome = runInExportRuntime(p)
         keepOriginal(p)
         when (outcome) {
@@ -280,6 +301,43 @@ internal object SpCameraDevelop {
         // The batch tracker drives the Library's export card; a camera develop is not a batch
         // the user started there, so clear its finished result instead of leaving the card up.
         BatchExportTracker.state.value?.let { if (it.finished && it.total == 1) BatchExportTracker.acknowledge() }
+    }
+
+    /**
+     * API 24–28 fallback. Keep the same original, crop and recipe as a normal capture but do
+     * not launch an export service or attempt a public write. Keep the private queue marker
+     * until the recipe is written, so a restart cannot reinterpret a private shot as public.
+     */
+    private suspend fun keepPhotoInApp(p: Pending) {
+        val app = p.app
+        val io = ProcessDispatchers.io
+        val planned = p.capture.original(p.useDng)
+        val recipeSaved = runCatching {
+            val settings = AppSettings.from(app)
+            settings.awaitLoaded()
+            val key = checkNotNull(Recipes.keyFor(SpCameraStorage.uriFor(app, planned)))
+            val profiles = withContext(io) { EngineHolder.get(app).listProfiles() }
+            val aspect = withContext(io) { captureAspect(app, SpCameraStorage.uriFor(app, p.capture.jpeg)) }
+            val json = Presets.toJsonString(cameraEdit(app, p.recipe, profiles, settings, aspect).state)
+            check(RecipeWorkRuntime.submit { app.appContainer.recipes.saveJson(key, json, planned.name) }.await())
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Diag.w("camera private recipe failed: ${it.javaClass.simpleName}")
+        }.isSuccess
+        val retained = runCatching { withContext(io) { p.capture.keepOriginal(p.useDng) } }.getOrElse {
+            if (it is CancellationException) throw it
+            // Keep the staged URI and the journal for recovery, and report the failure.
+            Diag.w("camera private retention failed: ${it.javaClass.simpleName}")
+            setShot(p.id) { shot -> shot.copy(phase = SpShotPhase.RETAIN_FAILED, failed = true) }
+            return
+        }
+        val uri = SpCameraStorage.uriFor(app, retained)
+        setShot(p.id) {
+            it.copy(
+                original = uri, name = retained.name, phase = SpShotPhase.APP_ONLY,
+                failed = !recipeSaved || retained != planned,
+            )
+        }
     }
 
     private suspend fun keepOriginal(p: Pending) {

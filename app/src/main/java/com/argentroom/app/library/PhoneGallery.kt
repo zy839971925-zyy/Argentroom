@@ -11,6 +11,7 @@ package com.argentroom.app.library
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.look.*
 import com.argentroom.app.render.*
+import com.argentroom.app.settings.galleryPermissionsFor
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -60,14 +61,7 @@ internal object PhoneGallery {
     const val MAX_FRAMES = 20_000
 
     /** The permissions to ask for: Android 14 adds the partial "selected photos" one. */
-    fun permissions(): Array<String> = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
-            Manifest.permission.READ_MEDIA_IMAGES,
-            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-        )
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
-        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
+    fun permissions(): Array<String> = galleryPermissionsFor(Build.VERSION.SDK_INT).toTypedArray()
 
     fun access(context: Context): GalleryAccess {
         fun granted(permission: String) =

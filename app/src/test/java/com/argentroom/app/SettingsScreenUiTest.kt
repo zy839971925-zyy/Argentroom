@@ -6,7 +6,7 @@ import com.argentroom.app.look.*
 import com.argentroom.app.render.*
 import com.argentroom.app.settings.*
 import com.argentroom.app.update.*
-import androidx.compose.material3.MaterialTheme
+import com.argentroom.app.ui.SpektraTheme
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +57,7 @@ class SettingsScreenUiTest {
         val updates = mutableListOf<UpdateAction>()
         var howTo = 0
         var onboarding = 0
+        var access = 0
         var about = 0
         var diagnostics = 0
     }
@@ -64,13 +65,14 @@ class SettingsScreenUiTest {
     private fun show(state: SettingsUiState = base, update: UpdateUiState = UpdateUiState()): Calls {
         val calls = Calls()
         compose.setContent {
-            MaterialTheme {
+            SpektraTheme(dark = false, dynamicColor = false, studioStyle = state.studioStyle) {
                 SettingsScreen(
                     state = state,
                     onAction = { calls.settings += it },
                     filmGroups = emptyList(),
                     printGroups = emptyList(),
                     onShowOnboarding = { calls.onboarding++ },
+                    onReviewAccess = { calls.access++ },
                     onOpenDiagnostics = { calls.diagnostics++ },
                     onOpenAbout = { calls.about++ },
                     onOpenHowTo = { calls.howTo++ },
@@ -86,6 +88,30 @@ class SettingsScreenUiTest {
     private fun click(id: Int) {
         compose.onNodeWithText(str(id)).performScrollTo().performClick()
         compose.waitForIdle()
+    }
+
+    @Test fun glassOffersOpacityAndOneTapBackIntoPermissionReview() {
+        val calls = show()
+        compose.onNodeWithText(str(R.string.screen_settings_theme)).assertDoesNotExist()
+        click(R.string.studio_opaque)
+        click(R.string.studio_material)
+        click(R.string.studio_access)
+        assertEquals(
+            listOf(SettingsAction.SetReduceTransparency(true), SettingsAction.SetStudioStyle(StudioStyle.MATERIAL)),
+            calls.settings,
+        )
+        assertEquals(1, calls.access)
+    }
+
+    @Test fun materialOffersSystemPaletteRatherThanAnInertTransparencyControl() {
+        val calls = show(base.copy(studioStyle = StudioStyle.MATERIAL))
+        compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
+        click(R.string.screen_settings_dynamic_color)
+        click(R.string.studio_glass)
+        assertEquals(
+            listOf(SettingsAction.SetDynamicColor(true), SettingsAction.SetStudioStyle(StudioStyle.GLASS)),
+            calls.settings,
+        )
     }
 
     @Test fun keepGpsToggleDispatchesAction() {

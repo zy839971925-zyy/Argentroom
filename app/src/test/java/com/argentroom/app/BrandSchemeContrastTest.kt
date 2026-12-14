@@ -56,6 +56,15 @@ class BrandSchemeContrastTest {
     @Test
     fun darkBrandSchemeMeetsAa() = assertAa("dark", spektraDarkScheme())
 
+    @Test
+    fun glassRolesAndSelectedLabelBackingsMeetAa() {
+        val glass = silverphaseDarkScheme()
+        assertAa("Glass", glass)
+        for (backing in listOf(0xFF414246, 0xFF38383B, 0xFF404144, 0xFF38393C, 0xFF383838)) {
+            assertTrue(contrast(glass.primary, Color(backing)) >= 4.5)
+        }
+    }
+
     /** Chrome beside a colour-critical photo stays grey: amber is for accents only. */
     @Test
     fun brandSurfacesAreNeutralGrey() {

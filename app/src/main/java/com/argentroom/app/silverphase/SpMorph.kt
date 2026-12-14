@@ -30,6 +30,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -218,8 +219,16 @@ internal fun BoxScope.SpMorphSurface(
         val from = o.rect.translate(-hostOffset.x, -hostOffset.y)
         return lerp(from, t, p) to lerp(o.radiusPx, targetRadius, p)
     }
-    // C03: 0xF5 (was 0xEB) so a bright photo (film-strip sprockets) never shows through the panel text.
-    val fill = if (reduceTransparency) SpStyle.canvas else SpStyle.glassFill
+    // Keep the inspector considerably denser than floating navigation. A bright photo
+    // (e.g. a strip's white sprockets) must never lower the legibility of parameter values.
+    val chrome = LocalStudioChrome.current
+    val optical = chrome.glass && !reduceTransparency && !chrome.opaque
+    val fill = when {
+        !chrome.glass -> MaterialTheme.colorScheme.surfaceContainerHigh
+        optical -> SpStyle.glassFill
+        else -> SpStyle.canvas
+    }
+    val outline = MaterialTheme.colorScheme.outlineVariant
     Box(
         Modifier
             .matchParentSize()
@@ -234,7 +243,7 @@ internal fun BoxScope.SpMorphSurface(
                     val sa = surfaceAlpha(p)
                     val edge = if (flushWhenOpen) sa * (1f - ((p - 0.6f) / 0.4f).coerceIn(0f, 1f)) else sa
                     // Soft drop shadow, painted (no blur pass), so the morph never re-blurs the photo.
-                    for (i in 1..3) {
+                    if (optical) for (i in 1..2) {
                         val g = i * 3.dp.toPx()
                         drawRoundRect(
                             SpStyle.ink.copy(alpha = 0.10f * edge), r.topLeft - Offset(g, g * 0.4f),
@@ -242,7 +251,7 @@ internal fun BoxScope.SpMorphSurface(
                         )
                     }
                     drawPath(path, fill.copy(alpha = fill.alpha * sa))
-                    clipPath(path) {
+                    if (optical) clipPath(path) {
                         drawRect(
                             Brush.verticalGradient(
                                 0f to SpStyle.primary.copy(alpha = 0.07f * edge), 0.35f to SpStyle.primary.copy(alpha = 0.015f * edge),
@@ -251,7 +260,11 @@ internal fun BoxScope.SpMorphSurface(
                             topLeft = r.topLeft, size = r.size,
                         )
                     }
-                    drawPath(path, SpStyle.primary.copy(alpha = 0.14f * edge), style = Stroke(0.75.dp.toPx()))
+                    if (optical) {
+                        drawPath(path, studioEdge, alpha = edge, style = Stroke(.85.dp.toPx()))
+                    } else {
+                        drawPath(path, outline, alpha = edge, style = Stroke(1.dp.toPx()))
+                    }
                 }
                 clipPath(path) { this@drawWithContent.drawContent() }
             },
