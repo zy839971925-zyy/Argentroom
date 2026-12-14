@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -58,11 +57,11 @@ internal fun Modifier.studioLens(
             val radius = CornerRadius(rect.minDimension * .5f)
             val rtl = layoutDirection == LayoutDirection.Rtl
             val rim = Brush.linearGradient(
-                0f to Color(0x9AE8F1FF), .32f to Color(0x2EFFFFFF),
-                .64f to Color(0x12FFFFFF), 1f to Color(0x70FFE9C9), end = Offset(rect.width, rect.height),
+                0f to SpStyle.lensRimCool, .32f to SpStyle.lensRimMid,
+                .64f to SpStyle.lensRimFade, 1f to SpStyle.lensRimWarm, end = Offset(rect.width, rect.height),
             )
             val fill = Brush.verticalGradient(
-                listOf(Color(0xFF414246), Color(0xFF38383B), Color(0xFF404144)),
+                listOf(SpStyle.lensFillTop, SpStyle.lensFillMid, SpStyle.lensFillBottom),
                 endY = h.toFloat(),
             )
             // Compile once per size/style, never once per frame. A vendor rejecting the shader
@@ -85,7 +84,7 @@ internal fun Modifier.studioLens(
                     backing.record { this@onDrawWithContent.drawContent() }
                     drawLayer(backing)
                     lens.record(size = bounds) {
-                        drawRect(Color(0xFF38393C))
+                        drawRect(SpStyle.lensBacking)
                         translate(-x, -top) { drawLayer(backing) }
                     }
                     lens.alpha = alpha
@@ -98,7 +97,7 @@ internal fun Modifier.studioLens(
                         scale(lift, pivot = Offset(w * .5f, h * .5f)) {
                             if (!chrome.glass || chrome.opaque) {
                                 drawRoundRect(
-                                    if (chrome.glass) Color(0xFF383838) else material,
+                                    if (chrome.glass) SpStyle.lensSolid else material,
                                     size = rect, cornerRadius = radius, alpha = alpha,
                                 )
                             } else {

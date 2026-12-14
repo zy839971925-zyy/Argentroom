@@ -67,7 +67,7 @@ permissions and open one picture with the system picker. The sample screens abov
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. The [release notes](docs/releases/v1.3.5.md) describe the 1.3.5 candidate, not
+with its entry. The [release notes](docs/releases/v1.3.6.md) describe the 1.3.6 candidate, not
 necessarily the version currently published. See the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
 for host-only performance, image comparisons and device checks still needed.
 

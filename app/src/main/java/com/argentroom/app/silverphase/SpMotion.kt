@@ -209,7 +209,7 @@ internal fun Modifier.studioPressLight(interaction: InteractionSource): Modifier
     return drawWithCache {
         val point = contact.value.takeIf { it.isSpecified } ?: Offset(size.width * .5f, size.height * .5f)
         val light = Brush.radialGradient(
-            listOf(Color.White, Color.Transparent), center = point, radius = size.maxDimension.coerceAtLeast(1f),
+            listOf(SpStyle.primary, Color.Transparent), center = point, radius = size.maxDimension.coerceAtLeast(1f),
         )
         onDrawBehind { if (alpha.value > 0f) drawRect(light, alpha = alpha.value) }
     }

@@ -169,6 +169,22 @@ internal object SpektraBrand {
     val introChipText = Color(0xFFECE6EE)
     val introChipAccent = Color(0xFFFFB95C)
 
+    /** Studio glass-switch chrome (StudioStylePicker.kt): off-track, opaque stroke, thumb mark. */
+    val switchTrackOff = Color(0xFF545458)
+    val switchStrokeOpaque = Color(0xFFBABABC)
+    val switchThumbMark = Color(0xFF40321C)
+
+    /** Studio-style sample (StudioStylePicker.kt): the same dusk miniature in both tiles. */
+    val styleSampleSky = listOf(Color(0xFF22344C), Color(0xFF956D70), Color(0xFFEEB174))
+    val styleSampleSun = Color(0xFFFFE8B6)
+    val styleSampleHillFar = Color(0xFF3B3543)
+    val styleSampleHillNear = Color(0xFF1E222F)
+    val styleSampleGlassBar = Color(0xAA252831)
+    val styleSampleMaterialBar = Color(0xFFFAF0E4)
+    val styleSampleChip = Color(0xFFFAD59E)
+    val styleSampleInk = Color(0xFF503B20)
+    val styleSampleAccent = Color(0xFFFFBF5C)
+
     /** Onboarding backdrop / film-strip emblem, violet -> red. */
     val spectrum = listOf(
         Color(0xFF7B2FF7),

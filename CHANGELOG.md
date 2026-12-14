@@ -1,5 +1,12 @@
 # Changelog
 
+## Argentroom v1.3.6 (versionCode 30) · release candidate
+
+- **Release check.** Carries the v1.3.5 candidate unchanged in imaging behavior and defaults.
+  Studio chrome colours that were hard-coded in the style picker, press light and rail lens
+  now come from `SpektraBrand` / `SpStyle` tokens (or the Material colour scheme), so the
+  feature-code colour guard passes without changing any drawn colour value.
+
 ## Argentroom v1.3.5 (versionCode 29) · release candidate
 
 - **Controls.** Choose Liquid Glass or Material 3 at setup or later in Settings. Glass refraction

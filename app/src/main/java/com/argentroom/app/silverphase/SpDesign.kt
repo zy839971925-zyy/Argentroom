@@ -120,6 +120,16 @@ internal object SpStyle {
     val destructive = Color(0xFFFF453A)
     /** Liquid-glass morph fill (translucent) when Reduce Transparency is off. */
     val glassFill = Color(0xF5222224)
+    /** Selected rail lens (StudioLens.kt): translucent cool-to-warm rim over dark metal. */
+    val lensRimCool = Color(0x9AE8F1FF)
+    val lensRimMid = Color(0x2EFFFFFF)
+    val lensRimFade = Color(0x12FFFFFF)
+    val lensRimWarm = Color(0x70FFE9C9)
+    val lensFillTop = Color(0xFF414246)
+    val lensFillMid = Color(0xFF38383B)
+    val lensFillBottom = Color(0xFF404144)
+    val lensBacking = Color(0xFF38393C)
+    val lensSolid = Color(0xFF383838)
 }
 
 /** Opposing highlights, not a flat white outline. Shared with the expanding inspector. */

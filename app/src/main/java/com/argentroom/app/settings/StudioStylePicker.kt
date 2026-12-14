@@ -20,7 +20,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +33,7 @@ import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.MaterialSymbols
+import com.argentroom.app.ui.SpektraBrand
 
 @Composable
 internal fun StudioStylePicker(style: StudioStyle, onStyle: (StudioStyle) -> Unit, modifier: Modifier = Modifier) {
@@ -93,17 +93,17 @@ internal fun StudioGlassSwitch(checked: Boolean) {
         val thumb = r - 3.dp.toPx()
         val x = r + (size.width - 2f * r) * if (layoutDirection == LayoutDirection.Rtl) 1f - p else p
         val centre = Offset(x, r)
-        drawRoundRect(lerp(Color(0xFF545458), on, p), cornerRadius = CornerRadius(r))
+        drawRoundRect(lerp(SpektraBrand.switchTrackOff, on, p), cornerRadius = CornerRadius(r))
         if (!opaque) {
-            drawCircle(Color(0x3C000000), thumb + .7.dp.toPx(), centre + Offset(0f, 1.dp.toPx()))
-            drawRoundRect(Color(0x3AFFFFFF), cornerRadius = CornerRadius(r), style = Stroke(.8.dp.toPx()))
+            drawCircle(SpektraBrand.scrim.copy(alpha = 0x3C / 255f), thumb + .7.dp.toPx(), centre + Offset(0f, 1.dp.toPx()))
+            drawRoundRect(SpektraBrand.onCanvas.copy(alpha = 0x3A / 255f), cornerRadius = CornerRadius(r), style = Stroke(.8.dp.toPx()))
         } else {
-            drawRoundRect(Color(0xFFBABABC), cornerRadius = CornerRadius(r), style = Stroke(1.dp.toPx()))
+            drawRoundRect(SpektraBrand.switchStrokeOpaque, cornerRadius = CornerRadius(r), style = Stroke(1.dp.toPx()))
         }
-        drawCircle(Color.White, thumb, centre)
+        drawCircle(SpektraBrand.onCanvas, thumb, centre)
         // Distinguishable without hue. The mark is independent of which end means "on" in RTL.
         if (checked) {
-            val mark = Color(0xFF40321C)
+            val mark = SpektraBrand.switchThumbMark
             val pivot = centre + Offset(-1.dp.toPx(), 3.5.dp.toPx())
             drawLine(mark, centre - Offset(5.dp.toPx(), 0f), pivot, 2.dp.toPx())
             drawLine(mark, pivot, centre + Offset(5.dp.toPx(), -4.dp.toPx()), 2.dp.toPx())
@@ -118,31 +118,31 @@ private fun StyleSample(style: StudioStyle, modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF22344C), Color(0xFF956D70), Color(0xFFEEB174))))
-        drawCircle(Color(0xFFFFE8B6), 9.dp.toPx(), Offset(w * .72f, h * .39f))
-        drawOval(Color(0xFF3B3543), Offset(-.25f * w, h * .52f), Size(w * 1.15f, h))
-        drawOval(Color(0xFF1E222F), Offset(.26f * w, h * .59f), Size(w, h))
+        drawRect(Brush.verticalGradient(SpektraBrand.styleSampleSky))
+        drawCircle(SpektraBrand.styleSampleSun, 9.dp.toPx(), Offset(w * .72f, h * .39f))
+        drawOval(SpektraBrand.styleSampleHillFar, Offset(-.25f * w, h * .52f), Size(w * 1.15f, h))
+        drawOval(SpektraBrand.styleSampleHillNear, Offset(.26f * w, h * .59f), Size(w, h))
         val base = Offset(w * .1f, h * .52f)
         val bar = Size(w * .8f, h * .4f)
         val radius = if (glass) bar.height / 2 else 6.dp.toPx()
-        drawRoundRect(if (glass) Color(0xAA252831) else Color(0xFFFAF0E4), base, bar, CornerRadius(radius))
+        drawRoundRect(if (glass) SpektraBrand.styleSampleGlassBar else SpektraBrand.styleSampleMaterialBar, base, bar, CornerRadius(radius))
         if (glass) drawRoundRect(
-            Brush.linearGradient(listOf(Color(0xBBFFFFFF), Color(0x24FFFFFF), Color(0x99FFFFFF))),
+            Brush.linearGradient(listOf(SpektraBrand.onCanvas.copy(alpha = 0xBB / 255f), SpektraBrand.onCanvas.copy(alpha = 0x24 / 255f), SpektraBrand.onCanvas.copy(alpha = 0x99 / 255f))),
             base, bar, CornerRadius(radius), style = Stroke(.9.dp.toPx()),
         )
         val centerY = base.y + bar.height / 2
         val step = bar.width / 3
         val middle = Offset(w / 2, centerY)
         drawRoundRect(
-            if (glass) Color(0x42FFFFFF) else Color(0xFFFAD59E),
+            if (glass) SpektraBrand.onCanvas.copy(alpha = 0x42 / 255f) else SpektraBrand.styleSampleChip,
             middle - Offset(step * .46f, bar.height * .37f), Size(step * .92f, bar.height * .74f),
             CornerRadius(bar.height / 2),
         )
-        val ink = if (glass) Color.White else Color(0xFF503B20)
+        val ink = if (glass) SpektraBrand.onCanvas else SpektraBrand.styleSampleInk
         drawCircle(ink, 4.dp.toPx(), middle - Offset(step, 0f), style = Stroke(1.2.dp.toPx()))
         val side = 4.dp.toPx()
         drawRoundRect(
-            if (glass) Color(0xFFFFBF5C) else ink, middle - Offset(side, side),
+            if (glass) SpektraBrand.styleSampleAccent else ink, middle - Offset(side, side),
             Size(side * 2, side * 2), CornerRadius(side * .34f), style = Stroke(1.4.dp.toPx()),
         )
         for (i in -1..1) drawCircle(ink, 1.2.dp.toPx(), middle + Offset(step + i * side, 0f))
