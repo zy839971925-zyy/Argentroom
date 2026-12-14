@@ -21,7 +21,7 @@ import com.argentroom.app.silverphase.opticalRailEnabled
 /** Local, not process-global: previews, activities and editor destinations never share mutable chrome. */
 @Immutable
 internal data class StudioChrome(
-    val style: StudioStyle = StudioStyle.GLASS,
+    val style: StudioStyle = StudioStyle.MATERIAL,
     val opaque: Boolean = false,
     val refract: Boolean = false,
 ) {

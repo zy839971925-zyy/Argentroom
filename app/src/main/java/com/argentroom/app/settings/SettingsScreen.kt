@@ -130,6 +130,15 @@ internal fun SettingsScreen(
         SettingsGroup(
             stringResource(R.string.screen_settings_appearance),
             buildList<@Composable () -> Unit> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.export_darkroom_animation),
+                        icon = MaterialSymbols.Image,
+                        note = stringResource(R.string.export_darkroom_animation_note),
+                        checked = state.darkroomAnimation,
+                        onCheckedChange = { onAction(SettingsAction.SetDarkroomAnimation(it)) },
+                    )
+                }
                 if (!material) add {
                     SettingToggleRow(
                         title = stringResource(R.string.studio_opaque),

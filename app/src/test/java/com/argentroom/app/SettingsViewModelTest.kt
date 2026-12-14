@@ -13,6 +13,7 @@ import org.junit.Test
 class SettingsViewModelTest {
     /** In-memory store that clamps like AppSettings does. */
     private class FakeStore : SettingsStore {
+        override var darkroomAnimation = true
         override var studioStyle = StudioStyle.GLASS
         override var reduceTransparency = false
         override var theme = ThemeMode.SYSTEM
@@ -41,12 +42,14 @@ class SettingsViewModelTest {
     @Test fun lookAndTransparencySurviveModelRecreationWithoutChangingExportOrTheme() {
         val store = FakeStore()
         SettingsViewModel(store, edges).apply {
+            onAction(SettingsAction.SetDarkroomAnimation(false))
             onAction(SettingsAction.SetReduceTransparency(true))
             onAction(SettingsAction.SetStudioStyle(StudioStyle.MATERIAL))
         }
         val restored = SettingsViewModel(store, edges).uiState.value
         assertEquals(StudioStyle.MATERIAL, restored.studioStyle)
         assertTrue(restored.reduceTransparency)
+        assertFalse(restored.darkroomAnimation)
         assertFalse(restored.keepGps)
         assertEquals(ThemeMode.SYSTEM, restored.theme)
         assertTrue(restored.dynamicColor)

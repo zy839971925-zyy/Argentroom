@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** The settings the Settings screen edits. [AppSettings] is the real store. */
 interface SettingsStore {
     var studioStyle: StudioStyle
+    var darkroomAnimation: Boolean
     var reduceTransparency: Boolean
     var theme: ThemeMode
     var dynamicColor: Boolean
@@ -76,7 +77,8 @@ internal data class SettingsUiState(
     val fastExportNoise: Boolean = false,
     val exactExport: Boolean = false,
     val exportFrame: FrameLook = FrameLook(),
-    val studioStyle: StudioStyle = StudioStyle.GLASS,
+    val studioStyle: StudioStyle = StudioStyle.MATERIAL,
+    val darkroomAnimation: Boolean = true,
     val reduceTransparency: Boolean = false,
 ) {
     /** JPEG quality only means something for the JPEG-based formats. */
@@ -86,6 +88,7 @@ internal data class SettingsUiState(
 
 internal sealed interface SettingsAction {
     data class SetStudioStyle(val value: StudioStyle) : SettingsAction
+    data class SetDarkroomAnimation(val value: Boolean) : SettingsAction
     data class SetReduceTransparency(val value: Boolean) : SettingsAction
     data class SetTheme(val value: ThemeMode) : SettingsAction
     data class SetDynamicColor(val value: Boolean) : SettingsAction
@@ -115,6 +118,7 @@ internal class SettingsViewModel(
     fun onAction(action: SettingsAction) {
         when (action) {
             is SettingsAction.SetStudioStyle -> store.studioStyle = action.value
+            is SettingsAction.SetDarkroomAnimation -> store.darkroomAnimation = action.value
             is SettingsAction.SetReduceTransparency -> store.reduceTransparency = action.value
             is SettingsAction.SetTheme -> store.theme = action.value
             is SettingsAction.SetDynamicColor -> store.dynamicColor = action.value
@@ -140,6 +144,7 @@ internal class SettingsViewModel(
 
     private fun read() = SettingsUiState(
         studioStyle = store.studioStyle,
+        darkroomAnimation = store.darkroomAnimation,
         reduceTransparency = store.reduceTransparency,
         theme = store.theme,
         dynamicColor = store.dynamicColor,

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_darkroom_animation">Cuarto oscuro al exportar</string>
+    <string name="export_darkroom_animation_note">La copia aparece en el revelador. Desactiva esta opción para volver al obturador clásico.</string>
+</resources>

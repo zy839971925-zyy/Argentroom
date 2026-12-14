@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_darkroom_animation">Chambre noire à l’exportation</string>
+    <string name="export_darkroom_animation_note">Le tirage apparaît dans le révélateur. Désactivez pour retrouver l’animation classique de l’obturateur.</string>
+</resources>

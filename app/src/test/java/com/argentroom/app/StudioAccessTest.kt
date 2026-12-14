@@ -45,7 +45,7 @@ class StudioAccessTest {
 
     @Test fun styleIsNotAnOrdinalAndSurvivesReconstruction() {
         for (style in StudioStyle.entries) assertEquals(style, StudioStyle.fromKey(style.key))
-        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey(null))
-        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey("future-or-missing-style"))
+        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey(null))
+        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey("future-or-missing-style"))
     }
 }

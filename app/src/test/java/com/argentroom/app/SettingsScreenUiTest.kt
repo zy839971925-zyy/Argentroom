@@ -91,7 +91,7 @@ class SettingsScreenUiTest {
     }
 
     @Test fun glassOffersOpacityAndOneTapBackIntoPermissionReview() {
-        val calls = show()
+        val calls = show(base.copy(studioStyle = StudioStyle.GLASS))
         compose.onNodeWithText(str(R.string.screen_settings_theme)).assertDoesNotExist()
         click(R.string.studio_opaque)
         click(R.string.studio_material)

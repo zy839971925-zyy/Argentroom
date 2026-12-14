@@ -12,6 +12,13 @@ import org.junit.Test
 class ExportDevelopTrayTest {
 
     @Test
+    fun wetPrintSlowsDownOnLongExports() {
+        assertTrue(trayFrameDelayMs(0f) >= 41L)
+        assertTrue(trayFrameDelayMs(5f) > trayFrameDelayMs(0f))
+        assertTrue(trayFrameDelayMs(90f) > trayFrameDelayMs(5f))
+    }
+
+    @Test
     fun startsAsBlankPaper() {
         assertEquals(0f, developLevel(0f, 0f), 0f)
     }

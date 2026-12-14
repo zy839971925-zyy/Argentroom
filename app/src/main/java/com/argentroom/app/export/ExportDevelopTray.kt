@@ -16,6 +16,13 @@ import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import com.argentroom.app.settings.AppSettings
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,7 +67,14 @@ internal const val DEVELOP_TAU_S = 2.5f
 internal const val SHUTTER_S = 0.45f
 
 /** Long edge of the tray's private copy of the preview. */
-private const val TRAY_MAX_EDGE = 1024
+private const val TRAY_MAX_EDGE = 720
+
+// 24 fps during the reveal, then let the render own the GPU as the bath settles.
+internal fun trayFrameDelayMs(seconds: Float): Long = when {
+    seconds < 5f -> 41L
+    seconds < 15f -> 83L
+    else -> 166L
+}
 
 /**
  * How far the print has developed after [elapsedSec], given the export's monotonic,
@@ -120,7 +134,7 @@ half4 main(float2 p) {
 
 /** The tray's own copy of the photo and its compiled shader. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-internal class DevelopTray(val photo: Bitmap, val shader: RuntimeShader)
+internal class DevelopTray(val photo: Bitmap, val shader: RuntimeShader, val wetPrint: Boolean)
 
 private fun animationsOn(context: Context): Boolean =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
@@ -152,12 +166,19 @@ private fun trayCopyOf(source: Bitmap): Bitmap? = acquirePreviewLease(source)?.u
 @Composable
 internal fun rememberDevelopTray(source: Bitmap?): DevelopTray? {
     val context = LocalContext.current
-    return remember {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || source == null || !animationsOn(context)) {
+    val reduced = LocalSpReduceMotion.current
+    return remember(reduced) {
+        if (reduced || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || source == null || !animationsOn(context)) {
             null
         } else {
             runCatching {
-                trayCopyOf(source)?.let { DevelopTray(it, RuntimeShader(DEVELOP_TRAY_AGSL)) }
+                trayCopyOf(source)?.let { photo ->
+                    val print = if (AppSettings.from(context).darkroomAnimation) {
+                        runCatching { RuntimeShader(DARKROOM_PRINT_AGSL) }
+                            .onFailure { Diag.w("wet print unavailable: $it") }.getOrNull()
+                    } else null
+                    DevelopTray(photo, print ?: RuntimeShader(DEVELOP_TRAY_AGSL), print != null)
+                }
             }.onFailure { Diag.w("export develop tray unavailable: $it") }.getOrNull()
         }
     }
@@ -171,23 +192,39 @@ internal fun DevelopTrayImage(tray: DevelopTray, modifier: Modifier = Modifier) 
     var elapsed by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { elapsed = (it - start) / 1_000_000_000f }
+        while (true) {
+            // Await the next vsync only after the timer. No 120 Hz busy loop.
+            delay(trayFrameDelayMs(elapsed))
+            withFrameNanos { elapsed = (it - start) / 1_000_000_000f }
+        }
     }
     val image = remember(tray) { tray.photo.asImageBitmap() }
-    Image(
-        bitmap = image,
-        contentDescription = null,
-        contentScale = ContentScale.Fit,
-        // State is read inside the layer block, so each frame only re-runs the layer, never
-        // recomposition. The effect is rebuilt per frame because it snapshots the uniforms.
-        modifier = modifier.graphicsLayer {
-            val t = elapsed
-            tray.shader.setFloatUniform("size", size.width, size.height)
-            tray.shader.setFloatUniform("develop", developLevel(t, fraction))
-            tray.shader.setFloatUniform("shutter", shutterPhase(t))
-            tray.shader.setFloatUniform("time", t)
-            renderEffect = RenderEffect.createRuntimeShaderEffect(tray.shader, "image")
-                .asComposeRenderEffect()
-        },
-    )
+    // Bound the offscreen shader layer itself, even on a high-DPI screen.
+    // A second layer fits the already shaded result into the available space.
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val w = image.width.toFloat()
+        val h = image.height.toFloat()
+        val fit = minOf(constraints.maxWidth / w, constraints.maxHeight / h)
+        val pixels = minOf(1f, fit)
+        if (pixels <= 0f) return@BoxWithConstraints
+        val density = LocalDensity.current
+        Image(
+            bitmap = image,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier
+                .requiredSize(with(density) { (w * pixels).toDp() }, with(density) { (h * pixels).toDp() })
+                .graphicsLayer { scaleX = fit / pixels; scaleY = fit / pixels }
+                .graphicsLayer {
+                    if (size.width < 1f || size.height < 1f) return@graphicsLayer
+                    val t = elapsed
+                    tray.shader.setFloatUniform("size", size.width, size.height)
+                    tray.shader.setFloatUniform("develop", developLevel(t, fraction))
+                    if (!tray.wetPrint) tray.shader.setFloatUniform("shutter", shutterPhase(t))
+                    tray.shader.setFloatUniform("time", t)
+                    renderEffect = RenderEffect.createRuntimeShaderEffect(tray.shader, "image")
+                        .asComposeRenderEffect()
+                },
+        )
+    }
 }
