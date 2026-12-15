@@ -1,5 +1,14 @@
 # Changelog
 
+## Argentroom v1.3.7 (versionCode 31)
+
+- Eligible Fast exports reuse exposure and halation across overlapping bands.
+  Keep the CPU path for supported wide bands with expensive GPU transfers.
+- Default to Material 3 while preserving explicit choices. Offer wet-print
+  development and the original shutter as selectable export animations.
+- Expand the film catalogue from 25 to 117 profiles with one preset per film.
+  The six original recipes remain available.
+
 ## Argentroom v1.3.6 (versionCode 30) · release candidate
 
 - **Release check.** Carries the v1.3.5 candidate unchanged in imaging behavior and defaults.

@@ -51,8 +51,8 @@ android {
         applicationId = "com.argentroom.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.3.6"
+        versionCode = 31
+        versionName = "1.3.7"
         testInstrumentationRunner = "com.argentroom.app.ReleaseCandidateSmokeInstrumentation"
         ndk { abiFilters += ((project.findProperty("spk.abis") as String?)?.split(",")?.map { it.trim() } ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")) }
     }
@@ -308,6 +308,8 @@ tasks.register("writeReleaseRuntimeClasspath") {
 // Print the assertion message of a failing JVM test in the build log (CI artifacts are not
 // always reachable, and "AssertionError at Foo.kt:61" alone says nothing).
 tasks.withType<Test>().configureEach {
+    // Use the same Maven Central endpoint as Gradle for Android test images.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     // Robolectric's ParcelFileDescriptor.close() models Android's ownership transfer
     // via java.io.FileDescriptor.fd. JDK 21 needs this only in the forked test JVM.
     jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")

@@ -36,7 +36,8 @@ original intact.
 
 ## The darkroom
 
-Choose **Liquid Glass** or **Material 3** on first launch or in **Settings → Interface style**.
+**Material 3** is the default. Existing selections are preserved. Switch to **Liquid Glass**
+under **Settings → Interface style**. Turn off the darkroom animation in **Appearance** for the classic shutter.
 [The controls](docs/STUDIO_STYLES_AND_ACCESS.md) change, not the photo. You can skip all setup
 permissions and open one picture with the system picker. The sample screens above predate this change.
 
@@ -67,7 +68,7 @@ permissions and open one picture with the system picker. The sample screens abov
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. The [release notes](docs/releases/v1.3.6.md) describe the 1.3.6 candidate, not
+with its entry. The [release notes](docs/releases/v1.3.7.md) describe the 1.3.7 candidate, not
 necessarily the version currently published. See the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
 for host-only performance, image comparisons and device checks still needed.
 
