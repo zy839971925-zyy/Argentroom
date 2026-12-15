@@ -2,10 +2,7 @@
  * Silverphase Android port — the seven process panels. GPLv3.
  * Labels, ranges, steps and display formats follow ProcessControls.swift and
  * MobileProcessContract (ProcessContract.swift / DesktopControlDefaults.json). Every row is
- * bound to the Argentroom-for-Android ParamsState field that drives the same engine stage;
- * the mapping and its status (exact / equivalent / missing) is recorded in
- * worklog/ENGINE_MAPPING.md. Rows whose stage the Android engine does not have are shown in
- * place but disabled (SpUnavailable), never wired to a look-alike.
+ * bound to the ParamsState field that drives the corresponding engine stage.
  */
 package com.argentroom.app.silverphase
 
@@ -443,4 +440,3 @@ internal interface SpMaterialOpener {
 }
 
 internal fun SpEditorHost.materialOrigin(paper: Boolean, origin: SpOrigin) { (this as? SpMaterialOpener)?.materialOrigin(paper, origin) }
-

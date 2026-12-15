@@ -1,5 +1,6 @@
 # Android / Gradle
 *.iml
+/build-*.log
 .gradle/
 local.properties
 .idea/

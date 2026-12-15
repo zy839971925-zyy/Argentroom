@@ -1,31 +1,31 @@
-# The Argentroom darkroom
+# Argentroom 文档 · Documentation
 
-[English](../README.md) · [简体中文](../README.zh-CN.md) · [Download the app](https://github.com/zy839971925-zyy/Argentroom/releases/latest)
+[简体中文](../README.zh-CN.md) · [English](../README.md) · [下载正式版 / Download](https://github.com/zy839971925-zyy/Argentroom/releases/latest)
 
-## Start with a photograph
+## 使用指南 · Photographer’s guide
 
-| I want to… | Read |
-| :--- | :--- |
-| Install the app and make a first print | [Getting started](getting-started.md) |
-| Choose between film, a preset and a paper | [Films and papers](films-and-papers.md) |
-| Adjust a portrait, compare a frame or control glow | [Editing](editing.md) |
-| Share a JPEG or preserve high-bit-depth colour | [Exporting](exporting.md) |
-| Understand what happens between exposure and scan | [Inside the engine](how-it-works.md) |
-| Find out why a single photo took so long | [Export breakdown](exporting.md#when-a-single-photo-takes-minutes) |
-| Resolve a permission, colour, storage or update issue | [FAQ](faq.md) |
+| 任务 | Guide |
+| --- | --- |
+| 安装、选片、做出第一张照片 | [Getting started](getting-started.md) |
+| 切换 Material 3、玻璃界面与导出动画 | [Studio styles and permissions](STUDIO_STYLES_AND_ACCESS.md) |
+| 选胶片、相纸和预设 | [Films and papers](films-and-papers.md) · [117 presets](PRESETS.md) |
+| 调色、对比、控制光晕 | [Editing](editing.md) · [How the engine works](how-it-works.md) |
+| 导出格式、尺寸、速度 | [Exporting](exporting.md) · [Diagnose a slow export](exporting.md#when-a-single-photo-takes-minutes) |
+| 解决权限、存储和升级问题 | [FAQ](faq.md) |
 
-## Build or review the app
+## 开发与维护 · Development
 
-- [Execution index](EXECUTION_INDEX.md): build pins, evidence boundaries and source files.
-- [Architecture](ARCHITECTURE.md) and [maintainers](MAINTAINERS.md): modules, ownership, native
-  lifetime, numerical parity, storage and device tests.
-- [Profiles and parameters](UPSTREAM_PARITY.md), [presets](PRESETS.md) and
-  [mask schema](MASK_JSON_SCHEMA.md): catalogue provenance, exact settings and file format.
-- [Release handoff](../RELEASE_HANDOFF.md), [checklist](RELEASE_CHECKLIST.md) and
-  [workflows](../.github/workflows/README.md): integrate a source snapshot and publish a checked APK.
-- [Licensing](LICENSING.md), [notices](../NOTICE.md) and [LibRaw](dependencies/LIBRAW.md):
-  attributions and source/relink materials.
-- [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md)
+| 任务 | Reference |
+| --- | --- |
+| 找模块、配置开发环境 | [Architecture](ARCHITECTURE.md) · [Versions and build tools](EXECUTION_INDEX.md) · [Maintainers](MAINTAINERS.md) |
+| 核对上游和数据格式 | [Profile sources](UPSTREAM_PARITY.md) · [Mask schema](MASK_JSON_SCHEMA.md) |
+| 验证渲染和性能 | [Pipeline checks](ANDROID_PIPELINE_CHECKS.md) · [800T measurements](PERF_EDGE_EXPORT.md) · [Device protocol](RELEASE_CHECKLIST.md#measure-a-phone) |
+| 构建签名包和发布 | [中文交接](../RELEASE_HANDOFF.md) · [Release checklist](RELEASE_CHECKLIST.md) · [GitHub Actions](../.github/workflows/README.md) |
+| 核查许可、署名、源码包 | [Licensing](LICENSING.md) · [Notices](../NOTICE.md) · [LibRaw](dependencies/LIBRAW.md) |
 
-Earlier upstream [planning notes](PRODUCTION_READINESS_PLAN.md) and performance reports are
-historical, not the instructions for a current deployment.
+[Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md)
+
+## 历史资料 · Archive
+
+- [R5](history/PERF_R5_REPORT.md) and [R6](history/PERF_R6_REPORT.md) record earlier host benchmarks.
+- The [upstream production plan](PRODUCTION_READINESS_PLAN.md) records the original project’s milestones.

@@ -50,7 +50,6 @@
     <string name="sp_done">Done</string>
     <string name="sp_edit_history">Edit History…</string>
     <string name="sp_end_search">End search</string>
-    <string name="sp_engine_missing">Not in engine</string>
     <string name="sp_enlarger_exposure_ev">Enlarger Exposure · EV</string>
     <string name="sp_enter_value">Enter %1$s</string>
     <string name="sp_export">Export</string>
@@ -117,7 +116,6 @@
     <string name="sp_help_sublayers">Sub-layer grain model: each emulsion layer grains separately. Not used by monochrome films.</string>
     <string name="sp_help_temperature">Colour temperature in kelvin for a custom white balance.</string>
     <string name="sp_help_tint">Green/magenta tint for a custom white balance; 0 is neutral. Android converts it to a LibRaw green multiplier, not yet calibrated value-for-value against iOS.</string>
-    <string name="sp_help_unavailable">Silverphase iOS has this parameter but the Android engine has no matching stage yet, so it keeps its place and stays disabled rather than faking a look-alike.</string>
     <string name="sp_help_wb_preset">The RAW capture white balance. Daylight, Tungsten etc. are fixed presets; Custom uses the temperature and tint below.</string>
     <string name="sp_highlight_expansion">Highlight Expansion</string>
     <string name="sp_highlight_headroom_ev">Highlight Headroom · EV</string>
@@ -216,7 +214,6 @@
     <string name="sp_top_left">Top left</string>
     <string name="sp_top_right">Top right</string>
     <string name="sp_tungsten">Tungsten</string>
-    <string name="sp_unavailable_desc">%1$s, not yet in the Android engine</string>
     <string name="sp_undo">Undo</string>
     <string name="sp_white_balance">White Balance</string>
     <string name="sp_white_balance_is_baked_into_this_file_a_r">White balance is baked into this file. A RAW capture allows the as-shot temperature and tint to be changed.</string>

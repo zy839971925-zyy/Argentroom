@@ -126,7 +126,7 @@
   12 MP export went from 18.0 s to 2.06 s (≈ 8.7×). Colour difference against the Exact route with
   grain off: CIEDE2000 mean 0.007 / p99 0.055 (Portra 400), mean 0.050 / p99 0.76 (CineStill 800T,
   in halation halos). With grain on, the grain pattern is a different realisation with the same
-  strength (noise std ratio 1.00 ± 0.001). See `docs/PERF_R6_REPORT.md`.
+  strength (noise std ratio 1.00 ± 0.001). See `docs/history/PERF_R6_REPORT.md`.
 - **Settings → Export → "Exact export".** Off by default — **for existing users too**: the setting is
   new in 1.2.0, so every install starts on the Fast route. Turning it on makes exports (and the idle
   export pre-render) byte-identical to v1.1.0 again, at the old speed. The editor preview always
@@ -167,7 +167,7 @@
   skipped when no GPU memory is held; payload sizes use 64-bit arithmetic.
 - **CI:** also installs `platforms;android-36` (library modules compile against 36); `gradlew`
   is executable in git.
-- No rendering defaults changed. Performance figures in `docs/PERF_R5_REPORT.md` are from a
+- No rendering defaults changed. Performance figures in `docs/history/PERF_R5_REPORT.md` are from a
   host sandbox, not from Android devices.
 
 ## Argentroom v1.0.2 (versionCode 21) — 2026-11-17 — first public release

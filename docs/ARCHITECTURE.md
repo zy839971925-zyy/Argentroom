@@ -58,5 +58,5 @@ with its reason and shows in the stage-timing line in the diagnostics report.
 2. Film behaviour follows upstream spektrafilm / Silverphase exactly; app-side additions are
    named as such in the code and never alter the upstream numerics.
 3. Diagnostics go through `Diag` (logcat + the persistent event log), never `Log` directly.
-4. Package moves are mechanical (`tools/arch/restructure.py`); class names in the manifest and
-   `proguard-rules.pro` are rewritten by the same script.
+4. When moving a class, update its imports, manifest entries, and any references in
+   `proguard-rules.pro`. Check the release build for renamed JNI and reflection targets.

@@ -58,8 +58,6 @@ EXTRA = {
  # controls
  'sp_state_on': ('已开启', 'On'),
  'sp_state_off': ('已关闭', 'Off'),
- 'sp_unavailable_desc': ('%1$s，Android 引擎暂未实现', '%1$s, not yet in the Android engine'),
- 'sp_engine_missing': ('引擎暂缺', 'Not in engine'),
  'sp_enter_value': ('输入%1$s', 'Enter %1$s'),
  'sp_range': ('范围 %1$s 至 %2$s', 'Range %1$s to %2$s'),
  'sp_ok': ('确定', 'OK'),
@@ -139,7 +137,6 @@ EXTRA = {
  'sp_help_date': ('把相机日期背的印字曝光到底片上，让数字与画面一起显影、发光并带有颗粒，而不是贴在上面。', 'Exposes a date-back imprint onto the negative, so the digits develop, glow and grain with the picture instead of being pasted on top.'),  # SF editor_sim_date_stamp_tooltip
  'sp_help_date_ev': ('日期 LED 对胶片的曝光强度，以高于中灰的档数表示；越亮越向画面晕开。', 'How strongly the LED exposes the film, in stops above mid-grey; brighter digits bloom more.'),  # SF editor_sim_date_stamp_brightness_tooltip
  'sp_help_date_size': ('数字高度，以 Android 默认尺寸为 1×。', 'Digit height, with the Android default as 1×.'),  # SF editor_sim_date_stamp_size_tooltip (rescaled)
- 'sp_help_unavailable': ('Silverphase iOS 有此参数，但 Android 引擎尚无对应阶段，因此保留位置并禁用，不用相似效果冒充。', 'Silverphase iOS has this parameter but the Android engine has no matching stage yet, so it keeps its place and stays disabled rather than faking a look-alike.'),
 }
 
 def esc(t):

@@ -65,15 +65,6 @@ enum class ExportFormat(
 }
 
 /**
- * Whether [format] writes a JPEG byte-stream (plain JPEG or Ultra HDR). EXIF copy via
- * androidx ExifInterface is only attempted for JPEG targets — PNG has no standard EXIF
- * segment that ExifInterface writes reliably across the 1.3.7 version, and TIFF EXIF is
- * handled by the native TiffWriter (a limited subset).
- */
-private fun ExportFormat.isJpeg(): Boolean =
-    this == ExportFormat.JPEG || this == ExportFormat.ULTRA_HDR
-
-/**
  * True for the high-bit-depth formats (16-bit TIFF/PNG, 32-bit float TIFF), written straight from
  * the float SimResult rather than via an 8-bit Bitmap — so they always export at full resolution
  * (the Bitmap-based resize does not apply).

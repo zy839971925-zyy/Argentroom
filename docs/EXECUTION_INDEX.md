@@ -45,6 +45,6 @@ The SDK level for compiling is not the minimum Android version supported at runt
 3. Re-run [CI](../.github/workflows/ci.yml) on the reviewed commit. Follow
    [the checklist](RELEASE_CHECKLIST.md) before distributing a build.
 
-The inherited [production plan](PRODUCTION_READINESS_PLAN.md) and [R5](PERF_R5_REPORT.md) /
-[R6](PERF_R6_REPORT.md) performance notes are historical context. They do not prescribe release
+The inherited [production plan](PRODUCTION_READINESS_PLAN.md) and [R5](history/PERF_R5_REPORT.md) /
+[R6](history/PERF_R6_REPORT.md) performance notes are historical context. They do not prescribe release
 steps for this fork. Never infer a current phone SLA from an earlier host measurement.

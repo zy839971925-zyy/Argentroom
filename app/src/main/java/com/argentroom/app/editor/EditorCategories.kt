@@ -11,8 +11,6 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.look.*
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.Color
 import org.json.JSONObject
 import androidx.compose.animation.core.tween
@@ -100,18 +98,7 @@ internal enum class Stage(@StringRes val labelRes: Int, @StringRes val hintRes: 
 /** The stages (sections) a mode holds, in enum order. */
 internal fun stagesOf(mode: EditorMode): List<Stage> = Stage.entries.filter { it.mode == mode }
 
-/**
- * Motion specs for the editor rail.
- *
- * All three drive PAINT or a width inside a chip -- never the rail's own height. The preview
- * is a `weight(1f)` sibling of the rail, so an animated rail height re-measures the preview
- * on every frame of the animation, which is the churn that forced the GPU preview surface off
- * and jolted the CPU preview (documented on PanelOverlay). Colour and a 20dp indicator cost
- * the renderer nothing.
- *
- * Springs rather than tweens, to match the panel's existing entrance vocabulary.
- */
-internal val RAIL_PRESS = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
+/** Animate paint only. Animating the rail height would resize the preview on each frame. */
 internal val RAIL_PAINT = tween<Color>(durationMillis = 180)
 
 /** Which section each tool belongs to. Every Category must appear exactly once. */

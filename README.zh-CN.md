@@ -50,7 +50,7 @@
 2. 需要 Android 7.0（API 24）或更高版本。先核对该版说明里的处理器架构，再用系统安装器打开文件。如需临时授权安装来源，装好后即可收回。
 3. 选择风格，确认或跳过授权，再打开一张照片。以后从同一页面下载新版，应用不会自行检查更新。
 
-正式版覆盖安装需要同一签名证书和更高的版本代码。测试版即使包名相同，签名也可能不同。**切换版本前先备份作品**，卸载会清空本地编辑记录。如果 Release 提供 `SHA256SUMS.txt`，可将 APK 的 SHA-256 与对应一行核对。[1.3.7 版本说明](docs/releases/v1.3.7.md)描述的是此源码候选版，实际已发布版本以官方页面为准。[800T 片边测试](docs/PERF_EDGE_EXPORT.md)列出了主机计时、逐像素对照和待验证的真机表现。
+正式版覆盖安装需要同一签名证书和更高的版本代码。测试版即使包名相同，签名也可能不同。**切换版本前先备份作品**，卸载会清空本地编辑记录。如果 Release 提供 `SHA256SUMS.txt`，可将 APK 的 SHA-256 与对应一行核对。[1.3.7 版本说明](docs/releases/v1.3.7.md)列出了本次更新的功能。[800T 片边测试](docs/PERF_EDGE_EXPORT.md)列出了主机计时、逐像素对照和待验证的真机表现。
 
 ## 胶片效果从哪里来
 
@@ -82,7 +82,7 @@ cd Argentroom
 
 如果拿到的是完整源码 ZIP，解压后进入项目目录，只执行最后一行。使用 x86_64 模拟器时，把 ABI 改为 `x86_64`。测试 APK 位于 `app/build/outputs/apk/debug/`，不能当正式版发布。
 
-[参与开发](CONTRIBUTING.md) · [源码检查](tools/ci/source_checks.sh) · [交接与发布](RELEASE_HANDOFF.md) · [反馈问题](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose)
+[文档导航](docs/README.md) · [参与开发](CONTRIBUTING.md) · [源码检查](tools/ci/source_checks.sh) · [交接与发布](RELEASE_HANDOFF.md) · [反馈问题](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose)
 
 ## 鸣谢与许可
 

@@ -10,7 +10,6 @@ import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
 import com.argentroom.app.look.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -288,75 +286,6 @@ internal fun SpTextAction(title: String, enabled: Boolean = true, color: Color =
 @Composable
 internal fun SpHelp(text: String, modifier: Modifier = Modifier) {
     Text(text, style = SpDesign.help, color = SpStyle.secondaryText, modifier = modifier.fillMaxWidth().padding(vertical = 8.dp))
-}
-
-/**
- * A Silverphase control whose engine stage the Android engine does not have yet. The control
- * keeps its place, label and default in the panel so the layout matches iOS, but it is
- * disabled and says so plainly instead of driving a look-alike (handoff: 不允许伪装).
- * Tapping it explains why.
- */
-@Composable
-internal fun SpUnavailable(title: String, valueText: String, @StringRes help: Int = R.string.sp_help_unavailable) {
-    var helpOpen by rememberSaveable(title) { mutableStateOf(false) }
-    val desc = spS(R.string.sp_unavailable_desc, title)
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize)
-                .spClickable { helpOpen = !helpOpen }
-                .semantics { contentDescription = desc },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(Modifier.weight(1f).graphicsLayer { alpha = 0.45f }, verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = SpDesign.parameter, color = SpStyle.secondaryText, modifier = Modifier.weight(1f, fill = false))
-                SpInfoMark(helpOpen)
-            }
-            Text(valueText, style = SpDesign.selectedValue, modifier = Modifier.graphicsLayer { alpha = 0.45f })
-            Spacer(Modifier.width(8.dp))
-            Text(
-                spS(R.string.sp_engine_missing), style = SpDesign.badge, color = SpStyle.secondaryText,
-                modifier = Modifier.background(SpStyle.well, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
-            )
-        }
-        SpHelpReveal(helpOpen, help)
-    }
-}
-
-/**
- * C02: several neighbouring controls the Android engine lacks (e.g. 影调's four rows) fold into
- * ONE row instead of four disabled rulers, so the working controls stay near the top of a phone
- * panel. Nothing is dropped: tapping the row lists every control with its own explanation.
- */
-@Composable
-internal fun SpUnavailableGroup(items: List<Pair<String, String>>, @StringRes help: Int = R.string.sp_help_unavailable) {
-    if (items.size <= 1) { items.firstOrNull()?.let { SpUnavailable(it.first, it.second, help) }; return }
-    var open by rememberSaveable(items.first().first) { mutableStateOf(false) }
-    val names = items.joinToString(" · ") { it.first }
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize)
-                .spClickable { open = !open }
-                .semantics { contentDescription = names },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                names, style = SpDesign.parameter, color = SpStyle.secondaryText, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).graphicsLayer { alpha = 0.45f },
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                spS(R.string.sp_engine_missing), style = SpDesign.badge, color = SpStyle.secondaryText,
-                modifier = Modifier.background(SpStyle.well, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
-            )
-        }
-        // C05: the folded rows unfold / fold instead of popping.
-        AnimatedVisibility(
-            open,
-            enter = expandVertically(SpMotion.smooth028(IntSize.VisibilityThreshold)) + fadeIn(SpMotion.easeOut(180)),
-            exit = fadeOut(SpMotion.easeOut(140)) + shrinkVertically(SpMotion.smooth028(IntSize.VisibilityThreshold)),
-        ) { Column { items.forEach { (t, v) -> SpUnavailable(t, v, help) } } }
-    }
 }
 
 /** text(): label left, inline text field right. */

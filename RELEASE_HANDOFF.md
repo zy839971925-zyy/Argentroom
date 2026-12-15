@@ -1,12 +1,12 @@
 # Argentroom · v1.3.7 发布交接
 
-**这里只是源码候选，未签名、未发版。** 目标仓库为 [zy839971925-zyy/Argentroom](https://github.com/zy839971925-zyy/Argentroom)。
+正式安装包以 [GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases) 为准。 目标仓库为 [zy839971925-zyy/Argentroom](https://github.com/zy839971925-zyy/Argentroom)。
 上游基线 [v1.3.6](https://github.com/zy839971925-zyy/Argentroom/commit/b8073975fda7d4ad493d2cb99a8d94c360d30541) 为 versionCode 30。
 目标 `com.argentroom.app` / `1.3.7` / `31`。保留 [两条署名](NOTICE.md) 和[双语发布说明](docs/releases/v1.3.7.md)。
 
 1. **核对来源。** 已在合并后的仓库里无需解压覆盖。若收到带增量 Git bundle 的交接包，
    先按包内说明在干净的官方克隆导入、核验提交与树；bundle 需要上游基线，并非完整 Git 历史。
-   源码快照不含仓库已有的公开测试夹具 `debug.keystore` 和旧日志 `build-debug.log`，不要因此删除仓库文件。
+   保留仓库的公开测试夹具 `debug.keystore`，它只用于测试签名。
    包外的验证附件、内部脚本、签名材料、个人照片和日志一律不要提交。远端 main 变化、标签或版本已占用、证书或授权不符都要停查。不得强推、重置远端或移动标签。
 2. **验证源码。** 按[工具链](docs/EXECUTION_INDEX.md)执行 `bash tools/ci/source_checks.sh`，复核差异后依仓库规则评审合入。
    推送触发的 **Build** 只生成测试签名的 ARM64 APK，不能发布。记录已审核的官方 main 完整 SHA。

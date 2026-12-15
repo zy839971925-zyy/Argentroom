@@ -50,7 +50,6 @@
     <string name="sp_done">完成</string>
     <string name="sp_edit_history">编辑历史…</string>
     <string name="sp_end_search">结束搜索</string>
-    <string name="sp_engine_missing">引擎暂缺</string>
     <string name="sp_enlarger_exposure_ev">放大曝光 · EV</string>
     <string name="sp_enter_value">输入%1$s</string>
     <string name="sp_export">导出</string>
@@ -117,7 +116,6 @@
     <string name="sp_help_sublayers">分层颗粒模型：每个感光层分别生成颗粒。黑白胶片不使用。</string>
     <string name="sp_help_temperature">自定义白平衡的色温，单位开尔文。</string>
     <string name="sp_help_tint">自定义白平衡的绿/品红色调；0 为中性。Android 版换算为 LibRaw 绿通道倍数，尚未与 iOS 逐值校准。</string>
-    <string name="sp_help_unavailable">Silverphase iOS 有此参数，但 Android 引擎尚无对应阶段，因此保留位置并禁用，不用相似效果冒充。</string>
     <string name="sp_help_wb_preset">RAW 的拍摄白平衡。日光、钨丝灯等为固定预设；自定时使用下方色温与色调。</string>
     <string name="sp_highlight_expansion">高光层次展开</string>
     <string name="sp_highlight_headroom_ev">高光余量 · EV</string>
@@ -216,7 +214,6 @@
     <string name="sp_top_left">左上</string>
     <string name="sp_top_right">右上</string>
     <string name="sp_tungsten">钨丝灯</string>
-    <string name="sp_unavailable_desc">%1$s，Android 引擎暂未实现</string>
     <string name="sp_undo">撤销</string>
     <string name="sp_white_balance">白平衡</string>
     <string name="sp_white_balance_is_baked_into_this_file_a_r">此文件已完成白平衡；RAW 可调整拍摄色温与色调。</string>

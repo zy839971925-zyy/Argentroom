@@ -224,20 +224,6 @@
     <string name="editor_close_panel">Close panel</string>
 
     <!-- Category bar tooltips -->
-    <string name="editor_hint_source">Pick a photo / RAW, demo image, histogram &amp; reset edits</string>
-    <string name="editor_hint_presets">Built-in looks and your saved presets; import/export &amp; LUT</string>
-    <string name="editor_hint_input">Input colour space, spectral upsampling, filters, crop &amp; upscale</string>
-    <string name="editor_hint_raw_wb">White balance — eyedropper + warmth/tint (all sources), and RAW Kelvin</string>
-    <string name="editor_hint_grain">Film grain structure, size and blur</string>
-    <string name="editor_hint_halation">Halation glow and in-emulsion light scatter</string>
-    <string name="editor_hint_glare">Print glare (stochastic; off by default)</string>
-    <string name="editor_hint_couplers">Film color character: DIR couplers (chemical color crosstalk). Plain saturation is under Color.</string>
-    <string name="editor_hint_preflash">Enlarger pre-flash exposure and filtration</string>
-    <string name="editor_hint_contrast_mask">Soft enlarger mask: detail in big bright and dark areas</string>
-    <string name="editor_hint_experimental">Film and print density-curve gamma factors</string>
-    <string name="editor_hint_tone_curve">Point tone curve on the final RGB — master + per-channel</string>
-    <string name="editor_hint_masks">Local adjustments — limit Exposure/Saturation/Contrast to a radial area</string>
-    <string name="editor_hint_display">Output colour space, CCTF encoding and preview size</string>
 
     <!-- Presets panel -->
     <string name="editor_preset_builtin_heading">Built-in looks</string>

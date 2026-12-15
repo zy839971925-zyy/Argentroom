@@ -1,6 +1,28 @@
 # 800T · Fast physical-edge export / 片边导出性能与画质核验
 
-**Linux x86-64 CPU measurements, not phone or Vulkan timings.** The test input is synthetic. No original photograph, Android decoder, gallery writer, thermal controller or device GPU was involved. 测试保留片边、光晕、颗粒、EDR 与最终尺寸；这些是主机引擎计时，不代表手机端的保存耗时。
+## v1.3.7 · Fast 路线与验证范围
+
+合适的宽分块 Fast 配方会复用曝光和光晕。内存预算不足时仍可按分块计算。部分 Fast Noise 配方会让 CPU 处理胶片阶段，以减少 GPU 往返。Exact 保留原路线。
+
+| 测试条件 | 对照 | 优化后 |
+| --- | ---: | ---: |
+| Redmi K80 Ultra，512 × 384，645 片边，单核，三次中位数 | 1.399 s | 0.487 s |
+| Linux，8192 × 6144，带 645 片边 | 32.04 s | 16.18 s |
+| Linux，8192 × 6144，无片边 | 22.37 s | 12.26 s |
+
+The phone test used a synthetic gradient, 800T and Kodak 2383, 4 EV headroom, 0.6 EV boost,
+grain and halation. It forced seven bands and compared the automatic route in the 1.3.6 APK
+with the [optimized ARM64 build](https://github.com/zy839971925-zyy/Argentroom/actions/runs/49516056950).
+It timed the native engine only. No full-size export was attempted with this build on the phone.
+
+The [8K run](https://github.com/zy839971925-zyy/Argentroom/actions/runs/49516242993/job/152443726267)
+compares the same CPU engine under a forced low whole-frame limit and its normal limit.
+The output sizes were 8912 × 6585 with the edge and 8192 × 6144 without it.
+These timings exclude Android decode, encoding and gallery writes.
+
+## Earlier measurements · 旧版基线
+
+**Linux x86-64 CPU measurements.** The test input is synthetic. No original photograph, Android decoder, gallery writer, thermal controller or device GPU was involved. 测试保留片边、光晕、颗粒、EDR 与最终尺寸；这些是主机引擎计时，不代表手机端的保存耗时。
 
 ## What ran
 

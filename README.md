@@ -68,8 +68,8 @@ permissions and open one picture with the system picker. The sample screens abov
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. The [release notes](docs/releases/v1.3.7.md) describe the 1.3.7 candidate, not
-necessarily the version currently published. See the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
+with its entry. See the [1.3.7 release notes](docs/releases/v1.3.7.md) for changes and
+the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
 for host-only performance, image comparisons and device checks still needed.
 
 ## What the engine does
@@ -119,7 +119,7 @@ cd Argentroom
 For a source ZIP, start in the extracted folder and run the last command. Use `x86_64` for a
 matching emulator. The test APK lands in `app/build/outputs/apk/debug/`. Do not publish it.
 
-[Contribute](CONTRIBUTING.md) · [Check the source](tools/ci/source_checks.sh) ·
+[Documentation](docs/README.md) · [Contribute](CONTRIBUTING.md) · [Check the source](tools/ci/source_checks.sh) ·
 [Release handoff](RELEASE_HANDOFF.md) · [Report an issue](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose)
 
 ## Credits and license
