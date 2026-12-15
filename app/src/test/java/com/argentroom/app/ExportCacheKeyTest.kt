@@ -28,7 +28,8 @@ class ExportCacheKeyTest {
         assertNotEquals("$contract/fast-bands-v2", fast)
         assertNotEquals("$contract/fast-bands-v3", fast)
         assertNotEquals("$contract/fast-bands-v4", fast)
-        assertEquals("$contract/fast-bands-v5", fast)
+        assertNotEquals("$contract/fast-bands-v5", fast)
+        assertEquals("$contract/fast-bands-v6", fast)
     }
 
 

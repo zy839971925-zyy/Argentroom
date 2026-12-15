@@ -1369,12 +1369,25 @@ double highlight_boost_max_f32(const float* raw, int w, int h) {
     return highlight_boost_max_impl(raw, w, h);
 }
 
-// The compact Fast pass stores f32 samples but evaluates the same f64 curve.
-template <typename Sample>
-static void boost_cpu(Sample* raw, int w, int h, const HalationParams& params) {
+void apply_highlight_boost(double* raw, int w, int h, const HalationParams& params,
+                           bool allow_gpu) {
+    // Port of spektrafilm/utils/numba_boost_hightlights.py::boost_highlights, called
+    // by filming.py::expose as boost_highlights(raw, boost_ev, boost_range,
+    // protect_ev) with the default midgray = 0.184. boost_ev <= 0 is a strict
+    // identity (the oracle's `if boost_ev == 0: return x` no-op).
     const double boost_ev = params.boost_ev;
-    if (!(boost_ev > 0.0) || w <= 0 || h <= 0) return;
+    if (boost_ev <= 0.0) return;
+    if (w <= 0 || h <= 0) return;
+    // A band of a larger frame carries the frame's maximum; the GPU pass derives
+    // its own from the rows it sees, so it would scale a band differently.
     const bool frame_max_given = params.boost_frame_max > 0.0;
+    if (allow_gpu && !frame_max_given) {
+        gpu::FilmingStageDiagnostics gd{};
+        if (gpu::highlight_boost(raw, w, h, boost_ev, params.boost_range,
+                                 params.protect_ev, &gd))
+            return;
+        note_gpu_boost(gd);
+    }
     const double boost_range = params.boost_range;
     const double protect_ev = params.protect_ev;
     const double midgray = 0.184;  // boost_highlights default; filming.py passes none.
@@ -1388,7 +1401,7 @@ static void boost_cpu(Sample* raw, int w, int h, const HalationParams& params) {
     // It used to be a serial scan over w*h*3 doubles -- 37.5M elements at a
     // 12.5 MP export, on one core -- which was most of this stage.
     const double max_raw =
-        frame_max_given ? params.boost_frame_max : highlight_boost_max_impl(raw, w, h);
+        frame_max_given ? params.boost_frame_max : highlight_boost_max(raw, w, h);
     if (max_raw == 0.0) {
         for (size_t i = 0; i < total; ++i) raw[i] = 0.0;
         return;
@@ -1424,32 +1437,6 @@ static void boost_cpu(Sample* raw, int w, int h, const HalationParams& params) {
     });
 }
 
-
-void apply_highlight_boost_f32(float* raw, int w, int h, const HalationParams& params) {
-    boost_cpu(raw, w, h, params);
-}
-
-void apply_highlight_boost(double* raw, int w, int h, const HalationParams& params,
-                           bool allow_gpu) {
-    // Port of spektrafilm/utils/numba_boost_hightlights.py::boost_highlights, called
-    // by filming.py::expose as boost_highlights(raw, boost_ev, boost_range,
-    // protect_ev) with the default midgray = 0.184. boost_ev <= 0 is a strict
-    // identity (the oracle's `if boost_ev == 0: return x` no-op).
-    const double boost_ev = params.boost_ev;
-    if (boost_ev <= 0.0) return;
-    if (w <= 0 || h <= 0) return;
-    // A band of a larger frame carries the frame's maximum; the GPU pass derives
-    // its own from the rows it sees, so it would scale a band differently.
-    const bool frame_max_given = params.boost_frame_max > 0.0;
-    if (allow_gpu && !frame_max_given) {
-        gpu::FilmingStageDiagnostics gd{};
-        if (gpu::highlight_boost(raw, w, h, boost_ev, params.boost_range,
-                                 params.protect_ev, &gd))
-            return;
-        note_gpu_boost(gd);
-    }
-    boost_cpu(raw, w, h, params);
-}
 
 // ---------------------------------------------------------------------------
 // Banded diffusion filter (see diffusion.h). Planning and kernels are f64, and
