@@ -261,7 +261,7 @@ class SpMaterialBrowserUiTest {
         host.state.halationActive = true
         val films = SpCatalog.films(app)
         val papers = SpCatalog.papers(app)
-        assertEquals(25, films.size)
+        assertEquals(117, films.size)
         assertEquals(9, papers.size)
         val before = host.state.toParams()
         val session = editorStockSession(app, host.state, true, "photo", "test") { null }

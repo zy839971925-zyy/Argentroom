@@ -28,7 +28,9 @@ half4 main(float2 p) {
     float2 h = size * 0.5 / side;
     float rim = roundedBox(xy, h - 0.006, 0.045);
     float alpha = 1.0 - smoothstep(-aa, aa, rim);
-    float t = time;
+    // As the liquid settles, slow the motion with the frame cadence.
+    float t = min(time, 5.0) + 0.48 * clamp(time - 5.0, 0.0, 10.0)
+            + 0.20 * max(time - 15.0, 0.0);
     float rock = sin(t * 1.48);
     float lamp = 1.0 - smoothstep(0.0, 1.28, length(p / size - float2(0.16, 0.04)));
     float3 red = float3(1.0, 0.32, 0.12);

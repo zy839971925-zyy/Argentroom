@@ -118,7 +118,11 @@ int main(int argc, char** argv) {
     p.film_profile = "cinestill_800t";
     p.grain_amount = 1.f;
     p.halation_active = p.extended_dynamic_range = 1;
+    spk_set_band_render_limits(1, 70000);
     p.halation_headroom_ev = 4;
+    p.halation_boost_ev = .6f;
+    p.halation_boost_range = .35f;
+    p.halation_protect_ev = 3.5f;
     p.halation_halation_spatial_scale = 1.25f;
     p.film_format_mm = 56;
     p.overscan_active = 1;
@@ -128,9 +132,11 @@ int main(int argc, char** argv) {
         p.overscan_active = edge;
         Output compact, reference, mixed, strict;
         const auto first = spk_band_render_bands();
+        const auto passes = spk_band_boost_prepasses();
         const auto work = run(1000, compact);
         const auto bands = spk_band_render_bands() - first;
-        check(!calls && bands >= 4 && work.shared == unsigned(edge) &&
+        check(!calls && bands >= 4 && work.shared == 1 && work.source == unsigned(h) &&
+              spk_band_boost_prepasses() == passes &&
               work.fast_grain >= unsigned(compact.height) &&
               work.fast_grain < 2u * unsigned(compact.height) &&
               !work.grain_fallback && !work.grain_restart,

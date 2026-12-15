@@ -86,6 +86,11 @@ internal fun developLevel(elapsedSec: Float, stageFraction: Float): Float {
     return max(timed, staged).coerceIn(0f, DEVELOP_CAP)
 }
 
+// Let the shadows surface early. Retain the safelight tint until the
+// corresponding engine progress arrives, even on a very long export.
+internal fun wetPrintLevel(time: Float, progress: Float): Float =
+    developLevel(time, progress) * (0.74f + 0.26f * progress.coerceIn(0f, 1f))
+
 /** 0..1 through the opening shutter blink, then held at 1 (iris fully open, no flash). */
 internal fun shutterPhase(elapsedSec: Float): Float = (elapsedSec / SHUTTER_S).coerceIn(0f, 1f)
 
@@ -219,7 +224,8 @@ internal fun DevelopTrayImage(tray: DevelopTray, modifier: Modifier = Modifier) 
                     if (size.width < 1f || size.height < 1f) return@graphicsLayer
                     val t = elapsed
                     tray.shader.setFloatUniform("size", size.width, size.height)
-                    tray.shader.setFloatUniform("develop", developLevel(t, fraction))
+                    val level = if (tray.wetPrint) wetPrintLevel(t, fraction) else developLevel(t, fraction)
+                    tray.shader.setFloatUniform("develop", level)
                     if (!tray.wetPrint) tray.shader.setFloatUniform("shutter", shutterPhase(t))
                     tray.shader.setFloatUniform("time", t)
                     renderEffect = RenderEffect.createRuntimeShaderEffect(tray.shader, "image")

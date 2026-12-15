@@ -176,6 +176,14 @@ one takes from its sheet and what it assumes is recorded in the profile's `metad
 Tri-X, T-Max, Fujifilm, Neopan, Acros, Ilford, HP5 and Multigrade are trademarks of their
 respective owners and name only the published data each profile was built from.
 
+The additional 92 film profiles, grain ratings and matching neutral filter
+packs come from Hanze Qiu’s [SpektraLab product data](https://github.com/JamesQiu2005/SpektraLab/tree/2be4d3be0514486039ca9f97a4f2f8ce43354b43/engine/resources_product)
+(GPLv3). The profiles retain their original metadata and manufacturer
+datasheet references. See the [upstream data notice](https://github.com/JamesQiu2005/SpektraLab/blob/2be4d3be0514486039ca9f97a4f2f8ce43354b43/engine/resources_product/NOTICE.md).
+`tools/upstream/spektralab.json` records each input blob. The Android
+importer combines the filter tables, maps the catalogue and generates
+one-tap recipes. Four aliases sharing parent data are omitted.
+
 ## ICC color profiles
 
 The bundled ICC profiles under `engine/spektra-core/src/main/assets/spektra/icc/` are

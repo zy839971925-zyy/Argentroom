@@ -721,7 +721,9 @@ void apply_highlight_headroom(Sample* raw, int w, int h, const HalationParams& h
     const int npix = w * h;
     auto exponent_at = [&](const Sample* v) -> double {
         const double m = std::max(v[0], std::max(v[1], v[2]));
-        if (!(m > 0.0)) return 0.0;
+        // Below -1 EV the clip smoothstep is zero. Leave a small gap
+        // around its boundary for rounding and non-finite inputs.
+        if (!(m > 0.0) || m < clip * 0.49) return 0.0;
         const double lm = std::log2(m);
         const double near_clip = smoothstep01((lm + lp0 - p1) * p2);
         const double over_floor = smoothstep01((lm + lp4 - p5) * p6);
@@ -1234,6 +1236,64 @@ void expose_impl(const Src& src, int width, int height,
     }
 
     edge_work().source += height;
+    auto expose_to = [&](auto* raw) {
+        parallel_for(0, npix, [&](int lo, int hi) {
+            for (int p = lo; p < hi; ++p) {
+                double in[3];
+                src.load(p, in);
+                Vec2 tc;
+                double b;
+                prophoto_rgb_to_tc_b(in, params.tungsten_reference, &tc, &b);
+                double rr[3];
+                cubic_interp_lut_at_2d(tc_lut, tc.x * scale, tc.y * scale, rr);
+                for (int c = 0; c < 3; ++c) raw[p * 3 + c] = rr[c] * b * exp_mult;
+            }
+        });
+    };
+    if (params.packed_exposure) {
+        // Preserve the full metered input and the frame-wide maxima. The
+        // ordinary print uses the destination itself for linear exposure.
+        // A physical gate needs a separate source until the last sample.
+        std::unique_ptr<float[]> source;
+        if (params.overscan) source.reset(new float[size_t(npix) * 3]);
+        float* packed = source ? source.get() : log_raw_out;
+        {
+            ScopedStage t(STG_FILMING_EXPOSE);
+            expose_to(packed);
+        }
+        {
+            ScopedStage t(STG_HIGHLIGHT_BOOST);
+            apply_highlight_boost_f32(packed, width, height, params.halation);
+            if (headroom_wanted(params.halation)) {
+                const double clip = highlight_boost_max_f32(packed, width, height);
+                apply_highlight_headroom(packed, width, height, params.halation, clip, params.pixel_size_um);
+            }
+        }
+        if (params.overscan) {
+            const auto& edge = *params.overscan;
+            apply_overscan_packed(edge, packed, width, height, log_raw_out);
+            source.reset();
+            width = int(edge.layout.canvas_w);
+            height = int(edge.layout.canvas_h);
+        }
+        ++edge_work().shared;
+        if (params.halation.active) {
+            ScopedStage t(STG_HALATION);
+            edge_work().halo += height;
+            // Vulkan's banded halation would need two extra full RGB work
+            // planes AND a private readback for this frame. Use the Fast CPU
+            // signed PSF once; the later GPU stages stay available per band.
+            fast::apply_halation_packed_fast(log_raw_out, width, height,
+                                             params.halation, params.pixel_size_um);
+        }
+        parallel_for(0, width * height * 3, [&](int lo, int hi) {
+            for (int i = lo; i < hi; ++i)
+                log_raw_out[i] = static_cast<float>(
+                    std::log10(std::fmax(double(log_raw_out[i]), 0.0) + 1e-10));
+        });
+        return;
+    }
+
     // Compute the float64 pre-log irradiance `raw` for every pixel.
     // raw = rgb_to_raw_hanatos2025(rgb) * brightness * 2^exposure_comp_ev.
     // Allocated UNINITIALIZED (not a zero-filled vector): the loop below writes
@@ -1252,19 +1312,8 @@ void expose_impl(const Src& src, int width, int height,
             raw, /*out_log_raw=*/nullptr, &gd, params.tungsten_reference);
         note_gpu_filming("expose", gd);
     }
-    if (!done)
-    parallel_for(0, npix, [&](int lo, int hi) {
-        for (int p = lo; p < hi; ++p) {
-            double in[3];
-            src.load(p, in);
-            Vec2 tc;
-            double b;
-            prophoto_rgb_to_tc_b(in, params.tungsten_reference, &tc, &b);
-            double rr[3];
-            cubic_interp_lut_at_2d(tc_lut, tc.x * scale, tc.y * scale, rr);
-            for (int c = 0; c < 3; ++c) raw[p * 3 + c] = rr[c] * b * exp_mult;
-        }
-    }); }
+    if (!done) expose_to(raw);
+    }
 
     // Highlight boost (numba_boost_hightlights.boost_highlights), applied on the
     // float64 irradiance AFTER exposure compensation and BEFORE the diffusion filter
@@ -1298,34 +1347,6 @@ void expose_impl(const Src& src, int width, int height,
                                 ? params.halation.headroom_frame_max
                                 : highlight_boost_max(raw, width, height);
         apply_highlight_headroom(raw, width, height, params.halation, clip, params.pixel_size_um);
-    }
-
-    if (params.packed_edge_prefix) {
-        // Headroom above used the actual whole source (before the physical
-        // gate crop), including the full-frame maximum and feather lattice.
-        // The gate already samples in f32. Reuse the destination as a packed
-        // irradiance plane, then as log exposure. Never publish this buffer.
-        const auto& edge = *params.overscan;
-        apply_overscan_packed(edge, raw, width, height, log_raw_out);
-        raw_buf.reset();
-        width = int(edge.layout.canvas_w);
-        height = int(edge.layout.canvas_h);
-        ++edge_work().shared;
-        if (params.halation.active) {
-            ScopedStage t(STG_HALATION);
-            edge_work().halo += height;
-            // Vulkan's banded halation would need two extra full RGB work
-            // planes AND a private readback for this frame. Use the Fast CPU
-            // signed PSF once; the later GPU stages stay available per band.
-            fast::apply_halation_packed_fast(log_raw_out, width, height,
-                                             params.halation, params.pixel_size_um);
-        }
-        parallel_for(0, width * height * 3, [&](int lo, int hi) {
-            for (int i = lo; i < hi; ++i)
-                log_raw_out[i] = static_cast<float>(
-                    std::log10(std::fmax(double(log_raw_out[i]), 0.0) + 1e-10));
-        });
-        return;
     }
 
     if (params.overscan) {

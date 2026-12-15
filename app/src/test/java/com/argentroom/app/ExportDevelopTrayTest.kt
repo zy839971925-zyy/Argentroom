@@ -19,6 +19,13 @@ class ExportDevelopTrayTest {
     }
 
     @Test
+    fun fixingWaitsForTheExport() {
+        assertEquals(0f, wetPrintLevel(0f, 0f), 0f)
+        assertTrue(wetPrintLevel(120f, .25f) < wetPrintLevel(120f, .95f))
+        assertEquals(DEVELOP_CAP, wetPrintLevel(120f, 1f), 1e-6f)
+    }
+
+    @Test
     fun startsAsBlankPaper() {
         assertEquals(0f, developLevel(0f, 0f), 0f)
     }

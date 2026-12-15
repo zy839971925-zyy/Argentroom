@@ -2087,8 +2087,8 @@ void overscan_source_rows(const OverscanPlan& plan, int y0, int y1,
 }
 
 namespace {
-template <typename Dest>
-void render_canvas(const OverscanPlan& plan, double* raw, int width, int height,
+template <typename Source, typename Dest>
+void render_canvas(const OverscanPlan& plan, Source* raw, int width, int height,
                    Dest* canvas, int rows, int canvas_y, int source_y, bool crop) {
     const auto& L = plan.layout;
     if (crop && (L.frame_w != uint32_t(width) || L.frame_h != uint32_t(height))) {
@@ -2097,7 +2097,7 @@ void render_canvas(const OverscanPlan& plan, double* raw, int width, int height,
         for (uint32_t y = 0; y < L.frame_h; ++y)
             std::memmove(raw + size_t(y) * L.frame_w * 3,
                          raw + (size_t(y + sy) * width + sx) * 3,
-                         size_t(L.frame_w) * 3 * sizeof(double));
+                         size_t(L.frame_w) * 3 * sizeof(Source));
     }
     const int count = int(L.canvas_w) * rows;
     const auto interior = plan.params && plan.params->fast_render
@@ -2105,7 +2105,7 @@ void render_canvas(const OverscanPlan& plan, double* raw, int width, int height,
     auto& work = edge_work();
     work.canvas += rows;
     work.pair_bytes = std::max<uint64_t>(work.pair_bytes,
-        (uint64_t(width) * height * sizeof(double) + uint64_t(count) * sizeof(Dest)) * 3);
+        (uint64_t(width) * height * sizeof(Source) + uint64_t(count) * sizeof(Dest)) * 3);
     parallel_for(0, count, [&](int lo, int hi) {
         for (int i = lo; i < hi; ++i)
             spk_overscan_canvas(raw, plan.kernel.data(), canvas, uint(i),
@@ -2158,7 +2158,7 @@ void apply_overscan_exposure(const OverscanPlan& plan, std::unique_ptr<double[]>
     add_imprints(plan, raw.get(), width, height, canvas_y, band != nullptr);
 }
 
-void apply_overscan_packed(const OverscanPlan& plan, double* raw, int width, int height, float* out) {
+void apply_overscan_packed(const OverscanPlan& plan, float* raw, int width, int height, float* out) {
     // The kernel already produces float3; keep it packed instead of widening
     // it to double and narrowing it again at the start of Fast halation.
     const int rows = int(plan.layout.canvas_h);
