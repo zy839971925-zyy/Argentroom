@@ -148,7 +148,8 @@ static float penumbra(float d, float r) {
     return 0.5f + (u * sqrt(max(1.0f - u * u, 0.0f)) + asin(u)) * (1.0f / M_PI_F);
 }
 
-static float3 sample_frame(const double* f, float fx, float fy, uint fw, uint fh, uint source_y) {
+template <typename Source>
+static float3 sample_frame(const Source* f, float fx, float fy, uint fw, uint fh, uint source_y) {
     fx = clamp(fx, 0.0f, float(fw) - 1.0f);
     fy = clamp(fy, 0.0f, float(fh) - 1.0f);
     const uint x0 = uint(floor(fx)), y0 = uint(floor(fy));
@@ -164,8 +165,8 @@ static float3 sample_frame(const double* f, float fx, float fy, uint fw, uint fh
 }
 
 // ① + ② + the fog of ③: raw exposure on the film canvas.
-template <typename Dest>
-static void spk_overscan_canvas(const double* frame,
+template <typename Source, typename Dest>
+static void spk_overscan_canvas(const Source* frame,
                                 const float* P,
                                 Dest* out,
                                 uint i, uint offset, uint source_y,

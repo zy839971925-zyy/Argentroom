@@ -113,7 +113,7 @@ struct FilmingParams {
     const OverscanPlan* overscan = nullptr;
     const OverscanBand* overscan_band = nullptr;
     // One bounded Fast exposure into the uncommitted band destination.
-    bool packed_edge_prefix = false;
+    bool packed_exposure = false;
     FastGrainFrame* grain_frame = nullptr;
 
     // Density-curve gamma (scalar broadcast to all three channels).

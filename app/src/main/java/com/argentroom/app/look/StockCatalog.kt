@@ -65,7 +65,9 @@ internal fun stockSpeedLabel(id: String, speed: Double, unit: String): String {
 /** Speed and balance if present; print media have neither. */
 fun StockEntry.specLine(): String =
     listOfNotNull(iso?.let {
-        val rated = groupId == "motion_picture_negative" || portraPushFactor(id) > 1
+        // Double-X is a cinema negative grouped with the silver films.
+        val rated = groupId == "motion_picture_negative" || id == "kodak_double_x_5222" ||
+            portraPushFactor(id) > 1
         stockSpeedLabel(id, it.toDouble(), if (rated) "EI" else "ISO")
     }, balance?.takeIf { it.isNotBlank() })
         .joinToString(" · ")

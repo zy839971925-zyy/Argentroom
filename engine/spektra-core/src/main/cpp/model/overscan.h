@@ -88,7 +88,7 @@ void apply_overscan_exposure(const OverscanPlan& plan, std::unique_ptr<double[]>
                              int& width, int& height, const OverscanBand* band = nullptr);
 // Full metered input to the packed, uncommitted frame. The physical plan
 // already owns the canvas masks; raw and out must be disjoint.
-void apply_overscan_packed(const OverscanPlan& plan, double* raw, int width, int height, float* out);
+void apply_overscan_packed(const OverscanPlan& plan, float* raw, int width, int height, float* out);
 void prepare_overscan_masks(OverscanPlan& plan);
 void overscan_source_rows(const OverscanPlan& plan, int y0, int y1,
                           int& source_y0, int& source_y1);

@@ -184,6 +184,18 @@ for entry in "${TESTS[@]}"; do
   track "$!"
 done
 join_all
+# Reuse the shipping objects on hosted CI only. Paired full-size measurements
+# with identical seeds and boost, forcing the narrow memory fallback as control.
+# Each leg runs in a fresh process. No wall-clock threshold on a shared runner.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_WORKFLOW:-}" == CI &&
+      "${SPK_PARITY_EXTRA_FLAGS:-}" == -O3* ]]; then
+  build "$OUT/edge_host.build" edge_host "$ROOT/tools/perf_lab/edge_host.cpp" "${objects[@]}" -o "$OUT/edge_host"
+  for edge in 1 0; do
+    SPK_BENCH_CANCELLABLE=1 SPK_BENCH_800T=1 SPK_BENCH_NARROW=1 "$OUT/edge_host" "$ASSET" 8192 "$edge"
+    SPK_BENCH_CANCELLABLE=1 SPK_BENCH_800T=1 "$OUT/edge_host" "$ASSET" 8192 "$edge"
+  done
+fi
+
 fail=0
 # --- run --------------------------------------------------------------------
 for entry in "${TESTS[@]}"; do

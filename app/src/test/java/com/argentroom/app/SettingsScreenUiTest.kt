@@ -90,6 +90,13 @@ class SettingsScreenUiTest {
         compose.waitForIdle()
     }
 
+    @Test fun newInstallOffersMaterialAndLetsYouRestoreTheShutter() {
+        val calls = show()
+        compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
+        click(R.string.export_darkroom_animation)
+        assertEquals(listOf(SettingsAction.SetDarkroomAnimation(false)), calls.settings)
+    }
+
     @Test fun glassOffersOpacityAndOneTapBackIntoPermissionReview() {
         val calls = show(base.copy(studioStyle = StudioStyle.GLASS))
         compose.onNodeWithText(str(R.string.screen_settings_theme)).assertDoesNotExist()

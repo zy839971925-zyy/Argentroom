@@ -4,6 +4,7 @@
  */
 #include "kernels/parallel.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -536,9 +537,16 @@ int parallel_num_threads() {
     // Cap to the big-core count. Output is unchanged: the chunk split is a pure
     // function of (count, nthreads) and every worker count is byte-identical.
     const int nbig = parallel_big_core_count();
-    if (nbig > 0) return nbig;
     const unsigned hw = std::thread::hardware_concurrency();
-    return hw == 0 ? 1 : static_cast<int>(hw);
+    int count = nbig > 0 ? nbig : (hw == 0 ? 1 : static_cast<int>(hw));
+#if defined(__ANDROID__)
+    // The app marks export workers at background priority. Leave scheduling
+    // room for input and the foreground app on large devices. Keep previews
+    // and the explicitly configured host harness unchanged.
+    if (g_worker_nice.load(std::memory_order_relaxed) > 0 && hw >= 6)
+        count = std::min(count, static_cast<int>(hw) - 2);
+#endif
+    return count;
 }
 
 int parallel_min_chunk() {

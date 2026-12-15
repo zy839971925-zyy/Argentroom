@@ -12,7 +12,7 @@
 int main(int argc, char** argv) {
     if (argc < 4 || argc > 10) {
         std::fprintf(stderr, "%s ASSETS WIDTH EDGE [gradient|lamp|sky|strip|portrait] "
-                             "[auto|whole|forced] [GRAIN] [FAST] [HEADROOM] [stdout]\n", argv[0]);
+                             "[auto|whole|forced|phone] [GRAIN] [FAST] [HEADROOM] [stdout]\n", argv[0]);
         return 2;
     }
     const int w = std::atoi(argv[2]), edge = std::atoi(argv[3]);
@@ -29,8 +29,14 @@ int main(int argc, char** argv) {
     const int h = w / 4 * 3;
     spk_engine* engine = nullptr;
     if (spk_engine_create(argv[1], &engine) != SPK_OK) return 3;
-    spk_set_whole_frame_pixel_limit(32LL << 20);
+    // Reproduce the shipped 800T highlight settings or force a narrow
+    // fallback. The default remains the historical zero-boost benchmark.
+    const bool boost = std::getenv("SPK_BENCH_800T") != nullptr;
+    const bool cpu = std::getenv("SPK_BENCH_CPU") != nullptr;
+    const bool narrow = std::getenv("SPK_BENCH_NARROW") != nullptr;
+    spk_set_whole_frame_pixel_limit(narrow ? 1 : 32LL << 20);
     if (mode == "forced") spk_set_band_render_limits(1, 220000);
+    else if (mode == "phone") spk_set_band_render_limits(1, 70000);
     else if (mode == "whole") spk_set_band_render_limits(1LL << 30, 0);
     else if (mode != "auto") return 2;
     std::vector<float> rgb(size_t(w) * h * 3);
@@ -59,11 +65,15 @@ int main(int argc, char** argv) {
     p.print_profile = "kodak_2383";
     spk_default_params(&p);
     p.disable_buffer_memos = p.halation_active = p.extended_dynamic_range = 1;
-    p.gpu_export = fast ? SPK_GPU_EXPORT_FAST_NOISE : SPK_GPU_EXPORT_OFF;
+    p.gpu_export = fast && !cpu ? SPK_GPU_EXPORT_FAST_NOISE : SPK_GPU_EXPORT_OFF;
     p.grain_active = p.print_glare_active = grain;
     p.fast_render = fast;
     p.halation_headroom_ev = float(headroom);
-    p.halation_boost_ev = 0;
+    p.halation_boost_ev = boost ? .6f : 0.f;
+    if (boost) {
+        p.halation_boost_range = .35f;
+        p.halation_protect_ev = 3.5f;
+    }
     p.film_format_mm = 56;
     p.overscan_active = edge;
     p.overscan_format = portrait ? "135" : "120_645";
@@ -80,6 +90,8 @@ int main(int argc, char** argv) {
     const char* flag = std::getenv("SPK_BENCH_CANCELLABLE");
     const bool cancellable = flag && std::string(flag) == "1";
     unsigned long long polls = 0;
+    std::fprintf(stderr, "boost=%.1f route=%s narrow=%d\n", p.halation_boost_ev,
+                 p.gpu_export ? "auto" : "cpu", narrow);
     const auto begin = std::chrono::steady_clock::now();
     const auto rc = cancellable ? spk_simulate_cancellable(engine, &src, &p, &out, [](void* value) {
         ++*static_cast<unsigned long long*>(value);
@@ -108,5 +120,11 @@ int main(int argc, char** argv) {
     }
     spk_image_free(&out);
     spk_engine_destroy(engine);
+#ifdef __ANDROID__
+    // The standalone CLI has no Java process lifetime. Exit after engine
+    // cleanup to avoid vendor driver destructors racing static teardown.
+    std::fflush(nullptr);
+    std::_Exit(ok ? 0 : 1);
+#endif
     return ok ? 0 : 4;
 }
