@@ -24,6 +24,9 @@
 #include <new>
 #include <type_traits>
 #include <vector>
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
 
 #include "gpu/vulkan_compute.h"
 #include "kernels/exponential_filter.h"
@@ -1123,6 +1126,55 @@ void fast_expose_planes(const Src& src, int width, int height, const FilmingPara
     });
 }
 
+// Fast physical gates sample float irradiance. Rounding before boost or
+// headroom, however, can amplify a tiny error in the signed halo near black.
+// Hold doubles up to that boundary, then discard each 2 MiB chunk immediately
+// after narrowing. Only a private anonymous mapping may discard whole pages.
+class MeteredExposure {
+public:
+    explicit MeteredExposure(size_t samples) : samples_(samples) {
+#if defined(__linux__)
+        void* p = mmap(nullptr, samples * sizeof(double), PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == MAP_FAILED) throw std::bad_alloc();
+        data_ = static_cast<double*>(p);
+#else
+        data_ = new double[samples];
+#endif
+    }
+    MeteredExposure(const MeteredExposure&) = delete;
+    MeteredExposure& operator=(const MeteredExposure&) = delete;
+    ~MeteredExposure() {
+#if defined(__linux__)
+        munmap(data_, samples_ * sizeof(double));
+#else
+        delete[] data_;
+#endif
+    }
+    double* data() const { return data_; }
+
+    void pack(float* dst) {
+        constexpr size_t block = 1u << 18;
+        const int count = static_cast<int>((samples_ + block - 1) / block);
+        parallel_for_weighted(0, count, block, [&](int lo, int hi) {
+            for (int k = lo; k < hi; ++k) {
+                const size_t start = size_t(k) * block;
+                const size_t end = std::min(start + block, samples_);
+                for (size_t i = start; i < end; ++i) dst[i] = static_cast<float>(data_[i]);
+#if defined(__linux__)
+                // Starts are aligned for both 4 and 16 KiB Android pages.
+                // Failure only defers release to the enclosing munmap.
+                madvise(data_ + start, (end - start) * sizeof(double), MADV_DONTNEED);
+#endif
+            }
+        });
+    }
+
+private:
+    const size_t samples_;
+    double* data_;
+};
+
 template <typename Src>
 void expose_impl(const Src& src, int width, int height,
                  const FilmingParams& params, const NdArray& tc_lut,
@@ -1257,17 +1309,23 @@ void expose_impl(const Src& src, int width, int height,
         std::unique_ptr<float[]> source;
         if (params.overscan) source.reset(new float[size_t(npix) * 3]);
         float* packed = source ? source.get() : log_raw_out;
-        {
+        if (params.halation.boost_ev > 0.0 || headroom_wanted(params.halation)) {
+            MeteredExposure precise(size_t(npix) * 3);
+            {
+                ScopedStage t(STG_FILMING_EXPOSE);
+                expose_to(precise.data());
+            }
+            ScopedStage t(STG_HIGHLIGHT_BOOST);
+            apply_highlight_boost(precise.data(), width, height, params.halation, false);
+            if (headroom_wanted(params.halation)) {
+                const double clip = highlight_boost_max(precise.data(), width, height);
+                apply_highlight_headroom(precise.data(), width, height, params.halation,
+                                         clip, params.pixel_size_um);
+            }
+            precise.pack(packed);
+        } else {
             ScopedStage t(STG_FILMING_EXPOSE);
             expose_to(packed);
-        }
-        {
-            ScopedStage t(STG_HIGHLIGHT_BOOST);
-            apply_highlight_boost_f32(packed, width, height, params.halation);
-            if (headroom_wanted(params.halation)) {
-                const double clip = highlight_boost_max_f32(packed, width, height);
-                apply_highlight_headroom(packed, width, height, params.halation, clip, params.pixel_size_um);
-            }
         }
         if (params.overscan) {
             const auto& edge = *params.overscan;

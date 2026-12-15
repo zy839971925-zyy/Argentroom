@@ -126,7 +126,6 @@ struct HalationParams {
 double highlight_boost_max(const double* raw, int w, int h);
 // Same reduction on an f32 device readback, without a widened RGB plane.
 double highlight_boost_max_f32(const float* raw, int w, int h);
-void apply_highlight_boost_f32(float* raw, int w, int h, const HalationParams& params);
 
 void apply_highlight_boost(double* raw, int w, int h, const HalationParams& params,
                            bool allow_gpu = false);
