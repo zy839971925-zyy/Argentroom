@@ -41,6 +41,20 @@ class ExportGradeBitmapTest {
     private fun pixels(b: Bitmap) =
         ByteBuffer.allocate(b.byteCount).also { b.copyPixelsToBuffer(it) }.array()
 
+    @Test fun releaseBenchmarkDescriptorKeepsTheUnstyledGrade() {
+        val cs = ColorSpace.SRGB
+        val legacy = image(cs).use { simResultToBitmapGraded(it, true, 11f, -7f, 5f, emptyList(), null) }
+        val explicit = image(cs).use {
+            simResultToBitmapGraded(it, true, 11f, -7f, 5f, emptyList(), null, filmicLc = false)
+        }
+        try {
+            org.junit.Assert.assertArrayEquals(pixels(legacy), pixels(explicit))
+        } finally {
+            legacy.recycle()
+            explicit.recycle()
+        }
+    }
+
     @Test fun communityLookReachesTheSamePackedPhotoOnBothPaths() = runBlocking {
         val cs = ColorSpace.SRGB
         val masks = listOf(LocalAdjustment(Mask(invert = true), TierADelta(shadows = 21f, texture = 9f)))

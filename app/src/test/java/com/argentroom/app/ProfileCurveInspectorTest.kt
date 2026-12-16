@@ -4,14 +4,17 @@ package com.argentroom.app
 import android.graphics.Bitmap
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.argentroom.app.look.*
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.ui.SpektraTheme
@@ -35,12 +38,13 @@ class ProfileCurveInspectorTest {
     private fun read(id: String) = requireNotNull(loadProfileCurves(ctx, id)) { id }
     private fun tag(name: String) = compose.onNodeWithTag("curve.$name", useUnmergedTree = true)
 
-    private fun mount(id: String, scale: Float = 1f) {
+    private fun mount(id: String, scale: Float = 1f, direction: LayoutDirection = LayoutDirection.Ltr) {
         val data = read(id)
         compose.setContent {
             SpektraTheme(dark = true, dynamicColor = false) {
                 CompositionLocalProvider(
                     LocalDensity provides Density(1f, scale),
+                    LocalLayoutDirection provides direction,
                     LocalSpReduceMotion provides (scale > 1f),
                 ) {
                     Surface { CurveContent(data, data.profileName) }
@@ -156,6 +160,24 @@ class ProfileCurveInspectorTest {
         tag("spectral_density.value.2").assertTextEquals("0.000228")
         set("spectral_density", 380f)
         for (i in 0..2) tag("spectral_density.value.$i").assertTextEquals("—")
+    }
+
+    @Test fun rtlMirrorsTheChartButNotItsPhysicalWavelengths() {
+        mount("kodak_2383", direction = LayoutDirection.Rtl)
+        val plot = tag("sensitivity").performScrollTo()
+        val chart = plot.fetchSemanticsNode()
+        assertEquals(LayoutDirection.Rtl, chart.layoutInfo.layoutDirection)
+        val bottom = chart.positionInRoot.y + chart.size.height
+        fun tick(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true)
+            .fetchSemanticsNodes().single { kotlin.math.abs(it.positionInRoot.y - bottom) < 1f }
+        val low = tick("380")
+        val high = tick("780")
+        assertEquals(chart.positionInRoot.x, low.positionInRoot.x, 1f)
+        assertEquals(chart.positionInRoot.x + chart.size.width, high.positionInRoot.x + high.size.width, 1f)
+        plot.performTouchInput { click(Offset(1f, centerY)) }
+        tag("sensitivity.x").assertTextEquals("380 nm")
+        plot.performTouchInput { click(Offset(width - 1f, centerY)) }
+        tag("sensitivity.x").assertTextEquals("780 nm")
     }
 
     @Test fun paperHasNoRebateAndAGestureChangesTheActualCursor() {

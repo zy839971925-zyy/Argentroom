@@ -159,7 +159,21 @@ fun simResultToBitmapGraded(
     gamutCompress: Float,
     localAdjustments: List<LocalAdjustment> = emptyList(),
     cancellation: RenderCancellation? = null,
-    filmicLc: Boolean = false,
+): Bitmap = simResultToBitmapGraded(
+    res, cctfEncoded, saturation, vibrance, gamutCompress, localAdjustments, cancellation, filmicLc = false,
+)
+
+// Preserve the seven-argument descriptor and default bridge used by the
+// release benchmark APK. Only callers opting into the display look bind here.
+fun simResultToBitmapGraded(
+    res: SimResult,
+    cctfEncoded: Boolean,
+    saturation: Float,
+    vibrance: Float,
+    gamutCompress: Float,
+    localAdjustments: List<LocalAdjustment> = emptyList(),
+    cancellation: RenderCancellation? = null,
+    filmicLc: Boolean,
 ): Bitmap = res.acquireDataLease().use { lease ->
     val data = lease.data
     gradeBufferToBitmap(

@@ -17,7 +17,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -191,9 +190,9 @@ internal fun CurvePlot(
                 modifier = Modifier.testTag("$tag.x"),
             )
         }
-        // The increasing scientific axis and its numeric ticks read from left
-        // to right even when the surrounding prose uses a mirrored layout.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        // Mirror the chart furniture. Canvas and pointer positions are
+        // physical coordinates, so keep the numeric ticks attached to them.
+        LocalLayoutDirection.current.let { direction ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val height = 174.dp
                 Column(Modifier.height(height), verticalArrangement = Arrangement.SpaceBetween) {
@@ -301,8 +300,9 @@ internal fun CurvePlot(
                             },
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(display(lowest), style = MaterialTheme.typography.labelSmall, color = axis)
-                        Text(display(highest), style = MaterialTheme.typography.labelSmall, color = axis)
+                        val rtl = direction == LayoutDirection.Rtl
+                        Text(display(if (rtl) highest else lowest), style = MaterialTheme.typography.labelSmall, color = axis)
+                        Text(display(if (rtl) lowest else highest), style = MaterialTheme.typography.labelSmall, color = axis)
                     }
                 }
             }
