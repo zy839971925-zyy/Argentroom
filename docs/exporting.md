@@ -42,6 +42,11 @@ It can still reuse the rendered pixels and scene data. To test your phone, run t
 [synthetic JPEG/R round trip](../tools/baseline/README.md#check-the-ultra-hdr-file-not-just-the-in-memory-map)
 and [check a saved file](../tools/baseline/README.md#check-a-saved-file) separately.
 
+The gain map follows the chosen anti-halation backing. On 800T, **Follow film**
+uses a wider reflection than the generic **High** override, which is a different
+model. See [gain maps and location-safe sharing](OUTPUT_HANDOFF.md) for the
+approximation and repeatable checks.
+
 ### What the file keeps
 
 | Finished output | Final size limit, output sharpening and added frame | Original camera tags |

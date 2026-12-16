@@ -152,17 +152,16 @@ internal fun rememberEditorExportActions(
     // export with the last-used choices (no sheet) and share the result when it lands.
     fun shareExportIfAllowed() {
         if (!canOpen()) return
-        exportVm.respectLocationOptOut(AppSettings.from(ctx).exportKeepGps)
-        val current = exportVm.current
-        val last = current.lastShare
-        if (current.done && last != null) {
+        val presets = exportPresetVm.uiState.value
+        val last = exportVm.savedShareOrRequestRender(
+            AppSettings.from(ctx).exportKeepGps, presets.lastUsedPreset,
+        )
+        if (last != null) {
             if (!shareExportedFile(ctx, last.first, last.second)) {
                 status = ctx.getString(R.string.editor_status_no_share_target)
             }
             return
         }
-        val presets = exportPresetVm.uiState.value
-        exportVm.onAction(ExportAction.ShareWhenDone(presets.lastUsedPreset))
         launchEditorExport(presets, rememberPreset = false)
         // Nothing started (a permission or settings check stopped it): drop the request so a
         // later plain export does not open the share sheet.

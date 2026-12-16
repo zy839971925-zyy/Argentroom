@@ -152,6 +152,19 @@ internal class ExportViewModel : ViewModel() {
         return true
     }
 
+    /**
+     * Called after the toolbar has checked the source and idle state. Only a
+     * still-current, permitted file can take the fast path. Otherwise the
+     * caller must export using the current choices, not the old URI or MIME.
+     */
+    fun savedShareOrRequestRender(locationAllowed: Boolean, lastUsed: ExportPreset?): Pair<String, String>? {
+        respectLocationOptOut(locationAllowed)
+        val state = current
+        if (state.done && state.lastShare != null) return state.lastShare
+        onAction(ExportAction.ShareWhenDone(lastUsed))
+        return null
+    }
+
     /** Claim a share intent only for the exact file whose handoff is on screen. */
     fun claimResult(file: Pair<String, String>, locationAllowed: Boolean): ExportHandoff {
         val state = current
