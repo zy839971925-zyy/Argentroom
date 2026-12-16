@@ -272,7 +272,16 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
     }
     // Halation sets the original band width. DIR needs a much smaller
     // footprint, with the same coarse grid origin at every pyramid level.
+    // The filter reads a wider halo than the caller consumes. Keep its
+    // original write span independent: producing density in the unused
+    // apron touches three more floats per pixel while four DIR planes
+    // are still live. Mixed grain and other full-plane readers deliberately
+    // request the entire output; preserve that contract and invalid-range
+    // fallback. The origin of all downsampled filter cells is unchanged.
+    const bool window = need_row_begin >= 0 && need_row_begin < need_row_end && need_row_end <= h;
+    int first = 0, last = h;
     if (need_row_begin > 0 || need_row_end >= 0) {
+        const int requested_begin = need_row_begin, requested_end = need_row_end;
         // A gate can start on any canvas row. An origin rounded relative to
         // this band shifts every downsampled DIR level. Derive the support
         // in physical canvas coordinates when the band contains all of it.
@@ -292,6 +301,8 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
         log_raw += off;
         density_out += off;
         h = need_row_end - need_row_begin;
+        first = window ? requested_begin - need_row_begin : 0;
+        last = window ? requested_end - need_row_begin : h;
     }
     const size_t np = static_cast<size_t>(w) * h;
     const int npix = static_cast<int>(np);
@@ -328,8 +339,12 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
                          static_cast<float>(M[6]), static_cast<float>(M[7]), static_cast<float>(M[8])};
     const float shift = static_cast<float>(dir.high_exposure_couplers_shift);
     const float dm[3] = {static_cast<float>(dmax[0]), static_cast<float>(dmax[1]), static_cast<float>(dmax[2])};
-    std::unique_ptr<float[]> cb(new float[np * 3]);
-    float* C[3] = {cb.get(), cb.get() + np, cb.get() + 2 * np};
+    // Filtering writes C0 to the spare plane, then C1 to C0 and C2 to C1.
+    // C2's original storage is no longer needed at writeback. Keep it in a
+    // separate allocation so the peak is not tied to density_out's pages.
+    std::unique_ptr<float[]> cb(new float[np * 2]);
+    std::unique_ptr<float[]> last_input(new float[np]);
+    float* C[3] = {cb.get(), cb.get() + np, last_input.get()};
     parallel_for(0, npix, [&](int lo, int hi) {
         for (int p = lo; p < hi; ++p) {
             float sv[3];
@@ -352,8 +367,9 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
             fast_dir_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), scratch);
             std::swap(C[c], scratch);
         }
+        last_input.reset();  // scratch is the only alias left; no dereference after this point.
     }
-    parallel_for(0, npix, [&](int lo, int hi) {
+    parallel_for(first * w, last * w, [&](int lo, int hi) {
         for (int p = lo; p < hi; ++p)
             for (int c = 0; c < 3; ++c)
                 density_out[static_cast<size_t>(p) * 3 + c] =

@@ -247,6 +247,7 @@ internal fun SpRulerRow(
     step: Double? = null,
     enabled: Boolean = true,
     @androidx.annotation.StringRes help: Int? = null,
+    controlId: String? = null,
 ) {
     var helpOpen by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Double?>(null) }
@@ -273,6 +274,7 @@ internal fun SpRulerRow(
             SpHelpLabel(title, help, helpOpen, { helpOpen = !helpOpen }, Modifier.weight(1f))
             Box(
                 Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
+                    .spControlId(controlId?.let { it + "_value" })
                     .drawBehind {
                         val fraction = SpControlFeedback.fraction(markTarget, mark.value, reduce)
                         if (fraction > 0f) {
@@ -302,7 +304,7 @@ internal fun SpRulerRow(
             onDragging = { dragging -> if (!dragging) preview = null; onInteraction(dragging) },
             onReset = { preview = null; onReset() },
             // The whole strip takes the horizontal drag: no need to hit a tick.
-            modifier = Modifier.fillMaxWidth().height(SpDesign.hitSize)
+            modifier = Modifier.fillMaxWidth().height(SpDesign.hitSize).spControlId(controlId)
                 .semantics {
                     contentDescription = title
                     stateDescription = formatFixed(shown, fractionDigits)

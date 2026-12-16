@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -86,6 +88,7 @@ class ExportSheetUiTest {
     // handle carries the accessibility Dismiss action, which is also what TalkBack offers.
     @Test fun sheetDismissActionDismissesWithoutExporting() {
         val calls = show()
+        compose.onNodeWithTag("ar_export_sheet").assertIsDisplayed()
         compose.onNodeWithText(str(R.string.tool_cancel)).assertDoesNotExist()
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
             .onFirst()

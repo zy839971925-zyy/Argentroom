@@ -14,6 +14,7 @@ import androidx.camera.core.ImageCapture
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.animateFloatAsState
@@ -58,7 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
+import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -262,8 +266,18 @@ internal fun Shutter(
         else stringResource(R.string.spcam_shutter)
     val input = remember { MutableInteractionSource() }
     val down by input.collectIsPressedAsState()
+    // The same clickable owns the event. No interceptor, pointer delay
+    // or render callback is introduced by the off-centre mechanical travel.
+    val tactile = LocalStudioChrome.current.refract && !reduceMotion && countdown == 0
+    var point by remember { mutableStateOf(Offset.Unspecified) }
+    LaunchedEffect(input, tactile) {
+        point = Offset.Unspecified
+        if (tactile) input.interactions.collect {
+            if (it is PressInteraction.Press) point = it.pressPosition
+        }
+    }
     val travel by animateFloatAsState(
-        if (down) .84f else if (busy) .91f else 1f,
+        when { reduceMotion -> 1f; down -> .925f; busy -> .97f; else -> 1f },
         if (reduceMotion) tween(0) else SpMotion.easeOut(if (down) 80 else 170),
         label = "driveTravel",
     )
@@ -274,12 +288,27 @@ internal fun Shutter(
             .clickable(interactionSource = input, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = title }
             .graphicsLayer { alpha = if (enabled || busy) 1f else 0.45f }
-            .shutterBezel(busy || countdown > 0),
+            .shutterBezel(busy || countdown > 0 || (reduceMotion && down)),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier.size(if (countdown > 0) 27.dp else 58.dp)
-                .graphicsLayer { scaleX = travel; scaleY = travel }
+                .graphicsLayer {
+                    scaleX = travel
+                    scaleY = travel
+                    val sink = ((1f - travel) / .075f).coerceIn(0f, 1f)
+                    translationY = 1.6.dp.toPx() * sink
+                    val press = point
+                    if (tactile && press.isSpecified && press.x.isFinite() && press.y.isFinite()) {
+                        val middle = 42.dp.toPx()
+                        cameraDistance = 640.dp.toPx()
+                        rotationX = 5f * sink * ((press.y - middle) / middle).coerceIn(-1f, 1f)
+                        rotationY = -5f * sink * ((press.x - middle) / middle).coerceIn(-1f, 1f)
+                    } else {
+                        rotationX = 0f
+                        rotationY = 0f
+                    }
+                }
                 .clip(if (countdown > 0) RoundedCornerShape(6.dp) else CircleShape)
                 .shutterFace(busy || countdown > 0),
         )

@@ -153,7 +153,8 @@ internal fun SpEditorTopBar(
                 Row(Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
                     if (exportVisible) SpChromeButton(
                         spS(R.string.sp_export), SpGlyph.EXPORT,
-                        modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT),
+                        modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT)
+                            .spControlId("ar_editor_export"),
                         enabled = exportEnabled, onClick = onExport,
                     )
                     SpChromeButton(
@@ -598,8 +599,8 @@ internal fun SpPhoneEditorBody(
                                     },
                                 ) { st ->
                                     Column(
-                                        Modifier.fillMaxSize().spIndexedScroll()
-                                            .padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
+                                        Modifier.fillMaxSize().spControlId(if (st == SpStage.FILM) "ar_film_panel" else null)
+                                            .spIndexedScroll().padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
                                     ) {
                                         // Android stage bodies must not fall back to black on dark glass.
                                         CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides SpStyle.primary) {

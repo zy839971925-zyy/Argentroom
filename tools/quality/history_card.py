@@ -51,7 +51,13 @@ def checked(run, pixels):
         pair = saved["traces"]
         require([p["pass"] for p in pair] == [0, 1] and pair[0]["hash"] == pair[1]["hash"],
                 "Missing or inconsistent cold and warm pair")
+        bands_at_start = 0
         for p in pair:
+            # spk_band_render_bands() counts the entire process. A warm
+            # render does not repeat the bands used by the cold render.
+            require(type(p["bands"]) is int and p["bands"] >= bands_at_start, "Invalid process band count")
+            bands = p["bands"] - bands_at_start
+            bands_at_start = p["bands"]
             trace = p["trace"]
             require(trace["native_outcome"] == "ok" and trace["schema"] == "spk.stage_timings.v1"
                     and p["polls"] > 0, "Incomplete traces")
@@ -70,7 +76,7 @@ def checked(run, pixels):
             # Wall times are inclusive of child timers, not CPU seconds. Do
             # not assign elapsed time outside timed scopes to a named stage.
             stages.append(dict(width=w, height=h, texture=data["texture"], version=tag, order=i + 1,
-                               state=("cold", "warm")[p["pass"]], bands=p["bands"],
+                               state=("cold", "warm")[p["pass"]], bands=bands,
                                wall_ms=trace["wall_ms"], top_level_ms=trace["top_level_ms"],
                                **{k + "_ms": v for k, v in timing.items() if k not in nested},
                                **{parent + "_includes_" + k + "_ms": timing[k] for k, parent in nested.items()}))
@@ -111,7 +117,23 @@ def checked(run, pixels):
     # The source scene, binaries, harness and recipe must be identical
     # across the grid. Only the unscaled crop and grain state may vary.
     common = {k: v for k, v in data.items() if k not in ("photo", "texture")}
-    common.update(source_sha256=photo["source_sha256"], decoded=photo["full_decoded_sha256"])
+    # photo_pair.decode adds the parent digest and origin only when cropping.
+    # Never substitute a crop's digest for its missing parent.
+    is_full = (w, h) == (5856, 3909)
+    if is_full:
+        require("crop_left" not in photo and "crop_top" not in photo and
+                photo.get("full_decoded_sha256", photo["decoded_sha256"]) == photo["decoded_sha256"],
+                "Invalid full-frame identity")
+        parent = photo["decoded_sha256"]
+    else:
+        require((w, h) in {(3840, 2160), (384, 256)} and
+                (photo.get("crop_left"), photo.get("crop_top")) == ((5856-w)//2, (3909-h)//2),
+                "Not the recorded centre crop")
+        parent = photo.get("full_decoded_sha256")
+    for token in (photo["source_sha256"], parent, photo["decoded_sha256"]):
+        require(isinstance(token, str) and len(token) == 64 and
+                all(c in "0123456789abcdef" for c in token), "Malformed image identity")
+    common.update(source_sha256=photo["source_sha256"], decoded=parent, space=photo["colour_space"])
     return report, common, photo["decoded_sha256"], stages
 
 

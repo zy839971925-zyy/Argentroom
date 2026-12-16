@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -62,6 +63,11 @@ internal fun CameraLightbox(
     var originalSelected by remember(shot.id) { mutableStateOf(false) }
     val usingOriginal = print == null || (originalSelected && original != null)
     val current = (if (usingOriginal) original else print) ?: return
+    // Keep the mount stable if a differently cropped developed DNG
+    // arrives. Fit the actual exposure; never reserve a portrait-sized
+    // black slot for a landscape negative.
+    val negative = original ?: current
+    val aspect = negative.width.toFloat() / negative.height
     val caption = stringResource(if (usingOriginal) R.string.camera_drive_camera_thumb else R.string.camera_drive_print_thumb)
     var lifted by remember(shot.id) { mutableStateOf(reduced) }
     val focus = remember { FocusRequester() }
@@ -88,7 +94,7 @@ internal fun CameraLightbox(
         Column(
             Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(12.dp)
-                .widthIn(max = 380.dp).heightIn(max = 564.dp).fillMaxSize()
+                .widthIn(max = 380.dp).heightIn(max = 564.dp).fillMaxWidth()
                 .graphicsLayer {
                     alpha = appearance
                     scaleX = .96f + .04f * appearance
@@ -114,18 +120,32 @@ internal fun CameraLightbox(
                     )
                 }
             }
-            Crossfade(
-                current, Modifier.weight(1f).fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp)).background(SpStyle.ink)
-                    .border(1.dp, SpStyle.primary.copy(.14f), RoundedCornerShape(4.dp))
-                    .padding(6.dp),
-                if (reduced) tween(0) else tween(185, easing = SpMotion.EaseOut),
-                label = "contactSheetPrint",
-            ) { bitmap ->
-                Image(
-                    bitmap, caption, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                    filterQuality = FilterQuality.Medium,
-                )
+            BoxWithConstraints(
+                Modifier.weight(1f, fill = false).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val mat = 6.dp
+                val border = mat * 2
+                val w = minOf(maxWidth - border, (maxHeight - border) * aspect).coerceAtLeast(0.dp)
+                if (w > 0.dp) {
+                    val corners = RoundedCornerShape(5.dp)
+                    Crossfade(
+                        current,
+                        Modifier.size(w + border, w / aspect + border)
+                            .clip(corners).background(SpStyle.ink)
+                            .border(1.dp, SpStyle.primary.copy(.16f), corners)
+                            .padding(mat)
+                            // Announce one frame, not both during a crossfade.
+                            .semantics { contentDescription = caption },
+                        if (reduced) tween(0) else tween(185, easing = SpMotion.EaseOut),
+                        label = "contactSheetPrint",
+                    ) { bitmap ->
+                        Image(
+                            bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.Medium,
+                        )
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 for (source in listOf(true, false)) {
@@ -133,8 +153,9 @@ internal fun CameraLightbox(
                     val enabled = if (source) original != null else print != null
                     val selected = source == usingOriginal
                     Box(
-                        Modifier.weight(1f).heightIn(min = SpDesign.hitSize)
+                        Modifier.weight(1f).padding(vertical = 3.dp).heightIn(min = SpDesign.hitSize)
                             .clip(RoundedCornerShape(12.dp))
+                            .background((if (selected) SpStyle.accent else SpStyle.primary).copy(if (selected) .094f else 0f))
                             .selectable(selected = selected, enabled = enabled, role = Role.Tab) { originalSelected = source },
                         contentAlignment = Alignment.Center,
                     ) {

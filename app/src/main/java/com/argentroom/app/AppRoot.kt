@@ -360,12 +360,13 @@ internal fun AppRoot(
     var showGuide by rememberSaveable { mutableStateOf(false) }
     val showSetup = firstRun || reviewAccess
     val heldShortcut = remember { mutableStateOf<LauncherShortcut?>(null) }
-    // Quick help ("Show me"): the More menu opens it, and it opens once by itself the first
-    // time the editor is shown after onboarding.
+    // The More menu offers help on demand. A first-use guide never opens
+    // another modal on top of the first photograph.
     val quickHelp = remember { QuickHelpState() }
     val backStack = key(navigationProcessKey) { rememberNavBackStack(EditorRoute, LibraryRoute) }
     val currentRoute = backStack.lastOrNull() ?: LibraryRoute
     var galleryLaunch by remember { mutableIntStateOf(0) }
+    val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     val screen = currentRoute.screen
     val inDarkroom = screen == Screen.EDITOR || screen == Screen.CAMERA
     StudioBarContrast(dark = inDarkroom || MaterialTheme.colorScheme.surface.luminance() < .5f)
@@ -663,10 +664,9 @@ internal fun AppRoot(
                     }
                 }
                 entry<LibraryRoute> {
-                    // Start the first listing only after Android's answer. No hidden loading,
+                    // Start the first listing only after First light. No hidden loading,
                     // duplicate access prompt or stale empty gallery beneath the setup page.
                     if (firstRun) return@entry
-                    val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
                     // Scoped to this entry (#453): cleared when the Library is popped. Its
                     // writes run on the app's process scope, so leaving never cuts one short.
                     val libraryVm: LibraryViewModel =
@@ -749,13 +749,32 @@ internal fun AppRoot(
                 reviewAccess = false
             }
             StudioModal(finish) {
-                StudioSetup(
-                    firstRun = firstRun,
-                    style = settingsUi.studioStyle,
-                    onStyle = { onSettingsAction(SettingsAction.SetStudioStyle(it)) },
+                if (firstRun) {
+                    // The guide is over the existing stack. Prefer a pending
+                    // Android share, VIEW or shortcut even if it arrived in
+                    // the same frame as a tap on the guide.
+                    fun fromHome() = firstRun && backStack.lastOrNull() == LibraryRoute &&
+                        incomingImageIntent.value == null && incomingShareBatch.value == null &&
+                        launcherShortcut.value == null
+                    fun begin(action: () -> Unit) {
+                        val ready = fromHome()
+                        finish()
+                        if (ready) action()
+                    }
+                    val home = fromHome()
+                    WelcomeFlow(
+                        onFinish = finish,
+                        onPick = if (home) ({
+                            begin { launcherShortcut.value = LauncherShortcut.OPEN_PHOTO }
+                        }) else null,
+                        onCamera = if (home && hasCamera) ({
+                            begin { push(CameraRoute) }
+                        }) else null,
+                    )
+                } else StudioSetup(
                     onRequested = { requested ->
-                        // A denial here is an answer too. Do not ask again on the first
-                        // Export tap or automatically when the camera opens.
+                        // An explicit review in Settings is an answer too.
+                        // Do not prompt again on entry to camera or export.
                         if (android.Manifest.permission.POST_NOTIFICATIONS in requested) {
                             settings.askedNotificationPermission = true
                         }

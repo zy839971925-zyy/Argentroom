@@ -7,10 +7,8 @@
  * layout, choosing a look, key tools, RAW white balance, non-destructive editing,
  * exporting, tips, and credits. Edge-to-edge safe via windowInsetsPadding(systemBars).
  *
- * Shown from two places:
- *   1. AboutScreen — via local `showHowTo` state inside that composable.
- *   2. WelcomeFlow — via local `showHowTo` state on the last onboarding page.
- * Neither caller needs a parameter change — no MainActivity dependency.
+ * The host owns navigation from Settings or the full-screen route. About
+ * can also open this guide locally. First light is a separate rehearsal.
  */
 package com.argentroom.app.settings
 
@@ -62,8 +60,7 @@ import androidx.compose.runtime.remember
  * Full-screen "How to use this app" guide.
  *
  * Self-contained: no NavController, no MainActivity internals. The back affordance is
- * provided by the [onBack] lambda; callers (AboutScreen, WelcomeFlow) manage
- * show/hide via a local [androidx.compose.runtime.mutableStateOf] boolean.
+ * provided by the optional [onBack] lambda when embedded by AboutScreen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,7 +68,7 @@ fun HowToUseScreen(onBack: (() -> Unit)?) {
     val ctx = LocalContext.current
 
     // System back dismisses the guide (mirrors the top-bar Back button) instead of
-    // falling through to the host — which could pop the whole app from onboarding.
+    // falling through to the host while the guide is open inside About.
     // With no onBack the host owns navigation, so the host owns Back too.
     if (onBack != null) BackHandler { onBack() }
 

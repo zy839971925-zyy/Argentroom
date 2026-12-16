@@ -28,7 +28,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -44,7 +43,10 @@ import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.spClickable
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 internal val HOOD_RAIL = 11.dp
 
@@ -175,39 +177,82 @@ internal fun FrameMask(square: Boolean, enabled: Boolean, rotation: Float, reduc
     }
 }
 
+/**
+ * A turned metal ring, lit by a wide softbox and a narrow kick light.
+ * The normal of the bevel varies around its axis. Sample that response
+ * once when the button size changes, not on every press or camera frame.
+ * The optical path never samples the finder, stores textures or runs a
+ * frame callback. Marks are three batched paths, not 60 rotated canvases.
+ */
 internal fun Modifier.shutterBezel(engaged: Boolean): Modifier = drawWithCache {
     val silver = SpStyle.primary
     val graphite = SpStyle.ink
-    val etched = silver.copy(alpha = .5f)
-    val lip = Brush.sweepGradient(
-        listOf(.44f, .15f, .76f, .23f, .3f, .81f, .13f, .49f, .44f).map { lerp(graphite, silver, it) },
-    )
-    val steel = Brush.verticalGradient(listOf(lerp(graphite, silver, .25f), graphite))
     val edge = size.minDimension * .49f
-    val hair = .75.dp.toPx().coerceAtLeast(1f)
+    val hair = .7.dp.toPx().coerceAtLeast(1f)
+
+    val axis = Offset(size.width * .5f, size.height * .5f)
+    fun steel(phase: Double) = Brush.sweepGradient(
+        List(65) { i ->
+            val angle = 2 * PI * (i % 64) / 64 + phase
+            val x = cos(angle)
+            val y = sin(angle)
+            // The broad reflection shows shape even at low brightness.
+            val key = .32 / (1.32 + .60*x + .80*y)
+            val fill = .074 / (1.074 - .80*x - .60*y)
+            val rim = .082 / (1.082 - .28*x + .96*y)
+            val light = .19 + .15*(1.0-y) + .46*key*key + .62*fill*fill + .26*rim*rim
+            lerp(graphite, silver, light.coerceIn(.0, 1.0).toFloat())
+        },
+        axis,
+    )
+    val lip = steel(0.0)
+    val returnFace = steel(PI)
+    val well = Brush.verticalGradient(
+        listOf(lerp(graphite, silver, .34f), lerp(graphite, silver, .18f), graphite),
+    )
+    val minor = Path()
+    val major = Path()
+    val index = Path()
+    repeat(60) { i ->
+        val t = 2 * PI * i / 60.0
+        val normal = Offset(sin(t).toFloat(), -cos(t).toFloat())
+        val near = axis + normal * (edge - 2.6.dp.toPx())
+        val far = near - normal * (if (i % 5 == 0) 3.4f else 1.8f).dp.toPx()
+        val path = when { i == 0 -> index; i % 5 == 0 -> major; else -> minor }
+        path.moveTo(near.x, near.y)
+        path.lineTo(far.x, far.y)
+    }
+    val etch = Stroke(hair)
+    val datum = Stroke(hair * 1.6f)
+    val core = edge - 8.5.dp.toPx()
     onDrawBehind {
+        if (core < hair) return@onDrawBehind
         drawCircle(lip, edge)
-        drawCircle(steel, edge - 1.3.dp.toPx())
-        drawCircle(graphite, edge - 6.2.dp.toPx())
-        repeat(60) { i ->
-            rotate(i * 6f) {
-                val anchor = center - Offset(0f, edge - 2.dp.toPx())
-                val major = i % 5 == 0
-                val color = if (i == 0 || (engaged && major)) SpStyle.accent else etched
-                drawLine(color, anchor, anchor + Offset(0f, (if (major) 3.3f else 1.7f).dp.toPx()), hair)
-            }
-        }
-        drawCircle(lip, edge - 8.2.dp.toPx(), style = Stroke(1.dp.toPx()))
+        drawCircle(well, edge - 1.55.dp.toPx())
+        drawPath(minor, silver.copy(alpha = .37f), style = etch)
+        drawPath(major, if (engaged) SpStyle.accent else silver.copy(alpha = .81f), style = etch)
+        drawPath(index, SpStyle.accent, style = datum)
+        drawCircle(returnFace, core + 1.6.dp.toPx())
+        drawCircle(graphite, core)
     }
 }
 
 internal fun Modifier.shutterFace(engaged: Boolean): Modifier = drawWithCache {
     val enamel = if (engaged) SpStyle.accent else SpStyle.primary
     val highlight = lerp(enamel, SpStyle.primary, .31f)
-    val shadow = lerp(enamel, SpStyle.ink, .23f)
-    val curve = Brush.radialGradient(
-        listOf(highlight, enamel, shadow), center = Offset(size.width * .38f, size.height * .21f),
-        radius = size.width * .91f,
+    val shadow = lerp(enamel, SpStyle.ink, .28f)
+    val wall = Brush.linearGradient(
+        listOf(SpStyle.primary, enamel, shadow, lerp(shadow, SpStyle.ink, .24f)),
     )
-    onDrawBehind { drawRect(curve) }
+    val curve = Brush.radialGradient(
+        0f to highlight, .52f to enamel, .87f to lerp(enamel, shadow, .44f), 1f to shadow,
+        center = Offset(size.width * .35f, size.height * .27f), radius = size.width * .86f,
+    )
+    val radius = size.minDimension * .5f
+    val bevel = 1.8.dp.toPx().coerceAtMost(radius * .09f)
+    onDrawBehind {
+        drawRect(wall)
+        if (engaged && size.minDimension < 36.dp.toPx()) return@onDrawBehind
+        drawCircle(curve, radius - bevel, center - Offset(0f, bevel * .26f))
+    }
 }

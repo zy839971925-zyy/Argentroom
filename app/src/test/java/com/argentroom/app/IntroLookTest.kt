@@ -1,46 +1,165 @@
-/*
- * Argentroom for Android — the intro's illustrative film looks. GPLv3.
- * Film modeling powered by spektrafilm.
- */
+// Argentroom · production controls in the first-light rehearsal. GPLv3.
+// These replace checks on the removed illustration's synthetic colour matrices.
 package com.argentroom.app
 
-import com.argentroom.app.settings.*
-import org.junit.Assert.assertEquals
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import com.argentroom.app.settings.StudioStyle
+import com.argentroom.app.settings.WelcomeFlow
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpText
+import com.argentroom.app.ui.SpektraTheme
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w390dp-h844dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class IntroLookTest {
+    @get:Rule(order = 0) val hostActivity = ComposeHostActivityRule()
+    @get:Rule(order = 1) val compose = createComposeRule()
+    private val res get() = RuntimeEnvironment.getApplication().resources
+    private val calls = mutableListOf<String>()
+    private fun text(id: Int) = compose.onNodeWithText(res.getString(id))
+    private fun label(name: String) = compose.onNodeWithTag("first_light.$name")
 
-    /** Applies a 4x5 colour matrix (0..255 offsets) to an RGB triple in 0..255. */
-    private fun apply(m: FloatArray, r: Float, g: Float, b: Float): FloatArray =
-        FloatArray(3) { row -> m[row * 5] * r + m[row * 5 + 1] * g + m[row * 5 + 2] * b + m[row * 5 + 4] }
+    @Before fun bind() = SpText.bind(res)
 
-    @Test
-    fun neutralSettings_areIdentity() {
-        val m = lookMatrix(saturation = 1f, contrast = 1f).values
-        val out = apply(m, 200f, 90f, 30f)
-        assertEquals(200f, out[0], 1e-3f)
-        assertEquals(90f, out[1], 1e-3f)
-        assertEquals(30f, out[2], 1e-3f)
-        assertEquals(1f, m[18], 0f)
+    private fun mount(
+        font: Float = 1f, camera: Boolean = true, canOpen: Boolean = true,
+        reduce: Boolean = true, style: StudioStyle = StudioStyle.GLASS,
+    ) {
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f, font),
+                LocalSpReduceMotion provides reduce,
+            ) {
+                SpektraTheme(dark = false, dynamicColor = false, studioStyle = style) {
+                    WelcomeFlow(
+                        onFinish = { calls.add("finish") },
+                        onPick = if (canOpen) ({ calls.add("pick") }) else null,
+                        onCamera = if (camera && canOpen) ({ calls.add("camera") }) else null,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription(res.getString(R.string.guide_neon))
+                .fetchSemanticsNodes().size == 1
+        }
+        compose.waitForIdle()
+        assertTrue("The demo must not launch anything on entry", calls.isEmpty())
+    }
+
+    private fun proof(name: String) {
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") != "1") return
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val dir = File("build/reports/desk-proofs").apply { mkdirs() }
+        dir.resolve("guide-$name.png").outputStream().use { out ->
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
+        }
+    }
+
+    @Test fun platesAreRegisteredButNotTheSameExposure() {
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        val original = BitmapFactory.decodeResource(res, R.drawable.guide_harbour, options)!!
+        val film = BitmapFactory.decodeResource(res, R.drawable.guide_harbour_800t, options)!!
+        try {
+            assertEquals(542, original.width)
+            assertEquals(509, original.height)
+            assertEquals(original.width, film.width)
+            assertEquals(original.height, film.height)
+            assertFalse(original.sameAs(film))
+            assertTrue(original.allocationByteCount + film.allocationByteCount < 3 * 1024 * 1024)
+        } finally {
+            original.recycle()
+            film.recycle()
+        }
     }
 
     @Test
-    fun blackAndWhite_givesEqualChannels() {
-        val m = IntroLook.HP5.matrix!!.values
-        val out = apply(m, 220f, 120f, 40f)
-        assertEquals(out[0], out[1], 1e-3f)
-        assertEquals(out[1], out[2], 1e-3f)
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+    fun compareAndExportAreLiveButNeverTouchAnyPhotoOrFile() {
+        mount(reduce = false)
+        label("primary").assertIsDisplayed()
+        label("camera").assertIsDisplayed()
+        text(R.string.sp_stage_film).assertIsSelected()
+        proof("zh-film")
+        val film = label("frame").captureToImage().asAndroidBitmap()
+        text(R.string.sp_state_original).performClick().assertIsSelected()
+        compose.waitForIdle()
+        assertFalse(film.sameAs(label("frame").captureToImage().asAndroidBitmap()))
+        compose.onNodeWithText("800T").performClick().assertIsSelected()
+        text(R.string.lab_proof_show).performClick().assertIsSelected()
+        val wipe = compose.onNodeWithContentDescription(res.getString(R.string.tool_viewer_compare_desc))
+        wipe.assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.39f)) }
+        assertEquals(.39f, wipe.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .0001f)
+        proof("zh-compare")
+        text(R.string.sp_export).performClick().assertIsSelected()
+        label("format").assertIsDisplayed()
+        proof("zh-export")
+        text(R.string.tool_export_format_jpeg).performClick()
+        text(R.string.tool_export_format_png).performClick()
+        text(R.string.guide_png).assertIsDisplayed()
+        assertTrue(calls.isEmpty())
+        label("primary").performClick()
+        assertEquals(listOf("pick"), calls)
+    }
+
+    @Test fun skipDoesNotAskForCameraOrSelectAnImage() {
+        mount()
+        proof("en-film")
+        text(R.string.screen_welcome_skip).assertIsDisplayed().performClick()
+        assertEquals(listOf("finish"), calls)
+    }
+
+    @Test fun incomingOrReplayedGuideCannotOverrideThePhoto() {
+        mount(canOpen = false)
+        label("camera").assertDoesNotExist()
+        text(R.string.editor_open_photo).assertDoesNotExist()
+        repeat(2) { label("primary").performClick() }
+        assertTrue(calls.isEmpty())
+        text(R.string.sp_export).assertIsSelected()
+        label("primary").performClick()
+        assertEquals(listOf("finish"), calls)
     }
 
     @Test
-    fun contrast_pivotsOnMidGrey() {
-        val m = lookMatrix(saturation = 1f, contrast = 1.5f).values
-        val out = apply(m, 127.5f, 127.5f, 127.5f)
-        out.forEach { assertEquals(127.5f, it, 1e-3f) }
+    @Config(qualifiers = "en-rUS-w320dp-h600dp-port-mdpi")
+    fun largeTypeKeepsAWorkingShortcutWithoutCameraHardware() {
+        mount(camera = false, font = 1.75f, style = StudioStyle.MATERIAL)
+        label("camera").assertDoesNotExist()
+        label("primary").assertIsDisplayed().assertHasClickAction()
+        proof("large-type")
+        text(R.string.sp_export).performScrollTo().performClick()
+        label("format").performScrollTo().assertIsDisplayed()
+        label("primary").assertIsDisplayed().performClick()
+        assertEquals(listOf("pick"), calls)
     }
 
     @Test
-    fun digital_hasNoFilter() {
-        assertEquals(null, IntroLook.DIGITAL.matrix)
+    @Config(qualifiers = "en-rUS-w844dp-h390dp-land-mdpi")
+    fun shortLandscapeCanStartTheCameraWithoutFinishingAForcedTour() {
+        mount()
+        proof("landscape")
+        label("frame").assertIsDisplayed()
+        label("camera").assertIsDisplayed().performClick()
+        assertEquals(listOf("camera"), calls)
     }
 }

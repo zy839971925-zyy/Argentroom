@@ -325,6 +325,43 @@ class SpMaterialBrowserUiTest {
         assertEquals(before, host.state.snapshot())
     }
 
+    /** The benchmark must not operate an unrelated ruler left open by an earlier visit. */
+    private fun exerciseBenchmarkControls() {
+        fun control() = compose.onNodeWithTag("ar_film_grain_strength")
+        val before = host.state.snapshot()
+        val prior = host.state.grainAmount
+        val enabled = host.state.grainActive
+        compose.onNodeWithTag("ar_editor_export").assertContentDescriptionEquals(app.getString(R.string.sp_export))
+        action(R.string.sp_stage_camera).performClick().assertIsSelected()
+        control().assertDoesNotExist()
+        action(R.string.sp_stage_film).performClick().assertIsSelected()
+        compose.onNodeWithTag("ar_film_panel").assertIsDisplayed()
+        compose.onNode(hasText(app.getString(R.string.sp_grain)) and
+            hasAnyAncestor(hasTestTag("ar_film_sections"))).performScrollTo().performClick()
+        val flag = action(R.string.sp_grain)
+        if (!enabled) flag.performScrollTo().performClick()
+        flag.assertIsOn()
+        val target = if (prior == .75f) 1f else .75f
+        fun setStrength(value: Float) {
+            control().performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .assertContentDescriptionEquals(app.getString(R.string.sp_grain_strength))
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(value) }
+            compose.runOnIdle { assertEquals(value, host.state.grainAmount, .0001f) }
+            compose.onNodeWithTag("ar_film_grain_strength_value")
+                .assertTextEquals(String.format(java.util.Locale.US, "%.2f", value))
+        }
+        setStrength(target)
+        setStrength(prior)
+        if (!enabled) flag.performScrollTo().performClick()
+        // Return via the real navigator as well: the hidden Pro stage is
+        // separate from the edit snapshot checked below. The original desk
+        // flow must still remember Development through the next Simple visit.
+        action(R.string.sp_stage_film).assertIsSelected()
+        action(R.string.sp_stage_development).performClick().assertIsSelected()
+        control().assertDoesNotExist()
+        compose.runOnIdle { assertEquals(before, host.state.snapshot()) }
+    }
+
     private fun runPhoneDesk(font: Float, name: String) {
         val simple = mutableStateOf(true)
         val cursor = mutableStateOf<SpStage?>(SpStage.DEVELOPMENT)
@@ -379,6 +416,7 @@ class SpMaterialBrowserUiTest {
             action(R.string.desk_use_pro).assertIsDisplayed().performClick()
             action(R.string.sp_stage_development).assertIsSelected()
             inspectDesk(name, "pro")
+            if (name == "phone") exerciseBenchmarkControls()
             action(R.string.desk_use_simple).assertIsDisplayed().performClick()
         } else {
             // A 320dp screen at 165% font gets a dedicated status-row

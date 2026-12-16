@@ -9,6 +9,8 @@
  */
 package com.argentroom.app.export
 
+import com.argentroom.app.silverphase.spControlId
+
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
@@ -170,7 +172,7 @@ fun ExportSheet(
                             stringResource(R.string.tool_export_title)
                         },
                         style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier.spControlId("ar_export_sheet").semantics { heading() },
                     )
                     val summary = buildList {
                         add(resources.getString(options.format.labelRes()))

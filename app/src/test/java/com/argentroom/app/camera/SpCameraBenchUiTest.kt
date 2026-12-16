@@ -34,7 +34,10 @@ import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.ComposeHostActivityRule
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.*
+import com.argentroom.app.settings.StudioStyle
+import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpektraTheme
+import com.argentroom.app.ui.StudioChrome
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -196,8 +199,11 @@ class SpCameraBenchUiTest {
             printReady = true
         }
         print.assertIsEnabled().assertIsSelected()
+        val gate = control(R.string.camera_drive_print_thumb).fetchSemanticsNode().boundsInRoot
+        assertTrue("Landscape print should own its mount: $gate", gate.width / gate.height in 1.46f..1.54f)
         capture("lightbox")
         negative.performClick().assertIsSelected()
+        assertEquals(gate, control(R.string.camera_drive_camera_thumb).fetchSemanticsNode().boundsInRoot)
         control(R.string.spcam_back).performClick()
         compose.runOnIdle {
             assertFalse(reviewing)
@@ -223,6 +229,36 @@ class SpCameraBenchUiTest {
             assertEquals(1, shots)
             assertEquals(0, dismissals)
         }
+    }
+
+    @Test fun offCentreTravelLeavesTheShutterTargetFixedAndCancellationSilent() {
+        SpText.bind(app.resources)
+        var exposures = 0
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(
+                    LocalSpReduceMotion provides false,
+                    LocalStudioChrome provides StudioChrome(style = StudioStyle.GLASS, refract = true),
+                ) {
+                    Box(Modifier.fillMaxSize().background(SpStyle.canvas), contentAlignment = Alignment.Center) {
+                        Shutter(true, false, 0, false) { exposures++ }
+                    }
+                }
+            }
+        }
+        val release = control(R.string.spcam_shutter)
+        val target = release.fetchSemanticsNode().boundsInRoot
+        release.performTouchInput { down(Offset(width * .78f, height * .23f)) }
+        compose.waitForIdle()
+        assertEquals(0, exposures)
+        assertEquals(target, release.fetchSemanticsNode().boundsInRoot)
+        release.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(0, exposures)
+        release.performTouchInput { down(Offset(width * .27f, height * .78f)); up() }
+        compose.waitForIdle()
+        assertEquals(1, exposures)
+        assertEquals(target, release.fetchSemanticsNode().boundsInRoot)
     }
 
     @Test fun ringTapsAndRollingDoNotMoveTheFinderOrTripTheShutter() {
