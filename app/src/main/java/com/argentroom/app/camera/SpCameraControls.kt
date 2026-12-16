@@ -11,7 +11,6 @@ import com.argentroom.app.editor.*
 import com.argentroom.app.export.*
 import com.argentroom.app.settings.*
 import androidx.camera.core.ImageCapture
-import androidx.camera.core.ZoomState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,6 +64,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,7 +82,6 @@ import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.spBrowserSelection
 import com.argentroom.app.silverphase.spChromeSurface
 import com.argentroom.app.silverphase.spClickable
-import kotlin.math.abs
 import kotlin.math.max
 
 // ---------------------------------------------------------------------------------------------
@@ -234,8 +235,8 @@ internal fun CheckSlot(checked: Boolean) {
 
 @Composable
 internal fun SpPill(
-    text: String, accent: Boolean = false, description: String? = null,
-    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+    text: String, modifier: Modifier = Modifier,
+    accent: Boolean = false, description: String? = null, onClick: (() -> Unit)? = null,
 ) {
     Text(
         text,
@@ -250,39 +251,6 @@ internal fun SpPill(
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(horizontal = 8.dp, vertical = 5.dp),
     )
-}
-
-@Composable
-internal fun ZoomChips(zoom: ZoomState?, enabled: Boolean, rotation: Float, onZoom: (Float) -> Unit) {
-    val z = zoom ?: return
-    val stops = buildList {
-        if (z.minZoomRatio < 0.95f) add(z.minZoomRatio)
-        add(1f)
-        if (z.maxZoomRatio >= 2f) add(2f)
-        if (z.maxZoomRatio >= 5f) add(5f)
-    }
-    if (stops.size < 2 && z.maxZoomRatio <= 1f) return
-    // The chip nearest the current ratio shows the live ratio (e.g. 1.4x), as the iOS lens pill.
-    val current = z.zoomRatio
-    val nearest = stops.minByOrNull { abs(it - current) } ?: 1f
-    Row(Modifier.spChromeSurface(radius = 22.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (stop in stops) {
-            val selected = stop == nearest
-            val shown = if (selected) current else stop
-            Text(
-                formatZoom(shown),
-                style = SpDesign.label.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                color = if (selected) SpStyle.accent else SpStyle.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .size(width = SpDesign.iosHitSize, height = SpDesign.iosHitSize)
-                    .spClickable(enabled = enabled) { onZoom(stop) }
-                    .semantics { this.selected = selected }
-                    .rotate(rotation)
-                    .padding(top = 13.dp),
-            )
-        }
-    }
 }
 
 @Composable
@@ -405,21 +373,34 @@ internal fun LatestShot(
 }
 
 @Composable
-internal fun FilmButton(name: String, open: Boolean, enabled: Boolean, rotation: Float, onClick: () -> Unit) {
+internal fun FilmButton(
+    name: String, open: Boolean, enabled: Boolean, rotation: Float,
+    filmicLc: Boolean = false, onClick: () -> Unit,
+) {
     val title = stringResource(R.string.spcam_choose_film)
+    val chosen = if (filmicLc) name + " · " + stringResource(R.string.camera_drive_lc_on) else name
     Column(
         Modifier
             .widthIn(max = 104.dp)
             .spClickable(enabled = enabled, onClick = onClick)
-            .semantics { contentDescription = title; stateDescription = name },
+            .semantics { contentDescription = title; stateDescription = chosen },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(44.dp).spChromeSurface(radius = 22.dp), contentAlignment = Alignment.Center) {
-            SpGlyphIcon(
-                SpGlyph.FILM,
-                if (open) SpStyle.accent else if (enabled) SpStyle.primary else SpStyle.muted,
-                Modifier.size(SpDesign.glyphSize).rotate(rotation),
-            )
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().spChromeSurface(radius = 22.dp), contentAlignment = Alignment.Center) {
+                SpGlyphIcon(
+                    SpGlyph.FILM,
+                    if (open || filmicLc) SpStyle.accent else if (enabled) SpStyle.primary else SpStyle.muted,
+                    Modifier.size(SpDesign.glyphSize).rotate(rotation),
+                )
+            }
+            if (filmicLc) {
+                Text(
+                    "LC", color = SpStyle.ink, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).clip(RoundedCornerShape(4.dp))
+                        .background(SpStyle.accent).padding(horizontal = 3.dp),
+                )
+            }
         }
         Text(
             name, style = SpDesign.caption, color = SpStyle.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -442,7 +423,10 @@ internal val CameraCardCaption = SpDesign.caption.copy(
 )
 
 @Composable
-internal fun FilmStrip(films: List<SpStock>, selectedId: String, onPick: (SpStock) -> Unit) {
+internal fun FilmStrip(
+    films: List<SpStock>, selectedId: String, filmicLc: Boolean = false, enabled: Boolean = true,
+    onLook: ((Boolean) -> Unit)? = null, onPick: (SpStock) -> Unit,
+) {
     val rail = rememberScrollState()
     val groups = remember(films) {
         linkedMapOf(
@@ -453,27 +437,61 @@ internal fun FilmStrip(films: List<SpStock>, selectedId: String, onPick: (SpStoc
             R.string.sp_filter_experimental to films.filter { it.labGrade != null },
         ).filterValues { it.isNotEmpty() }
     }
-    var group by remember(groups) { mutableStateOf(R.string.sp_filter_all) }
+    var group by remember(groups) { mutableIntStateOf(R.string.sp_filter_all) }
+    // When the pinned switch appears, leave the selected bank in view
+    // without fighting a later scroll or intercepting finder gestures.
+    LaunchedEffect(group, rail.maxValue) {
+        if (group == R.string.sp_filter_experimental && rail.maxValue in 1 until Int.MAX_VALUE) {
+            rail.scrollTo(rail.maxValue)
+        }
+    }
     Column {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rail).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for ((id, _) in groups) {
-                Text(
-                    stringResource(id),
-                    style = SpDesign.label, color = if (id == group) SpStyle.accent else SpStyle.secondaryText,
-                    modifier = Modifier.spClickable(role = Role.Tab) { group = id }
-                        .semantics { selected = id == group }.padding(horizontal = 11.dp, vertical = 13.dp),
-                )
+            Row(Modifier.weight(1f).horizontalScroll(rail)) {
+                for ((id, _) in groups) {
+                    Text(
+                        stringResource(id),
+                        style = SpDesign.label, color = if (id == group) SpStyle.accent else SpStyle.secondaryText,
+                        modifier = Modifier.spClickable(enabled = enabled, role = Role.Tab) { group = id }
+                            .semantics { selected = id == group }.padding(horizontal = 11.dp, vertical = 13.dp),
+                    )
+                }
+            }
+            // This is a display stage, not a replacement film. Keep the
+            // switch reachable from every group while it is engaged.
+            if (onLook != null && (filmicLc || group == R.string.sp_filter_experimental)) {
+                val title = stringResource(R.string.lab_filmic)
+                val note = stringResource(R.string.camera_drive_lc_on)
+                Box(
+                    Modifier.widthIn(min = 64.dp, max = 114.dp).heightIn(min = 44.dp)
+                        .spClickable(enabled = enabled, role = Role.Switch) { onLook(!filmicLc) }
+                        .semantics {
+                            contentDescription = title
+                            toggleableState = ToggleableState(filmicLc)
+                            if (filmicLc) stateDescription = note
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(R.string.camera_drive_lc), style = SpDesign.label,
+                        color = if (filmicLc) SpStyle.ink else SpStyle.accent,
+                        modifier = Modifier.clip(RoundedCornerShape(7.dp))
+                            .background(if (filmicLc) SpStyle.accent else SpStyle.ink)
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
-        FilmBank(groups[group] ?: films, selectedId, onPick)
+        FilmBank(groups[group] ?: films, selectedId, enabled, onPick)
     }
 }
 
 @Composable
-private fun FilmBank(films: List<SpStock>, selectedId: String, onPick: (SpStock) -> Unit) {
+private fun FilmBank(films: List<SpStock>, selectedId: String, enabled: Boolean, onPick: (SpStock) -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(films) {
         val index = films.indexOfFirst { it.id == selectedId }
@@ -493,7 +511,7 @@ private fun FilmBank(films: List<SpStock>, selectedId: String, onPick: (SpStock)
                     .width(104.dp)
                     .heightIn(min = SpDesign.cardHeight)
                     .spBrowserSelection(selected)
-                    .spClickable { onPick(stock) }
+                    .spClickable(enabled = enabled) { onPick(stock) }
                     .semantics { contentDescription = stock.name; this.selected = selected }
                     .padding(SpDesign.cardInset),
             ) {

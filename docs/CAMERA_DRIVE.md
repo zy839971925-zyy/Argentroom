@@ -70,6 +70,20 @@ is implied.
   actions include centre focus, point hold/release and film EV.
   A fixed metering point is not an AE, AWB or lens motor lock.
 
+## Film drawer and queued colour
+
+The first catalog read and JSON parse run off the UI thread. Until the
+selected film resolves, the shutter is not armed. The viewfinder does not
+depend on that asset read. Once a timer is running or a frame is being
+filed, neither the bank nor its look switch can accept a new selection.
+
+The optional [community display look](COMMUNITY_DISPLAY.md) is off by
+default and scoped to the camera session. The queued item stores the
+selected look ID, not a reference to live UI state. A missing or unknown
+ID decodes to off. Only shots exposed with LC enabled are pinned to encoded
+sRGB for that development, even if Settings changes before the worker runs.
+No sensor, CameraX preview, original file or device default is recoloured.
+
 ## Which event drives which frame?
 
 | Event | Visible response | What is still unknown |

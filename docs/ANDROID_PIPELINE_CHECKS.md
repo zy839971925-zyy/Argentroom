@@ -5,10 +5,36 @@ verification steps, **not** a signed APK, a completed Actions run or a phone tim
 The source review used standalone host compilers, linked resources, JUnit and
 Robolectric. It did not accept SDK licenses or run a physical handset.
 
+## Daily ARM64 iteration
+
+For a phone-focused development loop, limit the native payload, not the API
+floor. These local tasks do not exercise the signed release or prove mobile
+performance. Run the native build only when you need a device package.
+
+```sh
+./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
+  --tests '*.SpCamera*Test' --tests '*.FilmicLc*Test' --tests '*.ProfileCurveInspectorTest'
+./gradlew -Pspk.abis=arm64-v8a :app:assembleDebug
+```
+
+The JVM tests run on the **host**, not on an ARM CPU in Android. ARM64 is
+a packaging choice, not an increase to minSdk 24. A 32-bit-only Android
+userspace cannot load these libraries. Neither a debug build nor Build's
+test-signed, optimized ARM64 artifact is an in-place upgrade for the
+published app. Do not uninstall the production app as a workaround.
+
 ## Reproduce from the source root
 
 Use a configured Android build host matching the [release workflow](../.github/workflows/release.yml).
-The following tasks do not publish a release.
+The following tasks do not publish a release. The release contract still
+requires both ABIs. The API 35 x86_64 installation gate compares the bytes
+pulled from the device to the exact APK proposed for publication; a separately
+built test APK for the app cannot replace it. See
+[smoke script](../tools/ci/release_device_smoke.sh) and
+[package checks](../tools/release/check_candidate.py). A future ARM-only
+contract must establish equivalent installation, exact-byte verification,
+instrumentation and JNI coverage on an Android environment that loads the
+ARM libraries before changing the package checks.
 
 ```sh
 ./gradlew -Pspk.abis=arm64-v8a,x86_64 \

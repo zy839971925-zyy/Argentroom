@@ -24,6 +24,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
         val film: String, val metering: String, val exposureEv: Float, val useDng: Boolean,
         val appOnly: Boolean = false,
         val square: Boolean = false,
+        val filmicLc: Boolean = false,
     )
 
     private val staging = File(directory, STAGING)
@@ -51,6 +52,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             setProperty("useDng", request.useDng.toString())
             if (request.appOnly) setProperty("appOnly", "true")
             if (request.square) setProperty("square", "true")
+            if (request.filmicLc) setProperty("displayLook", com.argentroom.app.look.FilmicLcStandard.ID)
         }
         try {
             temporary.outputStream().use {
@@ -78,6 +80,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             useDng = properties.getProperty("useDng") == "true",
             appOnly = properties.getProperty("appOnly") == "true",
             square = properties.getProperty("square") == "true",
+            filmicLc = properties.getProperty("displayLook") == com.argentroom.app.look.FilmicLcStandard.ID,
         )
     }.getOrNull()
 

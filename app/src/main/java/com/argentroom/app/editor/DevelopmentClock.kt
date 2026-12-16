@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -98,7 +99,9 @@ internal fun DevelopmentClock(
                             )
                             val text = clock.label(seconds)
                             val description = stringResource(
-                                R.string.lab_clock_readout, title, seconds / 60, seconds % 60,
+                                R.string.lab_clock_readout, title,
+                                pluralStringResource(R.plurals.lab_clock_minutes, seconds / 60, seconds / 60),
+                                pluralStringResource(R.plurals.lab_clock_seconds, seconds % 60, seconds % 60),
                             )
                             Box(
                                 Modifier.weight(1f).heightIn(min = SpDesign.hitSize)

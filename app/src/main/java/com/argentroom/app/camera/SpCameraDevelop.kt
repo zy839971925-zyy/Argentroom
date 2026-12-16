@@ -124,6 +124,8 @@ internal data class SpCameraRecipe(
     val exposureEv: Float,
     /** Optional centre crop of the developed print. The retained sensor file stays whole. */
     val square: Boolean = false,
+    /** Fixed at exposure, never retroactively picked up from another shot. */
+    val filmicLc: Boolean = false,
 )
 
 internal enum class SpShotPhase { WAITING, DEVELOPING, DONE, FAILED, APP_ONLY, RETAIN_FAILED }
@@ -188,7 +190,12 @@ internal object SpCameraDevelop {
     ): Long? {
         val app = context.applicationContext
         try {
-            capture.enqueue(SpCameraCaptureFiles.Request(recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly, recipe.square))
+            capture.enqueue(
+                SpCameraCaptureFiles.Request(
+                    recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly,
+                    square = recipe.square, filmicLc = recipe.filmicLc,
+                ),
+            )
         } catch (failure: Exception) {
             val retained = runCatching { capture.keepOriginal(useDng) }.getOrNull() ?: throw failure
             val phase = if (appOnly) SpShotPhase.APP_ONLY else SpShotPhase.FAILED
@@ -243,7 +250,7 @@ internal object SpCameraDevelop {
     }
 
     private fun SpCameraCaptureFiles.Request.recipe(): SpCameraRecipe =
-        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square)
+        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square, filmicLc)
 
     private fun enqueue(
         app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe,
@@ -266,7 +273,7 @@ internal object SpCameraDevelop {
             id = id,
             original = SpCameraStorage.uriFor(app, file),
             name = file.name,
-            filmName = filmName(app, recipe.filmId),
+            filmName = (if (recipe.filmicLc) "LC · " else "") + filmName(app, recipe.filmId),
             phase = phase,
             latent = null,
             developed = null,
@@ -546,6 +553,7 @@ internal object SpCameraDevelop {
         s.autoExposure = method != null
         if (method != null) s.autoExposureMethod = method
         s.exposureCompensationEv = recipe.exposureEv.coerceIn(EV_MIN, EV_MAX)
+        applyCameraDisplayLook(s, recipe.filmicLc)
         return edit
     }
 
@@ -593,6 +601,16 @@ internal fun cameraFilmFormatMm(aspect: Float): Float {
     return (CAMERA_FILM_SHORT_SIDE_MM * a)
         .coerceIn(4f, 200f)
         .coerceIn(OperationalParamLimits.FILM_FORMAT_MM.start, OperationalParamLimits.FILM_FORMAT_MM.endInclusive)
+}
+
+/** LC is offered for encoded sRGB only. Keep that choice in the pending
+ * frame even if the default changes while the roll is being processed.
+ * Never mutate the global output setting, an existing edit or the sensor file. */
+internal fun applyCameraDisplayLook(state: ParamsState, enabled: Boolean) {
+    if (!enabled) return
+    state.outputColorSpace = com.argentroom.engine.ColorSpace.SRGB
+    state.savingCctfEncoding = true
+    state.filmicLc = true
 }
 
 /** Set [state]'s film format for a camera shot of [aspect] (null: unknown, taken as 4:3). */

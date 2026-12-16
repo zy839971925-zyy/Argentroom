@@ -33,4 +33,9 @@
     <string name="camera_drive_frame_square">Cópia quadrada mantendo o original completo</string>
     <string name="camera_drive_square_hint">Cópia quadrada · original inteiro mantido</string>
     <string name="camera_drive_full_hint">Quadro completo</string>
+    <string name="camera_drive_lc">Estilo Leica</string>
+    <string name="camera_drive_lc_off">Estilo da comunidade desativado</string>
+    <string name="camera_drive_lc_srgb">Estilo desativado · Primeiro selecione a saída sRGB nos ajustes.</string>
+    <string name="camera_drive_lc_on">Só na revelação · estilo não oficial em sRGB de 8 bits</string>
+    <string name="camera_drive_zoom_roll">Zoom · toque em uma marca ou deslize</string>
 </resources>

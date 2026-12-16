@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -49,6 +50,40 @@ class SpPagePullTest {
             assertEquals(if (rtl) 0 else 6, read(500, -200).page)
             assertFalse(read(160, 26).commit)
         }
+    }
+
+    @Test fun onePixelOfDriftAtDividerDoesNotReverseVerticalNavigation() {
+        for (rtl in listOf(false, true)) {
+            fun at(x: Int, y: Int) = Offset((if (rtl) size.width - x else x).toFloat(), y.toFloat())
+            fun pullFrom(x: Int, to: Int, dy: Int): PullSample {
+                val drag = PagePull(size, 7, 64f, 64, rtl, at(x, 26), 18f)
+                return requireNotNull(drag.sample(at(to, 26 + dy), size, 64, true))
+            }
+            // Divider 128 separates pages 2 and 3 in the reading direction.
+            assertEquals(1, pullFrom(127, 129, 30).page)
+            assertEquals(4, pullFrom(129, 127, -40).page)
+            assertEquals(4, pullFrom(129, 117, -15).page)
+            assertFalse(pullFrom(129, 117, -13).commit)
+            assertEquals(3, pullFrom(127, 145, 48).page)
+            assertEquals(2, pullFrom(129, 111, -48).page)
+        }
+    }
+
+    @Test fun nameTagStaysInBoundsAndNeverJumpsOverTheThumb() {
+        val screen = IntSize(390, 844)
+        val badge = Size(92f, 38f)
+        for (start in listOf(44f, 346f)) {
+            var last: Offset? = null
+            for (y in 200 downTo -8) {
+                val x = if (y % 2 == 0) 194f else 196f
+                val pos = requireNotNull(pullBadge(screen, Offset(x, y.toFloat()), start, badge, 9f, 42f))
+                assertTrue(pos.x in 9f..289f && pos.y in 9f..797f)
+                last?.let { assertTrue((it - pos).getDistance() < 9f) }
+                if (y == 49) assertTrue(pos.x + 92f < x - 20f || pos.x > x + 20f)
+                last = pos
+            }
+        }
+        assertNull(pullBadge(IntSize(80, 51), Offset.Zero, 0f, badge, 9f, 42f))
     }
 
     @Test fun viewportAndPointerOwnershipAreAtomic() {
@@ -109,6 +144,27 @@ class SpElasticPagesTest {
     private fun grab() {
         rail.performTouchInput { down(Offset(width / 8f, centerY)) }
         compose.mainClock.advanceTimeBy(950)
+    }
+
+    @Test fun aLongTranslationStaysVisibleAndReducedMotionKeepsItsBadgeStill() {
+        val spring = PageSpring()
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                Box(
+                    Modifier.fillMaxSize().background(SpStyle.canvas)
+                        .pullReadout(spring, listOf("Dunkelkammer ".repeat(24)), reduce = true),
+                )
+            }
+        }
+        fun frame() = compose.onRoot().captureToImage().asAndroidBitmap()
+        val empty = frame()
+        compose.runOnIdle { spring.show(PullSample(Offset(12f, 600f), 0, true, Offset.Zero, 12f)) }
+        val held = frame()
+        assertFalse("A long label disappeared", held.sameAs(empty))
+        compose.runOnIdle { spring.show(PullSample(Offset(301f, 40f), 0, true, Offset(1f, -1f), 12f)) }
+        assertTrue("Reduced motion followed the pointer", held.sameAs(frame()))
+        compose.runOnIdle { spring.show(null) }
+        assertTrue(empty.sameAs(frame()))
     }
 
     @Test fun heldRailCanLeaveTheStripAndOnlyCommitsOnceOnRelease() {

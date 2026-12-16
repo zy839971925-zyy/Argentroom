@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -154,7 +155,7 @@ internal fun SpProcessTabs(
     val hover = (spring.page ?: tracking).takeIf { enabled }
     val lensIndex = hover ?: selectedIndex
     // Keep the last lens position while closing. A new press positions it under the finger.
-    var lastLens by remember { mutableStateOf(selectedIndex ?: 0) }
+    var lastLens by remember { mutableIntStateOf(selectedIndex ?: 0) }
     LaunchedEffect(lensIndex) {
         if (lensIndex != null) lastLens = lensIndex
     }

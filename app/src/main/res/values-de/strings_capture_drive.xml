@@ -33,4 +33,9 @@
     <string name="camera_drive_frame_square">Quadratischer Abzug mit ganzem Original</string>
     <string name="camera_drive_square_hint">Quadratischer Abzug · Original bleibt vollständig</string>
     <string name="camera_drive_full_hint">Vollständiges Bild</string>
+    <string name="camera_drive_lc">Leica-Stil</string>
+    <string name="camera_drive_lc_off">Community-Look aus</string>
+    <string name="camera_drive_lc_srgb">Look aus · Zuerst in den Einstellungen die Ausgabe auf sRGB stellen.</string>
+    <string name="camera_drive_lc_on">Nur bei der Entwicklung · inoffizieller Look, 8-Bit-sRGB</string>
+    <string name="camera_drive_zoom_roll">Zoom · antippen oder ziehen</string>
 </resources>

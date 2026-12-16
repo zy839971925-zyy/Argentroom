@@ -107,8 +107,8 @@ private fun readPair(left: ImageBitmap, right: ImageBitmap, cursor: Offset): Pat
 }
 
 @Composable
-internal fun patchGestures(point: MutableState<Offset?>): Modifier {
-    val cursor = point.value ?: return Modifier
+internal fun Modifier.patchGestures(point: MutableState<Offset?>): Modifier {
+    val cursor = point.value ?: return this
     val title = stringResource(R.string.patch_toggle)
     val position = "X ${(cursor.x * 100).roundToInt()}% · Y ${(cursor.y * 100).roundToInt()}%"
     val actions = listOf(
@@ -123,7 +123,7 @@ internal fun patchGestures(point: MutableState<Offset?>): Modifier {
         point.value = Offset(next.x.coerceIn(0f, 1f), next.y.coerceIn(0f, 1f))
         return point.value != old
     }
-    return Modifier
+    return this
         .pointerInput(point) {
             detectTapGestures { p ->
                 if (size.width > 0 && size.height > 0 && point.value != null) {

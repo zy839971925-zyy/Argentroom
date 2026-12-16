@@ -65,6 +65,11 @@ class SpCameraBenchUiTest {
     private var shots by mutableIntStateOf(0)
     private var open by mutableStateOf(false)
     private var square by mutableStateOf(false)
+    private var lc by mutableStateOf(false)
+    private var ratio by mutableFloatStateOf(1f)
+    private val requests = mutableListOf<Float>()
+    private var ratchets = 0
+    private var adjustable by mutableStateOf(true)
     private var dismissals by mutableIntStateOf(0)
     private var compensation by mutableStateOf(SensorExposure(0, -2, 2, 1f / 3f))
     private val shot = SpCameraShot(
@@ -119,13 +124,18 @@ class SpCameraBenchUiTest {
                                     SpRoundGlass {
                                         SpCamButton(app.getString(R.string.spcam_flip_to_front), SpCamGlyph.FLIP, true, 0f) { }
                                     }
-                                    Spacer(Modifier.weight(1f))
-                                    SpPill("1×")
-                                    Spacer(Modifier.weight(1f))
+                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                        CameraZoomRing(
+                                            .55f, 8f, ratio, adjustable, 0f, true,
+                                            onTick = { ratchets++ },
+                                        ) { requests += it; ratio = it }
+                                    }
                                     FrameMask(square, true, 0f, true) { square = !square }
                                 }
                             },
-                            strip = { if (open) FilmStrip(stock, "cinestill_800t") { open = false } },
+                            strip = {
+                                if (open) FilmStrip(stock, "cinestill_800t", lc, adjustable, onLook = { lc = it }) { open = false }
+                            },
                             latest = {
                                 LatestShot(
                                     if (shots == 0) null else shot.copy(latent = photo), false,
@@ -140,7 +150,7 @@ class SpCameraBenchUiTest {
                                     else countdown = timer.seconds
                                 }
                             },
-                            film = { FilmButton("CineStill 800T", open, true, 0f) { open = !open } },
+                            film = { FilmButton("CineStill 800T", open, true, 0f, lc) { open = !open } },
                         )
                         if (contact in 0f..1f) ContactDrawing(photo, finder, thumb, Modifier.fillMaxSize()) { contact }
                     }
@@ -159,6 +169,32 @@ class SpCameraBenchUiTest {
 
     private fun control(id: Int) = compose.onNodeWithContentDescription(app.getString(id))
 
+    @Test fun ringTapsAndRollingDoNotMoveTheFinderOrTripTheShutter() {
+        mount()
+        val initial = finder
+        compose.onNodeWithContentDescription("2×").performClick()
+        compose.runOnIdle { assertEquals(2f, ratio); assertEquals(1, ratchets) }
+        val dial = control(R.string.camera_drive_zoom_roll)
+        dial.performTouchInput { down(center); moveBy(Offset(32f, 0f)) }
+        compose.waitForIdle()
+        capture("zoom-roll")
+        dial.performTouchInput { moveBy(Offset(32f, 0f)); up() }
+        compose.runOnIdle {
+            assertTrue(ratio > 3f)
+            assertEquals(initial, finder)
+            assertEquals(0, shots)
+            assertTrue(requests.all { it in .55f..8f })
+            adjustable = false
+        }
+        val count = compose.runOnIdle { requests.size }
+        dial.performTouchInput { swipeLeft() }
+        compose.runOnIdle { assertEquals(count, requests.size); adjustable = true }
+        dial.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) {
+            assertTrue(it(1f))
+        }
+        compose.runOnIdle { assertEquals(1f, ratio); assertEquals(initial, finder) }
+    }
+
     @Test fun centreMaskActuallyReframesAndTheFilmBankCannotMoveIt() {
         mount()
         val full = finder
@@ -175,6 +211,37 @@ class SpCameraBenchUiTest {
         control(R.string.spcam_choose_film).performClick()
         control(R.string.camera_drive_frame_full).performClick()
         compose.runOnIdle { assertFalse(square); assertEquals(full, finder) }
+    }
+
+    @Test fun aShotInFlightCannotShowAnActionableLookOrBankSelector() {
+        mount()
+        control(R.string.spcam_choose_film).performClick()
+        val group = compose.onNodeWithText(app.getString(R.string.sp_filter_experimental))
+        group.performScrollTo().performClick()
+        compose.runOnIdle { adjustable = false }
+        group.assertIsNotEnabled()
+        control(R.string.lab_filmic).assertIsNotEnabled().assertIsOff()
+        compose.runOnIdle { adjustable = true }
+        control(R.string.lab_filmic).assertIsEnabled().performClick()
+        compose.runOnIdle { assertTrue(lc) }
+    }
+
+    @Test fun lookLivesBesideTheStockAndCanBeDisabledFromAnyGroup() {
+        mount()
+        val full = finder
+        control(R.string.spcam_choose_film).performClick()
+        control(R.string.lab_filmic).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.sp_filter_experimental)).performScrollTo().performClick()
+        control(R.string.lab_filmic).assertIsOff().performClick()
+        compose.runOnIdle { assertTrue(lc); assertEquals(full, finder) }
+        capture("lc-enabled")
+        control(R.string.spcam_choose_film).performClick()
+        capture("lc-flag")
+        control(R.string.spcam_choose_film).performClick()
+        compose.onNodeWithText(app.getString(R.string.sp_filter_all)).performScrollTo().performClick()
+        control(R.string.lab_filmic).assertIsOn().performClick()
+        compose.runOnIdle { assertFalse(lc); assertEquals(full, finder) }
+        control(R.string.lab_filmic).assertDoesNotExist()
     }
 
     @Test fun twoShuttersCanPassThroughTheContactProofAndTimerCanCancel() {

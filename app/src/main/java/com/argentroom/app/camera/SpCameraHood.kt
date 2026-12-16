@@ -66,7 +66,10 @@ internal fun Modifier.foldHood(landscape: Boolean, square: Boolean): Modifier = 
     val lip = Rect(Offset.Zero, size).deflate(1.dp.toPx())
     val pts = listOf(lip.topLeft, lip.topRight, lip.bottomRight, lip.bottomLeft)
     val corners = listOf(mouth.topLeft, mouth.topRight, mouth.bottomRight, mouth.bottomLeft)
-    val rake = listOf(.18f, .105f, .126f, .158f)
+    // The ramp is interpolated in Oklab. A .1 lightness over black can
+    // collapse into the OLED floor; leave the lip legible without veiling
+    // the subject. All four ramps are still cached behind the movie plane.
+    val rake = listOf(.32f, .215f, .255f, .287f)
     val walls = List(4) { i ->
         val j = (i + 1) % 4
         val p = Path().apply {
@@ -80,8 +83,8 @@ internal fun Modifier.foldHood(landscape: Boolean, square: Boolean): Modifier = 
         val into = (corners[i] + corners[j]) * .5f
         p to Brush.linearGradient(
             0f to lerp(SpStyle.ink, SpStyle.primary, rake[i]),
-            .12f to lerp(SpStyle.ink, SpStyle.primary, rake[i] * .75f),
-            .88f to lerp(SpStyle.ink, SpStyle.primary, rake[i] * .35f),
+            .22f to lerp(SpStyle.ink, SpStyle.primary, rake[i] * .86f),
+            .83f to lerp(SpStyle.ink, SpStyle.primary, rake[i] * .48f),
             1f to SpStyle.ink, start = from, end = into,
         )
     }

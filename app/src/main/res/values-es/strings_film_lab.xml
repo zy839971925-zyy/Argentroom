@@ -29,7 +29,15 @@
     <string name="lab_film_clock">Revelado del negativo</string>
     <string name="lab_print_clock">Revelado de la copia</string>
     <string name="lab_clock_note">Min:s · Estándar %1$s. Más tiempo aumenta el contraste.</string>
-    <string name="lab_clock_readout">%1$s, %2$d minutos y %3$d segundos</string>
+    <string name="lab_clock_readout">%1$s, %2$s y %3$s</string>
+    <plurals name="lab_clock_minutes">
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="other">%1$d minutos</item>
+    </plurals>
+    <plurals name="lab_clock_seconds">
+        <item quantity="one">%1$d segundo</item>
+        <item quantity="other">%1$d segundos</item>
+    </plurals>
     <string name="lab_proof_title">Prueba de follaje</string>
     <string name="lab_proof_show">Comparar</string>
     <string name="lab_proof_hide">Cerrar</string>

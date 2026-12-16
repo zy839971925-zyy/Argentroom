@@ -33,4 +33,9 @@
     <string name="camera_drive_frame_square">Tirage carré en conservant l’original entier</string>
     <string name="camera_drive_square_hint">Tirage carré · original entier conservé</string>
     <string name="camera_drive_full_hint">Cadre entier</string>
+    <string name="camera_drive_lc">Style Leica</string>
+    <string name="camera_drive_lc_off">Rendu communautaire désactivé</string>
+    <string name="camera_drive_lc_srgb">Rendu désactivé · Choisissez d’abord la sortie sRGB dans les réglages.</string>
+    <string name="camera_drive_lc_on">Au développement uniquement · rendu non officiel sRGB 8 bits</string>
+    <string name="camera_drive_zoom_roll">Zoom · toucher un repère ou faire glisser</string>
 </resources>

@@ -379,7 +379,7 @@ private fun PlateSplit(
                 Box(
                     Modifier.size(width, width / ratio).clip(RoundedCornerShape(6.dp))
                         .testTag("$tag.photo.image")
-                        .then(patchGestures(cursor))
+                        .patchGestures(cursor)
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onDragStart = { if (size.width > 0) moveTo(it.x / size.width) },

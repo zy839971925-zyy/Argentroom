@@ -29,7 +29,15 @@
     <string name="lab_film_clock">Negativentwicklung</string>
     <string name="lab_print_clock">Kopierfilmentwicklung</string>
     <string name="lab_clock_note">Min:Sek · Standard %1$s. Längere Entwicklung erhöht den Kontrast.</string>
-    <string name="lab_clock_readout">%1$s, %2$d Minuten, %3$d Sekunden</string>
+    <string name="lab_clock_readout">%1$s, %2$s, %3$s</string>
+    <plurals name="lab_clock_minutes">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
+    <plurals name="lab_clock_seconds">
+        <item quantity="one">%1$d Sekunde</item>
+        <item quantity="other">%1$d Sekunden</item>
+    </plurals>
     <string name="lab_proof_title">Blattgrün im Vergleich</string>
     <string name="lab_proof_show">Ansehen</string>
     <string name="lab_proof_hide">Schließen</string>

@@ -27,7 +27,15 @@
     <string name="lab_film_clock">Negative development</string>
     <string name="lab_print_clock">Print development</string>
     <string name="lab_clock_note">Min:sec · Standard %1$s. Longer times raise contrast.</string>
-    <string name="lab_clock_readout">%1$s, %2$d minutes, %3$d seconds</string>
+    <string name="lab_clock_readout">%1$s, %2$s, %3$s</string>
+    <plurals name="lab_clock_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="lab_clock_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
     <string name="lab_proof_title">Foliage comparison</string>
     <string name="lab_proof_show">Compare</string>
     <string name="lab_proof_hide">Close</string>

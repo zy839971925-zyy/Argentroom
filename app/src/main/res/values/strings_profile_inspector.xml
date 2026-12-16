@@ -9,6 +9,6 @@
     <string name="curve_base">Base + fog</string>
     <string name="curve_base_detail">Unexposed negative model. D is optical density and T is transmittance at this wavelength, not a scanner reading.</string>
     <string name="lab_compact">Lab</string>
-    <string name="curve_coverage">Complete density data: %1$d/%2$d bands, %3$d–%4$d nm. This is not the range of film sensitivity.</string>
-    <string name="curve_slide_limit">At the brightest curve endpoint, model transmission exceeds 100%% in %1$d of %2$d complete bands. Treat extreme highlights as estimates, not measurements.</string>
+    <string name="curve_coverage">Complete density bands: %1$d/%2$d, %3$d–%4$d nm. This is not the range of film sensitivity.</string>
+    <string name="curve_slide_limit">At the brightest curve endpoint, complete bands with model transmission over 100%%: %1$d/%2$d. Treat extreme highlights as estimates, not measurements.</string>
 </resources>

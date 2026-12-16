@@ -109,9 +109,10 @@ class SpCameraCaptureFilesTest {
     fun explicitMaskSurvivesBothQueueCheckpointsAndOldJobsStayWhole() = withCapture { capture ->
         capture.enqueue(request)
         assertEquals(false, capture.readQueued()?.square)
+        assertEquals(false, capture.readQueued()?.filmicLc)
         capture.discard()
         capture.prepare()
-        val masked = request.copy(square = true, appOnly = true)
+        val masked = request.copy(square = true, appOnly = true, filmicLc = true)
         capture.enqueue(masked)
         assertEquals(masked, capture.readQueued())
         capture.start()

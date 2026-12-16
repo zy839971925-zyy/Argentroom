@@ -12,6 +12,23 @@ import org.junit.Test
 
 class SpCameraFilmFormatTest {
 
+    @Test fun onlyAnExplicitCameraLookCanPinTheShotToEncodedSrgb() {
+        val shot = ParamsState()
+        shot.outputColorSpace = com.argentroom.engine.ColorSpace.REC2020
+        shot.savingCctfEncoding = false
+        val before = shot.toParams()
+        applyCameraDisplayLook(shot, false)
+        assertEquals(before, shot.toParams())
+        assertTrue(!shot.filmicLc)
+        applyCameraDisplayLook(shot, true)
+        assertEquals(com.argentroom.engine.ColorSpace.SRGB, shot.outputColorSpace)
+        assertTrue(shot.savingCctfEncoding && shot.filmicLc)
+        val reopened = ParamsState()
+        Presets.decode(Presets.encode(shot), reopened)
+        assertTrue(reopened.filmicLc && reopened.savingCctfEncoding)
+        assertEquals(com.argentroom.engine.ColorSpace.SRGB, reopened.outputColorSpace)
+    }
+
     @Test
     fun shortSideIs24mmAtTheCaptureAspect() {
         assertEquals(32f, cameraFilmFormatMm(4f / 3f), 1e-4f)

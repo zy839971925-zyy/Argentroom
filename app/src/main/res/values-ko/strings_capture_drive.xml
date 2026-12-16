@@ -33,4 +33,9 @@
     <string name="camera_drive_frame_square">전체 원본을 보관하고 정사각형으로 현상</string>
     <string name="camera_drive_square_hint">정사각형 현상 · 전체 원본 보관</string>
     <string name="camera_drive_full_hint">전체 프레임</string>
+    <string name="camera_drive_lc">라이카풍</string>
+    <string name="camera_drive_lc_off">커뮤니티 룩 꺼짐</string>
+    <string name="camera_drive_lc_srgb">효과가 꺼져 있습니다 · 먼저 설정에서 sRGB 출력을 선택하세요.</string>
+    <string name="camera_drive_lc_on">현상 시에만 적용 · 비공식 8비트 sRGB 효과</string>
+    <string name="camera_drive_zoom_roll">줌 · 눈금을 누르거나 밀어 조절</string>
 </resources>

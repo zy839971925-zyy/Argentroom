@@ -64,7 +64,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,7 +78,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -109,6 +110,7 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.argentroom.app.ProcessDispatchers
 import com.argentroom.app.R
 import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.settings.AppSettings
@@ -124,6 +126,7 @@ import com.argentroom.app.silverphase.SpText
 import com.argentroom.app.silverphase.rememberSpReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The camera. Full screen; draws its own dark canvas and pads itself for the system bars.
@@ -241,12 +244,21 @@ private fun SpCameraContent(
     val reduceMotion by rememberSpReduceMotion()
 
     // --- persisted choices -------------------------------------------------------------------
-    val films: List<SpStock> = remember(ctx) { SpCatalog.films(ctx) }
-    var filmId by remember { mutableStateOf(initialFilm(prefs, AppSettings.from(app).defaultFilmProfile, films)) }
+    // A direct camera open can be the first catalog access of the process.
+    // Start the finder without waiting for the asset read + JSON parse. A
+    // blank bank cannot enable the shutter or overwrite the preferred film.
+    val films by produceState<List<SpStock>>(emptyList(), app) {
+        value = withContext(ProcessDispatchers.io) { SpCatalog.films(app) }
+    }
+    var filmId by remember(films) {
+        mutableStateOf(if (films.isEmpty()) "" else initialFilm(prefs, AppSettings.from(app).defaultFilmProfile, films))
+    }
     var flashMode by remember { mutableIntStateOf(prefs.flash) }
     var grid by remember { mutableStateOf(prefs.grid) }
     var showLevel by remember { mutableStateOf(prefs.level) }
     var square by remember { mutableStateOf(prefs.square) }
+    // Deliberately not a global or saved preference. New sessions start clean.
+    var filmicLc by remember { mutableStateOf(false) }
     var metering by remember { mutableStateOf(prefs.metering) }
     var wantFront by remember { mutableStateOf(prefs.front) }
     var prefersRaw by remember { mutableStateOf(prefs.prefersRaw) }
@@ -474,7 +486,7 @@ private fun SpCameraContent(
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
         if (!canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
-        val recipe = SpCameraRecipe(filmId, metering, exposureEv, square)
+        val recipe = SpCameraRecipe(filmId, metering, exposureEv, square, filmicLc)
         val accepted = SpCameraIntake.take(
             app, capture, recipe, useFront, lens.atUnityZoom(),
             appOnly = destination == CameraSaveChoice.APP_ONLY,
@@ -530,7 +542,7 @@ private fun SpCameraContent(
 
     val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
     DisposableEffect(sound) { onDispose { runCatching { sound?.release() } } }
-    var since by remember { mutableStateOf(drive.serial) }
+    var since by remember { mutableLongStateOf(drive.serial) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         since = SpCameraIntake.state.value.serial
         cancelTimer()
@@ -657,12 +669,18 @@ private fun SpCameraContent(
                             SpHaptics.select(view)
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    ZoomChips(zoom, enabled = adjustable && lens != null, rotation = controlRotation) {
-                        lens?.zoom(it)
-                        SpHaptics.select(view)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        val z = zoom
+                        androidx.compose.runtime.key(lens) {
+                            if (z != null) CameraZoomRing(
+                                low = z.minZoomRatio, high = z.maxZoomRatio, ratio = z.zoomRatio,
+                                enabled = adjustable && lens != null && resumed && streaming && cameraOpen && !issue,
+                                rotation = controlRotation, reduceMotion = reduceMotion,
+                                onTick = { SpHaptics.select(view) },
+                                onZoom = { lens?.zoom(it) },
+                            )
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     FrameMask(square, adjustable, controlRotation, reduceMotion) {
                         square = !square
                         prefs.square = square
@@ -677,7 +695,20 @@ private fun SpCameraContent(
                     enter = if (reduceMotion) fadeIn(tween(0)) else expandVertically(SpMotion.smooth028()) + fadeIn(SpMotion.smooth028()),
                     exit = if (reduceMotion) fadeOut(tween(0)) else shrinkVertically(SpMotion.smooth028()) + fadeOut(SpMotion.smooth028()),
                 ) {
-                    FilmStrip(films, filmId) { stock ->
+                    FilmStrip(
+                        films, filmId, filmicLc, adjustable,
+                        onLook = { enabled ->
+                            if (adjustable) {
+                                if (enabled && AppSettings.from(app).defaultOutputColorSpace != com.argentroom.engine.ColorSpace.SRGB) {
+                                    feedback.say(R.string.camera_drive_lc_srgb)
+                                } else {
+                                    filmicLc = enabled
+                                    feedback.say(if (enabled) R.string.camera_drive_lc_on else R.string.camera_drive_lc_off)
+                                    SpHaptics.select(view)
+                                }
+                            }
+                        },
+                    ) { stock ->
                         if (adjustable) {
                             filmId = stock.id
                             prefs.film = stock.id
@@ -708,7 +739,7 @@ private fun SpCameraContent(
             film = {
                 FilmButton(
                     name = film?.name ?: stringResource(R.string.spcam_film_label),
-                    open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation,
+                    open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation, filmicLc = filmicLc,
                 ) { filmsOpen = !filmsOpen }
             },
         )
