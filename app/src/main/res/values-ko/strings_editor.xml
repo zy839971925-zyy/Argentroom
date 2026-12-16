@@ -246,9 +246,9 @@
     <string name="editor_wb_warmth_tooltip">이미지를 따뜻하게/차갑게 합니다. 양수 = 더 따뜻하게, 0 = 꺼짐. 모든 소스에서 작동합니다.</string>
     <string name="editor_wb_tint">색조</string>
     <string name="editor_wb_tint_tooltip">녹색 ↔ 마젠타. 양수 = 마젠타, 음수 = 녹색, 0 = 꺼짐.</string>
-    <string name="editor_wb_balance_to_stock">필름에 맞춰 보정</string>
-    <string name="editor_wb_balance_tungsten">텅스텐 조명용 필름이라 주광 장면이 파랗게 렌더링됩니다 — 실제 필름의 특성입니다. 켜면 렌즈에 85 필터를 단 것처럼 입력을 필름의 기준 광원으로 따뜻하게 하여 중성으로 렌더링합니다.</string>
-    <string name="editor_wb_balance_daylight">가상 85 필터 — 입력을 텅스텐 필름의 기준 광원으로 따뜻하게 하여 중성으로 렌더링합니다. 이 필름은 주광용(이미 중성)이라 여기서는 효과가 없습니다.</string>
+    <string name="editor_wb_balance_to_stock">앰버 필터</string>
+    <string name="editor_wb_balance_tungsten">텅스텐 필름에는 이미 기준 백색점이 있습니다. 온기를 더하면 녹색이 노랗게 보일 수 있으니 먼저 끄고 확인하세요.</string>
+    <string name="editor_wb_balance_daylight">텅스텐 전용 필터로, 현재 주광용 필름에는 영향을 주지 않습니다.</string>
     <string name="editor_wb_raw_heading">RAW 카메라 화이트 밸런스(파일을 다시 디코딩함):</string>
     <string name="editor_wb_camera">카메라 화이트 밸런스</string>
     <string name="editor_wb_reset_as_shot">카메라/촬영 시 WB로 재설정</string>

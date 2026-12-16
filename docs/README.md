@@ -8,7 +8,7 @@
 | --- | --- |
 | 安装、选片、做出第一张照片 | [Getting started](getting-started.md) |
 | 切换 Material 3、玻璃界面与导出动画 | [Studio styles and permissions](STUDIO_STYLES_AND_ACCESS.md) |
-| 选胶片、相纸和预设 | [Films and papers](films-and-papers.md) · [117 presets](PRESETS.md) |
+| 选胶片、相纸和预设 | [Films and papers](films-and-papers.md) · [123 presets](PRESETS.md) |
 | 调色、对比、控制光晕 | [Editing](editing.md) · [How the engine works](how-it-works.md) |
 | 导出格式、尺寸、速度 | [Exporting](exporting.md) · [Diagnose a slow export](exporting.md#when-a-single-photo-takes-minutes) |
 | 解决权限、存储和升级问题 | [FAQ](faq.md) |

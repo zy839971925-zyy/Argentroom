@@ -83,6 +83,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,6 +122,8 @@ internal data class SpCameraRecipe(
     val metering: SpCameraMetering,
     /** Film exposure compensation in stops, applied by the engine (-4..4, as Silverphase). */
     val exposureEv: Float,
+    /** Optional centre crop of the developed print. The retained sensor file stays whole. */
+    val square: Boolean = false,
 )
 
 internal enum class SpShotPhase { WAITING, DEVELOPING, DONE, FAILED, APP_ONLY, RETAIN_FAILED }
@@ -136,13 +140,15 @@ internal data class SpCameraShot(
     val name: String,
     val filmName: String,
     val phase: SpShotPhase,
-    /** The viewfinder frame frozen at the shutter, shown while the shot develops. */
+    /** A sampled, oriented frame from the captured JPEG, not a screen grab. */
     val latent: ImageBitmap?,
     /** A small decode of the developed print once it is in the gallery. */
     val developed: ImageBitmap?,
     /** The developed print's MediaStore row, when the platform reported it. */
     val resultUri: Uri?,
     val failed: Boolean = false,
+    /** Distinguishes this shot from an unrelated editor or batch export. */
+    val exportId: Long? = null,
 )
 
 internal object SpCameraDevelop {
@@ -162,6 +168,7 @@ internal object SpCameraDevelop {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + ProcessDispatchers.default)
+    private val contactLane = ProcessDispatchers.io.limitedParallelism(1)
     private val queue = Channel<Pending>(Channel.UNLIMITED)
     private val ids = AtomicLong(0L)
     private val recoveryStarted = AtomicBoolean(false)
@@ -172,24 +179,46 @@ internal object SpCameraDevelop {
     /** This process's shots, oldest first; the camera's thumbnail shows the last one. */
     val shots: StateFlow<List<SpCameraShot>> = mutable.asStateFlow()
 
+    /** Called by the serial intake lane, never from a UI callback. Persist
+     * the recipe before optional preview work. A missing journal can still
+     * leave a readable original, but is never a successful submission. */
     fun submit(
-        context: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe, latent: Bitmap?,
+        context: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe,
         useDng: Boolean, appOnly: Boolean = false,
-    ) {
+    ): Long? {
         val app = context.applicationContext
         try {
-            capture.enqueue(SpCameraCaptureFiles.Request(recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly))
+            capture.enqueue(SpCameraCaptureFiles.Request(recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly, recipe.square))
         } catch (failure: Exception) {
-            val retained = runCatching { capture.keepOriginal(useDng) }.getOrNull()
-            if (appOnly && retained != null) {
-                // The journal failed, but do not lose the surviving original or claim a saved recipe.
-                addShot(app, retained, recipe, latent, SpShotPhase.APP_ONLY, failed = true)
-                Diag.w("camera private journal failed: ${failure.javaClass.simpleName}")
-                return
-            }
+            val retained = runCatching { capture.keepOriginal(useDng) }.getOrNull() ?: throw failure
+            val phase = if (appOnly) SpShotPhase.APP_ONLY else SpShotPhase.FAILED
+            addShot(app, retained, recipe, phase, failed = true)
+            Diag.w("camera journal failed: ${failure.javaClass.simpleName}")
+            return null
+        }
+        // Open the sidecar before the worker can move/delete it, but do
+        // NOT wait for EXIF, JPEG decode or GL upload to unlock the shutter.
+        val sidecar = runCatching { capture.jpeg.inputStream() }.getOrNull()
+        val id = try {
+            enqueue(app, capture, recipe, useDng, appOnly)
+        } catch (failure: Throwable) {
+            runCatching { sidecar?.close() }
             throw failure
         }
-        enqueue(app, capture, recipe, latent, useDng, appOnly)
+        if (sidecar != null) {
+            val job = scope.launch(contactLane) {
+                if (mutable.value.lastOrNull()?.id != id) return@launch
+                val bitmap = cameraContactFrame(sidecar) ?: return@launch
+                val shot = mutable.value.lastOrNull()
+                if (shot?.id == id && shot.phase != SpShotPhase.RETAIN_FAILED) {
+                    val image = bitmap.asImageBitmap()
+                    setShot(id) { it.copy(latent = image) }
+                } else bitmap.recycle()
+            }
+            // Covers completion, cancellation before starting, and stale jobs.
+            job.invokeOnCompletion { runCatching { sidecar.close() } }
+        }
+        return id
     }
 
     /** Restore only work from the prior process. A running job may already have published. */
@@ -203,10 +232,10 @@ internal object SpCameraDevelop {
                 when {
                     interrupted != null -> {
                         val original = capture.keepOriginal(interrupted.useDng)
-                        addShot(app, original, interrupted.recipe(), latent = null, phase = SpShotPhase.FAILED)
+                        addShot(app, original, interrupted.recipe(), phase = SpShotPhase.FAILED)
                     }
                     queued != null && capture.jpeg.length() > 0L ->
-                        enqueue(app, capture, queued.recipe(), latent = null, useDng = queued.useDng, appOnly = queued.appOnly)
+                        enqueue(app, capture, queued.recipe(), useDng = queued.useDng, appOnly = queued.appOnly)
                     else -> capture.discard()
                 }
             }.onFailure { Diag.w("camera recovery failed: ${it.javaClass.simpleName}") }
@@ -214,21 +243,22 @@ internal object SpCameraDevelop {
     }
 
     private fun SpCameraCaptureFiles.Request.recipe(): SpCameraRecipe =
-        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv)
+        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square)
 
     private fun enqueue(
-        app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe, latent: Bitmap?,
+        app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe,
         useDng: Boolean, appOnly: Boolean,
-    ) {
+    ): Long {
         val raw = useDng && capture.dng.length() > 0L
         val file = if (raw) capture.dng else capture.jpeg
-        val id = addShot(app, file, recipe, latent, SpShotPhase.WAITING)
+        val id = addShot(app, file, recipe, SpShotPhase.WAITING)
         ensureWorker()
         queue.trySend(Pending(id, app, capture, recipe, raw, appOnly)).getOrThrow()
+        return id
     }
 
     private fun addShot(
-        app: Context, file: File, recipe: SpCameraRecipe, latent: Bitmap?, phase: SpShotPhase,
+        app: Context, file: File, recipe: SpCameraRecipe, phase: SpShotPhase,
         failed: Boolean = phase == SpShotPhase.FAILED,
     ): Long {
         val id = ids.incrementAndGet()
@@ -238,12 +268,19 @@ internal object SpCameraDevelop {
             name = file.name,
             filmName = filmName(app, recipe.filmId),
             phase = phase,
-            latent = latent?.asImageBitmap(),
+            latent = null,
             developed = null,
             resultUri = null,
             failed = failed,
         )
-        mutable.update { (it + shot).takeLast(MAX_KEPT) }
+        // Only the most recent shot is displayed. Keep prior results and
+        // URIs for status / navigation without a roll of duplicate bitmaps.
+        mutable.update { list ->
+            val earlier = list.takeLast(MAX_KEPT - 1).map {
+                if (it.latent == null && it.developed == null) it else it.copy(latent = null, developed = null)
+            }
+            earlier + shot
+        }
         return id
     }
 
@@ -257,13 +294,13 @@ internal object SpCameraDevelop {
             for (pending in queue) {
                 try {
                     developOne(pending)
-                } catch (cancel: CancellationException) {
-                    throw cancel
                 } catch (failure: Throwable) {
-                    // Never let one shot stop the queue.
-                    Diag.w("camera develop crashed: ${failure.javaClass.simpleName}")
-                    keepOriginal(pending)
-                    setShot(pending.id) { it.copy(phase = SpShotPhase.FAILED, failed = true) }
+                    // A cancelled child operation must not kill a live roll.
+                    currentCoroutineContext().ensureActive()
+                    Diag.w("camera develop interrupted: ${failure.javaClass.simpleName}")
+                    val retained = keepOriginal(pending)
+                    val phase = if (retained) SpShotPhase.FAILED else SpShotPhase.RETAIN_FAILED
+                    setShot(pending.id) { it.copy(phase = phase, failed = true) }
                 }
             }
         }
@@ -271,7 +308,13 @@ internal object SpCameraDevelop {
     }
 
     private fun setShot(id: Long, change: (SpCameraShot) -> SpCameraShot) {
-        mutable.update { list -> list.map { if (it.id == id) change(it) else it } }
+        mutable.update { list ->
+            list.map { shot ->
+                if (shot.id != id) shot
+                else if (list.lastOrNull()?.id == id) change(shot)
+                else change(shot).copy(latent = null, developed = null)
+            }
+        }
     }
 
     private suspend fun developOne(p: Pending) {
@@ -280,11 +323,15 @@ internal object SpCameraDevelop {
             return
         }
         val outcome = runInExportRuntime(p)
-        keepOriginal(p)
-        when (outcome) {
+        val retained = keepOriginal(p)
+        if (!retained) {
+            setShot(p.id) { it.copy(phase = SpShotPhase.RETAIN_FAILED, failed = true) }
+        } else when (outcome) {
             is ExportTerminalOutcome.Success -> {
                 val published = outcome.publishedUri?.let(Uri::parse)
-                val thumb = published?.let { withContext(ProcessDispatchers.io) { decodeThumb(p.app, it) } }
+                val thumb = published?.takeIf { mutable.value.lastOrNull()?.id == p.id }?.let {
+                    withContext(ProcessDispatchers.io) { decodeThumb(p.app, it) }
+                }
                 setShot(p.id) { it.copy(phase = SpShotPhase.DONE, developed = thumb, resultUri = published) }
                 Diag.i("camera develop done in ${outcome.totalMs} ms")
             }
@@ -340,15 +387,14 @@ internal object SpCameraDevelop {
         }
     }
 
-    private suspend fun keepOriginal(p: Pending) {
+    private suspend fun keepOriginal(p: Pending): Boolean =
         withContext(ProcessDispatchers.io) {
             runCatching {
                 val file = p.capture.keepOriginal(p.useDng)
                 val uri = SpCameraStorage.uriFor(p.app, file)
                 setShot(p.id) { it.copy(original = uri, name = file.name) }
-            }.onFailure { Diag.w("camera could not keep original: ${it.javaClass.simpleName}") }
+            }.onFailure { Diag.w("camera could not keep original: ${it.javaClass.simpleName}") }.isSuccess
         }
-    }
 
     /**
      * Run one develop as an [ExportWorkRuntime] job, waiting while another export holds the
@@ -388,7 +434,7 @@ internal object SpCameraDevelop {
                 continue
             }
             // Ours is the run now (a wait for an editor export stays WAITING).
-            setShot(p.id) { it.copy(phase = SpShotPhase.DEVELOPING) }
+            setShot(p.id) { it.copy(phase = SpShotPhase.DEVELOPING, exportId = runId) }
             ExportWorkRuntime.state.first { it !is ExportRuntimeState.Running || it.runId != runId }
             val claimed = ExportWorkRuntime.claimFinished(runId)
             if (claimed is ExportTerminalOutcome.Success) claimed.bitmap?.recycle()
@@ -425,7 +471,7 @@ internal object SpCameraDevelop {
         fun editFor(): BatchPhotoEdit = cameraEdit(app, p.recipe, profiles, settings, aspect)
         fun applyDecodedAspect(state: ParamsState, decodedAspect: Float) {
             aspect = decodedAspect
-            applyCameraFilmFormat(state, decodedAspect)
+            applyCameraFilmFormat(state, decodedAspect, p.recipe.square)
         }
         suspend fun develop(source: BatchExportSource, onDecodeFailure: ((Throwable) -> Unit)? = null) =
             runBatchExport(
@@ -475,7 +521,7 @@ internal object SpCameraDevelop {
     ): BatchPhotoEdit {
         val edit = ownEditFor(null, profiles, settings::applyDefaultsTo)
         val s = edit.state
-        applyCameraFilmFormat(s, captureAspect)
+        applyCameraFilmFormat(s, captureAspect, recipe.square)
         val film = recipe.filmId
         if (film.isNotBlank() && profiles.isNotEmpty()) {
             check(film in profiles) { "film profile $film is not installed" }
@@ -550,6 +596,15 @@ internal fun cameraFilmFormatMm(aspect: Float): Float {
 }
 
 /** Set [state]'s film format for a camera shot of [aspect] (null: unknown, taken as 4:3). */
-internal fun applyCameraFilmFormat(state: ParamsState, aspect: Float?) {
-    state.filmFormatMm = cameraFilmFormatMm(aspect ?: (4f / 3f))
+internal fun applyCameraFilmFormat(state: ParamsState, aspect: Float?, square: Boolean = false) {
+    // Grain/halation scale is a property of the whole film gate, not the mask over it.
+    // Re-evaluate at decode: a DNG and its fallback JPEG may not have the same aspect.
+    val a = aspect?.takeIf { it.isFinite() && it > 0f } ?: (4f / 3f)
+    state.filmFormatMm = cameraFilmFormatMm(a)
+    if (!square) return
+    // engineCropBox uses fractions of the *long* edge for both dimensions.
+    val side = minOf(a, 1f / a)
+    state.crop = side < 1f
+    state.cropCenter = .5f to .5f
+    state.cropSize = side to side
 }

@@ -78,9 +78,9 @@ internal fun editorStockSession(
     // Each tile renders its stock as a tap would apply it, so the paper-dependent
     // settings (a silver paper's grade, the colour-pack lookup) and the film-dependent
     // ones (grain sub-layers, the silver film's move onto silver paper) follow the
-    // candidate. They depend only on whether the film and paper are silver and on which
-    // paper a film tap would pick, so the few distinct variants are built here, from
-    // this snapshot of the state, and each tile copies its own stock id in.
+    // candidate. Warm silver exposure also depends on the specific negative base.
+    // Precompute just the reachable variants from a frozen snapshot, never mutable
+    // editor state on the background rendering thread.
     val currentFilm = state.filmProfile
     val currentPrint = state.printProfile
     val lastColourPrint = state.lastColourPrint
@@ -111,20 +111,24 @@ internal fun editorStockSession(
         lastColourPrint = lastColourPrint, available = pairable,
         targetPrint = catalog.firstOrNull { it.id == film }?.targetPrint,
     )
-    val variants: Map<Pair<Boolean, String>, SpektraParams> = if (forFilm) {
-        buildMap {
-            for (silver in listOf(false, true)) {
-                for (print in pairable) {
-                    put(silver to print, variant(if (silver) silverFilm else "", print))
-                }
+    fun filmVariant(id: String, print: String): String = when {
+        !SilverPrint.isSilverFilm(id) -> ""
+        print == SilverPrint.UMBER -> id
+        else -> silverFilm
+    }
+    val variants = buildMap<Pair<String, String>, SpektraParams> {
+        if (forFilm) {
+            for (candidate in catalog) {
+                if (!candidate.isFilm) continue
+                val print = pairedPrint(candidate.id)
+                val rep = filmVariant(candidate.id, print)
+                getOrPut(rep to print) { variant(rep, print) }
+            }
+        } else {
+            for (print in SilverPrint.PAPERS + "") {
+                put("" to print, variant(null, print))
             }
         }
-    } else {
-        // Only silver-or-not matters for a paper, so one representative of each.
-        mapOf(
-            (true to SilverPrint.MULTIGRADE) to variant(null, SilverPrint.MULTIGRADE),
-            (false to "") to variant(null, ""),
-        )
     }
     val free = variants.entries.sortedBy { it.key.toString() }.map { it.value }
     val balance = state.balanceToFilmStock
@@ -144,7 +148,7 @@ internal fun editorStockSession(
         paramsFor = { id ->
             if (forFilm) {
                 val print = pairedPrint(id)
-                val p = variants.getValue(SilverPrint.isSilverFilm(id) to print)
+                val p = variants.getValue(filmVariant(id, print) to print)
                 val next = if (id == currentFilm) route else route.changeFilm(
                     oldPositive, catalog.firstOrNull { it.id == id }?.isPositive == true,
                 )
@@ -155,7 +159,7 @@ internal fun editorStockSession(
                 )
             } else {
                 val silver = SilverPrint.isSilverPaper(id)
-                val p = variants.getValue(silver to if (silver) SilverPrint.MULTIGRADE else "")
+                val p = variants.getValue("" to if (silver) id else "")
                 FilmRoute.PRINT.proof(p, currentFilm, id, STOCK_PREVIEW_EDGE)
             }
         },
@@ -179,17 +183,19 @@ private class StockProofFinish(state: ParamsState) {
     private val cctf = state.savingCctfEncoding
     private val saturation = state.saturation
     private val vibrance = state.vibrance
+    private val filmicLc = state.filmicLc
     private val gamut = state.gamutCompress
     private val local = state.localAdjustments.toList()
     private val skin = SkinFields.current()
     private val cropIo = state.cropIo()
 
     // A late skin detection changes the look even if the user's sliders did not move.
-    val key = listOf(cctf, saturation, vibrance, gamut, local, skin?.fingerprint)
+    val key = listOf(cctf, saturation, vibrance, gamut, filmicLc, local, skin?.fingerprint)
 
     fun bitmap(res: com.argentroom.engine.SimResult) = simResultToBitmapGraded(
         res, cctf, saturation, vibrance, gamut,
         local.withSkinField(cropIo, entry = skin),
+        filmicLc = filmicLc,
     )
 }
 
@@ -262,6 +268,7 @@ internal fun editorPresetPreviewHost(
         val cctf = state.savingCctfEncoding
         val saturation = state.saturation
         val vibrance = state.vibrance
+        val filmicLc = state.filmicLc
         val gamut = state.gamutCompress
         val local = state.localAdjustments.toList()
         val skin = SkinFields.current()
@@ -270,7 +277,7 @@ internal fun editorPresetPreviewHost(
             StockPreviewSession(
                 sourceUri = sourceUri,
                 key = listOf(
-                    snapshot.ticket.request, baseline, looks.keys, cctf, saturation, vibrance, gamut, local,
+                    snapshot.ticket.request, baseline, looks.keys, cctf, saturation, vibrance, gamut, filmicLc, local,
                     skin?.fingerprint,
                 ),
                 source = {
@@ -297,6 +304,7 @@ internal fun editorPresetPreviewHost(
                     simResultToBitmapGraded(
                         res, cctf, saturation, vibrance, gamut,
                         local.withSkinField(cropIo, entry = skin),
+                        filmicLc = filmicLc,
                     )
                 },
             ),
@@ -305,3 +313,123 @@ internal fun editorPresetPreviewHost(
     },
     close = { owner -> vm.close(owner) },
 )
+
+/** Two input/output choices on the *same* decoded pixels. Do not transiently
+ * install either pair on ParamsState: that would enqueue a normal preview,
+ * change history and invalidate the cached negative before the second tile. */
+internal fun editorIntentSession(
+    state: ParamsState,
+    sourceUri: String,
+    sourceKey: Any,
+    source: suspend () -> LinearImage?,
+): StockPreviewSession {
+    val params = state.toParams(previewMaxSizeOverride = STOCK_PREVIEW_EDGE).interactiveProof(STOCK_PREVIEW_EDGE)
+    check(!params.io.digitalIntermediate || params.io.scanFilm)
+    val finish = StockProofFinish(state)
+    return StockPreviewSession(
+        key = listOf("colour-intent", sourceKey, params, state.balanceToFilmStock, finish.key),
+        sourceUri = sourceUri,
+        source = source,
+        paramsFor = { id ->
+            if (id == CURRENT_PLATE) params
+            else ColourIntent.valueOf(id).let { choice ->
+                params.copy(io = params.io.copy(
+                    inputGamutCompress = choice.input,
+                    outputGamutCompress = choice.output,
+                ))
+            }
+        },
+        toBitmap = finish::bitmap,
+    )
+}
+
+internal const val CURRENT_PLATE = "CURRENT"
+
+/** Rendering can lag a dial change by a frame. Do not use the old right-hand
+ * plate after the operator changes the paper brightness or meter in that gap. */
+internal data class LightSettings(
+    val filmEv: Float, val meterEnabled: Boolean, val meter: String,
+    val direct: Boolean, val paperDose: Float, val linked: Boolean,
+)
+
+internal fun lightSettings(s: ParamsState) = LightSettings(
+    s.exposureCompensationEv, s.autoExposure, s.autoExposureMethod,
+    s.scanFilm, s.printExposure, s.printExposureCompensation,
+)
+
+/** Whole thirds away from the current compensation, including a custom value.
+ * Do not clamp: a truncated option could map several labels to the same plate. */
+internal enum class LightBracket(private val thirds: Int) {
+    MINUS_TWO(-6), MINUS_ONE(-3), MINUS_TWO_THIRDS(-2), MINUS_THIRD(-1),
+    PLUS_THIRD(1), PLUS_TWO_THIRDS(2), PLUS_ONE(3), PLUS_TWO(6);
+
+    fun from(base: Float): Float? {
+        if (base !in -4f..4f) return null
+        val result = base.toDouble() + thirds / 3.0
+        // Accommodate the sub-ULP error of a Float slider at a hard stop.
+        if (result !in -4.0000002..4.0000002) return null
+        return result.coerceIn(-4.0, 4.0).toFloat()
+    }
+}
+
+/** A trial on the same cached linear image. No repeated decode, temporary
+ * state change, automatic meter switch, or mutation of the halation headroom. */
+internal fun editorBracketSession(
+    state: ParamsState,
+    sourceUri: String,
+    sourceKey: Any,
+    source: suspend () -> LinearImage?,
+): StockPreviewSession {
+    val params = state.toParams(previewMaxSizeOverride = STOCK_PREVIEW_EDGE).interactiveProof(STOCK_PREVIEW_EDGE)
+    val finish = StockProofFinish(state)
+    return StockPreviewSession(
+        key = listOf("light-bracket", sourceKey, params, state.balanceToFilmStock, finish.key),
+        sourceUri = sourceUri,
+        source = source,
+        paramsFor = { id ->
+            if (id == CURRENT_PLATE) params else {
+                val ev = requireNotNull(LightBracket.valueOf(id).from(params.camera.exposureCompensationEv))
+                params.copy(camera = params.camera.copy(exposureCompensationEv = ev))
+            }
+        },
+        toBitmap = finish::bitmap,
+    )
+}
+
+/** The labels are absolute multipliers of the nominal amount, not edits
+ * relative to the current gain. BYPASS leaves a custom amount stored. */
+internal enum class DirTrial(val amount: Float?) {
+    BYPASS(null), HALF(.5f), SOFT(.75f), NOMINAL(1f);
+
+    fun differs(base: CouplersUiParams): Boolean = when (val v = amount) {
+        null -> base.couplersActive
+        else -> !base.couplersActive || kotlin.math.abs(base.couplersAmount - v) > .00005f
+    }
+}
+
+internal fun editorDirSession(
+    state: ParamsState,
+    sourceUri: String,
+    sourceKey: Any,
+    source: suspend () -> LinearImage?,
+): StockPreviewSession {
+    val params = state.toParams(previewMaxSizeOverride = STOCK_PREVIEW_EDGE).interactiveProof(STOCK_PREVIEW_EDGE)
+    val finish = StockProofFinish(state)
+    return StockPreviewSession(
+        key = listOf("dir-trial", sourceKey, params, state.balanceToFilmStock, finish.key),
+        sourceUri = sourceUri,
+        source = source,
+        paramsFor = { id ->
+            if (id == CURRENT_PLATE) params else {
+                val amount = DirTrial.valueOf(id).amount
+                val base = params.filmRender
+                val dir = base.dirCouplers
+                params.copy(filmRender = base.copy(dirCouplers = dir.copy(
+                    active = amount != null,
+                    amount = amount ?: dir.amount,
+                )))
+            }
+        },
+        toBitmap = finish::bitmap,
+    )
+}

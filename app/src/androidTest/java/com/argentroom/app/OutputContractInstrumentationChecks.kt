@@ -38,6 +38,7 @@ object OutputContractInstrumentationChecks {
         bitmapTagsAndSdrEncodersRoundTrip(context)
         nativeDisplayPackMatchesSetPixels()
         nativeBitmapIngressMatchesGetPixels()
+        wideGamutIngressRetainsTheSourceGreen()
         compareReferenceMatchesLocalTransfer()
 
         val descriptor = rendered(
@@ -144,6 +145,50 @@ object OutputContractInstrumentationChecks {
                         software.acquireDataLease().use { b ->
                             require(a.data.remaining() == w * h * 12 && a.data == b.data) {
                                 "opaque NDK conversion differs from Android getPixels RGB32F"
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            src.recycle()
+        }
+    }
+
+    /**
+     * A saturated P3 green is outside the sRGB triangle. Verify both its
+     * actual RGB8 bytes and the JNI matrix path on a real Android graphics
+     * stack. A getPixels bridge would give roughly (0.330, 0.873, 0.118).
+     */
+    private fun wideGamutIngressRetainsTheSourceGreen() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val p3 = AndroidColorSpace.get(AndroidColorSpace.Named.DISPLAY_P3)
+        val src = Bitmap.createBitmap(7, 3, Bitmap.Config.ARGB_8888, false, p3)
+        try {
+            require(src.colorSpace == p3 && !src.hasAlpha())
+            val pixels = ByteBuffer.allocate(src.byteCount)
+            repeat(src.height) { y ->
+                pixels.position(y * src.rowBytes)
+                repeat(src.width) {
+                    pixels.put(0).put(0xff.toByte()).put(0).put(0xff.toByte())
+                }
+            }
+            pixels.rewind()
+            src.copyPixelsFromBuffer(pixels)
+            val expected = floatArrayOf(.2139734f, .8858399f, .050769f)
+            for (nativeBuffer in listOf(false, true)) {
+                val measured = DecodeTimings()
+                bitmapToLinearProPhoto(src, nativeBuffer, { false }, measured).use { image ->
+                    require(measured.usedNativeIngress && measured.preservedWideGamut) {
+                        "display P3 was routed through the sRGB bridge"
+                    }
+                    image.acquireDataLease().use { lease ->
+                        val floats = lease.data.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+                        require(floats.remaining() == src.width * src.height * 3)
+                        repeat(floats.remaining()) { i ->
+                            val actual = floats.get()
+                            require(kotlin.math.abs(actual - expected[i % 3]) < .0008f) {
+                                "P3 to linear ProPhoto, channel ${i % 3}: $actual"
                             }
                         }
                     }

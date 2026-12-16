@@ -378,6 +378,7 @@ private suspend fun renderFrame(
         // frame's own, as the editor's export does.
         val full = simResultToBitmapGraded(
             res, cctf, state.saturation, state.vibrance, state.gamutCompress, adjustments,
+            filmicLc = state.filmicLc,
         )
         SimResult.reportOutcome(res.renderId, AppRenderOutcome.CONSUMED)
         return full

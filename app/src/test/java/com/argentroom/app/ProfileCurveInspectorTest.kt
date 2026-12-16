@@ -1,0 +1,237 @@
+/* Argentroom · the profile probe must report the data actually on disk. GPLv3. */
+package com.argentroom.app
+
+import android.graphics.Bitmap
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import com.argentroom.app.look.*
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.ui.SpektraTheme
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h600dp-port-mdpi")
+class ProfileCurveInspectorTest {
+    @get:Rule(order = 0) val host = ComposeHostActivityRule()
+    @get:Rule(order = 1) val compose = createComposeRule()
+    private val ctx get() = RuntimeEnvironment.getApplication()
+    private fun read(id: String) = requireNotNull(loadProfileCurves(ctx, id)) { id }
+    private fun tag(name: String) = compose.onNodeWithTag("curve.$name", useUnmergedTree = true)
+
+    private fun mount(id: String, scale: Float = 1f) {
+        val data = read(id)
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f, scale),
+                    LocalSpReduceMotion provides (scale > 1f),
+                ) {
+                    Surface { CurveContent(data, data.profileName) }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun set(name: String, value: Float) {
+        tag(name).performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) {
+            assertTrue(it(value))
+        }
+    }
+
+    private fun checkText(name: String) {
+        val lines = mutableListOf<TextLayoutResult>()
+        tag(name).performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+        val layout = lines.single()
+        assertFalse("$name · ${layout.layoutInput.text.text}: ${layout.size} / ${layout.lineCount} lines", layout.hasVisualOverflow)
+    }
+
+    private fun proof(name: String) {
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") != "1") return
+        val dir = File("build/reports/desk-proofs").also { it.mkdirs() }
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        dir.resolve("curve-$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
+    @Test fun currentAssetsHaveConsistentAxesAndNoPathLookups() {
+        val groups = listOf("profiles", "processes")
+        for (group in groups) {
+            val ids = requireNotNull(ctx.assets.list("spektra/$group"))
+                .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }
+            assertTrue(ids.size >= if (group == "profiles") 138 else 8)
+            for (id in ids) {
+                val data = read(id)
+                assertEquals(id, (380..780 step 5).map { it.toFloat() }, data.wavelengths)
+                assertEquals(id, 81, data.logSensitivity?.size)
+                assertEquals(id, 81, data.channelDensity?.size)
+                assertEquals(id, 81, data.baseDensity?.size)
+                assertNotNull(id, data.logExposure)
+                assertEquals(id, data.logExposure?.size, data.densityCurves?.size)
+                if (group == "processes") {
+                    assertEquals("B", data.proofGrade)
+                    assertTrue(data.isMonochrome)
+                }
+            }
+        }
+        for (id in listOf("", "none", "../processes/lab_double_x_240s", "lab_2302.json", "a".repeat(129))) {
+            assertNull(id, loadProfileCurves(ctx, id))
+        }
+        assertEquals(.69906034f, read("kodak_portra_400").baseDensity!![29], .000001f)
+        assertEquals(DensityCoverage(53, 440, 700), read("kodak_royal_gold_100").densityCoverage())
+        assertEquals(DensityCoverage(55, 425, 695), read("kodak_kodachrome_25").densityCoverage())
+        val k25 = read("kodak_kodachrome_25")
+        assertEquals(38, k25.slideLimitBands())
+        assertEquals(0, read("kodak_kodachrome_64").slideLimitBands())
+        assertEquals(0, k25.copy(stage = "printing").slideLimitBands())
+        assertEquals(0, k25.copy(profileType = "negative").slideLimitBands())
+        assertEquals(0, k25.copy(baseDensity = null).slideLimitBands())
+        assertEquals(0, k25.copy(densityCurves = emptyList()).slideLimitBands())
+        assertEquals(0, k25.copy(baseDensity = List(81) { Float.NaN }).slideLimitBands())
+        val short = read("lab_double_x_240s")
+        val long = read("lab_double_x_720s")
+        assertFalse(short.densityCurves!!.zip(long.densityCurves!!).all { (a,b) -> a.contentEquals(b) })
+    }
+
+    @Test fun neitherSlopeNorTransmissionInventsMissingData() {
+        val x = listOf(0f, 1f, 3f)
+        val y = listOf(2f, 1f, .8f)
+        assertEquals(0, nearestCurvePoint(x, -8f))
+        assertEquals(1, nearestCurvePoint(x, 2f))
+        assertEquals(2, nearestCurvePoint(x, 2.01f))
+        assertEquals(-1f, characteristicSlope(x, y, 0)!!, .00001f)
+        assertEquals(-.4f, characteristicSlope(x, y, 1)!!, .00001f)
+        assertEquals(-.1f, characteristicSlope(x, y, 2)!!, .00001f)
+        listOf(0, 1, 2).forEach { i ->
+            assertNull(characteristicSlope(x, y.toMutableList().apply { this[i] = Float.NaN }, 1))
+        }
+        assertNull(baseThroughput(-.005f))
+        assertNull(baseThroughput(Float.NaN))
+        assertEquals(.1, baseThroughput(1f)!!, .00001)
+    }
+
+    @Test fun wavelengthLinksAllThreePlotsButExposureStaysIndependent() {
+        mount("kodak_portra_400", 1.65f)
+        tag("base.value.0").assertTextContains("0.699", substring = true)
+        tag("base.value.0").assertTextContains("20%", substring = true)
+        tag("sensitivity.band.665").performScrollTo().performClick()
+        for (section in listOf("sensitivity", "spectral_density", "base")) tag("$section.x").assertTextEquals("665 nm")
+        set("characteristic", -1f)
+        tag("characteristic.value.1").assertTextContains("ΔD/Δlog E", substring = true)
+        checkText("characteristic.value.1")
+        checkText("characteristic.value.2")
+        tag("sensitivity.x").assertTextEquals("665 nm")
+        tag("characteristic").performScrollTo()
+        proof("slope")
+        set("base", 453f)
+        tag("sensitivity.x").assertTextEquals("455 nm")
+        tag("spectral_density.x").assertTextEquals("455 nm")
+        tag("base.value.0").performScrollTo()
+        proof("base")
+        checkText("base.value.0")
+    }
+
+    @Test fun aGapInOneDyeIsNotAnInventedZeroOrAConnectedSample() {
+        mount("kodak_royal_gold_100")
+        tag("support").assertTextContains("440–700 nm", substring = true)
+        set("spectral_density", 750f)
+        tag("spectral_density.value.0").assertTextEquals("—")
+        tag("spectral_density.value.1").assertTextEquals("-0.03")
+        tag("spectral_density.value.2").assertTextEquals("0.000228")
+        set("spectral_density", 380f)
+        for (i in 0..2) tag("spectral_density.value.$i").assertTextEquals("—")
+    }
+
+    @Test fun paperHasNoRebateAndAGestureChangesTheActualCursor() {
+        mount("kodak_2383")
+        tag("base").assertDoesNotExist()
+        tag("sensitivity").performScrollTo().performTouchInput { click(center) }
+        tag("spectral_density.x").assertTextEquals("580 nm")
+        tag("sensitivity").performTouchInput { swipeRight(startX = width * .4f, endX = width * .9f) }
+        tag("sensitivity.x").assertTextEquals("740 nm")
+        tag("sensitivity").performSemanticsAction(SemanticsActions.RequestFocus)
+        tag("sensitivity").performKeyInput { pressKey(Key.DirectionLeft) }
+        tag("spectral_density.x").assertTextEquals("735 nm")
+        proof("paper")
+    }
+
+    @Config(sdk = [35], qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @Test fun datedSilverDevelopmentSeriesHasOneReadoutNotThreeInventedDyes() {
+        mount("lab_double_x_540s", 1.65f)
+        tag("sensitivity.value.0").assertTextEquals("-1.015")
+        tag("sensitivity.value.1").assertDoesNotExist()
+        tag("spectral_density.value.1").assertDoesNotExist()
+        set("sensitivity", 380f)
+        tag("sensitivity.value.0").assertTextEquals("—")
+        tag("sensitivity").performScrollTo()
+        proof("silver")
+    }
+
+    @Test fun theLumenChartReadsActualPaperBaseAndFittedDensities() {
+        val original = read("kodak_ultra_endura")
+        val trial = read("lab_lumen_40")
+        assertEquals("printing", trial.stage)
+        assertEquals("D", trial.proofGrade)
+        assertEquals(original.logExposure, trial.logExposure)
+        assertEquals(59, trial.densityCoverage()?.count)
+        assertEquals(original.densityCoverage(), trial.densityCoverage())
+        val old = requireNotNull(original.baseDensity)
+        val current = requireNotNull(trial.baseDensity)
+        assertEquals(old.size, current.size)
+        old.forEachIndexed { i, v ->
+            if (v.isFinite()) assertEquals(.5f * v, current[i], .000002f)
+            else assertTrue(!current[i].isFinite())
+        }
+        val curves = requireNotNull(trial.densityCurves)
+        val gains = listOf(1f, 1.08f, .96f)
+        val residual = DoubleArray(3)
+        requireNotNull(original.densityCurves).forEachIndexed { n, row ->
+            gains.forEachIndexed { k, gain ->
+                // Lumen uses an equal-weight isotonic trace, not the
+                // donor's small reversals in the extreme toe and shoulder.
+                assertEquals(row[k] * gain, curves[n][k], .0016f)
+                if (n > 0) assertTrue(curves[n][k] >= curves[n - 1][k])
+                // The prefix residual must stay non-negative and the
+                // residual at every strict step must return to zero.
+                residual[k] += row[k].toDouble() * gain - curves[n][k]
+                assertTrue(residual[k] > -.00005)
+                if (n == curves.lastIndex || curves[n][k] < curves[n + 1][k]) {
+                    assertEquals(0.0, residual[k], .00005)
+                }
+            }
+        }
+        mount("lab_lumen_40")
+        compose.onNodeWithText(
+            ctx.getString(R.string.curve_light, "TH-KG3"), substring = true,
+        ).assertIsDisplayed()
+        tag("support").performScrollTo().assertIsDisplayed()
+        proof("lumen")
+    }
+
+    @Test fun prismMarksOnlyTheEstimatedDyeBandsAndKeepsTheWavelengthLinked() {
+        assertTrue(read("lab_prism_64").inferredViolet)
+        assertTrue(!read("kodak_kodachrome_64").inferredViolet)
+        mount("lab_prism_64")
+        tag("violet.note").performScrollTo().assertIsDisplayed()
+        tag("spectral_density.band.410").performScrollTo().performClick()
+        tag("sensitivity.x").assertTextEquals("410 nm")
+        tag("spectral_density.x").assertTextEquals("410 nm")
+        tag("spectral_density.band.425").assertDoesNotExist()
+    }
+}

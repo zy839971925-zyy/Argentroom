@@ -49,6 +49,8 @@ import com.argentroom.app.R
 import com.argentroom.app.export.EditorExportTrace.Route
 import com.argentroom.app.export.ExportReading
 import com.argentroom.app.export.ExportReading.Part
+import com.argentroom.app.export.ExportRouteProof
+import com.argentroom.app.export.ObservedRoutes
 import com.argentroom.app.export.sessionExportTiming
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import java.text.NumberFormat
@@ -112,6 +114,18 @@ private fun SavedReading(reading: ExportReading.Saved) {
         style = MaterialTheme.typography.bodyMedium,
     )
     reading.output?.let { Line(stringResource(R.string.diag_photo_output), pixels(it)) }
+    reading.consecutive?.let { pair ->
+        val maximum = maxOf(pair.fastMs, pair.exactMs).toFloat()
+        Text(stringResource(R.string.diag_pair_title), style = MaterialTheme.typography.titleSmall)
+        Line("Fast", seconds(pair.fastMs), strongest = reading.proof?.fast == true)
+        ShareOfSave(pair.fastMs / maximum, strongest = reading.proof?.fast == true)
+        Line("Exact", seconds(pair.exactMs), strongest = reading.proof?.fast == false)
+        ShareOfSave(pair.exactMs / maximum, strongest = reading.proof?.fast == false)
+        Text(
+            stringResource(R.string.diag_pair_note),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     Text(
         stringResource(R.string.diag_photo_note),
         style = MaterialTheme.typography.bodySmall,
@@ -155,11 +169,45 @@ private fun SavedReading(reading: ExportReading.Saved) {
             Line(stringResource(R.string.diag_photo_after), seconds(reading.afterSaveMs))
             reading.decoded?.let { Line(stringResource(R.string.diag_photo_decoded), pixels(it)) }
             reading.rendered?.let { Line(stringResource(R.string.diag_photo_rendered), pixels(it)) }
+            if (reading.route == Route.RENDER && reading.proof != null) {
+                RouteProof(reading.proof)
+            }
             if (reading.route == Route.ENCODED_CACHE) {
                 Text(stringResource(R.string.diag_photo_no_size), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
+}
+
+@Composable
+private fun RouteProof(proof: ExportRouteProof) {
+    HorizontalDivider()
+    Line(
+        stringResource(R.string.diag_route_edge),
+        proof.longEdge?.let { isolate("$it px") } ?: stringResource(R.string.diag_route_uncapped),
+    )
+    val render = if (proof.fast) "Fast" else "Exact"
+    val noise = if (proof.fastNoise) "Fast" else "Exact"
+    Line(stringResource(R.string.diag_route_request), isolate("$render / $noise"))
+    Line(stringResource(R.string.diag_route_gpu), stringResource(if (proof.gpu) R.string.sp_state_on else R.string.sp_state_off))
+    val actual = proof.measured
+    actual?.cpuFast?.let {
+        Line(stringResource(R.string.diag_route_cpu), isolate("${it.exposure} / ${it.development} / ${it.grain}"))
+    }
+    actual?.gpuFilm?.let { UsageLine(stringResource(R.string.diag_route_film), it) }
+    actual?.gpuHalation?.let { UsageLine(stringResource(R.string.diag_route_halo), it) }
+    actual?.gpuDir?.let { UsageLine(stringResource(R.string.diag_route_dir), it) }
+    Text(
+        stringResource(if (actual == null) R.string.diag_route_unknown else R.string.diag_route_note),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun UsageLine(label: String, usage: ObservedRoutes.Usage) {
+    val value = if (usage.attempts == 0L) stringResource(R.string.diag_route_idle)
+                else isolate("${usage.engaged} / ${usage.attempts}")
+    Line(label, value)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

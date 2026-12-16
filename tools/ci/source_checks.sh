@@ -3,7 +3,7 @@
 # Offline repository checks shared by manual CI and release. No SDK or keys.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-for suite in compliance parity baseline upstream docs wayfinder release; do
+for suite in compliance parity baseline upstream lab docs wayfinder release; do
   echo "::group::$suite"
   python3 -m unittest discover -s "tools/$suite/tests" -p 'test_*.py'
   echo "::endgroup::"

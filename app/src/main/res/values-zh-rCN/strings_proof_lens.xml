@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intent_open">用这张照片对比色彩</string>
+    <string name="intent_candidate">右侧试用</string>
+    <string name="intent_apply">应用「%1$s」</string>
+    <string name="intent_guide">拖动分界线对照两张无颗粒小样。左边保留当前设置，点应用才会修改。</string>
+    <string name="intent_error">暂无小样。可从上方直接选择色彩方案。</string>
+    <string name="patch_toggle">同点取样</string>
+    <string name="patch_guide">轻点细节，对比两张小样同处的 5×5 像素。数值为右减左（sRGB / Lab D65）。绿色的 Δh 为负时偏向黄，近灰色不显示色相。</string>
+    <string name="patch_limit">样本中至少一个通道触及 0 或 255。</string>
+    <string name="patch_unavailable">此处没有可读取的不透明样本。</string>
+    <string name="patch_left">向左移动</string>
+    <string name="patch_right">向右移动</string>
+    <string name="patch_up">向上移动</string>
+    <string name="patch_down">向下移动</string>
+    <string name="light_open">对照不同曝光</string>
+    <string name="light_guide">右侧标的是试用后的曝光补偿值，不是增减量。测光和光晕余量保持不变。先看树叶和肤色，满意再应用。</string>
+    <string name="light_error">暂无曝光小样。可直接调节上方的曝光补偿。</string>
+    <string name="light_film">底片曝光 · EV</string>
+    <string name="light_paper">成片亮度 · EV</string>
+    <string name="light_linked">冲印会自动补偿底片曝光。调底片时，中灰亮度可能几乎不变，颜色和高光仍会变化。</string>
+    <string name="meter_zone">多区测光</string>
+    <string name="meter_partial">局部测光</string>
+    <string name="meter_median">中位数</string>
+    <string name="sibling_open">对照两款反转片</string>
+    <string name="sibling_quartz">看受光的白墙。Quartz 在极亮处偏色更轻，但层次可能更少。正常曝光下，差别可能很小。</string>
+    <string name="sibling_prism">把白墙和绿叶放在一起看。Prism 补估了四个紫光波段。两边都不是这张照片的实拍胶片。</string>
+    <string name="sibling_error">暂无小样。仍可从胶片列表选择。</string>
+    <string name="dir_trial_open">对照显影强度（DIR）</string>
+    <string name="dir_trial_off">关闭 DIR</string>
+    <string name="dir_trial_guide" formatted="false">75% 表示成色剂强度 0.75，不是减去 75%。用同一张相纸看树叶、灰墙和肤色。除了绿色，反差与灰调也可能变化。</string>
+    <string name="dir_trial_error">暂无小样。可直接调节上方的成色剂强度。</string>
+</resources>

@@ -65,7 +65,16 @@ class AppSettings private constructor(
         get() = store[KEY_ASKED_NOTIFICATIONS] ?: false
         set(v) { store.edit { it[KEY_ASKED_NOTIFICATIONS] = v } }
 
-    /** Whether the one-time editor coach-mark overlay (tap-to-edit / compare / 100%) was shown. */
+    /** Local UI density. Null distinguishes an unchosen default from an explicit Pro selection. */
+    var simpleEditor: Boolean?
+        get() = store[KEY_SIMPLE_EDITOR]
+        set(v) {
+            store.edit { prefs ->
+                if (v == null) prefs.remove(KEY_SIMPLE_EDITOR) else prefs[KEY_SIMPLE_EDITOR] = v
+            }
+        }
+
+    /** Pre-workspace installs: only read as a migration hint; no auto-open on entry. */
     var seenEditorCoach: Boolean
         get() = store[KEY_SEEN_EDITOR_COACH] ?: false
         set(v) { store.edit { it[KEY_SEEN_EDITOR_COACH] = v } }
@@ -273,6 +282,11 @@ class AppSettings private constructor(
         get() = store[KEY_FULL_SCREEN] ?: true
         set(v) { store.edit { it[KEY_FULL_SCREEN] = v } }
 
+    /** Opt-in baseline for new edits only. Missing keys keep the classic scanner. */
+    override var defaultColourIntent: ColourIntent
+        get() = ColourIntent.forNewEdit(store[KEY_COLOUR_INTENT])
+        set(v) { store.edit { it[KEY_COLOUR_INTENT] = ColourIntent.forNewEdit(v.name).name } }
+
     override var defaultOutputColorSpace: ColorSpace
         get() = runCatching { ColorSpace.valueOf(store[KEY_OUTPUT_CS] ?: ColorSpace.SRGB.name) }
             .getOrDefault(ColorSpace.SRGB)
@@ -358,6 +372,7 @@ class AppSettings private constructor(
      * the picker show a profile the engine doesn't know).
      */
     fun applyDefaultsTo(state: ParamsState, availableProfiles: List<String>) {
+        defaultColourIntent.applyTo(state)
         state.outputColorSpace = defaultOutputColorSpace
         state.previewMaxSize = effectivePreviewMaxSize()
         state.gpuEngine = gpuEngine
@@ -382,6 +397,7 @@ class AppSettings private constructor(
     companion object {
         private const val PREFS_NAME = "argentroom_settings"
         private val KEY_SEEN_ONBOARDING = booleanPreferencesKey("seen_onboarding")
+        private val KEY_SIMPLE_EDITOR = booleanPreferencesKey("simple_editor")
         private val KEY_SEEN_EDITOR_COACH = booleanPreferencesKey("seen_editor_coach")
         private val KEY_GPU_PREVIEW = booleanPreferencesKey("gpu_preview")
         private val KEY_GPU_ENGINE = booleanPreferencesKey("gpu_engine_preview")
@@ -405,6 +421,7 @@ class AppSettings private constructor(
         private val KEY_LIBRARY_TREE = stringPreferencesKey("library_tree_uri")
         private val KEY_LIBRARY_QUERY = stringPreferencesKey("library_query")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        private val KEY_COLOUR_INTENT = stringPreferencesKey("default_colour_intent")
         private val KEY_OUTPUT_CS = stringPreferencesKey("output_color_space")
         private val KEY_PREVIEW_MAX = intPreferencesKey("preview_max_size")
         private val KEY_PREVIEW_AUTO = booleanPreferencesKey("preview_max_size_auto")

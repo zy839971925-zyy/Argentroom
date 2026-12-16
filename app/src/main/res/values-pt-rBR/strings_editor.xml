@@ -250,9 +250,9 @@
     <string name="editor_wb_warmth_tooltip">Esquenta ou esfria a imagem. Positivo = mais quente; 0 = desligado. Funciona em todas as origens.</string>
     <string name="editor_wb_tint">Matiz</string>
     <string name="editor_wb_tint_tooltip">Verde ↔ magenta. Positivo = magenta, negativo = verde; 0 = desligado.</string>
-    <string name="editor_wb_balance_to_stock">Equilibrar ao filme</string>
-    <string name="editor_wb_balance_tungsten">Este é um filme equilibrado para tungstênio, então uma cena à luz do dia fica azul: é o comportamento autêntico do filme. Ative para esquentar a entrada até a luz de referência do filme e obter um resultado neutro, como um filtro 85 na lente.</string>
-    <string name="editor_wb_balance_daylight">O filtro 85 virtual: esquenta a entrada até a luz de referência de um filme de tungstênio para que fique neutro. Este filme é equilibrado para luz do dia (já é neutro), então aqui não tem efeito.</string>
+    <string name="editor_wb_balance_to_stock">Filtro âmbar</string>
+    <string name="editor_wb_balance_tungsten">O filme de tungstênio já tem um branco de referência. Aquecer ainda mais pode amarelar os verdes. Comece com o filtro desligado.</string>
+    <string name="editor_wb_balance_daylight">Apenas para filme de tungstênio. Sem efeito neste filme para luz do dia.</string>
     <string name="editor_wb_raw_heading">Balanço de branco da câmera RAW (decodifica o arquivo de novo):</string>
     <string name="editor_wb_camera">Balanço de branco da câmera</string>
     <string name="editor_wb_reset_as_shot">Redefinir para o balanço da câmera / como fotografado</string>

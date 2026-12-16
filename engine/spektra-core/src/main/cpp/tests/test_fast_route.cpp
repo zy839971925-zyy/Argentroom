@@ -52,6 +52,8 @@
 #include "spektra.h"
 #ifndef SPK_TEST_V110_BASELINE
 #include "runtime/stages/scanning.h"
+#include "runtime/stage_timer.h"
+#include "model/edr_tone_map.h"
 #endif
 
 namespace {
@@ -308,6 +310,39 @@ void check_edr_scan(const char* assets, const char* profile, float sigma) {
     std::printf("F paper=%s unsharp=%.2f/0.70\n", profile, sigma);
     check(paper.edr_tone_map.available(), "F paper has an EDR map");
     if (!paper.edr_tone_map.available()) return;
+    if (std::string(profile) == "kodak_2383" && sigma == 0.7f) {
+        const auto& map = paper.edr_tone_map;
+        const auto* weights = spk::edr_luminance_row(SPK_CS_SRGB);
+        // RGB linear after native unsharp, 800T/2383 on the CC0 Hong Kong
+        // exposure at 301 x 283. Old signed Y ~= 1.28e-6 yielded ~70x red.
+        double spike[3] = {0.01378651, -0.004096419, 0.000000472};
+        spk::edr_apply(map, weights, spike);
+        check(spike[0] > 0 && spike[0] < 1e-5 && spike[1] < 0 &&
+              std::abs(spike[1] / spike[0] + 0.004096419 / 0.01378651) < 1e-10,
+              "F no EDR red spark at signed black, no component clipping");
+
+        // Alongside signed edges, the paper's first *physical* sample and
+        // highlight expansion must not be lost. Test the actual table floor.
+        double ink[3] = {1e-6, 1e-6, 1e-6};
+        double y = (weights[0] + weights[1] + weights[2]) * ink[0];
+        const double expected = std::exp2(map.target_log2_y.front()) * ink[0] / (y + 1e-10);
+        spk::edr_apply(map, weights, ink);
+        check(std::abs(ink[0] - expected) < 1e-12 && ink[0] == ink[1] && ink[1] == ink[2],
+              "F nonnegative paper floor is unchanged");
+        double bright[3] = {5., -.01, -.25};
+        y = weights[0] * bright[0] + weights[1] * bright[1] + weights[2] * bright[2];
+        spk::edr_apply(map, weights, bright);
+        check(std::abs(bright[0] - 5. * std::exp2(map.target_log2_y.back()) / (y + 1e-10)) < 1e-10,
+              "F signed highlights above the shoulder are unchanged");
+
+        const auto* ap0 = spk::edr_luminance_row(SPK_CS_ACES2065_1);
+        double signedAp0[3] = {0.07, -0.02, 0.10};
+        y = ap0[0] * signedAp0[0] + ap0[1] * signedAp0[1] + ap0[2] * signedAp0[2];
+        const double mid = signedAp0[1] * y / (y + 1e-10);
+        spk::edr_apply(map, ap0, signedAp0);
+        check(y > map.toe_y && y < map.shoulder_y && std::abs(signedAp0[1] - mid) < 1e-14,
+              "F signed AP0 middle values use the original Y row");
+    }
     constexpr int w = 257, h = 131;
     std::vector<float> xyz(w * h * 3), ref(xyz.size()), fast(xyz.size()), off(xyz.size());
     for (int y = 0; y < h; ++y) {
@@ -505,12 +540,34 @@ void check_cinestill_halo(spk_engine* eng, const std::vector<float>& img, bool n
         // 133-row margin, forced small budget: the old 4 bands can be
         // covered by 2 without growing the largest context-inclusive window.
         spk_set_band_render_limits(1, 380LL * kW);
+        // Two distinct schedules share that partition. A fitting 64-bit frame
+        // already has the global maximum from its shared exposure; a memory-
+        // capped fallback must collect it explicitly, once and only once.
         const auto before = spk_band_render_bands();
         const auto prepasses = spk_band_boost_prepasses();
         const auto compact = frame(1, 4.0f);
+        const auto shared_count = spk::stage_timing_snapshot().edge.shared;
+        const auto shared_passes = spk_band_boost_prepasses() - prepasses;
         check(spk_band_render_bands() - before == 2 &&
-                  spk_band_boost_prepasses() - prepasses == 1,
-              "H Fast reclaims the two outside margins, still one frame maximum");
+                  shared_count == (sizeof(size_t) >= 8 ? 1u : 0u) &&
+                  shared_passes == (sizeof(size_t) >= 8 ? 0u : 1u),
+              "H Fast reclaims the outside margins without recomputing a shared maximum");
+        const auto old_bands = spk_band_render_bands();
+        const auto old_passes = spk_band_boost_prepasses();
+        spk_set_whole_frame_pixel_limit(1);
+        const auto narrow = frame(1, 4.0f);
+        spk_set_whole_frame_pixel_limit(0);
+        check(!spk::stage_timing_snapshot().edge.shared &&
+                  spk_band_render_bands() - old_bands == 2 &&
+                  spk_band_boost_prepasses() - old_passes == 1,
+              "H capped memory reclaims both margins with exactly one maximum pass");
+        if (!narrow.empty() && !compact.empty()) {
+            const auto d = de_stats(narrow, compact);
+            std::printf("H 800T capped vs shared mean=%.6f p99=%.6f max=%.6f\n",
+                        d.mean, d.p99, d.max);
+            check(!d.nonfinite && d.mean <= 0.02 && d.p99 <= 0.10,
+                  "H memory cap preserves Fast colour");
+        }
         if (!compact.empty()) {
             const auto d = de_stats(fast, compact);
             std::printf("H 800T whole vs Fast bands mean=%.6f p99=%.6f max=%.6f\n",

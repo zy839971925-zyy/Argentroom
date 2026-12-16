@@ -638,7 +638,7 @@ class EngineBoundaryInstrumentation : Instrumentation() {
         putI32("allow_gpu_scan", 0)
 
         putI32("output_gamut_compress", io.outputGamutCompress.ordinal)
-        putI32("input_gamut_compress", io.inputGamutCompress.ordinal)
+        putI32("input_gamut_compress", io.inputGamutCompress.wireId)
 
         val tone = params.toneCurve
         putBool("tone_curve_active", tone.active)

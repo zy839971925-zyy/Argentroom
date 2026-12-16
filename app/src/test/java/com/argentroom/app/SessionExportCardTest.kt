@@ -23,6 +23,8 @@ import com.argentroom.app.export.EditorExportTrace.Route
 import com.argentroom.app.export.ExportFormat
 import com.argentroom.app.export.ExportReading
 import com.argentroom.app.export.ExportReading.Part
+import com.argentroom.app.export.ExportRouteDecoder
+import com.argentroom.app.export.ExportRouteProof
 import com.argentroom.app.export.sessionExportTiming
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.ui.SpektraTheme
@@ -89,6 +91,36 @@ class SessionExportCardTest {
             assertFalse(layout.isLineEllipsized(i))
             assertTrue(layout.getLineLeft(i) >= -0.5f && layout.getLineRight(i) <= layout.size.width + 0.5f)
         }
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    fun requestedAndActualStagesStaySeparateAtLargeFont() {
+        val actual = ExportRouteDecoder.read("fast_film=exp2/dev3/grain4 gpu_film=ok1/calls2/first:x:y")
+        state.value = saved.copy(proof = ExportRouteProof(3840, true, false, true, actual))
+        mount()
+        label(R.string.diag_route_film).assertDoesNotExist()
+        label(R.string.diag_photo_details).performScrollTo().performClick()
+        verifyLine("3840 px")
+        verifyLine("Fast / Exact")
+        verifyLine("2 / 3 / 4")
+        verifyLine("1 / 2")
+        verifyLine(context.getString(R.string.diag_route_cpu))
+        verifyLine(context.getString(R.string.diag_route_note))
+        label(R.string.diag_route_halo).assertDoesNotExist()
+        label(R.string.diag_route_dir).assertDoesNotExist()
+        compose.runOnIdle { state.value = ExportReading.Running }
+        label(R.string.diag_photo_running).assertExists()
+        node("1 / 2").assertDoesNotExist()
+    }
+
+    @Test fun missingNativeSummaryNeverTurnsIntoADeviceClaim() {
+        state.value = saved.copy(proof = ExportRouteProof(null, false, false, true))
+        mount(reduce = true)
+        label(R.string.diag_photo_details).performScrollTo().performClick()
+        verifyLine(context.getString(R.string.diag_route_unknown))
+        label(R.string.diag_route_uncapped).assertExists()
+        label(R.string.diag_route_film).assertDoesNotExist()
+        label(R.string.diag_route_idle).assertDoesNotExist()
     }
 
     @Test fun durationAndBreakdownStayDistinctAndNeverOutliveTheRun() {

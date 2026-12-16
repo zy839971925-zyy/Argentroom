@@ -29,4 +29,17 @@
     <string name="diag_photo_after">Tras guardar · no incluido</string>
     <string name="diag_photo_seconds">%1$s s</string>
     <string name="diag_photo_pixels">%1$d × %2$d</string>
+    <string name="diag_route_edge">Lado largo solicitado</string>
+    <string name="diag_route_uncapped">Sin límite</string>
+    <string name="diag_route_request">Solicitud · procesado / ruido</string>
+    <string name="diag_route_gpu">GPU solicitada</string>
+    <string name="diag_route_cpu">CPU Fast · exposición / revelado / grano</string>
+    <string name="diag_route_film">GPU · película</string>
+    <string name="diag_route_halo">GPU · halo</string>
+    <string name="diag_route_dir">GPU · difusión entre capas</string>
+    <string name="diag_route_idle">Sin intentos</string>
+    <string name="diag_route_note">Solo etapas medidas. GPU: operaciones realizadas / intentos. Una imagen puede usar CPU y GPU. La ausencia de datos no equivale a cero.</string>
+    <string name="diag_route_unknown">Sin contadores para esta imagen. Los ajustes no indican por sí solos qué procesador se usó.</string>
+    <string name="diag_pair_title">Dos guardados de la misma foto</string>
+    <string name="diag_pair_note">Tiempo hasta guardar en la galería en dos revelados seguidos. Solo cambió la solicitud Fast / Exact. La caché y la temperatura del móvil pueden influir en los tiempos.</string>
 </resources>

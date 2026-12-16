@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.argentroom.app.silverphase
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** Only the hovered slot invalidates composition. The moving droplet, its
+ * tension and its position invalidate draw, never the photo, list or camera. */
+@Stable
+internal class PageSpring {
+    var page by mutableStateOf<Int?>(null)
+        private set
+    private var sample by mutableStateOf<PullSample?>(null)
+    internal var anchor: LayoutCoordinates? = null
+
+    fun tension(): Offset = sample?.tension ?: Offset.Zero
+    fun read() = sample
+
+    fun show(value: PullSample?) {
+        page = value?.page
+        sample = value
+    }
+}
+
+/** Initial-pass observer yields immediately to a tap, a scroll or a fast
+ * editor scrub. Only a stationary long press claims the gesture. Consume
+ * the final UP *before* normal tab handlers, even when returning to cancel. */
+@Composable
+internal fun Modifier.elasticPages(
+    spring: PageSpring,
+    count: Int,
+    selected: Int?,
+    enabled: Boolean,
+    pitch: Float,
+    scroll: () -> Int,
+    choose: (Int) -> Unit,
+): Modifier {
+    if (!enabled || count < 2 || pitch <= 0f) return this
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val view = LocalView.current
+    val latest by rememberUpdatedState(choose)
+    val offset by rememberUpdatedState(scroll)
+    return pointerInput(spring, count, selected, pitch, rtl) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
+            if (currentEvent.changes.size != 1) return@awaitEachGesture
+            val start = size
+            val at = offset()
+            val threshold = max(18.dp.toPx(), viewConfiguration.touchSlop * 1.7f)
+            val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val move = event.changes.singleOrNull() ?: break
+                    if (move.id != down.id || move.isConsumed || !move.pressed ||
+                        (move.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                        offset() != at || size != start
+                    ) break
+                }
+                true
+            }
+            if (early != null || size != start || offset() != at) return@awaitEachGesture
+            val pull = PagePull(start, count, pitch, at, rtl, down.position, threshold)
+            val first = pull.sample(down.position, size, at, true) ?: return@awaitEachGesture
+            try {
+                spring.show(first)
+                SpHaptics.tick(view, major = true)
+                var lastTick = down.uptimeMillis
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.singleOrNull()
+                    val valid = change != null && change.id == down.id && !change.isConsumed
+                    val next = pull.sample(change?.position ?: Offset.Zero, size, offset(), valid)
+                    // If a second finger, resize or ancestor cancels an already
+                    // armed gesture, don't leave a synthetic click for a child.
+                    event.changes.forEach { it.consume() }
+                    if (next == null || change == null) {
+                        spring.show(null)
+                        if (event.changes.none { it.pressed }) break
+                        continue
+                    }
+                    if (!change.pressed) {
+                        if (change.previousPressed && next.commit && next.page != selected) {
+                            SpHaptics.release(view)
+                            latest(next.page)
+                        }
+                        break
+                    }
+                    if (next.commit && next.page != spring.page && change.uptimeMillis - lastTick >= 70L) {
+                        SpHaptics.tick(view, major = false)
+                        lastTick = change.uptimeMillis
+                    }
+                    spring.show(next)
+                }
+            } finally {
+                spring.show(null)
+            }
+        }
+    }
+}
+
+/** Place OUTSIDE the clipped rail. Draw a small, non-intercepting name tag
+ * just beyond the fingertip. No Popup, extra window, image readback or
+ * system gesture exclusion. Reduced motion keeps this readout stationary. */
+@Composable
+internal fun Modifier.pullReadout(
+    spring: PageSpring,
+    labels: List<String>,
+    reduce: Boolean,
+): Modifier {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    return onGloballyPositioned { spring.anchor = it }.drawWithCache {
+        val label = spring.page?.let { labels.getOrNull(it) }
+        val layout = label?.let { measurer.measure(it, style, maxLines = 1) }
+        onDrawWithContent {
+            drawContent()
+            if (layout == null) return@onDrawWithContent
+            val grip = spring.read() ?: return@onDrawWithContent
+            val node = spring.anchor?.takeIf { it.isAttached } ?: return@onDrawWithContent
+            val root = node.findRootCoordinates().size
+            val zero = node.positionInRoot()
+            val rim = 9.dp.toPx()
+            val tall = max(38.dp.toPx(), layout.size.height + 16.dp.toPx())
+            val base = layout.size.width + 38.dp.toPx()
+            val reach = if (reduce) Offset.Zero else grip.tension
+            val w = base + min(tall * .24f, base * .1f) * abs(reach.x)
+            val h = tall + tall * .065f * (abs(reach.y) - abs(reach.x))
+            if (w + 2 * rim > root.width || h + 2 * rim > root.height) return@onDrawWithContent
+            val p = if (reduce) center else grip.at
+            val x = (zero.x + p.x - w * .5f).coerceIn(rim, root.width - w - rim) - zero.x
+            val gap = 42.dp.toPx()
+            val top = zero.y + p.y - gap - h
+            val y = (if (top > rim) top else zero.y + p.y + gap)
+                .coerceIn(rim, root.height - h - rim) - zero.y
+            val tint = if (grip.commit) SpStyle.accent else SpStyle.secondaryText
+            val radius = CornerRadius(h * .5f)
+            val badge = Size(w, h)
+            drawRoundRect(SpStyle.ink.copy(alpha = .18f), Offset(x, y + 3.dp.toPx()), badge, radius)
+            drawRoundRect(SpStyle.well, Offset(x, y), badge, radius)
+            drawRoundRect(tint, Offset(x, y), badge, radius, style = Stroke(1.dp.toPx()))
+            drawCircle(tint, 2.75.dp.toPx(), Offset(x + 13.dp.toPx(), y + h * .5f))
+            drawText(
+                layout, SpStyle.primary,
+                Offset(x + (w - layout.size.width) / 2f + 4.dp.toPx(), y + (h - layout.size.height) / 2f),
+            )
+        }
+    }
+}

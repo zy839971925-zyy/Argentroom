@@ -25,6 +25,7 @@ class SettingsViewModelTest {
         override var draftRenderMaxPx = 384
             set(v) { field = v.coerceIn(128, 512) }
         override var draftRenderAuto = true
+        override var defaultColourIntent = ColourIntent.CLASSIC
         override var defaultFilmProfile = ""
         override var defaultPrintProfile = ""
         override var exportFormat = ExportFormat.PNG
@@ -107,6 +108,20 @@ class SettingsViewModelTest {
         assertEquals("film-a", store.defaultFilmProfile); assertEquals("print-b", s.defaultPrint)
         assertEquals(ExportFormat.JPEG, s.exportFormat); assertEquals(80, s.exportQuality)
         assertTrue(s.keepGps); assertTrue(store.exportKeepGps)
+    }
+
+    @Test fun colourDefaultsPersistButObserverIsNotAGlobalPromise() {
+        val store = FakeStore()
+        for (intent in ColourIntent.defaults) {
+            val vm = SettingsViewModel(store, edges)
+            vm.onAction(SettingsAction.SetColourIntent(intent))
+            assertEquals(intent, vm.uiState.value.colourIntent)
+            assertEquals(intent, SettingsViewModel(store, edges).uiState.value.colourIntent)
+        }
+        SettingsViewModel(store, edges).onAction(SettingsAction.SetColourIntent(ColourIntent.EXPERIMENT))
+        assertEquals(ColourIntent.CLASSIC, store.defaultColourIntent)
+        assertEquals(ColourIntent.CLASSIC, ColourIntent.forNewEdit("unknown"))
+        assertEquals(ColourIntent.CLASSIC, ColourIntent.forNewEdit(null))
     }
 
     @Test fun stateShowsTheClampedValueTheStoreSaved() {

@@ -13,8 +13,8 @@
     <string name="sp_creative_warmth">冷暖</string>
     <string name="sp_creative_tint">色调</string>
     <string name="sp_help_creative_wb">对进入镜头的光做创意性冷暖和绿/品偏移，所有文件都可用。</string>
-    <string name="sp_balance_to_film">平衡到胶片光源</string>
-    <string name="sp_help_balance_to_film">相当于 85 / 80A 校色滤镜：把场景适配到胶片的参考光源，灯光片在日光下也能还原中性。</string>
+    <string name="sp_balance_to_film">琥珀色滤镜</string>
+    <string name="sp_help_balance_to_film">灯光片已有参考白点。额外加暖可能让绿色偏黄，想从中性起步时请关闭。</string>
     <string name="sp_filter_w8">8号 · 黄</string>
     <string name="sp_filter_w11">11号 · 黄绿</string>
     <string name="sp_filter_w12">12号 · 深黄</string>

@@ -15,6 +15,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,14 +70,30 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 
-/**
- * Converts a snake_case method id to a human-readable Title Case label.
- * e.g. "center_weighted" -> "Center Weighted"
- */
-private fun meteringMethodLabel(id: String): String =
-    id.split('_').joinToString(" ") { word ->
-        word.replaceFirstChar { it.uppercaseChar() }
+/** Keep all metering algorithms available on either side of a fold. */
+internal val editorMeters: List<String> = listOf(
+    "balanced", "center", "protect_highlights", "protect_shadows", "center_weighted",
+    "matrix", "multi_zone", "partial", "highlight_weighted", "median", "average",
+)
+
+@Composable
+internal fun meteringMethodLabel(id: String): String {
+    val title = when (id) {
+        "balanced" -> R.string.sp_balanced
+        "center" -> R.string.sp_center
+        "protect_highlights" -> R.string.sp_protect_highlights
+        "protect_shadows" -> R.string.sp_protect_shadows
+        "center_weighted" -> R.string.sp_center_weighted
+        "matrix" -> R.string.spcam_metering_matrix
+        "multi_zone" -> R.string.meter_zone
+        "partial" -> R.string.meter_partial
+        "highlight_weighted" -> R.string.spcam_metering_highlight
+        "median" -> R.string.meter_median
+        "average" -> R.string.spcam_metering_average
+        else -> return id.replace('_', ' ')
     }
+    return stringResource(title)
+}
 
 /**
  * A small drag-handle bar drawn via Canvas — the grabber affordance at the
@@ -169,10 +188,33 @@ fun AutoExposureControl(
     // Accumulated vertical drag on the list panel (swipe-down to collapse).
     var listDragAccum by remember { mutableFloatStateOf(0f) }
     // Threshold (px) for swipe recognition — ~40dp worth at most densities.
-    val swipeThresholdPx = 80f
+    val swipeThresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
 
     // Human-readable label for the current method.
     val currentLabel = meteringMethodLabel(autoExposureMethod)
+
+    // Let the rows scroll on short displays; reserve the close gesture for the handle.
+    val swipeHandle = Modifier
+        .pointerInput(popupIsAbove) {
+            detectVerticalDragGestures(
+                onDragStart = { listDragAccum = 0f },
+                onDragEnd = { listDragAccum = 0f },
+                onDragCancel = { listDragAccum = 0f },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    listDragAccum += dragAmount
+                    val shouldCollapse = if (popupIsAbove) {
+                        listDragAccum > swipeThresholdPx   // swipe down
+                    } else {
+                        listDragAccum < -swipeThresholdPx  // swipe up
+                    }
+                    if (shouldCollapse) {
+                        expanded = false
+                        listDragAccum = 0f
+                    }
+                },
+            )
+        }
 
     val collapse = { expanded = false }
 
@@ -214,30 +256,7 @@ fun AutoExposureControl(
                 Surface(
                     modifier = Modifier
                         .wrapContentSize()
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                        // Swipe gesture on the panel to collapse.
-                        // When above: swipe DOWN (positive dragAmount) collapses.
-                        // When below: swipe UP (negative dragAmount) collapses.
-                        .pointerInput(popupIsAbove) {
-                            detectVerticalDragGestures(
-                                onDragStart = { listDragAccum = 0f },
-                                onDragEnd = { listDragAccum = 0f },
-                                onDragCancel = { listDragAccum = 0f },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    listDragAccum += dragAmount
-                                    val shouldCollapse = if (popupIsAbove) {
-                                        listDragAccum > swipeThresholdPx   // swipe down
-                                    } else {
-                                        listDragAccum < -swipeThresholdPx  // swipe up
-                                    }
-                                    if (shouldCollapse) {
-                                        expanded = false
-                                        listDragAccum = 0f
-                                    }
-                                },
-                            )
-                        },
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     // An M3 menu surface: surfaceContainer at elevation level 2 (3dp shadow), no
                     // tonal tint (m3-design-language, components-selection-input "Menus").
                     shape = CARD_SHAPE,
@@ -258,6 +277,7 @@ fun AutoExposureControl(
                                 modifier = Modifier
                                     .wrapContentSize()
                                     .then(handleSemantics)
+                                    .then(swipeHandle)
                                     .padding(top = 8.dp, bottom = 4.dp)
                                     .align(Alignment.CenterHorizontally),
                                 contentAlignment = Alignment.Center,
@@ -279,7 +299,10 @@ fun AutoExposureControl(
 
                         // The rows form one radio group: exactly one of Off / Manual or a
                         // metering method is selected at a time.
-                        Column(Modifier.selectableGroup()) {
+                        Column(
+                            Modifier.weight(1f, fill = false).heightIn(max = 400.dp)
+                                .verticalScroll(rememberScrollState()).selectableGroup(),
+                        ) {
                             // "Off / Manual" entry — always at the top.
                             MeteringMethodRow(
                                 label = stringResource(R.string.widget_ae_off_manual),
@@ -318,6 +341,7 @@ fun AutoExposureControl(
                                 modifier = Modifier
                                     .wrapContentSize()
                                     .then(handleSemantics)
+                                    .then(swipeHandle)
                                     .padding(top = 4.dp, bottom = 8.dp)
                                     .align(Alignment.CenterHorizontally),
                                 contentAlignment = Alignment.Center,

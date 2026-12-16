@@ -8,6 +8,8 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.engine.CinemaDevelopment
+
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.library.*
@@ -169,16 +171,16 @@ internal fun ImportRawSection(s: ParamsState, isRaw: Boolean, onPickNeutral: () 
         InstrumentTooltip(stringResource(R.string.editor_wb_tint_tooltip))
 
         Divider()
-        // Balance to film stock (virtual 85-filter): the escape hatch for tungsten stocks, which
-        // render a daylight scene authentically blue. Adapts the input to the film's reference white
-        // so neutrals render neutral. The hint adapts to whether the selected film is tungsten.
+        // The native profile already has a reference white. Keep this optional
+        // legacy amber transform dormant on daylight stocks; do not erase it.
         val ctx = LocalContext.current
         val tungsten = StockCatalog.entry(ctx, s.filmProfile)?.balance == "tungsten"
         SwitchRow(
             stringResource(R.string.editor_wb_balance_to_stock),
-            s.balanceToFilmStock,
+            tungsten && s.balanceToFilmStock,
             { s.balanceToFilmStock = it },
             stringResource(if (tungsten) R.string.editor_wb_balance_tungsten else R.string.editor_wb_balance_daylight),
+            enabled = tungsten,
         )
 
         if (isRaw) {
@@ -335,6 +337,7 @@ internal fun SimulationSection(
                     onSelect = onFilmProfileChange,
                     previewHost = filmPreviewHost,
                 )
+                DevelopmentClock(s, CinemaDevelopment.FILM)
                 // The curve viewer is reference material for the stock just picked.
                 OutlinedButton(
                     onClick = onOpenFilmCurves,
@@ -349,11 +352,12 @@ internal fun SimulationSection(
                     Instrument(InstrumentKind.PILL, stringResource(R.string.editor_sim_camera_ev), s.exposureCompensationEv,
                         -10f..10f, { s.exposureCompensationEv = it }, step = 0.25f, decimals = 2, default = 0f)
                 }
-                InstrumentTooltip(stringResource(R.string.editor_sim_camera_ev_tooltip))
+                InstrumentTooltip(stringResource(if (!s.scanFilm && !s.digitalIntermediate && s.printExposureCompensation)
+                    R.string.light_linked else R.string.editor_sim_camera_ev_tooltip))
                 AutoExposureControl(
                     autoExposure = s.autoExposure,
                     autoExposureMethod = s.autoExposureMethod,
-                    methods = AUTO_EXPOSURE_METHODS,
+                    methods = com.argentroom.app.look.editorMeters,
                     onAutoExposureChange = { s.autoExposure = it },
                     onMethodChange = { s.autoExposureMethod = it },
                 )
@@ -390,6 +394,7 @@ internal fun SimulationSection(
                     onSelect = onPrintProfileChange,
                     previewHost = printPreviewHost,
                 )
+                FoliageProof(s) { onPrintProfileChange(it.id) }
                 // Slide mode skips the paper altogether, so it sits with the paper choice.
                 SwitchRow(stringResource(R.string.editor_sim_slide_mode), s.scanFilm, {
                     s.scanFilm = it
@@ -401,7 +406,8 @@ internal fun SimulationSection(
                 ) { Text(stringResource(R.string.editor_sim_view_print_curves)) }
             }
             SimPart.PRINT_EXPOSURE -> {
-                if (SilverPrint.isSilverPaper(s.printProfile)) PaperGradeRow(s)
+                if (SilverPrint.takesGrade(s.printProfile)) PaperGradeRow(s)
+                DevelopmentClock(s, CinemaDevelopment.PRINT)
                 EnhancedSlider(stringResource(R.string.editor_sim_print_exposure), s.printExposure, 0f..4f, { s.printExposure = it },
                     step = 0.02f, decimals = 2,
                     tooltip = stringResource(R.string.editor_sim_print_exposure_tooltip),
@@ -515,6 +521,8 @@ internal fun SimulationSection(
                         when (it) {
                             InputGamutCompress.OFF -> res.getString(R.string.editor_gamut_off)
                             InputGamutCompress.XY -> res.getString(R.string.editor_gamut_spectral_locus)
+                            InputGamutCompress.CAT16_XY -> res.getString(R.string.lab_cat16)
+                            InputGamutCompress.STOCK_OBSERVER -> res.getString(R.string.lab_observer)
                         }
                     },
                     { s.inputGamutCompress = it },

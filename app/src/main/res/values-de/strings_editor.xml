@@ -248,9 +248,9 @@
     <string name="editor_wb_warmth_tooltip">Bild wärmer / kühler machen. Positiv = wärmer; 0 = aus. Funktioniert mit jeder Quelle.</string>
     <string name="editor_wb_tint">Tönung</string>
     <string name="editor_wb_tint_tooltip">Grün ↔ Magenta. Positiv = Magenta, negativ = Grün; 0 = aus.</string>
-    <string name="editor_wb_balance_to_stock">Auf den Film abstimmen</string>
-    <string name="editor_wb_balance_tungsten">Dies ist ein Kunstlichtfilm, daher wird eine Tageslichtszene blau: Das ist echtes Filmverhalten. Schalte dies ein, um die Eingabe auf das Referenzlicht des Films zu erwärmen und neutral zu rendern, wie ein 85er-Filter vor dem Objektiv.</string>
-    <string name="editor_wb_balance_daylight">Der virtuelle 85er-Filter: erwärmt die Eingabe auf das Referenzlicht eines Kunstlichtfilms, damit er neutral rendert. Dieser Film ist auf Tageslicht abgestimmt (bereits neutral), daher hat es hier keine Wirkung.</string>
+    <string name="editor_wb_balance_to_stock">Bernsteinfilter</string>
+    <string name="editor_wb_balance_tungsten">Der Weißpunkt für Kunstlichtfilm ist bereits gesetzt. Zusätzliche Wärme kann Grün gelb färben. Für einen neutralen Start ausgeschaltet lassen.</string>
+    <string name="editor_wb_balance_daylight">Nur für Kunstlichtfilm. Kein Effekt auf diesen Tageslichtfilm.</string>
     <string name="editor_wb_raw_heading">Kamera-Weißabgleich für RAW (dekodiert die Datei neu):</string>
     <string name="editor_wb_camera">Kamera-Weißabgleich</string>
     <string name="editor_wb_reset_as_shot">Auf Kamera- / Aufnahme-Weißabgleich zurücksetzen</string>

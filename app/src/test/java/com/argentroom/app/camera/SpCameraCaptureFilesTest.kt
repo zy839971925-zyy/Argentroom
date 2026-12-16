@@ -105,5 +105,18 @@ class SpCameraCaptureFilesTest {
         }
     }
 
+    @Test
+    fun explicitMaskSurvivesBothQueueCheckpointsAndOldJobsStayWhole() = withCapture { capture ->
+        capture.enqueue(request)
+        assertEquals(false, capture.readQueued()?.square)
+        capture.discard()
+        capture.prepare()
+        val masked = request.copy(square = true, appOnly = true)
+        capture.enqueue(masked)
+        assertEquals(masked, capture.readQueued())
+        capture.start()
+        assertEquals(masked, capture.readInterrupted())
+    }
+
     private val request = SpCameraCaptureFiles.Request("kodak_portra_400", "MATRIX", -0.5f, true)
 }

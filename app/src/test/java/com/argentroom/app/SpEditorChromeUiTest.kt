@@ -19,6 +19,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.editor.CompareSlider
+import com.argentroom.app.editor.EditorWorkspace
+import com.argentroom.app.editor.LocalEditorWorkspace
+import com.argentroom.app.editor.onDesk
 import com.argentroom.app.silverphase.*
 import com.argentroom.app.ui.SpektraTheme
 import org.junit.Assert.*
@@ -49,7 +52,10 @@ class SpEditorChromeUiTest {
         var visible by mutableStateOf(true)
         compose.setContent {
             SpektraTheme(dark = true, dynamicColor = false) {
-                CompositionLocalProvider(LocalSpReduceMotion provides true) {
+                CompositionLocalProvider(
+                    LocalSpReduceMotion provides true,
+                    LocalEditorWorkspace provides EditorWorkspace(true, true) {},
+                ) {
                     if (visible) SpEditorTopBar(
                         onBack = {}, exportVisible = true, exportEnabled = true, onExport = {},
                         onMenu = {}, onMenuOrigin = {}, onExportOrigin = {},
@@ -63,6 +69,8 @@ class SpEditorChromeUiTest {
                 }
             }
         }
+        // Room for the 6 core actions only: the switch is available in More.
+        action(R.string.desk_use_pro).assertDoesNotExist()
         val buttons = listOf(R.string.sp_back_to_library, R.string.sp_undo, R.string.sp_redo,
             R.string.sp_compare_original, R.string.sp_export, R.string.sp_menu)
         val bounds = buttons.map { action(it).assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot }
@@ -83,6 +91,65 @@ class SpEditorChromeUiTest {
         compose.waitForIdle()
         assertEquals(listOf(true, false), peeks)
         assertTrue("A hold cannot toggle split compare", comparing)
+    }
+
+    @Test fun workspaceSwitchKeepsTheOriginalHiddenCursorEvenAtLargeType() {
+        val cursor = SpStage.DEVELOPMENT
+        var simple by mutableStateOf(false)
+        var enabled by mutableStateOf(true)
+        var changes = 0
+        val selected = mutableListOf<SpStage>()
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(
+                    LocalSpReduceMotion provides true,
+                    LocalDensity provides Density(1f, 2f),
+                    LocalEditorWorkspace provides EditorWorkspace(simple, enabled) { changes++; simple = !simple },
+                ) {
+                    androidx.compose.foundation.layout.Column {
+                        SpEditorTopBar(
+                            onBack = {}, exportVisible = true, exportEnabled = true, onExport = {},
+                            onMenu = {}, onMenuOrigin = {}, onExportOrigin = {},
+                        )
+                        androidx.compose.runtime.key(simple) {
+                            SpProcessTabs(cursor.onDesk(simple), true, true, { selected += it })
+                        }
+                    }
+                }
+            }
+        }
+        action(R.string.sp_stage_development).assertIsSelected()
+        action(R.string.desk_use_simple).assertIsDisplayed().performClick()
+        action(R.string.sp_stage_development).assertDoesNotExist()
+        action(R.string.sp_stage_film).assertIsSelected()
+        action(R.string.desk_light).performClick()
+        action(R.string.desk_color).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(SpStage.CAMERA, SpStage.OUTPUT), selected)
+            enabled = false
+        }
+        action(R.string.desk_use_pro).assertIsNotEnabled()
+        compose.runOnIdle { enabled = true }
+        action(R.string.desk_use_pro).performClick()
+        action(R.string.sp_stage_development).assertIsSelected()
+        assertEquals(2, changes)
+    }
+
+    @Test fun fixedSimpleRailUsesTheVisibleOrderRatherThanTheUnderlyingOrdinal() {
+        val selected = mutableListOf<SpStage>()
+        compose.setContent {
+            CompositionLocalProvider(LocalEditorWorkspace provides EditorWorkspace(true, true) {}) {
+                SpProcessTabs(SpStage.CAMERA, true, true, { selected += it }, Modifier.testTag("rail"))
+            }
+        }
+        action(R.string.desk_light).assertIsSelected()
+        action(R.string.sp_stage_camera).assertDoesNotExist()
+        action(R.string.sp_stage_print).assertDoesNotExist()
+        val rail = compose.onNodeWithTag("rail")
+        for (i in 0..3) rail.performTouchInput {
+            click(androidx.compose.ui.geometry.Offset((i + .5f) * width / 4, centerY))
+        }
+        assertEquals(listOf(SpStage.FILM, SpStage.CAMERA, SpStage.OUTPUT, SpStage.GEOMETRY), selected)
     }
 
     @Test fun fixedRailCommitsOnceAndDoesNotSelectOnCancel() {

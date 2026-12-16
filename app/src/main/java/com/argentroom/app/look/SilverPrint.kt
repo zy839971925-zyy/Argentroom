@@ -9,16 +9,19 @@
  *  - A silver film only prints well on silver paper. On a colour paper its untinted negative has
  *    no neutral filter pack and comes out a strong orange (measured on the host engine: mid-grey
  *    renders as RGB 0.85 / 0.28 / 0.09). A colour negative on silver paper is a real darkroom
- *    practice and renders neutral, so that direction is allowed.
+ *    practice. Its tone follows the support, including a warm base if one was selected.
  *  - Multigrade is a variable-contrast paper: the enlarger's yellow or magenta filtration picks
  *    the grade. [GRADES] is that table, with the print exposure that holds mid-grey at each grade.
  *
- * The profiles, the grade table and the filter-2 pack come from the SpektraLab macOS port's
+ * Film Lab adds an independent support and calibrated grade tables. The original
+ * profiles, grade table and filter-2 pack come from the SpektraLab macOS port's
  * product data (GPLv3, by Hanze Qiu), built from the Kodak, Ilford and Fujifilm datasheets; see
  * NOTICE.md. Verified on our engine: Tri-X, T-Max 100, HP5 Plus and Acros II all print mid-grey to
  * the same value at every grade, with contrast rising from 00 to 5.
  */
 package com.argentroom.app.look
+
+import com.argentroom.engine.CinemaDevelopment
 
 /** One Multigrade grade: the enlarger's neutral pack and the exposure that holds mid-grey. */
 data class PaperGrade(
@@ -32,8 +35,15 @@ object SilverPrint {
 
     const val MULTIGRADE = "ilford_multigrade_iv_rc"
 
-    /** Silver papers. Every one takes the [GRADES] filtration instead of the colour-pack table. */
-    val PAPERS: Set<String> = setOf(MULTIGRADE)
+    const val UMBER = "lab_umber_fibre"
+
+    const val PRINT_2302 = "lab_print_2302"
+
+    /** Includes transparent printing stock; not every silver support takes a grade. */
+    val PAPERS: Set<String> = setOf(MULTIGRADE, UMBER, PRINT_2302)
+    private val clearHead = PaperGrade("fixed", mFilter = 0f, yFilter = 0f, printExposure = 1f)
+
+    fun takesGrade(id: String): Boolean = id == MULTIGRADE || id == UMBER
 
     /** Silver (black-and-white) films. Mirrors `monochrome: true` on the films in catalog.json. */
     val FILMS: Set<String> = setOf(
@@ -55,6 +65,10 @@ object SilverPrint {
         "kodak_plus_x_125",
         "kodak_tmax_400",
         "kodak_tmax_p3200",
+        "lab_silver_r",
+        "lab_blue_hour",
+        "lab_double_x",
+        "lab_tri_x_r",
     )
 
     const val DEFAULT_GRADE = "2"
@@ -81,6 +95,14 @@ object SilverPrint {
     /** A silver negative has no neutral pack on colour paper. The reverse is intentional. */
     fun canPair(filmId: String, paperId: String): Boolean =
         !isSilverFilm(filmId) || isSilverPaper(paperId)
+
+    /** New paper calibrations do not change grade labels or historical Multigrade recipes. */
+    fun gradeFor(film: String, paper: String, label: String, filmSeconds: Int = 0): PaperGrade? = when (paper) {
+        MULTIGRADE -> grade(label)
+        UMBER -> umberGrade(CinemaDevelopment.FILM.asset(film, filmSeconds), label)
+        PRINT_2302 -> clearHead
+        else -> null
+    }
 
     /** The grade called [label], or grade 2 for an unknown or blank label (an older recipe). */
     fun grade(label: String): PaperGrade =

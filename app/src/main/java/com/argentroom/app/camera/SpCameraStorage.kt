@@ -68,6 +68,18 @@ internal object SpCameraStorage {
         uri.lastPathSegment?.substringAfterLast('/')?.takeIf { isCapture(context, uri) }
             ?.let { SpCameraCaptureFiles.shutterDate(it, PREFIX) }
 
+    /** Retention may have failed before or after the rename. The staging
+     * URI is a recovery option, not proof that its bytes are still there. */
+    suspend fun canOpenOriginal(context: Context, uri: Uri): Boolean {
+        val app = context.applicationContext
+        if (!isCapture(app, uri)) return false
+        return kotlinx.coroutines.withContext(com.argentroom.app.ProcessDispatchers.io) {
+            runCatching {
+                app.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize > 0L } == true
+            }.getOrDefault(false)
+        }
+    }
+
     /** True when [uri] is one of this camera's originals. */
     fun isCapture(context: Context, uri: Uri?): Boolean =
         uri?.toString()?.startsWith("content://${authority(context)}/$PATH_NAME/") == true

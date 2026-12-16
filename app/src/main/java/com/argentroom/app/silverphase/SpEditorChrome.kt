@@ -112,40 +112,59 @@ internal fun SpEditorTopBar(
     onExportOrigin: (SpOrigin) -> Unit,
     modifier: Modifier = Modifier,
     actions: SpQuickActions? = null,
+    below: (@Composable (EditorWorkspace?) -> Unit)? = null,
 ) {
     var menuOrigin by remember { mutableStateOf<SpOrigin?>(null) }
     val help = LocalQuickHelp.current
     BoxWithConstraints(
         modifier.fillMaxWidth()
             .windowInsetsPadding(SpTopInsets.union(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)))
-            .padding(top = SpTopBreathing).padding(horizontal = SpDesign.gutter)
-            .height(SpDesign.hitSize + 8.dp),
+            .padding(top = SpTopBreathing),
     ) {
+        val area = maxWidth - SpDesign.gutter * 2
         val fixed = if (exportVisible) 3 else 2
-        val slots = ((maxWidth - 8.dp) / SpDesign.hitSize).toInt() - fixed
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.spChromeSurface(shape = CircleShape)) {
-                SpChromeButton(
-                    spS(R.string.sp_back_to_library), SpGlyph.BACK,
-                    modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (actions != null && slots > 0) {
-                SpQuickActionStrip(actions, slots)
+        val free = ((area - 8.dp) / SpDesign.hitSize).toInt() - fixed
+        // Undo, redo and compare never lose a slot. Give the active desk a
+        // readable pill when it fits; otherwise share the metadata row below.
+        val workspace = LocalEditorWorkspace.current
+        val quick = if (actions != null) 3 else 0
+        val desk = workspace?.takeIf { free > quick }
+        val deskWidth = (area - SpDesign.hitSize * (fixed + quick) - 16.dp)
+            .coerceIn(SpDesign.hitSize, 84.dp)
+        val slots = free - if (desk != null) 1 else 0
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().height(SpDesign.hitSize + 8.dp).padding(horizontal = SpDesign.gutter),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.spChromeSurface(shape = CircleShape)) {
+                    SpChromeButton(
+                        spS(R.string.sp_back_to_library), SpGlyph.BACK,
+                        modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
+                    )
+                }
+                if (desk != null) {
+                    Spacer(Modifier.width(6.dp))
+                    DeskSwitch(desk, width = deskWidth)
+                }
                 Spacer(Modifier.weight(1f))
+                if (actions != null && slots > 0) {
+                    SpQuickActionStrip(actions, slots)
+                    Spacer(Modifier.weight(1f))
+                }
+                Row(Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
+                    if (exportVisible) SpChromeButton(
+                        spS(R.string.sp_export), SpGlyph.EXPORT,
+                        modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT),
+                        enabled = exportEnabled, onClick = onExport,
+                    )
+                    SpChromeButton(
+                        spS(R.string.sp_menu), SpGlyph.MENU,
+                        modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
+                    ) { menuOrigin?.let(onMenu) }
+                }
             }
-            Row(Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
-                if (exportVisible) SpChromeButton(
-                    spS(R.string.sp_export), SpGlyph.EXPORT,
-                    modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT),
-                    enabled = exportEnabled, onClick = onExport,
-                )
-                SpChromeButton(
-                    spS(R.string.sp_menu), SpGlyph.MENU,
-                    modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
-                ) { menuOrigin?.let(onMenu) }
-            }
+            below?.invoke(if (desk == null && area >= 180.dp) workspace else null)
         }
     }
 }
@@ -358,6 +377,7 @@ internal fun SpPhoneEditorBody(
     onExportOrigin: (SpOrigin) -> Unit = {},
 ) {
     SpText.bind(LocalContext.current.resources)
+    val simple = LocalEditorWorkspace.current?.simple == true
     val density = LocalDensity.current
     val overlayMorph = rememberSpMorphState(reduceMotion)
     val overlay = remember(overlayMorph) { SpOverlayController(overlayMorph) }
@@ -455,10 +475,24 @@ internal fun SpPhoneEditorBody(
                     onBack = onBack, exportVisible = exportVisible, exportEnabled = exportEnabled, onExport = onExport,
                     actions = quickActions,
                     onMenu = { o -> overlay.showMenu(o, menuItems()) }, onMenuOrigin = { menuOrigin = it; onMenuOrigin(it) }, onExportOrigin = onExportOrigin,
-                )
-                Box(Modifier.onSizeChanged { statusHeightPx.intValue = it.height }) {
+                ) { secondaryDesk ->
                     val compact = workspacePx.intValue in 1 until with(density) { 256.dp.roundToPx() }
-                    CompositionLocalProvider(LocalCompactStatus provides compact) { slots.status() }
+                    CompositionLocalProvider(LocalCompactStatus provides compact) {
+                        val height = Modifier.onSizeChanged { statusHeightPx.intValue = it.height }
+                        if (secondaryDesk == null || compact) {
+                            // In very short split-screen / IME states keep the
+                            // single-line overlay. More still contains the switch.
+                            Box(height) { slots.status() }
+                        } else {
+                            Row(
+                                height.fillMaxWidth().padding(end = SpDesign.gutter),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.weight(1f)) { slots.status() }
+                                DeskSwitch(secondaryDesk, width = 84.dp)
+                            }
+                        }
+                    }
                 }
             }
             // Work area = inside the safe drawing insets (gesture bar, cut-outs).
@@ -518,7 +552,7 @@ internal fun SpPhoneEditorBody(
                     SpMorphSurface(panelMorph, ::panelRect, with(density) { 24.dp.toPx() }, reduceTransparency) {
                         val title = when {
                             materialsMorph.isOpen -> spS(if (shownPaper) R.string.sp_choose_paper else R.string.sp_choose_film)
-                            else -> shownStage.title
+                            else -> spS(shownStage.labelOnDesk(simple))
                         }
                         SpFloatingPanel(
                             title = title,
@@ -527,13 +561,16 @@ internal fun SpPhoneEditorBody(
                                 if (materialsMorph.isOpen) SpHeaderTextButton(spS(R.string.sp_done)) {
                                     materialsMorph.close { currentMaterialsDone() }
                                 } else {
-                                    var actionsOrigin by remember { mutableStateOf<SpOrigin?>(null) }
-                                    SpChromeButton(
-                                        spS(R.string.sp_process_actions), SpGlyph.MENU,
-                                        modifier = Modifier.spOriginOf({ actionsOrigin = it }),
-                                    ) {
-                                        actionsOrigin?.let { o ->
-                                            overlay.showMenu(o, listOf(SpMenuItem(spS(R.string.sp_reset_this_stage)) { onResetStage(shownStage) }))
+                                    // Stage reset also clears hidden controls. Keep that explicit Pro-only.
+                                    if (!simple) {
+                                        var actionsOrigin by remember { mutableStateOf<SpOrigin?>(null) }
+                                        SpChromeButton(
+                                            spS(R.string.sp_process_actions), SpGlyph.MENU,
+                                            modifier = Modifier.spOriginOf({ actionsOrigin = it }),
+                                        ) {
+                                            actionsOrigin?.let { o ->
+                                                overlay.showMenu(o, listOf(SpMenuItem(spS(R.string.sp_reset_this_stage)) { onResetStage(shownStage) }))
+                                            }
                                         }
                                     }
                                     SpChromeButton(spS(R.string.sp_collapse_panel), SpGlyph.CHEVRON_DOWN) {
@@ -605,16 +642,19 @@ internal fun SpPhoneEditorBody(
                         }
                     }
 
-                    SpProcessTabs(
-                        stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion,
-                        onSelect = { st ->
-                            // Re-selecting re-opens (iOS repeatedTap); a fold in progress reverses from where it is.
-                            panelMorph.open(tabOrigins[st.ordinal]); shownStage = st; onStage(st)
-                        },
-                        onSegmentOrigin = { st, o -> tabOrigins[st.ordinal] = o; if (st == shownStage && !panelMorph.isOpen) panelMorph.origin = o },
-                        modifier = Modifier.offset { IntOffset(0, layout0.tabsTop.roundToPx()) }
-                            .padding(horizontal = SpDesign.gutter).helpSpot(LocalQuickHelp.current, HelpSpot.MODES),
-                    )
+                    // A drag cannot outlive its hit map. Re-key the rail only (not the session).
+                    androidx.compose.runtime.key(simple) {
+                        SpProcessTabs(
+                            stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion,
+                            onSelect = { st ->
+                                // Re-selecting re-opens (iOS repeatedTap); a fold in progress reverses from where it is.
+                                panelMorph.open(tabOrigins[st.ordinal]); shownStage = st; onStage(st)
+                            },
+                            onSegmentOrigin = { st, o -> tabOrigins[st.ordinal] = o; if (st == shownStage && !panelMorph.isOpen) panelMorph.origin = o },
+                            modifier = Modifier.offset { IntOffset(0, layout0.tabsTop.roundToPx()) }
+                                .padding(horizontal = SpDesign.gutter).helpSpot(LocalQuickHelp.current, HelpSpot.MODES),
+                        )
+                    }
                 }
             }
             SpOverlayHost(overlay)

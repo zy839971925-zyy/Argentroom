@@ -29,4 +29,17 @@
     <string name="diag_photo_after">保存后处理 · 不计入上方耗时</string>
     <string name="diag_photo_seconds">%1$s 秒</string>
     <string name="diag_photo_pixels">%1$d × %2$d</string>
+    <string name="diag_route_edge">目标长边</string>
+    <string name="diag_route_uncapped">不限</string>
+    <string name="diag_route_request">请求模式 · 渲染 / 噪点</string>
+    <string name="diag_route_gpu">请求使用 GPU</string>
+    <string name="diag_route_cpu">CPU Fast · 曝光 / 显影 / 颗粒</string>
+    <string name="diag_route_film">GPU · 胶片</string>
+    <string name="diag_route_halo">GPU · 光晕</string>
+    <string name="diag_route_dir">GPU · 层间扩散</string>
+    <string name="diag_route_idle">未尝试</string>
+    <string name="diag_route_note">只列出有记录的阶段。GPU 数字为成功次数 / 尝试次数，同一张照片可混用 CPU 与 GPU。未记录不代表零次。</string>
+    <string name="diag_route_unknown">此次没有阶段计数，不能凭设置判断实际使用的处理器。</string>
+    <string name="diag_pair_title">同图两次保存</string>
+    <string name="diag_pair_note">连续两次导出至相册，只更改了 Fast / Exact 请求。缓存预热和手机温度都会影响这两个用时。</string>
 </resources>

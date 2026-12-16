@@ -93,7 +93,7 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
                         gradeBufferToBitmap(scratch, pristine.width,
                             pristine.height, pristine.colorSpace, grade.cctfEncoded,
                             grade.saturation, grade.vibrance, grade.gamutCompress,
-                            adjustments)
+                            adjustments, filmicLc = grade.filmicLc)
                     }
                 }
             }
@@ -156,7 +156,7 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
                     }
                 }.use { res ->
                     renderId = res.renderId
-                    simResultToBitmapGraded(res, grade.cctfEncoded, grade.saturation, grade.vibrance, grade.gamutCompress, adjustments)
+                    simResultToBitmapGraded(res, grade.cctfEncoded, grade.saturation, grade.vibrance, grade.gamutCompress, adjustments, filmicLc = grade.filmicLc)
                 }
             }
         }
@@ -267,7 +267,7 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                                 gradeBufferToBitmap(scratch, cached.width,
                                     cached.height, cached.colorSpace, grade.cctfEncoded,
                                     grade.saturation, grade.vibrance, grade.gamutCompress,
-                                    adjustments)
+                                    adjustments, filmicLc = grade.filmicLc)
                             }
                             after = rendered
                             val submission = SettledPreview(prevBefore, rendered, prevBefore)
@@ -334,6 +334,7 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                                         grade.vibrance,
                                         grade.gamutCompress,
                                         adjustments,
+                                        filmicLc = grade.filmicLc,
                                     ).also { bitmap -> after = bitmap }
                                     // The test seam is exactly the completed native settle's
                                     // production completion-before-publication boundary. The

@@ -43,6 +43,9 @@
     <string name="screen_link_release_materials">发行资料</string>
     <string name="screen_about_bundled_docs_heading">内置法律文档</string>
     <string name="screen_about_doc_app_gpl">应用 GPLv3</string>
+    <string name="screen_about_doc_profiles">胶片与 LUT 许可</string>
+    <string name="screen_about_doc_profile_changes">胶片数据变更记录</string>
+    <string name="screen_about_doc_apache">Apache 2.0</string>
     <string name="screen_about_doc_app_notices">应用声明</string>
     <string name="screen_about_doc_libraw_copyright">LibRaw 版权</string>
     <string name="screen_about_doc_libraw_lgpl">LibRaw LGPL 2.1</string>

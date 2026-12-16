@@ -3,6 +3,7 @@
  * c++ -std=c++17 -O2 -I. tests/test_band_partition.cpp -o test_partition
  */
 #include "runtime/band_partition.h"
+#include "runtime/band_carry.h"
 
 #include <algorithm>
 #include <climits>
@@ -59,9 +60,49 @@ void verify(int h, int core, int margin) {
     require(covered == h && work < old_work && work == edges.rendered_rows(),
             "total rendered rows / progress weight");
 }
+void verify_pending(int h, int core, int margin, bool compact) {
+    const auto p = compact ? spk::edge_partition(h, core, margin) : spk::EdgePartition{};
+    const int count = p.count ? p.count : 1 + (h - 1) / core;
+    constexpr size_t channels = 9;
+    std::vector<float> pending, frame(channels * h, -1.0f);
+    for (int i = 0; i < count; ++i) {
+        const int first = p.count ? p.boundary(i) : i * core;
+        const int last = p.count ? p.boundary(i + 1) : std::min(h, first + core);
+        const int y0 = std::max(0, first - margin);
+        const int y1 = std::min(h, last + margin);
+        std::vector<float> rgb(channels * (y1 - y0), -2.0f);
+        for (size_t j = size_t(first) * channels; j < size_t(last) * channels; ++j)
+            rgb[j - size_t(y0) * channels] = static_cast<float>(j);
+        const bool final = i + 1 == count;
+        const int used = final ? last : std::max(0, last - margin);
+        if (!spk::commit_shared_core(frame.data(), pending, rgb.data(), channels,
+                                     y0, first, last, margin, final) ||
+            pending.size() != size_t(last - used) * channels) std::abort();
+        for (size_t j = 0; j < frame.size(); ++j) {
+            // Test both sides of the boundary on *every* iteration, not
+            // just the final frame (a premature RGB write corrupts the halo).
+            if (frame[j] != (j < size_t(used) * channels ? float(j) : -1.0f)) std::abort();
+        }
+        for (size_t j = 0; j < pending.size(); ++j)
+            if (pending[j] != float(j + size_t(used) * channels)) std::abort();
+    }
+}
+
+void carry_matrix() {
+    for (int h = 1; h <= 61; ++h)
+        for (int core = 1; core <= std::min(h, 17); ++core)
+            for (int margin = 0; margin <= core; ++margin)
+                for (bool compact : {false, true})
+                    verify_pending(h, core, margin, compact);
+    verify_pending(3909, 959, 959, true);
+    verify_pending(4000, 983, 983, true);
+    std::puts("PASS exposure lifetimes; deferred RGB never crosses an unread row");
+}
+
 }  // namespace
 
 int main() {
+    carry_matrix();
     // Every possible end remainder for small odd and even plans, including
     // clipped last bands shorter than their halo and cores at the margin floor.
     for (int m = 1; m <= 48; ++m)

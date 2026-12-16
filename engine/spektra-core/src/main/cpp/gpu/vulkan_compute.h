@@ -738,6 +738,10 @@ struct FftConvolveDiagnostics {
 bool fft_convolve(const FftConvolveRequest& request, double* out,
                   FftConvolveDiagnostics* diagnostics);
 
+// Capacity shared by the caller and the device-side upload table. Refuse an
+// oversized mixture in the host pass before allocating weights or narrowing.
+inline constexpr uint32_t kMaxDiffusionMixture = 64u;
+
 // In-emulsion scatter + back-reflection halation on the GPU (issue #206; shader
 // gpu/halation_scatter.comp, adapted from argentroom OFX). Same model and
 // parameters as model/diffusion.cpp::apply_halation_um, computed in f32 on the

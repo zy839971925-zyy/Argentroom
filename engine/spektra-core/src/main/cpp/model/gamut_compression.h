@@ -22,7 +22,7 @@
  * Ottosson's rebased lightness Lr (compress_rgb_oklrab_chroma, gated by
  * tests/test_gamut_out_oklrab.cpp). reinhard_knee is the shared knee the
  * input/perceptual gamut items reuse. The remaining perceptual algorithms
- * (jzazbz/cam16ucs) are reserved here, not yet ported.
+ * (jzazbz/cam16ucs) have their own matching oracle tests.
  */
 #ifndef SPK_MODEL_GAMUT_COMPRESSION_H
 #define SPK_MODEL_GAMUT_COMPRESSION_H
@@ -49,8 +49,7 @@ namespace spk {
 //                 Ottosson's rebased lightness Lr = f(L) (a monotonic remap of OkLab L
 //                 toward CIELAB L*), so the knee response is more perceptually uniform
 //                 across light/dark. Opt-in; gated by tests/test_gamut_out_oklrab.cpp.
-//   kJzazbz/kCam16ucs — perceptual chroma reduction in JzCzhz / CAM16-UCS (#201);
-//                 not implemented yet.
+//   kJzazbz/kCam16ucs — perceptual chroma reduction in JzCzhz / CAM16-UCS (#201).
 enum class OutputGamutCompress {
     kLegacyClip = 0,
     kOff        = 1,
@@ -78,6 +77,12 @@ enum class InputGamutCompress {
     kOff   = 0,
     kXy    = 1,
     kOklch = 2,
+    // Preserve the reserved value. XY + a per-profile, neutral-anchored
+    // observer fit when standard colour/optical settings are available.
+    kStockObserver = 3,
+    // Like XY but uses the same adaptation transform as upstream on D55
+    // as well as tungsten (where the native matrix is already CAT16).
+    kCat16Xy = 4,
 };
 
 // Reinhard knee on a normalized distance d (gamut_compression.py::reinhard_knee):
@@ -118,8 +123,8 @@ void compress_rgb_aces_rgc(double* rgb, int npix, double threshold, double limit
 // output_gamut_compress == kOklch, so every pre-existing golden stays byte-identical.
 
 // In-place OkLch chroma reduction over an interleaved (npix*3) row-major linear-RGB
-// image in `output_space`. Builds the per-space C_max(L,h) table ONCE (locally, no
-// static state -> thread-invariant and warm==cold), then loops the pixels.
+// image in `output_space`. The immutable C_max boundary can be reused for the
+// same algorithm and space. Pixel math is independent across workers.
 void compress_rgb_oklch_chroma(double* rgb, int npix, int output_space,
                                double threshold, double limit, double power);
 
@@ -165,6 +170,16 @@ void compress_rgb_jzazbz_chroma(double* rgb, int npix, int output_space,
 // byte-identical.
 void compress_rgb_cam16ucs_chroma(double* rgb, int npix, int output_space,
                                   double threshold, double limit, double power);
+
+// Same math as above, but this is a physical display scan (Y and J'
+// cannot be negative), not a signed oracle over arbitrary RGB triples.
+void compress_rgb_cam16ucs_scan(double* rgb, int npix, int output_space,
+                               double threshold, double limit, double power);
+
+// Float planes are the fast scanner's existing storage. Promote one pixel
+// at a time: same kernels and boundary tables, no full-frame double buffer.
+void compress_rgb_planes(float* const rgb[3], int npix, OutputGamutCompress method,
+                         int output_space, double threshold, double limit, double power);
 
 // ---- Input-side: radial xy compression toward the visible spectral locus --------
 // (gamut_compression.py input path: spectral_locus_xy + compress_xy_radial.) These

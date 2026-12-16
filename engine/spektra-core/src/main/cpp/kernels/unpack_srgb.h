@@ -1,5 +1,5 @@
 /*
- * Argentroom for Android — opaque sRGB bitmap ingress. GPLv3.
+ * Argentroom for Android — opaque profiled RGB8 bitmap ingress. GPLv3.
  */
 #pragma once
 

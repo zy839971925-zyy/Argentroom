@@ -253,6 +253,102 @@ void gaussian_iir_plane(float* img, int w, int h, float sigma) {
     iir_vertical(img, w, h, c);
 }
 
+// Four simultaneous horizontal recurrences. Transpose a 4x4 tile in registers
+// instead of scattering/gathering a full ~180 KiB eight-row slab at 6K.
+// The coefficients and feedback stay double precision. Only the boundary
+// between the two directions is stored as float, just as in the scalar path.
+#if (defined(__aarch64__) || defined(__SSE2__)) && defined(__has_builtin)
+#if __has_builtin(__builtin_shufflevector) && __has_builtin(__builtin_convertvector)
+#define SPK_PACKED_YVV 1
+namespace packed_yvv {
+using Four = float __attribute__((vector_size(16)));
+using PairF = float __attribute__((vector_size(8)));
+using PairD = double __attribute__((vector_size(16)));
+
+inline Four load(const float* ptr) {
+    Four result;
+    std::memcpy(&result, ptr, sizeof(result));
+    return result;
+}
+inline void store(float* ptr, Four v) { std::memcpy(ptr, &v, sizeof(v)); }
+
+inline void transpose(Four& a, Four& b, Four& c, Four& d) {
+    const Four ab0 = __builtin_shufflevector(a, b, 0, 4, 1, 5);
+    const Four ab1 = __builtin_shufflevector(a, b, 2, 6, 3, 7);
+    const Four cd0 = __builtin_shufflevector(c, d, 0, 4, 1, 5);
+    const Four cd1 = __builtin_shufflevector(c, d, 2, 6, 3, 7);
+    a = __builtin_shufflevector(ab0, cd0, 0, 1, 4, 5);
+    b = __builtin_shufflevector(ab0, cd0, 2, 3, 6, 7);
+    c = __builtin_shufflevector(ab1, cd1, 0, 1, 4, 5);
+    d = __builtin_shufflevector(ab1, cd1, 2, 3, 6, 7);
+}
+
+struct Rows {
+    PairD lo, hi;
+    static Rows widen(Four v) {
+        return {__builtin_convertvector(__builtin_shufflevector(v, v, 0, 1), PairD),
+                __builtin_convertvector(__builtin_shufflevector(v, v, 2, 3), PairD)};
+    }
+    Four narrow() const {
+        return __builtin_shufflevector(__builtin_convertvector(lo, PairF),
+                                       __builtin_convertvector(hi, PairF), 0, 1, 2, 3);
+    }
+};
+
+struct History {
+    Rows a, b, d;
+    void reset(Four edge) { a = b = d = Rows::widen(edge); }
+    Four step(const YvvCoeffs& c, Four v) {
+        const Rows x = Rows::widen(v);
+        const Rows next{x.lo * c.B + a.lo * c.B1 + b.lo * c.B2 + d.lo * c.B3,
+                        x.hi * c.B + a.hi * c.B1 + b.hi * c.B2 + d.hi * c.B3};
+        d = b;
+        b = a;
+        a = next;
+        return next.narrow();
+    }
+};
+
+void horizontal(const float* src, float* work, float* strip, size_t w, const YvvCoeffs& c) {
+    auto column = [=](size_t i) { return Four{src[i], src[i+w], src[i+2*w], src[i+3*w]}; };
+    History state;
+    state.reset(column(0));
+    size_t x = 0;
+    for (; x + 4 <= w; x += 4) {
+        Four a = load(src+x), b = load(src+x+w);
+        Four d = load(src+x+2*w), e = load(src+x+3*w);
+        transpose(a, b, d, e);
+        store(strip + x*4, state.step(c, a));
+        store(strip + x*4 + 4, state.step(c, b));
+        store(strip + x*4 + 8, state.step(c, d));
+        store(strip + x*4 + 12, state.step(c, e));
+    }
+    for (; x < w; ++x) store(strip + x*4, state.step(c, column(x)));
+
+    state.reset(load(strip + (w-1)*4));
+    // Consume the tail before walking the same complete tiles backwards.
+    while (x % 4) {
+        --x;
+        const Four v = state.step(c, load(strip + x*4));
+        for (size_t i = 0; i < 4; ++i) work[x + i*w] = v[i];
+    }
+    while (x) {
+        x -= 4;
+        Four e = state.step(c, load(strip + x*4 + 12));
+        Four d = state.step(c, load(strip + x*4 + 8));
+        Four b = state.step(c, load(strip + x*4 + 4));
+        Four a = state.step(c, load(strip + x*4));
+        transpose(a, b, d, e);
+        store(work+x, a);
+        store(work+x+w, b);
+        store(work+x+2*w, d);
+        store(work+x+3*w, e);
+    }
+}
+}  // namespace packed_yvv
+#endif
+#endif
+
 }  // namespace
 
 // Same filter and boundary conditions as gaussian_iir_plane with f32 storage
@@ -269,9 +365,13 @@ void fast::yvv_add(const float* src, float* dst, float* work, int w, int h,
         return v;
     };
 
-    // Transpose only eight rows per worker. The final partial strip has
-    // unused private lanes; only the valid rows are ever read or written.
+    // Only complete four-row groups enter the packed path. The scalar
+    // tail never reads or writes another worker's rows.
+#ifdef SPK_PACKED_YVV
+    constexpr int rows = 4;
+#else
     constexpr int rows = 8;
+#endif
     // On cancellable exports a weighted chunk can be just eight rows.
     // Allocate the transposed strip once per worker, not per chunk.
     const int blocks = 1 + (h - 1) / rows;
@@ -285,6 +385,13 @@ void fast::yvv_add(const float* src, float* dst, float* work, int w, int h,
             if (block >= blocks) return;
             const int y = block * rows;
             const int count = std::min(rows, h - y);
+#ifdef SPK_PACKED_YVV
+            if (count == rows) {
+                const size_t offset = static_cast<size_t>(y) * w;
+                packed_yvv::horizontal(src + offset, work + offset, buf.data(), w, c);
+                continue;
+            }
+#endif
             for (int i = 0; i < count; ++i) {
                 const float* r = src + static_cast<size_t>(y + i) * w;
                 for (int x = 0; x < w; ++x) buf[static_cast<size_t>(x) * rows + i] = r[x];
@@ -333,6 +440,8 @@ void fast::yvv_add(const float* src, float* dst, float* work, int w, int h,
         }
     });
 }
+
+#undef SPK_PACKED_YVV
 
 void gaussian_blur_plane(float* img, int w, int h, float sigma, float truncate) {
     if (sigma <= 0.0f || w <= 0 || h <= 0) return;

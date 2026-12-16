@@ -29,4 +29,17 @@
     <string name="diag_photo_after">保存後の処理（計測外）</string>
     <string name="diag_photo_seconds">%1$s 秒</string>
     <string name="diag_photo_pixels">%1$d × %2$d</string>
+    <string name="diag_route_edge">指定した長辺</string>
+    <string name="diag_route_uncapped">制限なし</string>
+    <string name="diag_route_request">指定 · レンダリング / ノイズ</string>
+    <string name="diag_route_gpu">GPU の使用を要求</string>
+    <string name="diag_route_cpu">CPU Fast · 露光 / 現像 / 粒子</string>
+    <string name="diag_route_film">GPU · フィルム</string>
+    <string name="diag_route_halo">GPU · ハレーション</string>
+    <string name="diag_route_dir">GPU · 層間拡散</string>
+    <string name="diag_route_idle">試行なし</string>
+    <string name="diag_route_note">記録された工程のみ表示します。GPU は成功回数 / 試行回数です。CPU と GPU を併用する場合があります。記録なしは 0 回を意味しません。</string>
+    <string name="diag_route_unknown">今回の工程別の記録はありません。設定だけでは実際に使われたプロセッサーはわかりません。</string>
+    <string name="diag_pair_title">同じ写真を続けて保存</string>
+    <string name="diag_pair_note">ギャラリーに保存するまでの時間。連続する2回の処理で変えたのは Fast / Exact の指定だけです。キャッシュや端末の温度で時間は変わります。</string>
 </resources>

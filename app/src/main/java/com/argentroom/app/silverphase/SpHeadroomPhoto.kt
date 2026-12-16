@@ -128,21 +128,24 @@ internal fun SpHeadroomPhoto(
                 )
                 val displayedChoice = choice
                 val image = frames.images[displayedChoice.name]
-                Box(
-                    Modifier.fillMaxWidth().height(178.dp).clip(RoundedCornerShape(10.dp)).background(SpStyle.ink),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (image != null) {
-                        // Deliberately no crossfade between light levels.
-                        Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    } else {
-                        Text(
-                            stringResource(if (finished) R.string.sp_800t_proof_failed else R.string.editor_status_rendering_preview),
-                            style = SpDesign.parameter, color = SpStyle.secondaryText, textAlign = TextAlign.Center,
-                        )
+                SpProofLimits(image) { mask, _ ->
+                    Box(
+                        Modifier.fillMaxWidth().height(178.dp).clip(RoundedCornerShape(10.dp)).background(SpStyle.ink),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (image != null) {
+                            // Deliberately no crossfade between light levels.
+                            Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            ProofHatch(mask)
+                        } else {
+                            Text(
+                                stringResource(if (finished) R.string.sp_800t_proof_failed else R.string.editor_status_rendering_preview),
+                                style = SpDesign.parameter, color = SpStyle.secondaryText, textAlign = TextAlign.Center,
+                            )
+                        }
                     }
+                    HeadroomThumbnails(frames, choice, finished) { choice = it }
                 }
-                HeadroomThumbnails(frames, choice, finished) { choice = it }
                 Text(
                     stringResource(R.string.sp_800t_proof_tip),
                     style = SpDesign.panelSummary, color = SpStyle.secondaryText,

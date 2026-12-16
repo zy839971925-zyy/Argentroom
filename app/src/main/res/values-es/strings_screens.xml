@@ -44,6 +44,9 @@
     <string name="screen_link_release_materials">Materiales de la versión</string>
     <string name="screen_about_bundled_docs_heading">Documentos legales incluidos</string>
     <string name="screen_about_doc_app_gpl">GPLv3 de la app</string>
+    <string name="screen_about_doc_profiles">Licencia de perfiles y LUT</string>
+    <string name="screen_about_doc_profile_changes">Cambios en los perfiles</string>
+    <string name="screen_about_doc_apache">Apache 2.0</string>
     <string name="screen_about_doc_app_notices">Avisos de la app</string>
     <string name="screen_about_doc_libraw_copyright">Copyright de LibRaw</string>
     <string name="screen_about_doc_libraw_lgpl">LGPL 2.1 de LibRaw</string>

@@ -184,6 +184,75 @@ datasheet references. See the [upstream data notice](https://github.com/JamesQiu
 importer combines the filter tables, maps the catalogue and generates
 one-tap recipes. Four aliases sharing parent data are omitted.
 
+### Film Lab data notices
+
+Film modeling powered by **spektrafilm**, by Andrea Volpato,
+https://github.com/andreavolpato/spektrafilm. The original profile and LUT
+[CC BY-SA 4.0 notice](app/src/main/assets/legal/spektrafilm/SPEKTRAFILM_LICENSE.txt)
+and [profile change log](app/src/main/assets/legal/spektrafilm/CHANGELOG.txt)
+are also included in the app. Direct derivatives retain CC BY-SA 4.0.
+This does not relicense the code or unrelated datasets.
+
+**Lumen 40, 2026-12-16.** Argentroom contributors adapted Andrea Volpato’s
+[Spektrafilm](https://github.com/andreavolpato/spektrafilm) profile
+`kodak_ultra_endura`, credited in the [inventory](tools/lab/catalogue.csv),
+under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The separately named profile, its exposure-table modifications and its new
+filter packs are shared under the same terms. Changes: base density, bounded
+layer peaks, monotone H&D fit, CDF amplitudes, midscale trace, D50 SDR headroom and printer
+filtration. [Source references and limits](docs/REFLECTION_SUPPORT.md).
+No Kodak chart, calibration standard or physical reference target is
+distributed. There is no claim of manufacturer approval or measurement.
+
+**Quartz 25, 2026-12-16.** Argentroom contributors modified Hanze Qiu’s
+[SpektraLab product profile](https://github.com/JamesQiu2005/SpektraLab/blob/2be4d3be0514486039ca9f97a4f2f8ce43354b43/engine/resources_product/profiles/kodak_kodachrome_25.json)
+using a new passive highlight continuation, remapped layer tables,
+a residual transfer to the optical base and a separate ID/name. The
+derivative is distributed under GPLv3 with its generator
+(`tools/lab/passive.py`). Original metadata and notices are retained
+under `parent_metadata`. The source profile remains available unchanged.
+This is not derived from a Spektrafilm CC BY-SA array or from IT8 data.
+It is an experimental model, not a new Kodak measurement or endorsement.
+
+**Prism 64.** Argentroom contributors adapted Andrea Volpato’s
+[Spektrafilm](https://github.com/andreavolpato/spektrafilm) Kodachrome 64
+profile. The original and modified profile are
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+`lab_prism_64` has a different ID/name and extrapolates twelve dye-density
+coefficients at 405–420 nm. It retains the original profile metadata,
+including source and copyright. The four additional bands are estimates.
+The unmodified stock and its preset remain available.
+
+**Film Lab silver-cinema profiles.** Derived from spektrafilm by Andrea Volpato,
+https://github.com/andreavolpato/spektrafilm, licensed
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Modified by Argentroom contributors. The three licensed
+[development families](https://github.com/andreavolpato/spektrafilm/tree/6cd00c8d4f30b5b550f50f4bbd3753c9f2a48507/src/spektrafilm/data/profiles)
+are adapted to the Android silver representation and print path. This covers
+`tools/lab/cinema_curves.json`, `lab_double_x`, `lab_tri_x_r`,
+`lab_print_2302` and their timed variants under `spektra/processes/`.
+See the change log above for all alterations. No manufacturer's charts or
+darktable assets are redistributed in this adaptation.
+
+**RAW to ACES Utility training data** (scitech, Academy Software Foundation,
+2017-04-16, dataset UUID 09a6f5b3-6d14-4cd6-8913-ec95aa566960):
+[190 training patches](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json),
+[Apache-2.0](app/src/main/assets/legal/apache/LICENSE-2.0.txt).
+Argentroom Android contributors selected the 185 patches within the passive
+reflectance interval, transposed them and quantized each sample to 16 bits
+for the optional, local exposure fit. No endorsement or ACES certification
+is claimed. The test-only evaluation sets are not packaged.
+
+**California flora reflectance data**: Daniel M. Griffith (2023), *Dataset:
+Variation in leaf reflectance spectra across the California flora partitioned
+by evolutionary history, geographic origin, and deep time*, Zenodo,
+[10.5281/zenodo.7537164](https://doi.org/10.5281/zenodo.7537164),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Argentroom Android contributors selected 12 representatives from the Tilden
+corrected means, kept 380–780 nm every 5 nm, quantized reflectances to 16 bits
+and added cluster sizes for weighting. These data remain under CC BY 4.0.
+This adaptation does not imply endorsement. No warranties are given.
+
 ## ICC color profiles
 
 The bundled ICC profiles under `engine/spektra-core/src/main/assets/spektra/icc/` are
@@ -210,6 +279,9 @@ from Silverphase contributors / akinal5765-byte under GPL-3.0-or-later.
 The source revision is
 [061fc495e077643abc7686f65d306bc81aa836f3](https://github.com/akinal5765-byte/Silverphase/tree/061fc495e077643abc7686f65d306bc81aa836f3).
 Android uses portable CPU exposure kernels and an independent outline rasteriser.
+Its print Highlight Expansion also adapts Silverphase's EDR code. Argentroom
+regularizes near-cancelling, mixed-sign linear RGB after sharpening; the
+original eight print data tables are unchanged.
 
 - Silverphase material covers were downscaled and re-encoded as WebP. See
   [ARTWORK.md](app/src/main/assets/legal/silverphase/ARTWORK.md) and
@@ -218,3 +290,36 @@ Android uses portable CPU exposure kernels and an independent outline rasteriser
 - Argentroom Edge is a subset of outlines derived from Liberation Sans regular
   and bold, copyright Google (2010) and Red Hat (2012), under SIL OFL 1.1.
   [Font licence](app/src/main/assets/legal/silverphase/ARGENTROOM-EDGE-OFL.txt).
+
+### Film Lab · community display look
+
+[filmic](https://github.com/yingwang/filmic/tree/219e30356cc80ae90e98d78be2af5da149d49116)
+by Ying Wang, MIT. Argentroom adapts the hand-tuned `Leica_Standard`
+(`lc_standard`) in `Styles.kt` and the matrix and tone path of
+`LutProcessor.kt` to RGB bands in `FilmicLcStandard.kt`. This is a
+community approximation for 8-bit sRGB, not an official camera profile or
+an endorsement. No vendor LUTs, firmware, sample photos or weights are included.
+
+```text
+MIT License
+
+Copyright (c) 2026 Ying Wang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

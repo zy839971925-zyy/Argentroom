@@ -102,13 +102,17 @@ def main(src):
     presets = read(ASSETS / "presets.json")
     presets["_comment"] = "Original featured looks followed by one recipe per remaining film. See docs/PRESETS.md."
     featured = [p for p in presets["presets"] if not p["id"].startswith("stock_")]
-    covered = {p["params"]["filmProfile"] for p in featured}
+    # The independent Film Lab generator owns its process recipes and calibrated
+    # packs. Do not look them up in the upstream (non-Lab) grain ratings.
+    experiments = [p for p in presets["presets"] if p["id"].startswith("stock_lab_")]
+    covered = {p["params"]["filmProfile"] for p in featured + experiments}
     presets["presets"] = featured
     for k, entry in wide["stocks"].items():
-        if entry["kind"] != "film" or k in covered:
+        if entry["kind"] != "film" or k in covered or entry.get("experimental"):
             continue
         info = read(ASSETS / "profiles" / (k + ".json"))["info"]
         featured.append(look(k, entry, info, sl[k]["grain"]))
+    featured.extend(experiments)
     write(ASSETS / "catalog.json", wide)
     write(PHONE, phone, 1)
     write(ASSETS / "filters/neutral_print_filters.json", filters, 4)

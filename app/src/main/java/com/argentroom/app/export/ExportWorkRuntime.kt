@@ -328,7 +328,7 @@ internal object ExportWorkRuntime {
             val reading = if (trace != null && outcome is ExportTerminalOutcome.Success) {
                 runCatching { trace.reading(format) }.getOrNull()
             } else null
-            publishFinished(runId, sourceIdentity, outcome, reading)
+            publishFinished(runId, sourceIdentity, outcome, reading, trace?.comparisonSeal)
         }
         activeJob = job
         job.invokeOnCompletion { cause ->
@@ -382,6 +382,7 @@ internal object ExportWorkRuntime {
         sourceIdentity: ExportSourceIdentity,
         outcome: ExportTerminalOutcome,
         reading: ExportReading.Saved? = null,
+        seal: ExportPairSeal? = null,
     ) {
         synchronized(lock) {
             val current = mutableState.value
@@ -390,7 +391,7 @@ internal object ExportWorkRuntime {
             if (outcome is ExportTerminalOutcome.Success) mutableProgress.value = 1f
             // Same generation check as the terminal outcome. This also handles a
             // cancellation before the job first ran, without reviving a cleared card.
-            sessionExportTiming.complete(outcome, reading)
+            sessionExportTiming.complete(outcome, reading, seal)
             mutableState.value = ExportRuntimeState.Finished(runId, outcome, sourceIdentity)
             terminalExpiryJob?.cancel()
             terminalExpiryJob = scope.launch {

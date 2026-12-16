@@ -322,7 +322,10 @@ internal fun EditorScreen(
     // keep the latest linear proxy + a baked 3D LUT of the current look; PreviewRegion
     // GPU-samples them instead of the CPU bitmap. Read at composition — toggling in
     // Settings applies on the next return to the editor.
-    val gpuEnabled = settings.gpuPreview && !state.filmEdge.spatial
+    // The optional view-only GLES cube has no post-engine grading. Use the
+    // existing graded bitmap for this look, not an unstyled cube. Vulkan
+    // film processing and export paths remain independent.
+    val gpuEnabled = settings.gpuPreview && !state.filmEdge.spatial && !state.filmicLc
     val gpuProxyLeaseState = screen.gpuProxyLeaseState
     var gpuProxyLease by gpuProxyLeaseState
     val gpuProxy = gpuProxyLease?.image
@@ -1350,7 +1353,12 @@ internal fun EditorScreen(
     // parameters, so only a film/paper/enlarger/scanner/Exp. Comp. change re-renders the ramp.
     var spLatitudeUi by remember { mutableStateOf<com.argentroom.app.silverphase.SpLatitudeUi>(com.argentroom.app.silverphase.SpLatitudeUi.Idle) }
     var spLatitudeRetry by remember { mutableIntStateOf(0) }
-    val spCameraOpen = spStage == com.argentroom.app.silverphase.SpStage.CAMERA
+    val workspace = rememberEditorWorkspace(
+        settings, enabled = !exportInFlight && !modalOverlayShown && !interacting.value &&
+            (!spNarrow || (spMaterials == null && !spToolsOpen)),
+    )
+    val deskView = androidx.compose.ui.platform.LocalView.current
+    val spCameraOpen = !workspace.simple && spNarrow && spStage == com.argentroom.app.silverphase.SpStage.CAMERA
     LaunchedEffect(engine, sourceUri, spCameraOpen, spLatitudeRetry) {
         val e = engine
         if (e == null || sourceUri == null || !spCameraOpen) return@LaunchedEffect
@@ -1393,8 +1401,15 @@ internal fun EditorScreen(
             }
     }
     LaunchedEffect(sourceUri) { spLatitudeUi = com.argentroom.app.silverphase.SpLatitudeUi.Idle }
+    val profileAction by rememberUpdatedState<(Boolean) -> Unit> { paper ->
+        val curve = session.params.profileInspection(ctx, paper)
+        checkpointEditorSession()
+        if (paper) onOpenPrintCurves(curve.asset, curve.title)
+        else onOpenFilmCurves(curve.asset, curve.title)
+    }
     val spHost = remember(session) { object : com.argentroom.app.silverphase.SpEditorHost, com.argentroom.app.silverphase.SpMaterialOpener {
         override val latitude: com.argentroom.app.silverphase.SpLatitudeUi get() = spLatitudeUi
+        override val showProfile: (Boolean) -> Unit get() = profileAction
         override fun retryLatitude() { spLatitudeRetry++ }
         override val state: ParamsState get() = session.params
         override val isRaw: Boolean get() = sourceKind == SourceKind.RAW
@@ -1475,13 +1490,11 @@ internal fun EditorScreen(
             com.argentroom.app.silverphase.SpStage.CAMERA -> spResetCategories(Category.EXPOSURE, Category.RAW_WB, Category.CAMERA_DIFFUSION)
             com.argentroom.app.silverphase.SpStage.FILM -> spResetCategories(Category.FILM_FORMAT, Category.GRAIN, Category.HALATION)
             com.argentroom.app.silverphase.SpStage.DEVELOPMENT -> {
-                state.filmGammaFactor = PARAM_DEFAULTS.filmGammaFactor
+                spUi.resetDevelopment(state, PARAM_DEFAULTS)
                 spResetCategories(Category.COUPLERS)
             }
             com.argentroom.app.silverphase.SpStage.PRINT -> {
-                spUi.resetPrintMemory()
-                state.morphActive = PARAM_DEFAULTS.morphActive
-                state.morphGammaFactor = PARAM_DEFAULTS.morphGammaFactor
+                spUi.resetPrint(state, PARAM_DEFAULTS)
                 spResetCategories(Category.PRINT_EXPOSURE, Category.PRINT_COLOR, Category.PREFLASH, Category.ENLARGER)
             }
             com.argentroom.app.silverphase.SpStage.OUTPUT -> {
@@ -1550,7 +1563,7 @@ internal fun EditorScreen(
         val compareAction: () -> Unit = { viewerVm.onAction(EditorViewerAction.ToggleCompare) }
         val peekAction: (Boolean) -> Unit = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) }
         com.argentroom.app.silverphase.SpPhoneEditorBody(
-            stage = spStage,
+            stage = spStage.onDesk(workspace.simple),
             quickActions = if (sourceUri == null && !hasPhoto) null else SpQuickActions(
                 canUndo = canUndo, canRedo = canRedo, compareEnabled = canCompare,
                 comparing = viewerUi.compare, onUndo = ::doUndo, onRedo = ::doRedo,
@@ -1587,6 +1600,9 @@ internal fun EditorScreen(
             onExportOrigin = { spExportAnchor = it },
             menuItems = {
                 listOf(
+                    com.argentroom.app.silverphase.SpMenuItem(ctx.getString(workspace.action), workspace.enabled) {
+                        workspace.select(deskView)
+                    },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_photos)) {
                         closeCrop()
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1685,33 +1701,75 @@ internal fun EditorScreen(
                     )
                 },
                 panelContent = { st ->
-                    SpProcessControls(st, spHost, spUi) {
+                    SpProcessControls(st, spHost, spUi) { kind ->
                         val photo = sourceUri?.toString() ?: return@SpProcessControls null
                         val frame = screen.beforePreviewState.value?.proofFrame(photo, previewRevision)
                         val displayed = preview
                         val tick = previewTick
-                        val halo = state.cineStillHalo()
-                        val epoch = remember(displayed, frame, tick) { Any() }
+                        val lumen = kind == com.argentroom.app.silverphase.SpPhotoProof.LUMEN
+                        val paper = lumen || kind == com.argentroom.app.silverphase.SpPhotoProof.PAPER
+                        val colour = kind == com.argentroom.app.silverphase.SpPhotoProof.INTENT
+                        val light = kind == com.argentroom.app.silverphase.SpPhotoProof.LIGHT
+                        val sibling = kind == com.argentroom.app.silverphase.SpPhotoProof.SIBLING
+                        val dir = kind == com.argentroom.app.silverphase.SpPhotoProof.DIR
+                        val coupling = if (dir) state.dirSettings() else null
+                        val bracket = if (light) lightSettings(state) else null
+                        val baseFilm = state.filmProfile
+                        val basePrint = state.printProfile
+                        val input = if (colour) state.inputGamutCompress else null
+                        val output = if (colour) state.outputGamutCompress else null
+                        val halo = if (kind == com.argentroom.app.silverphase.SpPhotoProof.HEADROOM) state.cineStillHalo() else null
+                        val desk = workspace.simple
+                        val epoch = remember(displayed, frame, tick, kind, desk) { Any() }
 
-                        fun current() = frame != null && !frame.retired && displayed != null &&
-                            spStageId == com.argentroom.app.silverphase.SpStage.FILM.id &&
-                            spMaterials == null && !spToolsOpen && spHost.enabled &&
-                            (spUi.filmSection == null ||
+                        fun current(): Boolean {
+                            // Simple projects Print and Development onto Film without
+                            // mutating the remembered Pro cursor. Check the visible stage.
+                            val visible = com.argentroom.app.silverphase.SpStage.entries
+                                .firstOrNull { it.id == spStageId }.onDesk(desk)
+                            if (visible != st || spMaterials != null || spToolsOpen || !spHost.enabled ||
+                                renderErr != null || decoding || previewBusy || sourceAuthorizationRequired ||
+                                frame == null || frame.retired || displayed == null ||
+                                sourceUri?.toString() != photo || preview !== displayed || previewTick != tick ||
+                                screen.beforePreviewState.value?.proofFrame(photo, previewRevision) !== frame
+                            ) return false
+                            if (dir) return !workspace.simple && !state.scanFilm && !spHost.digitalIntermediate &&
+                                state.filmProfile == baseFilm && state.printProfile == basePrint &&
+                                state.dirSettings() == coupling
+                            if (sibling) return state.scanFilm && !state.digitalIntermediate &&
+                                state.filmProfile == baseFilm && state.printProfile == basePrint
+                            if (light) return !spHost.digitalIntermediate && state.filmProfile == baseFilm &&
+                                state.printProfile == basePrint && bracket == lightSettings(state)
+                            if (colour) return !spHost.digitalIntermediate && state.filmProfile == baseFilm &&
+                                state.printProfile == basePrint && state.inputGamutCompress == input &&
+                                state.outputGamutCompress == output
+                            if (lumen) return !workspace.simple && !state.scanFilm && !spHost.digitalIntermediate &&
+                                state.filmProfile == baseFilm && state.printProfile == basePrint
+                            if (paper) return state.filmProfile == baseFilm && state.printProfile == basePrint &&
+                                FoliageBook.lookup(ctx, state) != null
+                            return (desk || spUi.filmSection == null ||
                                 spUi.filmSection == com.argentroom.app.silverphase.SpFilmSection.HALATION) &&
-                            halo?.canAdjustHeadroom == true && state.cineStillHalo() == halo &&
-                            renderErr == null && !decoding && !previewBusy && !sourceAuthorizationRequired &&
-                            sourceUri?.toString() == photo && preview === displayed && previewTick == tick &&
-                            screen.beforePreviewState.value?.proofFrame(photo, previewRevision) === frame
+                                halo?.canAdjustHeadroom == true && state.cineStillHalo() == halo
+                        }
 
+                        val vm = if (paper) printPreviewVm else filmPreviewVm
                         LiveContact(
                             photo, epoch.takeIf { current() }, spContactLane, ::current,
                             session = {
                                 val pinned = checkNotNull(frame)
-                                editorHeadroomSession(state, photo, pinned) {
+                                val acquire: suspend () -> com.argentroom.engine.LinearImage? = {
                                     stockProofSource(sourceCache.acquire(pinned), dispatchers)
                                 }
+                                when {
+                                    paper -> editorStockSession(ctx, state, false, photo, pinned, acquire)
+                                    sibling -> editorStockSession(ctx, state, true, photo, pinned, acquire)
+                                    light -> editorBracketSession(state, photo, pinned, acquire)
+                                    dir -> editorDirSession(state, photo, pinned, acquire)
+                                    colour -> editorIntentSession(state, photo, pinned, acquire)
+                                    else -> editorHeadroomSession(state, photo, pinned, acquire)
+                                }
                             },
-                            render = filmPreviewVm::renderTile,
+                            render = vm::renderTile,
                         )
                     }
                 },
@@ -1740,6 +1798,7 @@ internal fun EditorScreen(
     // Editor window chrome: drop target, window-class decision, the top bar over the body,
     // and the full-screen layers above them (EditorFrame.kt).
     EditorFrame(
+        workspace = workspace,
         modalOverlayShown = modalOverlayShown,
         acceptDrop = acceptDrop,
         onDropImage = { onImageDrop(it) },
@@ -1817,8 +1876,9 @@ internal fun EditorScreen(
                 foldingFeature = foldingFeature,
                 state = state,
                 onParamsChanged = { previewTick++ },
-                activeCategory = activeCategory,
+                activeCategory = activeCategory.onDesk(workspace.simple),
                 onActiveCategoryChange = openCategory,
+                simpleHost = if (workspace.simple) spHost else null,
                 toolShown = ::toolShown,
                 wide = wide,
                 chromeHidden = viewerUi.chromeHidden,

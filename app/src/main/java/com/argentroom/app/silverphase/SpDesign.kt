@@ -275,3 +275,20 @@ internal fun Modifier.spClickable(enabled: Boolean = true, role: Role = Role.But
             enabled = enabled, role = role, onClick = onClick,
         )
     }
+
+/** Fixed inks for the original material covers. They represent packaging,
+ * not simulated film colour, UI states, or the dynamic Material scheme. */
+internal enum class LabPalette(val ink: Color, val paper: Color, val foil: Color) {
+    ALTITUDE(Color(0xFF0B3938), Color(0xFFE5F4DF), Color(0xFFFF8953)),
+    SILVER(Color(0xFF191E29), Color(0xFFE0E2E6), Color(0xFFA2CFFF)),
+    BLUE(Color(0xFF0A235B), Color(0xFFCADDF8), Color(0xFF69EFE3)),
+    NOCTURNE(Color(0xFF261B27), Color(0xFFFFD8A7), Color(0xFFFF754E)),
+    UMBER(Color(0xFF442B1D), Color(0xFFFFE0AC), Color(0xFFFF934C)),
+    CARBON(Color(0xFF19161B), Color(0xFFF8D6D6), Color(0xFFF54953)),
+    DOUBLE(Color(0xFF14181C), Color(0xFFE4E2D9), Color(0xFFF6BD49)),
+    REVERSAL(Color(0xFF2A2027), Color(0xFFFFEED1), Color(0xFFED736C)),
+    PRINT(Color(0xFF152932), Color(0xFFE0ECD8), Color(0xFF60BDBF)),
+    LUMEN(Color(0xFF402139), Color(0xFFFFF1CD), Color(0xFFFF9C64)),
+    QUARTZ(Color(0xFF092E31), Color(0xFFFFF3DA), Color(0xFF8DDFC8)),
+    PRISM(Color(0xFF1A1740), Color(0xFFF6F1FF), Color(0xFFAC98FF)),
+}

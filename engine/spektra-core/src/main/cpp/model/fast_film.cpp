@@ -211,7 +211,7 @@ void diffuse_dir_correction_fast(double* correction, int w, int h, double size_p
         t.push_back({kExpMixSigmaRatio[k] * tail_px, tail_w * kExpMixAmplitude[k]});
     for (int c = 0; c < 3; ++c) {
         gather(correction, c, np, a.get());
-        fast_multi_gauss_plane(a.get(), w, h, 0.0f, t.data(), static_cast<int>(t.size()), b.get());
+        fast_dir_gauss_plane(a.get(), w, h, 0.0f, t.data(), static_cast<int>(t.size()), b.get());
         scatter(b.get(), c, np, correction);
     }
 }
@@ -280,12 +280,12 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
         const bool physical = frame_height > 0 && frame_y >= 0 && frame_y + h <= frame_height &&
                               need_row_begin >= 0 && need_row_end > need_row_begin && need_row_end <= h;
         if (physical)
-            fast_multi_gauss_rows(w, frame_height, t.data(), static_cast<int>(t.size()), begin, end);
+            fast_dir_gauss_rows(w, frame_height, t.data(), static_cast<int>(t.size()), begin, end);
         if (physical && begin >= frame_y && end <= frame_y + h) {
             need_row_begin = begin - frame_y;
             need_row_end = end - frame_y;
         } else {
-            fast_multi_gauss_rows(w, h, t.data(), static_cast<int>(t.size()),
+            fast_dir_gauss_rows(w, h, t.data(), static_cast<int>(t.size()),
                                   need_row_begin, need_row_end);
         }
         const size_t off = static_cast<size_t>(need_row_begin) * w * 3;
@@ -349,7 +349,7 @@ bool develop_density_fast(const float* log_raw, int w, int h, const float* log_e
         filtered.reset(new float[np]);
         float* scratch = filtered.get();
         for (int c = 0; c < 3; ++c) {
-            fast_multi_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), scratch);
+            fast_dir_gauss_plane(C[c], w, h, 0.0f, t.data(), static_cast<int>(t.size()), scratch);
             std::swap(C[c], scratch);
         }
     }

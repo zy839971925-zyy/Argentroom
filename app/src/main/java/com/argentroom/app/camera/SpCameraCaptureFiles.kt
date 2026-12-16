@@ -23,6 +23,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
     data class Request(
         val film: String, val metering: String, val exposureEv: Float, val useDng: Boolean,
         val appOnly: Boolean = false,
+        val square: Boolean = false,
     )
 
     private val staging = File(directory, STAGING)
@@ -49,6 +50,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             setProperty("exposureEv", request.exposureEv.toString())
             setProperty("useDng", request.useDng.toString())
             if (request.appOnly) setProperty("appOnly", "true")
+            if (request.square) setProperty("square", "true")
         }
         try {
             temporary.outputStream().use {
@@ -74,7 +76,8 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             metering = properties.getProperty("metering").orEmpty(),
             exposureEv = properties.getProperty("exposureEv")?.toFloatOrNull()?.takeIf(Float::isFinite) ?: 0f,
             useDng = properties.getProperty("useDng") == "true",
-                appOnly = properties.getProperty("appOnly") == "true",
+            appOnly = properties.getProperty("appOnly") == "true",
+            square = properties.getProperty("square") == "true",
         )
     }.getOrNull()
 

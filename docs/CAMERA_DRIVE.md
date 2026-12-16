@@ -1,0 +1,133 @@
+# 拍下以后 · From shutter to contact sheet
+
+**先看窗外，再看窗边的人。** 在窗边放一件白色物品，旁边留一片绿叶。
+先拍一张不补偿的照片。第二张只改「相机曝光」，第三张复位相机曝光，
+再上下滑动调整「胶片曝光」。人脸与白墙的细节，能告诉你这两只旋钮
+为什么不能合成一个。
+
+| 想做什么 | 操作 | 确认 |
+| --- | --- | --- |
+| 保护现场高光 | 在测光菜单中按设备提供的档位调整相机曝光 | 支持曝光补偿的相机才显示。点状态条里的相机 EV 复位。 |
+| 改变显影明暗 | 在取景器上下滑，或用读屏操作调整胶片 EV | 这不会改变相机快门或 ISO。点胶片 EV 单独复位。 |
+| 保持构图 | 轻点测光；长按保留测光点，再轻点解除 | 对焦失败会提示换点。保留测光点不代表锁住曝光和白平衡。 |
+| 稳住手机 | 切换即时、3 秒或 10 秒；按快门或松开音量键 | 再按快门、倒计时提示或返回键取消；切到后台也取消。 |
+| 看原片 | 等到显影结束，点左侧缩略图 | 编辑器打开原始影像，沿用成功保存的配方。原片和相册里的显影成片不是同一份。 |
+
+拍下时的暗色双帘只表示相机已经开始拍摄。第二个动作是一格带齿孔的
+小照片滑向缩略图：它来自刚拍下的 JPEG，**不是**在屏幕上截的图，
+也不代表已经保存到相册。只有显影完成并收到成功回执，才报告已存入相册。
+减少动态效果时跳过两段动画；缩略图无法解码也不会阻止显影。
+
+**请先留好原片。** Android 7–9 若未授予相册写入权限，可以改为仅保留在应用内；
+确认后要再按一次快门。重要照片在卸载或清除应用数据前请另行导出。
+显影失败时若原片已保留，点缩略图重试；若暂存文件也不可用，不推测它仍可找回。
+
+**方画幅不是换了传感器。** 轻点画幅键，取景器切到居中的正方形构图。1:1 只把居中裁切记入这张底片的配方，打开保留的原片仍能取消裁切。再次点按恢复全幅。应用会记住下次取景的选择；拍下后再切换，不会改变队列中已有的照片。取景时打开胶卷抽屉，底下的画面不重新缩放。
+
+## A folding hood, not a borrowed camera skin
+
+The four chamfered walls sit **outside** the focusing screen. The top edge
+carries the latest accepted frame number. The stock drawer moves over the finder, not
+the preview layout. The 1:1 setting centres a square view and hides its surroundings.
+The 1:1 mark is a print instruction. It does not resample the sensor file,
+switch sensor modes or change the optical scale of halation or grain.
+Both crop axes use fractions of the longer side. Recalculate after decoding
+the selected original: a DNG and its fallback JPEG may differ in aspect.
+An old queue entry with no format field remains full frame.
+
+We studied the relation between hood, focusing screen, winding and film
+back in the [503CX / 503CXi / 500Classic manual](https://cdn.hasselblad.com/manuals/503CX_-_503CXi_-_500Classic_Manual/1.0.0.0/503CX-503CXi-500Classic.pdf#page=6)
+(pp. 6, 11–12, 32), and the short path from framing to shutter in
+[Leica 一瞬](https://leica-camera.cn/xiaomi-17-ultra-by-leica-discover).
+All shapes, motion, material names and controls are drawn by Argentroom.
+No brand asset, physical 6×6 gate, mirrored preview or live film rendering
+is implied.
+
+## What the finder promises
+
+- This is a CameraX preview, not a real-time simulation of a stock. Device crop,
+  stabilisation, sensor mode and the eventual print can change framing or tone.
+  The postview may use a JPEG sidecar even when the developer uses the DNG.
+- The sensor control requests a supported exposure-compensation **index**. It
+  neither sets a particular shutter speed nor guarantees a measured exposure.
+  Film EV is an independent −4…+4 stop edit, accumulated without rounding
+  individual drag packets. Coalesced zoom acknowledgements do not discard
+  the preceding pinch distance. Do not compare a clipped JPEG to unprocessed
+  sensor data as if the same photons were arriving at the print stage.
+- A supported rear lens may bind RAW + JPEG. Prefer DNG only for acknowledged
+  1× framing and a usable pair. Zoomed framing uses JPEG rather than replacing
+  a crop with the full sensor. RAW setup or development failure can fall
+  back to JPEG. Front captures use JPEG. Device support is not inferred from
+  a model name; no physical device result is implied here.
+- A tap, the hardware camera/volume key release and a self-timer use the
+  same readiness check: foreground, working stream, open camera, no
+  outstanding exposure/zoom change, no current write and fewer than eight
+  pending shots visible on the roll. This is **not** continuous high-speed
+  burst mode. Take another shot as soon as the first is handed off; there
+  is no deliberate wait for a transition to finish.
+- Portrait and landscape use the same finder and capture callback. The
+  timer is cancelled on pause, loss of readiness or Back. Accessibility
+  actions include centre focus, point hold/release and film EV.
+  A fixed metering point is not an AE, AWB or lens motor lock.
+
+## Which event drives which frame?
+
+| Event | Visible response | What is still unknown |
+| --- | --- | --- |
+| Accepted user action | Immediate press feedback, optional haptic | Whether a file will exist |
+| CameraX [capture started](https://developer.android.com/reference/androidx/camera/core/ImageCapture.OnImageSavedCallback) | A brief split curtain (172 ms) | JPEG/DNG and journal result |
+| CameraX process progress, when supplied | Monotone percentage for this capture only | Film development progress |
+| Non-empty primary file and durable recipe hand-off | A contact card (680 ms) from the oriented JPEG, if available | Whether the print will publish |
+| Active export with matching run ID | Actual development progress if present; otherwise status only | Whether the original will be retained |
+| Terminal camera job | Published / private / retained original / failure | No automatic retry of a possibly published job |
+
+The timings are design values, not measured camera or display latency. Some
+devices omit progress callbacks. A press never fabricates an exposure start.
+[CameraControl](https://developer.android.com/reference/androidx/camera/core/CameraControl)
+acknowledgements and per-session sequence numbers prevent stale focus, zoom or
+metering responses from painting a newer request. Stale timers never release a
+newer lens. A camera callback wait is bounded; a saved JPEG can be used if its
+DNG counterpart fails or times out.
+
+The intake lane serializes paired callbacks and file journalling outside the UI.
+It opens the JPEG before the worker can move or discard it. EXIF, sampled JPEG
+decode and orientation then run independently on a single background lane.
+Only the latest contact holds a small image (384-pixel long edge, no viewfinder
+readback); an older completion cannot replace it. Drawing the contact never
+captures touch events. A job that has already been handed off may finish after
+leaving the camera. Closing the finder does not claim success for a pending
+capture. The app cannot promise survival of a process kill before journalling.
+
+## Reproduce before shipping
+
+Use the normal [debug build](../README.md#build-from-source), not a production
+install containing your only copy of a photograph.
+
+```sh
+./gradlew :app:testDebugUnitTest --tests '*.SpCamera*Test' --tests '*.TranslationKeysTest'
+```
+
+Host checks drive state transitions, callback ordering, file/EXIF handling,
+touch targets and layout. They do **not** exercise a physical shutter, audio,
+haptics, CameraX hardware, thermal behaviour or MediaStore publication.
+
+**Device checklist** (perform before making claims about those features):
+
+1. Deny once, deny permanently, grant from Settings, rotate, background and
+   resume. Check both orientations and reduced motion. Try portrait, a short
+   landscape window, TalkBack and enlarged system text.
+2. Test 1× rear RAW + JPEG if supported, a 2× crop, a front-camera mirror and
+   a JPEG-only device. Frame a line of text and a bright window. Compare the
+   saved orientation, crop and sidecar with the editor and exported file.
+3. Meter two different spots quickly, change lenses mid-request, move one
+   exposure stop in device steps and reset. Verify small slow drags also
+   change film EV. Cancel a timer with Back and with screen-off.
+4. On a fresh test profile, take successive shots while an editor job is
+   active. Confirm one shutter per release, no background countdown capture,
+   truthful queue/progress, and no success animation on a missing file.
+   Check the retained original and recipe after a failed export.
+5. Compare press → CameraX start, start → file callback, callback → journal,
+   journal → next accepted press and journal → published print **separately**.
+   Use the same device, lens, scene, zoom, RAW setting and stock on both builds.
+   Count failed and dropped attempts and record the actual capture and render
+   dimensions. Never substitute animation duration for measured latency.

@@ -7033,6 +7033,486 @@
           "mFilterShift": 0.0
         }
       }
+    },
+    {
+      "id": "stock_lab_altitude_d",
+      "name": "Altitude D",
+      "group": "Film Lab",
+      "description": "C · A clear-base daylight negative. Broad red response, little orange mask and a crisp midtone.",
+      "params": {
+        "filmProfile": "lab_altitude_d",
+        "printProfile": "kodak_supra_endura",
+        "io": {
+          "scanFilm": false,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.0,
+          "grain": {
+            "active": true,
+            "sublayersActive": true,
+            "blur": 0.65,
+            "agxParticleScale": [
+              1.6,
+              1.6,
+              3.2
+            ],
+            "uniformity": [
+              0.97,
+              0.99,
+              0.97
+            ],
+            "blurDyeCloudsUm": 1.0,
+            "microStructure": [
+              0.2,
+              30.0
+            ]
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 1.0,
+            "scatterAmount": 1.0
+          },
+          "dirCouplers": {
+            "active": true,
+            "amount": 1.0,
+            "inhibitionInterlayer": 1.0
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.7,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0
+        }
+      }
+    },
+    {
+      "id": "stock_lab_silver_r",
+      "name": "Silver R",
+      "group": "Film Lab",
+      "description": "C · Panchromatic silver transparency. Direct scan; no orange mask, paper or digital desaturation.",
+      "params": {
+        "filmProfile": "lab_silver_r",
+        "printProfile": "ilford_multigrade_iv_rc",
+        "io": {
+          "scanFilm": true,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.0,
+          "grain": {
+            "active": true,
+            "sublayersActive": false,
+            "blur": 0.65,
+            "agxParticleScale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "uniformity": [
+              0.97,
+              0.97,
+              0.97
+            ],
+            "blurDyeCloudsUm": 1.0,
+            "microStructure": [
+              0.2,
+              30.0
+            ]
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 1.0,
+            "scatterAmount": 1.0
+          },
+          "dirCouplers": {
+            "active": false,
+            "amount": 1.0,
+            "inhibitionInterlayer": 1.0
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.7,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0,
+          "paperGrade": "2"
+        }
+      }
+    },
+    {
+      "id": "stock_lab_blue_hour",
+      "name": "Blue Hour",
+      "group": "Film Lab",
+      "description": "D · A blue-forward copy negative. Reds go dark at capture; green remains distinct from red.",
+      "params": {
+        "filmProfile": "lab_blue_hour",
+        "printProfile": "lab_umber_fibre",
+        "io": {
+          "scanFilm": false,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.0,
+          "grain": {
+            "active": true,
+            "sublayersActive": false,
+            "blur": 0.65,
+            "agxParticleScale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "uniformity": [
+              0.97,
+              0.97,
+              0.97
+            ],
+            "blurDyeCloudsUm": 1.0,
+            "microStructure": [
+              0.2,
+              30.0
+            ]
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 1.0,
+            "scatterAmount": 1.0
+          },
+          "dirCouplers": {
+            "active": false,
+            "amount": 1.0,
+            "inhibitionInterlayer": 1.0
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.7,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0,
+          "paperGrade": "2"
+        }
+      }
+    },
+    {
+      "id": "stock_lab_nocturne_t",
+      "name": "Nocturne T",
+      "group": "Film Lab",
+      "description": "D · Partial silver retention in a tungsten negative. Additional density acts before printing.",
+      "params": {
+        "filmProfile": "lab_nocturne_t",
+        "printProfile": "kodak_2383",
+        "io": {
+          "scanFilm": false,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.0,
+          "grain": {
+            "active": true,
+            "sublayersActive": true,
+            "blur": 0.65,
+            "agxParticleScale": [
+              1.6,
+              1.6,
+              3.2
+            ],
+            "uniformity": [
+              0.97,
+              0.99,
+              0.97
+            ],
+            "blurDyeCloudsUm": 1.0,
+            "microStructure": [
+              0.2,
+              30.0
+            ]
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 1.0,
+            "scatterAmount": 1.0
+          },
+          "dirCouplers": {
+            "active": true,
+            "amount": 1.0,
+            "inhibitionInterlayer": 1.0
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.7,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0
+        }
+      }
+    },
+    {
+      "id": "stock_lab_double_x",
+      "name": "Double-X 5222",
+      "group": "Film Lab",
+      "description": "B · Silver cine negative. Five D-96 timings from four to twelve minutes change contrast and base fog.",
+      "params": {
+        "filmProfile": "lab_double_x",
+        "printProfile": "lab_print_2302",
+        "io": {
+          "scanFilm": false,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.0,
+          "grain": {
+            "active": true,
+            "sublayersActive": false,
+            "blur": 0.65,
+            "agxParticleScale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "uniformity": [
+              0.97,
+              0.97,
+              0.97
+            ],
+            "blurDyeCloudsUm": 1.0,
+            "microStructure": [
+              0.2,
+              30.0
+            ]
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 1.0,
+            "scatterAmount": 1.0
+          },
+          "dirCouplers": {
+            "active": false,
+            "amount": 1.0,
+            "inhibitionInterlayer": 1.0
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.7,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0,
+          "paperGrade": "2"
+        }
+      }
+    },
+    {
+      "id": "stock_lab_tri_x_r",
+      "name": "Tri-X 7266",
+      "group": "Film Lab",
+      "description": "B · Silver reversal for direct projection. A single 60-second development, not the Tri-X 400 negative.",
+      "params": {
+        "filmProfile": "lab_tri_x_r",
+        "printProfile": "ilford_multigrade_iv_rc",
+        "io": {
+          "scanFilm": true,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.0,
+          "grain": {
+            "active": true,
+            "sublayersActive": false,
+            "blur": 0.65,
+            "agxParticleScale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "uniformity": [
+              0.97,
+              0.97,
+              0.97
+            ],
+            "blurDyeCloudsUm": 1.0,
+            "microStructure": [
+              0.2,
+              30.0
+            ]
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 1.0,
+            "scatterAmount": 1.0
+          },
+          "dirCouplers": {
+            "active": false,
+            "amount": 1.0,
+            "inhibitionInterlayer": 1.0
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.7,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0,
+          "paperGrade": "2"
+        }
+      }
+    },
+    {
+      "id": "stock_lab_prism_64",
+      "name": "Prism 64",
+      "group": "Film Lab",
+      "description": "D · Colour slide study. Compare the same white wall with Kodachrome 64. Four violet dye-density bands are inferred, not measured.",
+      "params": {
+        "filmProfile": "lab_prism_64",
+        "printProfile": "kodak_2383",
+        "io": {
+          "scanFilm": true,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.04,
+          "grain": {
+            "active": true,
+            "sublayersActive": true,
+            "blur": 0.55,
+            "agxParticleScale": [
+              0.7,
+              0.9,
+              1.8
+            ],
+            "uniformity": [
+              0.98,
+              0.98,
+              0.99
+            ],
+            "blurDyeCloudsUm": 0.85
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 0.6,
+            "scatterAmount": 0.9
+          },
+          "dirCouplers": {
+            "active": true,
+            "amount": 1.05,
+            "inhibitionInterlayer": 1.1
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.8,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0
+        }
+      }
+    },
+    {
+      "id": "stock_lab_quartz_25",
+      "name": "Quartz 25",
+      "group": "Film Lab",
+      "description": "D · Reversal study based on Kodachrome 25. Softer extreme highlights beyond the published chart. Compare clouds and specular reflections at +2 EV.",
+      "params": {
+        "filmProfile": "lab_quartz_25",
+        "printProfile": "kodak_2383",
+        "io": {
+          "scanFilm": true,
+          "outputColorSpace": "SRGB"
+        },
+        "camera": {
+          "exposureCompensationEv": 0.0
+        },
+        "filmRender": {
+          "densityCurveGamma": 1.0,
+          "grain": {
+            "active": true,
+            "sublayersActive": true,
+            "blur": 0.6,
+            "agxParticleScale": [
+              0.488,
+              0.61,
+              1.098
+            ],
+            "uniformity": [
+              0.98,
+              0.98,
+              0.99
+            ],
+            "blurDyeCloudsUm": 1.0,
+            "microStructure": [
+              0.0,
+              30
+            ]
+          },
+          "halation": {
+            "active": true,
+            "halationAmount": 1.0,
+            "scatterAmount": 1.0
+          },
+          "dirCouplers": {
+            "active": true,
+            "amount": 1.0,
+            "inhibitionInterlayer": 1.0
+          }
+        },
+        "scanner": {
+          "unsharpMask": [
+            0.7,
+            0.7
+          ]
+        },
+        "enlarger": {
+          "yFilterShift": 0.0,
+          "mFilterShift": 0.0
+        }
+      }
     }
   ]
 }

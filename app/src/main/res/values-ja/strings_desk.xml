@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desk_simple">シンプル</string>
+    <string name="desk_pro">プロ</string>
+    <string name="desk_use_simple">シンプルに切り替え</string>
+    <string name="desk_use_pro">プロに切り替え</string>
+    <string name="desk_light">光</string>
+    <string name="desk_color">カラー</string>
+    <string name="desk_advanced">現在の編集を保持して全項目を表示</string>
+    <string name="desk_simple_warmth">暖かさ</string>
+    <string name="desk_simple_color">色の濃さ</string>
+    <string name="desk_simple_grain">粒子</string>
+    <string name="desk_simple_halo">ハレーション</string>
+</resources>

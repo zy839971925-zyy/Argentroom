@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intent_open">Comparar el color en esta foto</string>
+    <string name="intent_candidate">Probar a la derecha</string>
+    <string name="intent_apply">Aplicar %1$s</string>
+    <string name="intent_guide">Desliza para comparar dos vistas pequeñas sin grano. La izquierda conserva tus ajustes. Nada cambia hasta que apliques.</string>
+    <string name="intent_error">No hay vista previa. Elige el modo de color arriba.</string>
+    <string name="patch_toggle">Medir el mismo punto</string>
+    <string name="patch_guide">Toca un detalle. Muestra de 5×5 píxeles: derecha menos izquierda (sRGB / Lab D65). En verdes, un Δh negativo indica un giro hacia amarillo. No hay tono cerca del gris.</string>
+    <string name="patch_limit">Algún canal de la muestra alcanza 0 o 255.</string>
+    <string name="patch_unavailable">No hay una muestra opaca disponible.</string>
+    <string name="patch_left">Mover a la izquierda</string>
+    <string name="patch_right">Mover a la derecha</string>
+    <string name="patch_up">Subir</string>
+    <string name="patch_down">Bajar</string>
+    <string name="light_open">Comparar exposiciones</string>
+    <string name="light_guide">A la derecha se indica la nueva compensación en EV, no la diferencia. Se mantienen la medición y el margen de halo. Comprueba hojas y piel antes de aplicar.</string>
+    <string name="light_error">Sin vista previa. Usa la compensación de arriba.</string>
+    <string name="light_film">Exposición de película · EV</string>
+    <string name="light_paper">Brillo de copia · EV</string>
+    <string name="light_linked">La copia compensa la exposición de la película. Los medios tonos pueden variar poco aunque cambien el color y las luces.</string>
+    <string name="meter_zone">Multizona</string>
+    <string name="meter_partial">Parcial</string>
+    <string name="meter_median">Mediana</string>
+    <string name="sibling_open">Comparar dos diapositivas</string>
+    <string name="sibling_quartz">Observa una pared al sol. Quartz suaviza las dominantes en las altas luces, pero puede perder gradaciones. Con exposición normal quizá apenas se note.</string>
+    <string name="sibling_prism">Compara una pared blanca con hojas verdes. Prism estima cuatro bandas violetas ausentes. Ninguna muestra es una medición de esta escena.</string>
+    <string name="sibling_error">Sin vista previa. Puedes elegir ambas en la lista de películas.</string>
+    <string name="dir_trial_open">Comparar intensidad DIR</string>
+    <string name="dir_trial_off">DIR desactivado</string>
+    <string name="dir_trial_guide" formatted="false">75% indica una intensidad de 0,75, no una reducción del 75%. Compara las hojas, una pared gris y la piel con el mismo papel. También pueden cambiar el contraste y los tonos neutros.</string>
+    <string name="dir_trial_error">Vista previa no disponible. Ajusta la intensidad del acoplador arriba.</string>
+</resources>

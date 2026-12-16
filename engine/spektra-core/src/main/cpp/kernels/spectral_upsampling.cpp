@@ -205,11 +205,13 @@ inline double bilinear_nearest(const std::vector<double>& src, int H, int W, int
 }  // namespace
 
 void remap_tc_lut_for_compression(NdArray& tc_lut, const double white_xy[2],
-                                  double threshold, double limit, double power) {
+                                  double threshold, double limit, double power,
+                                  bool align_daylight) {
+    if (tc_lut.shape.size() != 3 || tc_lut.shape[2] != 3) return;
     const int H = tc_lut.shape[0];
     const int W = tc_lut.shape[1];
-    // tc_lut is {H, W, 3}; bail on a malformed shape rather than corrupt memory.
-    if (tc_lut.shape.size() != 3 || tc_lut.shape[2] != 3 || H < 1 || W < 1) return;
+    if (H < 1 || W < 1 || static_cast<size_t>(H) > tc_lut.data.size() / 3 / W ||
+        static_cast<size_t>(H) * W * 3 != tc_lut.data.size()) return;
 
     const std::vector<double> src = tc_lut.data;  // sample the OLD lut (copy)
     const double inv_h = (H > 1) ? 1.0 / (H - 1) : 0.0;
@@ -223,7 +225,26 @@ void remap_tc_lut_for_compression(NdArray& tc_lut, const double white_xy[2],
             const double tcy = (W > 1) ? j * inv_w : 0.0;
             // tc cell -> xy (quad2tri) -> radial compress -> xy' -> tc' (tri2quad).
             const Vec2 xy = quad2tri({tcx, tcy});
-            const double xy_in[2] = {xy.x, xy.y};
+            double xy_in[2] = {xy.x, xy.y};
+            double gain = 1.0;
+            if (align_daylight) {
+                // D55: M_CAT16 * inv(M_CAT02), using the native 5 nm SPD.
+                // Apply it to XYZ / sum(XYZ) and restore the sum as gain.
+                // Fold both into the same resample as the radial knee so
+                // CPU, GPU, Fast and Exact keep their existing hot paths.
+                constexpr double kDaylightCat16[3][3] = {
+                    { 1.0114714218469154,   -0.004034083726558954, -0.007534093210450734},
+                    { 0.006815157120010809,  1.0021353184442665,   -0.009394730291755457},
+                    {-0.0006293220033188481, 0.0038690234663386414, 0.9964542985782059},
+                };
+                double v[3];
+                for (int r = 0; r < 3; ++r)
+                    v[r] = kDaylightCat16[r][0] * xy.x + kDaylightCat16[r][1] * xy.y
+                         + kDaylightCat16[r][2] * (1.0 - xy.x - xy.y);
+                gain = v[0] + v[1] + v[2];
+                xy_in[0] = v[0] / gain;
+                xy_in[1] = v[1] / gain;
+            }
             double xy_c[2];
             compress_pixel_xy(xy_in, white_xy, threshold, limit, power, xy_c);
             const Vec2 tcq = tri2quad({xy_c[0], xy_c[1]});
@@ -231,9 +252,9 @@ void remap_tc_lut_for_compression(NdArray& tc_lut, const double white_xy[2],
             const double ci = tcq.x * hm1;
             const double cj = tcq.y * wm1;
             double* o = &tc_lut.data[(static_cast<size_t>(i) * W + j) * 3];
-            o[0] = bilinear_nearest(src, H, W, 0, ci, cj);
-            o[1] = bilinear_nearest(src, H, W, 1, ci, cj);
-            o[2] = bilinear_nearest(src, H, W, 2, ci, cj);
+            o[0] = gain * bilinear_nearest(src, H, W, 0, ci, cj);
+            o[1] = gain * bilinear_nearest(src, H, W, 1, ci, cj);
+            o[2] = gain * bilinear_nearest(src, H, W, 2, ci, cj);
         }
     }
 }

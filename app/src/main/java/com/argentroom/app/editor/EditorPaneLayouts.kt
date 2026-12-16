@@ -99,7 +99,12 @@ internal fun EditorWideLayout(
                 onDismiss = { onActiveCategoryChange(null) },
                 onResetCategory = resetActiveCategory,
                 width = sidePaneWidth,
-                tabs = if (editOpen) emptyList() else categoriesOf(sideCategory.stage),
+                tabs = when {
+                    LocalEditorWorkspace.current?.simple == true -> if (sideCategory.mode == EditorMode.LOOKS)
+                        listOf(Category.SIMULATION, Category.PAPER, Category.PRESETS) else emptyList()
+                    editOpen -> emptyList()
+                    else -> categoriesOf(sideCategory.stage)
+                },
                 dirty = dirty,
                 onSelectTab = { onActiveCategoryChange(it) },
                 sections = if (editOpen) editSections else emptyList(),

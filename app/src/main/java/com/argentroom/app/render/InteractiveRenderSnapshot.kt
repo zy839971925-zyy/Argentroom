@@ -17,6 +17,7 @@ internal data class InteractiveRenderSnapshot(
     val vibrance: Float,
     val gamutCompress: Float,
     val localAdjustments: List<LocalAdjustment>,
+    val filmicLc: Boolean = false,
 ) {
     fun paramsForCrop(
         cropFraction: Float,
@@ -71,6 +72,7 @@ internal fun ParamsState.captureInteractiveRenderSnapshot(
     cctfEncoded = savingCctfEncoding,
     saturation = saturation,
     vibrance = vibrance,
+    filmicLc = filmicLc,
     gamutCompress = gamutCompress,
     localAdjustments = localAdjustments.toList(),
 )

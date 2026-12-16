@@ -44,6 +44,9 @@
     <string name="screen_link_release_materials">リリース資料</string>
     <string name="screen_about_bundled_docs_heading">同梱の法的文書</string>
     <string name="screen_about_doc_app_gpl">アプリのGPLv3</string>
+    <string name="screen_about_doc_profiles">プロファイルと LUT のライセンス</string>
+    <string name="screen_about_doc_profile_changes">プロファイルの変更履歴</string>
+    <string name="screen_about_doc_apache">Apache 2.0</string>
     <string name="screen_about_doc_app_notices">アプリの表示</string>
     <string name="screen_about_doc_libraw_copyright">LibRawの著作権</string>
     <string name="screen_about_doc_libraw_lgpl">LibRaw LGPL 2.1</string>

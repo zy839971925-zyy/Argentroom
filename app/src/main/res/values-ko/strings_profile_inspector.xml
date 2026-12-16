@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="curve_light">기준 광원: %1$s</string>
+    <string name="curve_common">공통 응답</string>
+    <string name="curve_probe">곡선을 누르거나 드래그하세요. 모든 스펙트럼 그래프에서 같은 파장이 선택됩니다. 가로선은 값이 없다는 뜻입니다. 이 곡선은 모델을 나타내며 사진의 측정값이 아닙니다.</string>
+    <string name="curve_hd_detail">로그 노광량에 따른 농도입니다. ΔD/Δlog E는 해당 지점의 기울기입니다.</string>
+    <string name="curve_silver">은 화상 농도</string>
+    <string name="curve_silver_detail">파장에 따른 모델의 농도</string>
+    <string name="curve_base">베이스와 포그</string>
+    <string name="curve_base_detail">노광되지 않은 네거티브 모델입니다. D는 광학 농도이고 T는 이 파장에서의 투과율입니다. 스캐너 측정값은 아닙니다.</string>
+    <string name="lab_compact">실험</string>
+    <string name="curve_coverage">농도 데이터가 완전한 대역: %1$d/%2$d, %3$d–%4$d nm. 필름의 감광 범위를 뜻하지 않습니다.</string>
+    <string name="curve_slide_limit">곡선의 최대 노출 지점에서 데이터가 온전한 %2$d개 대역 중 %1$d개의 모델 투과율이 100%%를 넘습니다. 극단적으로 밝은 부분은 실측값이 아닌 추정치입니다.</string>
+</resources>

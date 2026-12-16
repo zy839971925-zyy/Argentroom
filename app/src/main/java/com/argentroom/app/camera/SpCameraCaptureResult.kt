@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
-/** Collects CameraX's on-disk callbacks on the main thread. A result is emitted once. */
+/** Collects CameraX's on-disk callbacks on one serial lane. A result is emitted once. */
 internal class SpCameraCaptureResult(private val expectsDng: Boolean, private val useDng: Boolean) {
     enum class SavedImage { JPEG, DNG }
     enum class Input { JPEG, RAW, FAILED }

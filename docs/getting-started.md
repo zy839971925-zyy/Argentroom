@@ -21,6 +21,15 @@ Switch later under **Settings → Interface style**. Neither selection is part o
 You can review the access options or skip them all. To revisit them, open **Settings → Permissions**.
 On Android 14 or newer you can grant access to selected photos only.
 
+### Simple or Pro
+
+A first edit opens on the photo, without a second help prompt. **Simple** shows
+four tabs. Tap the workspace switch for **Pro** and the full darkroom.
+Advanced tools keep processing your edit while hidden. Returning to the
+previous desk is not an undo step and does not re-render the photograph.
+An existing editor installation can start in Pro. Open **More** for help.
+This choice is separate from Material 3 or Liquid Glass.
+
 ## Open a photo
 
 The system file picker lets you select a single image without giving the app access to the
@@ -32,6 +41,11 @@ access when opening the camera. Its viewfinder shows the capture, not a finished
 Development applies the chosen look after capture. On Android 7–9, if you decline gallery writes,
 you can keep just the original and recipe in the app. Press the shutter again after choosing.
 Open the thumbnail to edit; export a copy before uninstalling.
+
+[From shutter to contact sheet](CAMERA_DRIVE.md) explains the difference between the
+two exposure controls, the focus indicator, the timer and the two capture signals.
+For a first trial, compare a bright window and a shaded face. Change one exposure
+control at a time, and tap its EV badge to reset before trying the other.
 
 ## Make one deliberate change
 

@@ -396,6 +396,7 @@ private suspend fun exportBatchPhoto(
                 val full = simResultToBitmapGradedForExport(
                     res, cctf, state.saturation, state.vibrance, state.gamutCompress, adjustments,
                     ProcessDispatchers.default,
+                    filmicLc = state.filmicLc,
                 )
                 bitmap = full
                 val prepared = res.finishPackedBitmap(descriptor) { gainSource ->
@@ -446,6 +447,7 @@ private suspend fun exportBatchPhoto(
                 res.withExportGrade(
                     cctf, state.saturation, state.vibrance, state.gamutCompress,
                     adjustments, ProcessDispatchers.default,
+                    filmicLc = state.filmicLc,
                 ) { Unit }
                 ExportWorkRuntime.reportStage(ExportStage.ENCODE)
                 withContext(io) {

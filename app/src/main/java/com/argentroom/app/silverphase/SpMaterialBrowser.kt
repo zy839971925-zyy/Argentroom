@@ -92,7 +92,8 @@ internal fun SpMaterialList(
     }
     val filters = remember(paper, catalog) {
         if (paper) listOf(
-            SpMaterialFilter.ALL, SpMaterialFilter.MONOCHROME, SpMaterialFilter.FAVORITES, SpMaterialFilter.RECENT,
+            SpMaterialFilter.ALL, SpMaterialFilter.EXPERIMENTAL, SpMaterialFilter.MONOCHROME,
+            SpMaterialFilter.FAVORITES, SpMaterialFilter.RECENT,
         ) else SpMaterialFilter.entries.filter { it != SpMaterialFilter.EXPERIMENTAL || catalog.any { s -> s.stock?.isExperimental == true } }
     }
     val words = remember(query) { SpStockSearch.tokens(query) }
@@ -154,7 +155,12 @@ internal fun SpMaterialList(
         val columns = ((width + gap) / (maxOf(140.dp, 114.dp * scale) + gap)).toInt()
         val canGrid = columns >= 2
         val categoryWidth = maxWidth - SpDesign.gutter * 2 - SpDesign.hitSize * (if (canGrid) 4 else 3)
-        val showCategoryCount = contact == null || slide || categoryWidth >= 124.dp * maxOf(1f, scale)
+        val sideRoom = categoryWidth + if (contact == null || slide) SpDesign.hitSize else 0.dp
+        // The badge is a fixed icon. Reserve a useful menu hit area first;
+        // exceptionally narrow split screens still have the Lab menu entry.
+        val showLab = sideRoom >= 76.dp + SpDesign.hitSize
+        val categoryRoom = sideRoom - if (showLab) SpDesign.hitSize else 0.dp
+        val showCategoryCount = categoryRoom >= 124.dp * maxOf(1f, scale)
         val sheet = canGrid && memory.contactSheet
         val count = if (sheet) columns else 1
         val stacked = !sheet && width < 190.dp + 104.dp * scale
@@ -177,7 +183,12 @@ internal fun SpMaterialList(
                     CategoryButton(
                         filter, filters, items.size, Modifier.weight(1f),
                         showCount = showCategoryCount,
+                        compactLab = categoryRoom < 100.dp * maxOf(1f, scale),
                     ) { filter = it }
+                    if (showLab) SpLabSwitch(filter == SpMaterialFilter.EXPERIMENTAL, Modifier.size(SpDesign.hitSize)) {
+                        filter = if (filter == SpMaterialFilter.EXPERIMENTAL) SpMaterialFilter.ALL
+                                 else SpMaterialFilter.EXPERIMENTAL
+                    }
                     if (contact != null && !slide) SpChromeButton(
                         spS(if (photo) R.string.studio_show_boxes else R.string.studio_show_photo),
                         SpGlyph.PHOTO, selected = photo, enabled = photo || enabled,
@@ -274,6 +285,7 @@ private fun CategoryButton(
     count: Int,
     modifier: Modifier,
     showCount: Boolean,
+    compactLab: Boolean,
     select: (SpMaterialFilter) -> Unit,
 ) {
     val overlay = LocalSpOverlay.current
@@ -303,7 +315,17 @@ private fun CategoryButton(
                 targetState = filter, modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics {},
                 transitionSpec = spSwapTransition(reduce), label = "materialCategory",
             ) {
-                Text(it.title, style = SpDesign.sectionTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The full explanation stays in the menu and accessibility state.
+                val lab = it == SpMaterialFilter.EXPERIMENTAL
+                Text(
+                    when {
+                        !lab -> it.title
+                        compactLab -> spS(R.string.lab_compact)
+                        else -> it.title.substringBefore(" · ")
+                    },
+                    style = SpDesign.sectionTitle, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             SpGlyphIcon(SpGlyph.CHEVRON_DOWN, SpStyle.primary, Modifier.size(12.dp))
             if (showCount && LocalDensity.current.fontScale <= 1.3f) {
@@ -389,7 +411,7 @@ private fun MaterialTile(
     // The complete negative/positive, speed and illuminant are always spoken. Use a
     // shorter second line for colour negatives when the artwork occupies a grid cell.
     val stock = item.stock
-    val metadata = if (sheet && stock != null && stock.isFilm && !stock.isMonochrome && !stock.isPositive) {
+    val metadata = if (sheet && stock != null && stock.isFilm && !stock.isMonochrome && !stock.isPositive && !stock.isExperimental) {
         listOfNotNull(stock.speedLabel, stock.balanceLabel(item.entry)).joinToString(" · ").ifEmpty { detail }
     } else detail
     val target = Modifier.fillMaxWidth()
@@ -424,7 +446,17 @@ private fun MaterialTile(
         )
     }
     val details: @Composable () -> Unit = {
-        Text(metadata, style = SpDesign.help, color = SpStyle.secondary)
+        // The LAB cover already identifies the section. Keep the grade and
+        // material on separate lines rather than breaking a word in the
+        // middle. TalkBack still receives the full localized description.
+        val grade = if (sheet && enabled && stock?.isExperimental == true) stock.evidence() else null
+        if (grade != null && stock != null) {
+            val medium = listOfNotNull(stock.mediumLabel(item.entry), stock.balanceLabel(item.entry))
+            Text(grade, style = SpDesign.help, color = SpStyle.accent)
+            Text(medium.joinToString(" · "), style = SpDesign.help, color = SpStyle.secondary)
+        } else {
+            Text(metadata, style = SpDesign.help, color = SpStyle.secondary)
+        }
     }
 
     Box(modifier.fillMaxWidth().spPressFeedback(press, enabled, .98f).spBrowserSelectionAnimated(active)) {

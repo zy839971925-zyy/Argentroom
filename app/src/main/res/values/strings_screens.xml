@@ -61,6 +61,9 @@
     <string name="screen_link_release_materials">Release materials</string>
     <string name="screen_about_bundled_docs_heading">Bundled legal documents</string>
     <string name="screen_about_doc_app_gpl">App GPLv3</string>
+    <string name="screen_about_doc_profiles">Profile and LUT licence</string>
+    <string name="screen_about_doc_profile_changes">Profile changes</string>
+    <string name="screen_about_doc_apache">Apache 2.0</string>
     <string name="screen_about_doc_app_notices">App notices</string>
     <string name="screen_about_doc_libraw_copyright">LibRaw copyright</string>
     <string name="screen_about_doc_libraw_lgpl">LibRaw LGPL 2.1</string>

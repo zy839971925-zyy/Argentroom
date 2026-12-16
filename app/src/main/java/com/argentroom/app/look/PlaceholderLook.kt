@@ -65,6 +65,7 @@ internal object PlaceholderLook {
         val cctf = state.savingCctfEncoding
         val saturation = state.saturation
         val vibrance = state.vibrance
+        val filmicLc = state.filmicLc
         val gamutCompress = state.gamutCompress
         // The pre-engine colour steps the real decode applies (decodeSourceRequest), so the
         // stand-in carries the same creative white balance and film-stock balance.
@@ -89,7 +90,7 @@ internal object PlaceholderLook {
                     )
                     engine.simulatePreview(linear, params, RenderKind.PREVIEW).use { res ->
                         val out = runCatching {
-                            simResultToBitmapGraded(res, cctf, saturation, vibrance, gamutCompress)
+                            simResultToBitmapGraded(res, cctf, saturation, vibrance, gamutCompress, filmicLc = filmicLc)
                         }.getOrElse {
                             SimResult.reportOutcome(res.renderId, AppRenderOutcome.FAILED)
                             throw it

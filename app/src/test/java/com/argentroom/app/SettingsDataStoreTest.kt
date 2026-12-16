@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,12 +42,14 @@ class SettingsDataStoreTest {
     private val gps = booleanPreferencesKey("export_keep_gps")
 
     /** A store over [file], plus a way to read what actually reached the file. */
-    private fun open(): Pair<SettingsDataStore, DataStore<Preferences>> {
+    private fun open(
+        wrap: (DataStore<Preferences>) -> DataStore<Preferences> = { it },
+    ): Pair<SettingsDataStore, DataStore<Preferences>> {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
         jobs += job
         val dataStore = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
-        return SettingsDataStore(dataStore, scope) to dataStore
+        return SettingsDataStore(wrap(dataStore), scope) to dataStore
     }
 
     private fun closeAll() = runBlocking { jobs.forEach { it.cancelAndJoin() }; jobs.clear() }
@@ -113,13 +117,31 @@ class SettingsDataStoreTest {
      * must return on its fast path without waiting at all (MAD audit fix 1).
      */
     @Test fun flushDoesNotWaitOnceEditsAreSaved() = runBlocking {
-        val (store, dataStore) = open()
-        store.edit { it[theme] = "DARK" }
-        val deadline = System.nanoTime() + 10_000_000_000L
-        while (dataStore.data.first()[theme] != "DARK" && System.nanoTime() < deadline) Thread.sleep(5)
-        assertEquals("DARK", dataStore.data.first()[theme])
-        // Persisted without any flush call; now a zero-timeout flush must still succeed.
-        Thread.sleep(50)
+        // Publication and writer acknowledgement are distinct. Hold the latter
+        // deliberately instead of assuming 50 ms of host scheduling is enough.
+        val published = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val (store, dataStore) = open { delegate ->
+            object : DataStore<Preferences> by delegate {
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                    val result = delegate.updateData(transform)
+                    published.complete(Unit)
+                    release.await()
+                    return result
+                }
+            }
+        }
+        try {
+            store.edit { it[theme] = "DARK" }
+            withTimeout(10_000) {
+                published.await()
+                assertEquals("DARK", dataStore.data.first()[theme])
+            }
+            assertFalse(store.flush(timeoutMs = 0))
+        } finally {
+            release.complete(Unit)
+        }
+        assertTrue("writer did not drain", store.flush(timeoutMs = 10_000))
         assertTrue(store.flush(timeoutMs = 0))
     }
 

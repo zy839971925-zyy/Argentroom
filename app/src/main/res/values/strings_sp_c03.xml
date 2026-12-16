@@ -14,8 +14,8 @@
     <string name="sp_creative_warmth">Warmth</string>
     <string name="sp_creative_tint">Tint</string>
     <string name="sp_help_creative_wb">A creative warm/cool and green/magenta shift on the light entering the camera. Works on every file.</string>
-    <string name="sp_balance_to_film">Balance to film\'s light</string>
-    <string name="sp_help_balance_to_film">Like an 85 / 80A filter: adapts the scene to the film\'s reference light, so a tungsten stock renders daylight neutral.</string>
+    <string name="sp_balance_to_film">Amber filter</string>
+    <string name="sp_help_balance_to_film">Tungsten film already has a reference white. This extra warming filter can make greens look yellow. Leave it off for a neutral starting point.</string>
     <string name="sp_filter_w8">No. 8 · Yellow</string>
     <string name="sp_filter_w11">No. 11 · Yellow-Green</string>
     <string name="sp_filter_w12">No. 12 · Deep Yellow</string>

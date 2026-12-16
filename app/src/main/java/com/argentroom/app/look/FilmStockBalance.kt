@@ -2,14 +2,11 @@
  * Argentroom for Android — "balance to film stock" (virtual 85-filter). GPLv3.
  * Film modeling powered by spektrafilm.
  *
- * Tungsten-balanced stocks (Kodak Vision3 200T/500T, reference illuminant "T" ≈ 2856 K) render a
- * daylight scene blue — exactly as the real film would, and exactly as upstream spektrafilm does. The
- * engine is bit-exact, so that cast is AUTHENTIC, not a bug. This optional Tier-1 pass is the escape
- * hatch for when the user wants a neutral look instead: it Bradford-adapts the linear-ProPhoto engine
- * input from the D50 working white to the film's OWN reference illuminant, the way an 85 amber filter
- * lets tungsten stock shoot neutral in daylight. Daylight stocks (D55) are a near-identity shift, so
- * the toggle is effectively a no-op there. It is applied in loadSource (alongside Creative WB) and
- * never touches engine/spektra-core, so the parity suite is unaffected.
+ * A legacy creative amber transform, not a measured 85-filter spectrum and not a second
+ * camera white-balance correction. The engine already adapts the working white to the
+ * selected stock (CAT16 on the native T path, approximately 3200 K). Existing recipes
+ * intentionally keep their additional D50 -> 2856 K Bradford transform, which can shift
+ * an otherwise neutral image toward amber. Only tungsten stocks apply this effect.
  *
  * The reference illuminant is read straight from the engine profile asset's info.reference_illuminant
  * (the authoritative source) and mapped to a correlated colour temperature; results are cached per id.
@@ -28,7 +25,7 @@ object FilmStockBalance {
 
     // info.reference_illuminant string -> correlated colour temperature (K).
     //   D50/D55/D60/D65 : CIE daylight series (still-film daylight balances).
-    //   T / A           : CIE Incandescent / Illuminant A ≈ 2856 K (Vision3 tungsten stocks).
+    //   T / A           : legacy amber target ≈ 2856 K, NOT the engine reference SPD.
     //   TH-KG3          : tungsten-halogen through a KG3 heat-absorbing filter ≈ 3200 K (cine prints).
     private val ILLUMINANT_CCT = mapOf(
         "D50" to 5003.0,
@@ -58,7 +55,7 @@ object FilmStockBalance {
         }
 
     /**
-     * True when balancing to [profileId]'s reference white is a perceptible warm/cool — i.e. the stock is
+     * True when applying the saved amber transform is a perceptible warm/cool — i.e. the stock is
      * tungsten-balanced (T ≈ 2856 K or TH-KG3 ≈ 3200 K, ≳1800 K from D50). Daylight stocks (D55, only
      * ~500 K away) fall below the threshold and are treated as a no-op: they already render neutral, so
      * the toggle skips both the per-pixel pass and a needless re-decode for them. The 1000 K threshold
@@ -67,7 +64,7 @@ object FilmStockBalance {
     fun isMeaningful(ctx: Context, profileId: String): Boolean =
         abs(referenceCct(ctx, profileId) - D50_CCT) > 1000.0
 
-    /** Row-major linear-ProPhoto 3x3 that balances the D50 input to [profileId]'s reference white. */
+    /** Row-major linear-ProPhoto 3x3 that warms the D50 input to the legacy target. */
     fun matrix(ctx: Context, profileId: String): FloatArray =
         CreativeWhiteBalance.adaptD50ToCct(referenceCct(ctx, profileId))
 }

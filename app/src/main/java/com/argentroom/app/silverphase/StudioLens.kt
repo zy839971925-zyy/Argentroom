@@ -40,12 +40,14 @@ internal fun Modifier.studioLens(
     positionPx: () -> Float,
     opacity: () -> Float = { 1f },
     expansion: () -> Float = { 1f },
+    tension: () -> Offset = { Offset.Zero },
 ): Modifier {
     val chrome = LocalStudioChrome.current
     val material = MaterialTheme.colorScheme.secondaryContainer
     val offset = rememberUpdatedState(positionPx)
     val fade = rememberUpdatedState(opacity)
     val growth = rememberUpdatedState(expansion)
+    val force = rememberUpdatedState(tension)
     return then(remember(segment, chrome, material) {
         Modifier.drawWithCache {
             val segmentWidth = segment.toPx()
@@ -80,6 +82,14 @@ internal fun Modifier.studioLens(
                 }
                 val x = lensLeft(size.width, rect.width, segmentWidth, offset.value(), rtl)
                 val lift = if (chrome.glass) growth.value().coerceIn(.72f, 1.06f) else 1f
+                val pull = force.value()
+                val horizontal = kotlin.math.abs(pull.x)
+                val vertical = kotlin.math.abs(pull.y)
+                val squeeze = horizontal * .12f - vertical * .055f
+                val stretch = vertical * .075f - horizontal * .065f
+                // Only the lens moves. Glyph hit regions and the layout never
+                // follow the distortion. Keep the shader's copied text legible.
+                val slide = if (pull.y == 0f) 0f else pull.y * top * .32f
                 if (backing != null && lens != null && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
                     backing.record { this@onDrawWithContent.drawContent() }
                     drawLayer(backing)
@@ -89,12 +99,13 @@ internal fun Modifier.studioLens(
                     }
                     lens.alpha = alpha
                     // Protect glyph edges when closing: no large-scale duplicate of the label.
-                    lens.scaleX = 1f + (lift - 1f) * .25f
-                    lens.scaleY = lens.scaleX
-                    translate(x, top) { drawLayer(lens) }
+                    val scale = 1f + (lift - 1f) * .25f
+                    lens.scaleX = scale + squeeze * .35f
+                    lens.scaleY = scale + stretch * .35f
+                    translate(x, top + slide * .4f) { drawLayer(lens) }
                 } else {
-                    translate(x, top) {
-                        scale(lift, pivot = Offset(w * .5f, h * .5f)) {
+                    translate(x, top + slide) {
+                        scale(lift + squeeze, lift + stretch, pivot = Offset(w * .5f, h * .5f)) {
                             if (!chrome.glass || chrome.opaque) {
                                 drawRoundRect(
                                     if (chrome.glass) SpStyle.lensSolid else material,

@@ -1,6 +1,8 @@
 # Argentroom built-in looks
 
-Each of the 117 film profiles has a one-tap preset. The first six keep their
+There are **125** one-tap presets. [Film Lab](FILM_LAB.md#the-twelve-materials)
+adds eight starting points under their own group; the development clocks open
+at their centre settings. Of the original 117, the first six keep their
 original recipes. The remaining 111 start with a neutral curve, the rated grain
 scale from SpektraLab, and the profile’s native paper or direct slide scan.
 Silver negatives use Multigrade at grade 2 unless otherwise noted. The mapping
@@ -21,7 +23,7 @@ choice rests on four independent signals of different kinds, each with its own b
 | Portra 400 | top 3 in 120 | #2 | #2, #3, #6, #7 | |
 | Gold 200 | #6 | not ranked | named among the leaders | most-named film in a 2024 r/AnalogCommunity thread (hand count, approximate) |
 | Ektar 100 | #2 | #3 | not in top 10 | |
-| Tri-X 400 | #1 | #1 | #10 | the app's only black-and-white look |
+| Tri-X 400 | #1 | #1 | #10 | the only black-and-white look of the original six |
 | Kodachrome 64 | discontinued | slide films excluded | #1 | demand exists only as emulation |
 | CineStill 800T | not ranked | not ranked | not ranked | #3 by rolls logged, Analog.Cafe 2025 Film Log report |
 
@@ -594,3 +596,39 @@ ISO 500 · tungsten colour negative. Printed on Kodak Vision Color Print Film 23
 ### Kodak Vision 800T  (`stock_kodak_vision_800t`)
 
 ISO 800 · tungsten colour negative. Printed on Kodak Vision Color Print Film 2383.
+
+## Film Lab · experimental
+
+These grades describe the **evidence behind a model**, not the quality or intensity of the look. [What was measured and what was inferred](FILM_LAB.md).
+
+### Altitude D  (`stock_lab_altitude_d`)
+
+C · A clear-base daylight negative. Broad red response, little orange mask and a crisp midtone.
+
+### Silver R  (`stock_lab_silver_r`)
+
+C · Panchromatic silver transparency. Direct scan; no orange mask, paper or digital desaturation.
+
+### Blue Hour  (`stock_lab_blue_hour`)
+
+D · A blue-forward copy negative. Reds go dark at capture; green remains distinct from red.
+
+### Nocturne T  (`stock_lab_nocturne_t`)
+
+D · Partial silver retention in a tungsten negative. Additional density acts before printing.
+
+### Double-X 5222  (`stock_lab_double_x`)
+
+B · Silver cine negative. Five D-96 timings from four to twelve minutes change contrast and base fog.
+
+### Tri-X 7266  (`stock_lab_tri_x_r`)
+
+B · Silver reversal for direct projection. A single 60-second development, not the Tri-X 400 negative.
+
+### Prism 64  (`stock_lab_prism_64`)
+
+D · Colour slide study. Compare the same white wall with Kodachrome 64. Four violet dye-density bands are inferred, not measured.
+
+### Quartz 25  (`stock_lab_quartz_25`)
+
+D · Reversal study based on Kodachrome 25. Softer extreme highlights beyond the published chart. Compare clouds and specular reflections at +2 EV.

@@ -49,6 +49,12 @@ void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
 void fast_multi_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
                            int& begin, int& end);
 
+// DIR-specific finite recursive stencils. Use the matching row-support helper.
+void fast_dir_gauss_plane(const float* src, int w, int h, float alpha,
+                            const GaussTerm* terms, int nterms, float* dst);
+void fast_dir_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
+                           int& begin, int& end);
+
 // In-place single Gaussian (same dispatch as above).
 void fast_gauss_plane(float* img, int w, int h, double sigma);
 

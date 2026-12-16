@@ -16,6 +16,8 @@
  */
 package com.argentroom.app.look
 
+import com.argentroom.engine.CinemaDevelopment
+
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.render.*
@@ -103,6 +105,12 @@ class ParamsState {
     // --- profiles (Simulation) ---
     var filmProfile by profilesGroup.field({ it.filmProfile }) { copy(filmProfile = it) }
     var printProfile by profilesGroup.field({ it.printProfile }) { copy(printProfile = it) }
+    var filmDevelopmentSeconds by profilesGroup.field({ it.filmDevelopmentSeconds }) {
+        copy(filmDevelopmentSeconds = CinemaDevelopment.FILM.stored(it))
+    }
+    var printDevelopmentSeconds by profilesGroup.field({ it.printDevelopmentSeconds }) {
+        copy(printDevelopmentSeconds = CinemaDevelopment.PRINT.stored(it))
+    }
 
     // --- Input ---
     var inputColorSpace by inputGroup.field({ it.inputColorSpace }) { copy(inputColorSpace = it) }
@@ -135,11 +143,10 @@ class ParamsState {
     var creativeWbTemp by lookGroup.field({ it.creativeWbTemp }) { copy(creativeWbTemp = it) }
     var creativeWbTint by lookGroup.field({ it.creativeWbTint }) { copy(creativeWbTint = it) }
 
-    // "Balance to film stock" — the virtual 85-filter. When ON, loadSource Bradford-adapts the linear
-    // input from the D50 working white to the selected film's reference illuminant (FilmStockBalance),
-    // so a tungsten stock (Vision3 200T/500T) renders a daylight scene neutral instead of authentically
-    // blue. Default OFF preserves the bit-exact argentroom look. NOT a SpektraParams field — a
-    // pre-engine input op, so it's part of the decode-cache key (with filmProfile), not toParams().
+    // Legacy amber layer. A saved recipe may intentionally apply an additional D50→2856 K
+    // Bradford transform before the engine's own D50→stock adaptation. This is not needed
+    // to render a neutral surface. Preserve the old field and transform for round trips.
+    // Not in SpektraParams: the flag and film id are part of the source-decode key.
     var balanceToFilmStock by lookGroup.field({ it.balanceToFilmStock }) { copy(balanceToFilmStock = it) }
 
     // Creative Contrast [-100,100]; 0 = identity. NOT a SpektraParams field — composed into the
@@ -151,6 +158,8 @@ class ParamsState {
     // post-engine Oklab chroma grade on the output buffer (ColorGrade), so the engine + parity suite
     // are untouched. Saturation is uniform; Vibrance weights low-chroma (muted) colors more.
     var saturation by lookGroup.field({ it.saturation }) { copy(saturation = it) }
+    /** MIT filmic display grade. Keep it out of the spectral engine and pristine cache. */
+    var filmicLc by lookGroup.field({ it.filmicLc }) { copy(filmicLc = it) }
     var vibrance by lookGroup.field({ it.vibrance }) { copy(vibrance = it) }
 
     // ACES-style gamut compression amount [0,100]; 0 = off. NOT a SpektraParams field — a post-engine
@@ -218,8 +227,24 @@ class ParamsState {
      * The grade [toParams] sends, or null on a colour print. A silver paper takes its grade's
      * filter pack and mid-grey exposure instead of the colour-pack table (database lookup off).
      */
-    private fun silverGradeFor(print: String): PaperGrade? =
-        if (SilverPrint.isSilverPaper(print)) SilverPrint.grade(paperGrade) else null
+    private fun enlargerFor(film: String, print: String): EnlargerParams {
+        val grade = SilverPrint.gradeFor(film, print, paperGrade, filmDevelopmentSeconds)
+        return EnlargerParams(
+            illuminant = printIlluminant,
+            printExposure = printExposure * (grade?.printExposure ?: 1f),
+            yFilterNeutral = grade?.yFilter ?: DEFAULT_ENLARGER.yFilterNeutral,
+            mFilterNeutral = grade?.mFilter ?: DEFAULT_ENLARGER.mFilterNeutral,
+            cFilterNeutral = if (grade != null) 0f else DEFAULT_ENLARGER.cFilterNeutral,
+            printExposureCompensation = printExposureCompensation,
+            yFilterShift = printYFilterShift,
+            mFilterShift = printMFilterShift,
+            lensBlur = enlargerLensBlur,
+            diffusionFilter = printDiffusionState.toParams(),
+            preflashExposure = preflashExposure,
+            preflashYFilterShift = preflashYFilterShift,
+            preflashMFilterShift = preflashMFilterShift,
+        )
+    }
 
     /**
      * The colour paper a black-and-white film moved the print off, so choosing a colour film
@@ -250,6 +275,11 @@ class ParamsState {
     // Opt-in gamut compression (default-off => byte-identical to the parity oracle).
     var outputGamutCompress by outputGroup.field({ it.outputGamutCompress }) { copy(outputGamutCompress = it) }
     var inputGamutCompress by outputGroup.field({ it.inputGamutCompress }) { copy(inputGamutCompress = it) }
+    /** One notification: history must not contain a half-changed colour intent. */
+    internal fun setColourPair(input: InputGamutCompress, output: OutputGamutCompress) {
+        outputGroup.value = outputGroup.value.copy(inputGamutCompress = input, outputGamutCompress = output)
+    }
+
     var scanFilm by outputGroup.field({ it.scanFilm }) { copy(scanFilm = it) }
     // Silverphase Digital Intermediate: replaces the print with the film's Cineon DI viewed
     // through the DI view. scan_film wins and a positive film ignores it (engine-side too).
@@ -297,6 +327,18 @@ class ParamsState {
     var antihalationMode by halationGroup.field({ it.antihalationMode }) { copy(antihalationMode = it) }
 
     // --- Couplers (DIR) ---
+    // The two controls form a single proposal. Bypass keeps the previous amount;
+    // a rejected or stale proof must never revive an earlier inhibition setting.
+    internal fun dirSettings(): CouplersUiParams = couplersGroup.value
+
+    internal fun acceptDirTrial(original: CouplersUiParams, amount: Float?) {
+        if (dirSettings() != original || (amount != null && amount !in 0f..1.4f)) return
+        couplersGroup.value = original.copy(
+            couplersActive = amount != null,
+            couplersAmount = amount ?: original.couplersAmount,
+        )
+    }
+
     var couplersActive by couplersGroup.field({ it.couplersActive }) { copy(couplersActive = it) }
     var couplersAmount by couplersGroup.field({ it.couplersAmount }) { copy(couplersAmount = it) }
     var couplersInhibitionSamelayer by couplersGroup.field({ it.couplersInhibitionSamelayer }) { copy(couplersInhibitionSamelayer = it) }
@@ -427,6 +469,8 @@ class ParamsState {
     fun loadFrom(p: SpektraParams) {
         filmProfile = p.filmProfile
         printProfile = p.printProfile
+        filmDevelopmentSeconds = p.filmDevelopmentSeconds
+        printDevelopmentSeconds = p.printDevelopmentSeconds
 
         inputColorSpace = p.io.inputColorSpace
         inputCctfDecoding = p.io.inputCctfDecoding
@@ -605,6 +649,10 @@ class ParamsState {
     ): SpektraParams = SpektraParams(
         filmProfile = filmOverride ?: filmProfile,
         printProfile = printOverride ?: printProfile,
+        // Keep the clocks until the last retarget: proof tiles may change ids
+        // after constructing their representative params. Inert on other stocks.
+        filmDevelopmentSeconds = filmDevelopmentSeconds,
+        printDevelopmentSeconds = printDevelopmentSeconds,
         camera = CameraParams(
             exposureCompensationEv = exposureCompensationEv,
             autoExposure = autoExposure,
@@ -639,21 +687,7 @@ class ParamsState {
                 color = dateStampColor,
             ),
         ),
-        enlarger = EnlargerParams(
-            illuminant = printIlluminant,
-            printExposure = printExposure * (silverGradeFor(printOverride ?: printProfile)?.printExposure ?: 1f),
-            yFilterNeutral = silverGradeFor(printOverride ?: printProfile)?.yFilter ?: DEFAULT_ENLARGER.yFilterNeutral,
-            mFilterNeutral = silverGradeFor(printOverride ?: printProfile)?.mFilter ?: DEFAULT_ENLARGER.mFilterNeutral,
-            cFilterNeutral = if (silverGradeFor(printOverride ?: printProfile) != null) 0f else DEFAULT_ENLARGER.cFilterNeutral,
-            printExposureCompensation = printExposureCompensation,
-            yFilterShift = printYFilterShift,
-            mFilterShift = printMFilterShift,
-            lensBlur = enlargerLensBlur,
-            diffusionFilter = printDiffusionState.toParams(),
-            preflashExposure = preflashExposure,
-            preflashYFilterShift = preflashYFilterShift,
-            preflashMFilterShift = preflashMFilterShift,
-        ),
+        enlarger = enlargerFor(filmOverride ?: filmProfile, printOverride ?: printProfile),
         scanner = ScannerParams(
             lensBlur = scanLensBlur,
             whiteCorrection = scanWhiteCorrection,
@@ -686,7 +720,7 @@ class ParamsState {
             gpuPreview = gpuEngine,
             gpuExport = gpuExport,
             fastRender = fastRender,
-            neutralPrintFiltersFromDatabase = silverGradeFor(printOverride ?: printProfile) == null,
+            neutralPrintFiltersFromDatabase = !SilverPrint.isSilverPaper(printOverride ?: printProfile),
         ),
         filmRender = FilmRenderingParams(
             densityCurveGamma = filmGammaFactor,
@@ -839,6 +873,8 @@ class ParamsState {
         couplersDiffusionSizeUm = d.couplersDiffusionSizeUm
         couplersDiffusionTailUm = d.couplersDiffusionTailUm
         couplersDiffusionTailWeight = d.couplersDiffusionTailWeight
+        filmDevelopmentSeconds = 0
+        printDevelopmentSeconds = 0
         // Density-curve gamma (Experimental)
         filmGammaFactor = d.filmGammaFactor
         printGammaFactor = d.printGammaFactor

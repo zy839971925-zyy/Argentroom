@@ -105,6 +105,7 @@ internal fun LibraryTabs(tab: LibraryTab, onTab: (LibraryTab) -> Unit) {
         current = tab,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         labelStyle = MaterialTheme.typography.labelLarge,
+        pageNavigation = true,
         onSelect = onTab,
     )
 }

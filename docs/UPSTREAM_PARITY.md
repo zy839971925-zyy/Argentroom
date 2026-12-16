@@ -17,7 +17,7 @@ input, not coverage claims.
   recorded assets and options. First diverging algorithm revision: `a9bccd6`.
 - **Colour refit:** [`ad5c8d2`](https://github.com/andreavolpato/spektrafilm/commit/ad5c8d2b5bbf295f6d3912091f3b137b0aef805a). **Product assets:** [Silverphase v1.2.5](https://github.com/akinal5765-byte/Silverphase/tree/061fc495e077643abc7686f65d306bc81aa836f3/engine).
 - **Reviewed upstream main:** `3bb2c2d` (tree `0aaea99`) — fix: vlog midgray exposure (2026-06-06), reviewed 2026-09-01.
-- **Bundled assets:** 139 files under `engine/spektra-core/src/main/assets/spektra`, tree digest `69413f6ba4145292…`
+- **Bundled assets:** 159 files under `engine/spektra-core/src/main/assets/spektra`, tree digest `1d0dedc638bf7f55…`
 - **Track-only branches:** `couplers-tuning-iterations@a273e49`, `dev@6cd00c8`, `experimental@28bf883`.
 
 ## Status vocabulary
@@ -30,7 +30,7 @@ input, not coverage claims.
 | inapplicable | Not applicable here — desktop-only, or ruled out by the pinned baseline; rationale given |
 | missing | Applicable and absent; owned by the linked atomic ticket |
 
-**Totals:** 12 matched, 11 adapted, 7 extension, 7 inapplicable, 1 missing (38 items).
+**Totals:** 11 matched, 13 adapted, 8 extension, 6 inapplicable, 1 missing (39 items).
 
 ## Runtime stages and taps
 
@@ -86,15 +86,16 @@ input, not coverage claims.
 | — | extension | Spectral 3D-LUT memo + byte-budgeted tc_lut_cache LRU (#142); gates `lut_cache_e2e`, `lut_accel`, `tc-lut` stats surface |
 | — | extension | CineStill 800T (`cinestill_800t`) expands Silverphase v1.2.5's product alias of the refit `kodak_vision3_500t`. No independent spectral data: use=still, antihalation=no (back reflection), target_print=kodak_2383 inherited from 500T. The profile copies 500T's neutral packs. See tools/upstream/derive_profiles.py --check, DerivedProfilesTest and tests/test_profile_catalog.py. |
 | — | extension | Black-and-white stocks: Kodak Tri-X 400, T-Max 100, Ilford HP5 Plus 400, Fujifilm Neopan Acros 100 II and Ilford Multigrade IV RC (GPLv3 datasheet builds by Hanze Qiu, unmodified), three-channel profiles tagged channel_model=bw that the parser now accepts. They ship no Hanatos2025 adaptation window, so build_filming_tc_lut takes the bare-sensitivity branch when a profile has none (every oracle profile has one, so their path is unchanged). Multigrade's filter-2 pack is in neutral_print_filters.json; the app's Paper grade control sends grades 00-5 as c/m/y_filter_neutral + print_exposure with the database lookup off, and pairs silver films with silver paper (SilverPrint.kt, SilverPrintTest). Grain sub-layers are forced off on silver films. Gated by test_bw_print_e2e (neutral, rising, grades hold mid-grey, contrast rises 00-5, thread identity). Adds files and a branch no oracle profile reaches, so every existing golden is unchanged |
+| — | extension | Film Lab: eight films and four print materials. Includes silver working models, two direct-positive optical studies and Lumen 40 paper. docs/FILM_LAB.md, docs/REFLECTION_SUPPORT.md, tools/lab/materials.json, tools/lab/tests and SpMaterialBrowserUiTest. No physical-film certification. |
 
 ## Reviewed upstream delta (c1d0e44 → 3bb2c2d)
 
 | Upstream item | Status | Android / evidence |
 |---|---|---|
 | Output gamut compression, algorithms aces_rgc / oklch / oklrab (default-ON upstream at 3bb2c2d) | adapted | Ported as default-OFF opt-ins so the c1d0e44 default render stays byte-identical; gates `gamut_out_aces`, `gamut_out_oklch`, `gamut_out_oklrab` with newer-oracle goldens |
-| Output gamut compression, remaining perceptual algorithms jzazbz / cam16ucs (cam16ucs is the upstream default) | matched | Ported default-OFF as opt-ins with 3bb2c2d-oracle goldens (#201); gates `gamut_out_jzazbz`, `gamut_out_cam16ucs`; upstream's fixed one-sided _compress_lightness applied |
+| Output gamut compression, remaining perceptual algorithms jzazbz / cam16ucs (cam16ucs is the upstream default) | adapted | Ported default-OFF as opt-ins with 3bb2c2d-oracle goldens (#201); gates `gamut_out_jzazbz`, `gamut_out_cam16ucs`; upstream's fixed one-sided _compress_lightness applied. Android also guards invalid chroma inversions and maps non-positive lightness to black on display scans; the signed mathematical oracle remains separate. Fast uses the same per-pixel kernels on its f32 plane. |
 | Input gamut compression: xy locus bake portion | adapted | Ported default-OFF; gate `gamut_in_xy` |
-| Input-side CAT02→CAT16 swap + lrgb/xy hard-clip removal; color_reference and spectral_upsampling/calibration_targets CAT16 rework | inapplicable | docs/UPSTREAM_SYNC_2026-06-24.md §4 — *Default-path changes whose 3bb2c2d goldens cannot be isolated from the ad5c8d2 profile refit and the a9bccd6 raw-scaling drift without new profile-injection tooling; tractable only under the Strategy-B rebaseline (docs/UPSTREAM_SYNC_2026-06-24.md §4/§5)* |
+| Input-side CAT02→CAT16 swap + lrgb/xy hard-clip removal; color_reference and spectral_upsampling/calibration_targets CAT16 rework | adapted | The optional CAT16 + XY path composes D55 adaptation and XYZ gain into the existing radial LUT remap. The tungsten branch was already CAT16. This is not a default change, a replacement of all calibration targets or a port of every upstream clipping rule. See test_gamut_in_xy.cpp, tools/quality/test_observer_audit.py and the pinned-profile comparison in tools/quality/upstream_spectral.py. |
 | Print density-curve morph (morph_curves.py / develop_print_morph) | adapted | Ported default-OFF (upstream replaces the tabulated print interp on the default path); gate `print_curves_morph` (opt-in s023 morph) |
 | Grain default-value refit (particle_scale/density_min/uniformity tuples) + agx_* → particle_* rename | inapplicable | docs/UPSTREAM_SYNC_2026-06-24.md §4 (grain refit) — *Math already 1:1 (rename only); adopting the refit VALUES changes the default grain look of every render — a default-look change reserved for the deliberate rebaseline. docs/UPSTREAM_SYNC_2026-06-24.md §4 calls skipping it defensible (purely aesthetic)* |
 | DIR-coupler None-guard and diffusion sigma_um<=0 guard | matched | Python None-division guards; impossible/already short-circuited in C++ (couplers.cpp:211, filming.cpp lens-blur gate) |

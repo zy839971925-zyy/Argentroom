@@ -216,15 +216,15 @@ class BuiltInPresetsAssetTest {
         for (i in 0 until arr.length()) {
             val item = arr.getJSONObject(i)
             val key = item.getJSONObject("params").getString("filmProfile")
-            val slide = stocks.getJSONObject(key).getString("group") == "color_reversal"
-            assertEquals(key, slide, item.getString("id") in scanning)
-        }
-        for (id in scanning) {
-            val group = (0 until arr.length())
-                .map { arr.getJSONObject(it) }
-                .first { it.optString("id") == id }
-                .optString("group")
-            assertEquals("$id scans as positive but is not in the Slide group", "Slide", group)
+            val stock = stocks.getJSONObject(key)
+            val positive = stock.getString("group") == "color_reversal"
+            val experimental = stock.optBoolean("experimental")
+            val group = item.getString("group")
+            assertEquals(key, positive, item.getString("id") in scanning)
+            // A direct positive is still a positive when it lives on the Lab shelf.
+            // Guard in both directions: do not hide a production look under Film Lab.
+            assertEquals("$key labelling", experimental, group == "Film Lab")
+            if (positive && !experimental) assertEquals("$key scans as positive", "Slide", group)
         }
     }
 

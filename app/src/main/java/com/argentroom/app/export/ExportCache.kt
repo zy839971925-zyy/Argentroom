@@ -366,7 +366,9 @@ internal object ExportCaches {
         val installed = info?.lastUpdateTime ?: -1L
         return ExportCacheKey.contractVersion(
             code.toInt(),
-            "${info?.versionName ?: "?"}+$installed",
+            // An OS update can cross the profile-aware decode boundary even
+            // if this APK was never reinstalled. Match the proxy epoch.
+            "${info?.versionName ?: "?"}+$installed/api${android.os.Build.VERSION.SDK_INT}",
             ExportCacheKey.NUMERIC_CONTRACT,
         )
     }

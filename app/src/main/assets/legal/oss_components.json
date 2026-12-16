@@ -2,14 +2,14 @@
  "schema": "argentroom.oss_components.v1",
  "components": [
   {
-   "name": "spektrafilm (film model, engine port)",
-   "version": "3bb2c2d / ad5c8d2 profiles",
-   "license": "GPL-3.0-or-later (code), CC BY-SA 4.0 (profiles, LUTs)",
+   "name": "spektrafilm by Andrea Volpato (engine port)",
+   "version": "c1d0e44 oracle / ad5c8d2 profiles / 6cd00c8 Lab cinema",
+   "license": "GPL-3.0 (code), CC BY-SA 4.0 (profiles, LUTs)",
    "url": "https://github.com/andreavolpato/spektrafilm",
    "kind": "engine"
   },
   {
-   "name": "Spektrafilm for Android (base app)",
+   "name": "Spektrafilm for Android by Akshay Sharma (base app)",
    "version": "1.0.0",
    "license": "GPL-3.0 + attribution term (GPLv3 7(b))",
    "url": "https://github.com/thetechgeekko/Spektrafilm-android",
@@ -23,6 +23,27 @@
    "kind": "app"
   },
   {
+   "name": "RAW to ACES Utility (185 adapted training patches)",
+   "version": "e9b8503",
+   "license": "Apache-2.0",
+   "url": "https://github.com/AcademySoftwareFoundation/rawtoaces-data",
+   "kind": "data"
+  },
+  {
+   "name": "California flora reflectances (Daniel M. Griffith, 12 adapted samples)",
+   "version": "7537164",
+   "license": "CC BY 4.0",
+   "url": "https://doi.org/10.5281/zenodo.7537164",
+   "kind": "data"
+  },
+  {
+   "name": "SpektraLab (additional films, grain, filter packs)",
+   "version": "2be4d3b",
+   "license": "GPL-3.0",
+   "url": "https://github.com/JamesQiu2005/SpektraLab",
+   "kind": "data"
+  },
+  {
    "name": "SpektraLab (B&W profiles, paper grades)",
    "version": "445e314",
    "license": "GPL-3.0",
@@ -33,7 +54,7 @@
    "name": "spektrafilm OFX (Vulkan orchestration reference)",
    "version": "",
    "license": "GPL-3.0",
-   "url": "https://github.com/andreavolpato/spektrafilm",
+   "url": "https://github.com/chaert-s/spektrafilm-ofx",
    "kind": "engine"
   },
   {

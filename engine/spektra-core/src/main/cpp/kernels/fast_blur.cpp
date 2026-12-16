@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "kernels/parallel.h"
+#include "kernels/gaussian.h"
 
 namespace spk {
 namespace fast {
@@ -50,18 +51,131 @@ void kernel_1d(double sigma, std::vector<float>* k, int* radius) {
     *radius = r;
 }
 
+// A 5.5 sigma causal radius keeps the 3--4 pixel DIR core within
+// one percent of the squared error of the mirrored FIR on a ramp.
+// Cap the *level* sigma: extreme aspect ratios can prevent downsampling.
+constexpr double kDirExtent = 5.5;
+// A DIR blur must not replace a recursive response by reflection at a
+// negative's edge. Construct a finite version of the same two passes.
+// If a is the impulse response of the causal section, a row d samples
+// from the far end uses:
+//   out[x] = sum_j sum_i a[j] a[i] in[max(x + min(j,d) - i, 0)].
+// The first state is filled from the left sample. At the other edge,
+// the anti-causal pass is seeded from the *last causal result*, which
+// is not the right sample or a reflected copy. At d>=r the expression
+// reduces to the autocorrelation of a, so only r edge stencils remain.
+// The bounded kernels keep exact row-window locality in banded exports.
+struct DirStencil {
+    int r = 0;
+    std::vector<float> taps;
+
+    const float* row(int d) const {
+        return taps.data() + static_cast<size_t>(std::min(d, r)) * (2 * r + 1);
+    }
+
+    bool build(double local, int level) {
+        if (level < 0 || !(local > 0) || local > 5.0) return false;
+        const int f = 1 << level;
+        if (!level && local < kSmallSigmaMax) return false;
+        r = static_cast<int>(kDirExtent * local + .5);
+        // Match the full-scale pole shape on the same pyramid used by
+        // the other spatial stages. The caller has removed the box and
+        // bilinear variance before decimating the response.
+        const double sigma = local * f;
+        // Young-van Vliet 3rd-order coefficients. Only the sigma >= 2.5
+        // branch is reachable here (kernels/exponential_filter.cpp).
+        const double q = .98711 * sigma - .96330;
+        const double q2 = q*q, q3 = q2*q;
+        const double d = 1.57825 + 2.44413*q + 1.4281*q2 + .422205*q3;
+        const double b1 = (2.44413*q + 2.85619*q2 + 1.26661*q3) / d;
+        const double b2 = -(1.4281*q2 + 1.26661*q3) / d;
+        const double b3 = .422205*q3 / d;
+        // The DC gain cancels when we normalise the finite impulse.
+        double p = 0, u = 0, v = 0, sum = 0;
+        std::vector<double> a(static_cast<size_t>(r + 1));
+        for (int t = 0; t <= r * f; ++t) {
+            const double next = t == 0 ? 1. : b1*p + b2*u + b3*v;
+            v = u; u = p; p = next;
+            if (t % f == 0) {
+                a[static_cast<size_t>(t / f)] = next;
+                sum += next;
+            }
+        }
+        if (!(sum > 0.) || !std::isfinite(sum)) return false;
+        for (double& t : a) t /= sum;
+        const int count = 2*r + 1;
+        std::vector<double> tmp(static_cast<size_t>(r + 1) * count);
+        double tail = 1.0;
+        std::vector<double> partial(count);
+        for (int edge = 0; edge <= r; ++edge) {
+            double* row = tmp.data() + static_cast<size_t>(edge) * count;
+            std::copy(partial.begin(), partial.end(), row);
+            for (int i = 0; i <= r; ++i) {
+                const int j = r + edge - i;
+                row[j] += tail * a[i];
+                partial[j] += a[edge] * a[i];
+            }
+            tail -= a[edge];
+        }
+        taps.assign(tmp.begin(), tmp.end());
+        return true;
+    }
+};
+
+void dir_row(const float* src, int w, int h, int y, float* dst, float wt,
+             const DirStencil& k, float* pad, float* acc) {
+    const int r = k.r;
+    float* v = pad + r;
+    const int dy = h - 1 - y;
+    const float* mid = k.row(r);
+    if (dy >= r) {
+        const float* centre = src + static_cast<size_t>(y) * w;
+        for (int x = 0; x < w; ++x) v[x] = mid[r] * centre[x];
+        for (int i = 1; i <= r; ++i) {
+            const float* a = src + static_cast<size_t>(std::max(0, y - i)) * w;
+            const float* b = src + static_cast<size_t>(y + i) * w;
+            const float weight = mid[r + i];
+            for (int x = 0; x < w; ++x) v[x] += weight * (a[x] + b[x]);
+        }
+    } else {
+        const float* taps = k.row(dy);
+        std::fill(v, v + w, 0.0f);
+        for (int i = 0; i <= r + dy; ++i) {
+            const float* line = src + static_cast<size_t>(std::max(0, y + i - r)) * w;
+            const float weight = taps[i];
+            for (int x = 0; x < w; ++x) v[x] += weight * line[x];
+        }
+    }
+    std::fill(pad, v, v[0]);
+    const int stop = std::max(0, w - r);
+    for (int x = 0; x < stop; ++x) acc[x] = mid[r] * v[x];
+    for (int i = 1; i <= r; ++i) {
+        const float weight = mid[r + i];
+        for (int x = 0; x < stop; ++x) acc[x] += weight * (v[x-i] + v[x+i]);
+    }
+    for (int x = 0; x < stop; ++x) dst[x] += wt * acc[x];
+    for (int x = stop; x < w; ++x) {
+        const int dx = w - 1 - x;
+        const float* kernel = k.row(dx);
+        float sum = 0;
+        for (int i = 0; i <= r + dx; ++i) sum += kernel[i] * pad[x+i];
+        dst[x] += wt * sum;
+    }
+}
+
 // Strip-fused separable FIR at one resolution. Vertical and horizontal
 // intermediates stay in cache. src and dst must not alias.
 enum class StripInit { ScaleSource, BaseAndIdentity, Zero };
 void fir_multi_strip(const float* src, int w, int h, float alpha,
                      const std::vector<std::pair<double, double>>& terms, StripInit init,
-                     float* dst) {
-    struct K { std::vector<float> k; int r; float wt; };
+                     float* dst, int dir_level = -1) {
+    struct K { std::vector<float> k; int r; float wt; DirStencil dir; };
     std::vector<K> ks;
     float alpha_eff = init == StripInit::BaseAndIdentity ? 0.0f : alpha;
     for (const auto& t : terms) {
         K k;
-        if (t.first > 0.0) kernel_1d(t.first, &k.k, &k.r); else { k.r = 0; k.k.assign(1, 1.0f); }
+        if (k.dir.build(t.first, dir_level)) k.r = k.dir.r;
+        else if (t.first > 0.0) kernel_1d(t.first, &k.k, &k.r); else { k.r = 0; k.k.assign(1, 1.0f); }
         k.wt = static_cast<float>(t.second);
         if (k.r == 0) { alpha_eff += k.wt; continue; }  // identity kernel
         ks.push_back(std::move(k));
@@ -93,6 +207,10 @@ void fir_multi_strip(const float* src, int w, int h, float alpha,
                     for (int x = 0; x < w; ++x) orow[x] = alpha_eff * srow[x];
                 }
                 for (const K& k : ks) {
+                    if (!k.dir.taps.empty()) {
+                        dir_row(src, w, h, y, orow, k.wt, k.dir, pad.data(), vt.data());
+                        continue;
+                    }
                     const int r = k.r;
                     const float* Kp = k.k.data();
                     // vertical
@@ -211,7 +329,7 @@ double level_sigma(double sigma, int level) {
 
 }  // namespace
 
-void fast_multi_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
+static void multi_gauss_rows(bool dir, int w, int h, const GaussTerm* terms, int nterms,
                            int& begin, int& end) {
     const auto whole = [&]() { begin = 0; end = h; };
     if (begin < 0 || begin >= end || end > h || w <= 0) return whole();
@@ -224,7 +342,7 @@ void fast_multi_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
         const int f = 1 << l;
         // In full rows: radius * f for the FIR, < 2*f of bilinear
         // ancestors, and < f of box-down footprint. Round outward.
-        const double rows = (3.0 * level_sigma(sigma, l) + 3.5) * f;
+        const double rows = ((dir ? kDirExtent : 3.0) * level_sigma(sigma, l) + 3.5) * f;
         if (!(rows < h)) return whole();
         reach = std::max(reach, static_cast<int>(std::ceil(rows)));
         phase = std::max(phase, f);
@@ -235,7 +353,7 @@ void fast_multi_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
     if (phase > 1 && end - begin < 16 * phase) return whole();
 }
 
-void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
+static void multi_gauss_plane(bool dir, const float* src, int w, int h, float alpha,
                             const GaussTerm* terms, int nterms, float* dst) {
     int Lmax = 0;
     std::vector<int> lev(static_cast<size_t>(std::max(nterms, 0)));
@@ -272,7 +390,7 @@ void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
         if (l) {
             // pick_level ensures a coarse kernel has positive radius.
             if (local.empty()) std::fill(acc, acc + n, 0.0f);
-            else fir_multi_strip(L.view, L.w, L.h, 0.0f, local, StripInit::Zero, acc);
+            else fir_multi_strip(L.view, L.w, L.h, 0.0f, local, StripInit::Zero, acc, dir ? l : -1);
             L.data.reset();
             L.view = nullptr;
         } else if (local.empty()) {
@@ -281,7 +399,7 @@ void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
                     dst[i] = alpha * src[i];
             });
         } else {
-            fir_multi_strip(src, w, h, alpha, local, StripInit::BaseAndIdentity, dst);
+            fir_multi_strip(src, w, h, alpha, local, StripInit::BaseAndIdentity, dst, dir ? 0 : -1);
         }
         if (coarse) {
             const Level& C = P[static_cast<size_t>(l + 1)];
@@ -289,6 +407,26 @@ void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
         }
         coarse = std::move(storage);
     }
+}
+
+void fast_multi_gauss_plane(const float* src, int w, int h, float alpha,
+                            const GaussTerm* terms, int nterms, float* dst) {
+    multi_gauss_plane(false, src, w, h, alpha, terms, nterms, dst);
+}
+
+void fast_multi_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
+                           int& begin, int& end) {
+    multi_gauss_rows(false, w, h, terms, nterms, begin, end);
+}
+
+void fast_dir_gauss_plane(const float* src, int w, int h, float alpha,
+                            const GaussTerm* terms, int nterms, float* dst) {
+    multi_gauss_plane(true, src, w, h, alpha, terms, nterms, dst);
+}
+
+void fast_dir_gauss_rows(int w, int h, const GaussTerm* terms, int nterms,
+                           int& begin, int& end) {
+    multi_gauss_rows(true, w, h, terms, nterms, begin, end);
 }
 
 void fast_gauss_plane(float* img, int w, int h, double sigma) {

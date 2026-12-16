@@ -61,6 +61,39 @@ class SilverPrintTest {
     }
 
     @Test
+    fun `Umber Fibre has a calibrated enlarger for every negative without changing Multigrade`() {
+        val timings = JSONObject(repoFile("tools/lab/umber_grades.json").readText())
+        val rows = timings.getJSONObject("exposures")
+        val filters = timings.getJSONObject("filters")
+        val clock = com.argentroom.engine.CinemaDevelopment.FILM
+        val timingsForDoubleX = clock.seconds.map { clock.asset(clock.stock, it) }
+        assertEquals((SilverPrint.FILMS - "lab_silver_r" - "lab_tri_x_r") + timingsForDoubleX,
+            rows.keys().asSequence().toSet())
+        val s = ParamsState().apply {
+            filmProfile = "kodak_tri_x_400"
+            printProfile = SilverPrint.MULTIGRADE
+            printExposure = 1.2f
+        }
+        for (film in rows.keys()) {
+            for ((index, grade) in SilverPrint.GRADES.withIndex()) {
+                s.paperGrade = grade.label
+                val before = s.snapshot()
+                val p = s.toParams(filmOverride = film, printOverride = SilverPrint.UMBER)
+                val filter = filters.getInt(grade.label)
+                val e = rows.getJSONArray(film).getDouble(index).toFloat()
+                assertEquals(1.2f * e, p.enlarger.printExposure, 1e-6f)
+                assertEquals(maxOf(0, filter).toFloat(), p.enlarger.yFilterNeutral, 0f)
+                assertEquals(maxOf(0, -filter).toFloat(), p.enlarger.mFilterNeutral, 0f)
+                assertFalse(p.settings.neutralPrintFiltersFromDatabase)
+                assertEquals(1.2f * grade.printExposure, s.toParams().enlarger.printExposure, 1e-6f)
+                assertEquals(before, s.snapshot())
+            }
+        }
+        assertEquals("2", SilverPrint.gradeFor(s.filmProfile, SilverPrint.UMBER, "obsolete")?.label)
+        assertEquals(null, SilverPrint.gradeFor(s.filmProfile, "kodak_2383", "5"))
+    }
+
+    @Test
     fun `grades run soft to hard and an unknown label falls back to grade 2`() {
         assertEquals(listOf("00", "0", "1", "2", "3", "4", "5"), SilverPrint.GRADES.map { it.label })
         // Harder grades need more light to hold mid-grey on this paper.
@@ -157,6 +190,49 @@ class SilverPrintTest {
         val back = ParamsState()
         Presets.decode(JSONObject(Presets.toJsonString(s)), back)
         assertEquals("00", back.paperGrade)
+    }
+
+    @Test fun cinemaPrintHasAClearHeadAndTimingIsStoredWithoutReplacingFilmIds() {
+        val s = ParamsState().apply {
+            filmProfile = "lab_double_x"
+            printProfile = SilverPrint.PRINT_2302
+            paperGrade = "5"
+        }
+        val standard = Presets.encode(s)
+        assertFalse(standard.has("filmDevelopmentSeconds"))
+        assertFalse(standard.has("printDevelopmentSeconds"))
+        assertFalse(SilverPrint.takesGrade(s.printProfile))
+        s.filmDevelopmentSeconds = 720
+        s.printDevelopmentSeconds = 210
+        val actual = s.toParams()
+        assertEquals(0f, actual.enlarger.yFilterNeutral, 0f)
+        assertEquals(0f, actual.enlarger.mFilterNeutral, 0f)
+        assertFalse(actual.settings.neutralPrintFiltersFromDatabase)
+        val document = Presets.encode(s)
+        assertEquals("lab_double_x", document.getString("filmProfile"))
+        assertEquals(210, document.getInt("printDevelopmentSeconds"))
+        val target = ParamsState()
+        Presets.decodeLook(document, target)
+        assertEquals(actual, target.toParams())
+        Presets.decode(standard, target)
+        assertEquals(0, target.filmDevelopmentSeconds)
+        assertEquals(0, target.printDevelopmentSeconds)
+        target.loadFrom(actual)
+        assertEquals(720, target.filmDevelopmentSeconds)
+        assertEquals(210, target.printDevelopmentSeconds)
+        target.resetStockCharacter()
+        assertEquals(0, target.filmDevelopmentSeconds)
+        assertEquals(0, target.printDevelopmentSeconds)
+        document.put("printDevelopmentSeconds", 241)
+        Presets.decode(document, target)
+        assertEquals(0, target.printDevelopmentSeconds)
+        s.printProfile = SilverPrint.UMBER
+        val rows = JSONObject(repoFile("tools/lab/umber_grades.json").readText()).getJSONObject("exposures")
+        for (time in com.argentroom.engine.CinemaDevelopment.FILM.seconds) {
+            s.filmDevelopmentSeconds = time
+            val key = if (time == 390) "lab_double_x" else "lab_double_x_${time}s"
+            assertEquals(rows.getJSONArray(key).getDouble(6), s.toParams().enlarger.printExposure.toDouble(), 1e-6)
+        }
     }
 
     @Test

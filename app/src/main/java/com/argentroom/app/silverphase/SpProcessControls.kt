@@ -6,6 +6,9 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.engine.CinemaDevelopment
+import com.argentroom.app.editor.DevelopmentClock
+
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
@@ -72,8 +75,12 @@ internal fun ColumnScope.SpProcessControls(
     stage: SpStage,
     host: SpEditorHost,
     ui: SpUiKeys,
-    headroomContact: (@Composable () -> LiveContact?)? = null,
+    proof: (@Composable (SpPhotoProof) -> LiveContact?)? = null,
 ) {
+    if (LocalEditorWorkspace.current?.simple == true) {
+        SpSimpleControls(stage, host, proof)
+        return
+    }
     val s = host.state
     val ctx = LocalContext.current
     val film = SpCatalog.stock(ctx, s.filmProfile)
@@ -104,32 +111,21 @@ internal fun ColumnScope.SpProcessControls(
             SpHelp(pair)
             SpLatitudeSection(host.latitude, onRetry = host::retryLatitude)
             SpSectionTitle(spS(R.string.sp_metering_exposure))
-            // MobileMeteringMode: the engine now meters Silverphase's RFC-015 intents itself, so
-            // the ids are written as they are. A document from before them that metered with
-            // argentroom's "matrix" reads as Balanced; any other legacy id is shown as is.
-            val meter = if (!s.autoExposure) "custom" else when (s.autoExposureMethod) {
-                "matrix" -> "balanced"
-                else -> s.autoExposureMethod
-            }
-            val meterIds = listOf("custom", "balanced", "center", "protect_highlights", "protect_shadows", "center_weighted")
+            // A matrix meter and the newer balanced meter are different engine
+            // algorithms. Show the stored id accurately, even after a round-trip.
+            val meter = if (s.autoExposure) s.autoExposureMethod else "custom"
             SpChoice(
                 spS(R.string.sp_metering_mode), meter,
-                listOf(
-                    "custom" to spS(R.string.sp_auto_exposure_off_raw_baseline), "balanced" to spS(R.string.sp_balanced), "center" to spS(R.string.sp_center),
-                    "protect_highlights" to spS(R.string.sp_protect_highlights), "protect_shadows" to spS(R.string.sp_protect_shadows),
-                    "center_weighted" to spS(R.string.sp_center_weighted),
-                ) + if (meter !in meterIds) listOf(meter to meter) else emptyList(),
-                enabled = en, help = R.string.sp_help_metering) { id ->
-                when (id) {
-                    "custom" -> host.setMeteringMethod(null)
-                    // Re-picking the legacy row keeps the legacy id (no silent re-meter).
-                    meter -> if (id !in meterIds) host.setMeteringMethod(s.autoExposureMethod) else host.setMeteringMethod(id)
-                    else -> host.setMeteringMethod(id)
-                }
-            }
-            num(spS(R.string.sp_exposure_compensation_ev), s.exposureCompensationEv.toDouble(), -4.0, 4.0, 0.0, step = 1.0 / 3, help = R.string.sp_help_exposure_comp) {
+                listOf("custom" to spS(R.string.sp_auto_exposure_off_raw_baseline)) +
+                    com.argentroom.app.look.editorMeters.map { it to com.argentroom.app.look.meteringMethodLabel(it) },
+                enabled = en, help = R.string.sp_help_metering,
+            ) { id -> if (id != meter) host.setMeteringMethod(id.takeUnless { it == "custom" }) }
+            val linked = !printBypassed && s.printExposureCompensation
+            num(spS(R.string.sp_exposure_compensation_ev), s.exposureCompensationEv.toDouble(), -4.0, 4.0, 0.0, step = 1.0 / 3, help = if (linked) R.string.light_linked else R.string.sp_help_exposure_comp) {
                 s.exposureCompensationEv = it.toFloat()
             }
+            if (linked) SpHelp(spS(R.string.light_linked))
+            SpBracketPhoto(host, proof)
             SpSectionTitle(spS(R.string.sp_tone))
             // C03: camera tone, ported from Silverphase spk_camera_tone (engine filming stage).
             num(spS(R.string.sp_highlights), s.cameraToneHighlights.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone) { s.cameraToneHighlights = it.toFloat() }
@@ -183,7 +179,7 @@ internal fun ColumnScope.SpProcessControls(
             // the full spectral profile on the UI thread just to label this switch.
             val balance = StockCatalog.entry(ctx, s.filmProfile)?.balance
             SpFlag(
-                spS(R.string.sp_balance_to_film), s.balanceToFilmStock, en && balance == "tungsten",
+                spS(R.string.sp_balance_to_film), balance == "tungsten" && s.balanceToFilmStock, en && balance == "tungsten",
                 help = R.string.sp_help_balance_to_film,
             ) { s.balanceToFilmStock = it }
             when {
@@ -204,6 +200,8 @@ internal fun ColumnScope.SpProcessControls(
 
         SpStage.FILM -> {
             SpPhoneMaterialModule(host, paper = false, enabled = en, onOrigin = { host.materialOrigin(false, it) }) { host.openMaterials(paper = false) }
+            SpAmberNotice(host)
+            SpSiblingPhoto(host, proof)
             // Open 800T on its defining control, not a page of frame measurements. An
             // explicit section choice then follows this photo until it leaves the editor.
             val section = ui.filmSection ?: if (s.filmProfile == CINESTILL_800T) {
@@ -267,7 +265,7 @@ internal fun ColumnScope.SpProcessControls(
                                 ) { s.halationHeadroomEv = it.toFloat() }
                                 SpHelp(spS(halo.guidance()))
                                 if (halo.canAdjustHeadroom) {
-                                    headroomContact?.invoke()?.let { photo ->
+                                    proof?.invoke(SpPhotoProof.HEADROOM)?.let { photo ->
                                         SpHeadroomPhoto(halo, photo, en) { s.halationHeadroomEv = it }
                                     }
                                 } else {
@@ -303,20 +301,27 @@ internal fun ColumnScope.SpProcessControls(
                     }
                 }
             }
+            SpProfileLink(host, paper = false)
         }
 
         SpStage.DEVELOPMENT -> {
             SpSectionTitle(spS(R.string.sp_negative_response))
+            DevelopmentClock(s, CinemaDevelopment.FILM, en, darkroom = true)
             // density_curve_gamma → film_render.density_curve_gamma (ParamsState.filmGammaFactor).
             num(spS(R.string.sp_development_contrast), s.filmGammaFactor.toDouble(), 0.5, 1.5, 1.0, step = 0.05, help = R.string.sp_help_dev_contrast) { s.filmGammaFactor = it.toFloat() }
             SpFlag(spS(R.string.sp_dir_effect), s.couplersActive, en && !filmMono, help = R.string.sp_help_dir) { s.couplersActive = it }
             num(spS(R.string.sp_couplers_strength), s.couplersAmount.toDouble(), 0.0, 1.4, 1.0, step = 0.05, enabled = s.couplersActive && !filmMono, help = R.string.sp_help_couplers_strength) {
                 s.couplersAmount = it.toFloat()
             }
+            if (film != null && paper != null && !filmMono && !film.isPositive && !paperMono && !printBypassed) {
+                SpDirPhoto(host, proof)
+            }
         }
 
         SpStage.PRINT -> {
             SpPhoneMaterialModule(host, paper = true, enabled = en, onOrigin = { host.materialOrigin(true, it) }) { host.openMaterials(paper = true) }
+            com.argentroom.app.editor.PhoneFoliageProof(host) { proof?.invoke(SpPhotoProof.PAPER) }
+            SpLumenPhoto(host, proof)
             val positive = film?.isPositive == true
             // Old or wide-editor recipes may still print a reversal onto negative paper.
             // Explain its inverted polarity. Never rewrite a restored recipe behind the user's back.
@@ -335,14 +340,18 @@ internal fun ColumnScope.SpProcessControls(
             ) { host.setDigitalIntermediateBlueCompensation(it) }
             if (!printBypassed) {
                 SpSectionTitle(spS(R.string.sp_exposure_filtration))
+                SpFlag(spS(R.string.editor_sim_print_auto_comp), s.printExposureCompensation, en,
+                    help = R.string.editor_sim_print_auto_comp_tooltip) { s.printExposureCompensation = it }
                 // _printBrightnessStops: print_exposure = 2^-stops.
                 val stops = -log2(s.printExposure.toDouble().coerceAtLeast(1e-6))
-                num(spS(R.string.sp_enlarger_exposure_ev), stops, -3.0, 3.0, 0.0, step = 0.25, help = R.string.sp_help_enlarger_exposure) { s.printExposure = 2.0.pow(-it).toFloat() }
+                num(spS(R.string.sp_enlarger_exposure_ev), stops, -3.0, 3.0, 0.0, step = 0.1, help = R.string.sp_help_enlarger_exposure) { s.printExposure = 2.0.pow(-it).toFloat() }
                 // print_contrast → density_curves_morph.gamma_factor, morph active iff ≠ 1 (params.cpp).
                 num(spS(R.string.sp_paper_contrast), s.morphGammaFactor.toDouble().takeIf { s.morphActive } ?: 1.0, 0.7, 1.3, 1.0, step = 0.05, help = R.string.sp_help_paper_contrast) {
                     s.morphGammaFactor = it.toFloat(); s.morphActive = abs(it - 1.0) > 1e-9
                 }
-                if (SilverPrint.isSilverPaper(s.printProfile)) {
+                if (s.printProfile == SilverPrint.PRINT_2302) {
+                    DevelopmentClock(s, CinemaDevelopment.PRINT, en, darkroom = true)
+                } else if (SilverPrint.takesGrade(s.printProfile)) {
                     SpChoice(spS(R.string.sp_paper_grade), s.paperGrade, SilverPrint.GRADES.map { it.label to it.label }, enabled = en, help = R.string.sp_help_paper_grade) { s.paperGrade = it }
                 } else {
                     num(spS(R.string.sp_yellow_y), s.printYFilterShift.toDouble(), -50.0, 50.0, 0.0, step = 1.0, help = R.string.sp_help_filter_y) { s.printYFilterShift = it.toFloat() }
@@ -359,10 +368,12 @@ internal fun ColumnScope.SpProcessControls(
             } else {
                 SpHelp(spS(R.string.sp_direct_scan_and_digital_intermediate_bypa))
             }
+            SpProfileLink(host, paper = true)
         }
 
         SpStage.OUTPUT -> {
             SpSectionTitle(spS(R.string.sp_scan_rendering))
+            SpColourIntent(host, pro = true, proof = proof)
             val amount = s.scanUnsharpMask.second
             val scannerAvailable = !host.digitalIntermediate
             val sharpOn = scannerAvailable && amount > 0f
