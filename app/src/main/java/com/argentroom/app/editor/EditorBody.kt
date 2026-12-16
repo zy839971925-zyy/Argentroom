@@ -71,6 +71,7 @@ internal fun ColumnScope.EditorBody(
     /** The Crop tab is open: its panel takes the tool panel's place (CropTool.kt). */
     cropOpen: Boolean = false,
     cropPanelContent: @Composable ColumnScope.() -> Unit = {},
+    simpleHost: com.argentroom.app.silverphase.SpEditorHost? = null,
 ) {
     var editorBoxOrigin by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
@@ -115,7 +116,7 @@ internal fun ColumnScope.EditorBody(
         LaunchedEffect(activeCategory) {
             activeCategory?.takeIf { it.mode == EditorMode.EDIT }?.let { lastEdit = it }
         }
-        val editOpen = activeCategory?.mode == EditorMode.EDIT
+        val editOpen = simpleHost == null && activeCategory?.mode == EditorMode.EDIT
         // Edit's tool open in full (every control and its help), or null for the rail.
         var railDetail by rememberSaveable { mutableStateOf<Category?>(null) }
         // A tab tapped or the panel closed returns to the rail.
@@ -126,7 +127,20 @@ internal fun ColumnScope.EditorBody(
         // every tool on one sideways rail of instrument cards (ToolRail.kt), and a tool
         // opened from its chip in full, under its own name and reset.
         val panelContent: @Composable ColumnScope.() -> Unit = {
-            EditorPanelContent(
+            if (simpleHost != null && activeCategory != null) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSliderInteraction provides sliderInteraction) {
+                    when (activeCategory) {
+                        Category.EXPOSURE -> com.argentroom.app.silverphase.SpSimpleLight(simpleHost)
+                        Category.SAT_VIB -> com.argentroom.app.silverphase.SpSimpleColor(simpleHost)
+                        else -> {
+                            toolContent(activeCategory)
+                            if (activeCategory == Category.SIMULATION) {
+                                com.argentroom.app.silverphase.SpSimpleTexture(simpleHost)
+                            }
+                        }
+                    }
+                }
+            } else EditorPanelContent(
                 sliderInteraction = sliderInteraction,
                 state = state,
                 activeCategory = activeCategory,
@@ -164,7 +178,7 @@ internal fun ColumnScope.EditorBody(
         // In Edit each stacked tool carries its own reset (ToolHeader); elsewhere the
         // panel offers one for the open tool.
         val resetActiveCategory: (() -> Unit)? =
-            activeCategory?.takeIf { !editOpen && it in dirty }?.let { target -> { resetCategory(target) } }
+            activeCategory?.takeIf { simpleHost == null && !editOpen && it in dirty }?.let { target -> { resetCategory(target) } }
         val editSections = stagesOf(EditorMode.EDIT)
         val openSection: (Stage) -> Unit = { section ->
             onActiveCategoryChange(categoriesOf(section).first(toolShown))

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.argentroom.app.look.OperationalParamLimits
+import com.argentroom.engine.CinemaDevelopment
 import com.argentroom.app.look.ParamsState
 import kotlin.math.sqrt
 
@@ -121,7 +122,20 @@ internal class SpUiKeys {
         if (on) sharpenRestore = null
     }
 
-    fun resetPrintMemory() { printRestore = null }
+    fun resetDevelopment(state: ParamsState, defaults: ParamsState) {
+        state.filmGammaFactor = defaults.filmGammaFactor
+        // A hidden time is a remembered setting for another stock, not an
+        // adjustment to the currently visible one. Don't orphan the print clock.
+        if (state.filmProfile == CinemaDevelopment.FILM.stock) state.filmDevelopmentSeconds = 0
+    }
+
+    fun resetPrint(state: ParamsState, defaults: ParamsState) {
+        printRestore = null
+        state.morphActive = defaults.morphActive
+        state.morphGammaFactor = defaults.morphGammaFactor
+        if (!state.scanFilm && !state.digitalIntermediate && state.printProfile == CinemaDevelopment.PRINT.stock)
+            state.printDevelopmentSeconds = 0
+    }
 
     fun resetOutput(state: ParamsState, defaults: ParamsState) {
         sharpenRestore = null
@@ -130,6 +144,9 @@ internal class SpUiKeys {
         state.contrast = defaults.contrast
         state.saturation = defaults.saturation
         state.vibrance = defaults.vibrance
+        state.filmicLc = defaults.filmicLc
         state.gamutCompress = defaults.gamutCompress
+        if (!state.digitalIntermediate)
+            state.setColourPair(defaults.inputGamutCompress, defaults.outputGamutCompress)
     }
 }

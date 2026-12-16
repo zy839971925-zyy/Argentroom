@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desk_simple">简洁</string>
+    <string name="desk_pro">专业</string>
+    <string name="desk_use_simple">切换到简洁模式</string>
+    <string name="desk_use_pro">切换到专业模式</string>
+    <string name="desk_light">明暗</string>
+    <string name="desk_color">色彩</string>
+    <string name="desk_advanced">保留当前调整，展开专业工具</string>
+    <string name="desk_simple_warmth">冷暖</string>
+    <string name="desk_simple_color">色彩浓度</string>
+    <string name="desk_simple_grain">颗粒</string>
+    <string name="desk_simple_halo">光晕</string>
+</resources>

@@ -181,6 +181,7 @@ internal suspend fun decodeSourceRequest(
     var applyExifBaseline = request.kind != SourceKind.RAW
     var usedPlatformFallback = false
     val rawMemoryDegraded = java.util.concurrent.atomic.AtomicBoolean(false)
+    val bitmapTimings = if (request.kind == SourceKind.PHOTO) DecodeTimings() else null
     val image = when (request.kind) {
         SourceKind.RAW -> try {
             val export = isExportDecodeEdge(maxEdge)
@@ -245,6 +246,7 @@ internal suspend fun decodeSourceRequest(
             requireNotNull(uri),
             maxEdge,
             isCancelled,
+            timings = bitmapTimings,
         )
         SourceKind.DEMO -> syntheticLinearImage(256)
     }
@@ -309,7 +311,8 @@ internal suspend fun decodeSourceRequest(
             }
         }
         if (isCancelled()) throw CancellationException("source decode cancelled")
-        Diag.i("decode kind=${request.kind.name} ${rotated.width}x${rotated.height} maxEdge=$maxEdge")
+        val ingress = bitmapTimings?.let { " ${it.diagnostics()}" }.orEmpty()
+        Diag.i("decode kind=${request.kind.name} ${rotated.width}x${rotated.height} maxEdge=$maxEdge$ingress")
         if (exportRefusesDecode(request.kind, maxEdge, usedPlatformFallback, rawMemoryDegraded.get())) {
             Diag.w(
                 "export decode refused: RAW read " +

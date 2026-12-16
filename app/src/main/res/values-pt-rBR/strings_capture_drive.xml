@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_drive_timer_off">Temporizador desativado</string>
+    <string name="camera_drive_timer_delay">Temporizador · %1$d s</string>
+    <string name="camera_drive_timer_cancel">Cancelar · faltam %1$d s</string>
+    <string name="camera_drive_cancel">Cancelar temporizador</string>
+    <string name="camera_drive_sensor">Exposição da câmera</string>
+    <string name="camera_drive_sensor_badge">Câmera %1$s EV</string>
+    <string name="camera_drive_sensor_unavailable">A câmera não aceitou esta exposição.</string>
+    <string name="camera_drive_sensor_reset">Redefinir exposição da câmera</string>
+    <string name="camera_drive_sensor_info">Altera a captura. Deslize no visor para ajustar apenas o filme.</string>
+    <string name="camera_drive_held">Ponto fixado</string>
+    <string name="camera_drive_focus_rejected">Tente outro ponto</string>
+    <string name="camera_drive_focus_pending">Focando…</string>
+    <string name="camera_drive_focus_center">Focar no centro</string>
+    <string name="camera_drive_focus_hold">Fixar ponto central</string>
+    <string name="camera_drive_focus_clear">Voltar ao foco automático</string>
+    <string name="camera_drive_film_down">Diminuir exposição do filme</string>
+    <string name="camera_drive_film_up">Aumentar exposição do filme</string>
+    <string name="camera_drive_exposing">Capturando…</string>
+    <string name="camera_drive_processing">Câmera · %1$d%%</string>
+    <string name="camera_drive_filing">Preparando o original…</string>
+    <string name="camera_drive_queue_full">Rolo cheio · aguarde</string>
+    <string name="camera_drive_camera_hint">Toque: foco · deslize: EV do filme</string>
+    <string name="camera_drive_queue_count">Em revelação · %1$d</string>
+    <string name="camera_drive_contact">Original capturado</string>
+    <string name="camera_drive_camera_step_down">Diminuir exposição da câmera</string>
+    <string name="camera_drive_camera_step_up">Aumentar exposição da câmera</string>
+    <string name="camera_drive_zoom_failed">Zoom indisponível no momento</string>
+    <string name="camera_drive_temp_unavailable">Foto temporária indisponível. Confira os originais da câmera na biblioteca.</string>
+    <string name="camera_drive_index">Número do quadro %1$d</string>
+    <string name="camera_drive_frame_full">Restaurar quadro completo</string>
+    <string name="camera_drive_frame_square">Cópia quadrada mantendo o original completo</string>
+    <string name="camera_drive_square_hint">Cópia quadrada · original inteiro mantido</string>
+    <string name="camera_drive_full_hint">Quadro completo</string>
+</resources>

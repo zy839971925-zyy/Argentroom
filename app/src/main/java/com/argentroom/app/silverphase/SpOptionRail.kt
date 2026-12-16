@@ -2,6 +2,7 @@
 package com.argentroom.app.silverphase
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -41,6 +42,7 @@ internal fun <T> SpOptionRail(
     labelStyle: TextStyle = SpDesign.parameter,
     enabled: Boolean = true,
     role: Role = Role.Tab,
+    pageNavigation: Boolean = false,
     onSelect: (T) -> Unit,
 ) {
     if (options.isEmpty()) return
@@ -61,6 +63,11 @@ internal fun <T> SpOptionRail(
     }
     val scroll = rememberScrollState()
     val pill = RoundedCornerShape(percent = 50)
+    val spring = remember(options, pageNavigation) { PageSpring() }
+    val lift = animateFloatAsState(
+        if (!reduce && spring.page != null) 1.06f else 1f,
+        if (reduce) SpMotion.snap() else SpMotion.easeOut(130), label = "heldPage",
+    )
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val viewport = constraints.maxWidth
         val width = maxOf(minWidth, viewport / options.size)
@@ -70,7 +77,8 @@ internal fun <T> SpOptionRail(
         // until the user explicitly chooses one, and do not pull the rail to the start.
         val target = width * selectedIndex.coerceAtLeast(0)
         val offset = animateIntAsState(
-            target, if (reduce) SpMotion.snap() else SpMotion.smooth028(1), label = "optionPill",
+            spring.page?.let { width * it } ?: target,
+            if (reduce) SpMotion.snap() else SpMotion.smooth028(1), label = "optionPill",
         )
         val center = (target + (width - viewport) / 2).coerceAtLeast(0)
         LaunchedEffect(center, reduce, selectedIndex >= 0) {
@@ -78,23 +86,31 @@ internal fun <T> SpOptionRail(
             if (reduce) scroll.scrollTo(center) else scroll.animateScrollTo(center, SpMotion.smooth028(.5f))
         }
         Box(
-            Modifier.fillMaxWidth().height(railHeight).clip(pill)
+            Modifier.fillMaxWidth().height(railHeight)
+                .then(if (pageNavigation) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
+                .clip(pill)
                 .background(if (chrome.glass) colors.surfaceContainerHigh else colors.surfaceContainer)
+                .elasticPages(
+                    spring, options.size, selectedIndex, enabled && pageNavigation, width.toFloat(),
+                    scroll = { scroll.value }, choose = { onSelect(options[it].first) },
+                )
                 .horizontalScroll(scroll),
         ) {
             Row(
                 Modifier.fillMaxHeight().selectableGroup().studioLens(
                     segment, positionPx = { offset.value.toFloat() },
+                    expansion = { lift.value },
+                    tension = { if (reduce) androidx.compose.ui.geometry.Offset.Zero else spring.tension() },
                     opacity = { when { selectedIndex < 0 -> 0f; !enabled -> .45f; else -> 1f } },
                 ),
             ) {
-                options.forEach { (item, label) ->
+                options.forEachIndexed { index, (item, label) ->
                     val selected = item == current
                     val press = remember { MutableInteractionSource() }
                     val tint = animateColorAsState(
                         when {
                             !enabled -> colors.onSurface.copy(alpha = .38f)
-                            !selected -> colors.onSurfaceVariant
+                            index != (spring.page ?: selectedIndex) -> colors.onSurfaceVariant
                             chrome.glass -> SpStyle.accent
                             else -> colors.onSecondaryContainer
                         },

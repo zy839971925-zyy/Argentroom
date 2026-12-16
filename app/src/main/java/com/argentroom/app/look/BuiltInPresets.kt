@@ -123,6 +123,8 @@ object BuiltInPresets {
     private fun applyParams(p: JSONObject, s: ParamsState) {
         if (p.has("filmProfile")) s.filmProfile = p.optString("filmProfile", s.filmProfile)
         if (p.has("printProfile")) s.printProfile = p.optString("printProfile", s.printProfile)
+        if (p.has("filmProfile")) s.filmDevelopmentSeconds = p.optInt("filmDevelopmentSeconds", 0)
+        if (p.has("printProfile")) s.printDevelopmentSeconds = p.optInt("printDevelopmentSeconds", 0)
         if (p.requestsBuiltInPrint()) s.digitalIntermediate = false
 
         p.optJSONObject("io")?.let { io ->

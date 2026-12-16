@@ -245,9 +245,9 @@
     <string name="editor_wb_warmth_tooltip">调整图像冷暖。正值 = 更暖；0 = 关闭。适用于所有源文件。</string>
     <string name="editor_wb_tint">色调</string>
     <string name="editor_wb_tint_tooltip">绿色 ↔ 品红。正值 = 品红，负值 = 绿色；0 = 关闭。</string>
-    <string name="editor_wb_balance_to_stock">匹配胶片白平衡</string>
-    <string name="editor_wb_balance_tungsten">这是灯光型胶片，因此日光场景会呈蓝色 — 这是真实的胶片特性。开启后，会将输入调暖至胶片的参考光源，使色彩中性，类似于在镜头上安装 85 滤镜。</string>
-    <string name="editor_wb_balance_daylight">虚拟 85 滤镜 — 将输入调暖至灯光型胶片的参考光源，使色彩中性。此胶片为日光型（已呈中性），所以在此无效果。</string>
+    <string name="editor_wb_balance_to_stock">琥珀色滤镜</string>
+    <string name="editor_wb_balance_tungsten">灯光片已有参考白点。额外加暖可能让绿色偏黄，想从中性起步时请关闭。</string>
+    <string name="editor_wb_balance_daylight">琥珀色滤镜仅作用于灯光片，对当前日光片无影响。</string>
     <string name="editor_wb_raw_heading">RAW 相机白平衡（会重新解码文件）：</string>
     <string name="editor_wb_camera">相机白平衡</string>
     <string name="editor_wb_reset_as_shot">重置为相机 / 拍摄时白平衡</string>

@@ -100,6 +100,7 @@ class PerfR6Test {
             override var previewMaxSizeAuto = true
             override var draftRenderMaxPx = 384
             override var draftRenderAuto = true
+            override var defaultColourIntent = ColourIntent.CLASSIC
             override var defaultFilmProfile = ""
             override var defaultPrintProfile = ""
             override var exportFormat = ExportFormat.PNG

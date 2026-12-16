@@ -29,4 +29,17 @@
     <string name="diag_photo_after">Après enregistrement · hors total</string>
     <string name="diag_photo_seconds">%1$s s</string>
     <string name="diag_photo_pixels">%1$d × %2$d</string>
+    <string name="diag_route_edge">Grand côté demandé</string>
+    <string name="diag_route_uncapped">Sans limite</string>
+    <string name="diag_route_request">Demande · rendu / bruit</string>
+    <string name="diag_route_gpu">GPU demandé</string>
+    <string name="diag_route_cpu">CPU Fast · exposition / développement / grain</string>
+    <string name="diag_route_film">GPU · film</string>
+    <string name="diag_route_halo">GPU · halo</string>
+    <string name="diag_route_dir">GPU · diffusion entre couches</string>
+    <string name="diag_route_idle">Aucun essai</string>
+    <string name="diag_route_note">Étapes mesurées uniquement. GPU : opérations réussies / tentatives. Un même rendu peut utiliser le CPU et le GPU. Une mesure absente ne vaut pas zéro.</string>
+    <string name="diag_route_unknown">Aucun compteur pour ce rendu. Les réglages ne suffisent pas à identifier le processeur utilisé.</string>
+    <string name="diag_pair_title">Deux rendus de la même photo</string>
+    <string name="diag_pair_note">Durée de deux rendus consécutifs jusqu’à leur enregistrement dans la galerie. Seul le mode demandé, Fast ou Exact, a changé. Le cache et la température du téléphone peuvent influer sur ces durées.</string>
 </resources>

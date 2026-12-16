@@ -121,14 +121,17 @@ internal fun SpProcessTabs(
     onSegmentOrigin: (SpStage, SpOrigin) -> Unit = { _, _ -> },
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
-    val stages = SpStage.entries
+    val simple = LocalEditorWorkspace.current?.simple == true
+    val stages = if (simple) simpleStages else SpStage.entries
+    // Simple reorders and omits stages. Its segment index is NOT an enum ordinal.
+    val selectedIndex = stage?.let { stages.indexOf(it).takeIf { index -> index >= 0 } }
     val glass = LocalStudioChrome.current.glass
     val colors = MaterialTheme.colorScheme
     val currentSelect by rememberUpdatedState(onSelect)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
     val textStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-    val labels = stages.map { spS(it.shortRes) }
+    val labels = stages.map { spS(it.labelOnDesk(simple, short = true)) }
     val measurer = rememberTextMeasurer()
     val labelSizes = remember(labels, density, measurer) {
         labels.map { measurer.measure(it, textStyle, maxLines = 1).size }
@@ -136,6 +139,7 @@ internal fun SpProcessTabs(
     val inline = with(density) { labelSizes.maxOf { it.height }.toDp() > 25.dp }
     val minWidth = with(density) { labelSizes.maxOf { it.width }.toDp() } + if (inline) 44.dp else 14.dp
     val scroll = rememberScrollState()
+    val spring = remember(stages) { PageSpring() }
     // The segment under the finger while tracking (the moving lens), else null.
     var tracking by remember { mutableStateOf<Int?>(null) }
     // The continuous coordinate is read only in draw. Selecting a different film stage
@@ -147,10 +151,10 @@ internal fun SpProcessTabs(
         if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(if (dragging) 70 else 120),
         label = "scrubFollow",
     )
-    val hover = tracking.takeIf { enabled }
-    val lensIndex = hover ?: stage?.ordinal
+    val hover = (spring.page ?: tracking).takeIf { enabled }
+    val lensIndex = hover ?: selectedIndex
     // Keep the last lens position while closing. A new press positions it under the finger.
-    var lastLens by remember { mutableStateOf(stage?.ordinal ?: 0) }
+    var lastLens by remember { mutableStateOf(selectedIndex ?: 0) }
     LaunchedEffect(lensIndex) {
         if (lensIndex != null) lastLens = lensIndex
     }
@@ -163,7 +167,7 @@ internal fun SpProcessTabs(
     val lensScale = animateFloatAsState(
         // C05: with no stage open the lens shrinks away into its segment instead of vanishing
         // in one frame (it used to flash and pop when the panel collapsed).
-        when { hover != null -> 1.06f; lensIndex == null -> 0.72f; else -> 1f },
+        when { reduceMotion -> 1f; hover != null -> 1.06f; lensIndex == null -> 0.72f; else -> 1f },
         if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(0.001f), label = "lensScale",
     )
     val lensVisible = lensIndex != null
@@ -174,6 +178,7 @@ internal fun SpProcessTabs(
     BoxWithConstraints(
         modifier
             .fillMaxWidth().height(SpDesign.tabsHeight)
+            .pullReadout(spring, labels, reduceMotion)
             .spChromeSurface(radius = 28.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
     ) {
@@ -184,14 +189,14 @@ internal fun SpProcessTabs(
         val viewport = constraints.maxWidth
         if (scrollable) {
             LaunchedEffect(stage, viewport, segW, reduceMotion) {
-                if (stage == null) return@LaunchedEffect
-                val target = with(density) { (segW * (stage.ordinal + .5f)).roundToPx() } - viewport / 2
+                if (selectedIndex == null) return@LaunchedEffect
+                val target = with(density) { (segW * (selectedIndex + .5f)).roundToPx() } - viewport / 2
                 if (reduceMotion) scroll.scrollTo(target.coerceAtLeast(0))
                 else scroll.animateScrollTo(target.coerceAtLeast(0), SpMotion.smooth028(.5f))
             }
         }
         val gestures = if (scrollable) Modifier.horizontalScroll(scroll) else Modifier
-            .pointerInput(enabled, rtl) {
+            .pointerInput(enabled, rtl, simple) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
@@ -232,8 +237,14 @@ internal fun SpProcessTabs(
                     }
                 }
             }
-        Box(Modifier.fillMaxSize().then(gestures)) {
-            val pitch = with(density) { if (scrollable) segW.roundToPx().toFloat() else segW.toPx() }
+        val pitch = with(density) { if (scrollable) segW.roundToPx().toFloat() else segW.toPx() }
+        Box(
+            Modifier.fillMaxSize().elasticPages(
+                spring, stages.size, selectedIndex, enabled, pitch,
+                scroll = { if (scrollable) scroll.value else 0 },
+                choose = { currentSelect(stages[it]) },
+            ).then(gestures),
+        ) {
             Row(
                 Modifier.fillMaxHeight().then(if (scrollable) Modifier else Modifier.fillMaxWidth())
                     .selectableGroup()
@@ -241,16 +252,17 @@ internal fun SpProcessTabs(
                         segment = segW,
                         positionPx = {
                             val at = lensPos.value
-                            pitch * (at + (contact.floatValue - at) * follow.value)
+                            pitch * (at + (contact.floatValue - at) * if (spring.page == null) follow.value else 0f)
                         },
                         opacity = { lensAlpha.value }, expansion = { lensScale.value },
+                        tension = { if (reduceMotion) androidx.compose.ui.geometry.Offset.Zero else spring.tension() },
                     ),
             ) {
-                for (s in stages) {
+                for ((index, s) in stages.withIndex()) {
                     val press = remember { MutableInteractionSource() }
                     val focused by press.collectIsFocusedAsState()
                     val active = s == stage
-                    val highlighted = lensIndex == s.ordinal
+                    val highlighted = lensIndex == index
                     val color = androidx.compose.animation.animateColorAsState(
                         when {
                             !glass -> if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
@@ -271,7 +283,7 @@ internal fun SpProcessTabs(
                                 interactionSource = press, indication = if (glass) null else LocalIndication.current,
                                 onClick = commit,
                             )
-                            .semantics { contentDescription = s.title }
+                            .semantics { contentDescription = spS(s.labelOnDesk(simple)) }
                     } else {
                         // Wide rail uses one pointer gesture, so provide an explicit keyboard
                         // target and accessibility click rather than a second pointer recognizer.
@@ -286,7 +298,7 @@ internal fun SpProcessTabs(
                             }
                             .focusable(enabled, press)
                             .semantics {
-                                contentDescription = s.title
+                                contentDescription = spS(s.labelOnDesk(simple))
                                 selected = active
                                 role = Role.Tab
                                 if (enabled) onClick { commit(); true } else disabled()
@@ -307,7 +319,7 @@ internal fun SpProcessTabs(
                         }
                         val label: @Composable () -> Unit = {
                             BasicText(
-                                labels[s.ordinal], style = textStyle, color = ColorProducer { color.value },
+                                labels[index], style = textStyle, color = ColorProducer { color.value },
                                 modifier = Modifier.clearAndSetSemantics {}, maxLines = 1,
                             )
                         }

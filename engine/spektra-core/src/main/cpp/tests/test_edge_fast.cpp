@@ -1,5 +1,6 @@
 // Physical-gate Fast print regressions. SPDX-License-Identifier: GPL-3.0-or-later
 #include "spektra.h"
+#include "kernels/gaussian.h"
 #include "runtime/stage_timer.h"
 #include "model/film_reference.h"
 #include "model/overscan.h"
@@ -23,6 +24,52 @@ void check(bool ok, const char* what) {
     if (!ok) { std::fprintf(stderr, "FAIL: %s\n", what); std::exit(1); }
 }
 
+// Exercise every remainder, signed weights, odd row starts and the same
+// 6K stride as the photo sweep. Compare to the independent scalar IIR, not
+// another call to the packed code. Feedback is double, intermediate storage
+// and the final multiply-add may round differently.
+void back_reflection_lobes() {
+    constexpr float sentinel = 36.75f;
+    double peak = 0;
+    for (int width : {1, 2, 3, 4, 5, 6, 7, 8, 255, 256, 259, 5856}) {
+        for (int height : {1, 3, 4, 5, 6, 7, 16}) {
+            const size_t n = size_t(width) * height;
+            std::vector<float> source(n + 2, sentinel);
+            for (size_t i = 0; i < n; ++i)
+                source[i + 1] = i % 103 == 9 ? 9.0f : float(int(i * 197 % 503) - 20) / 321.f;
+            const auto original = source;
+            for (float sigma : {3.f, 6.77f, 183.81f, 500.f}) {
+                const double weight = sigma < 10.f ? .037 : -.194;
+                std::vector<float> reference = source;
+                spk::gaussian_blur_plane(reference.data() + 1, width, height, sigma);
+                std::vector<float> out(n + 2, .15f), work(n + 2, sentinel);
+                spk::fast::yvv_add(source.data() + 1, out.data() + 1, work.data() + 1,
+                                   width, height, sigma, weight);
+                check(work.front() == sentinel && work.back() == sentinel &&
+                      out.front() == .15f && out.back() == .15f && source == original,
+                      "back-reflection additive plane bounds");
+                for (size_t i = 1; i <= n; ++i) {
+                    const double expected = .15f + weight * reference[i];
+                    check(std::isfinite(out[i]), "finite back-reflection");
+                    peak = std::max(peak, std::abs(expected - out[i]));
+                }
+            }
+        }
+    }
+    std::printf("YvV additive vs independent IIR: peak %.9g\n", peak);
+    check(peak < 1.e-5, "back-reflection feedback and transpose");
+}
+
+// The Android ISA check links just the real convolution kernels, without
+// a package, storage, JNI, or the much larger end-to-end print fixture.
+#ifdef SPK_HALO_FEEDBACK_ONLY
+}  // namespace
+
+int main() {
+    back_reflection_lobes();
+    return 0;
+}
+#else
 double compare(const Output& a, const Output& b) {
     check(a.width == b.width && a.height == b.height && a.data && b.data, "output geometry");
     double peak = 0;
@@ -68,6 +115,108 @@ void camera(const std::string& root) {
         }
     }
     std::printf("%d gate/seed combinations match full SDF\n", cases);
+}
+
+// A high-resolution virtual negative in a slim column keeps the working set
+// small. Source pixels are 5.97 μm apart => the +4 EV feather grid has a
+// five-row cadence. Two different band budgets can't both land on that grid.
+// Exercise both entry points; compare each to its own one-piece Exact output.
+void exact_headroom(spk_engine* engine) {
+    constexpr int w = 72, h = 3631;
+    std::vector<float> pixels(w * h * 3);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const int a = (x * 3 + y * 11) % 73;
+            const float gain = a < 22 ? 1.f : (a < 45 ? .64f : .033f);
+            for (int c = 0; c < 3; ++c)
+                pixels[(y * w + x) * 3 + c] = gain * (1.f - .021f * c);
+        }
+    }
+    spk_image input{pixels.data(), w, h, SPK_CS_PROPHOTO};
+    spk_params p{};
+    spk_default_params(&p);
+    p.film_profile = "cinestill_800t";
+    p.print_profile = "kodak_2383";
+    p.film_format_mm = .00597f * h;
+    p.disable_buffer_memos = p.extended_dynamic_range = 1;
+    p.fast_render = p.auto_exposure = p.grain_active = 0;
+    p.glare_active = p.print_glare_active = 0;
+    p.halation_active = 1;
+    p.halation_headroom_ev = 4;
+    p.gpu_export = SPK_GPU_EXPORT_OFF;
+    p.allow_gpu_scan = 0;
+    for (int direct : {0, 1}) {
+        p.scan_film = direct;
+        Output whole;
+        spk_set_band_render_limits(0, 0);
+        const auto before = spk_band_render_bands();
+        check(spk_simulate(engine, &input, &p, &whole) == SPK_OK && whole.data, "whole Exact 800T");
+        check(spk_band_render_bands() == before, "one-piece Exact reference");
+        for (int budget : {3131, 3133}) {
+            spk_set_band_render_limits(1, w * budget);
+            Output split;
+            const auto start = spk_band_render_bands();
+            check(spk_simulate(engine, &input, &p, &split) == SPK_OK && split.data, "banded Exact 800T");
+            const auto count = spk_band_render_bands() - start;
+            check(count >= 3, "nontrivial Exact partition");
+            const double peak = compare(whole, split);
+            std::printf("Exact 800T direct=%d rows=%d bands=%llu peak=%.9g\n",
+                        direct, budget, static_cast<unsigned long long>(count), peak);
+            check(peak < 0.0005, "Exact headroom cells are anchored to source rows");
+        }
+    }
+    spk_set_band_render_limits(0, 0);
+}
+
+// Without a physical gate, a +4 EV print still needs the real 800T PSF.
+// Only exposure is shared, not the output. Compare the old low-cap pass,
+// the whole-frame reference and a retry after cancellation.
+void plain_print(spk_engine* engine, const spk_image& in) {
+    spk_params p{};
+    p.film_profile = "cinestill_800t";
+    p.print_profile = "kodak_2383";
+    spk_default_params(&p);
+    p.disable_buffer_memos = p.fast_render = p.extended_dynamic_range = 1;
+    p.gpu_export = SPK_GPU_EXPORT_OFF;
+    p.allow_gpu_scan = 0;
+    p.grain_active = p.glare_active = p.print_glare_active = 0;
+    p.halation_active = 1;
+    p.halation_headroom_ev = 4;
+    p.film_format_mm = 35;
+    auto render = [&](Output& out) {
+        check(spk_simulate(engine, &in, &p, &out) == SPK_OK && out.data, "plain simulate");
+        return spk::stage_timing_snapshot().edge;
+    };
+    for (const float boost : {0.f, .6f}) {
+        p.halation_boost_ev = boost;
+        Output whole, narrow, shared;
+        spk_set_band_render_limits(0, 0);
+        render(whole);
+        spk_set_band_render_limits(1, 220000);
+        spk_set_whole_frame_pixel_limit(1);
+        check(!render(narrow).shared, "low memory disables shared exposure");
+        spk_set_whole_frame_pixel_limit(0);
+        const auto start = spk_band_render_bands();
+        const auto work = render(shared);
+        const auto count = spk_band_render_bands() - start;
+        const double delta = compare(whole, shared);
+        const double legacy = compare(narrow, shared);
+        std::printf("plain %.1f boost, bands=%llu shared=%d, whole=%g narrow=%g\n",
+                    boost, static_cast<unsigned long long>(count), int(work.shared), delta, legacy);
+        check(count >= 2 && work.shared == 1, "one plain headroom exposure");
+        check(delta < .002 && legacy < .002, "plain Fast parity");
+        if (boost == 0) continue;
+        Output interrupted, retry;
+        auto before = spk_band_render_bands();
+        const auto rc = spk_simulate_cancellable(engine, &in, &p, &interrupted, [](void* ctx) {
+            return spk_band_render_bands() > *static_cast<decltype(before)*>(ctx) ? 1 : 0;
+        }, &before);
+        check(rc == SPK_ERR_CANCELLED && !interrupted.data && !interrupted.width && !interrupted.height,
+              "no deferred tail published on cancellation");
+        render(retry);
+        check(compare(shared, retry) == 0, "plain shared retry");
+    }
+    spk_set_band_render_limits(0, 0);
 }
 
 void edge(spk_engine* engine, const spk_image& in, const char* format) {
@@ -205,9 +354,11 @@ void edge(spk_engine* engine, const spk_image& in, const char* format) {
 
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
+    back_reflection_lobes();
     camera(argv[1]);
     spk_engine* engine = nullptr;
     check(spk_engine_create(argv[1], &engine) == SPK_OK, "engine open");
+    exact_headroom(engine);
     // Flat sky, clipped lamps on black, alternating high-contrast detail.
     constexpr int w = 768, h = 576;
     std::vector<float> pixels(w * h * 3);
@@ -219,8 +370,10 @@ int main(int argc, char** argv) {
             for (int c = 0; c < 3; ++c) pixels[(y * w + x) * 3 + c] = v;
         }
     }
+    plain_print(engine, {pixels.data(), w, h, SPK_CS_PROPHOTO});
     edge(engine, {pixels.data(), w, h, SPK_CS_PROPHOTO}, "120_645");
     edge(engine, {pixels.data(), h, w, SPK_CS_PROPHOTO}, "135");
     spk_engine_destroy(engine);
     std::puts("test_edge_fast: ALL OK");
 }
+#endif  // SPK_HALO_FEEDBACK_ONLY

@@ -4,6 +4,8 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.engine.CinemaDevelopment
+
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.look.*
@@ -13,6 +15,18 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.CoroutineScope
+
+internal data class ProfileInspection(val asset: String, val title: String)
+
+/** Same profile resolution for the classic panel, phone stages and both desks. */
+internal fun ParamsState.profileInspection(ctx: Context, paper: Boolean): ProfileInspection {
+    val clock = if (paper) CinemaDevelopment.PRINT else CinemaDevelopment.FILM
+    val id = if (paper) printProfile else filmProfile
+    val time = if (paper) printDevelopmentSeconds else filmDevelopmentSeconds
+    val title = StockCatalog.displayName(ctx, id) +
+        if (id == clock.stock) " · ${clock.developer} ${clock.label(time)}" else ""
+    return ProfileInspection(clock.asset(id, time), title)
+}
 
 /**
  * The Film & print (simulation) panel with its stock-change callbacks: the snackbar that
@@ -61,17 +75,13 @@ internal fun EditorSimulationPanel(
         filmStripPaused = previewBusy,
         onOpenFilmCurves = {
             checkpointEditorSession()
-            onOpenFilmCurves(
-                state.filmProfile,
-                StockCatalog.displayName(ctx, state.filmProfile),
-            )
+            val curve = state.profileInspection(ctx, paper = false)
+            onOpenFilmCurves(curve.asset, curve.title)
         },
         onOpenPrintCurves = {
             checkpointEditorSession()
-            onOpenPrintCurves(
-                state.printProfile,
-                StockCatalog.displayName(ctx, state.printProfile),
-            )
+            val curve = state.profileInspection(ctx, paper = true)
+            onOpenPrintCurves(curve.asset, curve.title)
         },
         onFilmProfileChange = { id ->
             val oldFilm = state.filmProfile

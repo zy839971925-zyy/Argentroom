@@ -23,7 +23,11 @@ internal sealed interface ExportReading {
         val toSaveMs: Long,
         val afterSaveMs: Long,
         val steps: List<Section>,
+        val proof: ExportRouteProof? = null,
+        val consecutive: PairTiming? = null,
     ) : ExportReading
+
+    data class PairTiming(val fastMs: Long, val exactMs: Long)
 
     data class Pixels(val width: Int, val height: Int)
     data class Section(val part: Part, val ms: Long)
@@ -39,23 +43,37 @@ internal class ExportReadingSlot {
     private val current = MutableStateFlow<ExportReading?>(null)
     val value: StateFlow<ExportReading?> = current.asStateFlow()
 
-    fun begin(singlePhoto: Boolean) {
+    private var previous: FreshExport? = null
+
+    @Synchronized fun begin(singlePhoto: Boolean) {
+        if (!singlePhoto || current.value !is ExportReading.Saved) previous = null
         current.value = if (singlePhoto) ExportReading.Running else null
     }
 
-    fun complete(outcome: ExportTerminalOutcome, saved: ExportReading.Saved?) {
+    @Synchronized fun complete(
+        outcome: ExportTerminalOutcome,
+        saved: ExportReading.Saved?,
+        seal: ExportPairSeal? = null,
+    ) {
+        if (current.value != ExportReading.Running) return
+        val fresh = if (outcome is ExportTerminalOutcome.Success && saved != null) FreshExport.from(seal, saved) else null
         val terminal = when (outcome) {
-            is ExportTerminalOutcome.Success -> saved ?: ExportReading.SavedWithoutTiming
+            is ExportTerminalOutcome.Success -> saved?.let {
+                val pairing = fresh?.compare(previous)
+                if (it.consecutive == pairing) it else it.copy(consecutive = pairing)
+            } ?: ExportReading.SavedWithoutTiming
             is ExportTerminalOutcome.Cancelled -> ExportReading.Cancelled
             is ExportTerminalOutcome.Failure -> {
                 if (outcome.cause is ExportReconciliationPendingException) ExportReading.Unconfirmed
                 else ExportReading.Failed
             }
         }
-        current.compareAndSet(ExportReading.Running, terminal)
+        previous = fresh
+        current.value = terminal
     }
 
-    fun clear() {
+    @Synchronized fun clear() {
+        previous = null
         current.value = null
     }
 }

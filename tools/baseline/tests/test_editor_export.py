@@ -87,5 +87,67 @@ class EditorExportTest(unittest.TestCase):
                     self.assertNotIn(raw, log.getvalue())
 
 
+    def test_explicit_long_edge_never_replaces_render_dimensions(self):
+        text = report(sample(12).replace("longEdge=0", "longEdge=3840"))
+        with self.assertRaises(gate.InvalidReport):
+            self.check(text)
+        with self.assertRaises(gate.InvalidReport):
+            gate.check(text, "3840x2560", "PNG", "800t", selected_edge=3840)
+        t = gate.check(text, "6000x4000", "PNG", "800t", selected_edge=3840)
+        self.assertEqual(3840, t["requestedEdge"])
+        self.assertNotIn("outputWidth", t)
+        for edge in (1, -1, 65536):
+            with self.assertRaises(gate.InvalidReport):
+                gate.check(text, "6000x4000", "PNG", "800t", selected_edge=edge)
+
+    def test_exact_render_does_not_imply_noise_setting(self):
+        text = report(sample(5).replace("fastRender=true", "fastRender=false"))
+        with self.assertRaises(gate.InvalidReport):
+            self.check(text)
+        with self.assertRaises(gate.InvalidReport):
+            gate.check(text, "6000x4000", "PNG", "800t", renderer="exact", noise="exact")
+        t = gate.check(text, "6000x4000", "PNG", "800t", renderer="exact")
+        self.assertEqual(t["toGallery"], 15000)
+
+    def test_backend_identity_not_a_gpu_request(self):
+        def annotated(n, counters, pid=91):
+            text = sample(n)
+            i = text.rfind("12-10")
+            return text[:i] + line(f"export engine id={n+37} ms {counters}", pid) + text[i:]
+
+        counters = ("fast_film=exp2/dev4/grain6 gpu_film=ok1/calls4/first:grain:declined "
+                    "gpu_halation=fallback/declined/bands4/up0.6/gpu0.3/down1.1/calls4/eng2/sum6.0 "
+                    "gpu_dir=engaged/-/bands1/up0.0/gpu0.1/down1.1/calls1/eng1/sum1.2 "
+                    "gpu_submits=121 gpu_scan=calls7/slices9/up1MB gpu_fft=calls2/tiles7/n64")
+        events = annotated(4, counters) + annotated(7, "gpu_submits=3")
+        first = gate.check(report(events), "6000x4000", "PNG", "800t", 4, routes=True)
+        self.assertEqual((1, 4, 2, 6), (first["gpuFilmOK"], first["gpuFilmCalls"],
+                                         first["gpuHaloOK"], first["fastGrain"]))
+        self.assertEqual((7, 2, 1), (first["gpuScanCalls"], first["gpuFftCalls"], first["gpuDirOK"]))
+        last = gate.check(report(events), "6000x4000", "PNG", "800t", routes=True)
+        self.assertEqual(last["gpuSubmits"], 3)
+        self.assertNotIn("gpuFilmOK", last)
+        for invalid in (sample(4), annotated(7, counters) + sample(8),
+                        annotated(7, counters, 72), annotated(7, "no counters"),
+                        annotated(7, counters + " gpu_scan=duplicate"),
+                        annotated(7, counters.replace("ok1", "ok5")),
+                        annotated(7, counters.replace("eng2", "eng5")),
+                        annotated(7, "gpu_submits=-1"), annotated(7, "gpu_submits=4294967296"),
+                        annotated(7, counters + " " + "a" * 1900)):
+            with self.assertRaises(gate.InvalidReport):
+                gate.check(report(invalid), "6000x4000", "PNG", "800t", routes=True)
+        self.assertEqual(15000, self.check(report(annotated(4, "no counts")))["toGallery"])
+
+    def test_rejects_stale_or_duplicate_engine_summary(self):
+        e = line("export engine id=7 ms gpu_submits=3")
+        data = sample(1)
+        for invalid in (e + data, data + e, data[:data.rfind("12-10")] + e + e + data[data.rfind("12-10"):]):
+            with self.assertRaises(gate.InvalidReport):
+                gate.check(report(invalid), "6000x4000", "PNG", "800t", routes=True)
+        with self.assertRaises(gate.InvalidReport):
+            gate.check(report(data + e + line("process start") + data),
+                       "6000x4000", "PNG", "800t", routes=True)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 /*
- * Argentroom for Android — NDK bridge for private, opaque sRGB bitmap inputs. GPLv3.
+ * Argentroom for Android — NDK bridge for private, opaque profiled RGB8 bitmap inputs. GPLv3.
  */
 #pragma once
 

@@ -51,13 +51,15 @@ internal data class SpStock(
     val isExperimental: Boolean,
     val speedLabel: String?,
     val targetPrint: String?,
+    val labGrade: String? = null,
 ) {
     val isFilm: Boolean get() = !isPaper
     /** packagingArtworkURL: Portra 800 pushes reuse the Portra 800 box. */
     val coverAsset: String
-        get() = "silverphase/covers/" + (if (id == "kodak_portra_800_push1" || id == "kodak_portra_800_push2") "kodak_portra_800" else id) + ".webp"
+        get() = if (isExperimental && labGrade != null) LAB_ART + id else "silverphase/covers/" + (if (id == "kodak_portra_800_push1" || id == "kodak_portra_800_push2") "kodak_portra_800" else id) + ".webp"
     val kindLabel: String
         get() = when {
+            isMonochrome && isPositive -> spS(R.string.sp_kind_mono) + " · " + spS(R.string.sp_kind_positive)
             isMonochrome -> spS(R.string.sp_kind_mono)
             isPaper -> spS(R.string.sp_kind_paper)
             isPositive -> spS(R.string.sp_kind_positive)
@@ -89,6 +91,7 @@ internal object SpCatalog {
                 isPositive = o.optString("type") == "positive",
                 isMonochrome = o.optString("channelModel") == "bw",
                 isExperimental = o.optBoolean("experimental", false),
+                labGrade = o.optString("labGrade").takeIf { it == "B" || it == "C" || it == "D" },
                 speedLabel = speed,
                 targetPrint = o.optString("targetPrint").takeIf { !o.isNull("targetPrint") && it.isNotBlank() },
             )
@@ -96,7 +99,7 @@ internal object SpCatalog {
     }.getOrDefault(emptyList())
 
     fun stock(ctx: Context, id: String): SpStock? = all(ctx).firstOrNull { it.id == id }
-    fun films(ctx: Context): List<SpStock> = all(ctx).filter { it.isFilm && !it.isExperimental }
+    fun films(ctx: Context): List<SpStock> = all(ctx).filter { it.isFilm && (!it.isExperimental || it.labGrade != null) }
     fun papers(ctx: Context): List<SpStock> = all(ctx).filter { it.isPaper }
 }
 
@@ -127,9 +130,9 @@ internal class SpMaterialMemory(ctx: Context) {
 }
 
 internal enum class SpMaterialFilter(@androidx.annotation.StringRes val titleRes: Int) {
-    ALL(R.string.sp_filter_all), POSITIVE(R.string.sp_filter_positive), NEGATIVE(R.string.sp_filter_negative),
+    ALL(R.string.sp_filter_all), EXPERIMENTAL(R.string.lab_group),
+    POSITIVE(R.string.sp_filter_positive), NEGATIVE(R.string.sp_filter_negative),
     MONOCHROME(R.string.sp_filter_mono), DAYLIGHT(R.string.sp_daylight), TUNGSTEN(R.string.sp_tungsten),
-    EXPERIMENTAL(R.string.sp_filter_experimental),
     FAVORITES(R.string.sp_filter_favorites), RECENT(R.string.sp_filter_recent);
     val title: String get() = spS(titleRes)
 
@@ -183,6 +186,10 @@ internal object SpCovers {
 
 @Composable
 internal fun SpCover(asset: String?, fallback: SpGlyph, modifier: Modifier, reqWidth: androidx.compose.ui.unit.Dp = 112.dp) {
+    if (asset != null && asset.startsWith(LAB_ART)) {
+        SpLabArtwork(asset.removePrefix(LAB_ART), modifier)
+        return
+    }
     val ctx = LocalContext.current.applicationContext
     val reqPx = with(androidx.compose.ui.platform.LocalDensity.current) { reqWidth.roundToPx() }
     val request = asset?.let { spCoverKey(it, reqPx) }
@@ -210,8 +217,13 @@ internal fun SpStock.balanceLabel(entry: StockEntry?): String? = when {
     else -> null
 }
 
-internal fun SpStock.mediumAndSpeed(entry: StockEntry?): String =
+internal fun SpStock.mediumLabel(entry: StockEntry?): String =
     if (isPaper && entry?.kind == "print_film") spS(R.string.studio_print_film) else subtitle
+
+internal fun SpStock.mediumAndSpeed(entry: StockEntry?): String {
+    val medium = mediumLabel(entry)
+    return evidence()?.let { "Film Lab · $it · $medium" } ?: medium
+}
 
 private data class SpMaterialCard(
     val name: String,
@@ -222,6 +234,8 @@ private data class SpMaterialCard(
 
 /** What the phone panels need from the editor to read and change the materials. */
 internal interface SpMaterialHost {
+    /** Inspect the active stock, including its actual development time, without making an edit. */
+    val showProfile: ((paper: Boolean) -> Unit)? get() = null
     val filmId: String
     val printId: String
     val scanFilm: Boolean
@@ -324,4 +338,5 @@ internal fun SpPhoneMaterialModule(
             }
         }
     }
+    if (output == StockOutput.PRINT) stock?.modelNote()?.let { SpHelp(it) }
 }

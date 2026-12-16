@@ -13,7 +13,6 @@ import com.argentroom.app.settings.*
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.graphics.Bitmap
 import android.view.OrientationEventListener
 import android.view.Surface
 import androidx.camera.core.ImageCapture
@@ -29,7 +28,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.abs
-import kotlin.math.max
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
@@ -48,6 +46,9 @@ internal class SpCameraPrefs(context: Context) {
     var grid: GridMode
         get() = GridMode.entries.firstOrNull { it.name == p.getString("grid", null) } ?: GridMode.OFF
         set(v) = p.edit { putString("grid", v.name) }
+    var square: Boolean
+        get() = p.getBoolean("square", false)
+        set(v) = p.edit { putBoolean("square", v) }
     var level: Boolean
         get() = p.getBoolean("level", false)
         set(v) = p.edit { putBoolean("level", v) }
@@ -122,16 +123,6 @@ internal fun formatZoom(ratio: Float): String {
     val r = (ratio * 10f).let { kotlin.math.round(it) } / 10f
     val text = if (r == r.toInt().toFloat()) r.toInt().toString() else String.format(Locale.ROOT, "%.1f", r)
     return text.removePrefix("0") + "\u00D7"
-}
-
-internal fun scaleToEdge(src: Bitmap, edge: Int): Bitmap {
-    val scale = edge.toFloat() / max(src.width, src.height)
-    if (scale >= 1f) return src
-    val out = Bitmap.createScaledBitmap(
-        src, max(1, (src.width * scale).toInt()), max(1, (src.height * scale).toInt()), true,
-    )
-    if (out !== src) src.recycle()
-    return out
 }
 
 internal suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider =

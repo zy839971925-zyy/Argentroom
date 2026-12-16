@@ -43,6 +43,25 @@ class SpCameraFilmFormatTest {
     }
 
     @Test
+    fun squareMasksOnlyTheDevelopedFrameAndRechecksAfterDecode() {
+        val state = ParamsState()
+        applyCameraFilmFormat(state, null)
+        assertTrue(!state.crop)
+        applyCameraFilmFormat(state, null, square = true)
+        assertEquals(.75f to .75f, state.cropSize)
+        for ((w, h) in listOf(3024 to 4032, 6400 to 3600, 4031 to 3025, 6016 to 4016, 2048 to 2048)) {
+            applyCameraFilmFormat(state, w.toFloat() / h, square = true)
+            assertEquals(w != h, state.crop)
+            val box = com.argentroom.app.render.engineCropBox(w, h, state.cropCenter, state.cropSize)
+            assertEquals(minOf(w, h), box.width)
+            assertEquals(box.width, box.height)
+            assertTrue(kotlin.math.abs(2 * box.x0 + box.width - w) <= 2)
+            assertTrue(kotlin.math.abs(2 * box.y0 + box.height - h) <= 2)
+            assertEquals(cameraFilmFormatMm(w.toFloat() / h), state.filmFormatMm, 1e-5f)
+        }
+    }
+
+    @Test
     fun cameraEditSetsTheFormatOnTheState() {
         val state = ParamsState()
         assertEquals("precondition: the editor default is a 35 mm frame", 35f, state.filmFormatMm, 1e-4f)

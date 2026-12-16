@@ -69,7 +69,7 @@ struct HalationParams {
     // maximum (kHeadroomClipFromEv -1 .. kHeadroomClipToEv -0.25) and
     // headroom_from_ev .. headroom_to_ev over mid-grey 0.184.
     bool back_reflection = false;
-    // Fast bands only: first source row BEFORE any film-edge transform.
+    // Banded routes: first source row BEFORE any film-edge transform.
     // Anchors the headroom feather cells to a single full-frame grid.
     int headroom_source_y0 = 0;
     // Silverphase HalationParams::base_thickness_um. With back_reflection the

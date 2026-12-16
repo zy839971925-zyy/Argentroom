@@ -81,6 +81,10 @@ int main(int argc, char** argv) {
         // the scanning hook does, then compare against the oracle output.
         spk::compress_rgb_cam16ucs_chroma(rgb.data(), npix, space, t, l, p);
         for (size_t i = 0; i < rgb.size(); ++i) {
+            if (!std::isfinite(rgb[i]) || !std::isfinite(expected[i])) {
+                std::fprintf(stderr, "nonfinite CAM case %d channel %zu\n", c, i);
+                return 1;
+            }
             double d = std::fabs(rgb[i] - expected[i]);
             if (d > max_abs) { max_abs = d; worst_case = c; }
         }
@@ -130,6 +134,28 @@ int main(int argc, char** argv) {
         }
         chk(probe_max <= 1e-9, "compress_rgb_cam16ucs_chroma matches the oracle probes");
         std::printf("    probe max_abs=%.3e\n", probe_max);
+    }
+
+    // Regression: finite dark saturated pixels can cross the CAM16-UCS log
+    // domain. This stage precedes output clipping, but must never emit NaN.
+    {
+        double rgb[] = {-0.0528003615140915, -0.0921180438995361, 0.295391778945923,
+                        -0.0640656542778015, -0.0754716497659683, 0.58739668905735};
+        spk::compress_rgb_cam16ucs_chroma(rgb, 2, 0, 0.0, 1.0, 6.0);
+        bool finite = true;
+        for (double channel : rgb)
+            finite = finite && std::isfinite(channel);
+        chk(finite, "undefined UCS chroma resolves to a finite achromatic point");
+    }
+
+    // Negative scanner luminance must not create a hot pixel in a later blur.
+    // Preserve the signed golden above for the standalone math API.
+    {
+        double rgb[] = {0.13631447, -0.09460359, -0.00769451, -0.3, -0.2, -0.1};
+        spk::compress_rgb_cam16ucs_scan(rgb, 2, 0, 0.0, 1.0, 6.0);
+        bool black = true;
+        for (double channel : rgb) black = black && channel == 0;
+        chk(black, "sub-black scan cannot seed an unsharp flare");
     }
 
     std::printf("%s\n", g_fail == 0 ? "ALL PASS" : "FAIL");

@@ -37,14 +37,16 @@ enum class ColorSpace { SRGB, ADOBE_RGB, PROPHOTO, REC2020, ACES2065_1, LINEAR_S
 enum class OutputGamutCompress { LEGACY_CLIP, OFF, ACES_RGC, OKLCH, OKLRAB, JZAZBZ, CAM16UCS }
 
 /**
- * Input gamut compression algorithm (opt-in, default-off). Ordinals MUST match the C++
+ * Input gamut compression algorithm (opt-in, default-off). Wire IDs match the C++
  * enum class InputGamutCompress:
  *   OFF=0 — DEFAULT. The Hanatos filming tc_lut is built exactly as before; byte-identical.
  *   XY=1  — ACES-RGC-style radial compression in CIE 1931 chromaticity from the film
  *           reference illuminant toward the visible spectral locus, baked into the tc_lut.
- * The oklch variant (C++ ordinal 2) is reserved/unported and intentionally absent.
+ *   STOCK_OBSERVER=3 — XY + an experimental in-engine fit of exposure residuals.
+ *   CAT16_XY=4 — XY + upstream CAT16 alignment on D55; tungsten already uses CAT16.
+ * C++ value 2 stays reserved. JNI skips this hole for both extensions.
  */
-enum class InputGamutCompress { OFF, XY }
+enum class InputGamutCompress(val wireId: Int) { OFF(0), XY(1), STOCK_OBSERVER(3), CAT16_XY(4) }
 
 /** RGB→spectral upsampling method, mirrors settings.rgb_to_raw_method. */
 enum class Rgb2Raw { HANATOS2025, MALLETT2019 }
@@ -471,6 +473,9 @@ data class SpektraParams(
     val io: IoParams = IoParams(),
     val settings: SettingsParams = SettingsParams(),
     val toneCurve: ToneCurveParams = ToneCurveParams(),
+    // Seconds, not floating-point minutes. Zero preserves the stock default.
+    val filmDevelopmentSeconds: Int = 0,
+    val printDevelopmentSeconds: Int = 0,
 ) {
     /**
      * Pack the tone curve into a flat float[] for the JNI bridge:

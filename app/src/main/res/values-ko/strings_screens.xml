@@ -44,6 +44,9 @@
     <string name="screen_link_release_materials">릴리스 자료</string>
     <string name="screen_about_bundled_docs_heading">포함된 법률 문서</string>
     <string name="screen_about_doc_app_gpl">앱 GPLv3</string>
+    <string name="screen_about_doc_profiles">프로필 및 LUT 라이선스</string>
+    <string name="screen_about_doc_profile_changes">프로필 변경 내역</string>
+    <string name="screen_about_doc_apache">Apache 2.0</string>
     <string name="screen_about_doc_app_notices">앱 고지</string>
     <string name="screen_about_doc_libraw_copyright">LibRaw 저작권</string>
     <string name="screen_about_doc_libraw_lgpl">LibRaw LGPL 2.1</string>

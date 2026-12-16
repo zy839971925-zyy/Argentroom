@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_drive_timer_off">セルフタイマー オフ</string>
+    <string name="camera_drive_timer_delay">セルフタイマー · %1$d 秒</string>
+    <string name="camera_drive_timer_cancel">中止 · あと %1$d 秒</string>
+    <string name="camera_drive_cancel">タイマーを中止</string>
+    <string name="camera_drive_sensor">カメラの露出</string>
+    <string name="camera_drive_sensor_badge">カメラ %1$s EV</string>
+    <string name="camera_drive_sensor_unavailable">カメラにこの露出を設定できません。</string>
+    <string name="camera_drive_sensor_reset">カメラ露出をリセット</string>
+    <string name="camera_drive_sensor_info">撮影時の露出です。ファインダーの上下スワイプはフィルムのみに適用。</string>
+    <string name="camera_drive_held">測光点を保持</string>
+    <string name="camera_drive_focus_rejected">別の位置を指定</string>
+    <string name="camera_drive_focus_pending">ピント合わせ中…</string>
+    <string name="camera_drive_focus_center">中央にピントを合わせる</string>
+    <string name="camera_drive_focus_hold">中央の測光点を保持</string>
+    <string name="camera_drive_focus_clear">オートフォーカスに戻す</string>
+    <string name="camera_drive_film_down">フィルム露出を下げる</string>
+    <string name="camera_drive_film_up">フィルム露出を上げる</string>
+    <string name="camera_drive_exposing">撮影中…</string>
+    <string name="camera_drive_processing">カメラ · %1$d%%</string>
+    <string name="camera_drive_filing">原版を準備中…</string>
+    <string name="camera_drive_queue_full">現像待ちが満杯です</string>
+    <string name="camera_drive_camera_hint">タップでピント · 上下でフィルム EV</string>
+    <string name="camera_drive_queue_count">現像中 · %1$d 枚</string>
+    <string name="camera_drive_contact">原版を撮影しました</string>
+    <string name="camera_drive_camera_step_down">カメラ露出を下げる</string>
+    <string name="camera_drive_camera_step_up">カメラ露出を上げる</string>
+    <string name="camera_drive_zoom_failed">現在ズームできません</string>
+    <string name="camera_drive_temp_unavailable">一時保存した写真を開けません。ライブラリで撮影したオリジナルを確認してください。</string>
+    <string name="camera_drive_index">コマ番号 %1$d</string>
+    <string name="camera_drive_frame_full">フルフレームに戻す</string>
+    <string name="camera_drive_frame_square">元画像を残して正方形に現像</string>
+    <string name="camera_drive_square_hint">正方形に現像 · 元画像はそのまま</string>
+    <string name="camera_drive_full_hint">フルフレーム</string>
+</resources>

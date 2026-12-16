@@ -97,6 +97,7 @@ internal fun startMagnifierRender(
                                 res, renderSnapshot.cctfEncoded, renderSnapshot.saturation,
                                 renderSnapshot.vibrance, renderSnapshot.gamutCompress,
                                 renderSnapshot.localAdjustments,
+                                filmicLc = renderSnapshot.filmicLc,
                             )
                             val box = centredCropBox(
                                 rendered.width, rendered.height, nx, ny,
@@ -144,6 +145,7 @@ internal fun startMagnifierRender(
                                         full.width, full.height,
                                     ),
                                 ),
+                                filmicLc = renderSnapshot.filmicLc,
                             )
                         }
                     }
@@ -308,6 +310,7 @@ internal fun startRoiPatchRender(
                                         renderSnapshot.params.io, crop.width, crop.height,
                                         regionOf(box, full.width, full.height),
                                     ),
+                                    filmicLc = renderSnapshot.filmicLc,
                                 ) to res.renderId
                             }
                         }

@@ -9,7 +9,7 @@
  * (silverphase/SpDesign.kt: #181818 canvas, #FF9F0A accent, ChromeSurface glass) are reused so
  * the camera reads as part of the same app.
  *
- * The viewfinder is the RAW camera stream and says so: this port has no real-time engine path
+ * The viewfinder is the camera preview, not a film simulation: this port has no real-time engine path
  * for camera frames (the GPU LUT loupe is editor-only and off by default), and a stand-in
  * colour filter would misrepresent the film. The film look appears when the shot develops
  * through the real engine (SpCameraDevelop), which the thumbnail shows as it lands.
@@ -28,25 +28,15 @@
  */
 package com.argentroom.app.camera
 
-import com.argentroom.app.*
-import com.argentroom.app.diagnostics.*
-import com.argentroom.app.editor.*
-import com.argentroom.app.export.*
-import com.argentroom.app.settings.*
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.graphics.ImageFormat
 import android.media.MediaActionSound
 import android.net.Uri
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Size
-import android.view.HapticFeedbackConstants
 import android.view.OrientationEventListener
 import android.view.Surface
 import androidx.activity.compose.BackHandler
@@ -55,9 +45,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
-import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.ZoomState
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -66,67 +54,52 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityCompat
@@ -136,12 +109,9 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.argentroom.app.settings.AppSettings
-import com.argentroom.app.diagnostics.Diag
-import com.argentroom.app.export.ExportWorkRuntime
 import com.argentroom.app.R
-import com.argentroom.app.camera.SpCameraCaptureResult.Input
-import com.argentroom.app.camera.SpCameraCaptureResult.SavedImage
+import com.argentroom.app.diagnostics.Diag
+import com.argentroom.app.settings.AppSettings
 import com.argentroom.app.silverphase.SpCatalog
 import com.argentroom.app.silverphase.SpChromeButton
 import com.argentroom.app.silverphase.SpDesign
@@ -152,11 +122,8 @@ import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.SpText
 import com.argentroom.app.silverphase.rememberSpReduceMotion
-import com.argentroom.app.silverphase.spChromeSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
-import kotlin.math.max
 
 /**
  * The camera. Full screen; draws its own dark canvas and pads itself for the system bars.
@@ -264,10 +231,14 @@ private fun SpCameraContent(
     val view = LocalView.current
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
+    val attached = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(Unit) { onDispose { attached.set(false) } }
+    var resumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
     val reduceMotion by rememberSpReduceMotion()
-    val configuration = LocalConfiguration.current
-    val portraitDisplay = configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
 
     // --- persisted choices -------------------------------------------------------------------
     val films: List<SpStock> = remember(ctx) { SpCatalog.films(ctx) }
@@ -275,6 +246,7 @@ private fun SpCameraContent(
     var flashMode by remember { mutableIntStateOf(prefs.flash) }
     var grid by remember { mutableStateOf(prefs.grid) }
     var showLevel by remember { mutableStateOf(prefs.level) }
+    var square by remember { mutableStateOf(prefs.square) }
     var metering by remember { mutableStateOf(prefs.metering) }
     var wantFront by remember { mutableStateOf(prefs.front) }
     var prefersRaw by remember { mutableStateOf(prefs.prefersRaw) }
@@ -283,10 +255,10 @@ private fun SpCameraContent(
     // --- camera runtime ----------------------------------------------------------------------
     val previewView = remember(ctx) {
         PreviewView(ctx).apply {
-            // TextureView: Compose can clip/fade it and getBitmap() freezes the frame.
+            // TextureView keeps the clipped finder behind Compose. Never read it back.
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            // The box around it has the capture's own aspect, so FILL == FIT: what is framed is
-            // what is taken.
+            // Prefer the same 4:3 crop as capture. Devices can return a
+            // different fallback size or sensor crop; the postview uses the saved JPEG.
             scaleType = PreviewView.ScaleType.FILL_CENTER
             setBackgroundColor(0xFF181818.toInt())
         }
@@ -307,10 +279,12 @@ private fun SpCameraContent(
     var camera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var streaming by remember { mutableStateOf(false) }
+    var cameraOpen by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<ZoomState?>(null) }
     /** The bound camera can deliver RAW+JPEG (whether or not the user prefers it). */
     var rawAvailable by remember { mutableStateOf(false) }
-    var deviceRotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
+    val displayRotation = view.display?.rotation ?: Surface.ROTATION_0
+    var deviceRotation by remember(view) { mutableIntStateOf(displayRotation) }
 
     DisposableEffect(provider, useFront, lifecycleOwner, retry, prefersRaw) {
         val prov = provider
@@ -348,14 +322,25 @@ private fun SpCameraContent(
         }.getOrDefault(false)
         rawAvailable = rawCapable
         fun bind(c: ImageCapture) = runCatching { prov.bindToLifecycle(lifecycleOwner, selector, preview, c) }
-        var capture = buildCapture(rawCapable && prefersRaw)
+        val primary = runCatching { buildCapture(rawCapable && prefersRaw) }.getOrNull()
+        val fallback = if (primary == null && rawCapable && prefersRaw) {
+            rawAvailable = false
+            runCatching { buildCapture(false) }.getOrNull()
+        } else null
+        var capture = primary ?: fallback ?: run {
+            cameraIssue = true
+            return@DisposableEffect onDispose { }
+        }
         var bound = bind(capture)
         if (bound.isFailure && capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
             // Advertised but refused with this preview/resolution: shoot JPEG rather than nothing.
             Diag.w("camera: RAW+JPEG bind refused (${bound.exceptionOrNull()?.javaClass?.simpleName}); JPEG only")
             rawAvailable = false
             runCatching { prov.unbind(preview, capture) }
-            capture = buildCapture(false)
+            capture = runCatching { buildCapture(false) }.getOrNull() ?: run {
+                cameraIssue = true
+                return@DisposableEffect onDispose { }
+            }
             bound = bind(capture)
         }
         val cam = bound.getOrNull()
@@ -363,6 +348,7 @@ private fun SpCameraContent(
         imageCapture = if (cam != null) capture else null
         cameraIssue = cam == null
         val stateObserver = Observer<CameraState> { st ->
+            cameraOpen = st.type == CameraState.Type.OPEN
             cameraIssue = st.error?.type == CameraState.ErrorType.CRITICAL
         }
         val zoomObserver = Observer<ZoomState> { zoom = it }
@@ -376,17 +362,22 @@ private fun SpCameraContent(
             previewView.previewStreamState.removeObserver(streamObserver)
             runCatching { prov.unbind(preview, capture) }
             camera = null
+            streaming = false
+            cameraOpen = false
             imageCapture = null
             zoom = null
         }
     }
     val hasFlash = remember(camera) { camera?.cameraInfo?.hasFlashUnit() == true }
-    LaunchedEffect(imageCapture, flashMode) { imageCapture?.flashMode = flashMode }
+    LaunchedEffect(imageCapture, flashMode, hasFlash) {
+        imageCapture?.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
+    }
     LaunchedEffect(imageCapture, deviceRotation) { imageCapture?.targetRotation = deviceRotation }
 
     // Device orientation: the capture's EXIF turn and the control glyph rotation (iOS
     // CameraControlOrientation), independent of whether the Activity rotates.
-    DisposableEffect(ctx) {
+    DisposableEffect(ctx, resumed) {
+        if (!resumed) return@DisposableEffect onDispose { }
         val listener = object : OrientationEventListener(ctx) {
             override fun onOrientationChanged(orientation: Int) {
                 if (orientation == ORIENTATION_UNKNOWN) return
@@ -394,10 +385,9 @@ private fun SpCameraContent(
             }
         }
         if (listener.canDetectOrientation()) listener.enable()
+        else deviceRotation = displayRotation
         onDispose { listener.disable() }
     }
-    val displayRotation = view.display?.rotation ?: Surface.ROTATION_0
-    // Accumulated (unwrapped) so a 270 -> 0 turn animates the short way round.
     val unwrapped = remember { FloatArray(1) }
     val wantedRotation = (quarterDegrees(deviceRotation) - quarterDegrees(displayRotation)).toFloat()
     val controlTarget = remember(wantedRotation) {
@@ -414,436 +404,363 @@ private fun SpCameraContent(
     // --- shots -------------------------------------------------------------------------------
     val shots by SpCameraDevelop.shots.collectAsStateWithLifecycle()
     val latest = shots.lastOrNull()
-    val initialShot = remember { latest?.id ?: 0L }
-    val developing = shots.count { it.phase == SpShotPhase.WAITING || it.phase == SpShotPhase.DEVELOPING }
-    val exportProgress by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
-    var capturing by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var messageTick by remember { mutableIntStateOf(0) }
-    fun say(text: String) { message = text; messageTick++ }
-    LaunchedEffect(messageTick) {
-        if (message != null) { delay(2200); message = null }
-    }
-    // A shot that develops while the camera is open announces itself once.
-    val seenDeveloping = remember { HashSet<Long>() }
-    LaunchedEffect(latest?.id, latest?.phase) {
-        val shot = latest ?: return@LaunchedEffect
-        when (shot.phase) {
-            SpShotPhase.WAITING, SpShotPhase.DEVELOPING -> seenDeveloping += shot.id
-            SpShotPhase.DONE -> if (seenDeveloping.remove(shot.id)) say(app.getString(R.string.spcam_saved))
-            SpShotPhase.FAILED -> if (seenDeveloping.remove(shot.id)) say(app.getString(R.string.spcam_develop_failed))
-            SpShotPhase.APP_ONLY, SpShotPhase.RETAIN_FAILED -> if (seenDeveloping.remove(shot.id) || shot.id > initialShot) {
-                say(app.getString(when {
-                    shot.phase == SpShotPhase.RETAIN_FAILED -> R.string.studio_camera_original_failed
-                    shot.failed -> R.string.studio_camera_recipe_failed
-                    else -> R.string.studio_camera_saved_private
-                }))
+    val active = shots.firstOrNull { it.phase == SpShotPhase.DEVELOPING }
+    val developing = shots.count { it.phase.inProgress }
+    val exportProgress = cameraProgress(active)
+    val drive by SpCameraIntake.state.collectAsStateWithLifecycle()
+    val feedback = remember { CameraFeedback() }
+    val chooseSave = rememberCameraSaveChoice()
+    val navigation = rememberCoroutineScope()
+    val currentOpen by rememberUpdatedState(onOpenInEditor)
+    var checking by remember { mutableStateOf(false) }
+    fun openTemporary(shot: SpCameraShot) {
+        if (checking) return
+        checking = true
+        navigation.launch {
+            try {
+                val readable = SpCameraStorage.canOpenOriginal(app, shot.original)
+                if (resumed && attached.get() && SpCameraDevelop.shots.value.lastOrNull()?.id == shot.id) {
+                    if (readable) currentOpen(shot.original)
+                    else feedback.say(R.string.camera_drive_temp_unavailable)
+                }
+            } finally {
+                checking = false
             }
         }
     }
-
-    // --- shutter -----------------------------------------------------------------------------
-    val captureHandler = remember { Handler(Looper.getMainLooper()) }
-    val shutterSound = remember { MediaActionSound().apply { runCatching { load(MediaActionSound.SHUTTER_CLICK) } } }
-    DisposableEffect(Unit) { onDispose { runCatching { shutterSound.release() } } }
-    val blink = remember { Animatable(0f) }
-    val fly = remember { Animatable(0f) }
-    var flyImage by remember { mutableStateOf<ImageBitmap?>(null) }
-    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var finderCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var thumbCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var flyFrom by remember { mutableStateOf(Rect.Zero) }
-    var flyTo by remember { mutableStateOf(Rect.Zero) }
-    val ready = imageCapture != null && !capturing && !cameraIssue
-    val chooseSave = rememberCameraSaveChoice()
-
-    fun shoot() {
+    val preview = remember(previewView) {
+        movableContentOf { AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize()) }
+    }
+    val session = camera
+    val lens = remember(session, streaming, resumed) {
+        if (session != null && streaming && resumed) CameraLens(session, previewView) else null
+    }
+    DisposableEffect(lens) { onDispose { lens?.close() } }
+    LaunchedEffect(lens?.issue) {
+        lens?.issue?.let {
+            feedback.say(it)
+            lens.consumeIssue()
+        }
+    }
+    var delayedPreview by remember { mutableStateOf(false) }
+    LaunchedEffect(streaming, resumed, session, retry) {
+        delayedPreview = false
+        if (resumed && !streaming) {
+            delay(8500)
+            delayedPreview = true
+        }
+    }
+    val issue = cameraIssue || delayedPreview
+    var timer by remember { mutableStateOf(ShotDelay.NOW) }
+    var countdown by remember { mutableIntStateOf(0) }
+    var scheduled by remember { mutableStateOf<CameraSaveChoice?>(null) }
+    var filmsOpen by remember { mutableStateOf(false) }
+    var draggingEv by remember { mutableStateOf(false) }
+    var finder by remember { mutableStateOf(Rect.Zero) }
+    var thumb by remember { mutableStateOf(Rect.Zero) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val film = films.firstOrNull { it.id == filmId }
+    val busy = drive.busy
+    val armed = scheduled != null
+    val adjustable = !busy && !armed
+    val canShoot = cameraCanExpose(
+        streaming, resumed, cameraOpen && imageCapture != null && session != null,
+        issue || lens == null || lens.adjusting, busy, film != null, developing,
+    )
+    fun cancelTimer() {
+        scheduled = null
+        countdown = 0
+    }
+    fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
-        if (capturing || cameraIssue) return
-        val destination = chooseSave()
-        if (destination == CameraSaveChoice.REVIEW) return
-        capturing = true
-        view.performHapticFeedback(
-            if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY,
-        )
-        runCatching { shutterSound.play(MediaActionSound.SHUTTER_CLICK) }
-        // The latent image: the framed viewfinder at the instant of the shutter.
-        val latent = runCatching { previewView.bitmap?.let { scaleToEdge(it, 384) } }.getOrNull()
-        val recipe = SpCameraRecipe(filmId, metering, exposureEv)
-        val rawCapture = capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
-        // iOS captureFormat: Bayer RAW only at 1x; a DNG never carries the zoom crop.
-        val developRaw = rawCapture && zoom?.zoomRatio == 1f
-        val target = runCatching { SpCameraStorage.newCapture(app) }.getOrNull()
-        if (target == null) {
-            capturing = false
-            say(app.getString(R.string.spcam_capture_failed))
+        if (!canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
+        val recipe = SpCameraRecipe(filmId, metering, exposureEv, square)
+        val accepted = SpCameraIntake.take(
+            app, capture, recipe, useFront, lens.atUnityZoom(),
+            appOnly = destination == CameraSaveChoice.APP_ONLY,
+        ) {
+            attached.get() && resumed && streaming && cameraOpen && !cameraIssue && !lens.adjusting && imageCapture === capture &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        if (accepted) {
+            filmsOpen = false
+            // Press confirmation only. The shutter sound and contact frame
+            // use independent exposure and accepted-file signals below.
+            SpHaptics.select(view)
+        }
+    }
+    fun shoot() {
+        if (scheduled != null) {
+            cancelTimer()
             return
         }
-        scope.launch {
-            if (!reduceMotion) {
-                blink.snapTo(0.85f)
-                blink.animateTo(0f, tween(260, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))
-            }
+        if (!canShoot || lens == null || lens.adjusting || SpCameraIntake.state.value.busy) return
+        val destination = chooseSave()
+        if (destination == CameraSaveChoice.REVIEW) return
+        if (timer == ShotDelay.NOW) take(destination) else {
+            filmsOpen = false
+            SpHaptics.select(view)
+            scheduled = destination
+            countdown = timer.seconds
         }
-        val metadata = ImageCapture.Metadata().apply { isReversedHorizontal = useFront }
-        val options = ImageCapture.OutputFileOptions.Builder(target.jpeg).setMetadata(metadata).build()
-        val result = SpCameraCaptureResult(expectsDng = rawCapture, useDng = developRaw)
-        var watchdog: Runnable? = null
-        fun finish(input: Input?) {
-            if (input == null) return
-            watchdog?.let(captureHandler::removeCallbacks)
-            capturing = false
-            if (input == Input.FAILED) {
-                target.discard()
-                latent?.recycle()
-                say(app.getString(R.string.spcam_capture_failed))
-                return
-            }
-            if (input == Input.JPEG) target.dng.delete()
-            val privateShot = destination == CameraSaveChoice.APP_ONLY
-            val queued = runCatching {
-                SpCameraDevelop.submit(app, target, recipe, latent, input == Input.RAW, appOnly = privateShot)
-            }
-            if (queued.isFailure) {
-                latent?.recycle()
-                Diag.w("camera queue failed: ${queued.exceptionOrNull()?.javaClass?.simpleName}")
-                say(app.getString(if (privateShot) R.string.studio_camera_original_failed else R.string.spcam_develop_failed))
-                return
-            }
-            val root = rootCoords
-            val from = finderCoords
-            val to = thumbCoords
-            if (!reduceMotion && latent != null && root != null && from != null && to != null &&
-                root.isAttached && from.isAttached && to.isAttached
-            ) {
-                flyFrom = root.localBoundingBoxOf(from)
-                flyTo = root.localBoundingBoxOf(to)
-                flyImage = latent.asImageBitmap()
-                scope.launch {
-                    fly.snapTo(0f)
-                    fly.animateTo(1f, SpMotion.easeInOut(340))
-                    flyImage = null
-                }
-            }
+    }
+    val currentTake by rememberUpdatedState(::take)
+    LaunchedEffect(scheduled, canShoot, lens) {
+        val destination = scheduled ?: return@LaunchedEffect
+        if (!canShoot || lens == null) {
+            cancelTimer()
+            return@LaunchedEffect
         }
-        // Every callback and the watchdog run on the main thread, even if the camera UI closes.
-        // Late writes can only refer to this shot's isolated staging files.
-        val callback = object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                val (format, file) = when (outputFileResults.imageFormat) {
-                    ImageFormat.JPEG -> SavedImage.JPEG to target.jpeg
-                    ImageFormat.RAW_SENSOR -> SavedImage.DNG to target.dng
-                    else -> return
-                }
-                val finished = result.input
-                if (finished != null) {
-                    if (finished == Input.FAILED || (finished == Input.JPEG && format == SavedImage.DNG)) file.delete()
-                    return
-                }
-                finish(if (file.length() > 0L) result.saved(format) else result.error())
-            }
-
-            override fun onError(exception: ImageCaptureException) {
-                Diag.w("camera capture error ${exception.imageCaptureError}: ${exception.javaClass.simpleName}")
-                finish(result.error())
-            }
+        // An elapsed-time deadline, not ten delays accumulating UI jank.
+        val end = SystemClock.elapsedRealtime() + timer.seconds * 1000L
+        while (true) {
+            val left = end - SystemClock.elapsedRealtime()
+            if (left <= 0L) break
+            countdown = ((left + 999L) / 1000).toInt()
+            delay((left - (countdown - 1) * 1000L).coerceIn(1L, 1000L))
         }
-        watchdog = Runnable { finish(result.timeout()) }.also {
-            captureHandler.postDelayed(it, CAPTURE_CALLBACK_TIMEOUT_MS)
+        if (scheduled == destination) {
+            cancelTimer()
+            currentTake(destination)
         }
-        runCatching {
-            if (rawCapture) {
-                val rawOptions = ImageCapture.OutputFileOptions.Builder(target.dng).setMetadata(metadata).build()
-                capture.takePicture(rawOptions, options, ContextCompat.getMainExecutor(ctx), callback)
-            } else {
-                capture.takePicture(options, ContextCompat.getMainExecutor(ctx), callback)
-            }
-        }.onFailure { finish(result.timeout()) }
+    }
+    BackHandler(enabled = armed || filmsOpen) {
+        if (armed) cancelTimer() else filmsOpen = false
     }
 
-    // --- focus / exposure / zoom -------------------------------------------------------------
-    var focusPoint by remember { mutableStateOf<Offset?>(null) }
-    var focusLocked by remember { mutableStateOf(false) }
-    var focusTick by remember { mutableIntStateOf(0) }
-    var draggingEv by remember { mutableStateOf(false) }
-    fun focusAt(point: Offset, lock: Boolean) {
-        val cam = camera ?: return
-        runCatching {
-            val meteringPoint = previewView.meteringPointFactory.createPoint(point.x, point.y)
-            val action = FocusMeteringAction.Builder(
-                meteringPoint,
-                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB,
-            ).apply {
-                if (lock) disableAutoCancel() else setAutoCancelDuration(4, TimeUnit.SECONDS)
-            }.build()
-            cam.cameraControl.startFocusAndMetering(action)
+    val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
+    DisposableEffect(sound) { onDispose { runCatching { sound?.release() } } }
+    var since by remember { mutableStateOf(drive.serial) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        since = SpCameraIntake.state.value.serial
+        cancelTimer()
+    }
+    val currentEvent = resumed && drive.serial > since
+    LaunchedEffect(currentEvent, drive.serial, drive.started) {
+        if (currentEvent && drive.started) runCatching { sound?.play(MediaActionSound.SHUTTER_CLICK) }
+    }
+    LaunchedEffect(currentEvent, drive.serial, drive.phase) {
+        if (currentEvent) {
+            when (drive.phase) {
+                SpDrivePhase.FAILED -> feedback.say(R.string.spcam_capture_failed)
+                SpDrivePhase.QUEUED -> if (reduceMotion && latest?.phase?.inProgress == true) {
+                    feedback.say(R.string.camera_drive_contact)
+                }
+                else -> Unit
+            }
         }
-        focusPoint = point
-        focusLocked = lock
-        focusTick++
-        if (lock) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
-    fun zoomTo(ratio: Float) {
-        val z = zoom ?: return
-        runCatching { camera?.cameraControl?.setZoomRatio(ratio.coerceIn(z.minZoomRatio, z.maxZoomRatio)) }
-    }
-
-    // Volume keys are the hardware shutter (iOS: hardware shutter on the preview).
     val keyFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
-
+    val keyLatch = remember(session, resumed, streaming, issue, canShoot || armed) { CameraKeyLatch() }
+    val accessibility = remember(app) {
+        app.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+    }
+    LaunchedEffect(resumed) { if (resumed) runCatching { keyFocus.requestFocus() } }
+    var hints by remember { mutableStateOf(false) }
+    LaunchedEffect(resumed, streaming) {
+        hints = resumed && streaming
+        if (hints) { delay(4200); hints = false }
+    }
     Box(
-        Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { rootCoords = it }
-            .focusRequester(keyFocus)
-            .focusable()
-            .onKeyEvent { event ->
-                when (event.nativeKeyEvent.keyCode) {
-                    android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
-                    android.view.KeyEvent.KEYCODE_VOLUME_UP,
-                    android.view.KeyEvent.KEYCODE_CAMERA,
-                    -> {
-                        if (event.type == KeyEventType.KeyUp && ready) shoot()
-                        true
-                    }
-                    else -> false
-                }
-            },
+        Modifier.fillMaxSize()
+            .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+            .cameraReleaseKeys(
+                keyFocus, keyLatch, (canShoot || armed) && resumed && streaming && !issue,
+                accessibilityVolume = { accessibility?.isTouchExplorationEnabled == true },
+                onRelease = ::shoot,
+            ),
     ) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            // Top: back + finder menus (MobileCameraView.topControls).
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        var acceptedIndex by remember {
+            androidx.compose.runtime.mutableLongStateOf(latest?.takeUnless { it.phase == SpShotPhase.RETAIN_FAILED }?.id ?: 0L)
+        }
+        LaunchedEffect(drive.phase, drive.shotId) {
+            if (drive.phase == SpDrivePhase.QUEUED) drive.shotId?.let { acceptedIndex = it }
+        }
+        CameraBench(
+            index = acceptedIndex, square = square, reduce = reduceMotion,
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            back = {
                 SpRoundGlass {
                     SpChromeButton(
-                        stringResource(R.string.spcam_back), SpGlyph.BACK,
-                        modifier = Modifier.rotate(controlRotation), enabled = !capturing, onClick = onClose,
+                        stringResource(R.string.spcam_back), SpGlyph.BACK, modifier = Modifier.rotate(controlRotation),
+                        onClick = { if (armed) cancelTimer() else if (filmsOpen) filmsOpen = false else onClose() },
                     )
                 }
-                Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier.spChromeSurface(radius = 24.dp).padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FlashButton(flashMode, enabled = hasFlash && !capturing, rotation = controlRotation) {
-                        flashMode = nextFlash(flashMode)
-                        prefs.flash = flashMode
-                        SpHaptics.select(view)
-                    }
-                    MeteringMenu(metering, enabled = !capturing, rotation = controlRotation) {
-                        metering = it
-                        prefs.metering = it
-                    }
-                    CompositionMenu(
-                        grid = grid, level = showLevel, enabled = !capturing, rotation = controlRotation,
-                        onGrid = { grid = it; prefs.grid = it },
-                        onLevel = { showLevel = it; prefs.level = it },
-                        raw = if (rawAvailable) prefersRaw else null,
-                        onRaw = { prefersRaw = it; prefs.prefersRaw = it },
-                    )
-                }
-            }
-            // The honest status line (MobileCameraView.previewStatus).
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                val developingShot = latest?.takeIf { it.phase == SpShotPhase.DEVELOPING }
-                val status = when {
-                    // The batch export path reports no stages, so the runtime's fraction usually
-                    // stays 0 for a develop: show a percentage only when there is a real one.
-                    developingShot != null && exportProgress > 0f ->
-                        stringResource(R.string.spcam_developing_progress, (exportProgress * 100).toInt().coerceIn(0, 99)) +
-                            " · " + developingShot.filmName
-                    developingShot != null ->
-                        stringResource(R.string.spcam_developing) + " " + developingShot.filmName
-                    developing > 0 -> stringResource(R.string.spcam_developing)
-                    else -> stringResource(R.string.spcam_preview_raw)
-                }
-                SpPill(status)
-                if (exposureEv != 0f && !draggingEv) {
-                    Spacer(Modifier.width(6.dp))
-                    SpPill(
-                        stringResource(R.string.spcam_ev_badge, formatEv(exposureEv)),
-                        accent = true,
-                        onClick = { exposureEv = 0f },
-                        description = stringResource(R.string.spcam_ev_reset),
-                    )
-                }
-            }
-            // Viewfinder.
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .aspectRatio(if (portraitDisplay) 3f / 4f else 4f / 3f, matchHeightConstraintsFirst = !portraitDisplay)
-                        .clip(RoundedCornerShape(2.dp))
-                        .onGloballyPositioned { finderCoords = it }
-                        .finderGestures(
-                            enabled = { camera != null && !capturing },
-                            onTap = { focusAt(it, lock = false) },
-                            onLongPress = { focusAt(it, lock = true) },
-                            onDrag = { dy ->
-                                draggingEv = true
-                                val stops = -dy / with(density) { 90.dp.toPx() }
-                                val next = (exposureEv + stops).coerceIn(SpCameraDevelop.EV_MIN, SpCameraDevelop.EV_MAX)
-                                val snapped = (next * 10f).let { kotlin.math.round(it) } / 10f
-                                if (snapped != exposureEv) {
-                                    if (snapped == 0f || (snapped * 10f).toInt() % 10 == 0) SpHaptics.tick(view, major = true)
-                                    exposureEv = snapped
-                                }
-                            },
-                            onDragEnd = { draggingEv = false },
-                            onZoom = { factor -> zoom?.let { zoomTo(it.zoomRatio * factor) } },
-                        ),
-                ) {
-                    if (!noLens) {
-                        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                    }
-                    if (streaming && !noLens) {
-                        GridOverlay(grid)
-                        if (showLevel) LevelOverlay(controlRotation)
-                        FocusOverlay(focusPoint, focusLocked, focusTick, draggingEv, exposureEv, controlRotation, reduceMotion)
-                    }
-                    when {
-                        noLens -> SpCameraNotice(title = stringResource(R.string.spcam_title), body = stringResource(R.string.spcam_unavailable))
-                        cameraIssue -> SpCameraNotice(
-                            title = stringResource(R.string.spcam_title),
-                            body = stringResource(R.string.spcam_camera_error),
-                            action = stringResource(R.string.spcam_retry),
-                            onAction = { retry++ },
-                        )
-                        !streaming -> Text(
-                            stringResource(R.string.spcam_opening),
-                            style = SpDesign.label, color = SpStyle.secondaryText,
-                            modifier = Modifier.align(Alignment.Center).rotate(controlRotation),
-                        )
-                    }
-                    // Shutter blink.
-                    if (blink.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = blink.value }.background(SpStyle.ink))
-                }
-            }
-            // Finder row: flip | zoom chips | balance (MobileCameraView.finderControls).
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SpRoundGlass {
-                    SpCamButton(
-                        title = stringResource(if (useFront) R.string.spcam_flip_to_back else R.string.spcam_flip_to_front),
-                        glyph = SpCamGlyph.FLIP,
-                        enabled = hasFront && hasBack && !capturing && camera != null,
-                        rotation = controlRotation,
-                    ) {
-                        wantFront = !useFront
-                        prefs.front = wantFront
-                        focusPoint = null
-                        focusLocked = false
-                        SpHaptics.select(view)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                ZoomChips(zoom, enabled = !capturing, rotation = controlRotation) { zoomTo(it); SpHaptics.select(view) }
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.size(SpDesign.hitSize))
-            }
-            // Film strip (iOS opens a sheet grid; the Android port keeps the viewfinder visible).
-            var filmsOpen by remember { mutableStateOf(false) }
-            AnimatedVisibility(
-                visible = filmsOpen,
-                enter = if (reduceMotion) fadeIn(tween(SpMotion.REDUCED_FADE_MS)) else expandVertically(SpMotion.smooth028()) + fadeIn(SpMotion.smooth028()),
-                exit = if (reduceMotion) fadeOut(tween(SpMotion.REDUCED_FADE_MS)) else shrinkVertically(SpMotion.smooth028()) + fadeOut(SpMotion.smooth028()),
-            ) {
-                FilmStrip(films, filmId) { stock ->
-                    filmId = stock.id
-                    prefs.film = stock.id
+            },
+            tools = {
+                FlashButton(flashMode, enabled = hasFlash && adjustable, rotation = controlRotation) {
+                    flashMode = nextFlash(flashMode)
+                    prefs.flash = flashMode
                     SpHaptics.select(view)
                 }
-            }
-            // Capture dock.
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 4.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    LatestShot(
-                        shot = latest,
-                        hasPrevious = previousOriginal != null,
-                        waiting = developing,
-                        progress = if (latest?.phase == SpShotPhase.DEVELOPING) exportProgress else null,
-                        rotation = controlRotation,
-                        modifier = Modifier.onGloballyPositioned { thumbCoords = it },
-                    ) {
-                        val shot = latest ?: run {
-                            previousOriginal?.let(onOpenInEditor)
-                            return@LatestShot
+                MeteringMenu(
+                    metering, enabled = adjustable, rotation = controlRotation,
+                    sensor = lens?.exposure, changing = lens?.settingExposure == true,
+                    onSensor = { lens?.setExposure(it) },
+                ) {
+                    metering = it
+                    prefs.metering = it
+                }
+                CompositionMenu(
+                    grid = grid, level = showLevel, enabled = adjustable, rotation = controlRotation,
+                    onGrid = { grid = it; prefs.grid = it },
+                    onLevel = { showLevel = it; prefs.level = it },
+                    raw = if (rawAvailable) prefersRaw else null,
+                    onRaw = { prefersRaw = it; prefs.prefersRaw = it },
+                )
+                CameraTimerButton(timer, adjustable, controlRotation) {
+                    timer = timer.next()
+                    SpHaptics.select(view)
+                }
+            },
+            status = {
+                CameraStatus(
+                    drive, developing, active, exportProgress, lens?.exposure, exposureEv, draggingEv, hints,
+                    onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
+                        { lens.setExposure(0) }
+                    } else null,
+                    onResetFilm = if (adjustable) { { exposureEv = 0f } } else null,
+                )
+            },
+            finder = { landscape ->
+                CameraFinder(
+                    landscape, noLens, issue, streaming, lens,
+                    inputEnabled = adjustable && lens != null && !issue,
+                    grid, showLevel && resumed, controlRotation, reduceMotion, exposureEv,
+                    onEv = { exposureEv = it },
+                    onDragging = { draggingEv = it },
+                    onZoom = { factor, pinch ->
+                        zoom?.let { lens?.zoom(pinch.step(it.zoomRatio, factor, it.minZoomRatio, it.maxZoomRatio)) }
+                    },
+                    onBounds = { finder = it },
+                    onRetry = { retry++ },
+                    countdown = countdown,
+                    onCancel = { cancelTimer() },
+                    curtain = if (currentEvent && drive.started) drive.serial else null,
+                    square = square, preview = preview,
+                )
+            },
+            optics = {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SpRoundGlass {
+                        SpCamButton(
+                            title = stringResource(if (useFront) R.string.spcam_flip_to_back else R.string.spcam_flip_to_front),
+                            glyph = SpCamGlyph.FLIP,
+                            enabled = hasFront && hasBack && adjustable && camera != null,
+                            rotation = controlRotation,
+                        ) {
+                            wantFront = !useFront
+                            prefs.front = wantFront
+                            SpHaptics.select(view)
                         }
-                        when (shot.phase) {
-                            SpShotPhase.DONE, SpShotPhase.FAILED, SpShotPhase.APP_ONLY,
-                            SpShotPhase.RETAIN_FAILED -> onOpenInEditor(shot.original)
-                            else -> say(app.getString(R.string.spcam_latest_developing))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    ZoomChips(zoom, enabled = adjustable && lens != null, rotation = controlRotation) {
+                        lens?.zoom(it)
+                        SpHaptics.select(view)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    FrameMask(square, adjustable, controlRotation, reduceMotion) {
+                        square = !square
+                        prefs.square = square
+                        feedback.say(if (square) R.string.camera_drive_square_hint else R.string.camera_drive_full_hint)
+                        SpHaptics.select(view)
+                    }
+                }
+            },
+            strip = {
+                AnimatedVisibility(
+                    visible = filmsOpen,
+                    enter = if (reduceMotion) fadeIn(tween(0)) else expandVertically(SpMotion.smooth028()) + fadeIn(SpMotion.smooth028()),
+                    exit = if (reduceMotion) fadeOut(tween(0)) else shrinkVertically(SpMotion.smooth028()) + fadeOut(SpMotion.smooth028()),
+                ) {
+                    FilmStrip(films, filmId) { stock ->
+                        if (adjustable) {
+                            filmId = stock.id
+                            prefs.film = stock.id
+                            SpHaptics.select(view)
                         }
                     }
                 }
-                Shutter(enabled = ready && films.isNotEmpty(), busy = capturing, onClick = ::shoot)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    FilmButton(
-                        name = films.firstOrNull { it.id == filmId }?.name ?: stringResource(R.string.spcam_film_label),
-                        open = filmsOpen,
-                        enabled = films.isNotEmpty() && !capturing,
-                        rotation = controlRotation,
-                    ) { filmsOpen = !filmsOpen }
+            },
+            latest = {
+                LatestShot(
+                    shot = latest, hasPrevious = previousOriginal != null,
+                    waiting = developing, progress = exportProgress.takeIf { active?.id == latest?.id },
+                    rotation = controlRotation, reduceMotion = reduceMotion,
+                    modifier = Modifier.onGloballyPositioned { thumb = it.boundsInRoot() },
+                ) {
+                    val shot = latest ?: run {
+                        previousOriginal?.let(onOpenInEditor)
+                        return@LatestShot
+                    }
+                    when (shot.phase) {
+                        SpShotPhase.DONE, SpShotPhase.FAILED, SpShotPhase.APP_ONLY -> onOpenInEditor(shot.original)
+                        SpShotPhase.RETAIN_FAILED -> openTemporary(shot)
+                        else -> feedback.say(R.string.spcam_latest_developing)
+                    }
                 }
+            },
+            shutter = { Shutter(canShoot || armed, busy, countdown, reduceMotion, ::shoot) },
+            film = {
+                FilmButton(
+                    name = film?.name ?: stringResource(R.string.spcam_film_label),
+                    open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation,
+                ) { filmsOpen = !filmsOpen }
+            },
+        )
+
+        val picture = latest?.latent
+        val eligible = spShowContact(drive, since, latest?.id, resumed, reduceMotion) &&
+            latest?.phase != SpShotPhase.RETAIN_FAILED
+        // The queue is authoritative. Don't replay an animation later if
+        // effects are enabled midway through a session or decode was slow.
+        var showProof by remember(drive.serial) { mutableStateOf(!reduceMotion) }
+        LaunchedEffect(drive.serial, eligible, reduceMotion) {
+            if (reduceMotion) showProof = false
+            if (eligible && showProof) {
+                delay(1800)
+                showProof = false
             }
         }
-
-        // Transient message (develop done / failed / capture failed).
-        AnimatedVisibility(
-            visible = message != null,
-            enter = fadeIn(tween(160, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
-            exit = fadeOut(tween(200, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            Text(
-                message.orEmpty(),
-                style = SpDesign.noticeTitle,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .rotate(controlRotation)
-                    .spChromeSurface(radius = 20.dp)
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                    .widthIn(max = 260.dp),
+        if (picture != null && eligible && showProof) {
+            CaptureContact(
+                drive.serial, picture, finder.translate(-origin), thumb.translate(-origin), Modifier.fillMaxSize(),
             )
         }
-
-        // The latent frame flying into the thumbnail (iOS landReveal).
-        val flying = flyImage
-        if (flying != null && flyFrom.width > 0f && flyTo.width > 0f) {
-            val t = fly.value
-            val toScale = flyTo.width / flyFrom.width
-            val s = 1f + (toScale - 1f) * t
-            val cx = flyFrom.center.x + (flyTo.center.x - flyFrom.center.x) * t
-            val cy = flyFrom.center.y + (flyTo.center.y - flyFrom.center.y) * t
-            with(density) {
-                Image(
-                    flying, null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(flyFrom.width.toDp(), flyFrom.height.toDp())
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = s
-                            scaleY = s
-                            translationX = cx - flyFrom.width * s / 2f
-                            translationY = cy - flyFrom.height * s / 2f
-                            alpha = 1f - 0.35f * t
-                            shape = RoundedCornerShape((24f * t).dp)
-                            clip = true
-                        },
-                )
-            }
-        }
+        CameraFeedbackLayer(feedback, shots, controlRotation, reduceMotion, Modifier.align(Alignment.Center))
     }
 }
+
+/** The key node has to precede the focus target. A TalkBack shortcut or
+ * modifier chord must not steal the device's normal volume controls. */
+internal fun Modifier.cameraReleaseKeys(
+    focus: FocusRequester,
+    latch: CameraKeyLatch,
+    ready: Boolean,
+    accessibilityVolume: () -> Boolean,
+    onRelease: () -> Unit,
+): Modifier = onPreviewKeyEvent { event ->
+    val native = event.nativeKeyEvent
+    val camera = native.keyCode == android.view.KeyEvent.KEYCODE_CAMERA
+    when (native.keyCode) {
+        android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+        android.view.KeyEvent.KEYCODE_VOLUME_UP,
+        android.view.KeyEvent.KEYCODE_CAMERA,
+        -> {
+            val allowed = ready && (camera || !accessibilityVolume()) &&
+                !native.isAltPressed && !native.isCtrlPressed && !native.isMetaPressed &&
+                !native.isShiftPressed && !native.isSymPressed
+            val result = latch.accept(
+                native.keyCode, event.type == KeyEventType.KeyDown, native.repeatCount > 0,
+                native.isCanceled || event.type != KeyEventType.KeyUp, allowed,
+            )
+            if (result == HardwareRelease.SHOOT) onRelease()
+            result != HardwareRelease.SYSTEM
+        }
+        else -> false
+    }
+}.focusRequester(focus).focusable()

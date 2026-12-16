@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intent_open">Comparer les couleurs sur cette photo</string>
+    <string name="intent_candidate">Essayer à droite</string>
+    <string name="intent_apply">Appliquer %1$s</string>
+    <string name="intent_guide">Faites glisser la séparation entre les deux aperçus sans grain. Vos réglages restent à gauche. Rien ne change avant la validation.</string>
+    <string name="intent_error">Aperçu indisponible. Choisissez le mode couleur plus haut.</string>
+    <string name="patch_toggle">Mesurer au même endroit</string>
+    <string name="patch_guide">Touchez un détail. Mesure sur 5×5 pixels : droite moins gauche (sRGB / Lab D65). Pour un vert, un Δh négatif indique un virage vers le jaune. Pas de teinte près du gris.</string>
+    <string name="patch_limit">Un canal de la zone atteint 0 ou 255.</string>
+    <string name="patch_unavailable">Aucun échantillon opaque disponible.</string>
+    <string name="patch_left">Vers la gauche</string>
+    <string name="patch_right">Vers la droite</string>
+    <string name="patch_up">Vers le haut</string>
+    <string name="patch_down">Vers le bas</string>
+    <string name="light_open">Comparer les expositions</string>
+    <string name="light_guide">À droite, la nouvelle correction en EV, pas la différence. La mesure et la marge de halo ne changent pas. Vérifiez les feuilles et les tons chair avant de valider.</string>
+    <string name="light_error">Aperçu indisponible. Utilisez la correction ci-dessus.</string>
+    <string name="light_film">Exposition du film · EV</string>
+    <string name="light_paper">Luminosité du tirage · EV</string>
+    <string name="light_linked">Le tirage compense l’exposition du film. Les tons moyens peuvent rester stables alors que les couleurs et les hautes lumières changent.</string>
+    <string name="meter_zone">Multizone</string>
+    <string name="meter_partial">Partielle</string>
+    <string name="meter_median">Médiane</string>
+    <string name="sibling_open">Comparer les deux diapositives</string>
+    <string name="sibling_quartz">Regardez un mur au soleil. Quartz atténue les dominantes dans les hautes lumières mais peut réduire leurs nuances. À exposition normale, la différence est parfois minime.</string>
+    <string name="sibling_prism">Comparez un mur blanc et des feuilles vertes. Prism estime quatre bandes manquantes dans le violet. Aucun côté ne mesure cette scène.</string>
+    <string name="sibling_error">Aucun aperçu. Les deux films restent disponibles dans la liste.</string>
+    <string name="dir_trial_open">Comparer les intensités DIR</string>
+    <string name="dir_trial_off">DIR désactivé</string>
+    <string name="dir_trial_guide" formatted="false">75% signifie une intensité de 0,75 et non une baisse de 75%. Comparez le feuillage, un mur gris et la peau sur le même papier. Le contraste et les tons neutres peuvent aussi changer.</string>
+    <string name="dir_trial_error">Aperçu indisponible. Réglez la force du coupleur plus haut.</string>
+</resources>

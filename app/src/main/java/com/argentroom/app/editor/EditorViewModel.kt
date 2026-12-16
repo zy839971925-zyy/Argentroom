@@ -306,6 +306,8 @@ internal fun loadEditorCatalog(
         val engine = EngineHolder.get(app)
         val profiles = runCatching { engine.listProfiles() }.getOrDefault(emptyList())
         StockCatalog.stocks(app) // warm the catalog cache
+        com.argentroom.app.silverphase.SpCatalog.all(app)
+        FoliageBook.read(app) // bundled pairings only; no image inspection
         val builtInGroups = runCatching { BuiltInPresets.grouped(app) }.getOrDefault(emptyMap())
         EditorCatalog(engine, profiles, builtInGroups)
     }

@@ -57,12 +57,14 @@ object ColorGrade {
         saturation: Float,
         vibrance: Float,
         gamutCompress: Float = 0f,
+        filmicLc: Boolean = false,
     ) {
         val chroma = isActive(saturation, vibrance)
         val gamut = GamutCompress.isActive(gamutCompress)
-        if (!chroma && !gamut) return
+        val look = filmicLc && FilmicLcStandard.supports(cs, cctfEncoded)
+        if (!chroma && !gamut && !look) return
         gradeRange(
-            data, cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut,
+            data, cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut, look,
             0, w * h, BAND_PIXELS, job = null,
         )
     }
@@ -93,10 +95,12 @@ object ColorGrade {
         gamutCompress: Float,
         dispatcher: CoroutineDispatcher,
         lanes: Int? = null,
+        filmicLc: Boolean = false,
     ) {
         val chroma = isActive(saturation, vibrance)
         val gamut = GamutCompress.isActive(gamutCompress)
-        if (!chroma && !gamut) return
+        val look = filmicLc && FilmicLcStandard.supports(cs, cctfEncoded)
+        if (!chroma && !gamut && !look) return
         require(w > 0 && h > 0 && w.toLong() * h <= data.remaining() / (3 * Float.SIZE_BYTES))
         val n = w * h
         val workers = lanes ?: exportLanes(n, Runtime.getRuntime().availableProcessors())
@@ -104,7 +108,7 @@ object ColorGrade {
         currentCoroutineContext().ensureActive()
         if (workers == 1) {
             gradeRange(
-                data.duplicate(), cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut,
+                data.duplicate(), cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut, look,
                 0, n, BAND_PIXELS, currentCoroutineContext().job,
             )
             return
@@ -116,7 +120,7 @@ object ColorGrade {
                 val view = data.duplicate()
                 async(dispatcher) {
                     gradeRange(
-                        view, cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut,
+                        view, cs, cctfEncoded, saturation, vibrance, gamutCompress, chroma, gamut, look,
                         start, end, BAND_PIXELS / workers, coroutineContext.job,
                     )
                 }
@@ -133,6 +137,7 @@ object ColorGrade {
         gamutCompress: Float,
         chroma: Boolean,
         gamut: Boolean,
+        filmicLc: Boolean,
         from: Int,
         n: Int,
         scratchPixels: Int,
@@ -155,8 +160,10 @@ object ColorGrade {
             val base = start * 3
             f.position(base)
             f.get(band, 0, count * 3)
+            // The community look works on encoded codes. On its own it must
+            // not pay for, or round through, a linear-light conversion.
             var k = 0
-            val end = count * 3
+            val end = if (chroma || gamut) count * 3 else 0
             while (k < end) {
                 // display → linear (in the output space's primaries)
                 var rl = OutputCctf.decode(cs, band[k], cctfEncoded)
@@ -185,6 +192,7 @@ object ColorGrade {
                 band[k + 2] = OutputCctf.encode(cs, b2, cctfEncoded)
                 k += 3
             }
+            if (filmicLc) FilmicLcStandard.apply(band, count * 3)
             job?.ensureActive()
             f.position(base)
             f.put(band, 0, count * 3)

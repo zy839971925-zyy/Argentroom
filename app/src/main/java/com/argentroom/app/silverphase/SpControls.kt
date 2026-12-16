@@ -241,12 +241,11 @@ internal fun SpChoice(
                     // C05: a new choice rises into place (value-change transition).
                     AnimatedContent(
                         options.firstOrNull { it.first == value }?.second ?: value,
-                        Modifier.weight(1f, fill = false).spPressFeedback(press, enabled),
+                        Modifier.weight(1f).spPressFeedback(press, enabled),
                         transitionSpec = spSwapTransition(reduce), contentAlignment = Alignment.CenterStart, label = "choiceValue",
                     ) { label ->
-                        Text(label, style = SpDesign.selectedValue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(label, style = SpDesign.selectedValue, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.weight(1f))
                     SpGlyphIcon(SpGlyph.UP_DOWN, SpStyle.primary, Modifier.spPressFeedback(press, enabled, SpMotion.PRESS_SCALE_GLYPH).size(10.dp))
                 }
                 if (overlay == null) DropdownMenu(

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="curve_light">Iluminante de referência: %1$s</string>
+    <string name="curve_common">Resposta comum</string>
+    <string name="curve_probe">Toque na curva ou arraste sobre ela. Os espectros compartilham o cursor. Um traço indica um valor ausente. As curvas são do modelo, não de uma medição da sua foto.</string>
+    <string name="curve_hd_detail">Densidade em função do logaritmo da exposição. ΔD/Δlog E é a inclinação local.</string>
+    <string name="curve_silver">Densidade de prata</string>
+    <string name="curve_silver_detail">Densidade do modelo em função do comprimento de onda</string>
+    <string name="curve_base">Base + véu</string>
+    <string name="curve_base_detail">Modelo de negativo não exposto. D é a densidade óptica e T é a transmitância nesse comprimento de onda. Não são leituras de um scanner.</string>
+    <string name="lab_compact">Lab</string>
+    <string name="curve_coverage">Densidades completas: %1$d/%2$d bandas, %3$d–%4$d nm. Não é a faixa de sensibilidade do filme.</string>
+    <string name="curve_slide_limit">Na exposição máxima da curva, a transmissão simulada supera 100%% em %1$d de %2$d faixas completas. Os realces extremos são estimativas, não medições.</string>
+</resources>

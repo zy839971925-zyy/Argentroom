@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intent_open">この写真で色を比べる</string>
+    <string name="intent_candidate">右側で試す</string>
+    <string name="intent_apply">「%1$s」を適用</string>
+    <string name="intent_guide">境界線を動かし、粒子を除いた小さなプレビューを比較します。左が現在の設定です。適用するまで変更されません。</string>
+    <string name="intent_error">プレビューを表示できません。上で色の設定を選んでください。</string>
+    <string name="patch_toggle">同じ位置の色を測る</string>
+    <string name="patch_guide">細部をタップ。プレビューの 5×5 ピクセルを比較し、右から左を引いた値を示します（sRGB / Lab D65）。緑の Δh が負なら黄色寄りです。灰色に近い場合は色相を表示しません。</string>
+    <string name="patch_limit">サンプル内でいずれかのチャンネルが 0 または 255 に達しています。</string>
+    <string name="patch_unavailable">不透明なサンプルを取得できません。</string>
+    <string name="patch_left">左へ移動</string>
+    <string name="patch_right">右へ移動</string>
+    <string name="patch_up">上へ移動</string>
+    <string name="patch_down">下へ移動</string>
+    <string name="light_open">露出を比べる</string>
+    <string name="light_guide">右側は差ではなく変更後の露出補正値です。測光とハレーションの余裕は変わりません。適用前に葉や肌の色を確認してください。</string>
+    <string name="light_error">比較できません。上の露出補正をお使いください。</string>
+    <string name="light_film">フィルム露出 · EV</string>
+    <string name="light_paper">プリントの明るさ · EV</string>
+    <string name="light_linked">フィルム露出に合わせてプリントを自動補正します。中間調がほぼ同じでも色やハイライトは変化します。</string>
+    <string name="meter_zone">分割測光</string>
+    <string name="meter_partial">部分測光</string>
+    <string name="meter_median">中央値</string>
+    <string name="sibling_open">2 種類のリバーサルを比較</string>
+    <string name="sibling_quartz">日の当たる白い壁を見てください。Quartz は強い光の色かぶりを抑えますが、階調が減ることがあります。標準露出では差が小さい場合があります。</string>
+    <string name="sibling_prism">白い壁と緑の葉を比べてください。Prism は紫の 4 波長を推定します。どちらもこの場面の実測値ではありません。</string>
+    <string name="sibling_error">見本がありません。フィルム一覧から選べます。</string>
+    <string name="dir_trial_open">DIR の強さを比べる</string>
+    <string name="dir_trial_off">DIR オフ</string>
+    <string name="dir_trial_guide" formatted="false">75% は強さ 0.75 です。75% 減ではありません。同じ印画紙で葉、灰色の壁、肌を見比べましょう。コントラストやグレーも変化します。</string>
+    <string name="dir_trial_error">プレビューできません。上のカプラー強度を調整できます。</string>
+</resources>

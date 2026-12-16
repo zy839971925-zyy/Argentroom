@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intent_open">Farbwirkung im Foto vergleichen</string>
+    <string name="intent_candidate">Rechts testen</string>
+    <string name="intent_apply">%1$s anwenden</string>
+    <string name="intent_guide">Ziehe die Trennlinie zwischen zwei kleinen Vorschauen ohne Korn. Links bleiben deine Einstellungen. Erst das Anwenden ändert das Bild.</string>
+    <string name="intent_error">Keine Vorschau. Wähle den Farbmodus direkt oben.</string>
+    <string name="patch_toggle">Dieselbe Stelle messen</string>
+    <string name="patch_guide">Tippe auf ein Detail. 5×5 Pixel in der Vorschau, rechts minus links (sRGB / Lab D65). Bei Grün zeigt ein negatives Δh Richtung Gelb. Nahe Grau kein Farbton.</string>
+    <string name="patch_limit">Mindestens ein Kanal der Probe erreicht 0 oder 255.</string>
+    <string name="patch_unavailable">Keine deckende Probe verfügbar.</string>
+    <string name="patch_left">Nach links</string>
+    <string name="patch_right">Nach rechts</string>
+    <string name="patch_up">Nach oben</string>
+    <string name="patch_down">Nach unten</string>
+    <string name="light_open">Belichtungen vergleichen</string>
+    <string name="light_guide">Rechts steht die neue Belichtungskorrektur, nicht die Differenz. Messung und Halationsreserve bleiben gleich. Vorher Blätter und Hauttöne prüfen.</string>
+    <string name="light_error">Keine Vorschau. Belichtungskorrektur oben verwenden.</string>
+    <string name="light_film">Filmbelichtung · EV</string>
+    <string name="light_paper">Abzugshelligkeit · EV</string>
+    <string name="light_linked">Der Abzug gleicht die Filmbelichtung aus. Mitteltöne können fast gleich bleiben, während sich Farben und Lichter ändern.</string>
+    <string name="meter_zone">Mehrfeld</string>
+    <string name="meter_partial">Partiell</string>
+    <string name="meter_median">Median</string>
+    <string name="sibling_open">Zwei Diafilme vergleichen</string>
+    <string name="sibling_quartz">Vergleiche eine Wand im Sonnenlicht. Quartz kann Farbstiche in hellen Lichtern mindern, aber auch Abstufungen verlieren. Bei normaler Belichtung ist der Unterschied oft klein.</string>
+    <string name="sibling_prism">Vergleiche eine weiße Wand mit grünem Laub. Prism schätzt vier fehlende violette Bänder. Keine der beiden Ansichten ist eine Messung dieser Szene.</string>
+    <string name="sibling_error">Keine Vorschau. Beide Dias bleiben in der Filmliste verfügbar.</string>
+    <string name="dir_trial_open">DIR-Stärke vergleichen</string>
+    <string name="dir_trial_off">DIR aus</string>
+    <string name="dir_trial_guide" formatted="false">75% bedeutet Stärke 0,75, keine Absenkung um 75%. Vergleiche Laub, eine graue Wand und Haut auf demselben Papier. Auch Kontrast und Grautöne können sich ändern.</string>
+    <string name="dir_trial_error">Keine Vorschau verfügbar. Die Kupplerstärke lässt sich oben einstellen.</string>
+</resources>

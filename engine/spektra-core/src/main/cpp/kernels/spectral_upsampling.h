@@ -95,7 +95,8 @@ void fetch_coeffs(const NdArray& coeffs_lut, Vec2 tc, double out_coeffs[4]);
 // `white_xy` is the film reference illuminant chromaticity. This is a build-time
 // (per-LUT) operation, not on the per-pixel hot path.
 void remap_tc_lut_for_compression(NdArray& tc_lut, const double white_xy[2],
-                                  double threshold, double limit, double power);
+                                  double threshold, double limit, double power,
+                                  bool align_daylight = false);
 
 }  // namespace spk
 

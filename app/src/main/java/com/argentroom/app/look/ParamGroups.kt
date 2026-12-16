@@ -92,6 +92,8 @@ data class ProfileUiParams(
     // Silverphase v1.2.5 DesktopControlDefaults.json wire "print_stock" (C06; was
     // kodak_portra_endura). Saved recipes always carry their own printProfile.
     val printProfile: String = "kodak_supra_endura",
+    val filmDevelopmentSeconds: Int = 0,
+    val printDevelopmentSeconds: Int = 0,
 )
 
 @Immutable
@@ -128,6 +130,7 @@ data class LookUiParams(
     val contrast: Float = 0f,
     val saturation: Float = 0f,
     val vibrance: Float = 0f,
+    val filmicLc: Boolean = false,
     val gamutCompress: Float = 0f,
     val localAdjustments: List<LocalAdjustment> = emptyList(),
 )

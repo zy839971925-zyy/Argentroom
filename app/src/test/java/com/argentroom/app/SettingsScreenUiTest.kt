@@ -9,6 +9,7 @@ import com.argentroom.app.update.*
 import com.argentroom.app.ui.SpektraTheme
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -88,6 +89,14 @@ class SettingsScreenUiTest {
     private fun click(id: Int) {
         compose.onNodeWithText(str(id)).performScrollTo().performClick()
         compose.waitForIdle()
+    }
+
+    @Test fun chooseBalancedWithoutEnablingExperimentalObserver() {
+        val calls = show()
+        click(R.string.lab_default_intent)
+        compose.onNodeWithText(str(R.string.lab_observer)).assertDoesNotExist()
+        click(R.string.lab_balanced)
+        assertEquals(listOf(SettingsAction.SetColourIntent(ColourIntent.BALANCED)), calls.settings)
     }
 
     @Test fun newInstallOffersMaterialAndLetsYouRestoreTheShutter() {
@@ -179,7 +188,13 @@ class SettingsScreenUiTest {
     @Test fun unavailableNativeGpuStillOpensDiagnostics() {
         val calls = show()
         // This host has no Android native renderer; the row should fail soft, not crash.
-        compose.onNodeWithText(str(R.string.settings_gpu_unavailable)).performScrollTo()
+        // Device discovery runs on Dispatchers.IO, outside the test frame
+        // clock. Wait for its actual result, not the temporary ellipsis.
+        val message = str(R.string.settings_gpu_unavailable)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(message).performScrollTo()
         click(R.string.settings_gpu_device)
         assertEquals(1, calls.diagnostics)
     }

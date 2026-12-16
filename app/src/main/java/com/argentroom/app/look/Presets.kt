@@ -392,6 +392,9 @@ object Presets {
         put("version", PRESET_VERSION)
         put("filmProfile", s.filmProfile)
         put("printProfile", s.printProfile)
+        // Optional keys: every legacy/default recipe keeps its original encoding.
+        if (s.filmDevelopmentSeconds != 0) put("filmDevelopmentSeconds", s.filmDevelopmentSeconds)
+        if (s.printDevelopmentSeconds != 0) put("printDevelopmentSeconds", s.printDevelopmentSeconds)
 
         put("input", JSONObject().apply {
             put("inputColorSpace", s.inputColorSpace)
@@ -427,6 +430,7 @@ object Presets {
             put("contrast", s.contrast.toDouble())
             put("saturation", s.saturation.toDouble())
             put("vibrance", s.vibrance.toDouble())
+            if (s.filmicLc) put("displayLook", FilmicLcStandard.ID)
             put("gamutCompress", s.gamutCompress.toDouble())
         })
 
@@ -677,6 +681,14 @@ object Presets {
     private fun applyJson(o: JSONObject, s: ParamsState) {
         s.filmProfile = o.optString("filmProfile", s.filmProfile)
         s.printProfile = o.optString("printProfile", s.printProfile)
+        // A whole older recipe means standard development. A category-only
+        // reset must leave both clocks alone, even when currently dormant.
+        if (o.has("filmProfile") || o.has("filmDevelopmentSeconds")) {
+            s.filmDevelopmentSeconds = o.i("filmDevelopmentSeconds", 0)
+        }
+        if (o.has("filmProfile") || o.has("printProfile") || o.has("printDevelopmentSeconds")) {
+            s.printDevelopmentSeconds = o.i("printDevelopmentSeconds", 0)
+        }
 
         o.optJSONObject("input")?.let { i ->
             s.inputColorSpace = i.optString("inputColorSpace", s.inputColorSpace)
@@ -708,7 +720,11 @@ object Presets {
             s.balanceToFilmStock = c.optBoolean("balanceToFilmStock", s.balanceToFilmStock)
         }
 
+        // Sparse category updates leave unrelated choices alone. A complete
+        // pre-Film-Lab recipe must never inherit a look from another edit.
+        if (o.has("filmProfile")) s.filmicLc = false
         o.optJSONObject("grade")?.let { g ->
+            if (g.has("displayLook")) s.filmicLc = g.optString("displayLook") == FilmicLcStandard.ID
             s.contrast = g.f("contrast", s.contrast)
             s.saturation = g.f("saturation", s.saturation)
             s.vibrance = g.f("vibrance", s.vibrance)
@@ -806,6 +822,14 @@ object Presets {
             s.scanUnsharpMask = sc.pairOf("unsharpMask", s.scanUnsharpMask)
         }
 
+        // Prior saved photos predate one or both gamut choices. Restore
+        // those missing keys as Classic, even when a new default was
+        // selected later. Section patches are overlays, not documents.
+        if (o.has("filmProfile")) {
+            val output = o.optJSONObject("output")
+            if (output?.has("inputGamutCompress") != true) s.inputGamutCompress = InputGamutCompress.OFF
+            if (output?.has("outputGamutCompress") != true) s.outputGamutCompress = OutputGamutCompress.LEGACY_CLIP
+        }
         o.optJSONObject("output")?.let { ou ->
             s.outputColorSpace = enumOf(ou.optString("outputColorSpace"), ColorSpace.entries, s.outputColorSpace)
             s.savingCctfEncoding = ou.optBoolean("savingCctfEncoding", s.savingCctfEncoding)

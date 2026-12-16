@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="curve_light">Illuminant de référence : %1$s</string>
+    <string name="curve_common">Réponse commune</string>
+    <string name="curve_probe">Touchez ou faites glisser le doigt sur une courbe. Les spectres partagent le même curseur. Un tiret indique une valeur absente. Ces courbes représentent le modèle, pas une mesure de votre photo.</string>
+    <string name="curve_hd_detail">Densité selon le logarithme de l’exposition. ΔD/Δlog E est la pente locale.</string>
+    <string name="curve_silver">Densité argentique</string>
+    <string name="curve_silver_detail">Densité du modèle selon la longueur d’onde</string>
+    <string name="curve_base">Support + voile</string>
+    <string name="curve_base_detail">Modèle de négatif non exposé. D est la densité optique et T la transmittance à cette longueur d’onde. Il ne s’agit pas de mesures du scanner.</string>
+    <string name="lab_compact">Lab</string>
+    <string name="curve_coverage">Densités complètes : %1$d/%2$d bandes, %3$d–%4$d nm. Ce n’est pas la plage de sensibilité du film.</string>
+    <string name="curve_slide_limit">À exposition maximale, la transmission simulée dépasse 100 %% dans %1$d bandes complètes sur %2$d. Les hautes lumières extrêmes sont estimées, non mesurées.</string>
+</resources>

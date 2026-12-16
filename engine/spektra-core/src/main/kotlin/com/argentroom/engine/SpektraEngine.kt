@@ -621,7 +621,7 @@ class SpektraEngine private constructor(
         image.acquireDataLease().use { lease ->
             val data = lease.data
             nativeSimulate(leasedHandle, data, image.width, image.height,
-                image.colorSpace, params, /* preview = */ false, kind.nativeCode,
+                image.colorSpace, params.withDevelopmentAssets(), /* preview = */ false, kind.nativeCode,
                 cancellation)
                 ?: error("spektra: simulate returned null (handle=$leasedHandle)")
         }
@@ -640,7 +640,7 @@ class SpektraEngine private constructor(
         image.acquireDataLease().use { lease ->
             val data = lease.data
             nativeSimulate(leasedHandle, data, image.width, image.height,
-                image.colorSpace, params, /* preview = */ true, kind.nativeCode,
+                image.colorSpace, params.withDevelopmentAssets(), /* preview = */ true, kind.nativeCode,
                 cancellation)
                 ?: error("spektra: simulatePreview returned null (handle=$leasedHandle)")
         }
@@ -673,7 +673,7 @@ class SpektraEngine private constructor(
         shaper: Int = SHAPER_NONE,
         cancellation: RenderCancellation? = null,
     ): LutBakeResult = withEngineLease("bakeCubeLut") { leasedHandle ->
-        nativeBakeCubeLut(leasedHandle, params, size, shaper, cancellation)
+        nativeBakeCubeLut(leasedHandle, params.withDevelopmentAssets(), size, shaper, cancellation)
             ?: error("spektra: bakeCubeLut returned null (handle=$leasedHandle)")
     }
 
@@ -702,7 +702,7 @@ class SpektraEngine private constructor(
             val data = lease.data
             nativeMeterExposureEv(
                 leasedHandle, data, image.width, image.height, image.colorSpace,
-                params, cancellation,
+                params.withDevelopmentAssets(), cancellation,
             )
         }
     }
@@ -902,7 +902,8 @@ class SpektraEngine private constructor(
         }
 
         /**
-         * One private band of an opaque, software sRGB bitmap (API 30+). [terms] is
+         * One private band of an opaque, software RGB8 bitmap (API 30+). The
+         * original JNI name is retained for ABI compatibility. [terms] is
          * [input channel][8-bit value][output channel] of pre-rounded contributions.
          * False means discard or overwrite ALL rows, even those previously completed.
          * [output] must be an isolated, full-range RGB32F destination, not a published frame.

@@ -178,6 +178,7 @@ internal fun startEditorExport(
         val exportCctf = outputDescriptor.engineCctfEncoding ?: false
         val exportSaturation = state.saturation
         val exportVibrance = state.vibrance
+        val exportFilmicLc = state.filmicLc
         val exportGamutCompress = state.gamutCompress
         // Skin masks are bound here, once, to the field found for this photo; the cache key below
         // names that field so an export with skin found never reuses one rendered without it.
@@ -195,6 +196,7 @@ internal fun startEditorExport(
             exportCctf, exportSaturation, exportVibrance,
             exportGamutCompress, state.localAdjustments.toList(),
             skinField = if (state.localAdjustments.any { it.mask.hasSemantic }) exportSkin?.fingerprint ?: "none" else null,
+            filmicLc = exportFilmicLc,
         )
         val launched = ExportWorkRuntime.launch(
             context = exportContext,
@@ -265,10 +267,10 @@ internal fun startEditorExport(
                         ExportCacheKey.Source(sha, bytes, EXPORT_MAX_EDGE_PX, exportDecodeIdentity)
                     }
                     val exportContract = ExportCaches.contractVersionOf(exportContext)
-                    exportCacheKey = exportSource?.takeIf { outputDescriptor.canReuseEncodedArtifact }?.let {
-                        ExportCacheKey.compute(
-                            it,
-                            exportParams,
+                    exportCacheKey = exportSource?.takeIf { outputDescriptor.canReuseEncodedArtifact }?.let { source ->
+                        fun artifactKey(params: com.argentroom.engine.SpektraParams) = ExportCacheKey.compute(
+                            source,
+                            params,
                             exportGradeKey,
                             outputDescriptor,
                             longEdge,
@@ -279,6 +281,12 @@ internal fun startEditorExport(
                             exportSharpen,
                             exportFrame.look,
                         )
+                        // Only the unmodified request may ever read or write caches.
+                        val actual = artifactKey(exportParams)
+                        trace.comparisonSeal = runCatching {
+                            ExportPairSeal.capture(exportParams, actual, ::artifactKey)
+                        }.getOrNull()
+                        actual
                     }
                     // Pre-encode identity: the same payload serves every
                     // container, quality and resize of this edit, so it is keyed
@@ -414,6 +422,7 @@ internal fun startEditorExport(
                         // Ultra HDR: the scene's highlight light, sampled while the
                         // decode is still open (SceneHighlightTap). Null otherwise.
                         var sceneTap: SceneLuma? = null
+                        var observed: ObservedRoutes? = null
                         val res = restored ?: try {
                             trace.enter(Step.SIMULATE)
                             // #269: one reclaim-and-retry on memory exhaustion.
@@ -434,6 +443,7 @@ internal fun startEditorExport(
                                         // dispatcher return; keep it with the export across restarts.
                                         runCatching {
                                             e.exportStageSummary(result.renderId)?.let { stages ->
+                                                observed = ExportRouteDecoder.read(stages)
                                                 DiagLog.log('I', "export engine id=${result.renderId} ms $stages")
                                             }
                                         }
@@ -442,6 +452,13 @@ internal fun startEditorExport(
                             }.also { rendered ->
                                 trace.enter(Step.HDR_TAP)
                                 renderId = rendered.renderId
+                                if (trace.route == EditorExportTrace.Route.RENDER) {
+                                    val request = exportParams.settings
+                                    trace.proof = ExportRouteProof(
+                                        longEdge, request.fastRender, request.fastExportNoise,
+                                        request.gpuExport, observed,
+                                    )
+                                }
                                 sceneTap = image?.let { source ->
                                     runCatching {
                                         captureSceneTapForGainmap(
@@ -521,6 +538,7 @@ internal fun startEditorExport(
                                     exportGamutCompress,
                                     exportAdjustments,
                                     dispatchers.default,
+                                    filmicLc = exportFilmicLc,
                                 )
                                 // Take ownership immediately. If downscaling or any
                                 // pre-commit step throws, the outer failure path recycles it.
@@ -594,6 +612,7 @@ internal fun startEditorExport(
                                 res.withExportGrade(
                                     exportCctf, exportSaturation, exportVibrance, exportGamutCompress,
                                     exportAdjustments, dispatchers.default,
+                                    filmicLc = exportFilmicLc,
                                 ) { Unit }
                                 null
                             }

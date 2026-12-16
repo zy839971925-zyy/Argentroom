@@ -266,6 +266,13 @@ internal fun EditorTopBar(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                 ) {
+                    val desk = LocalEditorWorkspace.current
+                    val view = androidx.compose.ui.platform.LocalView.current
+                    if (desk != null) androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(desk.action)) },
+                        enabled = desk.enabled,
+                        onClick = { menuOpen = false; desk.select(view) },
+                    )
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(stringResource(R.string.editor_open_photo)) },
                         leadingIcon = { Icon(SpectraIcons.OpenPhoto, contentDescription = null) },

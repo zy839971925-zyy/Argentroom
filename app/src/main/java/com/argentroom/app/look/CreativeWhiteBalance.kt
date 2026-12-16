@@ -106,11 +106,9 @@ object CreativeWhiteBalance {
 
     /**
      * Row-major float 3x3 (linear ProPhoto) that Bradford-adapts the D50 working white to an absolute
-     * [targetCct] in Kelvin — the engine for the "balance to film stock" / virtual 85-filter pass
-     * (FilmStockBalance). Unlike [matrix] (a relative ± slider grade) this takes a real target white,
-     * so warming the D50 input down to a tungsten stock's ~2856 K reference makes a neutral surface
-     * land on that reference and render neutral, the way an 85 amber filter lets tungsten film shoot
-     * daylight. Identity at D50; no tint term.
+     * [targetCct] in Kelvin. [FilmStockBalance] uses this for an optional, legacy amber
+     * look in addition to the stock adaptation already made by the engine. It does not
+     * simulate the transmission spectrum of an 85 filter. Identity at D50; no tint term.
      */
     fun adaptD50ToCct(targetCct: Double): FloatArray {
         if (abs(targetCct - D50_CCT) < 1.0) return IDENTITY.copyOf()

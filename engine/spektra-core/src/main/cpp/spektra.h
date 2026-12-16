@@ -324,11 +324,13 @@ typedef struct {
      *     2 = kAcesRgc (ACES RGC v1.3 knee in the linear output space),
      *     3 = kOklch and 4 = kOklrab (IMPLEMENTED, each with its own CI gate:
      *     test_gamut_out_oklch / test_gamut_out_oklrab),
-     *     5..6 = kJzazbz / kCam16ucs (reserved / not yet ported — currently fall
-     *     through silently to the legacy clip).
+     *     5..6 = kJzazbz / kCam16ucs (perceptual chroma + lightness knees).
      *   input_gamut_compress   (InputGamutCompress): 0 = kOff (DEFAULT; the filming
      *     tc_lut is built exactly as before, byte-identical), 1 = kXy (radial-to-locus
-     *     chromaticity bake into the tc_lut), 2 = kOklch (reserved / not yet ported).
+     *     chromaticity bake into the tc_lut), 2 = kOklch (reserved / not yet ported),
+     *     3 = kStockObserver (XY plus a stock-specific exposure fit on colour films
+     *     with the adaptation window, no custom surface and no spectral blur),
+     *     4 = kCat16Xy (CAT16 D55 alignment and spectral-locus compression).
      * The Reinhard knee uses the oracle production default (0, 1, 6) baked into
      * ScanningParams / build_filming_tc_lut and is not (yet) user-exposed. The default
      * (0/0) keeps the whole render + export path bit-exact with every existing golden;

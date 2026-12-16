@@ -159,6 +159,21 @@ fun simResultToBitmapGraded(
     gamutCompress: Float,
     localAdjustments: List<LocalAdjustment> = emptyList(),
     cancellation: RenderCancellation? = null,
+): Bitmap = simResultToBitmapGraded(
+    res, cctfEncoded, saturation, vibrance, gamutCompress, localAdjustments, cancellation, filmicLc = false,
+)
+
+// Preserve the seven-argument descriptor and default bridge used by the
+// release benchmark APK. Only callers opting into the display look bind here.
+fun simResultToBitmapGraded(
+    res: SimResult,
+    cctfEncoded: Boolean,
+    saturation: Float,
+    vibrance: Float,
+    gamutCompress: Float,
+    localAdjustments: List<LocalAdjustment> = emptyList(),
+    cancellation: RenderCancellation? = null,
+    filmicLc: Boolean,
 ): Bitmap = res.acquireDataLease().use { lease ->
     val data = lease.data
     gradeBufferToBitmap(
@@ -172,6 +187,7 @@ fun simResultToBitmapGraded(
         gamutCompress,
         localAdjustments,
         cancellation,
+        filmicLc,
     )
 }
 
@@ -193,8 +209,9 @@ fun gradeBufferToBitmap(
     gamutCompress: Float,
     localAdjustments: List<LocalAdjustment> = emptyList(),
     cancellation: RenderCancellation? = null,
+    filmicLc: Boolean = false,
 ): Bitmap {
-    ColorGrade.applyInPlace(data, width, height, colorSpace, cctfEncoded, saturation, vibrance, gamutCompress)
+    ColorGrade.applyInPlace(data, width, height, colorSpace, cctfEncoded, saturation, vibrance, gamutCompress, filmicLc)
     if (cancellation == null) {
         MaskCompositor.applyInPlace(data, width, height, colorSpace, cctfEncoded, localAdjustments)
     } else {

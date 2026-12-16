@@ -63,6 +63,7 @@ internal object ExportCacheKey {
         val localAdjustments: List<com.argentroom.app.masks.LocalAdjustment>,
         /** Fingerprint of the skin field the skin masks were bound to; null when no mask needs one. */
         val skinField: String? = null,
+        val filmicLc: Boolean = false,
     )
 
     /**
@@ -100,6 +101,7 @@ internal object ExportCacheKey {
             line("grade.cctf", grade.cctfEncoded)
             line("grade.saturation", grade.saturation)
             line("grade.vibrance", grade.vibrance)
+            if (grade.filmicLc) line("grade.displayLook", FilmicLcStandard.ID)
             line("grade.gamutCompress", grade.gamutCompress)
             line("grade.adjustments", grade.localAdjustments.size)
             grade.localAdjustments.forEachIndexed { index, adjustment ->
@@ -212,7 +214,7 @@ internal object ExportCacheKey {
      * revision, a rebuilt LUT asset, a compiler flag change. It is deliberately manual: nothing
      * else can know that two builds produce different pixels from the same inputs.
      */
-    // Fast CPU fallback now uses the Fast kernels even when Vulkan cannot engage.
-    // Both the finished container and pristine float payload must miss old results.
-    const val NUMERIC_CONTRACT = "engine-2026-12-12-fast-fallback"
+    // Profile-aware RGB8 ingress, signed diffusion and source-anchored
+    // halation affect both paths. Retire encoded and pristine payloads.
+    const val NUMERIC_CONTRACT = "engine-2026-12-16-film-lab-1"
 }

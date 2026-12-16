@@ -51,8 +51,8 @@ android {
         applicationId = "com.argentroom.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 31
-        versionName = "1.3.7"
+        versionCode = 32
+        versionName = "1.3.8"
         testInstrumentationRunner = "com.argentroom.app.ReleaseCandidateSmokeInstrumentation"
         ndk { abiFilters += ((project.findProperty("spk.abis") as String?)?.split(",")?.map { it.trim() } ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")) }
     }

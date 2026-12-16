@@ -16,8 +16,14 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -121,8 +127,8 @@ internal fun BoxScope.LevelOverlay(rotation: Float) {
     }
     val r = roll ?: return
     val levelAngle = -Math.IEEEremainder(r.toDouble(), 90.0).toFloat()
-    val aligned = abs(levelAngle) < 1.5f
     var wasAligned by remember { mutableStateOf(false) }
+    val aligned = levelAligned(wasAligned, levelAngle)
     LaunchedEffect(aligned) {
         if (aligned && !wasAligned) SpHaptics.select(view)
         wasAligned = aligned
@@ -147,15 +153,21 @@ internal fun BoxScope.LevelOverlay(rotation: Float) {
 @Composable
 internal fun BoxScope.FocusOverlay(
     point: Offset?,
-    locked: Boolean,
+    reading: FocusReading,
+    frame: IntSize,
     tick: Int,
     dragging: Boolean,
     ev: Float,
     rotation: Float,
     reduceMotion: Boolean,
 ) {
-    val p = point ?: return
+    val tap = point ?: return
+    val locked = reading == FocusReading.HELD
     val density = LocalDensity.current
+    // Clamp only the overlay; the metering request uses the original point.
+    fun Float.fit(bound: Int, margin: Float): Float =
+        if (bound < 2f * margin) bound * .5f else coerceIn(margin, bound - margin)
+    val p = with(density) { Offset(tap.x.fit(frame.width, 49.dp.toPx()), tap.y.fit(frame.height, 34.dp.toPx())) }
     val pulse = remember { Animatable(1f) }
     var dim by remember { mutableStateOf(false) }
     LaunchedEffect(tick) {
@@ -164,20 +176,22 @@ internal fun BoxScope.FocusOverlay(
             pulse.snapTo(1.28f)
             pulse.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 600f))
         }
-        if (!locked) {
-            delay(2600)
-            dim = true
-        }
+        delay(2600)
+        dim = true
     }
-    val alpha by animateFloatAsState(if (dim && !dragging) 0.45f else 1f, SpMotion.easeOut(200), label = "focusAlpha")
+    val alpha by animateFloatAsState(if (dim && !dragging && !locked) .45f else 1f, if (reduceMotion) tween(0) else SpMotion.easeOut(200), label = "focusAlpha")
     val boxPx = with(density) { 56.dp.toPx() }
-    // Centred on the tap (MobileCameraView.focusIndicator; its edge insets are not ported).
+    val tint = when (reading) {
+        FocusReading.REJECTED -> SpStyle.destructive
+        FocusReading.SEARCHING -> SpStyle.primary
+        else -> SpStyle.accent
+    }
     Box(
         Modifier
             .offset { IntOffset((p.x - boxPx / 2f).toInt(), (p.y - boxPx / 2f).toInt()) }
             .size(56.dp)
             .graphicsLayer { scaleX = pulse.value; scaleY = pulse.value; this.alpha = alpha }
-            .border(1.5.dp, SpStyle.accent, RoundedCornerShape(5.dp)),
+            .border(1.5.dp, tint, RoundedCornerShape(5.dp)),
     ) {
         if (!locked) {
             // The sun handle rides the exposure (MobileCameraView: offset = -ev / travel * 22).
@@ -193,23 +207,31 @@ internal fun BoxScope.FocusOverlay(
         }
     }
     val badge = when {
-        locked -> stringResource(R.string.spcam_ae_af_lock)
         dragging -> stringResource(R.string.spcam_ev_badge, formatEv(ev))
+        locked -> stringResource(R.string.camera_drive_held)
+        reading == FocusReading.REJECTED -> stringResource(R.string.camera_drive_focus_rejected)
+        reading == FocusReading.SEARCHING -> stringResource(R.string.camera_drive_focus_pending)
         else -> null
     }
     if (badge != null) {
         Row(
             Modifier
-                .offset { IntOffset((p.x - boxPx / 2f).toInt(), (p.y - boxPx / 2f - with(density) { 30.dp.toPx() }).toInt()) }
+                .offset {
+                    val dy = if (p.y < 64.dp.toPx()) boxPx * .58f else -boxPx * .5f - 29.dp.toPx()
+                    IntOffset((p.x - 70.dp.toPx()).coerceIn(0f, (frame.width - 144.dp.toPx()).coerceAtLeast(0f)).toInt(),
+                        (p.y + dy).coerceIn(0f, (frame.height - 26.dp.toPx()).coerceAtLeast(0f)).toInt())
+                }
+                .widthIn(max = 144.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
                 .rotate(rotation)
                 .clip(CircleShape)
                 .background(SpStyle.ink.copy(alpha = 0.6f))
                 .padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (locked) SpCamGlyphIcon(SpCamGlyph.LOCK, SpStyle.accent, Modifier.size(10.dp).padding(end = 1.dp))
+            if (locked) SpCamGlyphIcon(SpCamGlyph.METERING, SpStyle.accent, Modifier.size(10.dp).padding(end = 1.dp))
             Text(
-                badge, style = SpDesign.badge, color = SpStyle.accent, maxLines = 1,
+                badge, style = SpDesign.badge, color = tint, maxLines = 1,
                 modifier = Modifier.padding(start = if (locked) 3.dp else 0.dp),
             )
         }
@@ -249,74 +271,89 @@ internal fun SpCameraNotice(title: String, body: String, action: String? = null,
 }
 
 // ---------------------------------------------------------------------------------------------
-// Gestures: tap = focus, long press = AE/AF lock, vertical drag = film exposure, pinch = zoom
+// Gestures: tap = focus, long press = keep the metering point, vertical drag = film exposure, pinch = zoom
 // ---------------------------------------------------------------------------------------------
 
+@Composable
 internal fun Modifier.finderGestures(
-    enabled: () -> Boolean,
+    session: CameraLens?,
+    enabled: Boolean,
     onTap: (Offset) -> Unit,
     onLongPress: (Offset) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
     onZoom: (Float) -> Unit,
-): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        if (!enabled()) return@awaitEachGesture
-        val slop = viewConfiguration.touchSlop
-        val longPressMs = viewConfiguration.longPressTimeoutMillis
-        val downAt = SystemClock.uptimeMillis()
-        // 0 undecided, 1 exposure drag, 2 zoom, 3 ignored pan, 4 long-pressed
-        var mode = 0
-        var total = Offset.Zero
-        var lastSpan = 0f
-        while (true) {
-            val remaining = longPressMs - (SystemClock.uptimeMillis() - downAt)
-            val event = if (mode == 0 && remaining > 0) {
-                withTimeoutOrNull(remaining) { awaitPointerEvent() }
-            } else if (mode == 0) {
-                null
-            } else {
-                awaitPointerEvent()
-            }
-            if (event == null) {
-                mode = 4
-                onLongPress(down.position)
-                continue
-            }
-            val pressed = event.changes.filter { it.pressed }
-            if (pressed.isEmpty()) {
-                when (mode) {
-                    0 -> onTap(down.position)
-                    1 -> onDragEnd()
+): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    val hold by rememberUpdatedState(onLongPress)
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onDragEnd)
+    val zoom by rememberUpdatedState(onZoom)
+    return pointerInput(session, enabled) {
+        if (!enabled) return@pointerInput
+        try {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val slop = viewConfiguration.touchSlop
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                val downAt = SystemClock.uptimeMillis()
+                // 0 undecided, 1 exposure drag, 2 zoom, 3 ignored pan, 4 long-pressed
+                var mode = 0
+                var total = Offset.Zero
+                var lastSpan = 0f
+                while (true) {
+                    val remaining = longPressMs - (SystemClock.uptimeMillis() - downAt)
+                    val event = if (mode == 0 && remaining > 0) {
+                        withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                    } else if (mode == 0) {
+                        null
+                    } else {
+                        awaitPointerEvent()
+                    }
+                    if (event == null) {
+                        mode = 4
+                        hold(down.position)
+                        continue
+                    }
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.isEmpty()) {
+                        when (mode) {
+                            0 -> tap(down.position)
+                            1 -> Unit
+                        }
+                        break
+                    }
+                    if (pressed.size >= 2) {
+                        if (mode == 1) end()
+                        mode = 2
+                        val a = pressed[0].position
+                        val b = pressed[1].position
+                        val span = (a - b).getDistance()
+                        if (lastSpan > 0f && span > 0f) zoom(span / lastSpan)
+                        lastSpan = span
+                        event.changes.forEach { it.consume() }
+                        continue
+                    }
+                    if (mode == 2) {
+                        lastSpan = 0f
+                        continue
+                    }
+                    val change = pressed.first()
+                    val delta = change.positionChange()
+                    total += delta
+                    if (mode == 0 && total.getDistance() > slop) {
+                        mode = if (abs(total.y) > abs(total.x)) 1 else 3
+                    }
+                    if (mode == 1) {
+                        drag(delta.y)
+                        change.consume()
+                    }
                 }
-                break
+                end()
             }
-            if (pressed.size >= 2) {
-                if (mode == 1) onDragEnd()
-                mode = 2
-                val a = pressed[0].position
-                val b = pressed[1].position
-                val span = (a - b).getDistance()
-                if (lastSpan > 0f && span > 0f) onZoom(span / lastSpan)
-                lastSpan = span
-                event.changes.forEach { it.consume() }
-                continue
-            }
-            if (mode == 2) {
-                lastSpan = 0f
-                continue
-            }
-            val change = pressed.first()
-            val delta = change.positionChange()
-            total += delta
-            if (mode == 0 && total.getDistance() > slop) {
-                mode = if (abs(total.y) > abs(total.x)) 1 else 3
-            }
-            if (mode == 1) {
-                onDrag(delta.y)
-                change.consume()
-            }
+        } finally {
+            // Release transient drag state if the view disappears mid-touch.
+            end()
         }
     }
 }

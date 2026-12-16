@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="curve_light">基準光源：%1$s</string>
+    <string name="curve_common">全チャンネル共通</string>
+    <string name="curve_probe">曲線をタップまたはドラッグします。各分光グラフは同じ波長を示します。横線は欠測値です。表示はモデルの曲線で、写真の実測値ではありません。</string>
+    <string name="curve_hd_detail">対数露光量に対する濃度。ΔD/Δlog E は局所的な傾きです。</string>
+    <string name="curve_silver">銀画像濃度</string>
+    <string name="curve_silver_detail">波長に対するモデルの濃度</string>
+    <string name="curve_base">ベース＋カブリ</string>
+    <string name="curve_base_detail">未露光のネガのモデル。D は光学濃度、T はこの波長での透過率です。スキャナーの実測値ではありません。</string>
+    <string name="lab_compact">実験</string>
+    <string name="curve_coverage">濃度データ完備：%1$d/%2$d 帯域、%3$d–%4$d nm。フィルムの感光域とは異なります。</string>
+    <string name="curve_slide_limit">曲線の最高露光点では、データの揃った %2$d 帯域のうち %1$d 帯域でモデルの透過率が 100%% を超えます。極端なハイライトは推定値であり、実測値ではありません。</string>
+</resources>

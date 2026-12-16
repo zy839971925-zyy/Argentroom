@@ -78,6 +78,7 @@
 #include "model/fast_grain.h"
 #include "model/overscan.h"
 #include "runtime/band_partition.h"
+#include "runtime/band_carry.h"
 #include "runtime/color_reference.h"
 #include "runtime/params.h"
 #include "runtime/print_digest.h"
@@ -89,6 +90,13 @@
 #include "runtime/stages/filming.h"
 #include "runtime/stages/printing.h"
 #include "runtime/stages/scanning.h"
+
+#if defined(SPK_SPECTRAL_REFERENCE_TEST) && !defined(__ANDROID__)
+// Only linked by tools/quality/spectral_probe.cpp. Replace the *exposure*
+// input to the real development/printing/scanning stages with a known
+// reflectance integral. Never compiled into Android or the ordinary library.
+extern bool spk_test_spectral_exposure(float* data, size_t count);
+#endif
 
 namespace {
 
@@ -543,6 +551,16 @@ class ProfileInvalid final : public std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// Canonical catalogue entries live in profiles/. Secondary development
+// times are private render variants, never additional films in listProfiles.
+// Their separate ids also keep the current immutable caches failure-safe.
+static bool is_timed_profile(const std::string& id) {
+    return id == "lab_double_x_240s" || id == "lab_double_x_300s" ||
+           id == "lab_double_x_540s" || id == "lab_double_x_720s" ||
+           id == "lab_print_2302_120s" || id == "lab_print_2302_210s" ||
+           id == "lab_print_2302_420s" || id == "lab_print_2302_540s";
+}
+
 // Load a film/print profile by id (e.g. "kodak_portra_400") through spk_read_asset.
 // Asset absence and invalid content stay distinct so the additive C status and
 // JNI diagnostic do not collapse a rejected viewing-illuminant ID into "not found".
@@ -553,7 +571,7 @@ static spk::Profile load_engine_profile(spk_engine* eng, const std::string& id) 
         if (it != eng->profile_cache.end()) return it->second;  // copy of cached parse
     }
     std::vector<char> buf;
-    std::string rel = std::string("profiles/") + id + ".json";
+    const std::string rel = (is_timed_profile(id) ? "processes/" : "profiles/") + id + ".json";
     AssetReadFailure read_failure = AssetReadFailure::kNone;
     if (!spk_read_asset(eng, rel, buf, spk::json::kMaxInputBytes,
                         &read_failure)) {
@@ -2611,8 +2629,10 @@ spk_status run_scan_film(spk_engine* eng, const spk_image* in, const spk_params*
         fparams.halation.boost_frame_max = band->boost_frame_max;
         fparams.halation.boost_max_out = band->boost_max_out;
         fparams.halation.headroom_frame_max = band->headroom_frame_max;
-        if (p->fast_render)
-            fparams.halation.headroom_source_y0 = band->edge.plan ? band->edge.source_y : band->y0;
+        // The headroom grid is attached to the photographed source, not
+        // to the current memory strip. Exact and Fast must use the same
+        // origin even when the allocator gives them different band heights.
+        fparams.halation.headroom_source_y0 = band->edge.plan ? band->edge.source_y : band->y0;
     }
     // R6 Fast route (spk_params.fast_render): the film side's spatial passes and
     // grain take their f32 / moment-matched implementations. All false (exact)
@@ -2720,6 +2740,9 @@ spk_status run_scan_film(spk_engine* eng, const spk_image* in, const spk_params*
         // end here (BandFrame).
         if (band && (band->boost_max_out || band->camera_far_accumulate)) return SPK_OK;
         if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
+#if defined(SPK_SPECTRAL_REFERENCE_TEST) && !defined(__ANDROID__)
+        if (!spk_test_spectral_exposure(log_raw.data(), log_raw.size())) return SPK_ERR_BAD_ARGS;
+#endif
         if (tap_log_raw) tap_log_raw->assign(log_raw.begin(), log_raw.end());
 
         // The float64 image is dead past expose — at 12 MP this releases
@@ -3259,8 +3282,10 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         fparams.halation.boost_frame_max = band->boost_frame_max;
         fparams.halation.boost_max_out = band->boost_max_out;
         fparams.halation.headroom_frame_max = band->headroom_frame_max;
-        if (p->fast_render)
-            fparams.halation.headroom_source_y0 = band->edge.plan ? band->edge.source_y : band->y0;
+        // The headroom grid is attached to the photographed source, not
+        // to the current memory strip. Exact and Fast must use the same
+        // origin even when the allocator gives them different band heights.
+        fparams.halation.headroom_source_y0 = band->edge.plan ? band->edge.source_y : band->y0;
     }
     // R6 Fast route (spk_params.fast_render): the film side's spatial passes and
     // grain take their f32 / moment-matched implementations. All false (exact)
@@ -3751,6 +3776,9 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         // end here (BandFrame).
         if (band && (band->boost_max_out || band->camera_far_accumulate)) return SPK_OK;
         if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
+#if defined(SPK_SPECTRAL_REFERENCE_TEST) && !defined(__ANDROID__)
+        if (!spk_test_spectral_exposure(film_log_raw.data(), film_log_raw.size())) return SPK_ERR_BAD_ARGS;
+#endif
         if (tap_log_raw) tap_log_raw->assign(film_log_raw.begin(), film_log_raw.end());
 
         // The float64 image is dead past expose — at 12 MP this releases
@@ -4595,15 +4623,24 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
          (p->gpu_export == SPK_GPU_EXPORT_OFF && !p->allow_gpu_scan)) && band_window_enabled();
     // With grain enabled, both the normal print and physical gate can
     // share boost, headroom and the signed halo. Preserve the original
-    // band indices for the grain and glare seeds. Grain-free plain prints
-    // retain their Vulkan path, including device-wide boost handling.
-    const bool plain = band.compact_film && headroom_banded &&
+    // band indices for the grain and glare seeds. A grain-free print
+    // without a Vulkan compute backend need not redo exposure or halo
+    // in every overlap. Never supersede an available device route.
+    // The clean route can share only if its full-resolution source
+    // also fits the single-frame ceiling. Keep the older gate/particle
+    // budgets unchanged; do not speculate above a smaller device cap.
+    const bool clean_cpu = wide_fast_print && headroom_banded && !p->grain_active &&
+        !p->overscan_active && !plan.edge.params && !signed_gate &&
+        frame_pixels <= shared_cap / 2 && band_window_enabled() &&
+        ((p->gpu_export == SPK_GPU_EXPORT_OFF && !p->allow_gpu_scan) ||
+         (p->gpu_export == SPK_GPU_EXPORT_FAST_NOISE && (!p->allow_gpu_scan || !spk::gpu::available())));
+    const bool plain = (band.compact_film || clean_cpu) && headroom_banded &&
         !p->overscan_active && !plan.edge.params && !plan.edge.layout.valid &&
         !spk::date_imprint_wanted(*p) && w == in->width && h == in->height &&
         !plan.row0 && !plan.col0;
     bool shared_exposure = sizeof(size_t) >= 8 && wide_fast_print && (signed_gate || plain) &&
         !p->crop && !p->date_stamp_active &&
-        (p->halation_boost_ev == 0 || band.compact_film) &&
+        (p->halation_boost_ev == 0 || band.compact_film || (clean_cpu && plain)) &&
         std::max(frame_pixels, input_pixels) <= std::min(shared_cap, 3 * strip_pixels);
     constexpr double kExposureShare = 0.38;
     // Only compact the ordinary Fast print pass. Keep the original core
@@ -4965,22 +5002,13 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
             return st != SPK_OK ? st : SPK_ERR_INTERNAL;
         }
         g_bands_rendered.fetch_add(1, std::memory_order_relaxed);
-        int ready_end = core1;
         if (shared_exposure) {
-            // The top margin has now had its last reader. Commit the
-            // previous core's pending pixels and defer just the new tail.
-            // A short final core needs no tail, even if shorter than M.
-            if (carry.size() != size_t(core0 - y0) * row_floats) return SPK_ERR_INTERNAL;
-            if (!carry.empty())
-                std::memcpy(frame.get() + size_t(y0) * row_floats, carry.data(),
-                            carry.size() * sizeof(float));
-            if (i + 1 < pass_bands) {
-                ready_end -= pass_margin;
-                if (ready_end < core0) return SPK_ERR_INTERNAL;
-                carry.assign(rgb.data() + size_t(ready_end - y0) * row_floats,
-                             rgb.data() + size_t(core1 - y0) * row_floats);
-            }
-        } else if (reuse_film && i + 1 < pass_bands) {
+            if (!spk::commit_shared_core(frame.get(), carry, rgb.data(), row_floats, y0,
+                                         core0, core1, pass_margin, i + 1 == pass_bands))
+                return SPK_ERR_INTERNAL;
+            continue;
+        }
+        if (reuse_film && i + 1 < pass_bands) {
             // Preserve the next top margin of film density.
             const int next_core0 = core1;
             const int next_y0 = std::max(0, next_core0 - pass_margin);
@@ -4990,7 +5018,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         }
         std::memcpy(frame.get() + static_cast<size_t>(core0) * row_floats,
                     rgb.data() + static_cast<size_t>(core0 - y0) * row_floats,
-                    row_floats * static_cast<size_t>(ready_end - core0) * sizeof(float));
+                    row_floats * static_cast<size_t>(core1 - core0) * sizeof(float));
     }
     if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
     out->data = frame.release();

@@ -14,6 +14,7 @@ import com.argentroom.engine.ColorSpace
 import com.argentroom.engine.SpektraParams
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -95,6 +96,34 @@ class ExportCacheKeyTest {
     )
 
     @Test
+    fun consecutiveRequestsIgnoreOnlyTheMainFastFlagNotNoiseOrThePublishedArtifactKey() {
+        val base = params()
+        val fast = base.copy(settings = base.settings.copy(fastRender = true))
+        fun token(
+            p: SpektraParams,
+            identity: ExportCacheKey.Source = source(),
+            edge: Int? = 4096,
+            saturation: Float = 0f,
+        ): ExportPairSeal {
+            fun artifact(actual: SpektraParams) =
+                key(identity, actual, grade(saturation = saturation), descriptor(ExportFormat.JPEG), edge)
+            return ExportPairSeal.capture(p, artifact(p), ::artifact)
+        }
+        val reference = token(base)
+        assertTrue(reference.matches(token(fast)))
+        assertNotEquals(key(params = base), key(params = fast))
+        assertFalse(reference.matches(token(fast.copy(settings = fast.settings.copy(
+            fastExportNoise = !base.settings.fastExportNoise,
+        )))))
+        assertFalse(reference.matches(token(fast.copy(filmProfile = "cinestill_800t"))))
+        assertFalse(reference.matches(token(fast, source(sha = "b".repeat(64)))))
+        assertFalse(reference.matches(token(fast, source(decode = "different"))))
+        assertFalse(reference.matches(token(fast, edge = 2560)))
+        assertFalse(reference.matches(token(fast, saturation = .15f)))
+        assertFalse(reference.toString().contains("kodak"))
+    }
+
+    @Test
     fun `output sharpening participates`() {
         val base = key()
         assertNotEquals("sharpened export served from an unsharpened cache entry", base,
@@ -127,6 +156,8 @@ class ExportCacheKeyTest {
     @Test
     fun `post-engine grade participates`() {
         val base = key()
+        val look = ExportCacheKey.Grade(true, 0f, 0f, 0f, emptyList(), filmicLc = true)
+        assertNotEquals("display look", base, key(grade = look))
         assertNotEquals("cctf", base, key(grade = grade(cctf = false)))
         // The defect that invalidated the first #119 capture was a saturation of 1f being
         // treated as neutral. A key that ignored it would serve the ungraded image.

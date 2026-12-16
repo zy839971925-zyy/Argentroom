@@ -66,7 +66,7 @@ internal fun EditorSettleEffects(
         state.rawHotPixels, state.rawChromaNoise, state.straightenDegrees,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
-        state.saturation, state.vibrance, state.gamutCompress) {
+        state.saturation, state.vibrance, state.gamutCompress, state.filmicLc) {
         runRecipeAutosave(
             ctx = ctx,
             state = state,
@@ -109,7 +109,7 @@ internal fun EditorSettleEffects(
         state.rawHotPixels, state.rawChromaNoise, state.straightenDegrees,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
-        state.saturation, state.vibrance, state.gamutCompress) {
+        state.saturation, state.vibrance, state.gamutCompress, state.filmicLc) {
         if (!recipeReady) return@LaunchedEffect
         delay(500)
         // settleDecision (unit-tested in EditHistoryTest) handles the subtle case where a

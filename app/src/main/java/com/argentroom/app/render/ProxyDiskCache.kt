@@ -176,7 +176,9 @@ internal object ProxyDiskCache {
             @Suppress("DEPRECATION")
             info.versionCode.toLong()
         }
-        "app=$code@${info.lastUpdateTime}"
+        // The SDR wide-profile route is gated on Android 11. A system
+        // upgrade must not resurrect a pre-upgrade clipped sRGB proxy.
+        "app=$code@${info.lastUpdateTime}/api${Build.VERSION.SDK_INT}"
     }.getOrNull()
 
     /** Pure: the canonical key for one decode request on one source in one app build. */

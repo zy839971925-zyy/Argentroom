@@ -14,9 +14,13 @@
  * (NumPy float64); the knee uses std::pow, the same transcendental NumPy calls.
  */
 #include "model/gamut_compression.h"
+#include "kernels/parallel.h"
 
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <mutex>
+#include <utility>
 #include <vector>
 
 namespace spk {
@@ -368,30 +372,32 @@ void build_oklch_cmax_table(int space, double* table, double* L_grid, double* h_
         h_grid[j] = static_cast<double>(j) * hstep + hstart;
 
     const double(*M)[3] = kXyzToRgb[space];
-    for (int i = 0; i < kOklchNL; ++i) {
-        const double L = L_grid[i];
-        for (int j = 0; j < kOklchNH; ++j) {
-            // np.cos/np.sin(h_mesh) are constant across the bisection; hoist them.
-            const double ch = std::cos(h_grid[j]);
-            const double sh = std::sin(h_grid[j]);
-            double lo = 0.0;
-            double hi = 0.5;
-            for (int it = 0; it < kOklchNBisect; ++it) {
-                const double mid = (lo + hi) * 0.5;
-                const double lab[3] = {L, mid * ch, mid * sh};
-                double xyz[3];
-                xyz_from_oklab(lab, xyz);
-                double rgb[3];
-                mat3_mul(M, xyz, rgb);
-                const bool in_gamut =
-                    rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
-                    rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
-                    rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
-                if (in_gamut) lo = mid; else hi = mid;
+    parallel_for_weighted(0, kOklchNL, kOklchNH * kOklchNBisect, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            const double L = L_grid[i];
+            for (int j = 0; j < kOklchNH; ++j) {
+                // np.cos/np.sin(h_mesh) are constant across the bisection; hoist them.
+                const double ch = std::cos(h_grid[j]);
+                const double sh = std::sin(h_grid[j]);
+                double lo = 0.0;
+                double hi = 0.5;
+                for (int it = 0; it < kOklchNBisect; ++it) {
+                    const double mid = (lo + hi) * 0.5;
+                    const double lab[3] = {L, mid * ch, mid * sh};
+                    double xyz[3];
+                    xyz_from_oklab(lab, xyz);
+                    double rgb[3];
+                    mat3_mul(M, xyz, rgb);
+                    const bool in_gamut =
+                        rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
+                        rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
+                        rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
+                    if (in_gamut) lo = mid; else hi = mid;
+                }
+                table[static_cast<size_t>(i) * kOklchNH + j] = lo;
             }
-            table[static_cast<size_t>(i) * kOklchNH + j] = lo;
         }
-    }
+    });
 }
 
 // Bilinear C_max lookup with hue wrap (gamut_compression.py::_c_max_lookup). L is clipped
@@ -507,31 +513,33 @@ void build_oklrab_cmax_table(int space, double* table, double* L_grid, double* h
         h_grid[j] = static_cast<double>(j) * hstep + hstart;
 
     const double(*M)[3] = kXyzToRgb[space];
-    for (int i = 0; i < kOklchNL; ++i) {
-        // The grid value is Lr; the OkLab L for the bisection reconstruction is its
-        // inverse remap (oracle's polar_to_xyz_unit for the "oklrab" table).
-        const double L = oklrab_Lr_to_oklab_L(L_grid[i]);
-        for (int j = 0; j < kOklchNH; ++j) {
-            const double ch = std::cos(h_grid[j]);
-            const double sh = std::sin(h_grid[j]);
-            double lo = 0.0;
-            double hi = 0.5;
-            for (int it = 0; it < kOklchNBisect; ++it) {
-                const double mid = (lo + hi) * 0.5;
-                const double lab[3] = {L, mid * ch, mid * sh};
-                double xyz[3];
-                xyz_from_oklab(lab, xyz);
-                double rgb[3];
-                mat3_mul(M, xyz, rgb);
-                const bool in_gamut =
-                    rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
-                    rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
-                    rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
-                if (in_gamut) lo = mid; else hi = mid;
+    parallel_for_weighted(0, kOklchNL, kOklchNH * kOklchNBisect, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            // The grid value is Lr; the OkLab L for the bisection reconstruction is its
+            // inverse remap (oracle's polar_to_xyz_unit for the "oklrab" table).
+            const double L = oklrab_Lr_to_oklab_L(L_grid[i]);
+            for (int j = 0; j < kOklchNH; ++j) {
+                const double ch = std::cos(h_grid[j]);
+                const double sh = std::sin(h_grid[j]);
+                double lo = 0.0;
+                double hi = 0.5;
+                for (int it = 0; it < kOklchNBisect; ++it) {
+                    const double mid = (lo + hi) * 0.5;
+                    const double lab[3] = {L, mid * ch, mid * sh};
+                    double xyz[3];
+                    xyz_from_oklab(lab, xyz);
+                    double rgb[3];
+                    mat3_mul(M, xyz, rgb);
+                    const bool in_gamut =
+                        rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
+                        rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
+                        rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
+                    if (in_gamut) lo = mid; else hi = mid;
+                }
+                table[static_cast<size_t>(i) * kOklchNH + j] = lo;
             }
-            table[static_cast<size_t>(i) * kOklchNH + j] = lo;
         }
-    }
+    });
 }
 
 // One linear-RGB triple -> compressed triple via the Lr-indexed reduction. Mirrors
@@ -697,31 +705,33 @@ void build_jzazbz_cmax_table(int space, double* table, double* L_grid, double* h
         h_grid[j] = static_cast<double>(j) * hstep + hstart;
 
     const double(*M)[3] = kXyzToRgb[space];
-    for (int i = 0; i < kOklchNL; ++i) {
-        const double Jz = L_grid[i];
-        for (int j = 0; j < kOklchNH; ++j) {
-            const double ch = std::cos(h_grid[j]);
-            const double sh = std::sin(h_grid[j]);
-            double lo = 0.0;
-            double hi = 0.3;
-            for (int it = 0; it < kOklchNBisect; ++it) {
-                const double mid = (lo + hi) * 0.5;
-                const double jab[3] = {Jz, mid * ch, mid * sh};
-                double xyz_abs[3];
-                xyz_from_jzazbz(jab, xyz_abs);
-                const double xyz[3] = {xyz_abs[0] / kJzYw, xyz_abs[1] / kJzYw,
-                                       xyz_abs[2] / kJzYw};
-                double rgb[3];
-                mat3_mul(M, xyz, rgb);
-                const bool in_gamut =
-                    rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
-                    rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
-                    rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
-                if (in_gamut) lo = mid; else hi = mid;
+    parallel_for_weighted(0, kOklchNL, kOklchNH * kOklchNBisect, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            const double Jz = L_grid[i];
+            for (int j = 0; j < kOklchNH; ++j) {
+                const double ch = std::cos(h_grid[j]);
+                const double sh = std::sin(h_grid[j]);
+                double lo = 0.0;
+                double hi = 0.3;
+                for (int it = 0; it < kOklchNBisect; ++it) {
+                    const double mid = (lo + hi) * 0.5;
+                    const double jab[3] = {Jz, mid * ch, mid * sh};
+                    double xyz_abs[3];
+                    xyz_from_jzazbz(jab, xyz_abs);
+                    const double xyz[3] = {xyz_abs[0] / kJzYw, xyz_abs[1] / kJzYw,
+                                           xyz_abs[2] / kJzYw};
+                    double rgb[3];
+                    mat3_mul(M, xyz, rgb);
+                    const bool in_gamut =
+                        rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
+                        rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
+                        rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
+                    if (in_gamut) lo = mid; else hi = mid;
+                }
+                table[static_cast<size_t>(i) * kOklchNH + j] = lo;
             }
-            table[static_cast<size_t>(i) * kOklchNH + j] = lo;
         }
-    }
+    });
 }
 
 // compress_rgb_jzazbz_chroma per pixel (lightness_compression pinned (0.7,1.0,2.2),
@@ -843,9 +853,15 @@ void cam16ucs_from_xyz_unit(const double xyz_unit[3], int space, const Cam16Cont
     const double M = C * spow(vc.F_L, 0.25);
     // JMh -> CAM16-UCS (Li 2017): J' = (1+100 c1) J / (1 + c1 J); M' = log1p(c2 M)/c2.
     const double Jp = ((1.0 + 100.0 * kUcsC1) * J) / (1.0 + kUcsC1 * J);
-    const double Mp = std::log1p(kUcsC2 * M) / kUcsC2;
+    // Very blue, wide-gamut linear RGB can have M <= -1/c2. In the Python
+    // oracle undefined chroma ultimately resolves to the neutral at the same
+    // J' (colour's safe division), not necessarily black. Resolve it here,
+    // before a NaN hue can be converted to a polar table index. Preserve the
+    // original J' even outside display range; clipping belongs to the scan.
+    const double Mp = kUcsC2 * M > -1.0 && std::isfinite(M)
+                      ? std::log1p(kUcsC2 * M) / kUcsC2 : 0.0;
     const double hr = h * (kPi / 180.0);
-    jab[0] = Jp;
+    jab[0] = std::isfinite(Jp) ? Jp : 0.0;
     jab[1] = Mp * std::cos(hr);
     jab[2] = Mp * std::sin(hr);
 }
@@ -956,29 +972,31 @@ void build_cam16ucs_cmax_table(int space, const Cam16Context& vc, double* table,
         h_grid[j] = static_cast<double>(j) * hstep + hstart;
 
     const double(*M)[3] = kXyzToRgb[space];
-    for (int i = 0; i < kOklchNL; ++i) {
-        const double Jp = L_grid[i];
-        for (int j = 0; j < kOklchNH; ++j) {
-            const double ch = std::cos(h_grid[j]);
-            const double sh = std::sin(h_grid[j]);
-            double lo = 0.0;
-            double hi = 150.0;
-            for (int it = 0; it < kOklchNBisect; ++it) {
-                const double mid = (lo + hi) * 0.5;
-                const double jab[3] = {Jp, mid * ch, mid * sh};
-                double xyz_unit[3];
-                xyz_unit_from_cam16ucs(jab, space, vc, xyz_unit);
-                double rgb[3];
-                mat3_mul(M, xyz_unit, rgb);
-                const bool in_gamut =
-                    rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
-                    rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
-                    rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
-                if (in_gamut) lo = mid; else hi = mid;
+    parallel_for_weighted(0, kOklchNL, kOklchNH * kOklchNBisect, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            const double Jp = L_grid[i];
+            for (int j = 0; j < kOklchNH; ++j) {
+                const double ch = std::cos(h_grid[j]);
+                const double sh = std::sin(h_grid[j]);
+                double lo = 0.0;
+                double hi = 150.0;
+                for (int it = 0; it < kOklchNBisect; ++it) {
+                    const double mid = (lo + hi) * 0.5;
+                    const double jab[3] = {Jp, mid * ch, mid * sh};
+                    double xyz_unit[3];
+                    xyz_unit_from_cam16ucs(jab, space, vc, xyz_unit);
+                    double rgb[3];
+                    mat3_mul(M, xyz_unit, rgb);
+                    const bool in_gamut =
+                        rgb[0] >= -1e-6 && rgb[0] <= 1.0 + 1e-6 &&
+                        rgb[1] >= -1e-6 && rgb[1] <= 1.0 + 1e-6 &&
+                        rgb[2] >= -1e-6 && rgb[2] <= 1.0 + 1e-6;
+                    if (in_gamut) lo = mid; else hi = mid;
+                }
+                table[static_cast<size_t>(i) * kOklchNH + j] = lo;
             }
-            table[static_cast<size_t>(i) * kOklchNH + j] = lo;
         }
-    }
+    });
 }
 
 // compress_rgb_cam16ucs_chroma per pixel (lightness_compression pinned (0.7,1.0,2.2),
@@ -986,11 +1004,20 @@ void build_cam16ucs_cmax_table(int space, const Cam16Context& vc, double* table,
 void compress_pixel_cam16ucs(const double rgb_in[3], int space, const Cam16Context& vc,
                              const double* table, const double* L_grid,
                              const double* h_grid, double threshold, double limit,
-                             double power, double out[3]) {
+                             double power, double out[3], bool display_scan) {
     double xyz_unit[3];
     mat3_mul(kRgbToXyz[space], rgb_in, xyz_unit);
     double jab[3];
     cam16ucs_from_xyz_unit(xyz_unit, space, vc, jab);
+    // Signed laboratory probes intentionally follow the upstream extension.
+    // A developed scan cannot emit negative light. For non-positive Y or
+    // J', the inverse colourfulness calculation divides by sqrt(epsilon)
+    // and can turn a sub-black pixel into an arbitrarily bright neighbour
+    // *before* unsharp and lens blur. No such chroma exists at black.
+    if (display_scan && (!(xyz_unit[1] > 0.0) || !(jab[0] > 0.0))) {
+        out[0] = out[1] = out[2] = 0.0;
+        return;
+    }
     const double ap = jab[1];
     const double bp = jab[2];
 
@@ -1009,75 +1036,163 @@ void compress_pixel_cam16ucs(const double rgb_in[3], int space, const Cam16Conte
     double xyz_new[3];
     xyz_unit_from_cam16ucs(jab_new, space, vc, xyz_new);
     mat3_mul(kXyzToRgb[space], xyz_new, out);
+    if (display_scan && (!std::isfinite(out[0]) || !std::isfinite(out[1]) || !std::isfinite(out[2]))) {
+        const double neutral[3] = {Jp, 0.0, 0.0};
+        xyz_unit_from_cam16ucs(neutral, space, vc, xyz_new);
+        mat3_mul(kXyzToRgb[space], xyz_new, out);
+    }
+}
+
+// A boundary is a function of the output primaries, algorithm and the fixed
+// viewing context only. Neither image data nor the user-adjustable knee enters
+// the construction. Keep two immutable boundaries (e.g. preview and export),
+// about 732 KiB total. Never hold the mutex while doing math or calling a
+// cancellation hook. Simultaneous cold requests may compute the same entry;
+// only a *complete* table is published. An in-flight reader owns its snapshot
+// even after an eviction. No film, image, engine or JNI reference is retained.
+struct Boundary {
+    OutputGamutCompress algorithm;
+    int space;
+    double light[kOklchNL];
+    double hue[kOklchNH];
+    double values[kOklchNL * kOklchNH];
+};
+using BoundaryPtr = std::shared_ptr<const Boundary>;
+
+struct Boundaries {
+    std::mutex mutex;
+    BoundaryPtr recent, previous;
+
+    BoundaryPtr find_locked(OutputGamutCompress algorithm, int space) {
+        auto matches = [&](const BoundaryPtr& b) {
+            return b && b->space == space && b->algorithm == algorithm;
+        };
+        if (matches(recent)) return recent;
+        if (!matches(previous)) return {};
+        recent.swap(previous);
+        return recent;
+    }
+};
+
+BoundaryPtr boundary(OutputGamutCompress algorithm, int space, const Cam16Context* vc = nullptr) {
+    static Boundaries cache;
+    {
+        std::lock_guard<std::mutex> lock(cache.mutex);
+        if (auto hit = cache.find_locked(algorithm, space)) return hit;
+    }
+    auto candidate = std::make_shared<Boundary>();
+    candidate->algorithm = algorithm;
+    candidate->space = space;
+    auto& b = *candidate;
+    if (algorithm == OutputGamutCompress::kCam16ucs) {
+        build_cam16ucs_cmax_table(space, *vc, b.values, b.light, b.hue);
+    } else {
+        auto build = algorithm == OutputGamutCompress::kOklch ? build_oklch_cmax_table
+                   : algorithm == OutputGamutCompress::kOklrab ? build_oklrab_cmax_table
+                   : build_jzazbz_cmax_table;
+        build(space, b.values, b.light, b.hue);
+    }
+    std::lock_guard<std::mutex> lock(cache.mutex);
+    if (auto hit = cache.find_locked(algorithm, space)) return hit;
+    cache.previous = std::move(cache.recent);
+    cache.recent = std::move(candidate);
+    return cache.recent;
+}
+
+template<class Compress>
+void compress_pixels(double* rgb, int npix, const Compress& compress) {
+    parallel_for(0, npix, [&](int begin, int end) {
+        for (int p = begin; p < end; ++p) {
+            double* px = rgb + static_cast<size_t>(p) * 3;
+            const double in[3] = {px[0], px[1], px[2]};
+            compress(in, px);
+        }
+    });
+}
+
+template<class Compress>
+void compress_pixels(float* const rgb[3], int npix, const Compress& compress) {
+    parallel_for(0, npix, [&](int begin, int end) {
+        for (int p = begin; p < end; ++p) {
+            const double in[3] = {rgb[0][p], rgb[1][p], rgb[2][p]};
+            double out[3];
+            compress(in, out);
+            for (int c = 0; c < 3; ++c) rgb[c][p] = static_cast<float>(out[c]);
+        }
+    });
+}
+
+template<class Buffer>
+void compress_buffer(Buffer rgb, int npix, OutputGamutCompress method, int space,
+                     double threshold, double limit, double power, bool display_scan = false) {
+    if (npix <= 0) return;
+    if (method == OutputGamutCompress::kAcesRgc) {
+        compress_pixels(rgb, npix, [&](const double* in, double* out) {
+            compress_pixel_aces_rgc(in, threshold, limit, power, out);
+        });
+    } else if (method == OutputGamutCompress::kOklch) {
+        const auto b = boundary(method, space);
+        compress_pixels(rgb, npix, [&](const double* in, double* out) {
+            compress_pixel_oklch(in, space, b->values, b->light, b->hue,
+                                 threshold, limit, power, out);
+        });
+    } else if (method == OutputGamutCompress::kOklrab) {
+        const auto b = boundary(method, space);
+        compress_pixels(rgb, npix, [&](const double* in, double* out) {
+            compress_pixel_oklrab(in, space, b->values, b->light, b->hue,
+                                  threshold, limit, power, out);
+        });
+    } else if (method == OutputGamutCompress::kJzazbz) {
+        const auto b = boundary(method, space);
+        const double Jz_white = jzazbz_white_Jz(space);
+        compress_pixels(rgb, npix, [&](const double* in, double* out) {
+            compress_pixel_jzazbz(in, space, b->values, b->light, b->hue, Jz_white,
+                                  threshold, limit, power, out);
+        });
+    } else if (method == OutputGamutCompress::kCam16ucs) {
+        const Cam16Context vc = build_cam16_context(space);
+        const auto b = boundary(method, space, &vc);
+        compress_pixels(rgb, npix, [&](const double* in, double* out) {
+            compress_pixel_cam16ucs(in, space, vc, b->values, b->light, b->hue,
+                                    threshold, limit, power, out, display_scan);
+        });
+    }
 }
 
 }  // namespace
 
-void compress_rgb_oklch_chroma(double* rgb, int npix, int output_space, double threshold,
-                               double limit, double power) {
-    // Build the per-space C_max(L,h) table ONCE, locally (no static/global state ->
-    // thread-invariant and warm==cold). One build per image; this path is opt-in.
-    std::vector<double> table(static_cast<size_t>(kOklchNL) * kOklchNH);
-    double L_grid[kOklchNL];
-    double h_grid[kOklchNH];
-    build_oklch_cmax_table(output_space, table.data(), L_grid, h_grid);
-    for (int p = 0; p < npix; ++p) {
-        double* px = rgb + static_cast<long>(p) * 3;
-        const double in[3] = {px[0], px[1], px[2]};
-        compress_pixel_oklch(in, output_space, table.data(), L_grid, h_grid, threshold,
-                             limit, power, px);
-    }
+void compress_rgb_planes(float* const rgb[3], int npix, OutputGamutCompress method,
+                         int space, double threshold, double limit, double power) {
+    compress_buffer(rgb, npix, method, space, threshold, limit, power, true);
 }
 
-void compress_rgb_oklrab_chroma(double* rgb, int npix, int output_space, double threshold,
-                                double limit, double power) {
-    // Build the per-space C_max(Lr,h) table ONCE, locally (no static/global state ->
-    // thread-invariant and warm==cold). One build per image; this path is opt-in.
-    std::vector<double> table(static_cast<size_t>(kOklchNL) * kOklchNH);
-    double L_grid[kOklchNL];
-    double h_grid[kOklchNH];
-    build_oklrab_cmax_table(output_space, table.data(), L_grid, h_grid);
-    for (int p = 0; p < npix; ++p) {
-        double* px = rgb + static_cast<long>(p) * 3;
-        const double in[3] = {px[0], px[1], px[2]};
-        compress_pixel_oklrab(in, output_space, table.data(), L_grid, h_grid, threshold,
-                              limit, power, px);
-    }
+void compress_rgb_cam16ucs_scan(double* rgb, int npix, int space, double threshold,
+                               double limit, double power) {
+    compress_buffer(rgb, npix, OutputGamutCompress::kCam16ucs, space, threshold, limit, power, true);
+}
+
+void compress_rgb_oklch_chroma(double* rgb, int npix, int output_space,
+                                  double threshold, double limit, double power) {
+    compress_buffer(rgb, npix, OutputGamutCompress::kOklch, output_space,
+                    threshold, limit, power);
+}
+
+void compress_rgb_oklrab_chroma(double* rgb, int npix, int output_space,
+                                  double threshold, double limit, double power) {
+    compress_buffer(rgb, npix, OutputGamutCompress::kOklrab, output_space,
+                    threshold, limit, power);
 }
 
 void compress_rgb_jzazbz_chroma(double* rgb, int npix, int output_space,
-                                double threshold, double limit, double power) {
-    // Build the per-space Cz_max(Jz,hz) table ONCE, locally (no static/global state ->
-    // thread-invariant and warm==cold). One build per image; this path is opt-in.
-    std::vector<double> table(static_cast<size_t>(kOklchNL) * kOklchNH);
-    double L_grid[kOklchNL];
-    double h_grid[kOklchNH];
-    build_jzazbz_cmax_table(output_space, table.data(), L_grid, h_grid);
-    const double Jz_white = jzazbz_white_Jz(output_space);
-    for (int p = 0; p < npix; ++p) {
-        double* px = rgb + static_cast<long>(p) * 3;
-        const double in[3] = {px[0], px[1], px[2]};
-        compress_pixel_jzazbz(in, output_space, table.data(), L_grid, h_grid, Jz_white,
-                              threshold, limit, power, px);
-    }
+                                  double threshold, double limit, double power) {
+    compress_buffer(rgb, npix, OutputGamutCompress::kJzazbz, output_space,
+                    threshold, limit, power);
 }
 
 void compress_rgb_cam16ucs_chroma(double* rgb, int npix, int output_space,
                                   double threshold, double limit, double power) {
-    // Build the viewing-conditions context + per-space Cp_max(Jp,hp) table ONCE,
-    // locally (no static/global state -> thread-invariant and warm==cold). The table
-    // build runs ~830k CAM16 inversions and is the dominant cost; this path is opt-in.
-    const Cam16Context vc = build_cam16_context(output_space);
-    std::vector<double> table(static_cast<size_t>(kOklchNL) * kOklchNH);
-    double L_grid[kOklchNL];
-    double h_grid[kOklchNH];
-    build_cam16ucs_cmax_table(output_space, vc, table.data(), L_grid, h_grid);
-    for (int p = 0; p < npix; ++p) {
-        double* px = rgb + static_cast<long>(p) * 3;
-        const double in[3] = {px[0], px[1], px[2]};
-        compress_pixel_cam16ucs(in, output_space, vc, table.data(), L_grid, h_grid,
-                                threshold, limit, power, px);
-    }
+    compress_buffer(rgb, npix, OutputGamutCompress::kCam16ucs, output_space,
+                    threshold, limit, power);
 }
 
 }  // namespace spk

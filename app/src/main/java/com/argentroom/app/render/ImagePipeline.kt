@@ -89,6 +89,20 @@ class DecodeTimings {
     var convertMs: Long = 0
     /** True only if every source band completed through the direct NDK bitmap path. */
     var usedNativeIngress: Boolean = false
+    /** True only when an accepted wide-gamut bitmap reached linear ProPhoto without the sRGB bridge. */
+    var preservedWideGamut: Boolean = false
+    /** Framework numeric ID only. Never log user-provided ICC names or source paths. */
+    internal var bitmapProfileId: Int? = null
+
+    internal fun diagnostics(): String {
+        val route = when {
+            preservedWideGamut -> "profile-rgb8"
+            usedNativeIngress -> "srgb-rgb8"
+            else -> "platform-srgb"
+        }
+        return "bitmapProfile=${bitmapProfileId ?: "unknown"} ingress=$route " +
+            "codecMs=$bitmapDecodeMs ingressMs=$convertMs"
+    }
 }
 
 /**
@@ -210,13 +224,11 @@ internal fun beforeFrameBox(src: LinearImage, params: com.argentroom.engine.Spek
 }
 
 /**
- * Decode [uri] to a display-sRGB Bitmap, downscale so the longest edge is
- * <= [MAX_EDGE_PX], then convert to a scene-linear ProPhoto-RGB float [LinearImage].
- *
- * Steps per pixel:
- *   1. read 8-bit sRGB-encoded R,G,B (0..255 -> 0..1)
- *   2. inverse sRGB CCTF -> scene-linear sRGB
- *   3. apply the sRGB->ProPhoto linear 3x3 matrix -> linear ProPhoto RGB float
+ * Decode [uri] and bound the longest edge, then convert to scene-linear
+ * ProPhoto-RGB. On API 30+, preserve supported opaque wide RGB8 bitmaps
+ * using the decoded transfer curve and a Bradford-adapted matrix. The
+ * software fallback always consumes framework sRGB Ints, never profile-
+ * encoded bytes masquerading as sRGB.
  */
 fun decodeToLinearProPhoto(
     ctx: Context,
@@ -243,9 +255,9 @@ fun decodeToLinearProPhoto(
 }
 
 /**
- * Convert an already-decoded display-sRGB [src] Bitmap to a scene-linear ProPhoto-RGB
- * float [LinearImage] (same inverse-CCTF + sRGB->ProPhoto matrix as
- * [decodeToLinearProPhoto]). Used by both the photo-picker path and the lossy/JPEG-XL
+ * Convert a decoded [src] Bitmap to a scene-linear ProPhoto-RGB float
+ * [LinearImage] as described in [decodeToLinearProPhoto]. Used by
+ * both the photo-picker path and the lossy/JPEG-XL
  * DNG ImageDecoder fallback (display-referred). Does not recycle [src].
  *
  * When [offHeap] is true the linear float buffer is allocated NATIVELY (malloc +
@@ -293,7 +305,7 @@ internal fun checkedRgbFloatByteWindow(
 
 /**
  * AndroidBitmapInfo supplies alpha/hardware flags from API 30. Earlier platforms,
- * premultiplied/transparent pixels, gain maps, wide/linear or unknown profiles
+ * premultiplied/transparent pixels, gain maps, unsupported curves or unknown profiles
  * stay on Bitmap.getPixels, whose conversion to sRGB is part of the input contract.
  * A failing band never publishes a partial image; the caller overwrites from row zero.
  */
@@ -303,9 +315,20 @@ internal inline fun tryOpaqueSrgbBands(
     isCancelled: () -> Boolean,
     convert: (firstRow: Int, rows: Int) -> Boolean,
 ): Boolean {
+    if (Build.VERSION.SDK_INT < 30 || src.isRecycled ||
+        src.colorSpace != android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
+    ) return false
+    return tryOpaqueRows(src, bandRows, isCancelled, convert)
+}
+
+internal inline fun tryOpaqueRows(
+    src: Bitmap,
+    bandRows: Int,
+    isCancelled: () -> Boolean,
+    convert: (firstRow: Int, rows: Int) -> Boolean,
+): Boolean {
     if (Build.VERSION.SDK_INT < 30 || src.isRecycled || bandRows <= 0 ||
         src.config != Bitmap.Config.ARGB_8888 || src.hasAlpha() ||
-        src.colorSpace != android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB) ||
         (Build.VERSION.SDK_INT >= 34 && src.hasGainmap())
     ) return false
     val height = src.height
@@ -349,15 +372,24 @@ fun bitmapToLinearProPhoto(
     val bandRows = (512 * 1024 / w).coerceIn(1, h)
     var getPixelsNs = 0L
     try {
-        val direct = tryOpaqueSrgbBands(src, bandRows, isCancelled) { y, rows ->
-            try {
-                SpektraEngine.unpackSrgbBand(src, buf, w, h, y, rows, SRGB_PROPHOTO_TERMS)
-            } catch (_: LinkageError) {
-                // Older or unavailable native library: keep the original software path.
-                false
+        val wide = Build.VERSION.SDK_INT >= 30 && !src.isRecycled &&
+            src.colorSpace != android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
+        val direct = try {
+            if (Build.VERSION.SDK_INT >= 30 && wide) {
+                tryOpaqueWideBands(src, bandRows, isCancelled) { y, rows, terms ->
+                    SpektraEngine.unpackSrgbBand(src, buf, w, h, y, rows, terms)
+                }
+            } else {
+                tryOpaqueSrgbBands(src, bandRows, isCancelled) { y, rows ->
+                    SpektraEngine.unpackSrgbBand(src, buf, w, h, y, rows, SRGB_PROPHOTO_TERMS)
+                }
             }
+        } catch (_: LinkageError) {
+            false // Older/unavailable native library: keep the original software path.
         }
+        timings?.bitmapProfileId = if (Build.VERSION.SDK_INT >= 26) src.colorSpace?.id else null
         timings?.usedNativeIngress = direct
+        timings?.preservedWideGamut = wide && direct
         if (direct) {
             timings?.let {
                 it.getPixelsMs = 0L
@@ -531,6 +563,7 @@ private fun decodeDownscaled(ctx: Context, uri: Uri, maxEdge: Int = MAX_EDGE_PX)
         inSampleSize = platformSampleSize(longest, maxEdge)
         inPreferredConfig = Bitmap.Config.ARGB_8888
     }
+    if (Build.VERSION.SDK_INT >= 30) BitmapInputProfile.request(bounds, opts)
     val decoded = resolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, opts)
     } ?: error("Could not decode image")

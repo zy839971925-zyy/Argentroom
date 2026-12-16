@@ -12,6 +12,11 @@ import com.argentroom.app.export.*
 import com.argentroom.app.settings.*
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ZoomState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -30,6 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -134,7 +141,11 @@ internal fun FlashButton(mode: Int, enabled: Boolean, rotation: Float, onClick: 
 }
 
 @Composable
-internal fun MeteringMenu(value: SpCameraMetering, enabled: Boolean, rotation: Float, onChange: (SpCameraMetering) -> Unit) {
+internal fun MeteringMenu(
+    value: SpCameraMetering, enabled: Boolean, rotation: Float,
+    sensor: SensorExposure?, changing: Boolean, onSensor: (Int) -> Unit,
+    onChange: (SpCameraMetering) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(value.labelRes)
     Box(Modifier.semantics { stateDescription = label }) {
@@ -160,6 +171,7 @@ internal fun MeteringMenu(value: SpCameraMetering, enabled: Boolean, rotation: F
                 style = SpDesign.help, color = SpStyle.secondaryText,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 260.dp),
             )
+            if (sensor != null && enabled) SensorSteps(sensor, changing, onSensor)
         }
     }
 }
@@ -221,14 +233,17 @@ internal fun CheckSlot(checked: Boolean) {
 }
 
 @Composable
-internal fun SpPill(text: String, accent: Boolean = false, description: String? = null, onClick: (() -> Unit)? = null) {
+internal fun SpPill(
+    text: String, accent: Boolean = false, description: String? = null,
+    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+) {
     Text(
         text,
         style = SpDesign.caption,
         color = if (accent) SpStyle.accent else SpStyle.primary.copy(alpha = 0.85f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
+        modifier = modifier
             .clip(CircleShape)
             .background(SpStyle.ink.copy(alpha = 0.35f))
             .then(if (onClick != null) Modifier.spClickable(onClick = onClick) else Modifier)
@@ -271,21 +286,35 @@ internal fun ZoomChips(zoom: ZoomState?, enabled: Boolean, rotation: Float, onZo
 }
 
 @Composable
-internal fun Shutter(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val title = stringResource(R.string.spcam_shutter)
+internal fun Shutter(
+    enabled: Boolean, busy: Boolean, countdown: Int, reduceMotion: Boolean, onClick: () -> Unit,
+) {
+    val title = if (countdown > 0) stringResource(R.string.camera_drive_timer_cancel, countdown)
+        else stringResource(R.string.spcam_shutter)
+    val input = remember { MutableInteractionSource() }
+    val down by input.collectIsPressedAsState()
+    val travel by animateFloatAsState(
+        if (down) .84f else if (busy) .91f else 1f,
+        if (reduceMotion) tween(0) else SpMotion.easeOut(if (down) 80 else 170),
+        label = "driveTravel",
+    )
     Box(
         Modifier
             .padding(horizontal = 12.dp)
-            .size(76.dp)
-            .spChromeSurface(radius = 38.dp)
-            .spClickable(enabled = enabled, onClick = onClick)
+            .size(84.dp)
+            .clickable(interactionSource = input, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = title }
-            .graphicsLayer { alpha = if (enabled || busy) 1f else 0.45f },
+            .graphicsLayer { alpha = if (enabled || busy) 1f else 0.45f }
+            .shutterBezel(busy || countdown > 0),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(68.dp).border(1.5.dp, SpStyle.primary.copy(alpha = 0.75f), CircleShape))
-        Box(Modifier.size(58.dp).clip(CircleShape).background(SpStyle.primary))
-        if (busy) {
+        Box(
+            Modifier.size(if (countdown > 0) 27.dp else 58.dp)
+                .graphicsLayer { scaleX = travel; scaleY = travel }
+                .clip(if (countdown > 0) RoundedCornerShape(6.dp) else CircleShape)
+                .shutterFace(busy || countdown > 0),
+        )
+        if (busy && !reduceMotion) {
             CircularProgressIndicator(modifier = Modifier.size(26.dp), color = SpStyle.ink, strokeWidth = 2.dp)
         }
     }
@@ -298,6 +327,7 @@ internal fun LatestShot(
     waiting: Int,
     progress: Float?,
     rotation: Float,
+    reduceMotion: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -310,7 +340,7 @@ internal fun LatestShot(
         contentAlignment = Alignment.Center,
     ) {
         val image = shot?.developed ?: shot?.latent
-        Crossfade(targetState = image, animationSpec = tween(420, easing = com.argentroom.app.silverphase.SpMotion.EaseOut), label = "latestShot") { img ->
+        Crossfade(targetState = image, animationSpec = tween(if (reduceMotion) 0 else 420, easing = com.argentroom.app.silverphase.SpMotion.EaseOut), label = "latestShot") { img ->
             Box(
                 Modifier
                     .size(48.dp)
@@ -342,6 +372,8 @@ internal fun LatestShot(
                     strokeWidth = 2.dp,
                     trackColor = SpStyle.primary.copy(alpha = 0.15f),
                 )
+            } else if (reduceMotion) {
+                Box(Modifier.size(56.dp).border(2.dp, SpStyle.accent, CircleShape))
             } else {
                 CircularProgressIndicator(
                     modifier = Modifier.size(56.dp),
@@ -411,10 +443,41 @@ internal val CameraCardCaption = SpDesign.caption.copy(
 
 @Composable
 internal fun FilmStrip(films: List<SpStock>, selectedId: String, onPick: (SpStock) -> Unit) {
+    val rail = rememberScrollState()
+    val groups = remember(films) {
+        linkedMapOf(
+            R.string.sp_filter_all to films,
+            R.string.sp_filter_negative to films.filter { !it.isMonochrome && !it.isPositive },
+            R.string.sp_filter_positive to films.filter { !it.isMonochrome && it.isPositive },
+            R.string.sp_filter_mono to films.filter { it.isMonochrome },
+            R.string.sp_filter_experimental to films.filter { it.labGrade != null },
+        ).filterValues { it.isNotEmpty() }
+    }
+    var group by remember(groups) { mutableStateOf(R.string.sp_filter_all) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rail).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for ((id, _) in groups) {
+                Text(
+                    stringResource(id),
+                    style = SpDesign.label, color = if (id == group) SpStyle.accent else SpStyle.secondaryText,
+                    modifier = Modifier.spClickable(role = Role.Tab) { group = id }
+                        .semantics { selected = id == group }.padding(horizontal = 11.dp, vertical = 13.dp),
+                )
+            }
+        }
+        FilmBank(groups[group] ?: films, selectedId, onPick)
+    }
+}
+
+@Composable
+private fun FilmBank(films: List<SpStock>, selectedId: String, onPick: (SpStock) -> Unit) {
     val state = rememberLazyListState()
-    LaunchedEffect(Unit) {
+    LaunchedEffect(films) {
         val index = films.indexOfFirst { it.id == selectedId }
-        if (index > 0) state.scrollToItem((index - 1).coerceAtLeast(0))
+        state.scrollToItem((index - 1).coerceAtLeast(0))
     }
     LazyRow(
         state = state,

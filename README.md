@@ -24,7 +24,7 @@ An offline darkroom for Android. No account, advertising or network permission.
 | A hard line of afternoon sun | **Tri-X 400** · Multigrade | Start at grade 2, then compare grade 3. Watch the texture in the shadows. |
 | A bright sign against a dark wall | **CineStill 800T** · Vision 2383 | Compare the edge of the lettering with halation off and on. In daylight, try a glint of sunlight on glass. |
 
-[See 25 sample looks side by side](docs/images/film-contact.png) · [Films and papers](docs/films-and-papers.md) · [117 built-in presets](docs/PRESETS.md)
+[See 25 sample looks side by side](docs/images/film-contact.png) · [Films and papers](docs/films-and-papers.md) · [125 built-in presets](docs/PRESETS.md)
 
 On the [contact sheet](docs/films-and-papers.md#one-target-25-profiles), compare the glow around
 the sun in **12 · 800T** and **24 · Vision3 500T**. Both use Vision 2383 and the same synthetic
@@ -33,6 +33,77 @@ scene, so you can see the effect of the film profile without changing the paper.
 The film profile controls how the emulsion responds to light. The print changes how the negative
 lands on paper. Try changing just the paper, or scan the film directly. Both choices keep your
 original intact.
+
+## Film Lab · in this source branch
+
+Open a frame, not a help sheet. **Simple** keeps the film, light, colour and crop
+controls close. **Pro** brings back the entire desk, including masks and curves.
+Switch at any time. This changes the tools on screen, not your edits or the
+rendering engine. Help is still in **More**.
+
+**Want a brighter print?** Use **Print brightness** in Simple. **Film exposure**
+changes the negative, and automatic print compensation can hold the midtones
+almost still. Compare the leaves and highlights before committing to an EV.
+[Why the two controls differ](docs/LIGHT_BRACKETS.md) · [Phone colour test](docs/INGRESS_CHART.md)
+
+**Try the same trees two ways.** Keep the exposure, stock and paper fixed.
+In **Colour path**, compare **Classic** with **Balanced**. Check the neutral
+parts of the frame before judging the leaves. On tungsten stock, check for
+an extra amber filter. The [technical notes](docs/FILM_LAB.md) explain when
+a colour shift is intentional and what cannot be inferred from RGB.
+
+**Measure the same leaf.** In the phone editor, open **Compare colour on
+this photo**. Drag the divider, then turn on **Sample the same spot**.
+Tap a leaf, a wall, then a face. [Read the four numbers](docs/PLATE_LENS.md)
+before applying the right-hand choice. Close it to keep the original edit.
+
+**Try a different print, not a global hue correction.** In Balanced, try
+800T with 2383 and open Foliage comparison. Switch the print medium while
+watching both leaves and skin. [The proof table](docs/data/foliage.csv)
+shows where this helps and where it does not.
+
+**Keep the paper and change the developer.** In **Pro → Development →
+Compare DIR strength**, compare 100% with 75%. A small move away from yellow
+can come at the cost of duller leaves or darker shadows. [What changes in
+the negative](docs/DEVELOPMENT_PROOF.md) and why one new default cannot
+solve this for every stock.
+
+**Check the whites.** In the split view for a paper or 800T halation
+comparison, turn on **Mark channel limits**. Amber means at least one
+channel reached 255, ice blue means one reached 0. These are values in
+the small preview, not a verdict about detail in a RAW file or the export.
+The stripes never become part of the image.
+
+**Trace a material.** Open the current film or print curves. Select
+455, 525 or 665 nm to line up sensitivity and dye density; compare the
+negative base separately. Try [Prism 64](docs/OPTICAL_SUPPORT.md): its
+four violet samples are marked as estimates. The original Kodachrome
+profile is still available unchanged.
+
+**Compare one variable.** Direct-scan Kodachrome 25 or 64, then open
+**Film → Compare the two slide models**. Check a sunlit wall against
+[Quartz](docs/SLIDE_TRANSMISSION.md#4-quartz-25), or white and green
+against [Prism](docs/OPTICAL_SUPPORT.md). Drag to compare. Only **Apply**
+changes the film; neither model replaces an existing stock.
+
+**Look at the paper white.** With a colour negative, select Ultra Endura or
+[Lumen 40](docs/REFLECTION_SUPPORT.md) in Pro → Print. Wipe across a face
+and a bright wall. Lumen is a separate, lighter-base study with its own
+printer lights, not a silent change to Ultra.
+
+**Try the community display look.** In **Simple → Colour** or
+**Pro → Output**, toggle the [Ying Wang / filmic adaptation](docs/COMMUNITY_DISPLAY.md)
+and compare the same white wall. This optional 8-bit sRGB effect is off
+by default. It is not an official Leica profile or a cure for yellow greens.
+
+**Develop a cinema negative.** In the film browser select **Film Lab → Double-X
+5222** and pair it with **Silver Print 2302**. Keep the print at 5:00, then
+compare the D-96 negative at 4:00, 6:30 and 12:00. These are different
+sensitometric curves, not a contrast slider. [Twelve experimental materials](docs/FILM_LAB.md#the-twelve-materials)
+sit beside the original 117 films and nine print media. Experimental options
+in source may not yet be in the latest signed release.
+
+[Green contact strip](docs/images/stock-plate.svg) · [Per-film colour table](docs/data/colour-audit.csv) · [Matched tests, limitations and phone protocol](docs/FILM_LAB_VALIDATION.md)
 
 ## The darkroom
 
@@ -43,6 +114,10 @@ permissions and open one picture with the system picker. The sample screens abov
 
 - **Bring in a frame.** Choose a single photo with the system picker, shoot in the app, or open
   a supported RAW/DNG file through LibRaw. Start with one photo without granting gallery-wide access.
+- **[Shoot, then develop](docs/CAMERA_DRIVE.md).** Tap to meter. Adjust sensor exposure in the
+  metering menu, film exposure with a vertical swipe. The split shutter and the film slip
+  mark different events: capture started, then the actual file entered the developer.
+  Use the 3/10 second timer for a steady shot. The finder is not a simulated live print.
 - **Try a film on your photo.** In the phone’s film or paper picker, tap the picture icon
   to [compare the visible choices](docs/films-and-papers.md#try-your-own-frame). These small,
   grain-free previews leave the edit untouched until you choose a card.
@@ -68,7 +143,7 @@ permissions and open one picture with the system picker. The sample screens abov
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. See the [1.3.7 release notes](docs/releases/v1.3.7.md) for changes and
+with its entry. See the [1.3.8 release notes](docs/releases/v1.3.8.md) for changes and
 the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
 for host-only performance, image comparisons and device checks still needed.
 

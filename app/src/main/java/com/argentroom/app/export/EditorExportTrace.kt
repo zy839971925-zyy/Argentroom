@@ -26,6 +26,9 @@ internal class EditorExportTrace(private val monotonicMs: () -> Long) {
     var outputHeight = 0
     var renderWidth = 0
     var renderHeight = 0
+    var proof: ExportRouteProof? = null
+    // Never add the seal to finish(), Saved or the shareable diagnostics.
+    var comparisonSeal: ExportPairSeal? = null
     private val start = monotonicMs()
     private var last = 0L
     private var active = Step.SETUP
@@ -96,6 +99,7 @@ internal class EditorExportTrace(private val monotonicMs: () -> Long) {
             format, route, joined,
             pixels(inputWidth, inputHeight), pixels(renderWidth, renderHeight), pixels(outputWidth, outputHeight),
             publishedMs, last - publishedMs, steps,
+            proof = if (route == Route.RENDER) proof else null,
         )
     }
 }

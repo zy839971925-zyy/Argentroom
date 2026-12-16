@@ -1,5 +1,21 @@
 # Changelog
 
+## Argentroom v1.3.8 (versionCode 32) · release candidate
+
+- Open the editor without a blocking gesture prompt. Simple and Pro share the
+  edit, history and rendering path. Hold a navigation capsule and drag
+  beyond the switch threshold, or return to the origin to cancel.
+- Keep the original 117 presets and 126 material assets. Add eight film and
+  four paper profiles, timed processing, traceable Film Lab evidence and
+  comparisons that distinguish scan clipping from colour shifts.
+- Preserve Classic as a baseline. Compare optional colour paths on the same
+  negative; an emulation is not a guarantee of physical colour accuracy.
+- Separate sensor exposure from film EV in the camera. Add a cancellable
+  timer, folding hood, reversible square framing and a queued-shot contact print.
+- Offer an optional 8-bit sRGB community display look from Ying Wang’s
+  MIT filmic preset. Disabled by default; not an official Leica profile.
+- Reduce the Fast edge discrepancy. Host comparisons are not phone timings.
+
 ## Argentroom v1.3.7 (versionCode 31)
 
 - Eligible Fast exports reuse exposure and halation across overlapping bands.

@@ -19,7 +19,9 @@
  * scanner blur and unsharp) immediately before the output CCTF, as Silverphase
  * applies it before node_cctf. Per pixel: y = max(Yrow . rgb, 0); outside
  * [toe, shoulder] mapped = 2^lerp(table, u); rgb *= mapped / (y + 1e-10) -- the
- * scale is applied to every pixel, exactly as the kernel does.
+ * scale is applied to every physical (nonnegative) sample. Argentroom also
+ * damps the ill-conditioned inverse of a near-zero signed luminance after
+ * unsharp; see edr_apply. The shoulder and AP0 transforms are unchanged.
  */
 #ifndef SPK_MODEL_EDR_TONE_MAP_H
 #define SPK_MODEL_EDR_TONE_MAP_H

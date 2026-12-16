@@ -2,6 +2,7 @@
 package com.argentroom.app
 
 import com.argentroom.app.look.OperationalParamLimits
+import com.argentroom.app.look.ColourIntent
 import com.argentroom.app.look.ParamsState
 import com.argentroom.app.look.Presets
 import com.argentroom.app.silverphase.SP_FRAMES
@@ -111,5 +112,49 @@ class SpProcessStateTest {
         assertEquals(1.2f to 0.7f, state.scanUnsharpMask)
         assertEquals(listOf(0f, 0f, 0f, 0f), listOf(state.contrast, state.saturation, state.vibrance, state.gamutCompress))
         assertTrue(state.toneCurveActive)
+    }
+
+    @Test fun stageResetClearsOnlyTheVisibleClockAndTheRelevantControls() {
+        val ui = SpUiKeys()
+        val defaults = ParamsState()
+        val state = ParamsState().apply {
+            filmProfile = "lab_double_x"
+            printProfile = "lab_print_2302"
+            filmDevelopmentSeconds = 720
+            printDevelopmentSeconds = 210
+            filmGammaFactor = 1.2f
+            scanFilm = false
+        }
+        ui.resetDevelopment(state, defaults)
+        assertEquals(0, state.filmDevelopmentSeconds)
+        assertEquals(defaults.filmGammaFactor, state.filmGammaFactor, 0f)
+        assertEquals(210, roundTrip(state).printDevelopmentSeconds)
+        state.filmDevelopmentSeconds = 540
+        ui.resetPrint(state, defaults)
+        assertEquals(0, state.printDevelopmentSeconds)
+        assertEquals(540, roundTrip(state).filmDevelopmentSeconds)
+        state.printDevelopmentSeconds = 420
+        state.scanFilm = true
+        state.filmProfile = "lab_tri_x_r"
+        ui.resetPrint(state, defaults)
+        ui.resetDevelopment(state, defaults)
+        assertEquals(420, state.printDevelopmentSeconds)
+        assertEquals(540, state.filmDevelopmentSeconds)
+    }
+
+    @Test fun scannerResetUsesAnAtomicColourPairWithoutChangingTheOutputFormat() {
+        val ui = SpUiKeys()
+        val defaults = ParamsState()
+        val state = ParamsState().apply {
+            savingCctfEncoding = !defaults.savingCctfEncoding
+            digitalIntermediate = true
+            ColourIntent.BALANCED.applyTo(this)
+        }
+        ui.resetOutput(state, defaults)
+        assertEquals(ColourIntent.BALANCED, ColourIntent.read(state))
+        state.digitalIntermediate = false
+        ui.resetOutput(state, defaults)
+        assertEquals(ColourIntent.CLASSIC, ColourIntent.read(state))
+        assertEquals(!defaults.savingCctfEncoding, state.savingCctfEncoding)
     }
 }

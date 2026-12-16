@@ -99,6 +99,7 @@ internal fun SettingsScreen(
     scrollState: ScrollState = rememberScrollState(),
 ) {
     val ctx = LocalContext.current
+    val intentLabels = ColourIntent.defaults.associateWith { stringResource(it.title) }
     val themeLabels = ThemeMode.entries.associateWith { stringResource(it.labelRes) }
     val formatLabels = ExportFormat.entries.associateWith { stringResource(it.labelRes) }
 
@@ -282,6 +283,16 @@ internal fun SettingsScreen(
                         options = ColorSpace.entries.toList(),
                         display = { it.name },
                         onSelect = { onAction(SettingsAction.SetOutputColorSpace(it)) },
+                    )
+                }
+                add {
+                    ChoiceRow(
+                        title = stringResource(R.string.lab_default_intent),
+                        icon = MaterialSymbols.Palette,
+                        selected = state.colourIntent,
+                        options = ColourIntent.defaults,
+                        display = { intentLabels.getValue(it) },
+                        onSelect = { onAction(SettingsAction.SetColourIntent(it)) },
                     )
                 }
                 if (filmGroups.isNotEmpty()) add {

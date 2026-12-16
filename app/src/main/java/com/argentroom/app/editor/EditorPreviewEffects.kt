@@ -280,7 +280,7 @@ internal fun EditorPreviewEffects(
         state.rawHotPixels, state.rawChromaNoise, state.straightenDegrees,
         state.creativeWbTemp, state.creativeWbTint, state.balanceToFilmStock,
         state.localAdjustments,
-        state.saturation, state.vibrance, state.gamutCompress) {
+        state.saturation, state.vibrance, state.gamutCompress, state.filmicLc) {
         if (interacting.value) {
             delay((draftDeadline[0] - SystemClock.uptimeMillis()).coerceAtLeast(0L))
             draftDeadline[0] = SystemClock.uptimeMillis() + 80L

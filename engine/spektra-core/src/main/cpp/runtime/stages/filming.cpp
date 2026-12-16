@@ -12,10 +12,12 @@
  */
 #include "runtime/stages/filming.h"
 #include "model/fast_film.h"
+#include "model/stock_observer.h"
 #include "model/fast_grain.h"
 #include "kernels/fast_math.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -84,10 +86,10 @@ bool gpu_diffusion_pass(double* raw, int width, int height,
     if (!build_diffusion_mixture(p, pixel_size_um, width, height,
                                  kDiffusionMixtureTerms, &comps, &p_s, &radius))
         return false;   // a no-op parameter set; let the CPU path's own gate decide
-    if (comps.empty()) return false;
+    if (comps.empty() || comps.size() > gpu::kMaxDiffusionMixture) return false;
 
-    std::vector<double> sigma(comps.size());
-    std::vector<double> weight(comps.size() * 3u);
+    std::array<double, gpu::kMaxDiffusionMixture> sigma{};
+    std::array<double, gpu::kMaxDiffusionMixture * 3u> weight{};
     for (size_t i = 0; i < comps.size(); ++i) {
         sigma[i] = comps[i].sigma_px;
         for (int c = 0; c < 3; ++c) weight[i * 3u + static_cast<size_t>(c)] = comps[i].weight[c];
@@ -648,7 +650,9 @@ NdArray build_filming_tc_lut(const Profile& film, const NdArray& spectra_lut_in,
     // 1931 2deg CMFs (xy is scale-invariant), matching the surface branch above and
     // the oracle's _illuminant_to_xy(reference_illuminant). kOklch is reserved (not
     // ported) and falls through as a no-op.
-    if (input_gamut_compress == InputGamutCompress::kXy) {
+    const bool observer = input_gamut_compress == InputGamutCompress::kStockObserver;
+    const bool cat16 = input_gamut_compress == InputGamutCompress::kCat16Xy;
+    if (input_gamut_compress == InputGamutCompress::kXy || observer || cat16) {
         double xyz[3] = {0, 0, 0};
         for (int s = 0; s < S; ++s) {
             double ill = illuminant[s];
@@ -659,7 +663,19 @@ NdArray build_filming_tc_lut(const Profile& film, const NdArray& spectra_lut_in,
         double sum_xyz = xyz[0] + xyz[1] + xyz[2];
         double white_xy[2] = {xyz[0] / sum_xyz, xyz[1] / sum_xyz};
         remap_tc_lut_for_compression(tc_lut, white_xy, in_gamut_knee_threshold,
-                                     in_gamut_knee_limit, in_gamut_knee_power);
+                                     in_gamut_knee_limit, in_gamut_knee_power,
+                                     cat16 && !uses_tungsten_film_reference(film));
+        // The physical target includes any chosen glass and UV/IR bandpass,
+        // but not the Hanatos adaptation window (an upsampling correction).
+        // An explicit alternative adaptation or smoothing choice takes
+        // precedence. Silver films have no independent colour layers.
+        if (observer && film.channel_model == "color" && S == stock_observer::kBands &&
+            apply_window && !apply_surface && !do_blur && film.window_params.size() == 4) {
+            std::vector<double> physical;
+            filming_sensitivity_weights(film, illuminant, false, filter_uv, filter_ir,
+                                        camera_filter, &physical);
+            stock_observer::bake(illuminant, physical, tc_lut, uses_tungsten_film_reference(film));
+        }
     }
     return tc_lut;
 }
@@ -752,7 +768,7 @@ void apply_highlight_headroom(Sample* raw, int w, int h, const HalationParams& h
     // A band can start in the middle of a coarse cell. Its block means and
     // bilinear lookup must share the same frame-relative origin; otherwise
     // the same clipped lamp can drive a different halo in adjacent bands.
-    // Whole frames and Exact keep their original zero phase.
+    // Whole frames keep their original zero phase on both routes.
     const int phase = hal.headroom_source_y0 % f;
     const int cw = (w + f - 1) / f, ch = (h + phase + f - 1) / f;
     std::vector<double> coarse(static_cast<size_t>(cw) * ch, 0.0);
@@ -1216,7 +1232,7 @@ void expose_impl(const Src& src, int width, int height,
                                   params.diffusion_filter.band_far != nullptr;
     const bool gpu_expose_ok =
         params.allow_gpu_filming && !measure_boost_max && !banded_diffusion &&
-        // tungsten_reference: the GPU expose now selects the same CAT02 3200 K
+        // tungsten_reference: the GPU expose now selects the same CAT16 3200 K
         // matrix by flag (C06), so T-balanced stocks no longer fall back.
         !params.scene_latitude.engaged() &&  // the GPU expose has no latitude stage
         !params.camera_tone.engaged() &&     // ...no camera tone (CPU fallback)

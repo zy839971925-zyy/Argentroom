@@ -84,6 +84,9 @@ private data class LegalDocument(
 private val bundledLegalDocuments = listOf(
     LegalDocument(R.string.screen_about_doc_app_gpl, PROJECT_GPL_ASSET),
     LegalDocument(R.string.screen_about_doc_app_notices, PROJECT_NOTICE_ASSET),
+    LegalDocument(R.string.screen_about_doc_profiles, "legal/spektrafilm/SPEKTRAFILM_LICENSE.txt"),
+    LegalDocument(R.string.screen_about_doc_profile_changes, "legal/spektrafilm/CHANGELOG.txt"),
+    LegalDocument(R.string.screen_about_doc_apache, "legal/apache/LICENSE-2.0.txt"),
     LegalDocument(R.string.screen_about_doc_libraw_copyright, LIBRAW_COPYRIGHT_ASSET),
     LegalDocument(R.string.screen_about_doc_libraw_lgpl, LIBRAW_LGPL_ASSET),
     LegalDocument(R.string.screen_about_doc_libraw_cddl, LIBRAW_CDDL_ASSET),

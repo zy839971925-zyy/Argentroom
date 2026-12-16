@@ -40,6 +40,7 @@
 #include "runtime/params_manifest.h"
 #include "runtime/stage_timer.h"
 #include "spektra.h"
+#include "model/gamut_compression.h"
 #include "gpu/vulkan_compute.h"
 
 #define JNI(ret, name) extern "C" JNIEXPORT ret JNICALL \
@@ -648,7 +649,7 @@ void read_tone_curve(JNIEnv* env, jobject params, spk_params* out) {
 // Read a Kotlin enum's ordinal() as an int, returning `def` for a null/failed read.
 // Used for the gamut-compression selectors, which spk_params stores as int32 ordinals
 // mirroring model/gamut_compression.h's enum-class values (OutputGamutCompress /
-// InputGamutCompress). The default sentinel (0) keeps the render path byte-identical.
+// InputGamutCompress, with 2 reserved). The default sentinel (0) preserves the legacy path.
 int enum_ordinal_int(JNIEnv* env, jobject e, int def) {
     if (!e) return def;
     jclass cls = env->GetObjectClass(e);
@@ -1079,7 +1080,7 @@ bool marshal_params(JNIEnv* env, jobject params, spk_params* out, ParamStorage* 
             "()Lcom/argentroom/engine/ColorSpace;");
         out->output_color_space = enum_ordinal_cs(env, ocs);
         if (ocs) env->DeleteLocalRef(ocs);
-        // OPT-IN gamut compression selectors. Ordinals mirror model/gamut_compression.h;
+        // OPT-IN gamut compression selectors. Wire values mirror model/gamut_compression.h;
         // the default sentinels (output kLegacyClip=0 / input kOff=0) leave the render
         // path byte-identical, so an absent/old IoParams keeps the spk_default_params 0s.
         jobject ogc = call_obj(env, io, "getOutputGamutCompress",
@@ -1088,7 +1089,10 @@ bool marshal_params(JNIEnv* env, jobject params, spk_params* out, ParamStorage* 
         if (ogc) env->DeleteLocalRef(ogc);
         jobject igc = call_obj(env, io, "getInputGamutCompress",
             "()Lcom/argentroom/engine/InputGamutCompress;");
-        out->input_gamut_compress = enum_ordinal_int(env, igc, 0);
+        // Input ordinal 2 is the first extension. Do not consume the C++ ABI's
+        // reserved OkLch value, or disturb the two legacy recipe IDs.
+        const int input = enum_ordinal_int(env, igc, 0);
+        out->input_gamut_compress = input < 2 ? input : input + 1;
         if (igc) env->DeleteLocalRef(igc);
     }
 

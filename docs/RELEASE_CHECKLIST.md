@@ -6,6 +6,9 @@ Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. 
 
 ## Before any tag
 
+- [ ] Preserve the existing package, release certificate and user data. Run the
+      [1.3.7 upgrade checks](UPGRADE_138.md) on a disposable profile before roll-out.
+
 - [ ] Review the complete merged diff, dependency locks, wrapper digest, upstream notices,
       [license records](LICENSING.md), release notes and both README files. Preserve both notices
       required by [NOTICE.md](../NOTICE.md) in the app, documentation and release description.
@@ -16,7 +19,7 @@ Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. 
 - [ ] Run [CI](../.github/workflows/ci.yml) manually on `main`. Check each stage, including
       software Vulkan, numerical fixtures, native safety checks, JVM suites and emulator smoke.
       Review individual skips. A passing wrapper is not evidence for a skipped hardware path.
-- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.7`
+- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.8`
       and **both sign_only and publish unchecked**. The tag can be absent. Signing and publication must be skipped.
       Require a valid unsigned candidate, the APK gate companion, dual-ABI libraries, R8/JNI
       checks, 16 KiB checks, exact source/relink archive and both SPDX documents.
@@ -111,7 +114,7 @@ as part of a routine release.
 Recheck the pinned certificate and environment configuration before approval. `release-signing`
 approval is required for either signed route; `release-publication` approval applies only when using
 the in-workflow publisher. The expected public artifact is `com.argentroom.app`, version
-1.3.7 (code 31), both `arm64-v8a` and `x86_64`, signed with the new v1.3.0 certificate above.
+1.3.8 (code 32), both `arm64-v8a` and `x86_64`, signed with the new v1.3.0 certificate above.
 It is a fresh install relative to v1.2.0, not a cover upgrade. A green **Build** or an
 `optimized` filename does not qualify: that artifact uses a debug certificate. If the
 configured certificate differs from the pin, the approved key is unavailable, or a digest,
@@ -144,14 +147,14 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
 ## Verify the public release
 
 Check the [published page](https://github.com/zy839971925-zyy/Argentroom/releases) for the right
-repository, tag, commit, notes, attribution and immutable status. For v1.3.7 the five uploaded
+repository, tag, commit, notes, attribution and immutable status. For v1.3.8 the five uploaded
 files are:
 
 ```text
-Argentroom-v1.3.7.apk
-Argentroom-v1.3.7-libraw-source-relink.zip
-Argentroom-v1.3.7-app.spdx.json
-Argentroom-v1.3.7-libraw.spdx.json
+Argentroom-v1.3.8.apk
+Argentroom-v1.3.8-libraw-source-relink.zip
+Argentroom-v1.3.8-app.spdx.json
+Argentroom-v1.3.8-libraw.spdx.json
 SHA256SUMS.txt
 ```
 

@@ -34,9 +34,9 @@
   },
   "assets": {
     "path": "engine/spektra-core/src/main/assets/spektra",
-    "provenance": "Silverphase v1.2.5 engine/resources carries the spektrafilm ad5c8d2 colour refit plus EDR on eight print profiles; engine/resources_product supplies five silver profiles and the CineStill alias. Android expands that alias. The irradiance LUT comes from c1d0e44. See NOTICE.md, derive_profiles.py and tests/test_profile_catalog.py. SpektraLab 2be4d3b supplies 92 further profiles and matching packs. See spektralab.json for individual blob IDs.",
-    "files": 139,
-    "tree_sha256": "69413f6ba4145292392687be51e720639b8446268103207e0f1144ccbc0d7dc4",
+    "provenance": "Silverphase v1.2.5 engine/resources carries the spektrafilm ad5c8d2 colour refit plus EDR on eight print profiles; engine/resources_product supplies five silver profiles and the CineStill alias. Android expands that alias. The irradiance LUT comes from c1d0e44. See NOTICE.md, derive_profiles.py and tests/test_profile_catalog.py. SpektraLab 2be4d3b supplies 92 further profiles and matching packs. See spektralab.json for individual blob IDs. Argentroom Film Lab supplies four analytical profiles, two silver-retention adaptations, three documented B&W working models, two direct positive and one colour paper research variants. These include CC BY-SA adaptations, identified in the data with attributions and change notes; no change to historical stock identities. See tools/lab/materials.json, docs/FILM_LAB.md and NOTICE.md.",
+    "files": 159,
+    "tree_sha256": "1d0dedc638bf7f55ae6f94433a09ddaabef399d2ee6789dedfae04a0e1e9fd27",
     "profile_refit_sha": "ad5c8d2b5bbf295f6d3912091f3b137b0aef805a",
     "silverphase_repository": "https://github.com/akinal5765-byte/Silverphase",
     "silverphase_tag": "v1.2.5",

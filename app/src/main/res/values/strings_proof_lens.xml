@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="intent_open">Compare colour on this photo</string>
+    <string name="intent_candidate">Try on the right</string>
+    <string name="intent_apply">Apply %1$s</string>
+    <string name="intent_guide">Drag to compare two small, grain-free previews. The left side keeps your settings. Nothing changes until you apply.</string>
+    <string name="intent_error">Preview unavailable. Choose an intent directly above.</string>
+    <string name="patch_toggle">Sample the same spot</string>
+    <string name="patch_guide">Tap a detail. The 5×5 preview sample shows right minus left in sRGB / Lab D65. For green, negative Δh points toward yellow. Near grey: no hue.</string>
+    <string name="patch_limit">At least one channel reaches 0 or 255 in the sample.</string>
+    <string name="patch_unavailable">No opaque preview sample available.</string>
+    <string name="patch_left">Move left</string>
+    <string name="patch_right">Move right</string>
+    <string name="patch_up">Move up</string>
+    <string name="patch_down">Move down</string>
+    <string name="light_open">Compare exposures</string>
+    <string name="light_guide">The right side shows the new EV setting, not a change in stops. The meter and halation headroom stay the same. Check leaves and skin before applying.</string>
+    <string name="light_error">Exposure previews unavailable. Use the EV control above.</string>
+    <string name="light_film">Film exposure · EV</string>
+    <string name="light_paper">Print brightness · EV</string>
+    <string name="light_linked">The print compensates for film exposure. Midtones can stay close while colour and highlights change.</string>
+    <string name="meter_zone">Multi-zone</string>
+    <string name="meter_partial">Partial</string>
+    <string name="meter_median">Median</string>
+    <string name="sibling_open">Compare the two slide models</string>
+    <string name="sibling_quartz">Look at a sunlit wall. Quartz softens the brightest tints but can merge bright tones. At normal exposure you may see little change.</string>
+    <string name="sibling_prism">Compare a white wall with green leaves. Prism estimates four missing violet bands. Neither side is a measurement of this scene.</string>
+    <string name="sibling_error">No preview. You can still select either slide in Film.</string>
+    <string name="dir_trial_open">Compare DIR strength</string>
+    <string name="dir_trial_off">DIR off</string>
+    <string name="dir_trial_guide" formatted="false">75% means a strength of 0.75, not a 75% cut. Check a leaf, a grey wall and a face. The print is unchanged, but contrast and neutral tones can shift too.</string>
+    <string name="dir_trial_error">Preview unavailable. Adjust coupler strength above.</string>
+</resources>

@@ -246,9 +246,9 @@
     <string name="editor_wb_warmth_tooltip">画像を暖かく/冷たくします。プラスで暖かく、0でオフ。すべてのソースで使えます。</string>
     <string name="editor_wb_tint">色かぶり</string>
     <string name="editor_wb_tint_tooltip">グリーン ↔ マゼンタ。プラスでマゼンタ、マイナスでグリーン、0でオフ。</string>
-    <string name="editor_wb_balance_to_stock">フィルムに合わせて補正</string>
-    <string name="editor_wb_balance_tungsten">これはタングステン（電球）光用のフィルムなので、昼光のシーンは青く写ります。これは本来のフィルムの挙動です。オンにすると、レンズに85フィルターを付けたように入力をフィルムの基準光まで暖め、ニュートラルにレンダリングします。</string>
-    <string name="editor_wb_balance_daylight">仮想の85フィルター：入力をタングステン用フィルムの基準光まで暖め、ニュートラルにレンダリングします。このフィルムは昼光用（すでにニュートラル）なので、ここでは効果がありません。</string>
+    <string name="editor_wb_balance_to_stock">アンバーフィルター</string>
+    <string name="editor_wb_balance_tungsten">タングステン用フィルムの白色点は設定済みです。さらに暖色にすると緑が黄ばむ場合があります。まずオフでお試しください。</string>
+    <string name="editor_wb_balance_daylight">タングステン用です。現在のデイライト用フィルムには影響しません。</string>
     <string name="editor_wb_raw_heading">RAWのカメラホワイトバランス（ファイルを再デコードします）：</string>
     <string name="editor_wb_camera">カメラのホワイトバランス</string>
     <string name="editor_wb_reset_as_shot">カメラ/撮影時のWBに戻す</string>

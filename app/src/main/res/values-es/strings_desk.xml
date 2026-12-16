@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desk_simple">Simple</string>
+    <string name="desk_pro">Pro</string>
+    <string name="desk_use_simple">Cambiar a modo simple</string>
+    <string name="desk_use_pro">Cambiar a modo pro</string>
+    <string name="desk_light">Luz</string>
+    <string name="desk_color">Color</string>
+    <string name="desk_advanced">Conservar los ajustes y ver todas las herramientas</string>
+    <string name="desk_simple_warmth">Calidez</string>
+    <string name="desk_simple_color">Intensidad</string>
+    <string name="desk_simple_grain">Grano</string>
+    <string name="desk_simple_halo">Halo</string>
+</resources>

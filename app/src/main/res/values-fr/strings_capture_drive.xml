@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_drive_timer_off">Retardateur désactivé</string>
+    <string name="camera_drive_timer_delay">Retardateur · %1$d s</string>
+    <string name="camera_drive_timer_cancel">Annuler · reste %1$d s</string>
+    <string name="camera_drive_cancel">Annuler le retardateur</string>
+    <string name="camera_drive_sensor">Exposition de la caméra</string>
+    <string name="camera_drive_sensor_badge">Caméra %1$s EV</string>
+    <string name="camera_drive_sensor_unavailable">La caméra a refusé cette exposition.</string>
+    <string name="camera_drive_sensor_reset">Réinitialiser l’exposition de la caméra</string>
+    <string name="camera_drive_sensor_info">Modifie la prise de vue. Glissez sur le viseur pour régler seulement le film.</string>
+    <string name="camera_drive_held">Point maintenu</string>
+    <string name="camera_drive_focus_rejected">Essayez un autre point</string>
+    <string name="camera_drive_focus_pending">Mise au point…</string>
+    <string name="camera_drive_focus_center">Viser le centre</string>
+    <string name="camera_drive_focus_hold">Maintenir le point central</string>
+    <string name="camera_drive_focus_clear">Revenir à la mise au point automatique</string>
+    <string name="camera_drive_film_down">Réduire l’exposition du film</string>
+    <string name="camera_drive_film_up">Augmenter l’exposition du film</string>
+    <string name="camera_drive_exposing">Prise de vue…</string>
+    <string name="camera_drive_processing">Caméra · %1$d %%</string>
+    <string name="camera_drive_filing">Préparation de l’original…</string>
+    <string name="camera_drive_queue_full">Pellicule pleine · patientez</string>
+    <string name="camera_drive_camera_hint">Toucher : point · glisser : IL du film</string>
+    <string name="camera_drive_queue_count">En développement · %1$d</string>
+    <string name="camera_drive_contact">Original capturé</string>
+    <string name="camera_drive_camera_step_down">Réduire l’exposition de la caméra</string>
+    <string name="camera_drive_camera_step_up">Augmenter l’exposition de la caméra</string>
+    <string name="camera_drive_zoom_failed">Zoom indisponible pour le moment</string>
+    <string name="camera_drive_temp_unavailable">Photo temporaire indisponible. Consultez les originaux dans la photothèque.</string>
+    <string name="camera_drive_index">Vue n° %1$d</string>
+    <string name="camera_drive_frame_full">Rétablir le cadre entier</string>
+    <string name="camera_drive_frame_square">Tirage carré en conservant l’original entier</string>
+    <string name="camera_drive_square_hint">Tirage carré · original entier conservé</string>
+    <string name="camera_drive_full_hint">Cadre entier</string>
+</resources>

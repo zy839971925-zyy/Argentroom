@@ -770,13 +770,7 @@ internal fun AppRoot(
             StudioModal({ showGuide = false }) { WelcomeFlow(onFinish = { showGuide = false }) }
         }
 
-        // Quick help: after onboarding, the first time the editor is shown, then from More.
-        if (!showSetup && !showGuide && !settings.seenEditorCoach && screen == Screen.EDITOR) {
-            LaunchedEffect(Unit) {
-                settings.seenEditorCoach = true
-                quickHelp.open()
-            }
-        }
+        // Help is opened explicitly from More. Enter directly on the photograph.
         if (!showSetup && !showGuide && quickHelp.sheetOpen && screen == Screen.EDITOR) {
             QuickHelpSheet(quickHelp, onOpenGuide = { push(HowToRoute) })
         }

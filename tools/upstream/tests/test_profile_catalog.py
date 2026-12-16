@@ -17,14 +17,21 @@ PROFILES = {p.stem: read(p) for p in (ASSETS / "profiles").glob("*.json")}
 FILMS = {s for s, p in PROFILES.items() if p["info"]["stage"] == "filming"}
 PAPERS = set(PROFILES) - FILMS
 FILTERS = read(ASSETS / "filters/neutral_print_filters.json")
-SILVER = "ilford_multigrade_iv_rc"
+SILVER = {"ilford_multigrade_iv_rc", "lab_umber_fibre", "lab_print_2302"}
+LAB = {"lab_altitude_d", "lab_nocturne_t", "lab_silver_r", "lab_blue_hour",
+       "lab_umber_fibre", "lab_carbon_print", "lab_double_x", "lab_tri_x_r", "lab_print_2302",
+       "lab_prism_64", "lab_quartz_25", "lab_lumen_40"}
 
 
 class ProfileCatalogTest(unittest.TestCase):
     def test_both_pickers_resolve_the_same_profiles_and_routes(self):
         phone = read(REPO / "app/src/main/assets/silverphase/stock_catalog.json")["stocks"]
         wide = read(ASSETS / "catalog.json")["stocks"]
-        self.assertEqual((117, 9), (len(FILMS), len(PAPERS)))
+        self.assertEqual((117, 9), (len(FILMS - LAB), len(PAPERS - LAB)))
+        self.assertEqual((125, 13), (len(FILMS), len(PAPERS)))
+        self.assertEqual(LAB, {s["id"] for s in phone if s.get("labGrade")})
+        self.assertEqual(LAB, {k for k, v in wide.items() if v.get("labGrade")})
+        self.assertEqual(LAB, {k for k, p in PROFILES.items() if "film_lab" in p["metadata"]})
         self.assertEqual(len(PROFILES), len(phone))
         self.assertEqual(set(PROFILES), {s["id"] for s in phone})
         self.assertEqual(set(PROFILES), set(wide))
@@ -41,7 +48,9 @@ class ProfileCatalogTest(unittest.TestCase):
                     slide = info["type"] == "positive"
                     self.assertEqual(slide, entry["group"] == "color_reversal")
                     self.assertEqual(slide, info["target_print"] is None)
-                    self.assertEqual(info["channel_model"] == "bw", entry["group"] == "black_and_white")
+                    self.assertEqual(info["channel_model"] == "bw", entry.get("monochrome", False))
+                    if not slide:
+                        self.assertEqual(info["channel_model"] == "bw", entry["group"] == "black_and_white")
                     self.assertEqual(info["reference_illuminant"] == "T", entry.get("balance") == "tungsten")
                     if not slide:
                         self.assertIn(info["target_print"], PAPERS)
@@ -65,7 +74,7 @@ class ProfileCatalogTest(unittest.TestCase):
                 if stock in FILMS:
                     self.assertEqual(info["channel_model"] == "color",
                                      bool(data.get("hanatos2025_adaptation_window_params")))
-                elif stock != SILVER:
+                elif stock not in SILVER:
                     self.assertEqual(256, len(data["edr_tone_map"]["target_log2_y"]))
                     self.assertEqual("K75P" if info["use"] == "cine" else "D50",
                                      info["viewing_illuminant"])
@@ -81,12 +90,13 @@ class ProfileCatalogTest(unittest.TestCase):
             with self.subTest(paper=paper):
                 packs = FILTERS[paper]["TH-KG3"]
                 # Colour film on Multigrade uses the explicit grade control, not a missing pack.
-                self.assertEqual(silver if paper == SILVER else FILMS - silver - scans, set(packs))
+                self.assertEqual(silver if paper in SILVER else FILMS - silver - scans, set(packs))
                 for triple in packs.values():
                     self.assertEqual(3, len(triple))
                     self.assertTrue(all(map(math.isfinite, triple)))
-                if paper == SILVER:
-                    self.assertTrue(all(pack == [0, 0, 68] for pack in packs.values()))
+                if paper in SILVER:
+                    neutral = 0 if paper == "lab_print_2302" else 68
+                    self.assertTrue(all(pack == [0, 0, neutral] for pack in packs.values()))
                 else:
                     self.assertEqual(packs["kodak_vision3_500t"], packs["cinestill_800t"])
         source, alias = PROFILES["kodak_vision3_500t"], PROFILES["cinestill_800t"]

@@ -40,6 +40,7 @@
 #include "io/npy_lut.h"
 #include "kernels/spectral_upsampling.h"
 #include "model/gamut_compression.h"
+#include "model/stock_observer.h"
 
 #ifndef SPK_TEST_DIR
 #define SPK_TEST_DIR "."
@@ -59,6 +60,57 @@ void chk(bool c, const char* m) {
     if (!c) g_fail = 1;
 }
 
+void observer_checks() {
+    using namespace spk::stock_observer;
+    Model model{};
+    std::vector<Datum> train;
+    chk(!regress(train, model), "reject empty observer fit");
+    for (int y = -4; y <= 4; ++y) {
+        for (int x = -4; x <= 4; ++x) {
+            // Known layer-dependent error field with an isolated metamer.
+            const double a = x / 4.0, b = y / 4.0;
+            Tri target{.124 * a, .12 * b, -.124 * a - .12 * b};
+            if (x == 4 && y == 2) target = {8, -8, 0};
+            train.push_back({features(a / 5, b / 5), target});
+        }
+    }
+    chk(regress(train, model), "solve the robust observer fit");
+    const auto probe = correction(features(.12, -.12), model);
+    chk(probe[0] > .04 && probe[1] < -.04 && std::abs(probe[2]) < .03,
+        "recover a held-out direction despite an extreme outlier");
+    bool neutral = true, bounded = true;
+    for (int y = -50; y <= 50; ++y) {
+        for (int x = -50; x <= 50; ++x) {
+            const auto v = correction(features(x / 100.0, y / 100.0), model);
+            bounded = bounded && std::abs(v[0] + v[1] + v[2]) < 1e-12;
+            for (double x0 : v) {
+                bounded = bounded && std::isfinite(x0) && std::abs(x0) <= .400000001;
+                if (x * x + y * y <= 2) neutral = neutral && x0 == 0;
+            }
+        }
+    }
+    chk(neutral, "neutral interpolation neighbourhood is unchanged");
+    chk(bounded, "finite common-knee layer shifts have zero common mode");
+    spk::NdArray empty;
+    chk(!bake(nullptr, {}, empty) && empty.data.empty(), "never partially fit incomplete tables");
+    static_assert(static_cast<int>(spk::InputGamutCompress::kOklch) == 2);
+    static_assert(static_cast<int>(spk::InputGamutCompress::kStockObserver) == 3);
+    static_assert(static_cast<int>(spk::InputGamutCompress::kCat16Xy) == 4);
+    // A constant LUT isolates the amplitude correction from interpolation.
+    const double white[] = {0.33243164, 0.3474444};
+    spk::remap_tc_lut_for_compression(empty, white, 0, 1, 6, true);
+    empty.shape = {3, 3, 3};
+    empty.data.assign(4, 1.0);
+    spk::remap_tc_lut_for_compression(empty, white, 0, 1, 6, true);
+    chk(empty.data.size() == 4 && empty.data.front() == 1, "reject truncated lookup tables");
+    empty.data.assign(27, 1.0);
+    spk::remap_tc_lut_for_compression(empty, white, 0, 1, 6, true);
+    const auto xy = spk::quad2tri({.5, .5});
+    const double gain = 1.0176572569636075 * xy.x + 1.0019702581840462 * xy.y
+                      + .979525475076 * (1.0 - xy.x - xy.y);
+    chk(std::abs(empty.data[12] - gain) < 1e-10, "CAT16 D55 preserves XYZ mass gain");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -66,6 +118,7 @@ int main(int argc, char** argv) {
     std::ifstream in(path, std::ios::binary);
     if (!in) { std::fprintf(stderr, "cannot open %s\n", path.c_str()); return 2; }
 
+    observer_checks();
     const double tol = 1e-9;  // same double-precision formula as the oracle -> ~exact
     // A NaN diff (got - exp) is silently NOT > max_abs, so track NaN disagreement
     // separately: the oracle and C++ must be NaN at exactly the same cells. The

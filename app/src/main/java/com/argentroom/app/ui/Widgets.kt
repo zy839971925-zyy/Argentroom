@@ -494,6 +494,7 @@ fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     tooltip: String? = null,
+    enabled: Boolean = true,
 ) {
     // The whole row toggles and is ONE TalkBack node (label + tooltip + state); the inner Switch
     // is display-only (onCheckedChange = null), so the row keeps its own >= 48 dp height.
@@ -505,6 +506,7 @@ fun SwitchRow(
             .clip(MaterialTheme.shapes.small)
             .toggleable(
                 value = checked,
+                enabled = enabled,
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
             ),
@@ -519,7 +521,7 @@ fun SwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

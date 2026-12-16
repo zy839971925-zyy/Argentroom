@@ -669,6 +669,11 @@ void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
             L[2][p] = M[6] * X + M[7] * Y + M[8] * Z;
         }
     });
+    // Compress the scanner's linear output before any spatial work. Do
+    // not force optional gamut modes back through a full f64 scan plane.
+    compress_rgb_planes(L, npix, params.output_gamut_compress, static_cast<int>(cs),
+                        params.gamut_knee_threshold, params.gamut_knee_limit,
+                        params.gamut_knee_power);
     // 2) lens blur then unsharp, composed into one multi-Gaussian per plane:
     //    U(G_l x) = (1 + a) G_l x - a G(sqrt(l^2 + u^2)) x.
     if (do_lens || do_unsharp) {
@@ -885,10 +890,12 @@ void scan(const Profile& film, const ScanningParams& params,
          !params.tone_curve.active && !params.bw_xyz_correction && params.lens_blur == 0.0 &&
          (!do_unsharp || (params.unsharp_amount == 0.7f &&
                           (params.unsharp_sigma == 0.7f || params.unsharp_sigma == 0.55f))));
-    const bool fast_tail = params.fast_spatial && params.xyz_in && fast_edr_ok &&
+    const bool fast_tail = params.fast_spatial && params.xyz_in && fast_edr_ok;
+    // The deferred FIR5 path works on XYZ and does not compress gamut.
+    // Never bypass an enabled knee when developing an EDR edge.
+    const bool deferred_edr = fast_tail && params.edr && params.deferred_edge_cctf &&
         (params.output_gamut_compress == OutputGamutCompress::kLegacyClip ||
          params.output_gamut_compress == OutputGamutCompress::kOff);
-    const bool deferred_edr = fast_tail && params.edr && params.deferred_edge_cctf;
     if (fast_tail && !deferred_edr) {
         fast_scan_tail(params, output_matrix, illuminant_xyz, do_glare, glare_px, width,
                        height, rgb_out);
@@ -1332,7 +1339,7 @@ void scan(const Profile& film, const ScanningParams& params,
     } else if (params.output_gamut_compress == OutputGamutCompress::kCam16ucs) {
         // CAM16-UCS chroma reduction (Li 2017) — the upstream 3bb2c2d default
         // algorithm, here strictly opt-in. Same per-space selection (#201).
-        compress_rgb_cam16ucs_chroma(lin_rgb, npix,
+        compress_rgb_cam16ucs_scan(lin_rgb, npix,
                                      static_cast<int>(params.output_color_space),
                                      params.gamut_knee_threshold,
                                      params.gamut_knee_limit,

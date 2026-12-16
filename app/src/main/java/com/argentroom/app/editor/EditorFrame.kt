@@ -51,6 +51,7 @@ internal fun EditorFrame(
     onDropImage: (DragAndDropEvent) -> Boolean,
     topBar: @Composable (wide: Boolean) -> Unit,
     body: @Composable ColumnScope.(wide: Boolean, foldingFeature: FoldingFeature?) -> Unit,
+    workspace: EditorWorkspace? = null,
     overlays: @Composable BoxScope.() -> Unit,
 ) {
     var dropHover by remember { mutableStateOf(false) }
@@ -113,8 +114,10 @@ internal fun EditorFrame(
                 .fillMaxSize()
                 .then(if (modalOverlayShown) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
-            topBar(wide)
-            body(wide, foldingFeature)
+            androidx.compose.runtime.CompositionLocalProvider(LocalEditorWorkspace provides workspace) {
+                topBar(wide)
+                body(wide, foldingFeature)
+            }
         }
         overlays()
     }

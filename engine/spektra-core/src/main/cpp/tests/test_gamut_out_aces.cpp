@@ -94,6 +94,44 @@ int main(int argc, char** argv) {
     std::printf("    %d cases, %zu pixels -> max_abs=%.3e (tol %.0e) worst case=%d\n",
                 num_cases, total_pixels, max_abs, tol, worst_case);
 
+    // The Fast scan tail promotes from three f32 planes. Compare its
+    // actual full-domain kernels to the same f32 inputs processed by the
+    // interleaved f64 path, including negative and highlight channels.
+    {
+        constexpr int n = 4099;
+        std::vector<float> samples(3 * n);
+        std::vector<double> full(3 * n);
+        float* plane[3] = {samples.data(), samples.data() + n, samples.data() + 2 * n};
+        using G = spk::OutputGamutCompress;
+        for (auto method : {G::kLegacyClip, G::kOff, G::kAcesRgc, G::kOklch,
+                            G::kOklrab, G::kJzazbz, G::kCam16ucs}) {
+            uint32_t seed = 34781;
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < 3; ++j) {
+                    seed = seed * 1664525u + 1013904223u;
+                    const float f = (seed >> 8) * (1.45f / 16777216.0f) - .12f;
+                    full[3 * i + j] = plane[j][i] = i < 2 ? static_cast<float>(i) : f;
+                }
+            }
+            spk::compress_rgb_planes(plane, n, method, 0, 0., 1., 6.);
+            switch (method) {
+                case G::kAcesRgc: spk::compress_rgb_aces_rgc(full.data(), n, 0., 1., 6.); break;
+                case G::kOklch: spk::compress_rgb_oklch_chroma(full.data(), n, 0, 0., 1., 6.); break;
+                case G::kOklrab: spk::compress_rgb_oklrab_chroma(full.data(), n, 0, 0., 1., 6.); break;
+                case G::kJzazbz: spk::compress_rgb_jzazbz_chroma(full.data(), n, 0, 0., 1., 6.); break;
+                case G::kCam16ucs: spk::compress_rgb_cam16ucs_scan(full.data(), n, 0, 0., 1., 6.); break;
+                default: break;
+            }
+            bool ok = true;
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    const auto f = plane[j][i];
+                    ok = ok && std::isfinite(f) && std::abs(f - full[3 * i + j]) < 3e-6;
+                }
+            chk(ok, "planar and interleaved scanner kernels agree");
+        }
+    }
+
     // Pin the shared reinhard_knee helper against hand-captured oracle values
     // (gamut_compression.py::reinhard_knee, default knee threshold=0, limit=1, power=6).
     {

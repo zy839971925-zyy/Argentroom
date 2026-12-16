@@ -13,6 +13,7 @@ package com.argentroom.app.look
 
 import com.argentroom.app.editor.*
 import android.content.Context
+import com.argentroom.app.R
 import org.json.JSONObject
 
 /** One catalog entry, keyed by its engine profile id. */
@@ -26,6 +27,7 @@ data class StockEntry(
     val balance: String?,
     val summary: String,
     val order: Int,
+    val experimental: Boolean = false,
 )
 
 /** A catalog group (category) with a human title and sort order. */
@@ -128,6 +130,7 @@ object StockCatalog {
                     balance = if (o.has("balance")) o.optString("balance") else null,
                     summary = o.optString("summary", ""),
                     order = o.optInt("order", 0),
+                    experimental = o.optBoolean("experimental", false),
                 )
             }
             groups to (stocks as Map<String, StockEntry>)
@@ -175,14 +178,20 @@ object StockCatalog {
             if (e == null) forFilm // uncatalogued profiles fall to the Film side
             else if (forFilm) e.kind == "film" else (e.kind == "print_paper" || e.kind == "print_film")
         }
+        // Keep the real material family on the stock: reversal detection must
+        // keep working even when an emulsion is displayed on the Lab shelf.
+        val lab = ctx.getString(R.string.lab_group)
         return matched.sortedWith(
-            compareBy({ groupOrder(ctx, stocks[it]?.groupId ?: "") }, { stocks[it]?.order ?: 0 }, { it }),
+            compareBy({
+                if (stocks[it]?.experimental == true) Int.MAX_VALUE - 1
+                else groupOrder(ctx, stocks[it]?.groupId ?: "")
+            }, { stocks[it]?.order ?: 0 }, { it }),
         ).map { id ->
             val e = stocks[id]
             ProfileOption(
                 id = id,
                 label = e?.displayName ?: id,
-                groupTitle = e?.let { groupTitle(ctx, it.groupId) } ?: "Other",
+                groupTitle = if (e?.experimental == true) lab else e?.let { groupTitle(ctx, it.groupId) } ?: "Other",
                 spec = e?.specLine().orEmpty(),
                 summary = e?.summary.orEmpty(),
             )

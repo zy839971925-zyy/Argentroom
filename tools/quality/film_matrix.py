@@ -47,10 +47,22 @@ def routes():
     require(all(re.fullmatch(r'[a-z0-9_]+', key) for key in by_id), 'Unexpected stock ID')
     films = [s for s in stocks if s['stage'] == 'filming']
     papers = [s for s in stocks if s['stage'] == 'printing']
-    require((len(films), len(papers)) == (25, 9) and len(stocks) == 34,
-            'The catalog changed; review expected counts and the contact sheet order')
-    require([s['id'] for s in papers if s['channelModel'] == 'bw'] == [SILVER],
-            'Expected one silver paper')
+    # The illustrated 5 x 5 sheet is a curated subset, not the product catalogue.
+    # Cross-check against BOTH the wide picker and the profiles the engine loads.
+    wide = json.loads((ASSETS / 'catalog.json').read_text(encoding='utf-8'))['stocks']
+    disk = {p.stem for p in (ASSETS / 'profiles').glob('*.json')}
+    require(set(by_id) == set(wide) == disk and films and papers, 'Stock inventories disagree')
+    require(len(films) + len(papers) == len(stocks), 'Unknown stage')
+    for key, stock in by_id.items():
+        info = json.loads((ASSETS / 'profiles' / (key + '.json')).read_text(encoding='utf-8'))['info']
+        require((key, stock['stage'], stock['channelModel'], stock['type'], stock['targetPrint']) ==
+                (info['stock'], info['stage'], info['channel_model'], info['type'], info.get('target_print')),
+                f'Phone/profile mismatch: {key}')
+        require((wide[key]['kind'] == 'film') == (stock['stage'] == 'filming') and
+                (wide[key]['group'] == 'color_reversal') == (stock['type'] == 'positive'),
+                f'Wide/profile mismatch: {key}')
+    silver = {s['id'] for s in papers if s['channelModel'] == 'bw'}
+    require(silver == {SILVER, 'lab_umber_fibre', 'lab_print_2302'}, 'Unregistered silver paper')
     matrix, tiles = [], []
     for stock in films:
         key = stock['id']
@@ -59,25 +71,30 @@ def routes():
         group = ('color_reversal' if slide else 'black_and_white' if bw else
                  'motion_picture_negative' if stock['use'] == 'cine' else 'color_negative')
         # A silver negative has no dye layers for a color print. Color
-        # film on silver paper is valid and should yield neutral output.
+        # film on silver paper is valid; the support itself may be warm.
         allowed = [p['id'] for p in papers if not bw or p['channelModel'] == 'bw']
         matrix.extend((key, p, 0, group) for p in allowed)
-        target = DEFAULT_PAPER if slide else stock['targetPrint']
+        target = (SILVER if bw else DEFAULT_PAPER) if slide else stock['targetPrint']
         require(target in allowed, f'Invalid target print for {key}')
         tile = (key, target, int(slide), group)
         if slide:
             matrix.append(tile)
         tiles.append(tile)
-    require(len(matrix) == len(set(matrix)) == 197, 'Expected 193 prints + 4 direct slides')
+    expected = sum(len(silver) if s['channelModel'] == 'bw' else len(papers) for s in films)
+    expected += sum(s['type'] == 'positive' for s in films)
+    require(len(matrix) == len(set(matrix)) == expected, 'Missing or duplicate rendering route')
     return by_id, matrix, tiles
 
 
-def compile_probe(work, jobs, shipping):
+def compile_probe(work, jobs, shipping, target="film_check"):
     # Mirror tools/parity/run_engine_parity.sh. One fresh directory per invocation.
-    units = [CPP / 'spektra.cpp', Path(__file__).with_name('film_check.cpp')]
+    require(target in ("film_check", "spectral_probe", "photo_pair"), "Unknown native probe")
+    units = [CPP / 'spektra.cpp', Path(__file__).with_name(target + '.cpp')]
     for folder in ('gpu', 'kernels', 'io', 'model', 'profiles', 'runtime', 'runtime/stages'):
         units.extend(sorted((CPP / folder).glob('*.cpp')))
     flags = ['-O3', '-ffast-math', '-fno-finite-math-only'] if shipping else ['-O2']
+    if target == 'spectral_probe':
+        flags.append('-DSPK_SPECTRAL_REFERENCE_TEST')
     cxx = os.environ.get('CXX', 'c++')
     flags += ['-std=c++17', '-pthread', '-I', CPP, '-I', ROOT / 'tools/parity']
 
@@ -89,7 +106,7 @@ def compile_probe(work, jobs, shipping):
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         objects = list(pool.map(build, enumerate(units)))
-    app = work / 'film_check'
+    app = work / target
     subprocess.run([cxx, '-pthread', *objects, '-o', app], check=True)
     return app
 
@@ -141,11 +158,11 @@ def check_photo(app, work, tiles, reference):
     results = run_probe(app, work, tiles, photo=(name, rgba))
     print(results, end='')
     records = list(csv.DictReader(io.StringIO(results)))
-    require(len(records) == 56, 'Expected 25 paired routes plus three paired 800T controls')
+    require(len(records) == 2 * (len(tiles) + 3), 'Incomplete paired routes or 800T controls')
     for fast in ('0', '1'):
         hashes = {r['FNV1a64_RGB8'] for r in records if r['fast'] == fast and
                   r['amount'] == '1.00' and r['EV'] == '4.00'}
-        print('Fast' if fast == '1' else 'Exact', len(hashes), 'distinct rounded RGB8 outputs / 25 routes')
+        print('Fast' if fast == '1' else 'Exact', len(hashes), f'distinct rounded RGB8 outputs / {len(tiles)} routes')
 
 
 def verify(output, matrix):
@@ -166,15 +183,23 @@ def verify(output, matrix):
             slope = codes[2] - codes[0]
             require((slope < -0.5 if negative else slope > 0.5),
                     f'Polarity or range regression in {film}/{paper}: {slope}')
-            if paper == SILVER:
+            if paper == 'lab_umber_fibre' and not direct:
+                chroma = float(row['peak_chroma'])
+                require(.002 < chroma < .095, f'Unexpected warm-print support: {film} {chroma}')
+            if paper in (SILVER, 'lab_print_2302'):
                 chroma = float(row['peak_chroma'])
                 require(0 <= chroma < 0.001, f'Silver print not neutral: {film}')
                 silver = max(silver, chroma)
         delta = max(abs(float(pair[0][k]) - float(pair[1][k])) for k in ('low', 'mid', 'high'))
         require(delta < 0.002, f'Exact/Fast neutral-tone drift in {film}/{paper}: {delta}')
         largest = max(largest, delta)
-    require(inversions == 36 and sum(route[2] for route in matrix) == 4,
-            'Print/direct-scan polarity expectations changed')
+    slides = {f for f, _, direct, _ in matrix if direct}
+    papers = {p for _, p, direct, _ in matrix if not direct}
+    silver_papers = {r[1] for r in matrix if r[0] == "kodak_tri_x_400"}
+    silver_slides = {f for f, p, direct, _ in matrix if direct and p in silver_papers}
+    possible = len(silver_slides) * len(silver_papers) + len(slides - silver_slides) * len(papers)
+    require(inversions == possible,
+            'Incomplete slide-to-paper coverage')
     print(f'PASS: {len(matrix)} paths x Exact/Fast = {len(rows)} valid frames; '
           f'{inversions} intentional negative prints of slides.')
     print(f'Max three-point Y-prime difference: {largest:.7f}; '
@@ -208,7 +233,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='argentroom-film-') as directory:
         work = Path(directory)
         if args.chart:
-            from film_sheet import write_target, compose
+            from film_sheet import write_target, compose, ORDER
             write_target(work)
         print('Compiling a fresh native CPU probe…', flush=True)
         app = compile_probe(work, args.jobs, args.shipping)
@@ -226,8 +251,9 @@ def main():
         if args.csv:
             args.csv.write_text(output, encoding='ascii')
         if args.chart:
-            run_probe(app, work, tiles, chart=True)
-            compose(work, by_id, tiles, args.chart)
+            sheet = [route for route in tiles if route[0] in ORDER]
+            run_probe(app, work, sheet, chart=True)
+            compose(work, by_id, sheet, args.chart)
             print('Wrote', args.chart)
 
 

@@ -1,6 +1,9 @@
 # Films and papers
 
-Argentroom offers **117 film profiles** and **9 print media**. The catalogue includes
+Argentroom offers **125 film profiles** and **13 print media** in this branch.
+The [Film Lab group](FILM_LAB.md#the-twelve-materials) adds eight films, two papers
+and two print films to the 117 + 9 original materials. Its eight alternate
+development curves do not count as extra stocks. The catalogue includes
 push-processed variants, derived profiles and silver stocks. The original contact sheet below covers 25 of them. See the [stock catalogue](../app/src/main/assets/silverphase/stock_catalog.json)
 and [profile provenance](UPSTREAM_PARITY.md).
 
@@ -8,6 +11,14 @@ Changing film usually picks its intended paper. A preset can deliberately choose
 one. A fresh editor with no saved default starts with Portra 400 and Supra Endura; selecting
 Portra 400 from the catalogue pairs it with Portra Endura. Colour negatives can also print on
 silver paper. Silver negatives use Multigrade rather than colour paper to avoid an orange cast.
+
+**Two papers with the same dyes.** Select a colour negative, then Ultra Endura
+or Film Lab [Lumen 40](REFLECTION_SUPPORT.md). In Pro → Print open the split
+view. Drag it across a white wall, a face, or near-white clouds. Compare the
+same photograph, not two box covers. The paper's neutral filter pack follows
+the selection. This is a preview, not a measurement. Close to keep the
+original or apply to change the paper. Direct scans, digital intermediate
+and inverted slides do not offer this comparison.
 
 ## Try your own frame
 
@@ -187,7 +198,7 @@ These print on Ilford Multigrade IV RC, where **Paper grade** sets contrast from
 The "Known for" notes describe each stock's usual reputation, not a measurement. Try them on the same
 photograph and compare the sky, skin and shadows before deciding.
 
-## Six featured looks from the 117 presets
+## Six featured looks from the 125 presets
 
 | Look | Film on paper | For |
 |---|---|---|

@@ -41,6 +41,42 @@ class ExportGradeBitmapTest {
     private fun pixels(b: Bitmap) =
         ByteBuffer.allocate(b.byteCount).also { b.copyPixelsToBuffer(it) }.array()
 
+    @Test fun releaseBenchmarkDescriptorKeepsTheUnstyledGrade() {
+        val cs = ColorSpace.SRGB
+        val legacy = image(cs).use { simResultToBitmapGraded(it, true, 11f, -7f, 5f, emptyList(), null) }
+        val explicit = image(cs).use {
+            simResultToBitmapGraded(it, true, 11f, -7f, 5f, emptyList(), null, filmicLc = false)
+        }
+        try {
+            org.junit.Assert.assertArrayEquals(pixels(legacy), pixels(explicit))
+        } finally {
+            legacy.recycle()
+            explicit.recycle()
+        }
+    }
+
+    @Test fun communityLookReachesTheSamePackedPhotoOnBothPaths() = runBlocking {
+        val cs = ColorSpace.SRGB
+        val masks = listOf(LocalAdjustment(Mask(invert = true), TierADelta(shadows = 21f, texture = 9f)))
+        val plain = image(cs).use { simResultToBitmapGraded(it, true, 11f, -7f, 5f, masks) }
+        val styled = image(cs).use {
+            simResultToBitmapGraded(it, true, 11f, -7f, 5f, masks, filmicLc = true)
+        }
+        val export = image(cs).use {
+            simResultToBitmapGradedForExport(
+                it, true, 11f, -7f, 5f, masks, ProcessDispatchers.default, filmicLc = true,
+            )
+        }
+        try {
+            assertFalse(pixels(plain).contentEquals(pixels(styled)))
+            assertArrayEquals(pixels(styled), pixels(export))
+        } finally {
+            plain.recycle()
+            styled.recycle()
+            export.recycle()
+        }
+    }
+
     @Test fun samePackedPixelsAndTagsAsPreviewAfterBothFloatOwnersClose() = runBlocking {
         val masks = listOf(LocalAdjustment(Mask(invert = true), TierADelta(shadows = 21f, texture = 9f)))
         for (cs in ColorSpace.entries) {

@@ -250,9 +250,9 @@
     <string name="editor_wb_warmth_tooltip">Réchauffe / refroidit l’image. Positif = plus chaud ; 0 = désactivé. Fonctionne avec toutes les sources.</string>
     <string name="editor_wb_tint">Teinte</string>
     <string name="editor_wb_tint_tooltip">Vert ↔ magenta. Positif = magenta, négatif = vert ; 0 = désactivé.</string>
-    <string name="editor_wb_balance_to_stock">Équilibrer selon le film</string>
-    <string name="editor_wb_balance_tungsten">C’est un film équilibré pour le tungstène : une scène en lumière du jour rend donc bleu, ce qui est le comportement authentique du film. Activez cette option pour réchauffer l’entrée vers la lumière de référence du film et obtenir un rendu neutre, comme un filtre 85 sur l’objectif.</string>
-    <string name="editor_wb_balance_daylight">Le filtre 85 virtuel : réchauffe l’entrée vers la lumière de référence d’un film tungstène pour un rendu neutre. Ce film est équilibré pour la lumière du jour (déjà neutre) : l’option n’a donc aucun effet ici.</string>
+    <string name="editor_wb_balance_to_stock">Filtre ambre</string>
+    <string name="editor_wb_balance_tungsten">Le point blanc du film tungstène est déjà défini. Ce filtre réchauffe la scène et peut jaunir les verts. Pour commencer, laissez-le désactivé.</string>
+    <string name="editor_wb_balance_daylight">Filtre réservé aux films tungstène. Aucun effet ici en lumière du jour.</string>
     <string name="editor_wb_raw_heading">Balance des blancs de l’appareil pour le RAW (redécode le fichier) :</string>
     <string name="editor_wb_camera">Balance des blancs de l’appareil</string>
     <string name="editor_wb_reset_as_shot">Revenir à la balance de l’appareil / telle que prise</string>

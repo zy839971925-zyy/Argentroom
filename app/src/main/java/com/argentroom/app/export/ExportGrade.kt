@@ -31,6 +31,7 @@ internal suspend fun <T> SimResult.withExportGrade(
     adjustments: List<LocalAdjustment>,
     dispatcher: CoroutineDispatcher,
     lanes: Int? = null,
+    filmicLc: Boolean = false,
     consume: (ByteBuffer) -> T,
 ): T = acquireDataLease().use { lease ->
     val job = currentCoroutineContext().job
@@ -38,7 +39,7 @@ internal suspend fun <T> SimResult.withExportGrade(
     val data = lease.data
     ColorGrade.applyForExport(
         data, width, height, colorSpace, cctfEncoded, saturation, vibrance, gamutCompress,
-        dispatcher, lanes,
+        dispatcher, lanes, filmicLc,
     )
     job.ensureActive()
     // Order matters: spatial operators read neighbouring, globally graded pixels. Even an
@@ -59,8 +60,9 @@ internal suspend fun simResultToBitmapGradedForExport(
     gamutCompress: Float,
     adjustments: List<LocalAdjustment>,
     dispatcher: CoroutineDispatcher,
+    filmicLc: Boolean = false,
 ): Bitmap = res.withExportGrade(
-    cctfEncoded, saturation, vibrance, gamutCompress, adjustments, dispatcher,
+    cctfEncoded, saturation, vibrance, gamutCompress, adjustments, dispatcher, filmicLc = filmicLc,
 ) { pixels ->
     simResultToBitmap(pixels, res.width, res.height, res.colorSpace)
 }

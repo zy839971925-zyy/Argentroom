@@ -3,8 +3,8 @@
   "oracle_sha": "c1d0e44b962d80a51ea096d33faea346e4f3836c",
   "reviewed_sha": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
   "assets": {
-    "tree_sha256": "69413f6ba4145292392687be51e720639b8446268103207e0f1144ccbc0d7dc4",
-    "files": 139
+    "tree_sha256": "1d0dedc638bf7f55ae6f94433a09ddaabef399d2ee6789dedfae04a0e1e9fd27",
+    "files": 159
   },
   "items": [
     {
@@ -195,8 +195,8 @@
       "id": "delta-gc-output-remaining",
       "area": "upstream-delta",
       "upstream": "Output gamut compression, remaining perceptual algorithms jzazbz / cam16ucs (cam16ucs is the upstream default)",
-      "status": "matched",
-      "evidence": "Ported default-OFF as opt-ins with 3bb2c2d-oracle goldens (#201); gates `gamut_out_jzazbz`, `gamut_out_cam16ucs`; upstream's fixed one-sided _compress_lightness applied"
+      "status": "adapted",
+      "evidence": "Ported default-OFF as opt-ins with 3bb2c2d-oracle goldens (#201); gates `gamut_out_jzazbz`, `gamut_out_cam16ucs`; upstream's fixed one-sided _compress_lightness applied. Android also guards invalid chroma inversions and maps non-positive lightness to black on display scans; the signed mathematical oracle remains separate. Fast uses the same per-pixel kernels on its f32 plane."
     },
     {
       "id": "delta-gc-input",
@@ -209,9 +209,8 @@
       "id": "delta-gc-input-cat16",
       "area": "upstream-delta",
       "upstream": "Input-side CAT02→CAT16 swap + lrgb/xy hard-clip removal; color_reference and spectral_upsampling/calibration_targets CAT16 rework",
-      "status": "inapplicable",
-      "rationale": "Default-path changes whose 3bb2c2d goldens cannot be isolated from the ad5c8d2 profile refit and the a9bccd6 raw-scaling drift without new profile-injection tooling; tractable only under the Strategy-B rebaseline (docs/UPSTREAM_SYNC_2026-06-24.md §4/§5)",
-      "evidence": "docs/UPSTREAM_SYNC_2026-06-24.md §4"
+      "status": "adapted",
+      "evidence": "The optional CAT16 + XY path composes D55 adaptation and XYZ gain into the existing radial LUT remap. The tungsten branch was already CAT16. This is not a default change, a replacement of all calibration targets or a port of every upstream clipping rule. See test_gamut_in_xy.cpp, tools/quality/test_observer_audit.py and the pinned-profile comparison in tools/quality/upstream_spectral.py."
     },
     {
       "id": "delta-print-morph",
@@ -280,6 +279,13 @@
       "status": "inapplicable",
       "rationale": "Unmerged, actively iterating author R&D whose own defaults are in flux; several studies ship as opaque baked LUTs with no generator code. Track-only per docs/UPSTREAM_SYNC_2026-06-24.md Part B; branch SHAs pinned in upstream_pin.json. Revisit only after upstream merges to main and defaults stabilize",
       "evidence": "docs/UPSTREAM_SYNC_2026-06-24.md Part B; upstream_pin.json track_only_branches"
+    },
+    {
+      "id": "ext-film-lab",
+      "area": "android-extensions",
+      "upstream": "—",
+      "status": "extension",
+      "evidence": "Film Lab: eight films and four print materials. Includes silver working models, two direct-positive optical studies and Lumen 40 paper. docs/FILM_LAB.md, docs/REFLECTION_SUPPORT.md, tools/lab/materials.json, tools/lab/tests and SpMaterialBrowserUiTest. No physical-film certification."
     }
   ]
 }

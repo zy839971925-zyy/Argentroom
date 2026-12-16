@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="curve_light">Bezugslichtart: %1$s</string>
+    <string name="curve_common">Identische Kanäle</string>
+    <string name="curve_probe">Kurve antippen oder über die Kurve ziehen. Die Spektren teilen sich einen Cursor. Ein Strich steht für fehlende Werte. Die Kurven zeigen das Modell, keine Messung deines Fotos.</string>
+    <string name="curve_hd_detail">Dichte über der logarithmierten Belichtung. ΔD/Δlog E ist die lokale Steigung.</string>
+    <string name="curve_silver">Silberdichte</string>
+    <string name="curve_silver_detail">Modelldichte über der Wellenlänge</string>
+    <string name="curve_base">Träger + Schleier</string>
+    <string name="curve_base_detail">Modell eines unbelichteten Negativs. D ist die optische Dichte, T die Transmission bei dieser Wellenlänge. Keine Scanner-Messwerte.</string>
+    <string name="lab_compact">Lab</string>
+    <string name="curve_coverage">Vollständige Dichtedaten: %1$d/%2$d Bänder, %3$d–%4$d nm. Nicht der Empfindlichkeitsbereich des Films.</string>
+    <string name="curve_slide_limit">Am hellen Kurvenende liegt die modellierte Transmission in %1$d von %2$d vollständigen Bändern über 100%%. Extreme Lichter sind Schätzungen, keine Messwerte.</string>
+</resources>

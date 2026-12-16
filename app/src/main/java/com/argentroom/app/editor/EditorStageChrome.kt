@@ -367,8 +367,31 @@ internal fun StageRail(
                     modifier = if (modified) Modifier.semantics { stateDescription = modifiedState } else Modifier,
                 )
             }
-            railItem(EditorMode.LOOKS)
-            railItem(EditorMode.EDIT)
+            val desk = LocalEditorWorkspace.current
+            if (desk != null) DeskSwitch(desk)
+            if (desk?.simple == true) {
+                val view = androidx.compose.ui.platform.LocalView.current
+                for (target in simpleTools) {
+                    val current = active == target || (target == Category.SIMULATION && active?.mode == EditorMode.LOOKS)
+                    val label = when (target) {
+                        Category.EXPOSURE -> R.string.desk_light
+                        Category.SAT_VIB -> R.string.desk_color
+                        else -> R.string.sp_film
+                    }
+                    NavigationRailItem(
+                        selected = !cropSelected && current,
+                        onClick = {
+                            com.argentroom.app.silverphase.SpHaptics.select(view)
+                            onOpen(if (!cropSelected && current) null else target)
+                        },
+                        icon = { Icon(categoryIcon(target), contentDescription = null) },
+                        label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+            } else {
+                railItem(EditorMode.LOOKS)
+                railItem(EditorMode.EDIT)
+            }
             if (onCrop != null) {
                 NavigationRailItem(
                     selected = cropSelected,
@@ -377,7 +400,7 @@ internal fun StageRail(
                     label = { Text(stringResource(R.string.tool_crop_title), maxLines = 1) },
                 )
             }
-            railItem(EditorMode.MASKS)
+            if (desk?.simple != true) railItem(EditorMode.MASKS)
         }
     }
 }

@@ -5,7 +5,10 @@ import com.argentroom.app.export.EditorExportTrace
 import com.argentroom.app.export.EditorExportTrace.Route
 import com.argentroom.app.export.EditorExportTrace.Step
 import com.argentroom.app.export.ExportFormat
+import com.argentroom.app.export.ExportPairSeal
 import com.argentroom.app.export.ExportPhaseSnapshot
+import com.argentroom.app.export.ExportRouteProof
+import com.argentroom.engine.SpektraParams
 import com.argentroom.app.export.ExportReading
 import com.argentroom.app.export.ExportReading.Part
 import com.argentroom.app.export.ExportReadingSlot
@@ -31,6 +34,73 @@ class SessionExportTimingTest {
         t += 125
         trace.finish(17, true)
         return requireNotNull(trace.reading(format))
+    }
+
+    private fun pairSeal(value: String = "a".repeat(64)) = ExportPairSeal.capture(
+        SpektraParams(filmProfile = "cinestill_800t", printProfile = "kodak_2383"), value,
+    ) { error("a second key is not needed for Exact") }
+
+    private fun fresh(fast: Boolean) = measured(ms = if (fast) 12_345L else 70_123L).copy(
+        proof = ExportRouteProof(4096, fast, fastNoise = true, gpu = true),
+        decoded = ExportReading.Pixels(5856, 3909),
+        rendered = ExportReading.Pixels(5856, 3909),
+        output = ExportReading.Pixels(4096, 2734),
+    )
+
+    @Test fun onlyAdjacentFreshOppositeRequestsAreComparedInEitherOrder() {
+        val slot = ExportReadingSlot()
+        fun publish(saved: ExportReading.Saved, seal: ExportPairSeal? = pairSeal()): ExportReading.PairTiming? {
+            slot.begin(true)
+            slot.complete(success, saved, seal)
+            return (slot.value.value as ExportReading.Saved).consecutive
+        }
+        val fast = fresh(true)
+        val exact = fresh(false)
+        val wanted = ExportReading.PairTiming(12_345L, 70_123L)
+        assertNull(publish(fast))
+        assertNull(publish(fast))
+        assertEquals(wanted, publish(exact))
+        assertEquals(wanted, publish(fast))
+        val published = slot.value.value.toString()
+        assertFalse(published.contains("a".repeat(64)))
+        assertFalse(published.contains("source.jpg"))
+        assertNull(publish(exact, pairSeal("b".repeat(64))))
+        assertNull(publish(fast))
+        assertNull(publish(exact, null))
+        assertNull(publish(fast))
+        slot.begin(false)
+        assertNull(publish(exact))
+        slot.begin(true)
+        slot.clear()
+        slot.complete(success, fast, pairSeal())
+        assertNull(slot.value.value)
+        assertNull(publish(exact))
+        slot.begin(true)
+        slot.complete(ExportTerminalOutcome.Cancelled(format, 8, 2), fast, pairSeal())
+        assertNull(publish(exact))
+    }
+
+    @Test fun sizeOrRouteChangesNeverClaimMatchedTimings() {
+        val fast = fresh(true)
+        val exact = fresh(false)
+        val proof = requireNotNull(exact.proof)
+        val other = ExportReading.Pixels(100, 100)
+        for (invalid in listOf(
+            exact.copy(joined = true), exact.copy(route = Route.ENCODED_CACHE),
+            exact.copy(route = Route.PAYLOAD_CACHE), exact.copy(route = Route.SCENE_LINEAR),
+            exact.copy(steps = emptyList()), exact.copy(proof = null), exact.copy(toSaveMs = 0),
+            exact.copy(proof = proof.copy(gpu = false)), exact.copy(proof = proof.copy(fastNoise = false)),
+            exact.copy(proof = proof.copy(longEdge = null)), exact.copy(format = ExportFormat.PNG),
+            exact.copy(decoded = null), exact.copy(decoded = other), exact.copy(rendered = other),
+            exact.copy(output = other), exact.copy(output = null),
+        )) {
+            val slot = ExportReadingSlot()
+            for (reading in listOf(fast, invalid, fast)) {
+                slot.begin(true)
+                slot.complete(success, reading, pairSeal())
+                assertNull((slot.value.value as ExportReading.Saved).consecutive)
+            }
+        }
     }
 
     @Test fun attributionIsDisjointAndAgreesWithTheUnmodifiedLog() {
@@ -126,6 +196,10 @@ class SessionExportTimingTest {
         slot.begin(true)
         slot.complete(success, saved)
         assertSame(saved, slot.value.value)
+        slot.begin(true)
+        slot.complete(success, saved.copy(consecutive = ExportReading.PairTiming(11, 77)))
+        assertEquals(saved, slot.value.value) // A stale unsealed pair may not survive.
+
         assertFalse(slot.value.value.toString().contains("example"))
         slot.begin(true)
         assertEquals(ExportReading.Running, slot.value.value)

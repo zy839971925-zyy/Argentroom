@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="curve_light">参考光源：%1$s</string>
+    <string name="curve_common">各通道相同</string>
+    <string name="curve_probe">轻点或拖动曲线，光谱图会同步选中同一波长。横线表示数据缺失。这里展示的是模型曲线，不是照片实测值。</string>
+    <string name="curve_hd_detail">密度随对数曝光量的变化。ΔD/Δlog E 表示局部斜率。</string>
+    <string name="curve_silver">银影密度</string>
+    <string name="curve_silver_detail">模型密度随波长的变化</string>
+    <string name="curve_base">片基与灰雾</string>
+    <string name="curve_base_detail">未曝光负片模型。D 是光学密度，T 是当前波长下的透射率，并非扫描仪读数。</string>
+    <string name="lab_compact">实验</string>
+    <string name="curve_coverage">密度数据齐全的波段：%1$d/%2$d，%3$d–%4$d nm。这个范围不代表胶片的感光范围。</string>
+    <string name="curve_slide_limit">在曲线最高曝光端，%2$d 个数据完整的波段中有 %1$d 个的模型透过率超过 100%%。极亮部仅为推算，并非实测。</string>
+</resources>

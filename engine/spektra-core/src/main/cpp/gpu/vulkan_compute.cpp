@@ -4252,7 +4252,7 @@ constexpr uint32_t kHalMaxBounces = 8u;          // the UI allows 1..5
 // groups reaches 54, so the table is sized for it rather than for the bounces.
 // The shader indexes frameFloats as a runtime-sized array and derives no bound of
 // its own, so this is a host-side capacity decision only -- no SPIR-V change.
-constexpr uint32_t kHalMaxMixture = 64u;
+constexpr uint32_t kHalMaxMixture = kMaxDiffusionMixture;
 constexpr uint32_t kHalBlurSlots = 4u + kHalMaxBounces + kHalMaxMixture;
 constexpr uint32_t kHalFrameFloatCount = kHalFrameBlurBase + kHalBlurSlots * 3u * kHalBlurStride;
 constexpr double kHalSmallSigmaMax = 3.0;        // kSmallSigmaMaxD: IIR at and above

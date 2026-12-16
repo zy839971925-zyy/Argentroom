@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_drive_timer_off">Self-timer off</string>
+    <string name="camera_drive_timer_delay">Self-timer · %1$d s</string>
+    <string name="camera_drive_timer_cancel">Cancel countdown · %1$d s left</string>
+    <string name="camera_drive_cancel">Cancel timer</string>
+    <string name="camera_drive_sensor">Camera exposure</string>
+    <string name="camera_drive_sensor_badge">Camera %1$s EV</string>
+    <string name="camera_drive_sensor_unavailable">The camera did not accept this exposure.</string>
+    <string name="camera_drive_sensor_reset">Reset camera exposure</string>
+    <string name="camera_drive_sensor_info">Changes the capture. Drag on the viewfinder to adjust the film instead.</string>
+    <string name="camera_drive_held">Point held</string>
+    <string name="camera_drive_focus_rejected">Try another point</string>
+    <string name="camera_drive_focus_pending">Focusing…</string>
+    <string name="camera_drive_focus_center">Focus at centre</string>
+    <string name="camera_drive_focus_hold">Hold centre point</string>
+    <string name="camera_drive_focus_clear">Return to automatic focus</string>
+    <string name="camera_drive_film_down">Reduce film exposure</string>
+    <string name="camera_drive_film_up">Increase film exposure</string>
+    <string name="camera_drive_exposing">Capturing…</string>
+    <string name="camera_drive_processing">Camera · %1$d%%</string>
+    <string name="camera_drive_filing">Preparing the original…</string>
+    <string name="camera_drive_queue_full">Roll full · wait for a print</string>
+    <string name="camera_drive_camera_hint">Tap to focus · swipe for film EV</string>
+    <string name="camera_drive_queue_count">In development · %1$d</string>
+    <string name="camera_drive_contact">Original captured</string>
+    <string name="camera_drive_camera_step_down">Decrease camera exposure</string>
+    <string name="camera_drive_camera_step_up">Increase camera exposure</string>
+    <string name="camera_drive_zoom_failed">Zoom is temporarily unavailable</string>
+    <string name="camera_drive_temp_unavailable">The temporary photo is unavailable. Check your camera originals in the library.</string>
+    <string name="camera_drive_index">Roll entry %1$d</string>
+    <string name="camera_drive_frame_full">Use the full frame</string>
+    <string name="camera_drive_frame_square">Use a square print and keep the full original</string>
+    <string name="camera_drive_square_hint">Square print · full original retained</string>
+    <string name="camera_drive_full_hint">Full frame</string>
+</resources>

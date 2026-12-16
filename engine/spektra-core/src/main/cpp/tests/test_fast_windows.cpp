@@ -18,6 +18,7 @@
 
 #include "spektra.h"
 #include "kernels/fast_blur.h"
+#include "kernels/exponential_filter.h"
 #include "model/fast_grain.h"
 #include "runtime/stages/filming.h"
 
@@ -72,6 +73,54 @@ bool pyramid() {
     }
     std::printf("pyramid: %d trimmed comparisons; all context checks passed\n", trimmed);
     return trimmed > 24;
+}
+
+// Inhibition crosses the frame boundary on the negative. The reference
+// switches from reflected FIR to recursive filtering at sigma=3. A reflected
+// Gaussian at sigma=3.1 looks plausible in the interior but changes the last
+// few rows, which a signed unsharp edge and the EDR toe can amplify.
+bool dir_boundary() {
+    using namespace spk::fast;
+    const auto src = ramp(width * height);
+    std::vector<float> fitted(src.size()), trimmed(src.size()), old(src.size());
+    for (double sigma : {2.999, 3., 3.25, 4.05, 4.25, 7.9, 12., 25., 65.}) {
+        const GaussTerm term{sigma, 1.};
+        fast_dir_gauss_plane(src.data(), width, height, 0, &term, 1, fitted.data());
+        fast_multi_gauss_plane(src.data(), width, height, 0, &term, 1, old.data());
+        if (sigma < 3 && !same(fitted.data(), old.data(), width * height)) return false;
+        if (sigma >= 3 && sigma < 4.1) {
+            std::vector<double> exact(src.begin(), src.end());
+            spk::gaussian_blur_plane_d(exact.data(), width, height, sigma);
+            double prior = 0, after = 0, worst = 0;
+            for (size_t i = 0; i < exact.size(); ++i) {
+                const double a = exact[i] - old[i], b = exact[i] - fitted[i];
+                prior += a*a;
+                after += b*b;
+                worst = std::max(worst, std::abs(b));
+            }
+            if (!(after < .01 * prior && worst < .005)) {
+                std::fprintf(stderr, "DIR sigma=%g old=%g new=%g max=%g\n", sigma, prior, after, worst);
+                return false;
+            }
+        }
+        for (const auto& range : ranges) {
+            int lo = range[0], hi = range[1];
+            fast_dir_gauss_rows(width, height, &term, 1, lo, hi);
+            fast_dir_gauss_plane(src.data() + lo*width, width, hi - lo, 0, &term, 1, trimmed.data());
+            if (!same(fitted.data() + range[0]*width, trimmed.data() + (range[0]-lo)*width,
+                      (range[1]-range[0])*width)) return false;
+        }
+    }
+    // Degenerate axes exercise overlapping near and far boundaries.
+    for (int w : {1, 2, 11, 35}) for (int h : {1, 3, 17, 40}) {
+        const GaussTerm terms[] = {{3., .25}, {3.7, .25}, {5.1, .5}};
+        std::vector<float> flat(static_cast<size_t>(w)*h, .75f);
+        fast_dir_gauss_plane(flat.data(), w, h, 0, terms, 3, fitted.data());
+        for (size_t i = 0; i < flat.size(); ++i)
+            if (!(std::abs(fitted[i] - flat[i]) < 2.e-6)) return false;
+    }
+    std::puts("DIR edge response, DC and finite band support passed");
+    return true;
 }
 
 bool film_window(const std::string& root) {
@@ -179,5 +228,5 @@ bool final_band(const std::string& root) {
 
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
-    return final_band(argv[1]) && pyramid() && film_window(argv[1]) ? 0 : 1;
+    return dir_boundary() && final_band(argv[1]) && pyramid() && film_window(argv[1]) ? 0 : 1;
 }
