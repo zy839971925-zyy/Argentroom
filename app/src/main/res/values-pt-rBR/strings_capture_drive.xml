@@ -38,4 +38,8 @@
     <string name="camera_drive_lc_srgb">Estilo desativado · Primeiro selecione a saída sRGB nos ajustes.</string>
     <string name="camera_drive_lc_on">Só na revelação · estilo não oficial em sRGB de 8 bits</string>
     <string name="camera_drive_zoom_roll">Zoom · toque em uma marca ou deslize</string>
+    <string name="camera_drive_camera_thumb">Captura</string>
+    <string name="camera_drive_print_thumb">Revelação</string>
+    <string name="camera_drive_inspect">Ver última foto</string>
+    <string name="camera_drive_inspect_hint">Segure a miniatura para ver</string>
 </resources>

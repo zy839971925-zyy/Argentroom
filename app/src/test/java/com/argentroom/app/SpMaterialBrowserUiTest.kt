@@ -370,6 +370,12 @@ class SpMaterialBrowserUiTest {
         compose.onNodeWithTag("test.canvas").assertIsDisplayed()
         inspectDesk(name, "simple")
         if (font == 1f) {
+            // The 800T first-light choices must not open half outside the
+            // scroll viewport. Do not call performScrollTo before measuring.
+            listOf(R.string.sp_800t_ev_recorded, R.string.sp_800t_ev_soft, R.string.sp_800t_ev_default).forEach { id ->
+                val station = label(id).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue("Truncated headroom target: $station", station.height >= 47f)
+            }
             action(R.string.desk_use_pro).assertIsDisplayed().performClick()
             action(R.string.sp_stage_development).assertIsSelected()
             inspectDesk(name, "pro")

@@ -56,10 +56,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -600,7 +598,7 @@ internal fun SpPhoneEditorBody(
                                     },
                                 ) { st ->
                                     Column(
-                                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                        Modifier.fillMaxSize().spIndexedScroll()
                                             .padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
                                     ) {
                                         // Android stage bodies must not fall back to black on dark glass.
@@ -632,7 +630,7 @@ internal fun SpPhoneEditorBody(
                             },
                         ) {
                             Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                Modifier.fillMaxSize().spIndexedScroll()
                                     .padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
                             ) {
                                 CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides SpStyle.primary) {

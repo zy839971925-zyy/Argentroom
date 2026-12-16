@@ -145,3 +145,29 @@ haptics, CameraX hardware, thermal behaviour or MediaStore publication.
    Use the same device, lens, scene, zoom, RAW setting and stock on both builds.
    Count failed and dropped attempts and record the actual capture and render
    dimensions. Never substitute animation duration for measured latency.
+
+## One-thumb lens and a light table
+
+Tap an available focal stop or roll the lens scale sideways. The range comes
+from the active camera, not hard-coded lens names. One unit of the drag scale
+corresponds to a ratio, not a fixed addition to zoom. A ratchet marks crossings;
+continuous events are coalesced once per display frame plus a final drain.
+The transient gesture target is not a claim about the lens. The resting
+readout follows CameraX. Only settled, acknowledged 1× framing can select RAW.
+Existing pinch-to-zoom is independent of the scale's pointer target.
+
+Tap the last frame for the existing editor route. Hold it for an in-place
+light table if a preview exists. The two tabs show the oriented camera JPEG
+thumbnail and the developed thumbnail **for that same exposure**, when
+available. These are small previews, not the DNG or full-size proofs. A tab
+without pixels stays disabled. Each fits independently: a print may be
+square, an original may be uncropped, or RAW framing may differ. There is
+no simulated wipe and no extra decode, export or database write. Closing
+returns to the same finder. A change of exposure ID, camera session or
+foreground state clears review. The shutter, timer, sensor controls and
+hardware-trigger path cannot initiate capture behind it.
+
+The light table is optional, never an automatic interruption. Reduced
+motion removes its lift and crossfade. Test fixtures validate the Compose
+interactions with sample pixels and do not substitute for device checks of
+focus, exposure latency, thumbnail delivery, haptics or physical lens changes.

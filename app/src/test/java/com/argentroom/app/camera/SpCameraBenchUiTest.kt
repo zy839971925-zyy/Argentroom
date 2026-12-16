@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,8 @@ class SpCameraBenchUiTest {
     private var ratchets = 0
     private var adjustable by mutableStateOf(true)
     private var dismissals by mutableIntStateOf(0)
+    private var reviewing by mutableStateOf(false)
+    private var printReady by mutableStateOf(false)
     private var compensation by mutableStateOf(SensorExposure(0, -2, 2, 1f / 3f))
     private val shot = SpCameraShot(
         1L, Uri.parse("content://camera/private/1"), "1", "CineStill 800T", SpShotPhase.WAITING,
@@ -86,9 +89,14 @@ class SpCameraBenchUiTest {
             SpektraTheme(dark = true, dynamicColor = false) {
                 CompositionLocalProvider(LocalSpReduceMotion provides true) {
                     Box(Modifier.fillMaxSize().background(SpStyle.canvas)) {
+                        val latest = if (shots == 0) null else shot.copy(
+                            phase = if (printReady) SpShotPhase.DONE else SpShotPhase.WAITING,
+                            latent = photo,
+                            developed = if (printReady) photo else null,
+                        )
                         CameraBench(
                             index = shots.toLong(), square = square, reduce = true,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().then(if (reviewing) Modifier.clearAndSetSemantics { } else Modifier),
                             back = {
                                 SpRoundGlass {
                                     SpChromeButton(app.getString(R.string.spcam_back), SpGlyph.BACK, onClick = { dismissals++ })
@@ -138,9 +146,10 @@ class SpCameraBenchUiTest {
                             },
                             latest = {
                                 LatestShot(
-                                    if (shots == 0) null else shot.copy(latent = photo), false,
+                                    latest, false,
                                     shots, null, 0f, true,
                                     Modifier.onGloballyPositioned { thumb = it.boundsInRoot() },
+                                    onInspect = if (latest != null) { { reviewing = true } } else null,
                                 ) { dismissals++ }
                             },
                             shutter = {
@@ -153,6 +162,7 @@ class SpCameraBenchUiTest {
                             film = { FilmButton("CineStill 800T", open, true, 0f, lc) { open = !open } },
                         )
                         if (contact in 0f..1f) ContactDrawing(photo, finder, thumb, Modifier.fillMaxSize()) { contact }
+                        if (reviewing && latest != null) CameraLightbox(latest, true, onClose = { reviewing = false })
                     }
                 }
             }
@@ -168,6 +178,52 @@ class SpCameraBenchUiTest {
     }
 
     private fun control(id: Int) = compose.onNodeWithContentDescription(app.getString(id))
+
+    @Test fun longPressReviewsOnlyAvailableFramesAndReturnsToTheSameComposition() {
+        mount()
+        control(R.string.spcam_latest).assertIsNotEnabled()
+        compose.runOnIdle { shots = 1 }
+        val framed = finder
+        control(R.string.spcam_latest).performTouchInput { longClick() }
+        val negative = compose.onNodeWithText(app.getString(R.string.camera_drive_camera_thumb))
+        val print = compose.onNodeWithText(app.getString(R.string.camera_drive_print_thumb))
+        negative.assertIsSelected()
+        print.assertIsNotEnabled()
+        control(R.string.spcam_shutter).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(reviewing)
+            assertEquals(0, dismissals)
+            printReady = true
+        }
+        print.assertIsEnabled().assertIsSelected()
+        capture("lightbox")
+        negative.performClick().assertIsSelected()
+        control(R.string.spcam_back).performClick()
+        compose.runOnIdle {
+            assertFalse(reviewing)
+            assertEquals(framed, finder)
+            assertEquals(1, shots)
+            assertEquals(0, dismissals)
+        }
+        control(R.string.spcam_latest).performClick()
+        compose.runOnIdle { assertEquals(1, dismissals) }
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w600dp-h320dp-land-mdpi")
+    fun landscapeProofTabsAreReachableWithoutActivatingTheShutterBehindTheScrim() {
+        shots = 1
+        printReady = true
+        mount()
+        control(R.string.spcam_latest).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        compose.onNodeWithText(app.getString(R.string.camera_drive_print_thumb)).assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText(app.getString(R.string.camera_drive_camera_thumb)).assertIsDisplayed().performClick().assertIsSelected()
+        compose.onRoot().performTouchInput { click(Offset(6f, centerY)) }
+        compose.runOnIdle {
+            assertFalse(reviewing)
+            assertEquals(1, shots)
+            assertEquals(0, dismissals)
+        }
+    }
 
     @Test fun ringTapsAndRollingDoNotMoveTheFinderOrTripTheShutter() {
         mount()

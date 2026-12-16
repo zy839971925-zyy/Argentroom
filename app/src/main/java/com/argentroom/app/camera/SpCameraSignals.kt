@@ -130,7 +130,7 @@ internal fun cameraProgress(active: SpCameraShot?): Float? {
 internal fun CameraStatus(
     drive: SpDriveState, pending: Int, active: SpCameraShot?, progress: Float?,
     sensor: SensorExposure?, filmEv: Float, dragging: Boolean, hints: Boolean,
-    onResetSensor: (() -> Unit)?, onResetFilm: (() -> Unit)?,
+    onResetSensor: (() -> Unit)?, onResetFilm: (() -> Unit)?, reviewHint: Boolean = false,
 ) {
     val percent = drive.processPercent
     val status = when {
@@ -143,6 +143,7 @@ internal fun CameraStatus(
             stringResource(R.string.spcam_developing_progress, (progress * 100).toInt()) + " · " + active.filmName
         active != null -> stringResource(R.string.spcam_developing) + " " + active.filmName
         pending > 0 -> stringResource(R.string.spcam_developing)
+        reviewHint -> stringResource(R.string.camera_drive_inspect_hint)
         hints -> stringResource(R.string.camera_drive_camera_hint)
         else -> stringResource(R.string.spcam_preview_raw)
     }

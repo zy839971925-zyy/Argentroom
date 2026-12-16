@@ -38,4 +38,8 @@
     <string name="camera_drive_lc_srgb">Look off · choose sRGB output in Settings first.</string>
     <string name="camera_drive_lc_on">Applied on development only · unofficial 8-bit sRGB look</string>
     <string name="camera_drive_zoom_roll">Zoom · tap a mark or slide to adjust</string>
+    <string name="camera_drive_camera_thumb">Camera preview</string>
+    <string name="camera_drive_print_thumb">Print preview</string>
+    <string name="camera_drive_inspect">Preview latest shot</string>
+    <string name="camera_drive_inspect_hint">Hold thumbnail to review</string>
 </resources>

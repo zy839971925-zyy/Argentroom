@@ -8,6 +8,8 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.editor.LocalEditorWorkspace
+
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
@@ -293,7 +295,9 @@ internal fun SpPhoneMaterialModule(
             .spOriginOf(onOrigin, radiusPx = with(LocalDensity.current) { 12.dp.toPx() })
             .spPressable(enabled = enabled && canChange, onClick = onChoose)
             .clip(RoundedCornerShape(12.dp)).background(SpStyle.well)
-            .padding(10.dp)
+            // Leave room for the complete headroom rail in the default
+            // 390dp desk. Keep artwork, type and touch dimensions intact.
+            .padding(horizontal = 10.dp, vertical = if (LocalEditorWorkspace.current?.simple == true) 6.dp else 10.dp)
             .semantics { contentDescription = description },
     ) {
         // At 320dp/150% type the old side-by-side title was just two letters wide.

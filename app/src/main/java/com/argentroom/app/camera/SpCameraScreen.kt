@@ -89,6 +89,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -474,10 +476,18 @@ private fun SpCameraContent(
     val film = films.firstOrNull { it.id == filmId }
     val busy = drive.busy
     val armed = scheduled != null
-    val adjustable = !busy && !armed
+    // The review lives on one shot in this resumed camera session only.
+    // Never carry stale pixels into a new shot, lens or resumed screen.
+    val proof = latest?.takeIf {
+        resumed && !busy && !armed && it.phase != SpShotPhase.RETAIN_FAILED &&
+            (it.latent != null || it.developed != null)
+    }
+    var inspecting by remember(proof?.id, session, resumed) { mutableStateOf(false) }
+    val reviewing = inspecting && proof != null
+    val adjustable = !busy && !armed && !reviewing
     val canShoot = cameraCanExpose(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
-        issue || lens == null || lens.adjusting, busy, film != null, developing,
+        reviewing || issue || lens == null || lens.adjusting, busy, film != null, developing,
     )
     fun cancelTimer() {
         scheduled = null
@@ -485,13 +495,13 @@ private fun SpCameraContent(
     }
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
-        if (!canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
+        if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
         val recipe = SpCameraRecipe(filmId, metering, exposureEv, square, filmicLc)
         val accepted = SpCameraIntake.take(
             app, capture, recipe, useFront, lens.atUnityZoom(),
             appOnly = destination == CameraSaveChoice.APP_ONLY,
         ) {
-            attached.get() && resumed && streaming && cameraOpen && !cameraIssue && !lens.adjusting && imageCapture === capture &&
+            attached.get() && !inspecting && resumed && streaming && cameraOpen && !cameraIssue && !lens.adjusting && imageCapture === capture &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         if (accepted) {
@@ -506,7 +516,7 @@ private fun SpCameraContent(
             cancelTimer()
             return
         }
-        if (!canShoot || lens == null || lens.adjusting || SpCameraIntake.state.value.busy) return
+        if (inspecting || !canShoot || lens == null || lens.adjusting || SpCameraIntake.state.value.busy) return
         val destination = chooseSave()
         if (destination == CameraSaveChoice.REVIEW) return
         if (timer == ShotDelay.NOW) take(destination) else {
@@ -536,8 +546,8 @@ private fun SpCameraContent(
             currentTake(destination)
         }
     }
-    BackHandler(enabled = armed || filmsOpen) {
-        if (armed) cancelTimer() else filmsOpen = false
+    BackHandler(enabled = reviewing || armed || filmsOpen) {
+        if (reviewing) inspecting = false else if (armed) cancelTimer() else filmsOpen = false
     }
 
     val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
@@ -567,7 +577,20 @@ private fun SpCameraContent(
     val accessibility = remember(app) {
         app.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     }
-    LaunchedEffect(resumed) { if (resumed) runCatching { keyFocus.requestFocus() } }
+    LaunchedEffect(resumed, reviewing) { if (resumed && !reviewing) runCatching { keyFocus.requestFocus() } }
+    var reviewTaught by remember { mutableStateOf(false) }
+    var reviewHint by remember { mutableStateOf(false) }
+    LaunchedEffect(proof?.id, proof?.phase, reviewing) {
+        reviewHint = false
+        if (reviewing) reviewTaught = true
+        if (proof?.phase == SpShotPhase.DONE && !reviewTaught) {
+            delay(850)
+            reviewHint = true
+            delay(3600)
+            reviewHint = false
+            reviewTaught = true
+        }
+    }
     var hints by remember { mutableStateOf(false) }
     LaunchedEffect(resumed, streaming) {
         hints = resumed && streaming
@@ -590,12 +613,13 @@ private fun SpCameraContent(
         }
         CameraBench(
             index = acceptedIndex, square = square, reduce = reduceMotion,
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .then(if (reviewing) Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { } else Modifier),
             back = {
                 SpRoundGlass {
                     SpChromeButton(
                         stringResource(R.string.spcam_back), SpGlyph.BACK, modifier = Modifier.rotate(controlRotation),
-                        onClick = { if (armed) cancelTimer() else if (filmsOpen) filmsOpen = false else onClose() },
+                        onClick = { if (reviewing) inspecting = false else if (armed) cancelTimer() else if (filmsOpen) filmsOpen = false else onClose() },
                     )
                 }
             },
@@ -628,6 +652,7 @@ private fun SpCameraContent(
             status = {
                 CameraStatus(
                     drive, developing, active, exportProgress, lens?.exposure, exposureEv, draggingEv, hints,
+                    reviewHint = reviewHint,
                     onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
                         { lens.setExposure(0) }
                     } else null,
@@ -723,6 +748,9 @@ private fun SpCameraContent(
                     waiting = developing, progress = exportProgress.takeIf { active?.id == latest?.id },
                     rotation = controlRotation, reduceMotion = reduceMotion,
                     modifier = Modifier.onGloballyPositioned { thumb = it.boundsInRoot() },
+                    onInspect = if (proof != null && !reviewing) {
+                        { if (!SpCameraIntake.state.value.busy && scheduled == null) inspecting = true }
+                    } else null,
                 ) {
                     val shot = latest ?: run {
                         previousOriginal?.let(onOpenInEditor)
@@ -750,17 +778,20 @@ private fun SpCameraContent(
         // The queue is authoritative. Don't replay an animation later if
         // effects are enabled midway through a session or decode was slow.
         var showProof by remember(drive.serial) { mutableStateOf(!reduceMotion) }
-        LaunchedEffect(drive.serial, eligible, reduceMotion) {
-            if (reduceMotion) showProof = false
+        LaunchedEffect(drive.serial, eligible, reduceMotion, reviewing) {
+            if (reduceMotion || reviewing) showProof = false
             if (eligible && showProof) {
                 delay(1800)
                 showProof = false
             }
         }
-        if (picture != null && eligible && showProof) {
+        if (!reviewing && picture != null && eligible && showProof) {
             CaptureContact(
                 drive.serial, picture, finder.translate(-origin), thumb.translate(-origin), Modifier.fillMaxSize(),
             )
+        }
+        if (inspecting && proof != null) {
+            CameraLightbox(proof, reduceMotion, onClose = { inspecting = false })
         }
         CameraFeedbackLayer(feedback, shots, controlRotation, reduceMotion, Modifier.align(Alignment.Center))
     }

@@ -38,4 +38,8 @@
     <string name="camera_drive_lc_srgb">Look aus · Zuerst in den Einstellungen die Ausgabe auf sRGB stellen.</string>
     <string name="camera_drive_lc_on">Nur bei der Entwicklung · inoffizieller Look, 8-Bit-sRGB</string>
     <string name="camera_drive_zoom_roll">Zoom · antippen oder ziehen</string>
+    <string name="camera_drive_camera_thumb">Aufnahme</string>
+    <string name="camera_drive_print_thumb">Abzug</string>
+    <string name="camera_drive_inspect">Letztes Foto ansehen</string>
+    <string name="camera_drive_inspect_hint">Vorschau gedrückt halten</string>
 </resources>

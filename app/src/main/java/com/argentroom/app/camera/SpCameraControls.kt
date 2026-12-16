@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -297,13 +298,18 @@ internal fun LatestShot(
     rotation: Float,
     reduceMotion: Boolean,
     modifier: Modifier,
+    onInspect: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.spcam_latest)
+    val inspectLabel = if (onInspect != null) stringResource(R.string.camera_drive_inspect) else null
     Box(
         modifier
             .size(56.dp)
-            .spClickable(enabled = shot != null || hasPrevious, onClick = onClick)
+            .combinedClickable(
+                enabled = shot != null || hasPrevious, role = Role.Button,
+                onLongClickLabel = inspectLabel, onLongClick = onInspect, onClick = onClick,
+            )
             .semantics { contentDescription = title },
         contentAlignment = Alignment.Center,
     ) {
