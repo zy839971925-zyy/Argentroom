@@ -160,6 +160,7 @@
     <string name="editor_sample_hint_color">Tap the color you want the mask to target (e.g. a red), then apply.</string>
     <string name="editor_status_wb_set">white balance set from neutral</string>
     <string name="editor_share_export_title">Share export</string>
+    <string name="editor_saved_location_changed">Location turned off. Saved, not shared. Tap Share again to export without location.</string>
     <string name="editor_status_no_share_target">no installed app can receive this image</string>
     <string name="editor_status_no_open_target">no installed app can open this image</string>
     <string name="editor_status_cancelling_export">cancelling export</string>
@@ -656,12 +657,13 @@
     <string name="editor_hint_paper">Print paper and slide mode</string>
     <string name="editor_hint_scanner">Scanner sharpening and white and black point correction</string>
     <string name="editor_hint_output">Output color space, gamut compression and encoding</string>
+    <string name="editor_wait_export_options">Export options will open when the preview is ready.</string>
+    <string name="editor_wait_share">Share will start when the preview is ready.</string>
     <string name="editor_msg_export_failed">Couldn\'t export this photo. Try again, or pick a smaller size or another format.</string>
-    <string name="editor_msg_export_failed_memory">Not enough memory to export at this size. Try a smaller size.</string>
+    <string name="editor_msg_export_failed_memory">Not enough memory. Close other apps and try again. A smaller file may still require full-size processing.</string>
     <string name="editor_msg_export_source_changed">The original changed or is no longer available. Nothing was saved. Check the photo and its access before retrying.</string>
-    <string name="editor_msg_export_failed_raw_preview">This RAW could only be read as its small embedded preview, so nothing was saved.</string>
+    <string name="editor_msg_export_failed_raw_preview">Only the embedded RAW preview was available. Nothing was saved. Open a full-resolution original.</string>
     <string name="editor_msg_export_failed_raw_memory">Not enough free memory to read this RAW at full resolution, so nothing was saved. Close other apps and try again.</string>
-    <string name="editor_msg_retry">Retry</string>
     <string name="editor_msg_change_settings">Change settings</string>
     <string name="editor_msg_export_settings_unsupported">These export settings don\'t work together. Try another format or color space.</string>
     <string name="editor_msg_lut_bake_failed">Couldn\'t create the LUT. Try again.</string>

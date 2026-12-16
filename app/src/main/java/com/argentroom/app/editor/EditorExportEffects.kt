@@ -227,31 +227,23 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
                         )
                     } else {
                         exportVm.onAction(ExportAction.SetPhase(EditorExportPhase.FAILURE))
-                        // The cause is in the diagnostics log above; the user gets what
-                        // happened and what to try, with Retry reopening the export sheet.
-                        val cause = outcome.cause
-                        val message = ctx.getString(
-                            when {
-                                cause is ExportSourceChangedException ->
-                                    R.string.editor_msg_export_source_changed
-                                cause is ExportSourceDegradedException && cause.previewOnly ->
-                                    R.string.editor_msg_export_failed_raw_preview
-                                cause is ExportSourceDegradedException ->
-                                    R.string.editor_msg_export_failed_raw_memory
-                                cause is com.argentroom.libraw.RawDecodeException &&
-                                    cause.status == com.argentroom.libraw.DecodeStatus.NO_MEMORY ->
-                                    R.string.editor_msg_export_failed_raw_memory
-                                isMemoryExhaustion(cause) -> R.string.editor_msg_export_failed_memory
-                                cause is UltraHdrAttachmentException -> R.string.editor_msg_export_hdr_failed
-                                else -> R.string.editor_msg_export_failed
-                            },
-                        )
+                        // The cause is in diagnostics. Only offer the sheet when it
+                        // can help: output settings cannot restore a missing original
+                        // or replace an embedded RAW thumbnail with a full decode.
+                        val advice = exportAdvice(outcome.cause)
+                        val offered = exportVm.current
+                        val failedRunId = runtime.runId
+                        val message = ctx.getString(advice.message)
                         status = message
                         messageScope.showEditorMessage(
                             snackbarHost,
                             message,
-                            actionLabel = ctx.getString(R.string.editor_msg_retry),
-                        ) { exportVm.onAction(ExportAction.OpenSheet) }
+                            actionLabel = if (advice.review) ctx.getString(R.string.editor_msg_change_settings) else null,
+                        ) {
+                            if (advice.review && lastHandledExportRun == failedRunId) {
+                                exportVm.reviewExportChoices(exportSourceIdentity, offered)
+                            }
+                        }
                     }
                 }
                 is ExportTerminalOutcome.Cancelled -> {

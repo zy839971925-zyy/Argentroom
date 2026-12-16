@@ -42,6 +42,8 @@ internal data class ExportUiState(
      * the "Saved" snackbar. Session-local like [lastShare], never journaled.
      */
     val shareWhenDone: Boolean = false,
+    /** Session-only. A late preset must not overwrite a sheet the user already saw. */
+    val canSeedPreset: Boolean = true,
 ) {
     // #161: busy/done are DERIVED from the one export state machine, never parallel flags.
     val inFlight: Boolean get() = phase == EditorExportPhase.RUNNING
@@ -64,12 +66,19 @@ internal data class ExportUiState(
             keepGps = restored.keepGps,
             phase = restored.phase,
             runtimeRunId = restored.runtimeRunId,
+            canSeedPreset = !restored.sheetOpen && restored.phase == EditorExportPhase.IDLE,
             lastShare = null,
         )
     }
 }
 
+/** The terminal Compose effect can still hold a URI from the previous frame. */
+internal enum class ExportHandoff { STALE, SAVED, SHARE, LOCATION_CHANGED }
+
 internal sealed interface ExportAction {
+    /** Explicit toolbar tap. Use one atomic snapshot, never an asynchronous late write. */
+    data class OpenWithPreset(val lastUsed: ExportPreset?) : ExportAction
+    /** Review the choices that actually failed. Do not reapply a different preset. */
     data object OpenSheet : ExportAction
     data object CloseSheet : ExportAction
     data class SetOptions(val value: ExportOptions) : ExportAction
@@ -99,7 +108,7 @@ internal sealed interface ExportAction {
     data object DismissResult : ExportAction
 
     /** The pill's Share half asked for the next result to go to the share sheet. */
-    data object ShareWhenDone : ExportAction
+    data class ShareWhenDone(val lastUsed: ExportPreset? = null) : ExportAction
 
     /** The pending share was handed to the share sheet (or can no longer happen). */
     data object ShareHandled : ExportAction
@@ -126,8 +135,31 @@ internal class ExportViewModel : ViewModel() {
     val current: ExportUiState get() = _uiState.value
 
     /** Start a new editor composition from its reconciled session checkpoint. */
-    fun restore(restored: EditorExportState) {
-        _uiState.value = ExportUiState.from(restored)
+    fun restore(restored: EditorExportState, seedPreset: Boolean = true) {
+        val state = ExportUiState.from(restored)
+        _uiState.value = if (seedPreset) state else state.copy(canSeedPreset = false)
+    }
+
+    /**
+     * A changed setting can invalidate the cached file before even opening a
+     * sheet. Never treat a GPS-capable file as redacted. On the main thread
+     * immediately before a toolbar action or a deferred Share handoff.
+     */
+    fun respectLocationOptOut(allowed: Boolean): Boolean {
+        val state = current
+        if (allowed || !state.keepGps || state.inFlight) return false
+        onAction(ExportAction.SetKeepGps(false))
+        return true
+    }
+
+    /** Claim a share intent only for the exact file whose handoff is on screen. */
+    fun claimResult(file: Pair<String, String>, locationAllowed: Boolean): ExportHandoff {
+        val state = current
+        if (!state.done || state.lastShare != file) return ExportHandoff.STALE
+        if (!state.shareWhenDone) return ExportHandoff.SAVED
+        if (respectLocationOptOut(locationAllowed)) return ExportHandoff.LOCATION_CHANGED
+        onAction(ExportAction.ShareHandled)
+        return ExportHandoff.SHARE
     }
 
     fun onAction(action: ExportAction) {
@@ -135,12 +167,49 @@ internal class ExportViewModel : ViewModel() {
     }
 
     companion object {
+        // Reusing a preset automatically (especially one-tap Share) must never
+        // opt a user back into location metadata. Explicit selection or the GPS
+        // switch can still turn it on, subject to the normal permission checks.
+        private fun ExportUiState.withImplicitPreset(preset: ExportPreset?): ExportUiState {
+            val seed = preset.takeIf { canSeedPreset && phase == EditorExportPhase.IDLE }
+            return copy(
+                options = seed?.options ?: options,
+                keepGps = keepGps && seed?.keepGps != false,
+                canSeedPreset = false,
+            )
+        }
+
+        // Output options are not part of the photo's edit history. Its
+        // watcher cannot notice a GPS opt-out, a new crop border or a
+        // different output format. Invalidate the saved-file shortcut in
+        // the same reducer step, before a quick Share can see the old URI.
+        private fun ExportUiState.review(
+            nextOptions: ExportOptions = options,
+            nextGps: Boolean = keepGps,
+        ): ExportUiState {
+            if (inFlight) return this
+            val changed = nextOptions != options || nextGps != keepGps
+            val base = if (changed && done) reduce(this, ExportAction.DismissResult) else this
+            return base.copy(options = nextOptions, keepGps = nextGps, canSeedPreset = false)
+        }
+
         fun reduce(state: ExportUiState, action: ExportAction): ExportUiState = when (action) {
             // Export through the sheet is a plain save: it never inherits a pending share.
-            ExportAction.OpenSheet -> state.copy(sheetOpen = true, shareWhenDone = false)
+            ExportAction.OpenSheet ->
+                if (state.inFlight) state
+                else state.copy(sheetOpen = true, shareWhenDone = false, canSeedPreset = false)
+            is ExportAction.OpenWithPreset -> {
+                // Opening may race the first disk read. Once a sheet is visible,
+                // late IO may update the chips, never replace the user's choices.
+                if (state.sheetOpen || state.inFlight) state
+                else state.withImplicitPreset(action.lastUsed).copy(sheetOpen = true, shareWhenDone = false)
+            }
+            is ExportAction.ShareWhenDone ->
+                if (state.sheetOpen || state.inFlight) state
+                else state.withImplicitPreset(action.lastUsed).copy(shareWhenDone = true)
             ExportAction.CloseSheet -> state.copy(sheetOpen = false)
-            is ExportAction.SetOptions -> state.copy(options = action.value)
-            is ExportAction.SetKeepGps -> state.copy(keepGps = action.value)
+            is ExportAction.SetOptions -> state.review(nextOptions = action.value)
+            is ExportAction.SetKeepGps -> state.review(nextGps = action.value)
             // A new run replaces the previous result: Share must wait for THIS run's file,
             // never pick up the one before it.
             is ExportAction.Running -> state.copy(
@@ -175,7 +244,6 @@ internal class ExportViewModel : ViewModel() {
                 runtimeRunId = null,
                 shareWhenDone = false,
             )
-            ExportAction.ShareWhenDone -> state.copy(shareWhenDone = true)
             ExportAction.ShareHandled -> state.copy(shareWhenDone = false)
         }
     }

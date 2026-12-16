@@ -132,7 +132,8 @@ private fun FirstLightControls(
 ) {
     val colors = MaterialTheme.colorScheme
     val page = stringResource(R.string.screen_welcome_page_indicator, lesson.ordinal + 1, Lesson.entries.size)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val denseType = LocalDensity.current.fontScale >= 1.4f
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (denseType) 6.dp else 10.dp)) {
         SpOptionRail(
             options = Lesson.entries.map { it to stringResource(it.label) },
             current = lesson, pageNavigation = true,
@@ -145,7 +146,10 @@ private fun FirstLightControls(
             modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
         )
         val explanation = if (lesson == Lesson.EXPORT && format == ExportFormat.PNG) R.string.guide_png else lesson.body
-        Text(stringResource(explanation), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        Text(
+            stringResource(explanation), style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant, modifier = Modifier.testTag("first_light.explanation"),
+        )
         when (lesson) {
             Lesson.FILM -> SpOptionRail(
                 options = listOf(false to stringResource(R.string.sp_state_original), true to "800T"),
@@ -192,7 +196,9 @@ internal fun WelcomeFlow(
             Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(Modifier.widthIn(max = 1024.dp).fillMaxSize().padding(horizontal = 20.dp)) {
+            val font = LocalDensity.current.fontScale.coerceIn(1f, 2f)
+            val side = if (font >= 1.4f) 12.dp else 20.dp
+            Column(Modifier.widthIn(max = 1024.dp).fillMaxSize().padding(horizontal = side)) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -210,7 +216,10 @@ internal fun WelcomeFlow(
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val wide = maxWidth >= 520.dp && maxWidth > maxHeight
-                    val maxPlateHeight = maxOf(158.dp, maxHeight * .58f)
+                    // Reserve room for the actual instruction at large type
+                    // before sizing the photo. The same cap applies on all pages.
+                    val copyRoom = 210.dp + 146.dp * (font - 1f)
+                    val maxPlateHeight = maxOf(138.dp, minOf(maxHeight * .58f, maxHeight - copyRoom))
                     val scroll = rememberScrollState()
                     val controls: @Composable () -> Unit = {
                         FirstLightControls(lesson, { lesson = it }, selected, { selected = it }, format, { format = it })
@@ -235,12 +244,12 @@ internal fun WelcomeFlow(
                         // Keep a small top inset on short/large-type devices; no fixed text
                         // heights, and the whole panel still scrolls past the pinned actions.
                         val plateHeight = minOf(minOf(maxWidth, 486.dp) / PLATE_RATIO, maxPlateHeight)
-                        val reserve = 260.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
+                        val reserve = 260.dp * font
                         val inset = ((maxHeight - plateHeight - reserve) / 2).coerceIn(8.dp, 68.dp)
                         Column(
                             Modifier.widthIn(max = 486.dp).fillMaxSize().verticalScroll(scroll)
                                 .padding(top = inset, bottom = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (font >= 1.4f) 12.dp else 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             ProofWindow(plates, lesson, selected, Modifier.heightIn(max = maxPlateHeight))
@@ -248,6 +257,9 @@ internal fun WelcomeFlow(
                         }
                     }
                 }
+                val actionPadding = if (font >= 1.4f) {
+                    PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                } else ButtonDefaults.ContentPadding
                 Row(
                     Modifier.widthIn(max = 486.dp).align(Alignment.CenterHorizontally)
                         .fillMaxWidth().padding(vertical = 12.dp),
@@ -255,13 +267,14 @@ internal fun WelcomeFlow(
                 ) {
                     if (onCamera != null) {
                         OutlinedButton(
-                            onClick = onCamera, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("first_light.camera"),
+                            onClick = onCamera, contentPadding = actionPadding, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("first_light.camera"),
                         ) { Text(stringResource(R.string.spcam_entry)) }
                     }
                     Button(
                         onClick = onPick ?: {
                             if (lesson == Lesson.EXPORT) onFinish() else lesson = Lesson.entries[lesson.ordinal + 1]
                         },
+                        contentPadding = actionPadding,
                         modifier = Modifier.weight(1.35f).heightIn(min = 52.dp).testTag("first_light.primary"),
                     ) {
                         Text(stringResource(when {

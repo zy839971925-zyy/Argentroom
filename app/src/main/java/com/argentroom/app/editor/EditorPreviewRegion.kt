@@ -283,8 +283,8 @@ internal fun PreviewRegion(
         // (e.g. the stand-in used during a swipe), so swiping is not left disabled.
         LaunchedEffect(gpuActive) { if (gpuActive) zoomed = false }
         if (gpuActive) GpuPreviewSurface(
-            proxy = gpuProxy!!,
-            lut = gpuLut!!,
+            proxy = gpuProxy,
+            lut = gpuLut,
             exposureGain = gpuGain,
             modifier = plate,
             originalCover = before?.takeIf { peekOriginal },
@@ -461,7 +461,7 @@ internal fun PreviewRegion(
                     .padding(end = 12.dp),
             )
         }
-        if (stripShown && strip != null) {
+        if (stripShown) {
             FolderStrip(
                 model = FolderStripModel(
                     frames = strip.frames,

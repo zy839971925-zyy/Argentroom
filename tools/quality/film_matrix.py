@@ -88,7 +88,7 @@ def routes():
 
 def compile_probe(work, jobs, shipping, target="film_check"):
     # Mirror tools/parity/run_engine_parity.sh. One fresh directory per invocation.
-    require(target in ("film_check", "spectral_probe", "photo_pair"), "Unknown native probe")
+    require(target in ("film_check", "spectral_probe", "photo_pair", "halo_profile"), "Unknown native probe")
     units = [CPP / 'spektra.cpp', Path(__file__).with_name(target + '.cpp')]
     for folder in ('gpu', 'kernels', 'io', 'model', 'profiles', 'runtime', 'runtime/stages'):
         units.extend(sorted((CPP / folder).glob('*.cpp')))

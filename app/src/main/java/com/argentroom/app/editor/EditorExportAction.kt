@@ -120,11 +120,13 @@ internal fun startEditorExport(
             // The snackbar host lives under the sheet, so close the sheet first or the
             // message would show behind it; the action reopens it to change the choice.
             exportVm.onAction(ExportAction.CloseSheet)
+            if (exportVm.current.shareWhenDone) exportVm.onAction(ExportAction.ShareHandled)
+            val offered = exportVm.current
             scope.showEditorMessage(
                 snackbarHost,
                 message,
                 actionLabel = ctx.getString(R.string.editor_msg_change_settings),
-            ) { exportVm.onAction(ExportAction.OpenSheet) }
+            ) { exportVm.reviewExportChoices(exportSourceIdentity, offered) }
             return
         }
         exportVm.onAction(ExportAction.CloseSheet)

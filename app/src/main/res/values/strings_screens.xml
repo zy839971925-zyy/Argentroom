@@ -16,7 +16,7 @@
 
     <!-- Welcome / onboarding -->
     <string name="screen_intro_look_title">Light after dark</string>
-    <string name="screen_intro_look_body">Try Original, then 800T. Watch the red glow around the neon in this Hong Kong street.</string>
+    <string name="screen_intro_look_body">Try Original, then 800T. Watch the red neon glow.</string>
     <string name="screen_intro_tap_title">Read the light</string>
     <string name="screen_intro_tap_body">Tap a sign or drag across the street. The original stays on the left, the film on the right.</string>
     <string name="screen_intro_save_title">Export a copy</string>

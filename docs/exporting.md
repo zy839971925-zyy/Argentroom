@@ -1,8 +1,21 @@
 # Export a photograph
 
 Open **Export**, choose a format and confirm the size. A gallery save writes a new file under
-`Pictures/Argentroom`. Sharing hands the result to the app you choose; it is different from
-saving a permanent gallery copy.
+`Pictures/Argentroom`. **Share** can reuse the last saved result for the same edit. Otherwise
+the editor exports first and opens the system share sheet after the save. Closing the share
+sheet does not delete that gallery copy.
+
+A preview may still be developing when you tap **Export** or **Share**. Only your last tap
+waits, and only for this photo. If a waiting message appears, **Cancel** withdraws that tap
+without interrupting the preview. Once the export itself starts, use **Cancel export**.
+
+A preset loaded after the sheet appears cannot overwrite the settings on screen. Automatically
+reusing a preset cannot switch location metadata back on. To include a location, select the
+preset explicitly or use the location switch and review any Android permission request. This
+does not remove metadata from a file you have already saved. When you change the export
+settings (including location), **Share** makes a fresh copy instead of sending the obsolete
+file. If you disable location in Settings during a share export, the saved file stays on your
+device; tap **Share** again to export without location.
 
 ## Which format?
 
@@ -58,7 +71,10 @@ result and a fresh render are different measurements.
 Large images can be processed in overlapping bands. Available memory, file format, active effects
 and the device's thermal state all matter. Leave sufficient space for the output and working files.
 If you see an error, note the source dimensions, format, selected look and failure stage before
-retrying. A small test export is useful for diagnosis, not proof of a full-size pass.
+retrying. **Change settings** reopens the same choices; it does not silently repeat a write.
+A missing original or an embedded RAW preview cannot be fixed by choosing another output
+format. Restore access to the full image first. A small test export is useful for diagnosis,
+not proof of a full-size pass.
 
 ## When a single photo takes minutes
 

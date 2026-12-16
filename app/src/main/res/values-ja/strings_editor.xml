@@ -134,6 +134,7 @@
     <string name="editor_sample_hint_color">マスクで対象にしたい色（赤など）をタップしてから、適用してください。</string>
     <string name="editor_status_wb_set">ニュートラルからホワイトバランスを設定しました</string>
     <string name="editor_share_export_title">書き出しを共有</string>
+    <string name="editor_saved_location_changed">位置情報がオフになりました。保存しましたが、共有していません。もう一度「共有」をタップすると位置情報なしで書き出せます。</string>
     <string name="editor_status_no_share_target">この画像を受け取れるアプリがインストールされていません</string>
     <string name="editor_status_no_open_target">この画像を開けるアプリがインストールされていません</string>
     <string name="editor_status_cancelling_export">書き出しをキャンセル中</string>
@@ -562,12 +563,13 @@
     <string name="editor_hint_paper">印画紙とスライドモード</string>
     <string name="editor_hint_scanner">スキャナーのシャープネスと白・黒点補正</string>
     <string name="editor_hint_output">出力色空間、色域圧縮、エンコード</string>
+    <string name="editor_wait_export_options">プレビューが完了すると書き出し設定が開きます。</string>
+    <string name="editor_wait_share">プレビューが完了すると共有を開始します。</string>
     <string name="editor_msg_export_failed">この写真を書き出せませんでした。もう一度試すか、小さいサイズや別の形式を選んでください。</string>
-    <string name="editor_msg_export_failed_memory">このサイズで書き出すにはメモリが足りません。小さいサイズを選んでください。</string>
+    <string name="editor_msg_export_failed_memory">メモリが不足しています。他のアプリを閉じて再試行してください。書き出しサイズを小さくしても原寸での処理が必要な場合があります。</string>
     <string name="editor_msg_export_source_changed">元の写真が変更されたか、読み取れなくなりました。保存はされていません。写真とアクセス権を確認してから、もう一度お試しください。</string>
-    <string name="editor_msg_export_failed_raw_preview">このRAWは埋め込みの小さなプレビューとしてしか読み込めなかったため、何も保存されていません。</string>
+    <string name="editor_msg_export_failed_raw_preview">この RAW は埋め込みプレビューしか読めず、保存されませんでした。フル解像度の原本を開いてください。</string>
     <string name="editor_msg_export_failed_raw_memory">このRAWをフル解像度で読み込むための空きメモリが足りないため、何も保存されていません。ほかのアプリを閉じてもう一度お試しください。</string>
-    <string name="editor_msg_retry">再試行</string>
     <string name="editor_msg_change_settings">設定を変更</string>
     <string name="editor_msg_export_settings_unsupported">この書き出し設定の組み合わせは使えません。別の形式か色空間を選んでください。</string>
     <string name="editor_msg_lut_bake_failed">LUT を作成できませんでした。もう一度お試しください。</string>
