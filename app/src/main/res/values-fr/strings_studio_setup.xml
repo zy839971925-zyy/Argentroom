@@ -32,4 +32,9 @@
     <string name="studio_camera_saved_private">Enregistré dans l’app uniquement. Touchez la vignette pour modifier.</string>
     <string name="studio_camera_recipe_failed">Original conservé dans l’app, mais recette non enregistrée. Touchez la vignette pour modifier.</string>
     <string name="studio_camera_original_failed">Impossible d’enregistrer l’original. Touchez la vignette pour essayer d’ouvrir le fichier temporaire.</string>
+    <string name="library_sources_add">Ajouter des photos</string>
+    <string name="library_sources_one">Retoucher une image</string>
+    <string name="library_sources_many">Ajouter à « %1$s »</string>
+    <string name="library_sources_in_place">Parcourir un dossier</string>
+    <string name="library_sources_unavailable">Ce sélecteur est indisponible. Essayez une autre source.</string>
 </resources>

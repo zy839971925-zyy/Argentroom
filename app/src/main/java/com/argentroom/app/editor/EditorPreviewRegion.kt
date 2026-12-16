@@ -13,6 +13,8 @@ import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
 import com.argentroom.app.render.*
 import com.argentroom.app.silverphase.LocalSpPhoneCanvas
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.spHoldToCompare
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -95,6 +97,8 @@ internal fun PreviewRegion(
     scrub: PhotoScrub? = null,
     /** The folder strip, shown from the frame counter; null when there is no folder. */
     strip: FolderStripModel? = null,
+    /** Single timer for the image itself; null keeps the tablet's native detector. */
+    onPhonePeek: ((Boolean) -> Unit)? = null,
 ) {
     // A split needs both images. Until the original arrives, expose the actions
     // that remain available on the single preview. No changes to touch handling.
@@ -155,6 +159,7 @@ internal fun PreviewRegion(
     var stripOpen by rememberSaveable { mutableStateOf(false) }
     val stripShown = strip != null && stripOpen && !zoomed && !compareMode
     val phone = LocalSpPhoneCanvas.current
+    val reduced = LocalSpReduceMotion.current
     val counter = if (phone && strip != null && strip.currentIndex >= 0) {
         rememberPhoneFolderLabel(strip.currentIndex + 1, strip.frames.size, stripShown)
     } else null
@@ -175,7 +180,7 @@ internal fun PreviewRegion(
         onDrag = { dx ->
             val nb = latestSwipe
             val shown = PhotoSwipeRules.shownOffset(dx, nb?.hasNext == true, nb?.hasPrevious == true)
-            swipeScope.launch { swipeX.snapTo(shown) }
+            if (!reduced) swipeScope.launch { swipeX.snapTo(shown) }
         },
         onEnd = { dx, velocityX ->
             val nb = latestSwipe
@@ -186,7 +191,14 @@ internal fun PreviewRegion(
             swipeScope.launch {
                 try {
                     val incomingThumb = if (step > 0) nb?.next else nb?.previous
-                    if (step != 0 && nb != null && incomingThumb == null) {
+                    if (reduced) {
+                        // Preserve distance/velocity decisions without a full-screen
+                        // slide, spring or parallax. No dependence on a thumbnail.
+                        if (step != 0 && nb != null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                            nb.onCommit(step)
+                        }
+                    } else if (step != 0 && nb != null && incomingThumb == null) {
                         // No thumbnail to slide in (still loading, or none exists): keep the
                         // current photo on screen and open the neighbour in place, rather
                         // than sliding out to a blank canvas.
@@ -260,8 +272,13 @@ internal fun PreviewRegion(
         var gpuZoomInitial by remember { mutableFloatStateOf(1f) }
         val clipMask = rememberClipMask(bmp, showClipping && !compareMode)
         val gpuActive = gpuEnabled && gpuProxy != null && gpuLut != null &&
-            !compareMode && !(peekOriginal && before != null) && !showClipping && !gpuBroken && !gpuZoomHandoff &&
-            !swiping
+            !compareMode && !showClipping && !gpuBroken && !gpuZoomHandoff && (!swiping || reduced)
+        val ownHold = phone && onPhonePeek != null
+        val canHold = bmp != null && before != null && !compareMode && !exporting &&
+            !decoding && !swiping && !settling
+        val plate = if (phone && onPhonePeek != null) {
+            Modifier.fillMaxSize().spHoldToCompare(canHold, onPhonePeek)
+        } else Modifier.fillMaxSize()
         // The GPU surface is at fit whenever it shows: clear a zoom the CPU viewer reported
         // (e.g. the stand-in used during a swipe), so swiping is not left disabled.
         LaunchedEffect(gpuActive) { if (gpuActive) zoomed = false }
@@ -269,7 +286,9 @@ internal fun PreviewRegion(
             proxy = gpuProxy!!,
             lut = gpuLut!!,
             exposureGain = gpuGain,
-            modifier = Modifier.fillMaxSize(),
+            modifier = plate,
+            originalCover = before?.takeIf { peekOriginal },
+            surround = LocalEditorCanvasColor.current,
             onPointPicked = onPointPicked,
             onZoomStart = { gpuZoomHandoff = true; gpuZoomInitial = 1f },
             onZoomIn = { gpuZoomHandoff = true; gpuZoomInitial = 2f },
@@ -283,10 +302,10 @@ internal fun PreviewRegion(
         // transparent only while a stand-in is showing, so an ordinary re-render (no
         // stand-in) is never faded.
         val revealAlpha = remember { Animatable(1f) }
-        LaunchedEffect(placeholder != null, bmp != null) {
+        LaunchedEffect(placeholder != null, bmp != null, reduced) {
             when {
                 placeholder != null && bmp == null -> revealAlpha.snapTo(0f)
-                placeholder != null -> revealAlpha.animateTo(1f, tween(OPEN_PLACEHOLDER_FADE_MS, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))
+                placeholder != null && !reduced -> revealAlpha.animateTo(1f, tween(OPEN_PLACEHOLDER_FADE_MS, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))
                 else -> revealAlpha.snapTo(1f)
             }
         }
@@ -334,9 +353,7 @@ internal fun PreviewRegion(
                     // (gpuActive above), as it does for compare, so the mask always has
                     // the CPU frame it was computed from underneath it.
                     overlay = clipMask,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = revealAlpha.value },
+                    modifier = plate.graphicsLayer { alpha = revealAlpha.value },
                     // The swipe's stand-in for the GPU surface always starts at fit.
                     initialScale = if (swiping) 1f else gpuZoomInitial,
                     zoomRequests = zoomRequests,
@@ -349,6 +366,7 @@ internal fun PreviewRegion(
                     // surface, so the hold here is free for a momentary comparison.
                     peek = before,
                     forcePeek = peekOriginal,
+                    localHold = !ownHold,
                     // Lightroom-style zoom: render the visible region at native resolution
                     // (renderKey = previewTick so an edit while zoomed re-renders the crop).
                     renderKey = renderKey,

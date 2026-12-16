@@ -84,6 +84,41 @@ per pair. The maximum is **not** a full-frame upper bound. Clipping and
 RGB error use the entire image. Determinism within a version is not a
 claim of pixel equality across versions, or accuracy against real stock.
 
+## Follow-up · full-size DIR working set
+
+第二组只对比上面 B 的原生引擎和新的 DIR 工作区。开启颗粒时，冷启动
+RSS 峰值均值下降约 133 MiB；不用颗粒时下降约 27 MiB。没有缩小滤波半径，
+也没有预先缩图。注意关颗粒的冷墙钟反而增加了约 1.18 秒。这组不是手机
+跑分，不能跟上一组拼成连续的提速曲线。
+
+The previous full-size memory regression prompted a second, independent
+ABBA run at **5856 × 3909**. B is the same engine as above, measured again.
+C keeps the complete input halo and original grid phase, releases the final
+DIR input plane after the swap, then writes back only rows the next stage
+requested. C’s production fingerprint is
+`9542df68f5ca8de5a52af9fe7b4ab537377001a95c0fb633dd10655ff0af3f8e`.
+No new halation adjustment is part of this measurement.
+
+[Both readings](data/dir_pair.csv) · [inclusive stage clocks](data/dir_stages.csv)
+
+| Texture | State | CPU s, B → C | Wall s, B → C | Peak RSS MiB, B → C |
+|---|---|---:|---:|---:|
+| Fast Noise | cold | 25.425 → 23.810 | 39.445 → 38.613 | 1011.3 → 878.2 |
+| Fast Noise | warm | 23.219 → 21.798 | 42.322 → 42.153 | 1011.3 → 878.5 |
+| off | cold | 20.902 → 20.572 | 32.620 → 33.797 | 975.2 → 948.2 |
+| off | warm | 19.534 → 18.826 | 34.965 → 31.411 | 975.2 → 948.2 |
+
+The four cold output files in each condition were compared **byte for
+byte** with the corresponding retained B render. All matched. Each warm
+output matched its cold fingerprint. This is a same-host result, not
+proof of bit identity across phone GPUs or all recipes. The textured
+DIR stage averaged 8.90 → 7.12 wall seconds here. Halation, whose code
+did **not** change, moved from 10.70 to 11.73. This is one reason not to
+attribute the entire change in wall time to the DIR patch. Other workloads
+shared the host; the two conditions ran in separate windows. Total available
+memory at each leg start was at least 4,200,000 KiB; the host did not expose
+pressure-stall statistics.
+
 ## Reproduce
 
 Use a local checkout containing both commits. For these exact results,
@@ -118,3 +153,12 @@ The summarizer rejects partial pairs, cross-run clock records, GPU legs,
 mismatched cold/warm output fingerprints and inconsistent stage hierarchies.
 Use `--pixels` to rehash all retained output files, not only their recorded
 hashes. This does not independently recalculate the saved ΔE00 report.
+
+
+To reproduce **only the DIR follow-up**, use the same commands with
+`73b8a988` as the old checkout, and the commit containing C's native tree
+as the second checkout. The exact `engine/spektra-core/src/main/cpp` Git tree
+(including tests) is `3169f721dc7d6ae15e00638487772834cd219253`; check with
+`git rev-parse <commit>:engine/spektra-core/src/main/cpp`. Run only
+`--size full` with each texture, then pass `"$out"/full-{grain,clean}` to
+the summarizer. Compare each retained .f32 with the reference using `cmp`.

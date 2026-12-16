@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +52,8 @@ private enum class Lesson(val label: Int, val title: Int, val body: Int) {
     COMPARE(R.string.lab_proof_show, R.string.screen_intro_tap_title, R.string.screen_intro_tap_body),
     EXPORT(R.string.sp_export, R.string.screen_intro_save_title, R.string.screen_intro_save_body),
 }
+
+private const val PLATE_RATIO = 542f / 509f
 
 private data class LightTable(val original: Bitmap, val film: Bitmap)
 
@@ -88,9 +91,8 @@ private fun rememberPlates(): LightTable? {
 @Composable
 private fun ProofWindow(plates: LightTable?, lesson: Lesson, selected: Boolean, modifier: Modifier) {
     val frame = RoundedCornerShape(18.dp)
-    val ratio = 542f / 509
     Box(
-        modifier.aspectRatio(ratio)
+        modifier.aspectRatio(PLATE_RATIO)
             .clip(frame).background(MaterialTheme.colorScheme.surfaceContainer)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), frame)
             .testTag("first_light.frame"),
@@ -148,7 +150,7 @@ private fun FirstLightControls(
             Lesson.FILM -> SpOptionRail(
                 options = listOf(false to stringResource(R.string.sp_state_original), true to "800T"),
                 current = selected, onSelect = onFilm,
-                modifier = Modifier.widthIn(max = 248.dp).testTag("first_light.stock"),
+                modifier = Modifier.fillMaxWidth().testTag("first_light.stock"),
             )
             Lesson.COMPARE -> Unit
             Lesson.EXPORT -> {
@@ -214,6 +216,7 @@ internal fun WelcomeFlow(
                         FirstLightControls(lesson, { lesson = it }, selected, { selected = it }, format, { format = it })
                     }
                     if (wide) {
+                        val inset = ((maxHeight - 230.dp) / 2).coerceIn(8.dp, 68.dp)
                         Row(
                             Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -221,11 +224,22 @@ internal fun WelcomeFlow(
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                 ProofWindow(plates, lesson, selected, Modifier)
                             }
-                            Column(Modifier.weight(1f).verticalScroll(scroll).padding(vertical = 10.dp)) { controls() }
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll)
+                                    .padding(top = inset, bottom = 8.dp),
+                            ) { controls() }
                         }
                     } else {
+                        // Register the frame AND the tabs. Centring each page by its own
+                        // height moved the lamp when Compare replaced the stock selector.
+                        // Keep a small top inset on short/large-type devices; no fixed text
+                        // heights, and the whole panel still scrolls past the pinned actions.
+                        val plateHeight = minOf(minOf(maxWidth, 486.dp) / PLATE_RATIO, maxPlateHeight)
+                        val reserve = 260.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
+                        val inset = ((maxHeight - plateHeight - reserve) / 2).coerceIn(8.dp, 68.dp)
                         Column(
-                            Modifier.widthIn(max = 486.dp).fillMaxWidth().verticalScroll(scroll).padding(vertical = 8.dp),
+                            Modifier.widthIn(max = 486.dp).fillMaxSize().verticalScroll(scroll)
+                                .padding(top = inset, bottom = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {

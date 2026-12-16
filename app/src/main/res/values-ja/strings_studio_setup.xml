@@ -32,4 +32,9 @@
     <string name="studio_camera_saved_private">アプリ内だけに保存しました。サムネイルをタップすると編集できます。</string>
     <string name="studio_camera_recipe_failed">原版はアプリ内に残りましたが、レシピを保存できませんでした。サムネイルをタップして編集できます。</string>
     <string name="studio_camera_original_failed">原版を保存できませんでした。サムネイルをタップして一時ファイルを開いてみてください。</string>
+    <string name="library_sources_add">写真を追加</string>
+    <string name="library_sources_one">1 枚だけ編集</string>
+    <string name="library_sources_many">「%1$s」にまとめて追加</string>
+    <string name="library_sources_in_place">フォルダで表示</string>
+    <string name="library_sources_unavailable">選択画面を開けません。別の方法をお試しください。</string>
 </resources>

@@ -172,6 +172,8 @@ fun GpuPreviewSurface(
     // Keyboard zoom. This surface is fit-only, so zoom-in hands off like a double-tap and
     // zoom-out / fit have nothing to do.
     zoomRequests: Flow<ViewerZoom>? = null,
+    originalCover: Bitmap? = null,
+    surround: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
 ) {
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val aspect = proxy.width.toFloat() / proxy.height.toFloat()
@@ -179,6 +181,7 @@ fun GpuPreviewSurface(
     LaunchedEffect(zoomRequests) {
         zoomRequests?.collect { if (it == ViewerZoom.IN) latestOnZoomIn() }
     }
+    val cover = originalCover?.let { rememberLeasedImage(it) }
     val previewDesc = stringResource(R.string.tool_viewer_preview_desc)
     val zoomInLabel = stringResource(R.string.tool_viewer_zoom_in)
     Box(
@@ -188,7 +191,8 @@ fun GpuPreviewSurface(
             // No on-screen zoom button (pinch and double-tap zoom): a screen reader zooms in
             // through this action instead.
             .semantics {
-                contentDescription = previewDesc
+                // The parent announces the original while it covers this layer.
+                if (cover == null) contentDescription = previewDesc
                 customActions = listOf(CustomAccessibilityAction(zoomInLabel) { latestOnZoomIn(); true })
             }
             .pointerInput(Unit) {
@@ -198,7 +202,7 @@ fun GpuPreviewSurface(
                 }
             }
             .onPointerScroll { delta, _ -> if (delta.y < 0f) onZoomIn() }
-            .pointerInput(onPointPicked) {
+            .pointerInput(onPointPicked, cover != null) {
                 detectTapGestures(
                     onDoubleTap = { onZoomStart() },
                     onTap = { tap ->
@@ -214,6 +218,14 @@ fun GpuPreviewSurface(
             proxy = proxy, lut = lut,
             exposureGain = exposureGain,
             modifier = Modifier.fillMaxSize(), onUnavailable = onUnavailable,
+            background = surround,
+        )
+        // The normal SurfaceView sits behind window content. Cover it with
+        // an opaque, fitted source, never alpha-blend the two photographs.
+        // A quick look must not destroy EGL and upload the proxy/LUT again.
+        if (cover != null) Image(
+            bitmap = cover, contentDescription = null, contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().background(surround),
         )
     }
 }
@@ -259,6 +271,9 @@ fun ZoomableImage(
     // Show [peek] while true, as if the photo were held: the top bar's Compare button,
     // touched and held, peeks at the original from there.
     forcePeek: Boolean = false,
+    // The phone shares a 250 ms timer between the GL and zoomable surfaces.
+    // Never keep a second, slower peek alive after it hands control back.
+    localHold: Boolean = true,
     // Lightroom-style zoom: when zoomed past fit, [onRoiSettled] fires (debounced) with the
     // visible region so the caller can render that crop at native resolution and pass it back
     // as [roiOverlay]; [onRoiCleared] fires when zoom returns to fit. [renderKey] (e.g. the
@@ -299,7 +314,7 @@ fun ZoomableImage(
     // editor and is retired on the next settle, so drawing it without a lease is a
     // use-after-recycle waiting for a slow finger.
     val peekImage = peek?.let { rememberLeasedImage(it) }
-    val peekShown = peeking || forcePeek
+    val peekShown = (peeking && localHold) || forcePeek
     val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
     // scale/offset are read in the draw phase by graphicsLayer {}. These three reads are
     // genuinely composition-phase (a string, two visibility gates), so derive them: the
@@ -424,15 +439,16 @@ fun ZoomableImage(
                 scale = ns
                 offset = latestClamp.value(no, ns)
             }
-            .pointerInput(onPointPicked, peekImage != null) {
+            .pointerInput(onPointPicked, peekImage != null, localHold, forcePeek) {
                 detectTapGestures(
                     // Press-and-hold shows the unedited frame; any release or cancel ends it.
                     // Both live in this ONE detector so they cannot fight the double-tap zoom.
                     onPress = {
-                        tryAwaitRelease()
-                        peeking = false
+                        // Cancellation can restart the detector before an up
+                        // arrives (new source, disabled comparison, a mode swap).
+                        try { tryAwaitRelease() } finally { peeking = false }
                     },
-                    onLongPress = { if (peekImage != null) peeking = true },
+                    onLongPress = { if (localHold && peekImage != null) peeking = true },
                     onDoubleTap = { tap ->
                         if (zoomedIn) {
                             scale = 1f

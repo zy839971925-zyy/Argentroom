@@ -101,6 +101,12 @@ class IntroLookTest {
         label("camera").assertIsDisplayed()
         text(R.string.sp_stage_film).assertIsSelected()
         proof("zh-film")
+        val frame = label("frame").fetchSemanticsNode().boundsInRoot
+        val pages = label("pages").fetchSemanticsNode().boundsInRoot
+        fun registered() {
+            assertEquals(frame, label("frame").fetchSemanticsNode().boundsInRoot)
+            assertEquals(pages, label("pages").fetchSemanticsNode().boundsInRoot)
+        }
         val film = label("frame").captureToImage().asAndroidBitmap()
         text(R.string.sp_state_original).performClick().assertIsSelected()
         compose.waitForIdle()
@@ -110,13 +116,16 @@ class IntroLookTest {
         val wipe = compose.onNodeWithContentDescription(res.getString(R.string.tool_viewer_compare_desc))
         wipe.assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.39f)) }
         assertEquals(.39f, wipe.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .0001f)
+        registered()
         proof("zh-compare")
         text(R.string.sp_export).performClick().assertIsSelected()
         label("format").assertIsDisplayed()
+        registered()
         proof("zh-export")
         text(R.string.tool_export_format_jpeg).performClick()
         text(R.string.tool_export_format_png).performClick()
         text(R.string.guide_png).assertIsDisplayed()
+        registered()
         assertTrue(calls.isEmpty())
         label("primary").performClick()
         assertEquals(listOf("pick"), calls)

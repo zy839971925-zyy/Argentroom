@@ -32,4 +32,9 @@
     <string name="studio_camera_saved_private">Guardado solo en la app. Toca la miniatura para editar.</string>
     <string name="studio_camera_recipe_failed">El original se conservó en la app, pero no se pudo guardar la receta. Toca la miniatura para editar.</string>
     <string name="studio_camera_original_failed">No se pudo guardar el original. Toca la miniatura para intentar abrir el archivo temporal.</string>
+    <string name="library_sources_add">Añadir fotos</string>
+    <string name="library_sources_one">Editar una imagen</string>
+    <string name="library_sources_many">Añadir a «%1$s»</string>
+    <string name="library_sources_in_place">Explorar una carpeta</string>
+    <string name="library_sources_unavailable">Este selector no está disponible. Prueba otra fuente.</string>
 </resources>

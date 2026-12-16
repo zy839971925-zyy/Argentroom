@@ -43,7 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import com.argentroom.app.silverphase.spPressFeedback
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -161,13 +161,17 @@ internal fun PressIconButton(
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     IconButton(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
-        modifier = modifier.scale(if (pressed) 0.88f else 1f),
-    ) { content() }
+        modifier = modifier,
+    ) {
+        // Keep the hit box stationary; animate the impression, not the target.
+        Box(Modifier.spPressFeedback(interaction, enabled, .91f), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
 }
 
 /**
@@ -208,14 +212,13 @@ internal fun HoldIconButton(
     }
     // The button can leave composition mid-hold (the bar hides); the hold must still end,
     // or the original would stay on screen with no finger down.
-    DisposableEffect(Unit) {
+    DisposableEffect(enabled) {
         onDispose { if (held) { held = false; holdEnd.value() } }
     }
     Box(
         modifier
             .minimumInteractiveComponentSize()
             .size(40.dp)
-            .scale(if (pressed) 0.88f else 1f)
             .clip(androidx.compose.foundation.shape.CircleShape)
             .combinedClickable(
                 interactionSource = interaction,
@@ -238,7 +241,11 @@ internal fun HoldIconButton(
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        Box(Modifier.spPressFeedback(interaction, enabled, .91f), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
 }
 
 /**

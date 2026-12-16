@@ -1,18 +1,27 @@
 /* Argentroom for Android — status updates stay local to the visible phone HUD. GPLv3. */
 package com.argentroom.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.argentroom.app.silverphase.LocalSpInlineStatus
 import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpStatusOverlay
 import com.argentroom.app.silverphase.SpExportStatus
 import com.argentroom.app.ui.SpektraTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +67,43 @@ class SpExportStatusUiTest {
     private fun change(action: () -> Unit) {
         compose.runOnIdle(action)
         compose.waitForIdle()
+    }
+
+    @Test fun oneLinePhotoCaptionKeepsTheCanvasFixedAndReservesTheLiveStateInBothDirections() {
+        val name = "DAWN IN THE CITY 2026 · CONTACT SHEET 0-726361848241-12.jpg"
+        var rtl by mutableStateOf(false)
+        var value by mutableStateOf<Float?>(null)
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    LocalSpReduceMotion provides true,
+                    LocalSpInlineStatus provides true,
+                ) {
+                    Box(Modifier.width(360.dp).testTag("info")) {
+                        SpStatusOverlay(
+                            name, "4080 × 3060", if (value == null) "Original" else "Export 79%",
+                            progress = value,
+                        )
+                    }
+                }
+            }
+        }
+        val caption = compose.onNodeWithTag("info")
+        val photoTop = caption.fetchSemanticsNode().boundsInRoot.bottom
+        for (reverse in listOf(false, true)) {
+            for (fraction in listOf(.79f, null)) {
+                change { rtl = reverse; value = fraction }
+                val status = if (fraction == null) "Original" else "Export 79%"
+                val dimensions = if (reverse) "\u20664080 × 3060\u2069" else "4080 × 3060"
+                val head = compose.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                val info = compose.onNodeWithText("$status · $dimensions")
+                    .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertEquals(photoTop, caption.fetchSemanticsNode().boundsInRoot.bottom, .5f)
+                assertEquals(head.center.y, info.center.y, 1f)
+                org.junit.Assert.assertTrue(if (reverse) info.right <= head.left else head.right <= info.left)
+            }
+        }
     }
 
     @Test fun ticksUpdateOneLabelNotTheParentAndDoNotClaimSuccess() {

@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.argentroom.app.silverphase.SpProcessControls
 import com.argentroom.app.silverphase.SpQuickActions
-import com.argentroom.app.silverphase.spHoldToCompare
 import com.argentroom.app.silverphase.spS
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1244,6 +1243,7 @@ internal fun EditorScreen(
             zoomRequests = viewerVm.zoomRequests,
             controlsBottomInset = panelInset,
             peekOriginal = viewerUi.originalPeek,
+            onPhonePeek = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) },
             preview = preview,
             placeholder = openPlaceholder,
             before = beforePreview,
@@ -1520,6 +1520,8 @@ internal fun EditorScreen(
         decoding -> stringResource(R.string.sp_state_reading)
         previewBusy -> stringResource(R.string.sp_state_processing)
         renderErr != null -> stringResource(R.string.sp_state_failed)
+        viewerUi.compare && preview != null && beforePreview != null && !ownCanvas ->
+            stringResource(R.string.sp_compare_original)
         preview != null -> stringResource(R.string.sp_state_preview)
         else -> null
     }
@@ -1553,7 +1555,7 @@ internal fun EditorScreen(
         val hasPhoto = preview != null || gpuProxy != null
         // The GPU can show its fit proxy before the first pair of CPU comparison frames
         // arrives. Do not switch it off and present an empty canvas during that interval.
-        val canCompare = !ownCanvas && preview != null && beforePreview != null && !exportInFlight
+        val canCompare = !ownCanvas && preview != null && beforePreview != null && !exportInFlight && !decoding
         val canUndo = !exportInFlight && (editHistory.canUndo || cropDraft?.touched == true)
         val canRedo = !exportInFlight && editHistory.canRedo && cropDraft?.touched != true
         val hasHistory = !exportInFlight && (editHistory.canUndo || editHistory.canRedo)
@@ -1641,13 +1643,9 @@ internal fun EditorScreen(
                 )
             },
             slots = com.argentroom.app.silverphase.SpPhoneSlots(
-                canvas = {
-                    Box(
-                        // In split view a held finger belongs to the divider; a user can
-                        // still peek at the full original by holding the toolbar control.
-                        Modifier.fillMaxSize().spHoldToCompare(canCompare && !viewerUi.compare, peekAction),
-                    ) { previewRegion(0.dp, false) }
-                },
+                // The image owns hold-to-compare. Do not borrow presses from its
+                // folder strip, frame counter, split handle or transient readouts.
+                canvas = { previewRegion(0.dp, false) },
                 status = {
                     val dimensions = com.argentroom.app.silverphase.rememberSpPixelSize(
                         ctx, detailsUri, detailsOwner, !viewerUi.chromeHidden, dispatchers.io,

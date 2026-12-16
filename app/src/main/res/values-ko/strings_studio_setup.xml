@@ -32,4 +32,9 @@
     <string name="studio_camera_saved_private">앱에만 저장했습니다. 썸네일을 눌러 편집하세요.</string>
     <string name="studio_camera_recipe_failed">원본은 앱에 보관했지만 레시피는 저장하지 못했습니다. 썸네일을 눌러 편집하세요.</string>
     <string name="studio_camera_original_failed">원본을 저장하지 못했습니다. 썸네일을 눌러 임시 파일을 열어 보세요.</string>
+    <string name="library_sources_add">사진 추가</string>
+    <string name="library_sources_one">사진 한 장 편집</string>
+    <string name="library_sources_many">‘%1$s’에 여러 장 추가</string>
+    <string name="library_sources_in_place">폴더에서 직접 보기</string>
+    <string name="library_sources_unavailable">선택 화면을 열 수 없습니다. 다른 방법을 시도하세요.</string>
 </resources>

@@ -2,7 +2,11 @@
 package com.argentroom.app
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import java.io.File
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -28,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w320dp-h600dp")
@@ -38,6 +43,8 @@ class LibraryStudioUiTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private data class Request(val code: Int, val contract: ActivityResultContract<*, *>, val intent: Intent)
     private val requests = mutableListOf<Request>()
+    private val folders = mutableListOf<String>()
+    private var pickerUnavailable = false
     private val opened = mutableListOf<Pair<Uri, List<LibraryEntry>>>()
     private val owner = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -45,18 +52,19 @@ class LibraryStudioUiTest {
                 requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
                 options: ActivityOptionsCompat?,
             ) {
+                if (pickerUnavailable) throw ActivityNotFoundException()
                 requests += Request(requestCode, contract, contract.createIntent(app, input))
             }
         }
     }
 
-    private fun start(style: StudioStyle = StudioStyle.GLASS) {
+    private fun start(style: StudioStyle = StudioStyle.GLASS, fontScale: Float = 1.5f) {
         val library = LibraryViewModel(
             object : LibraryFolderStore {
                 override var treeUri: String? = null
-                override fun takeGrant(treeUri: String) = false
+                override fun takeGrant(treeUri: String) = folders.add(treeUri)
                 override fun releaseUnusedGrants() = Unit
-            }, { error("No folder was chosen") }, Dispatchers.Unconfined,
+            }, { LibraryListing("Roll 08", emptyList()) }, Dispatchers.Unconfined,
         )
         val gallery = GalleryViewModel(
             { error("Must not list without access") }, { GalleryAccess.NONE }, Dispatchers.Unconfined,
@@ -72,7 +80,7 @@ class LibraryStudioUiTest {
             SpektraTheme(dark = false, dynamicColor = false, studioStyle = style) {
                 CompositionLocalProvider(
                     LocalActivityResultRegistryOwner provides owner,
-                    LocalDensity provides Density(density, 1.5f),
+                    LocalDensity provides Density(density, fontScale),
                     LocalSpReduceMotion provides true,
                 ) {
                     LibraryDestination(
@@ -91,7 +99,7 @@ class LibraryStudioUiTest {
         val button = compose.onNodeWithText(app.getString(id))
         button.performScrollTo().assertIsDisplayed().assertHasClickAction()
         val bounds = button.fetchSemanticsNode().touchBoundsInRoot
-        val fab = compose.onNodeWithContentDescription(app.getString(R.string.editor_open_photo))
+        val fab = compose.onNodeWithContentDescription(app.getString(R.string.library_sources_add))
         assertFalse("Picker action is covered by the add menu", bounds.overlaps(fab.fetchSemanticsNode().touchBoundsInRoot))
         button.performClick()
     }
@@ -137,5 +145,87 @@ class LibraryStudioUiTest {
         press(R.string.studio_pick_photo)
         assertTrue(requests[1].contract is ActivityResultContracts.PickVisualMedia)
         assertTrue(opened.isEmpty())
+    }
+
+    private fun showSources() {
+        compose.onNodeWithContentDescription(app.getString(R.string.library_sources_add))
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithTag("library.sources").assertIsDisplayed()
+    }
+
+    private fun choose(id: Int) {
+        val button = compose.onNode(hasText(app.getString(id)) and hasAnyAncestor(hasTestTag("library.sources")))
+        button.performScrollTo().assertIsDisplayed().assertHasClickAction()
+        assertTrue(button.fetchSemanticsNode().touchBoundsInRoot.height >= with(compose.density) { 48.dp.toPx() } - .5f)
+        button.performClick()
+        compose.onNodeWithTag("library.sources").assertDoesNotExist()
+    }
+
+    @Test fun folderFromTheAddMenuGoesToTheResultOnlyAfterConfirmation() {
+        start()
+        val gallery = compose.onNodeWithText(app.getString(R.string.library_tab_gallery))
+        showSources()
+        assertTrue(requests.isEmpty())
+        choose(R.string.library_choose_folder)
+        val cancel = requests.single()
+        assertTrue(cancel.contract is ActivityResultContracts.OpenDocumentTree)
+        compose.runOnIdle { owner.activityResultRegistry.dispatchResult(cancel.code, Activity.RESULT_CANCELED, null) }
+        gallery.assertIsSelected()
+        assertTrue(folders.isEmpty())
+
+        showSources()
+        choose(R.string.library_choose_folder)
+        val folderUri = Uri.parse("content://photo/tree/roll08")
+        compose.runOnIdle {
+            owner.activityResultRegistry.dispatchResult(requests[1].code, Activity.RESULT_OK, Intent().setData(folderUri))
+        }
+        compose.onNodeWithText(app.getString(R.string.library_tab_folder)).assertIsSelected()
+        compose.onNodeWithText("Roll 08").assertIsDisplayed()
+        assertEquals(listOf(folderUri.toString()), folders)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test fun missingPickerDoesNotAskForMoreAccessOrBlockTheOtherRoutes() {
+        start(StudioStyle.MATERIAL)
+        pickerUnavailable = true
+        showSources()
+        choose(R.string.editor_source_open_raw)
+        compose.onNodeWithText(app.getString(R.string.library_sources_unavailable)).assertIsDisplayed()
+        assertTrue(requests.isEmpty())
+        pickerUnavailable = false
+        showSources()
+        choose(R.string.editor_open_photo)
+        assertTrue(requests.single().contract is ActivityResultContracts.PickVisualMedia)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun separateOpenAndImportShowTheDestinationAndDoNotRunOnDismiss() {
+        start(fontScale = 1f)
+        showSources()
+        val album = app.getString(R.string.album_imported)
+        compose.onNodeWithText(app.getString(R.string.library_sources_many, album)).assertIsDisplayed()
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val image = compose.onNodeWithTag("library.sources").captureToImage().asAndroidBitmap()
+            val dir = File("build/reports/desk-proofs").apply { mkdirs() }
+            dir.resolve("library-sources.png").outputStream().use { out ->
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
+            }
+        }
+        compose.onNodeWithContentDescription(app.getString(R.string.screen_close)).performClick()
+        compose.onNodeWithTag("library.sources").assertDoesNotExist()
+        assertTrue(requests.isEmpty())
+
+        showSources()
+        choose(R.string.library_import_photos)
+        val photos = requests.single()
+        assertTrue(photos.contract is ActivityResultContracts.PickMultipleVisualMedia)
+        compose.runOnIdle { owner.activityResultRegistry.dispatchResult(photos.code, Activity.RESULT_CANCELED, null) }
+        showSources()
+        choose(R.string.library_import_files)
+        assertTrue(requests[1].contract is ActivityResultContracts.OpenMultipleDocuments)
+        assertTrue(opened.isEmpty())
+        assertTrue(folders.isEmpty())
     }
 }
