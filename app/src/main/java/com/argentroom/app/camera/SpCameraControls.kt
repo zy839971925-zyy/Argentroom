@@ -69,14 +69,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
+import com.argentroom.app.look.LcPreset
+import com.argentroom.app.silverphase.LC_ART
 import com.argentroom.app.silverphase.SpCover
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
@@ -413,7 +413,8 @@ internal fun FilmButton(
     filmicLc: Boolean = false, onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.spcam_choose_film)
-    val chosen = if (filmicLc) name + " · " + stringResource(R.string.camera_drive_lc_on) else name
+    val caption = if (filmicLc) stringResource(R.string.camera_drive_lc) else name
+    val chosen = if (filmicLc) caption + " · " + stringResource(R.string.camera_drive_lc_on) else caption
     Column(
         Modifier
             .widthIn(max = 104.dp)
@@ -438,7 +439,7 @@ internal fun FilmButton(
             }
         }
         Text(
-            name, style = SpDesign.caption, color = SpStyle.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            caption, style = SpDesign.caption, color = SpStyle.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 3.dp),
         )
     }
@@ -460,7 +461,7 @@ internal val CameraCardCaption = SpDesign.caption.copy(
 @Composable
 internal fun FilmStrip(
     films: List<SpStock>, selectedId: String, filmicLc: Boolean = false, enabled: Boolean = true,
-    onLook: ((Boolean) -> Unit)? = null, onPick: (SpStock) -> Unit,
+    onLook: (() -> Unit)? = null, onPick: (SpStock) -> Unit,
 ) {
     val rail = rememberScrollState()
     val groups = remember(films) {
@@ -473,8 +474,8 @@ internal fun FilmStrip(
         ).filterValues { it.isNotEmpty() }
     }
     var group by remember(groups) { mutableIntStateOf(R.string.sp_filter_all) }
-    // When the pinned switch appears, leave the selected bank in view
-    // without fighting a later scroll or intercepting finder gestures.
+    val basePresent = remember(films) { films.any { it.id == LcPreset.BASE && it.isPositive } }
+    // Leave the selected bank in view without intercepting finder gestures.
     LaunchedEffect(group, rail.maxValue) {
         if (group == R.string.sp_filter_experimental && rail.maxValue in 1 until Int.MAX_VALUE) {
             rail.scrollTo(rail.maxValue)
@@ -495,77 +496,77 @@ internal fun FilmStrip(
                     )
                 }
             }
-            // This is a display stage, not a replacement film. Keep the
-            // switch reachable from every group while it is engaged.
-            if (onLook != null && (filmicLc || group == R.string.sp_filter_experimental)) {
-                val title = stringResource(R.string.lab_filmic)
-                val note = stringResource(R.string.camera_drive_lc_on)
-                Box(
-                    Modifier.widthIn(min = 64.dp, max = 114.dp).heightIn(min = 44.dp)
-                        .spClickable(enabled = enabled, role = Role.Switch) { onLook(!filmicLc) }
-                        .semantics {
-                            contentDescription = title
-                            toggleableState = ToggleableState(filmicLc)
-                            if (filmicLc) stateDescription = note
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(R.string.camera_drive_lc), style = SpDesign.label,
-                        color = if (filmicLc) SpStyle.ink else SpStyle.accent,
-                        modifier = Modifier.clip(RoundedCornerShape(7.dp))
-                            .background(if (filmicLc) SpStyle.accent else SpStyle.ink)
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
-        FilmBank(groups[group] ?: films, selectedId, enabled, onPick)
+        val bank = groups[group] ?: films
+        val lcIndex = when {
+            !basePresent || onLook == null -> -1
+            group == R.string.sp_filter_experimental -> minOf(1, bank.size)
+            group == R.string.sp_filter_all -> bank.size
+            else -> -1
+        }
+        FilmBank(bank, if (filmicLc) LcPreset.CARD else selectedId, enabled, lcIndex, onLook, onPick)
     }
 }
 
 @Composable
-private fun FilmBank(films: List<SpStock>, selectedId: String, enabled: Boolean, onPick: (SpStock) -> Unit) {
+private fun FilmBank(
+    films: List<SpStock>, selectedId: String, enabled: Boolean, lcIndex: Int,
+    onLook: (() -> Unit)?, onPick: (SpStock) -> Unit,
+) {
     val state = rememberLazyListState()
-    LaunchedEffect(films) {
-        val index = films.indexOfFirst { it.id == selectedId }
+    val rows = remember(films, lcIndex) {
+        buildList<SpStock?> {
+            addAll(films)
+            // A key for the UI only, never an invented spectral stock.
+            if (lcIndex >= 0) add(lcIndex, null)
+        }
+    }
+    LaunchedEffect(rows) {
+        val index = rows.indexOfFirst { (it?.id ?: LcPreset.CARD) == selectedId }
         state.scrollToItem((index - 1).coerceAtLeast(0))
     }
     LazyRow(
         state = state,
-        // Wraps its cards (at least 84 dp + padding) so a larger system font never clips them.
         modifier = Modifier.fillMaxWidth().heightIn(min = SpDesign.cardHeight + 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        items(films, key = { it.id }) { stock ->
-            val selected = stock.id == selectedId
+        items(rows, key = { it?.id ?: LcPreset.CARD }) { stock ->
+            val selected = (stock?.id ?: LcPreset.CARD) == selectedId
+            val title = stock?.name ?: stringResource(R.string.camera_drive_lc)
+            val label = stock?.name ?: stringResource(R.string.lab_filmic)
+            val caption = if (stock == null) "Provia 100F · LC"
+                else stock.speedLabel ?: if (stock.isExperimental) "Film Lab" else ""
+            val note = if (stock == null) stringResource(R.string.lab_lc_recipe) else caption
             Column(
                 Modifier
                     .width(104.dp)
                     .heightIn(min = SpDesign.cardHeight)
                     .spBrowserSelection(selected)
-                    .spClickable(enabled = enabled) { onPick(stock) }
-                    .semantics { contentDescription = stock.name; this.selected = selected }
+                    .spClickable(enabled = enabled, role = Role.RadioButton) {
+                        if (!selected) {
+                            if (stock == null) onLook?.invoke() else onPick(stock)
+                        }
+                    }
+                    .semantics {
+                        contentDescription = label
+                        this.selected = selected
+                        if (note.isNotEmpty()) stateDescription = note
+                    }
                     .padding(SpDesign.cardInset),
             ) {
                 SpCover(
-                    stock.coverAsset, SpGlyph.FILM,
+                    stock?.coverAsset ?: LC_ART, SpGlyph.FILM,
                     Modifier.fillMaxWidth().height(SpDesign.artworkHeight).clip(RoundedCornerShape(SpDesign.artworkRadius)),
                     reqWidth = 96.dp,
                 )
-                // Silverphase BrowserCard: title on a fixed 14 pt line, subtitle on a fixed 12 pt
-                // line, 4 pt under the artwork. Compose's default line height plus font padding
-                // overran the 84 dp card and clipped the name (1.0.1); fixed, trimmed line boxes
-                // keep both lines inside it at any font scale, and a long name ellipsizes.
                 Text(
-                    stock.name, style = CameraCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    title, style = CameraCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     softWrap = false,
                     modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
                 )
                 Text(
-                    stock.speedLabel.orEmpty(), style = CameraCardCaption, color = SpStyle.secondaryText,
+                    caption, style = CameraCardCaption, color = SpStyle.secondaryText,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
                     modifier = Modifier.fillMaxWidth(),
                 )

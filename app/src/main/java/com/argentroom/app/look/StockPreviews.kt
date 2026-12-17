@@ -84,6 +84,8 @@ internal class StockPreviewSession(
     val retarget: ((stockId: String) -> ProofBalance)? = null,
     /** The file identity the UI uses to avoid showing the last photo's tiles during rebinding. */
     val sourceUri: String? = null,
+    /** A preset may add its own display pass. Never apply that pass to the neighbouring stock. */
+    val finishFor: (String) -> (SimResult) -> Bitmap = { toBitmap },
 )
 
 /**
@@ -295,11 +297,12 @@ internal class StockPreviewViewModel(
         // decodes into a scratch ParamsState (Compose state), which must not be
         // written from the render worker.
         val params = current.paramsFor(stockId)
+        val finish = current.finishFor(stockId)
         val balance = current.retarget?.invoke(stockId)
         return withContext(worker) {
             val retarget = balance?.matrix()
             if (retarget == null) {
-                renderer.render(image, params, current.toBitmap)
+                renderer.render(image, params, finish)
             } else {
                 // A copy, so the shared source stays as decoded for the next tile.
                 downsampleLinearBox(image, maxOf(image.width, image.height)).use { copy ->
@@ -308,7 +311,7 @@ internal class StockPreviewViewModel(
                             lease.data, copy.width * copy.height, retarget,
                         )
                     }
-                    renderer.render(copy, params, current.toBitmap)
+                    renderer.render(copy, params, finish)
                 }
             }
         }

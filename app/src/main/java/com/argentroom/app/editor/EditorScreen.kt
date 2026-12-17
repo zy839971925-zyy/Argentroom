@@ -1456,6 +1456,8 @@ internal fun EditorScreen(
         }
         override fun setFilm(stock: com.argentroom.app.silverphase.SpStock) {
             val s = session.params
+            // Including a tap on the plain stock underneath a community preset.
+            s.filmicLc = false
             val oldFilm = s.filmProfile
             if (stock.id == oldFilm) return
             val oldPositive = com.argentroom.app.silverphase.SpCatalog.stock(ctx, oldFilm)?.isPositive == true

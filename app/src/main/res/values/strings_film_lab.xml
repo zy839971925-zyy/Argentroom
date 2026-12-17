@@ -61,4 +61,6 @@
     <string name="lab_filmic_info">Unofficial 8-bit sRGB look from Ying Wang’s filmic (MIT). The original lc_standard matrix and curve are applied after the scan, before masks. This adds warmth even to monochrome. Turn off for full precision.</string>
     <string name="lab_filmic_active">Community look · 8-bit sRGB · not an official profile</string>
     <string name="lab_filmic_inactive">Paused · needs sRGB with output encoding on.</string>
+    <string name="lab_lc_recipe">Provia 100F · unofficial · 8-bit sRGB</string>
+    <string name="lab_remove_lc">Remove Leica style</string>
 </resources>

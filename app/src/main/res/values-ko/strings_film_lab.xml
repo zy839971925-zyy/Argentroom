@@ -61,4 +61,6 @@
     <string name="lab_filmic_info">Ying Wang의 filmic(MIT) lc_standard 행렬과 곡선을 스캔 후 마스크 전에 적용합니다. 흑백도 따뜻해집니다. 비공식 8비트 sRGB 효과로, 원래 정밀도를 유지하려면 끄세요.</string>
     <string name="lab_filmic_active">비공식 스타일 · 8비트 sRGB</string>
     <string name="lab_filmic_inactive">일시 중지 · sRGB 출력과 인코딩이 필요합니다.</string>
+    <string name="lab_lc_recipe">Provia 100F · 비공식 · 8비트 sRGB</string>
+    <string name="lab_remove_lc">라이카 스타일 해제</string>
 </resources>

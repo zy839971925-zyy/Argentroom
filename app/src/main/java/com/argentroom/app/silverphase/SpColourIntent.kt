@@ -83,18 +83,15 @@ internal fun SpAmberNotice(host: SpEditorHost) {
     }
 }
 
-/** Independent of the spectral colour path. Never impersonate a film stock. */
+/** Older histories can still carry LC on a different stock. Always offer
+ * removal, even if that old recipe now uses linear or wide-gamut output. */
 @Composable
-internal fun SpLabDisplay(selected: Boolean, enabled: Boolean, supported: Boolean, change: (Boolean) -> Unit) {
+private fun SpLabDisplay(selected: Boolean, enabled: Boolean, supported: Boolean, change: (Boolean) -> Unit) {
+    if (!selected) return
     val view = LocalView.current
-    // Always allow turning an inherited option OFF, including in a wide-gamut edit.
-    SpFlag(
-        spS(R.string.lab_filmic), selected, enabled && (supported || selected),
-        help = R.string.lab_filmic_info,
-    ) {
-        change(it)
+    SpHelp(spS(if (supported) R.string.lab_filmic_active else R.string.lab_filmic_inactive))
+    SpTextAction(spS(R.string.lab_remove_lc), enabled, SpStyle.accent) {
+        change(false)
         SpHaptics.select(view)
     }
-    if (!supported) SpHelp(spS(R.string.lab_filmic_inactive))
-    else if (selected) SpHelp(spS(R.string.lab_filmic_active))
 }

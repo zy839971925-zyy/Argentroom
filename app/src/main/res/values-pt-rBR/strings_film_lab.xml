@@ -63,4 +63,6 @@
     <string name="lab_filmic_info">Estilo não oficial lc_standard de filmic por Ying Wang (MIT). Aplicado após a digitalização e antes das máscaras, aquece até preto e branco. Desative para manter a precisão total.</string>
     <string name="lab_filmic_active">Estilo da comunidade · sRGB de 8 bits · não oficial</string>
     <string name="lab_filmic_inactive">Em pausa · requer saída sRGB com codificação.</string>
+    <string name="lab_lc_recipe">Provia 100F · não oficial · sRGB de 8 bits</string>
+    <string name="lab_remove_lc">Remover estilo Leica</string>
 </resources>

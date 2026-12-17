@@ -63,4 +63,6 @@
     <string name="lab_filmic_info">Rendu non officiel lc_standard de filmic par Ying Wang (MIT), après le scan et avant les masques. Réchauffe aussi le noir et blanc. Désactiver pour conserver la pleine précision.</string>
     <string name="lab_filmic_active">Style communautaire · sRGB 8 bits · non officiel</string>
     <string name="lab_filmic_inactive">En pause · nécessite une sortie sRGB avec encodage.</string>
+    <string name="lab_lc_recipe">Provia 100F · non officiel · sRGB 8 bits</string>
+    <string name="lab_remove_lc">Retirer le style Leica</string>
 </resources>

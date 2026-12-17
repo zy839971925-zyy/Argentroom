@@ -60,3 +60,18 @@ internal object FilmicLcStandard {
         }
     }
 }
+
+/**
+ * One selectable recipe, not a new emulsion. Never pass [CARD] to the engine.
+ * Historical display-look IDs and queued captures keep their own film.
+ */
+internal object LcPreset {
+    const val CARD = "preset_lc_standard"
+    const val BASE = "fujifilm_provia_100f"
+
+    fun supported(state: ParamsState) = FilmicLcStandard.supports(state.outputColorSpace, state.savingCctfEncoding)
+
+    fun selected(state: ParamsState) = state.filmicLc && state.filmProfile == BASE && state.scanFilm
+
+    fun filmFor(key: String) = if (key == CARD) BASE else key
+}

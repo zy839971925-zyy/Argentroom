@@ -61,4 +61,6 @@
     <string name="lab_filmic_info">Ying Wang の filmic（MIT）の lc_standard を使用。スキャン後、マスク前に適用し、白黒でも暖色寄りになります。非公式の 8 ビット sRGB 処理で、精度優先ならオフに。</string>
     <string name="lab_filmic_active">非公式 · 8 ビット sRGB</string>
     <string name="lab_filmic_inactive">一時停止中 · sRGB 出力とエンコードが必要です。</string>
+    <string name="lab_lc_recipe">Provia 100F · 非公式 · 8 ビット sRGB</string>
+    <string name="lab_remove_lc">ライカ風の色調を解除</string>
 </resources>

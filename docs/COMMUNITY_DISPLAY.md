@@ -1,24 +1,36 @@
-# Film Lab · 徕卡仿色 / community display look
+# Film Lab · 徕卡仿色 / community film preset
 
-**先看白墙，再看树叶。** 在简洁模式的「色彩」或专业模式的「输出」打开
-「Film Lab · 徕卡仿色」。不要同时换胶片、改白平衡或换相纸。关掉、打开，
-看看白墙的冷暖和高光层次发生了什么，再决定是否保留。
+**先看白墙，再看树叶。** 在编辑器的胶片选择页进入 **Film Lab → 徕卡仿色**。
+这是一张独立配方卡。底片固定为 Fujifilm Provia 100F 正片直扫，扫描后应用
+Ying Wang 的 **filmic** 社区仿色。选回普通 Provia 100F，看同一面白墙的
+冷暖与高光层次；选任何其他胶片时也会移除仿色。曝光、构图和局部调整不变。
+它不是徕卡官方配置，不是对 M9、镜头或传感器的测量，也不能用来校正绿色偏黄。
 
-这是 Ying Wang 的 **filmic** 社区预设，不是徕卡官方配置，也不是对
-M9、镜头或传感器的测量。它会给中性灰和黑白片染色，不能用来校正偏黄
-的绿色。它与光谱模拟分开，默认关闭，不影响旧配方。关闭后不需要手动
-还原曝光、曲线或其他调整。追求精度、导出高位深或比较胶片时请关闭。
+这是 8 位 sRGB 显示效果，不改变光谱数据。线性或非 sRGB 输出不提供新选择，
+也不替用户改色域。历史上「任意胶片 + LC」的作品仍保留旧底片和原配方。
+在简洁模式的「色彩」或专业模式的「输出」可单独移除旧仿色，不必换片。
+仿色卡有自己的收藏与最近使用记录，但不会被列入原生光谱胶片或相纸数量。
 
 ## 在相机里试一卷
 
-打开胶片抽屉，滑到 **Film Lab**，再点「徕卡仿色」。这是冲洗选项，
-不是一款新胶片。亮起的 **LC** 标记跟随这次拍摄会话；换到其他分组后仍可
-直接关闭。退出相机后再进入，默认关闭。输出不是 sRGB 时不会擅自切换色域。
+打开胶片抽屉，滑到实验分组，点「徕卡仿色」卡。另一卷胶片不会沿用 LC。
+退出相机再进入，回到上次普通胶片。仿色预设在按下快门时就独立记录
+Provia 100F 和显示效果；旧版已排队的照片仍用原配方，不被追改。
 
 取景和收片动画显示相机画面，不预演调色。要判断效果，请等到冲洗完成。
-每张照片的开关在按下快门拍摄时独立记录，等待冲洗时改下一张不会追改前一张。
-原始 JPEG 或 DNG 不套色。再打开原片，在编辑器里可以关闭仿色后重新导出。
+原始 JPEG 或 DNG 不套色。在编辑器重新打开原片可以移除仿色后再导出。
 只打开已冲洗的 JPEG 无法逆转 8 位量化。
+
+## UI and recipe contract
+
+**Film Lab → Leica style** is one mutually exclusive film preset in both
+editor and camera. It is not a spectral stock or a manufacturer-endorsed
+product. Its card key is for UI state only: the renderer, edge label, white
+balance, saved recipe and queued camera file receive real Provia 100F plus
+the existing versioned display choice. Selecting plain Provia retains the
+same scan without the LC stage. Older recipes keep their original base,
+including monochrome films. A colour/output action can remove that display
+grade without retargeting the scan. A new film choice clears the grade.
 
 ## What runs
 

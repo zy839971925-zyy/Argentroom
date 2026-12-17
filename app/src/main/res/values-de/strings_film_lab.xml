@@ -63,4 +63,6 @@
     <string name="lab_filmic_info">Inoffizieller Look lc_standard aus filmic von Ying Wang (MIT), nach dem Scan und vor den Masken. Auch Schwarzweiß wird wärmer. Für volle Präzision den 8-Bit-sRGB-Look ausschalten.</string>
     <string name="lab_filmic_active">Community-Look · 8-Bit-sRGB · inoffiziell</string>
     <string name="lab_filmic_inactive">Pausiert · sRGB mit aktiver Ausgabekodierung erforderlich.</string>
+    <string name="lab_lc_recipe">Provia 100F · inoffiziell · 8-Bit-sRGB</string>
+    <string name="lab_remove_lc">Leica-Look entfernen</string>
 </resources>

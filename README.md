@@ -91,10 +91,12 @@ changes the film; neither model replaces an existing stock.
 and a bright wall. Lumen is a separate, lighter-base study with its own
 printer lights, not a silent change to Ultra.
 
-**Try the community display look.** In **Simple → Colour** or
-**Pro → Output**, toggle the [Ying Wang / filmic adaptation](docs/COMMUNITY_DISPLAY.md)
-and compare the same white wall. This optional 8-bit sRGB effect is off
-by default. It is not an official Leica profile or a cure for yellow greens.
+**Try one community preset.** In the editor or camera choose **Film Lab →
+Leica style**. It scans Provia 100F and applies the
+[Ying Wang / filmic adaptation](docs/COMMUNITY_DISPLAY.md). Select ordinary
+Provia 100F to compare the same white wall without that grade. Other film
+selections clear the effect. It is an unofficial 8-bit sRGB preset, not
+a measured film stock, a Leica calibration or a cure for yellow greens.
 
 **Develop a cinema negative.** In the film browser select **Film Lab → Double-X
 5222** and pair it with **Silver Print 2302**. Keep the print at 5:00, then

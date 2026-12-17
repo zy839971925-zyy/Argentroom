@@ -145,7 +145,10 @@ class SpCameraBenchUiTest {
                                 }
                             },
                             strip = {
-                                if (open) FilmStrip(stock, "cinestill_800t", lc, adjustable, onLook = { lc = it }) { open = false }
+                                if (open) FilmStrip(stock, "cinestill_800t", lc, adjustable, onLook = { lc = true }) {
+                                    lc = false
+                                    open = false
+                                }
                             },
                             latest = {
                                 LatestShot(
@@ -312,26 +315,27 @@ class SpCameraBenchUiTest {
         group.performScrollTo().performClick()
         compose.runOnIdle { adjustable = false }
         group.assertIsNotEnabled()
-        control(R.string.lab_filmic).assertIsNotEnabled().assertIsOff()
+        control(R.string.lab_filmic).assertIsNotEnabled().assertIsNotSelected()
         compose.runOnIdle { adjustable = true }
         control(R.string.lab_filmic).assertIsEnabled().performClick()
         compose.runOnIdle { assertTrue(lc) }
     }
 
-    @Test fun lookLivesBesideTheStockAndCanBeDisabledFromAnyGroup() {
+    @Test fun lookHasItsOwnCameraCardAndTheNextFilmClearsIt() {
         mount()
         val full = finder
         control(R.string.spcam_choose_film).performClick()
         control(R.string.lab_filmic).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.sp_filter_experimental)).performScrollTo().performClick()
-        control(R.string.lab_filmic).assertIsOff().performClick()
+        control(R.string.lab_filmic).assertIsNotSelected().performClick().assertIsSelected()
         compose.runOnIdle { assertTrue(lc); assertEquals(full, finder) }
         capture("lc-enabled")
         control(R.string.spcam_choose_film).performClick()
         capture("lc-flag")
         control(R.string.spcam_choose_film).performClick()
         compose.onNodeWithText(app.getString(R.string.sp_filter_all)).performScrollTo().performClick()
-        control(R.string.lab_filmic).assertIsOn().performClick()
+        control(R.string.lab_filmic).assertIsSelected()
+        compose.onNodeWithContentDescription("Quartz 25").assertIsNotSelected().performClick()
         compose.runOnIdle { assertFalse(lc); assertEquals(full, finder) }
         control(R.string.lab_filmic).assertDoesNotExist()
     }

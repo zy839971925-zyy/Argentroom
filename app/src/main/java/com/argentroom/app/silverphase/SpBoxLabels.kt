@@ -244,7 +244,7 @@ private fun LabelPlate.composeCarton(box: Carton) {
             block(0, 0, 320, 180, WHITE)
             title("FUJIFILM", 300, 54, 47, 212, BLACK, bold, -.04f, right)
             grad(68, 180, 0x006431, GREEN, 0x039e4d)
-            ribbon(149, 68, 320, 180, 50, spot)
+            ribbon(121, 68, 320, 180, 23, spot)
             ribbon(-33, 0, 4, 68, 67, 0xf9bd20)
             ribbon(-12, 0, 16, 68, 67, 0xe53c2b)
             ribbon(-40, 0, -10, 68, 67, GREEN)
@@ -270,7 +270,7 @@ private fun LabelPlate.composeCarton(box: Carton) {
             title("FUJIFILM", 16, 39, 30, 139, WHITE)
             title(line, 13, 104, 48, 123, FOIL, italic)
             title("APS", 15, 150, 31, 64, WHITE, plain, .08f)
-            title(model, 306, 140, 86, 170, WHITE, bold, -.06f, right)
+            title(model, 306, 140, 86, 154, WHITE, bold, -.06f, right)
         }
         Face.PRO -> {
             block(0, 0, 320, 180, WHITE)
@@ -388,4 +388,29 @@ private fun LabelPlate.composeCarton(box: Carton) {
             title(model, 160, 161, 76, 268, BLACK, bold, -.05f, centre)
         }
     }
+}
+
+internal const val LC_ART = "preset-art:lc-standard"
+
+/** A lens scale and orange index, not a manufacturer logo or a roll of film. */
+@Composable
+internal fun SpLcArtwork(modifier: Modifier) {
+    Box(modifier.drawWithCache {
+        val plate = LabelPlate().apply {
+            grad(0, 180, 0x0e1011, 0x2c3032, 0x101112)
+            title("Argentroom Film Lab", 15, 30, 26, 275, WHITE)
+            block(0, 40, 320, 44, 0xff6638)
+            title("LC", 11, 132, 102, 134, WHITE)
+            title("Standard", 155, 91, 35, 151, WHITE, LabelPlate.plain)
+            repeat(13) { i ->
+                val x = 157 + i * 12
+                block(x, 107, x + if (i == 6) 5 else 3, if (i % 3 == 0) 133 else 120,
+                    if (i == 6) 0xff6638 else 0xc6cacb)
+            }
+            block(0, 148, 320, 180, 0xe9e2cd)
+            title("PRESET", 14, 171, 21, 90, BLACK, LabelPlate.narrow, .08f)
+            title("Provia 100F", 304, 171, 22, 162, BLACK, LabelPlate.plain, .01f, Paint.Align.RIGHT)
+        }
+        onDrawBehind { drawIntoCanvas { plate.draw(it.nativeCanvas, size.width, size.height) } }
+    })
 }

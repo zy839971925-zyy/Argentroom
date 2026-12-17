@@ -114,6 +114,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argentroom.app.ProcessDispatchers
 import com.argentroom.app.R
+import com.argentroom.app.look.LcPreset
 import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.settings.AppSettings
 import com.argentroom.app.silverphase.SpCatalog
@@ -260,7 +261,7 @@ private fun SpCameraContent(
     var showLevel by remember { mutableStateOf(prefs.level) }
     var square by remember { mutableStateOf(prefs.square) }
     // Deliberately not a global or saved preference. New sessions start clean.
-    var filmicLc by remember { mutableStateOf(false) }
+    var filmicLc by remember(films) { mutableStateOf(false) }
     var metering by remember { mutableStateOf(prefs.metering) }
     var wantFront by remember { mutableStateOf(prefs.front) }
     var prefersRaw by remember { mutableStateOf(prefs.prefersRaw) }
@@ -496,7 +497,7 @@ private fun SpCameraContent(
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
         if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
-        val recipe = SpCameraRecipe(filmId, metering, exposureEv, square, filmicLc)
+        val recipe = cameraSelection(filmId, metering, exposureEv, square, filmicLc)
         val accepted = SpCameraIntake.take(
             app, capture, recipe, useFront, lens.atUnityZoom(),
             appOnly = destination == CameraSaveChoice.APP_ONLY,
@@ -724,19 +725,21 @@ private fun SpCameraContent(
                 ) {
                     FilmStrip(
                         films, filmId, filmicLc, adjustable,
-                        onLook = { enabled ->
+                        onLook = {
                             if (adjustable) {
-                                if (enabled && AppSettings.from(app).defaultOutputColorSpace != com.argentroom.engine.ColorSpace.SRGB) {
+                                if (AppSettings.from(app).defaultOutputColorSpace != com.argentroom.engine.ColorSpace.SRGB) {
                                     feedback.say(R.string.camera_drive_lc_srgb)
                                 } else {
-                                    filmicLc = enabled
-                                    feedback.say(if (enabled) R.string.camera_drive_lc_on else R.string.camera_drive_lc_off)
+                                    // Session only: never overwrite the last plain stock.
+                                    filmicLc = true
+                                    feedback.say(R.string.camera_drive_lc_on)
                                     SpHaptics.select(view)
                                 }
                             }
                         },
                     ) { stock ->
                         if (adjustable) {
+                            filmicLc = false
                             filmId = stock.id
                             prefs.film = stock.id
                             SpHaptics.select(view)
@@ -828,3 +831,9 @@ internal fun Modifier.cameraReleaseKeys(
         else -> false
     }
 }.focusRequester(focus).focusable()
+
+/** Resolve before the shutter hand-off. Queued captures made with earlier
+ * releases still honour their original stock, rather than being rebased on load. */
+internal fun cameraSelection(
+    film: String, metering: SpCameraMetering, exposureEv: Float, square: Boolean, preset: Boolean,
+) = SpCameraRecipe(if (preset) LcPreset.BASE else film, metering, exposureEv, square, preset)

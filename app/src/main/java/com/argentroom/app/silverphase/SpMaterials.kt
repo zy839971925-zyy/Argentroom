@@ -194,6 +194,10 @@ internal object SpCovers {
 
 @Composable
 internal fun SpCover(asset: String?, fallback: SpGlyph, modifier: Modifier, reqWidth: androidx.compose.ui.unit.Dp = 112.dp) {
+    if (asset == LC_ART) {
+        SpLcArtwork(modifier)
+        return
+    }
     if (asset != null && asset.startsWith(BOX_ART)) {
         SpBoxArtwork(asset.removePrefix(BOX_ART), modifier)
         return
@@ -265,7 +269,7 @@ internal interface SpMaterialHost {
 /** A single change action; the image, identity and balance always transition as one item. */
 @Composable
 internal fun SpPhoneMaterialModule(
-    host: SpMaterialHost, paper: Boolean, enabled: Boolean,
+    host: SpEditorHost, paper: Boolean, enabled: Boolean,
     onOrigin: (SpOrigin) -> Unit = {}, onChoose: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -273,19 +277,24 @@ internal fun SpPhoneMaterialModule(
     val positive = SpCatalog.stock(ctx, host.filmId)?.isPositive == true
     val output = if (paper) stockOutput(positive, host.scanFilm, host.digitalIntermediate) else StockOutput.PRINT
     val entry = stock?.let { StockCatalog.entry(ctx, it.id) }
-    val name = when (output) {
+    val look = !paper && host.state.filmicLc
+    val preset = look && LcPreset.selected(host.state)
+    val name = if (preset) spS(R.string.camera_drive_lc) else when (output) {
         StockOutput.POSITIVE_SCAN -> spS(R.string.sp_positive_direct_scan)
         StockOutput.DIRECT_SCAN -> spS(R.string.sp_no_print_profile)
         StockOutput.DIGITAL_INTERMEDIATE -> spS(R.string.sp_digital_intermediate)
         StockOutput.PRINT -> stock?.name ?: spS(if (paper) R.string.sp_choose_paper else R.string.sp_choose_film)
     }
     val subtitle = when {
+        look && !LcPreset.supported(host.state) -> spS(R.string.lab_filmic_inactive)
+        preset -> spS(R.string.lab_lc_recipe)
+        look -> spS(R.string.lab_filmic)
         output == StockOutput.DIGITAL_INTERMEDIATE -> "Cineon Log"
         output != StockOutput.PRINT -> spS(R.string.sp_scan_film_directly_sub)
         stock == null -> spS(if (paper) R.string.sp_print_material else R.string.sp_film_material)
         else -> stock.mediumAndSpeed(entry)
     }
-    val asset = when (output) {
+    val asset = if (preset) LC_ART else when (output) {
         StockOutput.PRINT -> stock?.coverAsset
         StockOutput.DIGITAL_INTERMEDIATE -> DI_ART
         else -> SCAN_ART

@@ -84,6 +84,7 @@ internal fun EditorSimulationPanel(
             onOpenPrintCurves(curve.asset, curve.title)
         },
         onFilmProfileChange = { id ->
+            state.filmicLc = false
             val oldFilm = state.filmProfile
             val changed = id != oldFilm
             state.filmProfile = id

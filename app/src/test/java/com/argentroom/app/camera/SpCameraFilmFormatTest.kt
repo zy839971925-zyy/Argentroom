@@ -11,6 +11,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpCameraFilmFormatTest {
+    @Test
+    fun presetResolvesBeforeCaptureAndOrdinaryShotsNeverInheritIt() {
+        val original = "cinestill_800t"
+        val lc = cameraSelection(original, SpCameraMetering.OFF, .5f, true, true)
+        assertEquals(SpCameraRecipe(LcPreset.BASE, SpCameraMetering.OFF, .5f, true, true), lc)
+        val plain = cameraSelection(original, SpCameraMetering.OFF, .5f, true, false)
+        assertEquals(SpCameraRecipe(original, SpCameraMetering.OFF, .5f, true, false), plain)
+        assertEquals(original, plain.copy(filmicLc = true).filmId) // historical pending request
+    }
+
 
     @Test fun onlyAnExplicitCameraLookCanPinTheShotToEncodedSrgb() {
         val shot = ParamsState()

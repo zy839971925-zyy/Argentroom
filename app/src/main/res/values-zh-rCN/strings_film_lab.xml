@@ -59,4 +59,6 @@
     <string name="lab_filmic_info">沿用 Ying Wang 的开源 filmic（MIT）中 lc_standard 的矩阵和曲线。扫描后、蒙版前套用，黑白片也会微暖。非官方仿色，采用 8 位 sRGB；要保留全精度请关闭。</string>
     <string name="lab_filmic_active">社区仿色 · 8 位 sRGB · 非官方配置</string>
     <string name="lab_filmic_inactive">已暂停 · 仅在输出为 sRGB 且开启编码时生效。</string>
+    <string name="lab_lc_recipe">Provia 100F · 非官方仿色 · 8 位 sRGB</string>
+    <string name="lab_remove_lc">移除徕卡仿色</string>
 </resources>
