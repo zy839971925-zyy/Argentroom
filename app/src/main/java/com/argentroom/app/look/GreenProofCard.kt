@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -33,6 +32,7 @@ import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.silverphase.spPressable
+import com.argentroom.app.ui.SpektraBrand
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -40,8 +40,6 @@ private val names = listOf(
     R.string.green_grey, R.string.green_pine, R.string.green_leaf,
     R.string.green_emerald, R.string.green_lime,
 )
-
-private fun chipColor(hex: String): Color = Color(0xff000000.toInt() or hex.toInt(16))
 
 /** The loupe changes only the chip column. Statistics stay paired to the full fixture. */
 @Composable
@@ -86,8 +84,8 @@ internal fun GreenProofCard(proof: GreenProof) {
                         .height(44.dp).clip(MaterialTheme.shapes.small)
                         .testTag("curve.green.pair.${path.intent.name}"),
                 ) {
-                    Spacer(Modifier.weight(1f).fillMaxHeight().background(chipColor(input)))
-                    Spacer(Modifier.weight(1f).fillMaxHeight().background(chipColor(output)))
+                    Spacer(Modifier.weight(1f).fillMaxHeight().background(SpektraBrand.proofPatch(input)))
+                    Spacer(Modifier.weight(1f).fillMaxHeight().background(SpektraBrand.proofPatch(output)))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(path.intent.title), style = type.labelLarge)
@@ -142,7 +140,7 @@ private fun SourcePatches(source: List<String>, index: Int, choose: (Int) -> Uni
                                 )
                             }
                         }
-                        .padding(4.dp).clip(shape).background(chipColor(hex)),
+                        .padding(4.dp).clip(shape).background(SpektraBrand.proofPatch(hex)),
                 )
             }
         }
@@ -191,7 +189,7 @@ private fun Distribution(proof: GreenProof) {
                 val y = center.y
                 val pad = 3.dp.toPx()
                 val end = x + ((x - pad) * angle / extent).toFloat()
-                val tint = if (angle < 0) Color(0xffe8af58) else Color(0xff59b9b6)
+                val tint = if (angle < 0) SpektraBrand.proofTowardYellow else SpektraBrand.proofTowardCyan
                 drawLine(colors.outlineVariant, Offset(pad, y), Offset(size.width - pad, y), 1.dp.toPx())
                 drawLine(tint, center, Offset(end, y), 4.dp.toPx(), StrokeCap.Round)
                 drawCircle(tint, pad, Offset(end, y))

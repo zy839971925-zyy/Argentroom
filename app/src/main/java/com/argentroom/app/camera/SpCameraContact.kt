@@ -18,8 +18,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.argentroom.app.silverphase.SpFinderFinish
 import com.argentroom.app.silverphase.SpStyle
 import kotlinx.coroutines.delay
 import kotlin.math.max
@@ -114,24 +113,14 @@ internal fun CurtainDrawing(modifier: Modifier, time: () -> Float) {
         val half = size.height * .5f
         if (w < 1f || half < 1f) return@drawWithCache onDrawBehind {}
         val leaf = Size(w, half)
-        val upper = Brush.linearGradient(
-            0f to Color(0xFF0B0D0F), .31f to Color(0xFF202327),
-            .62f to Color(0xFF111416), 1f to Color(0xFF070809),
-            start = Offset.Zero, end = Offset(w, half * .55f),
-        )
-        val lower = Brush.linearGradient(
-            0f to Color(0xFF101114), .46f to Color(0xFF080A0C),
-            .74f to Color(0xFF171A1C), 1f to Color(0xFF101113),
-            start = Offset.Zero, end = Offset(w, half * .55f),
-        )
-        val glint = Brush.horizontalGradient(
-            0f to Color(0xFF333735), .23f to Color(0xFF83827B),
-            .48f to Color(0xFF474742), 1f to Color(0xFF15181B), endX = w,
-        )
+        val end = Offset(w, half * .55f)
+        val upper = SpFinderFinish.upperLeaf(end)
+        val lower = SpFinderFinish.lowerLeaf(end)
+        val glint = SpFinderFinish.leafEdge(w)
         val hair = max(1f, .55.dp.toPx())
         val rim = min(hair, half / 6f)
-        val bevel = Color(0xFF4B4D4F)
-        val shadow = Color(0xFF020304)
+        val bevel = SpFinderFinish.leafBevel
+        val shadow = SpFinderFinish.leafShadow
         onDrawBehind {
             val t = time()
             val travel = ease(t, 0f, .32f) * (1f - ease(t, .33f, 1f))

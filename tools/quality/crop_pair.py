@@ -18,7 +18,8 @@ from film_matrix import ASSETS, require
 from photo_pair import decode
 from spectral_audit import lab
 
-WIDTH, INPUT_HEIGHT, HEIGHT = 5856, 3909, 3294
+INPUT_WIDTH, INPUT_HEIGHT = 5856, 3909
+CROPS = {"rows-16x9": (5856, 3294), "rect-4x3": (4800, 3600)}
 
 
 def checksum(path):
@@ -29,13 +30,14 @@ def checksum(path):
         return h.hexdigest()
 
 
-def leg(binary, tag, source, frame):
-    args = [binary, ASSETS, WIDTH, INPUT_HEIGHT, 1, "cinestill_800t", "kodak_2383", 0, "classic",
-            "fast", "grain", 2, 2, frame, "rows-16x9"]
+def leg(binary, tag, source, frame, crop):
+    width, height = CROPS[crop]
+    args = [binary, ASSETS, INPUT_WIDTH, INPUT_HEIGHT, 1, "cinestill_800t", "kodak_2383", 0, "classic",
+            "fast", "grain", 2, 2, frame, crop]
     env = dict(os.environ, SPK_NUM_THREADS="2", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
     result = subprocess.run(list(map(str, args)), input=source, capture_output=True, env=env)
     require(result.returncode == 0, str(result.stderr[-512:]))
-    window = f"window W={WIDTH} H={HEIGHT} shared={int(tag == 'after')}"
+    window = f"window W={width} H={height} shared={int(tag == 'after')}"
     require(result.stderr.decode().splitlines() == [window, window], "Unexpected dimensions, route or warning")
     rows = [json.loads(s) for s in result.stdout.splitlines()]
     require(len(rows) == 2 and rows[0]["hash"] == rows[1]["hash"], "Nonrepeatable passes")
@@ -43,16 +45,16 @@ def leg(binary, tag, source, frame):
         trace = sample["trace"]
         require(sample["pass"] == i and sample["bands"] > 1 and trace["status_code"] == 0 and
                 trace["native_outcome"] == "ok" and trace["gpu_submissions"] == 0, "Expected banded CPU")
-    require(frame.stat().st_size == WIDTH * HEIGHT * 12, "Incomplete frame")
+    require(frame.stat().st_size == width * height * 12, "Incomplete frame")
     print(tag, "cold/warm (s)", [round(s["wall_s"], 3) for s in rows], flush=True)
     return dict(leg=tag, output=checksum(frame), passes=rows)
 
 
-def compare(before, after):
-    old, new = (np.memmap(path, np.float32, mode="r", shape=(HEIGHT, WIDTH, 3)) for path in (before, after))
-    diff = dict(pixels=WIDTH * HEIGHT, changed=0, changed_u8=0, max_abs=0., max_de00=0., max_u8=0,
+def compare(before, after, width, height):
+    old, new = (np.memmap(path, np.float32, mode="r", shape=(height, width, 3)) for path in (before, after))
+    diff = dict(pixels=width * height, changed=0, changed_u8=0, max_abs=0., max_de00=0., max_u8=0,
                 above_1=0, above_2=0, above_5=0)
-    for y in range(0, HEIGHT, 40):
+    for y in range(0, height, 40):
         a, b = old[y:y + 40], new[y:y + 40]
         require(np.isfinite(a).all() and np.isfinite(b).all(), "Invalid sRGB")
         changed = np.any(a != b, axis=2)
@@ -75,9 +77,10 @@ def compare(before, after):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--crop", choices=CROPS, default="rows-16x9")
     parser.add_argument("--photo", type=Path, required=True, help="Original, unchanged Oia JPEG")
     for flag in ("--before", "--after"):
-        parser.add_argument(flag, type=Path, required=True, help="CPU photo_pair with rows-16x9 support")
+        parser.add_argument(flag, type=Path, required=True, help="CPU photo_pair built with the requested crop support")
     args = parser.parse_args()
     name, source, rgba = decode(args.photo)
     require(name == "oia", "Use the Oia reference")
@@ -92,10 +95,10 @@ def main():
         with tempfile.TemporaryDirectory(dir=args.output) as scratch:
             frames = {k: Path(scratch) / (k + ".f32") for k in order}
             for tag in order:
-                rec = leg(programs[tag], tag, rgba, frames[tag])
+                rec = leg(programs[tag], tag, rgba, frames[tag], args.crop)
                 require(hashes.setdefault(tag, rec["output"]) == rec["output"], "Cold render changed")
                 samples.append(rec)
-            stats = compare(frames["before"], frames["after"])
+            stats = compare(frames["before"], frames["after"], *CROPS[args.crop])
             if i:
                 require(stats == first, "Changing pixel differences across orders")
             else:
@@ -108,12 +111,12 @@ def main():
                 vals = [leg["passes"][p][metric] for leg in samples if leg["leg"] == tag]
                 row[tag] = None if None in vals else mean(vals)
             summary[state + "_" + metric] = row
-    report = dict(source=source, output_size=[WIDTH, HEIGHT], binaries=binaries, summary=summary,
+    report = dict(source=source, crop=args.crop, output_size=CROPS[args.crop], binaries=binaries, summary=summary,
                   differences=stats, samples=samples)
     (args.output / "result.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(summary, stats)
     require(stats["max_u8"] <= 1 and stats["max_de00"] < .01 and stats["max_abs"] < 5e-5,
-            "Outside row-window guard; inspect result.json")
+            "Outside crop parity guard; inspect result.json")
 
 
 if __name__ == "__main__":

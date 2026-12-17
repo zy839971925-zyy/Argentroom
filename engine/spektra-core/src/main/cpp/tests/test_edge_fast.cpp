@@ -224,9 +224,45 @@ void crop_rows(spk_engine* engine) {
         check(count >= 4 && work.shared == 1, "one exposure on complete rows");
         check(delta < .002 && legacy < .002, "cropped Fast parity");
     }
-    p.crop_size[0] = .71875f;
-    Output partial;
-    check(!render(partial).shared && partial.width < width, "do not allocate a column crop");
+    // A very bright strip remains outside the cut. Test an interior crop
+    // then a bottom/right-aligned crop ending at the last input sample.
+    // An odd pitch also exercises mid-row parallel chunk boundaries.
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < 10; ++x)
+            pixels[(y * width + x) * 3] = 80.f;
+    const auto input_copy = pixels;
+    p.auto_exposure = 1;
+    for (int grain : {0, 1}) {
+        const int cut = grain ? 551 : 539;
+        p.crop_size[0] = float(cut) / height;
+        p.crop_size[1] = 575.f / height;
+        p.crop_center[0] = grain ? .75f : .51f;
+        p.crop_center[1] = grain ? .75f : .48f;
+        p.grain_active = grain;
+        p.gpu_export = grain ? SPK_GPU_EXPORT_FAST_NOISE : SPK_GPU_EXPORT_OFF;
+        p.scene_latitude_active = grain;
+        Output whole, narrow, shared;
+        if (!grain) {
+            spk_set_band_render_limits(0, 0);
+            render(whole);
+        }
+        spk_set_band_render_limits(1, 166000);
+        spk_set_whole_frame_pixel_limit(1);
+        check(!render(narrow).shared, "column crop still honors the input memory cap");
+        spk_set_whole_frame_pixel_limit(0);
+        const auto start = spk_band_render_bands();
+        const auto work = render(shared);
+        const auto count = spk_band_render_bands() - start;
+        const double delta = grain ? 0. : compare(whole, shared);
+        const double legacy = compare(narrow, shared);
+        std::printf("Strided crop grain=%d shape %d x %d, bands=%llu shared=%d whole=%g narrow=%g\n",
+                    grain, shared.width, shared.height, static_cast<unsigned long long>(count),
+                    int(work.shared), delta, legacy);
+        check(shared.width == cut && shared.height == 575, "off-axis crop geometry");
+        check(count >= 4 && work.shared == 1, "one exposure on selected columns");
+        check(delta < .002 && legacy < .002, "strided crop Fast parity");
+        check(input_copy == pixels, "crop never overwrites its source");
+    }
     spk_set_band_render_limits(0, 0);
 }
 

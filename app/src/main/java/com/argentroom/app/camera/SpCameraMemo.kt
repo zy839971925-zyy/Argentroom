@@ -16,7 +16,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -24,6 +23,7 @@ import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpCover
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.SpFinderFinish
 import com.argentroom.app.silverphase.SpStyle
 import kotlin.math.abs
 import kotlin.math.cos
@@ -70,11 +70,11 @@ internal fun CameraMemo(asset: String, open: Boolean, enabled: Boolean, rotation
                 }
                 .drawWithCache {
                     val bevel = Brush.linearGradient(
-                        listOf(Color(0xFF968F87), Color(0xFF464749), Color(0xFF1E1E1F), Color(0xFF666568)),
+                        SpFinderFinish.tabBevel,
                         start = Offset.Zero, end = Offset(size.width * .36f, size.height),
                     )
                     val glint = Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = .38f), Color.Transparent, Color.White.copy(alpha = .08f)),
+                        SpFinderFinish.tabGlint,
                         startY = 4.dp.toPx(), endY = size.height * .68f,
                     )
                     val rim = CornerRadius(5.dp.toPx())
@@ -87,7 +87,7 @@ internal fun CameraMemo(asset: String, open: Boolean, enabled: Boolean, rotation
                     val stroke = Stroke(seam)
                     onDrawWithContent {
                         drawRoundRect(bevel, cornerRadius = rim)
-                        drawRoundRect(Color(0xFF090A0B), inset, surface, well)
+                        drawRoundRect(SpFinderFinish.tabWell, inset, surface, well)
                         drawContent()
                         drawRoundRect(glint, Offset(4 * seam, 4 * seam), plateSize, face)
                         val amount = lift.value

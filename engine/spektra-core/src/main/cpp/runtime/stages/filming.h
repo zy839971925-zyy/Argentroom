@@ -145,9 +145,13 @@ void expose(const double* rgb, int width, int height, const FilmingParams& param
 // float->double widening is exact and `* gain` is the same double multiply the
 // in-place auto-exposure scale performed, in the same order. Pass gain = 1.0
 // when auto-exposure is off.
+// source_row_pad is the number of RGB pixels skipped between rows.
+// Nonzero only for private packed CPU exposure of a bounded plain crop,
+// with no overscan, date imprint, or GPU film stages. Caller bounds the
+// entire parent image, not just the crop, to <= 64 Mi pixels in that case.
 void expose_f32_gain(const float* rgb, double gain, int width, int height,
                      const FilmingParams& params, const NdArray& tc_lut,
-                     float* log_raw_out);
+                     float* log_raw_out, int source_row_pad = 0);
 
 // develop(): log_raw (npix,3) -> density_cmy (npix,3). Normalises the profile's
 // density curves, interpolates, then applies the DIR-coupler correction. When

@@ -132,6 +132,37 @@ internal object SpStyle {
     val lensSolid = Color(0xFF383838)
 }
 
+/**
+ * Reflected light on the darkroom camera hardware, independent of the
+ * wallpaper. Apply only to the two shutter leaves and film tab, never
+ * to live finder pixels or to a saved print. The caller caches each brush
+ * at the size of its own surface, not at the size of the animated crop.
+ */
+internal object SpFinderFinish {
+    fun upperLeaf(end: Offset) = Brush.linearGradient(
+        0f to Color(0xFF0B0D0F), .31f to Color(0xFF202327),
+        .62f to Color(0xFF111416), 1f to Color(0xFF070809),
+        start = Offset.Zero, end = end,
+    )
+
+    fun lowerLeaf(end: Offset) = Brush.linearGradient(
+        0f to Color(0xFF101114), .46f to Color(0xFF080A0C),
+        .74f to Color(0xFF171A1C), 1f to Color(0xFF101113),
+        start = Offset.Zero, end = end,
+    )
+
+    fun leafEdge(width: Float) = Brush.horizontalGradient(
+        0f to Color(0xFF333735), .23f to Color(0xFF83827B),
+        .48f to Color(0xFF474742), 1f to Color(0xFF15181B), endX = width,
+    )
+
+    val leafBevel = Color(0xFF4B4D4F)
+    val leafShadow = Color(0xFF020304)
+    val tabWell = Color(0xFF090A0B)
+    val tabBevel = listOf(Color(0xFF968F87), Color(0xFF464749), Color(0xFF1E1E1F), Color(0xFF666568))
+    val tabGlint = listOf(SpStyle.ink.copy(alpha = .38f), Color.Transparent, SpStyle.primary.copy(alpha = .08f))
+}
+
 /** Opposing highlights, not a flat white outline. Shared with the expanding inspector. */
 internal val studioEdge = Brush.linearGradient(
     0f to Color(0xAAE5F1FF), .22f to Color(0x48FFFFFF), .43f to Color(0x16FFFFFF),

@@ -1199,7 +1199,7 @@ void expose_impl(const Src& src, int width, int height,
                  // directly: exactly one is non-null, and `gpu_gain` is the
                  // expose_f32_gain auto-exposure factor (1.0 on the f64 path).
                  const double* gpu_rgb_f64, const float* gpu_rgb_f32,
-                 double gpu_gain) {
+                 double gpu_gain, int source_row_pad) {
     int npix = width * height;
     int L = tc_lut.shape[0];
     double scale = static_cast<double>(L - 1);
@@ -1214,7 +1214,7 @@ void expose_impl(const Src& src, int width, int height,
     // (~288 MB at 12 MP, EXPORT_FASTPATH item 4). Any active effect takes the
     // materialized path below, unchanged.
     const bool pointwise_fused =
-        !params.overscan &&
+        !source_row_pad && !params.overscan &&
         !(params.halation.boost_ev > 0.0) &&        // apply_highlight_boost gate
         !params.diffusion_filter.active &&           // diffusion filter gate
         !(params.lens_blur_um > 0.0 && params.pixel_size_um > 0.0 &&
@@ -1231,7 +1231,7 @@ void expose_impl(const Src& src, int width, int height,
     const bool banded_diffusion = params.diffusion_filter.active &&
                                   params.diffusion_filter.band_far != nullptr;
     const bool gpu_expose_ok =
-        params.allow_gpu_filming && !measure_boost_max && !banded_diffusion &&
+        !source_row_pad && params.allow_gpu_filming && !measure_boost_max && !banded_diffusion &&
         // tungsten_reference: the GPU expose now selects the same CAT16 3200 K
         // matrix by flag (C06), so T-balanced stocks no longer fall back.
         !params.scene_latitude.engaged() &&  // the GPU expose has no latitude stage
@@ -1245,7 +1245,7 @@ void expose_impl(const Src& src, int width, int height,
     // R6 Fast route (see fast_expose_planes): same gates as the fused path, but
     // halation may be on (boost / headroom / measuring pre-passes still exact).
     const bool fast_expose =
-        params.halation.fast && !gpu_expose_ok && !params.allow_gpu_halation &&
+        !source_row_pad && params.halation.fast && !gpu_expose_ok && !params.allow_gpu_halation &&
         !params.overscan && !(params.halation.boost_ev > 0.0) &&
         !headroom_wanted(params.halation) && !params.diffusion_filter.active &&
         !(params.lens_blur_um > 0.0 && params.pixel_size_um > 0.0 &&
@@ -1306,15 +1306,27 @@ void expose_impl(const Src& src, int width, int height,
     edge_work().source += height;
     auto expose_to = [&](auto* raw) {
         parallel_for(0, npix, [&](int lo, int hi) {
-            for (int p = lo; p < hi; ++p) {
-                double in[3];
-                src.load(p, in);
-                Vec2 tc;
-                double b;
-                prophoto_rgb_to_tc_b(in, params.tungsten_reference, &tc, &b);
-                double rr[3];
-                cubic_interp_lut_at_2d(tc_lut, tc.x * scale, tc.y * scale, rr);
-                for (int c = 0; c < 3; ++c) raw[p * 3 + c] = rr[c] * b * exp_mult;
+            // Destination is always dense. Split only a strided source,
+            // even if a parallel chunk starts or stops mid-row. Division
+            // once per intersected row; no index division per pixel.
+            auto span = [&](int begin, int end, int offset) {
+                for (int p = begin; p < end; ++p) {
+                    double in[3];
+                    src.load(p + offset, in);
+                    Vec2 tc;
+                    double b;
+                    prophoto_rgb_to_tc_b(in, params.tungsten_reference, &tc, &b);
+                    double rr[3];
+                    cubic_interp_lut_at_2d(tc_lut, tc.x * scale, tc.y * scale, rr);
+                    for (int c = 0; c < 3; ++c) raw[p * 3 + c] = rr[c] * b * exp_mult;
+                }
+            };
+            if (!source_row_pad) return span(lo, hi, 0);
+            while (lo < hi) {
+                const int row = lo / width;
+                const int end = std::min(hi, (row + 1) * width);
+                span(lo, end, row * source_row_pad);
+                lo = end;
             }
         });
     };
@@ -1561,7 +1573,7 @@ void expose_impl(const Src& src, int width, int height,
 template <typename Src>
 void expose_staged(const Src& src, int width, int height, const FilmingParams& params,
                    const NdArray& tc_lut, float* log_raw_out, const double* gpu_rgb_f64,
-                   const float* gpu_rgb_f32, double gpu_gain) {
+                   const float* gpu_rgb_f32, double gpu_gain, int source_row_pad = 0) {
     DateStampMask date;
     if (params.date_stamp.engaged()) {
         // A band of a larger frame places the imprint in FRAME coordinates and
@@ -1582,10 +1594,10 @@ void expose_staged(const Src& src, int width, int height, const FilmingParams& p
         if (!date.empty()) {
             using S = std::decay_t<decltype(s)>;
             expose_impl(SrcDate<S>{s, date, width}, width, height, params, tc_lut,
-                        log_raw_out, gpu_rgb_f64, gpu_rgb_f32, gpu_gain);
+                        log_raw_out, gpu_rgb_f64, gpu_rgb_f32, gpu_gain, source_row_pad);
         } else {
             expose_impl(s, width, height, params, tc_lut, log_raw_out, gpu_rgb_f64,
-                        gpu_rgb_f32, gpu_gain);
+                        gpu_rgb_f32, gpu_gain, source_row_pad);
         }
     };
     auto with_tone = [&](const auto& s) {
@@ -1613,9 +1625,9 @@ void expose(const double* rgb, int width, int height, const FilmingParams& param
 
 void expose_f32_gain(const float* rgb, double gain, int width, int height,
                      const FilmingParams& params, const NdArray& tc_lut,
-                     float* log_raw_out) {
+                     float* log_raw_out, int source_row_pad) {
     expose_staged(SrcF32Gain{rgb, gain}, width, height, params, tc_lut, log_raw_out,
-                  nullptr, rgb, gain);
+                  nullptr, rgb, gain, source_row_pad);
 }
 
 void develop(const float* log_raw, int width, int height, const Profile& film,

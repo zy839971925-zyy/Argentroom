@@ -94,7 +94,7 @@ std::uint64_t validate(const spk_image& src, const spk_image& out) {
 int main(int argc, char** argv) try {
     if (argc < 14 || argc > 16)
         throw std::runtime_error("Usage: photo_pair assets width height box film paper direct "
-                                 "intent route noise repeat halo output.f32 [rows-16x9 | off|dir-percent [no-sharpen]] < photo.rgba");
+                                 "intent route noise repeat halo output.f32 [rows-16x9 | rect-4x3 | off|dir-percent [no-sharpen]] < photo.rgba");
     const int width = number(argv[2], 64, 8192);
     const int height = number(argv[3], 64, 8192);
     const int box = number(argv[4], 1, 64);
@@ -107,7 +107,8 @@ int main(int argc, char** argv) try {
     const int repeat = number(argv[11], 1, 12);
     const int halo = number(argv[12], 0, 2);
     const bool rows = argc == 15 && std::string(argv[14]) == "rows-16x9";
-    const bool trial = argc >= 15 && !rows;
+    const bool rect = argc == 15 && std::string(argv[14]) == "rect-4x3";
+    const bool trial = argc >= 15 && !rows && !rect;
     if (argc == 16 && std::string(argv[15]) != "no-sharpen")
         throw std::runtime_error("Invalid scanner control");
     const bool bypass = trial && std::string(argv[14]) == "off";
@@ -145,6 +146,17 @@ int main(int argc, char** argv) try {
         p.crop_size[0] = 1.f;
         p.crop_size[1] = .5625f;
         expected.height = input.width / 16 * 9;
+    } else if (rect) {
+        // A real off-axis 4800 x 3600 region, with no scaling or padding.
+        if (preview || input.width != 5856 || input.height != 3909)
+            throw std::runtime_error("rect-4x3 expects the uncropped 5856 x 3909 export input");
+        p.crop = 1;
+        p.crop_center[0] = .54f;
+        p.crop_center[1] = .47f;
+        p.crop_size[0] = 4800.f / input.width;
+        p.crop_size[1] = 3600.f / input.width;
+        expected.width = 4800;
+        expected.height = 3600;
     }
     p.output_cctf_encoding = 1;
     p.fast_render = route != "exact";
@@ -195,7 +207,7 @@ int main(int argc, char** argv) try {
         if (status != SPK_OK) throw std::runtime_error(spk_status_str(status));
         if (!polls) throw std::runtime_error("No cancellation checkpoints");
         const auto check = validate(expected, out.image);
-        if (rows)
+        if (rows || rect)
             std::fprintf(stderr, "window W=%d H=%d shared=%d\n", out.image.width, out.image.height,
                          int(spk::stage_timing_snapshot().edge.shared));
         const double rss = peakRssMiB();

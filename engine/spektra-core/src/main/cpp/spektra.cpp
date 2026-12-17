@@ -1351,6 +1351,10 @@ struct BandFrame {
     // of the private frame through the last read in develop().
     float* shared_log_out = nullptr;
     const float* shared_log_in = nullptr;
+    // Only populated for a plain rectangular crop using private shared
+    // exposure. The caller still owns the untouched, full-width input.
+    // Both pointers above null → band_rows resumes its normal staging.
+    struct { int x = 0, y = 0, width = 0, height = 0; } source_slice;
     // Pre-grain exposure only; valid for the first two nested CPU bands.
     // Both use y0=0. No ownership escapes run_banded or crosses frames.
     spk::FloatBuffer* prefix_log = nullptr;
@@ -1383,8 +1387,8 @@ void preprocess_geometry(const spk_image* in, const spk_params* p,
         // checks both), so this is the direct form with the frame's numbers.
         out->direct = true;
         out->gain = band->gain;
-        *width = w;
-        *height = h;
+        *width = band->source_slice.width ? band->source_slice.width : w;
+        *height = band->source_slice.width ? band->source_slice.height : h;
         *pixel_size_um = band->pixel_size_um;
         return;
     }
@@ -3315,8 +3319,11 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
             band->y0 || height != band->frame_height || width != band->frame_width)
             return SPK_ERR_INTERNAL;
         fparams.packed_exposure = true;
-        spk::expose_f32_gain(in->data, pin.gain, source_width, source_height, fparams,
-                             tc_lut, band->shared_log_out);
+        const auto& slice = band->source_slice;
+        const size_t first = size_t(slice.y) * in->width + slice.x;
+        const int padding = slice.width ? in->width - slice.width : 0;
+        spk::expose_f32_gain(in->data + 3 * first, pin.gain, source_width, source_height,
+                             fparams, tc_lut, band->shared_log_out, padding);
         return cancellation_requested(cancel, cancel_user_data) ? SPK_ERR_CANCELLED : SPK_OK;
     }
     // Build scan settings before the film memo so the conservative resident
@@ -4559,7 +4566,15 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
             spk::overscan_source_rows(plan.edge, y0, y1, source_y0, source_y1);
             band.edge = {&plan.edge, y0, y1 - y0, source_y0};
         }
-        const spk_image sub = shared_input ? *in
+        // With a private exposure we read the selected columns exactly
+        // once in the pre-pass, then borrow contiguous log rows. Do not
+        // pack the whole cropped RGB image into the band scratch buffer.
+        band.source_slice = {};
+        if (!plan.edge.params && !plan.edge.layout.valid && sw < in->width &&
+            (band.shared_log_out || band.shared_log_in)) {
+            band.source_slice = {sx, sy + source_y0, sw, source_y1 - source_y0};
+        }
+        const spk_image sub = (shared_input || band.source_slice.width) ? *in
             : band_rows(in, sx, sy, sw, source_y0, source_y1, &scratch);
         band.y0 = y0;
         *ow = w;
@@ -4649,15 +4664,15 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         frame_pixels <= shared_cap / 2 && band_window_enabled() &&
         ((p->gpu_export == SPK_GPU_EXPORT_OFF && !p->allow_gpu_scan) ||
          (p->gpu_export == SPK_GPU_EXPORT_FAST_NOISE && (!p->allow_gpu_scan || !spk::gpu::available())));
-    // A full-width crop is just a contiguous row window in band_rows.
-    // An off-centre horizontal cut is safe: auto exposure still meters
-    // the original, frame maxima see exactly the cut, and pixel pitch is
-    // unchanged. Keep any column crop on its narrow scratch allocation.
-    const bool rows_only = w == in->width && plan.input_width == w && !plan.col0 &&
-        h == plan.input_height && plan.row0 >= 0 && plan.row0 <= in->height - h;
+    // The plain crop can start at any input column. Meter on the
+    // original photo; only retained pixels contribute to the two frame
+    // maxima. Existing full-input and result area caps still apply.
+    const bool plain_cut = w == plan.input_width && h == plan.input_height &&
+        plan.col0 >= 0 && plan.col0 <= in->width - w &&
+        plan.row0 >= 0 && plan.row0 <= in->height - h;
     const bool plain = (band.compact_film || clean_cpu) && headroom_banded &&
         !p->overscan_active && !plan.edge.params && !plan.edge.layout.valid &&
-        !spk::date_imprint_wanted(*p) && rows_only;
+        !spk::date_imprint_wanted(*p) && plain_cut;
     bool shared_exposure = sizeof(size_t) >= 8 && wide_fast_print && (signed_gate || plain) &&
         (!p->crop || plain) && !p->date_stamp_active &&
         (p->halation_boost_ev == 0 || band.compact_film || (clean_cpu && plain)) &&
