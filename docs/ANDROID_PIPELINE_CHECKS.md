@@ -61,28 +61,12 @@ test -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
 sha256sum "$apk"
 python3 tools/release/check_candidate.py --optimized --apk "$apk" --aapt "$bt/aapt2"
 "$bt/zipalign" -c -P 16 4 "$apk"
+python3 -B tools/quality/arm64_preflight.py --apk "$apk"
 python3 - "$apk" <<'PY'
 from pathlib import Path
-import struct, sys, zipfile
+import sys, zipfile
 
 with zipfile.ZipFile(sys.argv[1]) as z:
-    names = z.namelist()
-    if len(names) != len(set(names)) or z.testzip() is not None:
-        sys.exit("Duplicate path or invalid CRC")
-    for name in sorted(n for n in names if n.endswith(".so")):
-        data = z.read(name)
-        if not (name.startswith("lib/arm64-v8a/") and
-                data[:6] == b"\x7fELF\x02\x01" and data[18:20] == b"\xb7\0"):
-            sys.exit("Expected ARM64 ELF: " + name)
-        start = struct.unpack_from("<Q", data, 32)[0]
-        size, count = struct.unpack_from("<HH", data, 54)
-        loads = [struct.unpack_from("<IIQQQQQQ", data, start + i * size)
-                 for i in range(count)]
-        loads = [p for p in loads if p[0] == 1]
-        if not loads or any(p[7] < 16384 or p[7] & (p[7] - 1) or
-                            (p[2] - p[3]) % p[7] for p in loads):
-            sys.exit("Unexpected PT_LOAD alignment: " + name)
-        print(name, min(p[7] for p in loads))
     for module in ("app", "engine/spektra-core", "lib/libraw"):
         root = Path(module, "src/main/assets")
         sources = [p for p in root.rglob("*") if p.is_file()]
@@ -95,6 +79,30 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
 bash tools/r8_check/check_release_dex.sh "$apk" "$bt"
 ```
+
+**Only have the APK?** For a read-only layout check on a trusted local file,
+run just `python3 -B tools/quality/arm64_preflight.py --apk "$apk"` (Python
+3.10+; optionally add `--expected-sha256` with an independently recorded
+digest of these exact bytes). No Android SDK, credential, installation,
+downloads or device connection. The tool prints JSON to stdout, inspects
+the ZIP members and checks **every** native ELF, including dependencies.
+It expects this project's ordinary single-disk, comment-free ZIP32 APK
+with direct-load, uncompressed ARM64 libraries and 16 KiB-aligned file
+data. This is intentionally narrower than all valid Android containers.
+A 16 KiB ZIP offset and the alignment of each ELF `PT_LOAD` are different
+requirements; neither proves a working 16 KiB runtime. See the
+[Android page-size guide](https://developer.android.com/guide/practices/page-sizes)
+and [zipalign](https://developer.android.com/tools/zipalign).
+
+This host-only result does not replace `aapt2`, `zipalign`, R8/JNI
+inspection, asset matching, release identity, licensing or signature checks.
+Verify the **final signed file** on a compatible ARM64 device with the
+production app still installed: same application ID, higher version code,
+matching signing lineage, install as an upgrade without clearing data,
+reopen saved recipes and perform actual JNI preview/export. Verify the
+runtime page size on the tested device; a 4 KiB run does not qualify 16 KiB.
+Do not relabel an x86_64 emulation run as native ARM64, reuse a debug key
+or change the production ABI gate on this tool's evidence.
 
 Record the source revision, APK hash, logs, symbols and mapping together.
 Signing changes the bytes. Never reuse this hash, swap in this APK for
