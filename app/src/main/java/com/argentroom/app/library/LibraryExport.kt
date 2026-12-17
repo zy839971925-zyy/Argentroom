@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -151,24 +152,19 @@ internal fun startLibraryExport(
     val io = ProcessDispatchers.io
     val started = System.currentTimeMillis()
     Diag.i("library export start: ${sources.size} photos format=${options.format.name}")
-    ExportWorkRuntime.launch(app, options.format, started) {
-        // Published from inside the run, so a run that ends before rendering (cancelled or
-        // failed while the engine loads) can never be overwritten by this first progress.
-        BatchExportTracker.publish(BatchExportProgress(sources.size, 0, 0, sources.first().name, finished = false))
+    ExportWorkRuntime.launchBatch(
+        app, options.format, started, BatchExportStart(sources.size, sources.first().name),
+    ) { progress ->
         val engine: SpektraEngine
         val profiles: List<String>
         try {
             engine = withContext(io) { EngineHolder.get(app) }
             profiles = withContext(io) { runCatching { engine.listProfiles() }.getOrDefault(emptyList()) }
         } catch (failure: Throwable) {
-            // runBatchExport finishes the progress itself; before it starts, this does.
-            val cancelled = failure is CancellationException
-            BatchExportTracker.publish(
-                BatchExportProgress(sources.size, 0, if (cancelled) 0 else sources.size, null, finished = true, cancelled = cancelled),
-            )
-            if (cancelled) throw failure
+            // The runtime closes this run's card on a failure before its first photo.
+            if (failure is CancellationException) throw failure
             Diag.w("library export: engine unavailable: ${failure.javaClass.simpleName}")
-            return@launch ExportTerminalOutcome.Failure(
+            return@launchBatch ExportTerminalOutcome.Failure(
                 format = options.format,
                 renderId = 0L,
                 elapsedMs = System.currentTimeMillis() - started,
@@ -187,7 +183,7 @@ internal fun startLibraryExport(
             }
             ownEditFor(recipe, profiles, settings::applyDefaultsTo)
         }
-        runBatchExport(app, engine, sources, edits, options, keepGps, started)
+        runBatchExport(app, engine, sources, edits, options, keepGps, started, progress)
     } ?: return LibraryExportStart.BUSY
     return LibraryExportStart.STARTED
 }
@@ -313,10 +309,17 @@ internal fun LibraryExportProgress(modifier: Modifier = Modifier) {
     val progress by BatchExportTracker.state.collectAsStateWithLifecycle()
     val p = progress ?: return
     if (p.pair) return
+    // A pointer held on Stop belongs to the displayed job, too. Replacing the
+    // control cancels that press and resets the progress animation for the next run.
+    key(p.runId) { LibraryExportCard(p, modifier) }
+}
+
+@Composable
+private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier) {
     if (p.finished) {
         LaunchedEffect(p) {
             delay(RESULT_SHOWN_MS)
-            BatchExportTracker.acknowledge()
+            BatchExportTracker.acknowledge(p)
         }
     }
     Surface(
@@ -348,14 +351,13 @@ internal fun LibraryExportProgress(modifier: Modifier = Modifier) {
                     }
                 }
                 if (p.finished) {
-                    TextButton(onClick = { BatchExportTracker.acknowledge() }) { Text(stringResource(R.string.tool_done)) }
+                    TextButton(onClick = { BatchExportTracker.acknowledge(p) }) {
+                        Text(stringResource(R.string.tool_done))
+                    }
                 } else {
-                    TextButton(
-                        onClick = {
-                            (ExportWorkRuntime.state.value as? ExportRuntimeState.Running)
-                                ?.let { ExportWorkRuntime.cancel(it.runId) }
-                        },
-                    ) { Text(stringResource(R.string.library_export_stop)) }
+                    TextButton(onClick = { BatchExportTracker.cancel(p) }) {
+                        Text(stringResource(R.string.library_export_stop))
+                    }
                 }
             }
             if (!p.finished) {

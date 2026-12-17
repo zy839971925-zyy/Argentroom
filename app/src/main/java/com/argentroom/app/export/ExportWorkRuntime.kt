@@ -254,14 +254,32 @@ internal object ExportWorkRuntime {
         sourceIdentity: ExportSourceIdentity,
         work: suspend () -> ExportTerminalOutcome,
     ): Long? = launch(context, format, startedAtMillis, sourceIdentity, null) { prepareRender ->
+        prepareStandalone(prepareRender)
+        work()
+    }
+
+    private suspend fun prepareStandalone(prepareRender: () -> Unit) {
         // A batch, pair or camera run cannot reuse an editor's single-image pre-render.
         // Wait for cancellation and GPU cleanup before allocating its first full-size input.
         RenderPayloads.flight.settle(null)
         prepareRender()
-        work()
     }
 
-    // Preserve the two existing launch signatures for batch, camera and instrumentation.
+    /** The visible stop action and every count are issued to this job, not to the export slot. */
+    fun launchBatch(
+        context: Context,
+        format: ExportFormat,
+        startedAtMillis: Long,
+        batch: BatchExportStart,
+        work: suspend (BatchExportProgress) -> ExportTerminalOutcome,
+    ): Long? = launchJob(
+        context, format, startedAtMillis, ExportSourceIdentity.UNBOUND, null, batch,
+    ) { progress, prepareRender ->
+        prepareStandalone(prepareRender)
+        work(checkNotNull(progress))
+    }
+
+    // Preserve the existing launch signatures for single images and instrumentation.
     fun launch(
         context: Context,
         format: ExportFormat,
@@ -269,6 +287,18 @@ internal object ExportWorkRuntime {
         sourceIdentity: ExportSourceIdentity,
         trace: EditorExportTrace?,
         work: suspend (prepareRender: () -> Unit) -> ExportTerminalOutcome,
+    ): Long? = launchJob(context, format, startedAtMillis, sourceIdentity, trace, null) { _, prepareRender ->
+        work(prepareRender)
+    }
+
+    private fun launchJob(
+        context: Context,
+        format: ExportFormat,
+        startedAtMillis: Long,
+        sourceIdentity: ExportSourceIdentity,
+        trace: EditorExportTrace?,
+        batch: BatchExportStart?,
+        work: suspend (BatchExportProgress?, prepareRender: () -> Unit) -> ExportTerminalOutcome,
     ): Long? = synchronized(lock) {
         // A cancelling Job is already !isActive while it still owns native buffers, the
         // foreground generation and possibly a provider commit. Admit its successor only
@@ -289,10 +319,12 @@ internal object ExportWorkRuntime {
         sessionExportTiming.begin(singlePhoto = trace != null)
         mutableState.value = ExportRuntimeState.Running(runId, format, sourceIdentity)
         ExportForegroundService.start(appContext, runId, startedAtMillis)
+        // Publish before dispatch, not after launch returns: a very short run can finish first.
+        val first = batch?.bind(runId)?.also(BatchExportTracker::publish)
         val job = scope.launch {
             var prepared = false
             val outcome = try {
-                work {
+                work(first) {
                     // Retire preview buffers before allocating full-res data (#258).
                     // A validated container hit never allocates any: do not wait behind
                     // the GPU lock or discard a warm preview context on that route.
@@ -392,6 +424,7 @@ internal object ExportWorkRuntime {
             // Same generation check as the terminal outcome. This also handles a
             // cancellation before the job first ran, without reviving a cleared card.
             sessionExportTiming.complete(outcome, reading, seal)
+            BatchExportTracker.settleIfPending(runId, outcome)
             mutableState.value = ExportRuntimeState.Finished(runId, outcome, sourceIdentity)
             terminalExpiryJob?.cancel()
             terminalExpiryJob = scope.launch {

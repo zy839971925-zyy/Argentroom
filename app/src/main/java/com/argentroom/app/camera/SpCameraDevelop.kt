@@ -329,7 +329,17 @@ internal object SpCameraDevelop {
             keepPhotoInApp(p)
             return
         }
-        val outcome = runInExportRuntime(p)
+        val (runId, outcome) = runInExportRuntime(p)
+        try {
+            finishDevelop(p, outcome)
+        } finally {
+            // Keeping the original and loading a thumbnail can outlast this job.
+            // Never consume a one-photo Library result or a pair that followed it.
+            BatchExportTracker.acknowledgeCamera(runId)
+        }
+    }
+
+    private suspend fun finishDevelop(p: Pending, outcome: ExportTerminalOutcome) {
         val retained = keepOriginal(p)
         if (!retained) {
             setShot(p.id) { it.copy(phase = SpShotPhase.RETAIN_FAILED, failed = true) }
@@ -352,9 +362,6 @@ internal object SpCameraDevelop {
                 setShot(p.id) { it.copy(phase = SpShotPhase.FAILED, failed = true) }
             }
         }
-        // The batch tracker drives the Library's export card; a camera develop is not a batch
-        // the user started there, so clear its finished result instead of leaving the card up.
-        BatchExportTracker.state.value?.let { if (it.finished && it.total == 1) BatchExportTracker.acknowledge() }
     }
 
     /**
@@ -403,11 +410,13 @@ internal object SpCameraDevelop {
             }.onFailure { Diag.w("camera could not keep original: ${it.javaClass.simpleName}") }.isSuccess
         }
 
+    private data class DevelopResult(val runId: Long, val outcome: ExportTerminalOutcome)
+
     /**
      * Run one develop as an [ExportWorkRuntime] job, waiting while another export holds the
      * runtime. Returns the job's terminal outcome; never throws for a render failure.
      */
-    private suspend fun runInExportRuntime(p: Pending): ExportTerminalOutcome {
+    private suspend fun runInExportRuntime(p: Pending): DevelopResult {
         val app = p.app
         val settings = AppSettings.from(app)
         settings.awaitLoaded()
@@ -425,10 +434,12 @@ internal object SpCameraDevelop {
         while (true) {
             val started = System.currentTimeMillis()
             val result = CompletableDeferred<ExportTerminalOutcome>()
-            val runId = ExportWorkRuntime.launch(app, options.format, started) {
+            val runId = ExportWorkRuntime.launchBatch(
+                app, options.format, started, BatchExportStart(1, p.capture.original(p.useDng).name),
+            ) { progress ->
                 try {
                     withContext(ProcessDispatchers.io) { p.capture.start() }
-                    developWork(app, p, settings, options, keepGps, started).also { result.complete(it) }
+                    developWork(app, p, settings, options, keepGps, started, progress).also { result.complete(it) }
                 } catch (failure: Throwable) {
                     result.completeExceptionally(failure)
                     throw failure
@@ -445,18 +456,20 @@ internal object SpCameraDevelop {
             ExportWorkRuntime.state.first { it !is ExportRuntimeState.Running || it.runId != runId }
             val claimed = ExportWorkRuntime.claimFinished(runId)
             if (claimed is ExportTerminalOutcome.Success) claimed.bitmap?.recycle()
-            if (result.isCompleted) {
+            val terminal = if (result.isCompleted) {
                 // Completed: await() returns (or throws) immediately.
-                return try {
+                try {
                     result.await()
                 } catch (failure: CancellationException) {
                     ExportTerminalOutcome.Cancelled(options.format, 0L, System.currentTimeMillis() - started)
                 } catch (failure: Throwable) {
                     ExportTerminalOutcome.Failure(options.format, 0L, System.currentTimeMillis() - started, failure)
                 }
+            } else {
+                // Cancelled before the work began.
+                claimed ?: ExportTerminalOutcome.Cancelled(options.format, 0L, System.currentTimeMillis() - started)
             }
-            // Cancelled before the work began.
-            return claimed ?: ExportTerminalOutcome.Cancelled(options.format, 0L, System.currentTimeMillis() - started)
+            return DevelopResult(runId, terminal)
         }
     }
 
@@ -467,6 +480,7 @@ internal object SpCameraDevelop {
         options: ExportOptions,
         keepGps: Boolean,
         started: Long,
+        progress: BatchExportProgress,
     ): ExportTerminalOutcome {
         val io = ProcessDispatchers.io
         val engine = withContext(io) { EngineHolder.get(app) }
@@ -483,7 +497,7 @@ internal object SpCameraDevelop {
         suspend fun develop(source: BatchExportSource, onDecodeFailure: ((Throwable) -> Unit)? = null) =
             runBatchExport(
                 app, engine, listOf(source), BatchEditSource.OwnEdits { editFor() }, options, keepGps, started,
-                onDecodeFailure = onDecodeFailure, onImageDecoded = ::applyDecodedAspect,
+                progress = progress, onDecodeFailure = onDecodeFailure, onImageDecoded = ::applyDecodedAspect,
             )
         suspend fun developJpeg() = develop(BatchExportSource(jpeg, p.capture.jpeg.name, SourceKind.PHOTO))
 

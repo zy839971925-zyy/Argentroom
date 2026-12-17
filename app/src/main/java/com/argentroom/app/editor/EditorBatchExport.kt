@@ -23,6 +23,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -137,14 +138,12 @@ internal fun startHalfFramePair(
         val started = System.currentTimeMillis()
         val app = ctx.applicationContext
         Diag.i("half-frame pair export start format=${options.format.name}")
-        val launched = ExportWorkRuntime.launch(app, options.format, started) {
-            runHalfFramePairExport(app, e, first, second, options, keepGps, started)
+        val launched = ExportWorkRuntime.launchBatch(
+            app, options.format, started, BatchExportStart(1, first.name, pair = true),
+        ) { progress ->
+            runHalfFramePairExport(app, e, first, second, options, keepGps, started, progress)
         }
-        if (launched == null) {
-            setStatus(ctx.getString(R.string.editor_status_export_running))
-        } else {
-            BatchExportTracker.publish(BatchExportProgress(1, 0, 0, first.name, finished = false, pair = true))
-        }
+        if (launched == null) setStatus(ctx.getString(R.string.editor_status_export_running))
     }
 }
 
@@ -181,16 +180,12 @@ internal fun startBatchExport(
         val started = System.currentTimeMillis()
         val app = ctx.applicationContext
         Diag.i("batch export start: ${sources.size} photos format=${options.format.name}")
-        val launched = ExportWorkRuntime.launch(app, options.format, started) {
-            runBatchExport(app, e, sources, BatchEditSource.SharedLook(look), options, keepGps, started)
+        val launched = ExportWorkRuntime.launchBatch(
+            app, options.format, started, BatchExportStart(sources.size, sources.first().name),
+        ) { progress ->
+            runBatchExport(app, e, sources, BatchEditSource.SharedLook(look), options, keepGps, started, progress)
         }
-        if (launched == null) {
-            setStatus(ctx.getString(R.string.editor_status_export_running))
-        } else {
-            BatchExportTracker.publish(
-                BatchExportProgress(sources.size, 0, 0, sources.first().name, finished = false),
-            )
-        }
+        if (launched == null) setStatus(ctx.getString(R.string.editor_status_export_running))
     }
 }
 
@@ -205,7 +200,10 @@ internal fun BatchExportProgressEffect(
     val batchProgress by BatchExportTracker.state.collectAsStateWithLifecycle()
     // The in-app Cancel. A batch runs unbound, so the editor's export mask (and its Cancel)
     // never shows for it, and the notification may be denied or its channel off.
-    val cancelPrompt = remember { mutableStateOf<Job?>(null) }
+    // StateFlow may conflate finish and the very next run. Never let the first
+    // indefinite action occupy the new job's slot or outlive this editor.
+    val cancelPrompt = remember(batchProgress?.runId) { mutableStateOf<Job?>(null) }
+    DisposableEffect(cancelPrompt) { onDispose { cancelPrompt.value?.cancel() } }
     LaunchedEffect(batchProgress) {
         val p = batchProgress ?: return@LaunchedEffect
         if (!p.finished) {
@@ -216,8 +214,9 @@ internal fun BatchExportProgressEffect(
                     ctx.getString(R.string.editor_status_batch_progress, p.position, p.total)
                 },
             )
-            // Shown again after any other snackbar replaced it.
-            if (cancelPrompt.value?.isActive != true && snackbarHost.currentSnackbarData == null) {
+            // Queue behind a transient message (or an outgoing generation)
+            // rather than dropping the only Stop action for a single photo.
+            if (cancelPrompt.value?.isActive != true) {
                 cancelPrompt.value = scope.launch {
                     val result = snackbarHost.showSnackbar(
                         message = if (p.pair) {
@@ -229,8 +228,7 @@ internal fun BatchExportProgressEffect(
                         duration = SnackbarDuration.Indefinite,
                     )
                     if (result == SnackbarResult.ActionPerformed) {
-                        (ExportWorkRuntime.state.value as? ExportRuntimeState.Running)
-                            ?.let { ExportWorkRuntime.cancel(it.runId) }
+                        BatchExportTracker.cancel(p)
                     }
                 }
             }
@@ -238,6 +236,7 @@ internal fun BatchExportProgressEffect(
         }
         cancelPrompt.value?.cancel()
         cancelPrompt.value = null
+        if (!BatchExportTracker.acknowledge(p)) return@LaunchedEffect
         val message = when {
             p.pair && p.cancelled -> ctx.getString(R.string.editor_snack_pair_cancelled)
             p.pair && p.done == 0 -> ctx.getString(R.string.editor_snack_pair_failed)
@@ -254,6 +253,5 @@ internal fun BatchExportProgressEffect(
             snackbarHost.currentSnackbarData?.dismiss()
             snackbarHost.showSnackbar(message)
         }
-        BatchExportTracker.acknowledge()
     }
 }

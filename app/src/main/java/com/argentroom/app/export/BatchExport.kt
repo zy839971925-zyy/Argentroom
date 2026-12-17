@@ -115,6 +115,8 @@ internal fun ownEditFor(
 
 /** Where a batch is, for the editor's status line and its final snackbar. */
 internal data class BatchExportProgress(
+    /** Captured on admission, never inferred from whichever job is running at tap time. */
+    val runId: Long,
     val total: Int,
     val done: Int,
     val failed: Int,
@@ -128,18 +130,52 @@ internal data class BatchExportProgress(
     val position: Int get() = (done + failed + 1).coerceAtMost(total)
 }
 
+/** Bound only after admission: a rejected request must not replace another job's controls. */
+internal data class BatchExportStart(val total: Int, val first: String, val pair: Boolean = false) {
+    fun bind(runId: Long): BatchExportProgress =
+        BatchExportProgress(runId, total, 0, 0, first, finished = false, pair = pair)
+}
+
 /** Process-wide progress of the one batch that can run at a time. */
 internal object BatchExportTracker {
     private val mutable = MutableStateFlow<BatchExportProgress?>(null)
     val state: StateFlow<BatchExportProgress?> = mutable.asStateFlow()
 
+    /** The admitted worker is the only writer, from launch through publishFinished. */
     fun publish(progress: BatchExportProgress) {
         mutable.value = progress
     }
 
-    /** The UI has shown the final result; forget it. */
-    fun acknowledge() {
-        if (mutable.value?.finished == true) mutable.value = null
+    /** A delayed click may still cancel a later *photo* in this batch, never a later job. */
+    fun cancel(shown: BatchExportProgress): Boolean {
+        val active = mutable.value ?: return false
+        if (shown.finished || active.finished || active.runId != shown.runId) return false
+        // The runtime checks this exact id again under its own lock.
+        return ExportWorkRuntime.cancel(shown.runId)
+    }
+
+    /** An old timeout cannot consume even an identical-looking result with a new id. */
+    fun acknowledge(shown: BatchExportProgress): Boolean =
+        shown.finished && mutable.compareAndSet(shown, null)
+
+    /** The camera may finish decoding its thumbnail long after the export slot was released. */
+    fun acknowledgeCamera(runId: Long): Boolean {
+        val result = mutable.value ?: return false
+        return result.runId == runId && result.total == 1 && !result.pair && acknowledge(result)
+    }
+
+    /** Covers cancellation before dispatch and setup failure. Never overwrite reported counts. */
+    fun settleIfPending(runId: Long, outcome: ExportTerminalOutcome) {
+        val shown = mutable.value ?: return
+        if (shown.runId != runId || shown.finished || outcome is ExportTerminalOutcome.Success) return
+        val cancelled = outcome is ExportTerminalOutcome.Cancelled
+        mutable.compareAndSet(
+            shown,
+            shown.copy(
+                current = null, finished = true, cancelled = cancelled,
+                failed = if (cancelled) shown.failed else shown.total - shown.done,
+            ),
+        )
     }
 }
 
@@ -196,11 +232,13 @@ internal suspend fun runBatchExport(
     options: ExportOptions,
     keepGps: Boolean,
     startedAtMillis: Long,
+    progress: BatchExportProgress,
     onDecodeFailure: ((Throwable) -> Unit)? = null,
     onImageDecoded: ((ParamsState, Float) -> Unit)? = null,
 ): ExportTerminalOutcome {
     require(batchSupports(options)) { "batch export does not support ${options.format}" }
     val total = sources.size
+    check(progress.total == total && !progress.pair)
     val settings = AppSettings.from(context)
     val fastNoise = settings.fastExportNoise
     val fastRender = settings.fastRender
@@ -212,7 +250,7 @@ internal suspend fun runBatchExport(
     try {
         for ((index, source) in sources.withIndex()) {
             currentCoroutineContext().ensureActive()
-            BatchExportTracker.publish(BatchExportProgress(total, done, failed, source.name, finished = false))
+            BatchExportTracker.publish(progress.copy(done = done, failed = failed, current = source.name))
             ExportWorkRuntime.reportBatchPhoto(index, total)
             ExportWorkRuntime.reportStage(ExportStage.SETUP)
             // Set by the writer once the file is in the gallery, so a photo that was published
@@ -243,11 +281,11 @@ internal suspend fun runBatchExport(
             }
         }
         finished = true
-        BatchExportTracker.publish(BatchExportProgress(total, done, failed, null, finished = true))
+        BatchExportTracker.publish(progress.copy(done = done, failed = failed, current = null, finished = true))
     } finally {
         if (!finished) {
             BatchExportTracker.publish(
-                BatchExportProgress(total, done, failed, null, finished = true, cancelled = true),
+                progress.copy(done = done, failed = failed, current = null, finished = true, cancelled = true),
             )
         }
     }

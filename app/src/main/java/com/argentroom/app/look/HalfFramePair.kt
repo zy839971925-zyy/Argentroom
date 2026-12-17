@@ -186,6 +186,7 @@ internal suspend fun runHalfFramePairExport(
     options: ExportOptions,
     keepGps: Boolean,
     startedAtMillis: Long,
+    progress: BatchExportProgress,
 ): ExportTerminalOutcome {
     require(halfFramePairSupports(options)) { "a half-frame pair cannot be written as ${options.format}" }
     val app = context.applicationContext
@@ -193,7 +194,7 @@ internal suspend fun runHalfFramePairExport(
     var committed = false
     var finished = false
     var failure: Throwable? = null
-    BatchExportTracker.publish(BatchExportProgress(1, 0, 0, first.name, finished = false, pair = true))
+    check(progress.pair && progress.total == 1)
     try {
         try {
             published = exportPair(app, engine, first, second, options, keepGps) { uri ->
@@ -209,12 +210,12 @@ internal suspend fun runHalfFramePairExport(
         }
         finished = true
         val done = if (published != null || committed) 1 else 0
-        BatchExportTracker.publish(BatchExportProgress(1, done, 1 - done, null, finished = true, pair = true))
+        BatchExportTracker.publish(progress.copy(done = done, failed = 1 - done, current = null, finished = true))
     } finally {
         if (!finished) {
             val done = if (committed) 1 else 0
             BatchExportTracker.publish(
-                BatchExportProgress(1, done, 0, null, finished = true, cancelled = true, pair = true),
+                progress.copy(done = done, current = null, finished = true, cancelled = true),
             )
         }
     }
