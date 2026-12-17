@@ -27,28 +27,36 @@ class ExportRecoveryUiTest {
     private fun bind(id: String, revoked: Boolean = false) =
         ExportSourceIdentityAuthority.bind("content://gallery/$id", SourceKind.PHOTO, revoked)
 
-    @Test fun justTheLastTapSurvivesThePreview() {
+    @Test fun aSaveOpensImmediatelyAndCancelsQueuedShareDuringPreview() {
         val busy = mutableStateOf(true)
         val owner = bind("A")
         val log = mutableListOf<ExportTap>()
         lateinit var press: (ExportTap) -> Unit
         compose.setContent { press = rememberExportTap(owner, busy, awaitCancel = { false }) { log += it } }
-        for (last in listOf(ExportTap.SHARE, ExportTap.SAVE)) {
-            compose.runOnIdle {
-                busy.value = true
-                press(ExportTap.SAVE)
-                press(ExportTap.SHARE)
-                press(last)
-            }
-            compose.runOnIdle {
-                assertTrue(log.isEmpty())
-                busy.value = false
-            }
-            compose.runOnIdle {
-                assertEquals(listOf(last), log)
-                log.clear()
-            }
+        compose.runOnIdle {
+            press(ExportTap.SHARE)
+            press(ExportTap.SHARE)
+            assertTrue(log.isEmpty())
+            press(ExportTap.SAVE)
+            assertEquals(listOf(ExportTap.SAVE), log)
         }
+        compose.runOnIdle { busy.value = false }
+        compose.runOnIdle { assertEquals(listOf(ExportTap.SAVE), log) }
+    }
+
+    @Test fun shareStillWaitsForThePreview() {
+        val busy = mutableStateOf(true)
+        val owner = bind("A")
+        val log = mutableListOf<ExportTap>()
+        lateinit var press: (ExportTap) -> Unit
+        compose.setContent { press = rememberExportTap(owner, busy, awaitCancel = { false }) { log += it } }
+        compose.runOnIdle {
+            press(ExportTap.SHARE)
+            press(ExportTap.SHARE)
+            assertTrue(log.isEmpty())
+            busy.value = false
+        }
+        compose.runOnIdle { assertEquals(listOf(ExportTap.SHARE), log) }
     }
 
     @Test fun anImmediatePressSupersedesAQueuedShareBeforeTheNextFrame() {
