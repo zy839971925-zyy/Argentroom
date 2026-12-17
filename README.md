@@ -120,6 +120,9 @@ permissions and open one picture with the system picker. The sample screens abov
   metering menu, film exposure with a vertical swipe. The split shutter and the film slip
   mark different events: capture started, then the actual file entered the developer.
   Use the 3/10 second timer for a steady shot. The finder is not a simulated live print.
+- **[Revisit an edit](docs/editing.md#history-and-framing).** Hold Undo to inspect the timeline,
+  including a crop still in progress. Pick an earlier step and use Redo to return. See the
+  [full-width crop measurements](docs/FULL_WIDTH_CROP.md) for the 16:9 example.
 - **Try a film on your photo.** In the phone’s film or paper picker, tap the picture icon
   to [compare the visible choices](docs/films-and-papers.md#try-your-own-frame). These small,
   grain-free previews leave the edit untouched until you choose a card.

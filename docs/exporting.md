@@ -107,6 +107,10 @@ before retrying. [How the times are measured](ANDROID_PIPELINE_CHECKS.md#find-a-
 
 - Use **sRGB** for broad compatibility. A wide-gamut export needs a colour-managed viewer. Check
   both the file's embedded profile and the viewer before judging unexpected shifts.
+- The [community LC preset](COMMUNITY_DISPLAY.md) finishes the image in **encoded
+  sRGB**. A 16-bit encoded-sRGB file still includes that 8-bit display effect;
+  a linear file or a different colour space skips it without erasing the recipe.
+  Return to encoded sRGB to apply it again. The app does not force a colour space.
 - A film edge is part of the engine's rendering. An additional export frame is a separate feature.
   High-bit-depth and scene-linear files skip the bitmap frame; an active engine edge also prevents
   double framing.
