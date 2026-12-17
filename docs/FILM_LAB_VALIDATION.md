@@ -70,6 +70,33 @@ can have different eligible sets. For example, the +7.2° paired result for
 Altitude D uses 3/19, whereas the unpaired +30.7° in the main table uses 18/19.
 No source reflectance tables are included in this strip.
 
+#### 口袋色卡 · Reading this in the editor
+
+在胶片感光曲线中展开「绿色对照」。点上面的五格之一，下面四行会并排显示同一个输入与各自输出，附 sRGB8 值。下方独立的色相统计**不会**跟着取样框变动。负片使用标题标注的固定印片；反转片直扫。它不会读取当前照片、切换模式，或把自定义滤色、相纸、徕卡仿色等编辑叠到样本上。黑白材料和相纸没有这张彩色色卡。
+
+The inspector compares four paths on the **same** synthetic input. The first
+half of each split tile is the input, the second half the model output. No
+transition interpolates the sample values. Use the two printed sRGB8 codes
+rather than sampling a screenshot, particularly on a wide-gamut screen.
+The separate signed plots share a centre-zero axis (±30° for this table).
+The comparison population also has to survive **two diagnostic paths**,
+so the green count need not equal 19 minus the edge count of any one path.
+A low count is a reason for caution, not evidence of a neutral result. A
+median is suppressed below three shared observations. Not a roll measurement,
+not a rendering of your edits and not an automatic recommendation.
+
+After reviewing a new [native export](data/stock-chips.csv), first check the
+updated stock and print routes. Update the reviewed fixture digest in
+`tools/quality/stock_pocket.py` **and** `GreenProofs.kt`. The tool also pins
+the film/print hashes, print filters, upsampling table and fitted observer
+inputs. Changed renderer code still needs a fresh native export; hashes of
+data files cannot certify an implementation. With the reviewed inputs in
+place, use `python3 tools/quality/stock_pocket.py --write` to pack the table,
+or omit `--write` to verify it. Run `python3 tools/quality/test_stock_pocket.py`
+to compare every path and exercise stale data. If either profile in a pair
+has changed, the inspector hides the strip instead of substituting a new
+print or changing the user's recipe.
+
 ### Scene light, camera exposure and print brightness are separate
 
 Changing the camera EV while the print link is on kept the 18% card within

@@ -20,4 +20,19 @@
     <string name="curve_source_c">기술 문서로 범위를 정하고 반응을 추정했습니다. 실제 재료를 측정한 결과가 아닙니다.</string>
     <string name="curve_source_d">설계 실험입니다. 일부 특성은 추론하거나 의도적으로 바꾼 것이며 시판 제품의 실측값이 아닙니다.</string>
     <string name="curve_source_lc">바탕 필름 곡선 · LC 효과 제외</string>
+    <string name="green_title">녹색 비교 · 네 가지 발색</string>
+    <string name="green_open">녹색 비교 열기</string>
+    <string name="green_close">녹색 비교 닫기</string>
+    <string name="green_direct">필름 직접 스캔</string>
+    <string name="green_context">고정 sRGB 색표 · 정밀 · EDR 끔 · LC 없음. 현재 사진이나 필름 실측값이 아닙니다.</string>
+    <string name="green_grey" formatted="false">18% 회색</string>
+    <string name="green_pine">소나무색</string>
+    <string name="green_leaf">잎사귀색</string>
+    <string name="green_emerald">에메랄드색</string>
+    <string name="green_lime">연두색</string>
+    <string name="green_pair">입력 / 출력 · sRGB</string>
+    <string name="green_evidence">공통으로 유효한 녹색: %1$d/19</string>
+    <string name="green_summary">여섯 경로 모두 유효한 녹색에서 원본 대비 색상 이동의 중앙값입니다. 음수는 노랑, 양수는 청록 쪽입니다. 채널 한계에 닿은 수는 위 다섯 색이 아닌 전체 녹색 19개를 기준으로 합니다.</string>
+    <string name="green_missing">공통 녹색이 부족합니다. 채널 한계에 닿은 수는 녹색 19개를 기준으로 합니다.</string>
+    <string name="green_boundaries">한계 도달 %1$d/19</string>
 </resources>

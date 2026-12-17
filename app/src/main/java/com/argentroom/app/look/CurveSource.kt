@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.LocalSpReduceMotion
@@ -53,16 +54,20 @@ data class CurveSource internal constructor(
 ) {
     internal fun matches(id: String, body: String, declaredGrade: String?): Boolean {
         if (id != asset || grade != (declaredGrade ?: "U")) return false
-        // The catalogue also normalizes CRLF. Never normalize JSON structure,
-        // whitespace within values, numeric precision or variant names.
-        val bytes = body.replace("\r\n", "\n").encodeToByteArray()
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest == buildString(64) {
-            val hex = "0123456789abcdef"
-            for (b in hash) {
-                append(hex[b.toInt().ushr(4) and 15])
-                append(hex[b.toInt() and 15])
-            }
+        return digest == curveAssetHash(body)
+    }
+}
+
+internal fun curveAssetHash(body: String): String {
+    // The catalogue also normalizes CRLF. Never normalize JSON structure,
+    // whitespace within values, numeric precision or variant names.
+    val bytes = body.replace("\r\n", "\n").encodeToByteArray()
+    val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+    return buildString(64) {
+        val hex = "0123456789abcdef"
+        for (b in hash) {
+            append(hex[b.toInt().ushr(4) and 15])
+            append(hex[b.toInt() and 15])
         }
     }
 }
@@ -110,8 +115,47 @@ internal object CurveSources {
 /** Evidence is about inputs, not a quality score or a manufacturer's endorsement. */
 @Composable
 internal fun CurveSourceCard(source: CurveSource) {
+    val type = MaterialTheme.typography
+    val colors = MaterialTheme.colorScheme
+    CurveDisclosure(
+        binding = source.digest, tag = "source", subtitleTag = "origin",
+        title = stringResource(R.string.curve_source_title), subtitle = source.family,
+        show = R.string.curve_source_open, hide = R.string.curve_source_close,
+    ) {
+        val note = when (source.grade) {
+            "B" -> R.string.curve_source_b
+            "C" -> R.string.curve_source_c
+            "D" -> R.string.curve_source_d
+            else -> R.string.curve_source_import
+        }
+        Text(stringResource(note), style = type.bodyMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.fillMaxWidth().testTag("curve.confidence"))
+        source.reference?.let {
+            Text(
+                stringResource(R.string.curve_source_reference, it),
+                style = type.bodySmall.copy(textDirection = TextDirection.ContentOrLtr), modifier = Modifier.fillMaxWidth().testTag("curve.reference"),
+            )
+        }
+        Text(
+            source.asset + "\n" + source.revision.take(12) + "  ·  " + source.terms +
+                "\nSHA-256 · " + source.digest.take(12) + "…" + source.digest.takeLast(6),
+            color = colors.onSurfaceVariant, style = type.bodySmall.copy(textDirection = TextDirection.ContentOrLtr), modifier = Modifier.fillMaxWidth().testTag("curve.signature"),
+        )
+    }
+}
+
+@Composable
+internal fun CurveDisclosure(
+    binding: String,
+    tag: String,
+    subtitleTag: String,
+    title: String,
+    subtitle: String,
+    @androidx.annotation.StringRes show: Int,
+    @androidx.annotation.StringRes hide: Int,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     var openKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val open = openKey == source.digest
+    val open = openKey == binding
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val reduce = LocalSpReduceMotion.current
@@ -119,15 +163,15 @@ internal fun CurveSourceCard(source: CurveSource) {
     val angle by animateFloatAsState(
         if (open) 180f else 0f,
         animationSpec = if (reduce) SpMotion.snap() else SpMotion.smooth028(),
-        label = "sourceCard",
+        label = "curveDisclosure",
     )
-    val action = stringResource(if (open) R.string.curve_source_close else R.string.curve_source_open)
+    val action = stringResource(if (open) hide else show)
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(colors.surfaceContainer)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("curve.source")
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("curve.$tag")
                 .semantics { onClick(label = action, action = null) }
                 .spPressable(true) {
-                    openKey = if (open) null else source.digest
+                    openKey = if (open) null else binding
                     touch.select()
                 }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -135,8 +179,8 @@ internal fun CurveSourceCard(source: CurveSource) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.curve_source_title), style = type.labelMedium, color = colors.primary)
-                Text(source.family, style = type.titleSmall, modifier = Modifier.fillMaxWidth().testTag("curve.origin"))
+                Text(title, style = type.labelMedium, color = colors.primary)
+                Text(subtitle, style = type.titleSmall, modifier = Modifier.fillMaxWidth().testTag("curve.$subtitleTag"))
             }
             Icon(
                 SpectraIcons.ChevronDown, null,
@@ -155,24 +199,7 @@ internal fun CurveSourceCard(source: CurveSource) {
                 Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val note = when (source.grade) {
-                    "B" -> R.string.curve_source_b
-                    "C" -> R.string.curve_source_c
-                    "D" -> R.string.curve_source_d
-                    else -> R.string.curve_source_import
-                }
-                Text(stringResource(note), style = type.bodyMedium, modifier = Modifier.fillMaxWidth().testTag("curve.confidence"))
-                source.reference?.let {
-                    Text(
-                        stringResource(R.string.curve_source_reference, it),
-                        style = type.bodySmall, modifier = Modifier.fillMaxWidth().testTag("curve.reference"),
-                    )
-                }
-                Text(
-                    source.asset + "\n" + source.revision.take(12) + "  ·  " + source.terms +
-                        "\nSHA-256 · " + source.digest.take(12) + "…" + source.digest.takeLast(6),
-                    color = colors.onSurfaceVariant, style = type.bodySmall, modifier = Modifier.fillMaxWidth().testTag("curve.signature"),
-                )
+                content()
             }
         }
     }

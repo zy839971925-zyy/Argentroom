@@ -20,4 +20,19 @@
     <string name="curve_source_c">依据技术资料限定范围，再推算响应曲线。不是对实物逐项测量的结果。</string>
     <string name="curve_source_d">这是一项设计实验，部分特性来自推演或主动改动，不是市售材料的实测结果。</string>
     <string name="curve_source_lc">查看基底胶片曲线 · 不含徕卡仿色</string>
+    <string name="green_title">绿色对照 · 四种显色</string>
+    <string name="green_open">展开绿色对照</string>
+    <string name="green_close">收起绿色对照</string>
+    <string name="green_direct">底片直扫</string>
+    <string name="green_context">固定 sRGB 色卡 · 精确模式 · EDR 关 · 不含徕卡仿色。不是当前照片或实拍测量。</string>
+    <string name="green_grey" formatted="false">18% 灰</string>
+    <string name="green_pine">松绿</string>
+    <string name="green_leaf">叶绿</string>
+    <string name="green_emerald">翠绿</string>
+    <string name="green_lime">黄绿</string>
+    <string name="green_pair">输入 / 输出 · sRGB</string>
+    <string name="green_evidence">共同有效的绿色：%1$d/19</string>
+    <string name="green_summary">只取六条测试路径都能比较的绿色，算相对原色的色相偏移中位数。负值偏黄，正值偏青。触边数指全部 19 个绿色中触及通道边界的数量，不是上面的五格。</string>
+    <string name="green_missing">共同样本太少，不显示中位数。触边数是全部 19 个绿色中触及通道边界的数量。</string>
+    <string name="green_boundaries">%1$d/19 触边</string>
 </resources>

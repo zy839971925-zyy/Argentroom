@@ -20,4 +20,19 @@
     <string name="curve_source_c">Les documents techniques fixent les limites. La réponse est modélisée, pas mesurée sur un échantillon.</string>
     <string name="curve_source_d">Étude expérimentale. Certaines propriétés sont déduites ou modifiées à dessein, et non mesurées sur un produit commercial.</string>
     <string name="curve_source_lc">Courbes de la pellicule de base · sans le rendu LC</string>
+    <string name="green_title">Les verts · quatre rendus</string>
+    <string name="green_open">Afficher les verts</string>
+    <string name="green_close">Masquer les verts</string>
+    <string name="green_direct">Scan direct du film</string>
+    <string name="green_context">Nuancier sRGB fixe · Exact · sans EDR ni LC. Ni votre photo, ni une mesure sur film.</string>
+    <string name="green_grey" formatted="false">Gris 18%</string>
+    <string name="green_pine">Pin</string>
+    <string name="green_leaf">Feuille</string>
+    <string name="green_emerald">Émeraude</string>
+    <string name="green_lime">Vert-jaune</string>
+    <string name="green_pair">Entrée / sortie · sRGB</string>
+    <string name="green_evidence">Verts en commun : %1$d/19</string>
+    <string name="green_summary">Écart de teinte médian par rapport à la source pour les verts exploitables sur les six trajets. − vers le jaune, + vers le cyan. Le seuil de canal concerne les 19 verts, pas ces cinq cases.</string>
+    <string name="green_missing">Trop peu de verts communs. Le seuil de canal concerne les 19 verts.</string>
+    <string name="green_boundaries">%1$d/19 au seuil</string>
 </resources>

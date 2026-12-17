@@ -20,4 +20,20 @@
     <string name="curve_source_c">Technical documents set the limits. The response itself is modeled, not measured from a roll.</string>
     <string name="curve_source_d">A design study. Some behaviour is inferred or deliberately changed, not measured on a commercial stock.</string>
     <string name="curve_source_lc">Base film curves · without the LC look</string>
+    <string name="green_title">Greens · four colour paths</string>
+    <string name="green_open">Show green comparisons</string>
+    <string name="green_close">Hide green comparisons</string>
+    <string name="green_direct">Direct film scan</string>
+    <string name="green_context">Fixed sRGB controls · Exact · EDR off · no LC. Neither your edit nor a measurement of film.</string>
+    <string name="green_grey" formatted="false">18% grey</string>
+    <string name="green_pine">Pine</string>
+    <string name="green_leaf">Leaf</string>
+    <string name="green_emerald">Emerald</string>
+    <string name="green_lime">Yellow-green</string>
+    <string name="green_pair">Input / output · sRGB</string>
+    <string name="green_evidence">Greens in common: %1$d/19</string>
+    <string name="green_summary">Median hue shift against the source, using only greens valid on all six test paths. − toward yellow, + toward cyan. Bounds count all 19 greens hitting a channel limit, not these five swatches.</string>
+    <string name="green_missing">Too few common greens for a median. Bounds count all 19 greens hitting a channel limit.</string>
+    <string name="green_boundaries">%1$d/19 at a limit</string>
+    <string name="green_angle" translatable="false">%1$+.1f°</string>
 </resources>

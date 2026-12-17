@@ -20,4 +20,19 @@
     <string name="curve_source_c">Technische Daten geben den Rahmen vor. Die Reaktion wurde modelliert, nicht am Material gemessen.</string>
     <string name="curve_source_d">Designstudie mit teils abgeleiteten oder bewusst veränderten Eigenschaften. Keine Messung eines Handelsprodukts.</string>
     <string name="curve_source_lc">Kurven des Basisfilms · ohne LC-Look</string>
+    <string name="green_title">Grüntöne · vier Farbpfade</string>
+    <string name="green_open">Grünvergleich zeigen</string>
+    <string name="green_close">Grünvergleich ausblenden</string>
+    <string name="green_direct">Direkter Filmscan</string>
+    <string name="green_context">Feste sRGB-Felder · Exakt · EDR aus · ohne LC. Weder dein Foto noch eine Filmmessung.</string>
+    <string name="green_grey" formatted="false">18% Grau</string>
+    <string name="green_pine">Kiefer</string>
+    <string name="green_leaf">Blattgrün</string>
+    <string name="green_emerald">Smaragd</string>
+    <string name="green_lime">Gelbgrün</string>
+    <string name="green_pair">Eingabe / Ausgabe · sRGB</string>
+    <string name="green_evidence">Gemeinsame Grüntöne: %1$d/19</string>
+    <string name="green_summary">Median der Farbtonänderung zum Original für gültige Grüntöne aller sechs Pfade. − zu Gelb, + zu Cyan. Das Kanallimit zählt bei allen 19 Grüntönen, nicht bei den fünf Feldern.</string>
+    <string name="green_missing">Zu wenige gemeinsame Werte. Das Kanallimit wird bei allen 19 Grüntönen gezählt.</string>
+    <string name="green_boundaries">%1$d/19 am Limit</string>
 </resources>

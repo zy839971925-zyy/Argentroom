@@ -6,7 +6,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.argentroom.app.look.*
 import com.argentroom.app.silverphase.LocalSpReduceMotion
@@ -34,6 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 class ProfileCurveInspectorTest {
     @get:Rule(order = 0) val host = ComposeHostActivityRule()
     @get:Rule(order = 1) val compose = createComposeRule()
+    private lateinit var inputMode: InputModeManager
     private val ctx get() = RuntimeEnvironment.getApplication()
     private fun read(id: String) = requireNotNull(loadProfileCurves(ctx, id)) { id }
     private fun tag(name: String) = compose.onNodeWithTag("curve.$name", useUnmergedTree = true)
@@ -41,6 +46,7 @@ class ProfileCurveInspectorTest {
     private fun mount(id: String, scale: Float = 1f, direction: LayoutDirection = LayoutDirection.Ltr) {
         val data = read(id)
         compose.setContent {
+            inputMode = LocalInputModeManager.current
             SpektraTheme(dark = true, dynamicColor = false) {
                 CompositionLocalProvider(
                     LocalDensity provides Density(1f, scale),
@@ -119,6 +125,7 @@ class ProfileCurveInspectorTest {
 
     @Test fun currentAssetsHaveConsistentAxesAndNoPathLookups() {
         val groups = listOf("profiles", "processes")
+        var controls = 0
         for (group in groups) {
             val ids = requireNotNull(ctx.assets.list("spektra/$group"))
                 .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }
@@ -127,6 +134,18 @@ class ProfileCurveInspectorTest {
                 val data = read(id)
                 val source = requireNotNull(data.source) { "Missing binding for $id" }
                 assertEquals(id, source.asset)
+                if (data.stage == "filming" && !data.isMonochrome) {
+                    val chart = requireNotNull(data.greenProof) { "Missing green fixture: $id" }
+                    assertEquals(id, chart.asset)
+                    assertEquals(id, data.profileType == "positive", chart.print == null)
+                    assertEquals(id, 5, chart.source.size)
+                    assertEquals(id, ColourIntent.entries.toList(), chart.paths.map { it.intent })
+                    assertTrue(id, chart.paths.all {
+                        it.chips.size == 5 && (it.angle != null) == (chart.common >= 3) &&
+                            it.bounds in 0..(19 - chart.common)
+                    })
+                    controls++
+                } else assertNull(id, data.greenProof)
                 assertEquals(id, data.proofGrade ?: "U", source.grade)
                 assertEquals(id, 64, source.digest.length)
                 assertEquals(id, (380..780 step 5).map { it.toFloat() }, data.wavelengths)
@@ -141,6 +160,7 @@ class ProfileCurveInspectorTest {
                 }
             }
         }
+        assertEquals(103, controls)
         for (id in listOf("", "none", "../processes/lab_double_x_240s", "lab_2302.json", "a".repeat(129))) {
             assertNull(id, loadProfileCurves(ctx, id))
         }
@@ -158,6 +178,61 @@ class ProfileCurveInspectorTest {
         val short = read("lab_double_x_240s")
         val long = read("lab_double_x_720s")
         assertFalse(short.densityCurves!!.zip(long.densityCurves!!).all { (a,b) -> a.contentEquals(b) })
+    }
+
+    @Test fun switchingTheLoupeChangesThePixelsButNeverRecomputesAOneChipStatistic() {
+        val film = read("cinestill_800t")
+        assertNull(GreenProofs.resolve(ctx, requireNotNull(film.source).copy(digest = "0".repeat(64))))
+        mount("cinestill_800t")
+        tag("green.medium").assertTextContains("2383", substring = true)
+        tag("green").performScrollTo().performClick()
+        tag("green.input.2").assertIsSelected()
+        tag("green.count").assertTextContains("17/19", substring = true)
+        tag("green.stat.CLASSIC").assertTextContains("-12.8°", substring = true)
+            .assertTextContains("2/19", substring = true)
+        tag("green.stat.BALANCED").assertTextContains("0/19", substring = true)
+        fun checkPair(first: Int, last: Int) {
+            val block = tag("green.pair.CLASSIC").performScrollTo()
+            val bitmap = block.captureToImage().asAndroidBitmap()
+            val y = bitmap.height / 2
+            assertEquals(first, bitmap.getPixel(bitmap.width / 4, y) and 0xffffff)
+            assertEquals(last, bitmap.getPixel(bitmap.width * 3 / 4, y) and 0xffffff)
+        }
+        checkPair(0x508b35, 0x647000)
+        for (index in 0..4) tag("green.input.$index")
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        tag("green.input.3").performScrollTo().performClick().assertIsSelected()
+        checkPair(0x35a66e, 0x5c9769)
+        tag("green.value.BALANCED").assertTextEquals("#5C976A")
+        tag("green.stat.CLASSIC").assertTextContains("-12.8°", substring = true)
+        tag("green.value.EXPERIMENT").performScrollTo()
+        proof("green-pairs")
+        tag("green.stat.EXPERIMENT").performScrollTo()
+        proof("green-stats")
+        // After the touch interactions, move into keyboard navigation before requesting
+        // focus on a clickable. Android excludes ordinary clickables in touch mode.
+        compose.runOnIdle { assertTrue(inputMode.requestInputMode(InputMode.Keyboard)) }
+        tag("green.input.0").performScrollTo()
+            .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            .assertIsFocused()
+        tag("green.input.0").performKeyInput { pressKey(Key.Enter) }
+        tag("green.input.0").assertIsSelected()
+        checkPair(0x767676, 0x727373)
+        tag("green").performScrollTo().performClick()
+        tag("green.chip").assertDoesNotExist()
+    }
+
+    @Test fun reversalHasNoPaperAndSmallSampleCountsStayVisibleInRtl() {
+        assertNull(requireNotNull(read("fujifilm_provia_100f").greenProof).print)
+        mount("lab_altitude_d", 1.7f, LayoutDirection.Rtl)
+        tag("green").performScrollTo().performClick()
+        tag("green.input.4").performScrollTo().performClick().assertIsSelected()
+        tag("green.count").assertTextContains("3/19", substring = true)
+        for (key in listOf("medium", "context", "chip", "pair", "count", "summary")) checkText("green.$key")
+        for (path in ColourIntent.entries) {
+            checkText("green.value.${path.name}")
+            checkText("green.stat.${path.name}")
+        }
     }
 
     @Test fun neitherSlopeNorTransmissionInventsMissingData() {

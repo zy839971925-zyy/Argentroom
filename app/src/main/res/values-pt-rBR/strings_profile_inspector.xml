@@ -20,4 +20,19 @@
     <string name="curve_source_c">A documentação técnica define os limites. A resposta foi modelada, não medida no material.</string>
     <string name="curve_source_d">Projeto experimental. Algumas propriedades foram inferidas ou alteradas de propósito, não medidas em um produto comercial.</string>
     <string name="curve_source_lc">Curvas do filme base · sem o efeito LC</string>
+    <string name="green_title">Verdes · quatro caminhos</string>
+    <string name="green_open">Mostrar a comparação</string>
+    <string name="green_close">Ocultar a comparação</string>
+    <string name="green_direct">Digitalização direta</string>
+    <string name="green_context">Amostras sRGB fixas · Exato · sem EDR nem LC. Não são sua foto nem uma medição do filme.</string>
+    <string name="green_grey" formatted="false">Cinza 18%</string>
+    <string name="green_pine">Pinheiro</string>
+    <string name="green_leaf">Folha</string>
+    <string name="green_emerald">Esmeralda</string>
+    <string name="green_lime">Verde-amarelo</string>
+    <string name="green_pair">Entrada / saída · sRGB</string>
+    <string name="green_evidence">Verdes em comum: %1$d/19</string>
+    <string name="green_summary">Mediana da mudança de matiz em relação à origem nos verdes válidos nos seis caminhos. − para amarelo, + para ciano. O limite de canal é contado nos 19 verdes, não nas cinco amostras.</string>
+    <string name="green_missing">Poucos verdes em comum. O limite de canal é contado nos 19 verdes.</string>
+    <string name="green_boundaries">%1$d/19 no limite</string>
 </resources>
