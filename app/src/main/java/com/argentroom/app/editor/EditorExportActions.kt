@@ -18,6 +18,7 @@ import com.argentroom.app.source.*
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
+import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -38,24 +39,30 @@ import kotlinx.coroutines.delay
 internal enum class ExportTap { SAVE, SHARE }
 
 /**
- * One intent, for one exact authorized source. A second tap while the preview
- * settles replaces the first. Neither reopening an editor nor returning to the
- * same URI after reauthorization should resurrect a queued Share.
+ * One intent, for one exact authorized source. Save opens options immediately and
+ * supersedes any queued Share. Reopening a source cannot resurrect an old Share.
  */
 @Composable
 internal fun rememberExportTap(
     owner: ExportSourceIdentity,
     busy: State<Boolean>,
     awaitCancel: suspend (ExportTap) -> Boolean,
+    onSourceUnavailable: () -> Unit = {},
     onReady: (ExportTap) -> Unit,
 ): (ExportTap) -> Unit {
     var pending by remember(owner) { mutableStateOf<ExportTap?>(null) }
     val ready by rememberUpdatedState(onReady)
     val waitForCancel by rememberUpdatedState(awaitCancel)
+    val sourceUnavailable by rememberUpdatedState(onSourceUnavailable)
     fun submit(tap: ExportTap) {
         pending = null
-        if (owner.authorizationRequired || !ExportSourceIdentityAuthority.isCurrentBinding(owner)) return
-        if (busy.value) pending = tap else ready(tap)
+        if (owner.authorizationRequired || !ExportSourceIdentityAuthority.isCurrentBinding(owner)) {
+            sourceUnavailable()
+            return
+        }
+        // Save opens options, not a render. Waiting here makes the toolbar appear dead
+        // while a slow preview computes; only one-tap Share needs to wait for it.
+        if (tap == ExportTap.SHARE && busy.value) pending = tap else ready(tap)
     }
     // Avoid a new read of preview state in the main editor when no tap waits.
     if (pending != null) {
@@ -75,7 +82,42 @@ internal fun rememberExportTap(
             }
         }
     }
-    return ::submit
+    // A capturing local function reference compares equal across different owners
+    // on the JVM. Clickable can then keep the callback for the photo we just left.
+    // Give each binding its own lambda; late gestures still fail the exact-owner check.
+    return remember(owner, busy) { { tap: ExportTap -> submit(tap) } }
+}
+
+@StringRes
+internal fun editorExportBlock(
+    identity: ExportSourceIdentity,
+    uri: String?,
+    sourceAllowed: Boolean,
+    engineReady: Boolean,
+    inFlight: Boolean,
+): Int? = when {
+    !sourceAllowed || identity.authorizationRequired ||
+        identity.uri != uri || !ExportSourceIdentityAuthority.isCurrentBinding(identity) ->
+        R.string.editor_status_source_access_required
+    !engineReady -> R.string.editor_status_initializing
+    inFlight -> R.string.editor_status_export_running
+    else -> null
+}
+
+internal fun requestEditorExportSheet(
+    vm: ExportViewModel,
+    keepGpsAllowed: Boolean,
+    lastUsedPreset: ExportPreset?,
+    @StringRes blocked: Int?,
+    announce: (Int) -> Unit,
+) {
+    if (vm.current.sheetOpen) return
+    if (blocked != null) {
+        announce(blocked)
+        return
+    }
+    vm.respectLocationOptOut(keepGpsAllowed)
+    vm.onAction(ExportAction.OpenWithPreset(lastUsedPreset))
 }
 
 internal class EditorExportActions(
@@ -138,20 +180,26 @@ internal fun rememberEditorExportActions(
             rememberPreset = rememberPreset,
         )
     }
-    fun canOpen() = engine != null && sourceRenderAllowed && !previewBusy &&
-        sourceUri?.toString() == exportSourceIdentity.uri &&
-        ExportSourceIdentityAuthority.isCurrentBinding(exportSourceIdentity) &&
-        !exportVm.current.inFlight && !exportVm.current.sheetOpen
-    fun openExportSheetIfAllowed() {
-        if (canOpen()) {
-            exportVm.respectLocationOptOut(AppSettings.from(ctx).exportKeepGps)
-            exportVm.onAction(ExportAction.OpenWithPreset(exportPresetVm.uiState.value.lastUsedPreset))
-        }
+    fun announce(@StringRes reason: Int) {
+        val message = ctx.getString(reason)
+        status = message
+        scope.showEditorMessage(snackbarHost, message)
     }
+    fun exportBlock() = editorExportBlock(
+        exportSourceIdentity, sourceUri?.toString(), sourceRenderAllowed,
+        engine != null, exportVm.current.inFlight,
+    )
+    fun openExportSheetIfAllowed() = requestEditorExportSheet(
+        exportVm, AppSettings.from(ctx).exportKeepGps,
+        exportPresetVm.uiState.value.lastUsedPreset, exportBlock(), ::announce,
+    )
     // The pill's Share half: send the file just saved if nothing changed since, otherwise
     // export with the last-used choices (no sheet) and share the result when it lands.
     fun shareExportIfAllowed() {
-        if (!canOpen()) return
+        if (exportVm.current.sheetOpen) return
+        exportBlock()?.let { announce(it); return }
+        // The queue calls Share only after the preview settles.
+        if (previewBusy) return
         val presets = exportPresetVm.uiState.value
         val last = exportVm.savedShareOrRequestRender(
             AppSettings.from(ctx).exportKeepGps, presets.lastUsedPreset,
@@ -170,6 +218,7 @@ internal fun rememberEditorExportActions(
     val submit = rememberExportTap(
         owner = exportSourceIdentity,
         busy = previewBusyState,
+        onSourceUnavailable = { announce(R.string.editor_status_source_access_required) },
         awaitCancel = { tap ->
             snackbarHost.showSnackbar(
                 message = ctx.getString(
@@ -200,7 +249,7 @@ internal fun rememberEditorExportActions(
     }
     // Share reads the last-used preset without opening the sheet, so load the presets once.
     LaunchedEffect(exportPresetVm) { exportPresetVm.load() }
-    val openForProbe by rememberUpdatedState(::openExportSheetIfAllowed)
+    val openForProbe by rememberUpdatedState({ openExportSheetIfAllowed() })
     LaunchedEffect(Unit) {
         if (!editorProbe.isArmed()) return@LaunchedEffect
         editorProbe.exportProbeRequests.collect { request ->

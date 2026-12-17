@@ -22,7 +22,7 @@ Choose a film before taking the picture. The camera keeps the negative and a pri
 editable recipe; the finished JPEG is for viewing or sharing. Reopen the camera shot
 to change the film or undo an edit without applying yesterday's look twice. Opening a
 recognised print from the gallery lets you **Edit original** instead of starting over.
-[How it works, including RAW and JPEG](docs/CAMERA_DRIVE.md) · [1.3.9 notes](docs/releases/v1.3.9.md)
+[How it works, including RAW and JPEG](docs/CAMERA_DRIVE.md) · [1.3.10 save fix](docs/releases/v1.3.10.md)
 
 ## One frame, three ways
 
@@ -156,7 +156,7 @@ permissions and open one picture with the system picker. The sample screens abov
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. See the [1.3.9 release notes](docs/releases/v1.3.9.md) for changes and
+with its entry. See the [1.3.10 release notes](docs/releases/v1.3.10.md) for changes and
 the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
 for host-only performance, image comparisons and device checks still needed.
 

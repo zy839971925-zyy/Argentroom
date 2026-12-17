@@ -62,6 +62,21 @@ internal fun startEditorExport(
     setStatus: (String) -> Unit,
     rememberPreset: Boolean = true,
 ) {
+    fun reject(reason: Int) {
+        exportVm.onAction(ExportAction.CloseSheet)
+        if (exportVm.current.shareWhenDone) exportVm.onAction(ExportAction.ShareHandled)
+        val message = ctx.getString(reason)
+        setStatus(message)
+        scope.showEditorMessage(snackbarHost, message)
+    }
+    // A permission answer can arrive after the user leaves this photo. Revalidate
+    // before reading options, marking a preset, or reserving an export slot.
+    if (exportVm.current.inFlight) return // already has this editor's visible progress
+    editorExportBlock(
+        exportSourceIdentity, sourceUri?.toString(), sourceRenderAllowed,
+        engine != null, ExportWorkRuntime.state.value is ExportRuntimeState.Running,
+    )?.let { reject(it); return }
+    val e = requireNotNull(engine) // established by the shared gate above
     val trace = EditorExportTrace { SystemClock.elapsedRealtime() }
     val chosenOptions = exportVm.current.options
     val exportOptions = chosenOptions.resolveFrameDefault(AppSettings.from(ctx).exportFrameSpec)
@@ -73,23 +88,19 @@ internal fun startEditorExport(
             exportPresets.presets.firstOrNull { it.matches(chosenOptions, exportKeepGps) }?.name,
         )
     }
-    if (!sourceRenderAllowed) {
-        exportVm.onAction(ExportAction.CloseSheet)
-        setStatus(ctx.getString(R.string.editor_status_source_access_required))
-        return
-    }
     if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
         ContextCompat.checkSelfPermission(
             ctx,
             android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
         ) != PackageManager.PERMISSION_GRANTED
     ) {
-        runCatching {
+        val launched = runCatching {
             legacyStoragePermission.launch(
                 android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
             )
-        }
-        setStatus(ctx.getString(R.string.editor_status_grant_storage))
+        }.isSuccess
+        if (launched) setStatus(ctx.getString(R.string.editor_status_grant_storage))
+        else reject(R.string.editor_toast_storage_permission)
         return
     }
     if (mediaLocationPermissionMissing()) {
@@ -105,8 +116,7 @@ internal fun startEditorExport(
             )
         }
     }
-    val e = engine
-    if (e != null) {
+    run {
         val outputDescriptor = runCatching {
             exportOptions.outputDescriptor(
                 state.outputColorSpace,
@@ -787,7 +797,7 @@ internal fun startEditorExport(
             }
         }
         if (launched == null) {
-            setStatus(ctx.getString(R.string.editor_status_export_running))
+            reject(R.string.editor_status_export_running)
         } else {
             exportVm.onAction(ExportAction.Running(launched))
             checkpointEditorSession()

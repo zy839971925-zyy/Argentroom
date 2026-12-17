@@ -1,5 +1,11 @@
 # Changelog
 
+## Argentroom v1.3.10 (versionCode 34)
+
+- Fixed a silent Save tap while the editor was rendering its preview. Export options open immediately in the Simple and Pro editors.
+- If an export cannot start because the original is no longer available or another export is running, the editor explains it without reporting a save. Recipes and camera originals are unchanged.
+- [Release notes / 中文说明](docs/releases/v1.3.10.md)
+
 ## Argentroom v1.3.9 (versionCode 33)
 
 - Develop camera captures from the retained original; restore its editable recipe when reopening, and distinguish a verified print from a new image. Inspect saved JPEG pixels rather than enlarging a small thumbnail.

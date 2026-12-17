@@ -1,8 +1,8 @@
-# Argentroom · v1.3.9 发布交接
+# Argentroom · v1.3.10 发布交接
 
 正式安装包以 [GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases) 为准。 目标仓库为 [zy839971925-zyy/Argentroom](https://github.com/zy839971925-zyy/Argentroom)。
-覆盖升级基线为不可变的 [v1.3.8](https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.3.8)，versionCode 32。
-目标 `com.argentroom.app` / `1.3.9` / `33`。保留 [两条署名](NOTICE.md) 和[双语发布说明](docs/releases/v1.3.9.md)。
+覆盖升级基线为不可变的 [v1.3.9](https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.3.9)，versionCode 33。
+目标 `com.argentroom.app` / `1.3.10` / `34`。保留 [两条署名](NOTICE.md) 和[双语发布说明](docs/releases/v1.3.10.md)。
 
 1. **核对来源。** 已在合并后的仓库里无需解压覆盖。若收到带增量 Git bundle 的交接包，
    先按包内说明在干净的官方克隆导入、核验提交与树；bundle 需要上游基线，并非完整 Git 历史。
@@ -12,13 +12,13 @@
    推送触发的 **Build** 只生成测试签名的 ARM64 APK，不能发布。记录已审核的官方 main 完整 SHA。
    在该 SHA 手动运行 [CI](https://github.com/zy839971925-zyy/Argentroom/actions/workflows/ci.yml)；
    通过后手动运行 [Release](https://github.com/zy839971925-zyy/Argentroom/actions/workflows/release.yml)，
-   分支 main、`tag=v1.3.9`、`sign_only=false`、`publish=false`。这是未签名预检，签名和发布任务应跳过。
+   分支 main、`tag=v1.3.10`、`sign_only=false`、`publish=false`。这是未签名预检，签名和发布任务应跳过。
 3. **检查体验与画质。** 先按[实验对照](docs/FILM_LAB_VALIDATION.md)与[内置相机](docs/CAMERA_DRIVE.md)复测。 见[首启与两种界面](docs/STUDIO_STYLES_AND_ACCESS.md)、[800T 片边测试与边界](docs/PERF_EDGE_EXPORT.md)
    和[真机清单](docs/RELEASE_CHECKLIST.md#measure-a-phone)。主机计时不是相册总耗时，模拟器不能证明手机达标。
    区分新增片边测试和非有限输入的既有 sanitizer 诊断，不要标为全面通过。缺真机或其他验收条件要明确报告。
 4. **签署并验证。** 按[受保护环境要求](docs/RELEASE_CHECKLIST.md#protected-environments)核实所有审批与正式密钥，
    仅在获得授权、版本未占用、所有前置检查通过且官方 main 仍等于审核 SHA 时，在该提交创建受保护标签。
-   从 main 再运行 Release：`tag=v1.3.9`、`sign_only=true`、`publish=false`。签名任务需要 `release-signing` 环境批准；
+   从 main 再运行 Release：`tag=v1.3.10`、`sign_only=true`、`publish=false`。签名任务需要 `release-signing` 环境批准；
    必须核对**本轮**候选、运行/尝试编号、产物 ID 与摘要。不要重用预检 APK、在本机重签，或更换证书。
    证书 SHA-256 须为 `9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4`，不是 APK 文件摘要。
    同一个 APK 只能含 arm64-v8a。API 35 运行时须能执行 ARM64，升级安装后回读的 base APK 须与正式包逐字节一致。
