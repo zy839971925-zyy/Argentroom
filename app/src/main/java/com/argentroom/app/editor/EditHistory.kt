@@ -106,28 +106,49 @@ class EditHistory(
      * Undo: returns the snapshot to restore, having moved [current] (the live state the
      * caller passes in) onto the redo stack. Returns null when there is nothing to undo.
      */
-    fun undo(current: EditSnapshot): EditSnapshot? {
-        val prev = removeLast(undoStack) ?: return null
-        redoStack.addLast(current)
-        retainedBytes += current.retainedBytes()
-        while (redoStack.size > cap) removeFirst(redoStack)
-        trimToByteCap(prefer = redoStack)
-        refreshFlags()
-        return prev
-    }
+    fun undo(current: EditSnapshot): EditSnapshot? = moveBy(-1, current)
+
+    fun redo(current: EditSnapshot): EditSnapshot? = moveBy(1, current)
 
     /**
-     * Redo: returns the snapshot to restore, having moved [current] onto the undo stack.
-     * Returns null when there is nothing to redo.
+     * A history pick is one move, not a chain of UI restores. Transfer the
+     * intervening snapshots by reference: their contribution to retained bytes
+     * is unchanged. Do not evict the destination halfway through a long jump
+     * just because the live state is larger than an intermediate frame.
+     *
+     * [pending] holds predecessors of a not-yet-settled edit or crop, oldest
+     * first. Only a real selection installs them and replaces the old future.
      */
-    fun redo(current: EditSnapshot): EditSnapshot? {
-        val next = removeLast(redoStack) ?: return null
-        undoStack.addLast(current)
-        retainedBytes += current.retainedBytes()
-        while (undoStack.size > cap) removeFirst(undoStack)
-        trimToByteCap(prefer = undoStack)
+    internal fun moveBy(
+        steps: Int,
+        current: EditSnapshot,
+        pending: List<EditSnapshot> = emptyList(),
+    ): EditSnapshot? {
+        if (steps == 0 || steps > redoStack.size || steps < -undoStack.size - pending.size) return null
+        if (pending.isNotEmpty()) {
+            if (steps > 0) return null
+            clearStack(redoStack)
+            for (frame in pending) {
+                undoStack.addLast(frame)
+                retainedBytes += frame.retainedBytes()
+            }
+        }
+        val source = if (steps < 0) undoStack else redoStack
+        val destination = if (steps < 0) redoStack else undoStack
+        var cursor = current
+        repeat(kotlin.math.abs(steps)) {
+            destination.addLast(cursor)
+            cursor = source.removeLast()
+        }
+        retainedBytes += current.retainedBytes() - cursor.retainedBytes()
+        while (source.size + destination.size > cap) {
+            // The newest pending states can exceed the history limit by
+            // one or two. Keep the closest neighbours on either side.
+            removeFirst(if (source.size > destination.size) source else destination)
+        }
+        trimToByteCap(prefer = destination)
         refreshFlags()
-        return next
+        return cursor
     }
 
     /** Drop all history (e.g. on a source change). Leaves both stacks empty. */
@@ -179,9 +200,6 @@ class EditHistory(
     private fun removeFirst(stack: ArrayDeque<EditSnapshot>) {
         retainedBytes -= stack.removeFirst().retainedBytes()
     }
-
-    private fun removeLast(stack: ArrayDeque<EditSnapshot>): EditSnapshot? =
-        stack.removeLastOrNull()?.also { retainedBytes -= it.retainedBytes() }
 
     private fun clearStack(stack: ArrayDeque<EditSnapshot>) {
         while (stack.isNotEmpty()) removeFirst(stack)

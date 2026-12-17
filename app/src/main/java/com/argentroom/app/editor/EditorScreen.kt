@@ -564,40 +564,48 @@ internal fun EditorScreen(
     // Snapshot, restore, undo/redo and the settle step live on EditorSession (#452).
     fun snapshotNow(): EditSnapshot = session.snapshot()
 
+    fun onHistoryMove(backward: Boolean) {
+        // Do not expose the preceding photo for Share in the frame before
+        // the export identity watcher observes the restored recipe.
+        if (exportVm.current.done) exportVm.onAction(ExportAction.DismissResult)
+        liveCursorMutated = true
+        previewTick++
+        status = ctx.getString(if (backward) R.string.editor_status_undo else R.string.editor_status_redo)
+    }
+
     fun doUndo() {
+        if (exportVm.current.inFlight) return
         if (discardCropDraft()) {
             status = ctx.getString(R.string.editor_status_undo)
             return
         }
         session.undo() ?: return
-        liveCursorMutated = true
-        previewTick++
-        status = ctx.getString(R.string.editor_status_undo)
+        onHistoryMove(backward = true)
     }
 
     fun doRedo() {
-        // Redo would restore a recipe over a crop draft that never entered history, and the
-        // draft's new adjustments would be lost for good: Redo waits until the draft is committed.
+        if (exportVm.current.inFlight) return
         if (cropDraftRef.value?.touched == true) return
         session.redo() ?: return
-        liveCursorMutated = true
-        previewTick++
-        status = ctx.getString(R.string.editor_status_redo)
+        onHistoryMove(backward = false)
     }
 
-    // Hold Undo: the whole history as a named list (timeline, index of the live state).
     var historySheet by screen.historySheetState
 
-    /** Walks undo or redo from the live state at [from] to timeline index [to]. */
-    fun jumpHistory(from: Int, to: Int) {
+    fun pendingFrame() = cropDraftRef.value?.takeIf { it.touched }?.commit()
+
+    fun openHistory() {
+        if (exportVm.current.inFlight) return
+        historySheet = session.visibleHistory(pendingFrame())
+    }
+
+    fun jumpHistory(timeline: List<EditSnapshot>, from: Int, to: Int) {
+        // A dismissed phone modal can stay composed during its exit transition.
+        if (historySheet?.first !== timeline) return
+        historySheet = null
+        if (exportVm.current.inFlight || !session.selectHistory(timeline, from, to, pendingFrame())) return
         discardCropDraft()
-        var moved = false
-        repeat(from - to) { if (session.undo() != null) moved = true }
-        repeat(to - from) { if (session.redo() != null) moved = true }
-        if (!moved) return
-        liveCursorMutated = true
-        previewTick++
-        status = ctx.getString(if (to < from) R.string.editor_status_undo else R.string.editor_status_redo)
+        onHistoryMove(backward = to < from)
     }
 
     fun captureEditorSessionDocument(): EditorSessionDocument? = buildEditorSessionDocument(
@@ -722,7 +730,7 @@ internal fun EditorScreen(
             EditHistorySheet(
                 timeline = timeline,
                 current = current,
-                onPick = { to -> historySheet = null; jumpHistory(current, to) },
+                onPick = { to -> jumpHistory(timeline, current, to) },
                 onDismiss = { historySheet = null },
             )
         }
@@ -1567,9 +1575,9 @@ internal fun EditorScreen(
         val hasPhoto = preview != null || gpuProxy != null
         val canUndo = !exportInFlight && (editHistory.canUndo || cropDraft?.touched == true)
         val canRedo = !exportInFlight && editHistory.canRedo && cropDraft?.touched != true
-        val hasHistory = !exportInFlight && (editHistory.canUndo || editHistory.canRedo)
+        val hasHistory = canUndo || canRedo
         val showHistory: () -> Unit = {
-            historySheet = historyTimeline(editHistory.snapshotState(), snapshotNow())
+            openHistory()
         }
         val compareAction: () -> Unit = { viewerVm.onAction(EditorViewerAction.ToggleCompare) }
         val peekAction: (Boolean) -> Unit = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) }
@@ -1816,7 +1824,7 @@ internal fun EditorScreen(
                 canRedo = editHistory.canRedo && cropDraft?.touched != true,
                 onUndo = { doUndo() },
                 onRedo = { doRedo() },
-                onShowHistory = { historySheet = historyTimeline(editHistory.snapshotState(), snapshotNow()) },
+                onShowHistory = { openHistory() },
                 onPeekOriginal = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) },
                 fading = interacting,
                 onOpenSource = {
@@ -1995,8 +2003,7 @@ internal fun EditorScreen(
                 ) {
                     (history ?: displayedHistory)?.let { (timeline, current) ->
                         EditHistoryContent(timeline, current) { to ->
-                            historySheet = null
-                            jumpHistory(current, to)
+                            jumpHistory(timeline, current, to)
                         }
                     }
                 }
