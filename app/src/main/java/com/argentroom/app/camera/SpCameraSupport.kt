@@ -10,6 +10,7 @@ import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.export.*
 import com.argentroom.app.settings.*
+import com.argentroom.app.look.LcPreset
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -38,6 +39,27 @@ internal class SpCameraPrefs(context: Context) {
     var film: String?
         get() = p.getString("film", null)
         set(v) = p.edit { putString("film", v) }
+
+    // Only an accepted load reaches here, never a hover, cancelled tap, or a
+    // blocked preset. This is a shelf of IDs, not a list of photographs.
+    val recentLoads: List<String>
+        get() = try {
+            p.getString("recent_loads", "").orEmpty().split(',')
+                .filter { it.isNotBlank() }.distinct().take(12)
+        } catch (_: ClassCastException) {
+            emptyList()
+        }
+
+    fun loaded(id: String) {
+        if (id.isBlank() || ',' in id) return
+        val next = (listOf(id) + recentLoads.filterNot { it == id }).take(12)
+        p.edit {
+            putString("recent_loads", next.joinToString(","))
+            // The LC finish is opt-in for this session, never the startup film.
+            if (id != LcPreset.CARD) putString("film", id)
+        }
+    }
+
     var flash: Int
         get() = p.getInt("flash", ImageCapture.FLASH_MODE_OFF).takeIf {
             it == ImageCapture.FLASH_MODE_OFF || it == ImageCapture.FLASH_MODE_AUTO || it == ImageCapture.FLASH_MODE_ON

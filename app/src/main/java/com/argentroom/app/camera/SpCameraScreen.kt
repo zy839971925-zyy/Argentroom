@@ -118,12 +118,10 @@ import com.argentroom.app.R
 import com.argentroom.app.look.LcPreset
 import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.settings.AppSettings
-import com.argentroom.app.silverphase.SpCatalog
 import com.argentroom.app.silverphase.SpChromeButton
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpMotion
-import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.SpText
 import com.argentroom.app.silverphase.LocalSpReduceMotion
@@ -251,9 +249,10 @@ private fun SpCameraContent(
     // A direct camera open can be the first catalog access of the process.
     // Start the finder without waiting for the asset read + JSON parse. A
     // blank bank cannot enable the shutter or overwrite the preferred film.
-    val films by produceState<List<SpStock>>(emptyList(), app) {
-        value = withContext(ProcessDispatchers.io) { SpCatalog.films(app) }
+    val book by produceState(CameraRollBook(), app) {
+        value = withContext(ProcessDispatchers.io) { CameraRollBook.load(app) }
     }
+    val films = book.films
     var filmId by remember(films) {
         mutableStateOf(if (films.isEmpty()) "" else initialFilm(prefs, AppSettings.from(app).defaultFilmProfile, films))
     }
@@ -471,6 +470,7 @@ private fun SpCameraContent(
     var countdown by remember { mutableIntStateOf(0) }
     var scheduled by remember { mutableStateOf<CameraSaveChoice?>(null) }
     var filmsOpen by remember { mutableStateOf(false) }
+    var recentRolls by remember { mutableStateOf(emptyList<String>()) }
     var draggingEv by remember { mutableStateOf(false) }
     var finder by remember { mutableStateOf(Rect.Zero) }
     var thumb by remember { mutableStateOf(Rect.Zero) }
@@ -726,6 +726,7 @@ private fun SpCameraContent(
                 ) {
                     FilmStrip(
                         films, filmId, filmicLc, adjustable,
+                        favorites = book.favorites, recent = recentRolls,
                         onLook = {
                             if (adjustable) {
                                 if (AppSettings.from(app).defaultOutputColorSpace != com.argentroom.engine.ColorSpace.SRGB) {
@@ -733,6 +734,7 @@ private fun SpCameraContent(
                                 } else {
                                     // Session only: never overwrite the last plain stock.
                                     filmicLc = true
+                                    prefs.loaded(LcPreset.CARD)
                                     feedback.say(R.string.camera_drive_lc_on)
                                     studioTouch.select()
                                 }
@@ -742,7 +744,7 @@ private fun SpCameraContent(
                         if (adjustable) {
                             filmicLc = false
                             filmId = stock.id
-                            prefs.film = stock.id
+                            prefs.loaded(stock.id)
                             studioTouch.select()
                         }
                     }
@@ -774,7 +776,11 @@ private fun SpCameraContent(
                 FilmButton(
                     stock = film,
                     open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation, filmicLc = filmicLc,
-                ) { filmsOpen = !filmsOpen }
+                ) {
+                    // Do not reorder an open shelf out from under a finger.
+                    if (!filmsOpen) recentRolls = prefs.recentLoads
+                    filmsOpen = !filmsOpen
+                }
             },
         )
 

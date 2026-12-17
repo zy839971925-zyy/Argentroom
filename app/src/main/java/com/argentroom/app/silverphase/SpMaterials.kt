@@ -113,8 +113,19 @@ internal object SpCatalog {
 
 /** Favourites and recents persist per device, like the iOS @State seeded per session. */
 internal class SpMaterialMemory(ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("silverphase_materials", Context.MODE_PRIVATE)
-    val favorites = mutableStateListOf<String>().apply { addAll(prefs.getString("fav", "")!!.split(',').filter { it.isNotBlank() }) }
+    companion object {
+        private const val STORE = "silverphase_materials"
+        /** Read-only snapshot for the camera. Favorites can include papers, retired IDs and LC. */
+        fun favoriteIds(ctx: Context): List<String> = try {
+            ctx.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString("fav", "").orEmpty()
+                .split(',').filter { it.isNotBlank() }.distinct()
+        } catch (_: ClassCastException) {
+            emptyList()
+        }
+    }
+
+    private val prefs = ctx.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val favorites = mutableStateListOf<String>().apply { addAll(favoriteIds(ctx)) }
     val recent = mutableStateListOf<String>().apply { addAll(prefs.getString("recent", "")!!.split(',').filter { it.isNotBlank() }) }
     var contactSheet by mutableStateOf(prefs.getBoolean("contact_sheet", true))
         private set

@@ -34,6 +34,7 @@ import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.ComposeHostActivityRule
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.*
+import com.argentroom.app.look.LcPreset
 import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpektraTheme
@@ -85,11 +86,15 @@ class SpCameraBenchUiTest {
         null, null, null,
     )
 
-    private fun mount() {
+    private fun mount(
+        favorites: List<String> = emptyList(),
+        prefs: SpCameraPrefs? = null,
+    ) {
         SpText.bind(app.resources)
         val photo = (proofs?.resolve("source.png")?.takeIf(File::isFile)?.let { BitmapFactory.decodeFile(it.path) }
             ?: Bitmap.createBitmap(90, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.DKGRAY) }).asImageBitmap()
         val stock = SpCatalog.films(app)
+        var recent by mutableStateOf(emptyList<String>())
         compose.setContent {
             SpektraTheme(dark = true, dynamicColor = false) {
                 CompositionLocalProvider(LocalSpReduceMotion provides true) {
@@ -147,10 +152,13 @@ class SpCameraBenchUiTest {
                                 }
                             },
                             strip = {
-                                if (open) FilmStrip(stock, currentFilm, lc, adjustable, onLook = { lc = true }) {
+                                if (open) FilmStrip(
+                                    stock, currentFilm, lc, adjustable, favorites, recent,
+                                    onLook = { lc = true; prefs?.loaded(LcPreset.CARD) },
+                                ) {
                                     currentFilm = it.id
                                     lc = false
-                                    open = false
+                                    prefs?.loaded(it.id)
                                 }
                             },
                             latest = {
@@ -171,7 +179,10 @@ class SpCameraBenchUiTest {
                             film = {
                                 FilmButton(
                                     stock.single { it.id == currentFilm }, open, adjustable, knobRotation, lc,
-                                ) { open = !open }
+                                ) {
+                                    if (!open) recent = prefs?.recentLoads.orEmpty()
+                                    open = !open
+                                }
                             },
                         )
                         if (contact in 0f..1f) ContactDrawing(photo, finder, thumb, Modifier.fillMaxSize()) { contact }
@@ -315,6 +326,74 @@ class SpCameraBenchUiTest {
         compose.runOnIdle { assertFalse(square); assertEquals(full, finder) }
     }
 
+    @Test fun aFavoriteLookCanStandAloneAndLoadingNeverReordersAnOpenCameraRoll() {
+        val prefs = SpCameraPrefs(app)
+        prefs.loaded("cinestill_800t")
+        prefs.loaded("lab_quartz_25")
+        prefs.loaded(LcPreset.CARD)
+        assertEquals("lab_quartz_25", prefs.film)
+        val editor = SpMaterialMemory(app)
+        editor.toggleFavorite("kodak_2383")
+        editor.toggleFavorite(LcPreset.CARD)
+        editor.touch("kodak_2383")
+        val book = CameraRollBook.load(app)
+        mount(book.favorites, prefs)
+        val full = finder
+        val toggle = control(R.string.spcam_choose_film)
+        toggle.performClick()
+        fun tab(id: Int) = compose.onNodeWithText(app.getString(id)).performScrollTo()
+        tab(R.string.sp_filter_favorites).performClick().assertIsSelected()
+        control(R.string.lab_filmic).assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Quartz 25").assertDoesNotExist()
+        val label = requireNotNull(book.films.find { it.id == "cinestill_800t" }).name
+        tab(R.string.sp_filter_recent).performClick().assertIsSelected()
+        val quartz = compose.onNodeWithContentDescription("Quartz 25").assertIsDisplayed()
+        val card = compose.onNodeWithContentDescription(label).assertIsDisplayed()
+        val before = card.fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { adjustable = false }
+        card.assertIsNotEnabled()
+        compose.runOnIdle { adjustable = true }
+        card.performClick().assertIsSelected()
+        control(R.string.lab_filmic).assertIsNotSelected()
+        quartz.assertIsDisplayed()
+        compose.runOnIdle { assertFalse(lc); assertEquals(full, finder) }
+        assertEquals(before.center, card.fetchSemanticsNode().boundsInRoot.center)
+        toggle.performClick()
+        toggle.performClick()
+        tab(R.string.sp_filter_recent).performClick()
+        card.assertIsDisplayed().assertIsSelected()
+        assertTrue(card.fetchSemanticsNode().boundsInRoot.left < quartz.fetchSemanticsNode().boundsInRoot.left)
+        capture("roll-shelf")
+        val restore = SpCameraPrefs(app)
+        assertEquals(listOf("cinestill_800t", LcPreset.CARD, "lab_quartz_25"), restore.recentLoads)
+        assertEquals("cinestill_800t", restore.film)
+        assertEquals(listOf("kodak_2383"), SpMaterialMemory(app).recent.toList())
+        assertEquals(book.favorites, SpMaterialMemory.favoriteIds(app))
+    }
+
+    @Test fun missingBasesUnknownMaterialsAndDuplicatesCannotMasqueradeAsCameraRolls() {
+        val prefs = SpCameraPrefs(app)
+        val films = SpCatalog.films(app)
+        for (film in films.take(17)) prefs.loaded(film.id)
+        assertEquals(films.take(17).takeLast(12).reversed().map { it.id }, SpCameraPrefs(app).recentLoads)
+        assertEquals(0, cameraTabOffset(0, 320, 80, 72))
+        assertEquals(64, cameraTabOffset(0, 320, 280, 104))
+        assertEquals(50, cameraTabOffset(81, 320, 50, 70))
+        assertEquals(47, cameraTabOffset(0, 100, 47, 160))
+        val invalid = listOf("retired", "kodak_2383", "", LcPreset.CARD)
+        val missingBase = cameraRollBanks(films.filterNot { it.id == LcPreset.BASE }, invalid, invalid, true)
+        assertFalse(missingBase.containsKey(R.string.sp_filter_favorites))
+        assertFalse(missingBase.containsKey(R.string.sp_filter_recent))
+        assertTrue(missingBase.values.all { it.look == -1 })
+        val dupes = invalid + listOf("lab_quartz_25", "lab_quartz_25", LcPreset.CARD)
+        val banks = cameraRollBanks(films, dupes, dupes, true)
+        val recent = banks.getValue(R.string.sp_filter_recent)
+        assertEquals(listOf("lab_quartz_25"), recent.films.map { it.id })
+        assertEquals(0, recent.look)
+        assertEquals(1, banks.getValue(R.string.sp_filter_favorites).look)
+        assertTrue(cameraRollBanks(films, dupes, dupes, false).values.all { it.look == -1 })
+    }
+
     @Test fun aShotInFlightCannotShowAnActionableLookOrBankSelector() {
         mount()
         control(R.string.spcam_choose_film).performClick()
@@ -346,6 +425,8 @@ class SpCameraBenchUiTest {
         control(R.string.lab_filmic).assertIsSelected()
         compose.onNodeWithContentDescription("Quartz 25").assertIsNotSelected().performClick()
         compose.runOnIdle { assertFalse(lc); assertEquals(full, finder) }
+        control(R.string.lab_filmic).assertIsNotSelected()
+        control(R.string.spcam_choose_film).performClick()
         control(R.string.lab_filmic).assertDoesNotExist()
         val memo = control(R.string.spcam_choose_film)
         val grip = memo.assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot

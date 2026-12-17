@@ -84,6 +84,17 @@ ID decodes to off. Only shots exposed with LC enabled are pinned to encoded
 sRGB for that development, even if Settings changes before the worker runs.
 No sensor, CameraX preview, original file or device default is recoloured.
 
+### 取景时换卷 · A roll within reach
+
+点快门旁的胶卷盒。**收藏**只显示你在编辑器收藏、且本机相机可以用的胶片和独立预设。相纸不会混进来。**最近**依次列出相机中最近装过的最多 12 款；更换胶卷不会让手指下的卡片突然移位，合上抽屉再打开才刷新。没有可用条目时，相应分类不会占用取景器。选择徕卡仿色仍须满足 sRGB 条件，且不会把下次启动的普通胶片改成 LC。
+
+The drawer reads editor favorites but never edits them. Recent loads are
+kept separately in camera preferences as local stock or preset IDs, not
+photos, locations, or a log of captures. Changing a roll does not rewrite an
+earlier capture, an editor recipe or the editor's history of print materials.
+A missing stock or a missing base for LC is filtered out, never mapped onto
+a different emulsion.
+
 ## Which event drives which frame?
 
 | Event | Visible response | What is still unknown |

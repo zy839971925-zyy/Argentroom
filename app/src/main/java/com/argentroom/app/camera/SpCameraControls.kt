@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -466,30 +469,37 @@ internal val CameraCardCaption = SpDesign.caption.copy(
 @Composable
 internal fun FilmStrip(
     films: List<SpStock>, selectedId: String, filmicLc: Boolean = false, enabled: Boolean = true,
+    favorites: List<String> = emptyList(), recent: List<String> = emptyList(),
     onLook: (() -> Unit)? = null, onPick: (SpStock) -> Unit,
 ) {
     val rail = rememberScrollState()
-    val groups = remember(films) {
-        linkedMapOf(
-            R.string.sp_filter_all to films,
-            R.string.sp_filter_negative to films.filter { !it.isMonochrome && !it.isPositive },
-            R.string.sp_filter_positive to films.filter { !it.isMonochrome && it.isPositive },
-            R.string.sp_filter_mono to films.filter { it.isMonochrome },
-            R.string.sp_filter_experimental to films.filter { it.labGrade != null },
-        ).filterValues { it.isNotEmpty() }
+    val groups = remember(films, favorites, recent, onLook != null) {
+        cameraRollBanks(films, favorites, recent, onLook != null)
     }
     var group by remember(groups) { mutableIntStateOf(R.string.sp_filter_all) }
-    val basePresent = remember(films) { films.any { it.id == LcPreset.BASE && it.isPositive } }
-    // Leave the selected bank in view without intercepting finder gestures.
-    LaunchedEffect(group, rail.maxValue) {
-        if (group == R.string.sp_filter_experimental && rail.maxValue in 1 until Int.MAX_VALUE) {
-            rail.scrollTo(rail.maxValue)
+    val reduce = LocalSpReduceMotion.current
+    val widths = remember(groups) { mutableStateMapOf<Int, Int>() }
+    var viewport by remember { mutableIntStateOf(0) }
+    val gutter = with(LocalDensity.current) { 8.dp.roundToPx() }
+    // A tap near an edge reveals only the missing part of the tab. Never
+    // move the bank during a roll change, fling or finder gesture.
+    LaunchedEffect(group, rail.maxValue, widths.toMap(), viewport) {
+        if (viewport <= 0 || widths.size != groups.size || rail.maxValue !in 1 until Int.MAX_VALUE) {
+            return@LaunchedEffect
+        }
+        val start = groups.keys.takeWhile { it != group }.sumOf { widths.getValue(it) }
+        val span = (widths[group] ?: return@LaunchedEffect) + 2 * gutter
+        val target = cameraTabOffset(rail.value, viewport, start, span)
+        if (rail.value != target) {
+            if (reduce) rail.scrollTo(target) else rail.animateScrollTo(target, SpMotion.easeOut(150))
         }
     }
     val studioTouch = rememberSpHaptics()
-    val reduce = LocalSpReduceMotion.current
     Column {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rail).padding(horizontal = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().onSizeChanged { viewport = it.width }.horizontalScroll(rail)
+                .padding(horizontal = 8.dp),
+        ) {
             for ((id, _) in groups) {
                 val active = id == group
                 val length = animateFloatAsState(
@@ -500,6 +510,7 @@ internal fun FilmStrip(
                 val accent = if (enabled) SpStyle.accent else SpStyle.muted
                 Box(
                     Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
+                        .onSizeChanged { widths[id] = it.width }
                         .spPressable(enabled = enabled, role = Role.Tab) {
                             if (!active) {
                                 group = id
@@ -524,14 +535,11 @@ internal fun FilmStrip(
                 }
             }
         }
-        val bank = groups[group] ?: films
-        val lcIndex = when {
-            !basePresent || onLook == null -> -1
-            group == R.string.sp_filter_experimental -> minOf(1, bank.size)
-            group == R.string.sp_filter_all -> bank.size
-            else -> -1
-        }
-        FilmBank(bank, if (filmicLc) LcPreset.CARD else selectedId, enabled, lcIndex, onLook, onPick)
+        val bank = groups[group] ?: CameraRollBank(films)
+        FilmBank(
+            bank.films, if (filmicLc) LcPreset.CARD else selectedId,
+            enabled, bank.look, onLook, onPick,
+        )
     }
 }
 
