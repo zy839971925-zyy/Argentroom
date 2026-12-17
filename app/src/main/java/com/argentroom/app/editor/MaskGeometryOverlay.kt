@@ -3,7 +3,7 @@
  * Film modeling powered by spektrafilm.
  *
  * A full-screen modal (once mirroring the old crop overlay) to POSITION a mask on the photo instead of dialing
- * Position/Size sliders: drag the radial to move it, drag its right/bottom handle to resize; drag a
+ * Position/Size sliders: drag the radial to move it, drag its exposed axis handles to resize; drag a
  * gradient's endpoints. Because the image fills a Box with the image's aspect ratio, normalized 0..1
  * geometry maps straight to box pixels — alignment is correct by construction (no zoom/pan to track).
  * All the coordinate/hit-test math is the JVM-tested MaskGesture; this file is only the rendering +
@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,8 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -65,6 +64,7 @@ import com.argentroom.app.masks.BoundSemantic
 import com.argentroom.app.masks.Mask
 import com.argentroom.app.masks.MaskComponent
 import com.argentroom.app.masks.MaskGesture
+import com.argentroom.app.silverphase.rememberSpHaptics
 import kotlin.math.roundToInt
 
 /**
@@ -97,6 +97,7 @@ fun MaskGeometryOverlay(
         )
     }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val pulse = rememberSpHaptics()
     val handleRef = remember { mutableStateOf(MaskGesture.Handle.NONE) }
 
     fun confirm() {
@@ -124,9 +125,10 @@ fun MaskGeometryOverlay(
                 Text(
                     stringResource(R.string.tool_mask_geometry_title), color = SpektraBrand.onCanvas,
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(start = 4.dp).semantics { heading() },
+                    modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.weight(1f))
                 val applyLabel = stringResource(R.string.tool_apply)
                 // A filled "Done" button, as in Crop; its accessible name stays "Apply".
                 TextTooltip(applyLabel) {
@@ -162,12 +164,16 @@ fun MaskGeometryOverlay(
                         }
                         .pointerInput(canvasSize) {
                             detectDragGestures(
-                                onDragStart = { pos ->
+                                orientationLock = null,
+                                shouldAwaitTouchSlop = { true },
+                                onDragStart = { down, _, _ ->
+                                    val p = down.position
                                     handleRef.value = MaskGesture.pick(
-                                        shape, pos.x, pos.y, canvasSize.width, canvasSize.height,
+                                        shape, p.x, p.y, canvasSize.width, canvasSize.height,
                                     )
+                                    if (handleRef.value != MaskGesture.Handle.NONE) pulse.select()
                                 },
-                                onDragEnd = { handleRef.value = MaskGesture.Handle.NONE },
+                                onDragEnd = { _ -> handleRef.value = MaskGesture.Handle.NONE },
                                 onDragCancel = { handleRef.value = MaskGesture.Handle.NONE },
                             ) { change, drag ->
                                 change.consume()
@@ -199,30 +205,56 @@ fun MaskGeometryOverlay(
 }
 
 /** Draw the editable shape: a radial ellipse + its center/edge handles, or a gradient axis + endpoints. */
+/**
+ * Eight cubic arcs defined in the mask's own normalized axes, then mapped
+ * to image pixels. A DrawScope.rotate around an oval would only agree with
+ * Radial.alphaAt on a square photograph.
+ */
 private fun DrawScope.drawMaskChrome(shape: MaskComponent) {
-    val w = size.width; val h = size.height
+    val w = size.width
+    val h = size.height
     val line = SpektraBrand.onCanvas
-    val handle = SpektraBrand.maskHandle  // a light accent for the draggable handles
+    val edge = SpektraBrand.scrim.copy(alpha = .83f)
+    fun grip(point: Offset, center: Boolean = false) {
+        val radius = if (center) 3.dp.toPx() else 5.dp.toPx()
+        drawCircle(edge, radius + 1.5.dp.toPx(), point)
+        drawCircle(if (center) line else SpektraBrand.maskHandle, radius, point)
+    }
     when (shape) {
-        is MaskComponent.Radial -> {
-            val cx = shape.cx * w; val cy = shape.cy * h
-            val rx = shape.rx * w; val ry = shape.ry * h
-            drawOval(
-                line, topLeft = Offset(cx - rx, cy - ry), size = Size(2f * rx, 2f * ry),
-                style = Stroke(width = 2.5f),
-            )
-            drawCircle(line, 7f, Offset(cx, cy))                 // center
-            drawCircle(handle, 11f, Offset(cx + rx, cy))         // RX handle (right edge)
-            drawCircle(handle, 11f, Offset(cx, cy + ry))         // RY handle (bottom edge)
+        is MaskComponent.Radial -> with(MaskGesture.Axes(shape)) {
+            fun map(u: Float, v: Float) = Offset(x(u, v) * w, y(u, v) * h)
+            val oval = Path()
+            var u = 1f
+            var v = 0f
+            val p = map(u, v)
+            oval.moveTo(p.x, p.y)
+            // Rotate the unit endpoint by eighth turns. k = 4/3 tan(pi/16).
+            val k = .2652165f
+            repeat(8) {
+                val a = map(u - k * v, v + k * u)
+                val nx = (u - v) * .70710677f
+                val ny = (u + v) * .70710677f
+                val b = map(nx + k * ny, ny - k * nx)
+                val q = map(nx, ny)
+                oval.cubicTo(a.x, a.y, b.x, b.y, q.x, q.y)
+                u = nx
+                v = ny
+            }
+            oval.close()
+            drawPath(oval, edge, style = Stroke(width = 3.dp.toPx()))
+            drawPath(oval, line, style = Stroke(width = 1.25.dp.toPx()))
+            grip(map(0f, 0f), center = true)
+            grip(map(xGrip, 0f))
+            grip(map(0f, yGrip))
         }
         is MaskComponent.Linear -> {
             val p0 = Offset(shape.x0 * w, shape.y0 * h)
             val p1 = Offset(shape.x1 * w, shape.y1 * h)
-            drawLine(line, p0, p1, strokeWidth = 2.5f)
-            drawCircle(handle, 11f, p0)
-            drawCircle(handle, 11f, p1)
+            drawLine(edge, p0, p1, strokeWidth = 3.dp.toPx())
+            drawLine(line, p0, p1, strokeWidth = 1.25.dp.toPx())
+            grip(p0)
+            grip(p1)
         }
-        // An AI selection has no handles; it is shown by the mask overlay itself.
         is MaskComponent.Semantic, is BoundSemantic -> Unit
     }
 }
