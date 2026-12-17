@@ -33,9 +33,12 @@ sealed interface MaskComponent {
      * (smoothstep) transition in between. All coordinates normalized 0..1.
      */
     data class Linear(val x0: Float, val y0: Float, val x1: Float, val y1: Float) : MaskComponent {
+        // Immutable geometry: compute the same axis once, not once per sample.
+        private val dx = x1 - x0
+        private val dy = y1 - y0
+        private val len2 = dx * dx + dy * dy
+
         override fun alphaAt(nx: Float, ny: Float): Float {
-            val dx = x1 - x0; val dy = y1 - y0
-            val len2 = dx * dx + dy * dy
             if (len2 < 1e-9f) return 0f
             // projection of (nx,ny) onto the gradient axis, as a fraction of its length
             val t = ((nx - x0) * dx + (ny - y0) * dy) / len2
@@ -52,22 +55,24 @@ sealed interface MaskComponent {
         val cx: Float, val cy: Float, val rx: Float, val ry: Float,
         val feather: Float = 0.5f, val angleDeg: Float = 0f,
     ) : MaskComponent {
+        // Keep the original Float angle and arithmetic order so that a
+        // rotated hard edge rasterizes identically, including across rows.
+        // The data-class constructor recomputes both coefficients on copy.
+        private val cs = if (angleDeg == 0f) 1f else kotlin.math.cos(-angleDeg * (Math.PI.toFloat() / 180f))
+        private val sn = if (angleDeg == 0f) 0f else kotlin.math.sin(-angleDeg * (Math.PI.toFloat() / 180f))
+        private val softness = feather.coerceIn(1e-3f, 1f)
+
         override fun alphaAt(nx: Float, ny: Float): Float {
-            var dx = nx - cx
-            var dy = ny - cy
+            var dx = nx - cx; var dy = ny - cy
             if (angleDeg != 0f) {
-                // rotate the sample by −angle so the ellipse axes align (matches LR's radial Angle)
-                val r = -angleDeg * (Math.PI.toFloat() / 180f)
-                val cs = kotlin.math.cos(r); val sn = kotlin.math.sin(r)
                 val rx2 = dx * cs - dy * sn; val ry2 = dx * sn + dy * cs
                 dx = rx2; dy = ry2
             }
             val ex = if (rx > 1e-6f) dx / rx else 0f
             val ey = if (ry > 1e-6f) dy / ry else 0f
             val d = kotlin.math.sqrt(ex * ex + ey * ey)   // 0 at center, 1 at the ellipse boundary
-            val f = feather.coerceIn(1e-3f, 1f)
             // full coverage until (1 - feather), then ramp down to 0 at d = 1
-            val t = (1f - d) / f
+            val t = (1f - d) / softness
             return smoothstep(t)
         }
     }
@@ -146,13 +151,18 @@ data class Mask(
         val value: Float = 1f,
     )
 
+    // An unresolved AI selection makes the WHOLE mask inert before
+    // any inversion. Do not cache this on a potentially mutable List.
+    internal fun unresolved(): Boolean = components.any { it.shape is MaskComponent.Semantic }
+
     /** Fold the components at a normalized coordinate → final alpha in [0,1]. */
-    fun alphaAt(nx: Float, ny: Float): Float {
-        // An unresolved AI selection (no segmentation for this photo yet) makes the WHOLE mask inert,
-        // before any inversion: otherwise an inverted semantic component would select everything.
-        if (components.any { it.shape is MaskComponent.Semantic }) return 0f
+    fun alphaAt(nx: Float, ny: Float): Float = if (unresolved()) 0f else resolvedAlphaAt(nx, ny)
+
+    /** Rasterizers check [unresolved] once per row (or whole immutable frame). */
+    internal fun resolvedAlphaAt(nx: Float, ny: Float): Float {
         var a = 0f
-        for (comp in components) {
+        for (index in components.indices) {
+            val comp = components[index]
             var c = comp.shape.alphaAt(nx, ny).coerceIn(0f, 1f)
             if (comp.invert) c = 1f - c                 // crs:MaskInverted (per-component)
             if (comp.value != 1f) c *= comp.value       // crs:MaskValue (per-component strength)
