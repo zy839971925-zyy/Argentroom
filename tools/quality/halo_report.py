@@ -83,6 +83,33 @@ def read(folders, suite):
     return executable, results
 
 
+def outer_fade(rgb):
+    """Diagnostic red excess beyond the first three flat pixels.
+
+    Return the distance between the first falling 90% and 10% crossings
+    after the peak, not a radius. Blank cells mean too little prominence
+    to interpret, or a truncated profile, never an instant fall.
+    """
+    if len(rgb) < 7:
+        return None
+    red = rgb[:, 0] - np.max(rgb[:, 1:], axis=1)
+    excess = np.maximum(0., red - np.median(red[-6:]))
+    flank = excess[excess.argmax():]
+    if flank[0] <= 20.:
+        return None
+
+    def crossing(portion):
+        target = flank[0] * portion
+        hits = np.flatnonzero(flank <= target)
+        if not hits.size:
+            return None
+        i = hits[0]
+        return i - 1 + (flank[i - 1] - target) / (flank[i - 1] - flank[i])
+
+    first, last = crossing(.9), crossing(.1)
+    return None if first is None or last is None else last - first
+
+
 def compare(before, after, suite):
     for name, trial in suite.items():
         source, old, a, foot = before[name]
@@ -97,6 +124,13 @@ def compare(before, after, suite):
                 row[f"{label}_{metric}"] = f"{stats[metric]:.3f}"
         row["max_abs_rgb"] = f"{peak.max():.3f}"
         row["changed_samples"] = np.count_nonzero(peak)
+        x, _, radius = trial.origin
+        edge = x if trial.step else x + radius
+        tail = min(4, edge) + foot + 3
+        row["outer_changed_samples"] = np.count_nonzero(peak[tail:])
+        for key, profile in (("old", a), ("new", b)):
+            span = outer_fade(profile[tail:])
+            row[f"{key}_fade_px"] = "" if span is None else f"{span:.3f}"
         row["source_sha256"] = source
         yield row
 
@@ -107,9 +141,10 @@ def main():
     cli.add_argument("--after", type=Path, nargs="+", required=True)
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--extended", action="store_true")
+    cli.add_argument("--sweep", action="store_true", help="Additional low-strength transitions")
     cli.add_argument("--large", action="store_true")
     args = cli.parse_args()
-    suite = {c.name: c for c in cases(args.extended, args.large)}
+    suite = {c.name: c for c in cases(args.extended, args.large, args.sweep)}
     old_sha, old = read(args.before, suite)
     new_sha, new = read(args.after, suite)
     rows = list(compare(old, new, suite))

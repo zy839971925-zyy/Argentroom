@@ -54,6 +54,7 @@
 #include "runtime/stages/scanning.h"
 #include "runtime/stage_timer.h"
 #include "model/edr_tone_map.h"
+#include "model/color_output.h"
 #endif
 
 namespace {
@@ -620,6 +621,211 @@ void check_cinestill_halo(spk_engine* eng, const std::vector<float>& img, bool n
         spk_set_band_render_limits(0, 0);
     }
 }
+
+// A signed red fringe can have negative blue even after the black notch
+// is removed. At the Adobe power function only, a rescued negative must
+// encode as zero, without swallowing unrelated out-of-domain samples.
+// Width 67 forces the recovery bits to straddle rows and the last word.
+bool reflection_adobe(const char* assets) {
+    auto paper = spk::load_profile_file(std::string(assets) + "/profiles/kodak_2383.json");
+    auto viewing = spk::require_viewing_illuminant(paper.viewing_illuminant);
+    const double identity[][9] = {{}, {1.,0.,0., 0.,1.,0., 0.,0.,1.}};
+    viewing.xyz_to_rgb = identity;
+    paper.resolved_viewing_illuminant = &viewing;
+    spk::ScanningParams p;
+    p.scan_film = false;
+    p.output_color_space = SPK_CS_ADOBE_RGB;
+    p.unsharp_sigma = p.unsharp_amount = 0.7f;
+    p.output_cctf_encoding = true;
+    p.reflection_weight = 1.;
+    constexpr int n = 67;
+    std::vector<float> grid(n*n*3, 1.f), out(grid.size());
+    for (int i = 0; i < n*n; ++i) {
+        const int x = i % n;
+        if (x >= 29 && x != n-2) {
+            grid[i*3] = .12307f;
+            grid[i*3+1] = .00979f;
+            grid[i*3+2] = -.00139f;
+        }
+    }
+    p.xyz_in = grid.data();
+    for (bool fast : {false, true}) {
+        p.fast_spatial = fast;
+        for (bool edr : {false, true}) {
+            p.edr = edr ? &paper.edr_tone_map : nullptr;
+            spk::scan(paper, p, grid.data(), n, n, out.data());
+            for (int y = 0; y < n; ++y) {
+                const auto* row = out.data() + 3*y*n;
+                for (int x : {29, n-1}) {
+                    const float* v = row + x*3;
+                    if (!(v[0] > .05f && v[0] <= 1.f && v[1] >= 0.f && v[1] <= 1.f && v[2] == 0.f)) {
+                        std::printf("K Adobe fast=%d edr=%d at %d,%d: %.5g %.5g %.5g\n",
+                                    fast, edr, x, y, v[0], v[1], v[2]);
+                        return false;
+                    }
+                }
+                // The unlit negative blue follows the existing parity oracle.
+                if (!std::isnan(row[40*3+2])) return false;
+            }
+        }
+    }
+    return true;
+}
+
+// In the five-row physical-edge tail, a 2px tap beyond the frame must
+// not reflect onto an off-axis lamp for one orientation but not the other.
+// Inject known linear triples in place of the XYZ transform; keep the real
+// 2383 EDR table and scanner. Exercise both rims and worker stripe edges.
+bool reflection_axes(const char* assets) {
+    auto paper = spk::load_profile_file(std::string(assets) + "/profiles/kodak_2383.json");
+    auto viewing = spk::require_viewing_illuminant(paper.viewing_illuminant);
+    const double identity[][9] = {{1.,0.,0., 0.,1.,0., 0.,0.,1.}};
+    viewing.xyz_to_rgb = identity;
+    paper.resolved_viewing_illuminant = &viewing;
+    spk::ScanningParams p;
+    p.scan_film = false;
+    p.unsharp_sigma = p.unsharp_amount = 0.7f;
+    p.fast_spatial = true;
+    p.output_cctf_encoding = false;
+    p.deferred_edge_cctf = true;
+    p.edr = &paper.edr_tone_map;
+    p.reflection_weight = 1.;
+    constexpr int n = 67;
+    std::vector<float> grid(n*n*3, .072f), out(grid.size()), copy(grid), rotated(grid);
+    for (int y : {0, 32, n-1}) {
+        const int a = (y*n+2)*3;
+        const int b = ((y == n-1 ? y-1 : y+1)*n+4)*3;
+        grid[a] = .045f; grid[a+1] = .006f; grid[a+2] = .004f;
+        grid[b] = grid[b+1] = grid[b+2] = 1.f;
+    }
+    const auto flip = [](int i) { return (i%n)*n + i/n; };
+    for (int i=0; i<n*n; ++i)
+        for (int c=0; c<3; ++c) copy[flip(i)*3+c] = grid[i*3+c];
+    const auto before = spk::edge_work().deferred;
+    p.xyz_in = grid.data();
+    spk::scan(paper, p, grid.data(), n, n, out.data());
+    p.xyz_in = copy.data();
+    spk::scan(paper, p, copy.data(), n, n, rotated.data());
+    if (spk::edge_work().deferred != before + 2) return false;
+    for (int i=0; i<n*n; ++i) {
+        for (int c=0; c<3; ++c) {
+            const float a = out[i*3+c], b = rotated[flip(i)*3+c];
+            if (!std::isfinite(a) || !std::isfinite(b) || std::abs(a-b) > 1.e-6f) {
+                std::printf("K axis (%d,%d) channel %d: %.8g vs %.8g\n", i%n, i/n, c, a, b);
+                return false;
+            }
+        }
+    }
+    return out[(n+4)*3] > .5f;
+}
+
+// A frame average hides a one-pixel black ring. Inspect the first three
+// *dark-side* samples of a known linear-light edge, not a downscaled tile.
+// In 800T / 2383 the scanner sent sample 1 to zero while sample 2 was
+// still red (~77/255). The same defect can occur at 4 EV under lower light.
+void check_reflection_edge(spk_engine* eng) {
+    constexpr int cx = 246, cy = kH / 2, radius = 31;
+    const size_t rim = (static_cast<size_t>(cy) * kW + cx + radius + 1) * 3;
+    std::vector<float> rgb(static_cast<size_t>(kW) * kH * 3, .003f);
+    spk_image in{rgb.data(), kW, kH, SPK_CS_PROPHOTO};
+    auto lamp = [&](float level) {
+        for (int y = -radius; y <= radius; ++y)
+            for (int x = -radius; x <= radius; ++x)
+                if (x*x + y*y <= radius*radius)
+                    for (int c = 0; c < 3; ++c)
+                        rgb[3*((cy + y)*kW + cx + x) + c] = level;
+    };
+    spk_params p{};
+    spk_default_params(&p);
+    p.film_profile = "cinestill_800t";
+    p.print_profile = "kodak_2383";
+    p.auto_exposure = p.input_cctf_decoding = 0;
+    p.exposure_compensation_ev = 0.f;
+    p.extended_dynamic_range = p.output_cctf_encoding = 1;
+    p.output_color_space = SPK_CS_SRGB;
+    p.gpu_export = SPK_GPU_EXPORT_OFF;
+    p.gpu_preview = 0;
+    p.preview_max_size = kW;
+    p.disable_buffer_memos = 1;
+    p.grain_active = p.glare_active = p.print_glare_active = 0;
+    p.halation_active = 1;
+    p.halation_boost_ev = .6f;
+    p.halation_boost_range = .35f;
+    p.halation_protect_ev = 3.5f;
+    auto response = [&](int route, float ev, float amount) {
+        p.fast_render = route != 0;
+        p.halation_headroom_ev = ev;
+        p.halation_halation_amount = amount;
+        spk_image out{};
+        const auto rc = route == 2 ? spk_simulate_preview(eng, &in, &p, &out)
+                                   : spk_simulate(eng, &in, &p, &out);
+        std::vector<float> samples;
+        if (rc == SPK_OK && out.data && out.width == kW && out.height == kH) {
+            samples.assign(out.data + rim, out.data + rim + 9);
+        } else {
+            check(false, "K complete scan response at the requested resolution");
+        }
+        if (out.data) spk_image_free(&out);
+        return samples;
+    };
+    lamp(1.f);
+    for (int route = 0; route < 3; ++route) {
+        const auto a = response(route, 0.f, 1.f);
+        if (a.empty()) return;
+        std::printf("     K 800T route %d: %.1f %.1f %.1f\n",
+                    route, a[0]*255, a[3]*255, a[6]*255);
+        check(a[0] > .25f && a[0] < .55f && a[0] + .01f > a[3] && a[3] + .01f > a[6] &&
+                  a[3] - .5f*(a[4] + a[5]) > .16f, "K no dark seam; red shoulder survives");
+    }
+    // At low strength an absolute threshold can move a dark contour one
+    // pixel rather than fixing it. Require a visible fade and no second dip.
+    const auto faint = response(1, 0.f, .20f);
+    const auto soft = response(1, 0.f, .36f);
+    if (faint.empty() || soft.empty()) return;
+    check(faint[0] > .06f && faint[0] < soft[0] && soft[0] < .32f,
+          "K low-strength reflection fades before the unsharp threshold");
+    check(soft[3] > .055f && soft[0] > soft[3] && soft[3] > soft[6],
+          "K no second dark tap on a weak 800T edge");
+    const auto high = response(1, 4.f, 1.f);
+    const auto zero = response(1, 0.f, 0.f);
+    if (high.empty() || zero.empty()) return;
+    check(zero == response(1, 4.f, 0.f), "K zero reflection disables highlight headroom");
+    check(high[0] > .75f && high[0] < .98f && high[3] > .65f && zero[3] < .03f,
+          "K headroom still brightens a clipped lamp");
+    lamp(.2f);
+    const auto dim = response(1, 4.f, .25f);
+    if (dim.empty()) return;
+    check(dim[3] > .055f && dim[0] > dim[3] && dim[3] > dim[6],
+          "K no second dark tap at low strength and 4 EV");
+    const auto low = response(1, 4.f, 1.f);
+    if (!low.empty()) {
+        std::printf("     K 800T 4EV, low source: %.1f %.1f %.1f\n",
+                    low[0]*255, low[3]*255, low[6]*255);
+        check(low[0] >= low[3] - .03f && low[3] > .28f, "K no 4 EV low-source red reversal");
+    }
+
+    // A real coloured edge can trigger the same scanner undershoot with
+    // reflection OFF. The first slider step must not resurrect it at full
+    // brightness. Linear sRGB (1, .125, 0) * .22 in the ProPhoto input.
+    for (size_t i = 0; i < rgb.size(); i += 3) {
+        rgb[i]     = .22f * (.5290825f + .125f * .3303437f);
+        rgb[i + 1] = .22f * (.0982640f + .125f * .8734031f);
+        rgb[i + 2] = .22f * (.0167029f + .125f * .1176946f);
+    }
+    lamp(1.f);
+    const auto taps_close = [](const std::vector<float>& a, const std::vector<float>& b) {
+        if (a.size() != 9 || b.size() != a.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (!(std::abs(a[i] - b[i]) < .016f)) return false;
+        return true;
+    };
+    const auto off = response(1, 0.f, 0.f);
+    check(taps_close(off, response(1, 0.f, .01f)), "K no orange flash at 1% reflection");
+    p.halation_halation_spatial_scale = 0.f;
+    const auto small = response(1, 0.f, 1.f);
+    p.halation_halation_spatial_scale = .01f;
+    check(taps_close(small, response(1, 0.f, 1.f)), "K no orange flash at 1% size");
+}
 #endif
 
 bool reference_toolchain() {
@@ -743,6 +949,9 @@ int main(int argc, char** argv) {
     check_edr_scan(argv[1], "kodak_2383", 0.55f);  // CineStill Night preset
     check_cinestill_halo(eng, img, false);
     check_cinestill_halo(eng, img, true);
+    check_reflection_edge(eng);
+    check(reflection_adobe(argv[1]), "K Adobe power domain is bounded only for recovered scanner rims");
+    check(reflection_axes(argv[1]), "K scanner rim support agrees on transpose, including frame and stripe boundaries");
     check_positive_scan(argv[1], "kodak_ektachrome_100", true);
     check_positive_scan(argv[1], "fujifilm_provia_100f", false);
     check_positive_scan(argv[1], "fujifilm_velvia_100", false);

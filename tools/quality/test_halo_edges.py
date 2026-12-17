@@ -22,6 +22,19 @@ class HaloTests(unittest.TestCase):
         self.assertEqual((len(quick), len(extended), len(all_names)), (23, 71, 75))
         self.assertTrue(quick < extended < set(all_names))
 
+    def test_sweep_is_disjoint_and_changes_only_strength_within_each_leg(self):
+        all_cases = list(chart.cases(True, True, True))
+        self.assertEqual(len(set(c.name for c in all_cases)), 115)
+        samples = [c for c in all_cases if c.name.startswith("weak")]
+        self.assertEqual(len(samples), 40)
+        for ev, level in ((0, 1.), (4, .2)):
+            leg = [c for c in samples if c.ev == ev]
+            self.assertEqual(len(leg), 20)
+            self.assertIn(20, [c.amount for c in leg])
+            self.assertTrue(all(a.amount < b.amount for a, b in zip(leg, leg[1:])))
+            for c in leg:
+                self.assertEqual(c, chart.Case(c.name, ev=ev, level=level, amount=c.amount))
+
     def test_ramp_foot_reaches_flat_ground(self):
         for ramp in (0., .007, .035, .08):
             trial = chart.Case("edge", ramp=ramp)
@@ -66,6 +79,24 @@ class HaloTests(unittest.TestCase):
 
     def read(self):
         return report.read([self.d], self.suite)[1]
+
+    def test_fade_is_not_a_radius_and_faint_tails_are_not_zero_width(self):
+        profile = np.tile([30., 40., 50.], (21, 1))
+        profile[:11, 0] += np.arange(100., -1., -10.)
+        self.assertAlmostEqual(report.outer_fade(profile), 8.)
+        self.assertIsNone(report.outer_fade(profile * .1))
+        self.assertIsNone(report.outer_fade(profile[:6]))
+
+    def test_outer_excludes_only_the_first_three_flat_samples(self):
+        source, stats, rgb, foot = self.read()["off"]
+        target = chart.Case("on", width=96, ev=0)
+        changed = rgb.copy()
+        changed[5:9, 0] += 120.
+        before = {"on": (source, stats, rgb, foot)}
+        after = {"on": (source, stats, changed, foot)}
+        out = list(report.compare(before, after, {"on": target}))[0]
+        self.assertEqual(out["changed_samples"], 4)
+        self.assertEqual(out["outer_changed_samples"], 1)
 
     def test_same_control_matches(self):
         values = self.read()

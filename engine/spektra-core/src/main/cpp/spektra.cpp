@@ -1085,6 +1085,19 @@ void digest_user_halation_preset(spk::FilmingParams& fparams, const spk::Profile
     fparams.halation.back_reflection = false;
 }
 
+double scanned_reflection_weight(const spk::HalationParams& h) {
+    if (!h.active || !h.back_reflection ||
+        !(h.halation_amount > 0. && h.halation_spatial_scale > 0.)) return 0.;
+    // A saturated red surface can already be present beside a lamp when
+    // the reflection is OFF. A Boolean switch would suddenly reveal its
+    // sharpened shadow at 1% strength. Fade over the first quarter of a
+    // unit in both controls, with a fourth-order start before the display
+    // transfer. Normal settings (including the full default) remain at 1.
+    const double t = std::min(1., 4. * std::min(h.halation_amount, h.halation_spatial_scale));
+    const double k = t * t * (3. - 2. * t);
+    return k * k;
+}
+
 void apply_user_halation(spk::HalationParams& h, const spk_params* p) {
     h.boost_ev = p->halation_boost_ev;
     h.boost_range = p->halation_boost_range;
@@ -2789,6 +2802,7 @@ spk_status run_scan_film(spk_engine* eng, const spk_image* in, const spk_params*
     // 6) scan(): density_cmy -> display RGB (output_color_space, CCTF per params).
     spk::ScanningParams sparams;
     sparams.scan_film = true;
+    if (halation_on) sparams.reflection_weight = scanned_reflection_weight(fparams.halation);
     // The app requests Fast GPU export even on a CPU-only device. Preserve
     // Exact, explicit non-GPU reference renders, preview (gpu_export=0),
     // taps and LUT bakes (allow_gpu_scan=0). scan() still tries GPU first.
@@ -3310,6 +3324,7 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // The same object is reused unchanged by the CPU fallback below.
     spk::ScanningParams sparams = build_print_scanning_params(
         eng, p, print_stochastic, bw_corr);
+    if (print_halation_on) sparams.reflection_weight = scanned_reflection_weight(fparams.halation);
     if (band) sparams.glare_seed = static_cast<uint64_t>(band->index);
     // Silverphase Highlight Expansion: the paper's own measured table, never a
     // borrowed one -- a silver paper (no table, Silverphase gates it off) and a

@@ -52,7 +52,7 @@ class Case:
         return round(w * self.centre), h // 2, round(w * self.radius)
 
 
-def cases(extended=False, large=False):
+def cases(extended=False, large=False, sweep=False):
     for ev in (0, 1, 4):
         for sharp in (0, 1):
             yield Case(f"ev{ev}-usm{sharp}", ev=ev, sharpen=sharp)
@@ -82,6 +82,13 @@ def cases(extended=False, large=False):
                     yield Case(f"w{width}-{ev}-usm{sharp}", width=width, ev=ev, sharpen=sharp)
             for ramp in (.007, .035, .08):
                 yield Case(f"ramp{ramp}-{ev}", ramp=ramp, ev=ev)
+    if sweep:
+        # Probe activation continuously enough to catch the notch migrating
+        # from the first flat pixel to the second as strength rises. Keep
+        # the clipped and headroom cases at different *fixed* lamp levels.
+        for ev, level in ((0, 1.), (4, .2)):
+            for pct in (5, 8, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 34, 36):
+                yield Case(f"weak{pct}-{ev}", ev=ev, level=level, amount=pct)
     if large:
         for width in (4096, 6144):
             for ev in (0, 4):
@@ -152,10 +159,11 @@ def main():
     cli.add_argument("out", type=Path, help="Fresh directory")
     cli.add_argument("--probe", type=Path, help="Optional prebuilt halo_profile")
     cli.add_argument("--extended", action="store_true")
+    cli.add_argument("--sweep", action="store_true", help="Additional low-strength transitions")
     cli.add_argument("--large", action="store_true", help="Additional 4K and 6K Fast tests")
     cli.add_argument("--select", nargs="+", help="Explicit case names within this suite")
     args = cli.parse_args()
-    suite = list(cases(args.extended, args.large))
+    suite = list(cases(args.extended, args.large, args.sweep))
     if args.select:
         suite = [case for case in suite if case.name in args.select]
         fm.require(len(suite) == len(set(args.select)), "Unknown case")
