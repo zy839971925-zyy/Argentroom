@@ -196,7 +196,13 @@ internal class CropDraft(
 
     fun drag(handle: Handle, dx: Float, dy: Float) {
         val next = applyDrag(rect, handle, dx, dy, lockedAspect, imgW, imgH)
-        if (next != rect) {
+        // Projecting a clamped corner can change the final float bit.
+        // Do not turn a stationary crop into an undo step.
+        if (kotlin.math.abs(next.left - rect.left) > 1e-6f ||
+            kotlin.math.abs(next.top - rect.top) > 1e-6f ||
+            kotlin.math.abs(next.right - rect.right) > 1e-6f ||
+            kotlin.math.abs(next.bottom - rect.bottom) > 1e-6f
+        ) {
             rect = next
             touched = true
         }
@@ -319,12 +325,12 @@ internal fun CropCanvas(
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // The handle grabbed at drag-start. Mutated from the gesture callbacks, never read during
     // composition.
-    val handleRef = remember { mutableStateOf(Handle.NONE) }
+    val handleRef = remember(draft, canvasSize) { mutableStateOf(Handle.NONE) }
     // The rule-of-thirds grid shows while a handle is held, as in every phone crop tool.
-    var dragging by remember { mutableStateOf(false) }
+    var dragging by remember(draft, canvasSize) { mutableStateOf(false) }
     // Mouse/trackpad (DeX, ChromeOS, desktop windows): the handle under the cursor, so the
     // cursor shows what a drag from here will do, like any desktop crop tool.
-    var hoverHandle by remember { mutableStateOf(Handle.NONE) }
+    var hoverHandle by remember(draft, canvasSize) { mutableStateOf(Handle.NONE) }
     val canvasDesc = stringResource(R.string.tool_crop_canvas_desc)
     val resetLabel = stringResource(R.string.tool_crop_reset)
 
@@ -351,7 +357,7 @@ internal fun CropCanvas(
                         CustomAccessibilityAction(resetLabel) { draft.reset(); true },
                     )
                 }
-                .pointerInput(canvasSize) {
+                .pointerInput(draft, canvasSize) {
                     val tol = 24.dp.toPx()
                     awaitPointerEventScope {
                         while (true) {
@@ -368,14 +374,17 @@ internal fun CropCanvas(
                 }
                 .pointerHoverIcon(PointerIcon(cropCursorType(hoverHandle)))
                 .pointerInput(draft, canvasSize) {
-                    // 24 dp either side of an edge = a 48 dp grab band (the Material touch target).
+                    // Resolve the handle at contact, not at the later position
+                    // that crosses touch slop and may already be on another edge.
                     val tol = 24.dp.toPx()
                     detectDragGestures(
-                        onDragStart = { pos ->
-                            handleRef.value = pickHandle(draft.rect, pos, canvasSize, tol)
+                        orientationLock = null,
+                        shouldAwaitTouchSlop = { true },
+                        onDragStart = { down, _, _ ->
+                            handleRef.value = pickHandle(draft.rect, down.position, canvasSize, tol)
                             dragging = true
                         },
-                        onDragEnd = { handleRef.value = Handle.NONE; dragging = false },
+                        onDragEnd = { _ -> handleRef.value = Handle.NONE; dragging = false },
                         onDragCancel = { handleRef.value = Handle.NONE; dragging = false },
                     ) { change, drag ->
                         change.consume()
@@ -535,7 +544,11 @@ private fun CropToolButton(
     }
 }
 
-internal enum class Handle { NONE, MOVE, TL, TR, BL, BR, L, R, T, B }
+internal enum class Handle(val xSign: Int, val ySign: Int) {
+    NONE(0, 0), MOVE(0, 0),
+    TL(-1, -1), TR(1, -1), BL(-1, 1), BR(1, 1),
+    L(-1, 0), R(1, 0), T(0, -1), B(0, 1),
+}
 
 /** The platform mouse cursor (android.view.PointerIcon type) for hovering a crop [handle]. */
 internal fun cropCursorType(handle: Handle): Int = when (handle) {
@@ -554,31 +567,31 @@ private fun resolveAspect(a: CropAspect, portrait: Boolean, imageAspect: Float):
     else -> a.ratio(portrait)
 }
 
-/** Hit-test which handle a press at [pos] (pixels in [canvas]) grabbed, within [tol] px of an edge. */
-private fun pickHandle(rect: Rect, pos: Offset, canvas: IntSize, tol: Float): Handle {
-    if (canvas.width == 0 || canvas.height == 0) return Handle.MOVE
-    val w = canvas.width.toFloat()
-    val h = canvas.height.toFloat()
-    val lx = rect.left * w; val rx = rect.right * w
-    val ty = rect.top * h; val by = rect.bottom * h
-    fun near(a: Float, b: Float) = kotlin.math.abs(a - b) <= tol
-    val nl = near(pos.x, lx); val nr = near(pos.x, rx)
-    val nt = near(pos.y, ty); val nb = near(pos.y, by)
-    return when {
-        nl && nt -> Handle.TL
-        nr && nt -> Handle.TR
-        nl && nb -> Handle.BL
-        nr && nb -> Handle.BR
-        nl -> Handle.L
-        nr -> Handle.R
-        nt -> Handle.T
-        nb -> Handle.B
-        pos.x in lx..rx && pos.y in ty..by -> Handle.MOVE
-        else -> Handle.MOVE
+/** Hit the actual edge nearest the first touch. Keep a central movement
+ * lane on narrow frames, with the full allowance outside each edge. */
+internal fun pickHandle(rect: Rect, pos: Offset, canvas: IntSize, tol: Float): Handle {
+    if (canvas.width <= 0 || canvas.height <= 0) return Handle.MOVE
+    val l = rect.left * canvas.width
+    val r = rect.right * canvas.width
+    val t = rect.top * canvas.height
+    val b = rect.bottom * canvas.height
+    if (pos.x !in l - tol..r + tol || pos.y !in t - tol..b + tol) return Handle.MOVE
+
+    fun side(p: Float, lo: Float, hi: Float): Int {
+        val inside = minOf(tol, (hi - lo) / 3f)
+        return when {
+            p <= lo + inside -> -1
+            p >= hi - inside -> 1
+            else -> 0
+        }
     }
+    val x = side(pos.x, l, r)
+    val y = side(pos.y, t, b)
+    return Handle.entries.first { it != Handle.NONE && it.xSign == x && it.ySign == y }
 }
 
-/** Apply a normalized drag (dx, dy in 0..1) to [rect] for the active [handle]. */
+private const val MIN_CROP_SPAN = .05f
+
 private fun applyDrag(
     rect: Rect,
     handle: Handle,
@@ -588,35 +601,42 @@ private fun applyDrag(
     imgW: Float,
     imgH: Float,
 ): Rect {
-    val minSize = 0.05f
-    var l = rect.left; var t = rect.top; var r = rect.right; var b = rect.bottom
-    when (handle) {
-        Handle.MOVE -> {
-            val w = r - l; val h = b - t
-            l = (l + dx).coerceIn(0f, 1f - w); r = l + w
-            t = (t + dy).coerceIn(0f, 1f - h); b = t + h
-        }
-        Handle.L -> l = (l + dx).coerceIn(0f, r - minSize)
-        Handle.R -> r = (r + dx).coerceIn(l + minSize, 1f)
-        Handle.T -> t = (t + dy).coerceIn(0f, b - minSize)
-        Handle.B -> b = (b + dy).coerceIn(t + minSize, 1f)
-        Handle.TL -> { l = (l + dx).coerceIn(0f, r - minSize); t = (t + dy).coerceIn(0f, b - minSize) }
-        Handle.TR -> { r = (r + dx).coerceIn(l + minSize, 1f); t = (t + dy).coerceIn(0f, b - minSize) }
-        Handle.BL -> { l = (l + dx).coerceIn(0f, r - minSize); b = (b + dy).coerceIn(t + minSize, 1f) }
-        Handle.BR -> { r = (r + dx).coerceIn(l + minSize, 1f); b = (b + dy).coerceIn(t + minSize, 1f) }
-        Handle.NONE -> {}
+    if (!dx.isFinite() || !dy.isFinite() || handle == Handle.NONE) return rect
+    if (handle == Handle.MOVE) {
+        return rect.translate(
+            dx.coerceIn(-rect.left, 1f - rect.right),
+            dy.coerceIn(-rect.top, 1f - rect.bottom),
+        )
     }
-    var out = Rect(l, t, r, b)
-    if (lockedAspect != null && handle != Handle.MOVE && handle != Handle.NONE) {
-        out = constrainToAspect(out, lockedAspect, imgW, imgH, anchor = handle)
-    }
-    return out
+    val x = handle.xSign
+    val y = handle.ySign
+    if ((x == 0 || dx == 0f) && (y == 0 || dy == 0f)) return rect
+    val requested = Rect(
+        if (x < 0) rect.left + dx else rect.left,
+        if (y < 0) rect.top + dy else rect.top,
+        if (x > 0) rect.right + dx else rect.right,
+        if (y > 0) rect.bottom + dy else rect.bottom,
+    )
+    if (lockedAspect != null) return constrainToAspect(requested, lockedAspect, imgW, imgH, handle)
+
+    // The stored crop is relative to the long side. A valid crop may
+    // span less than 5% after rotation. Never force it larger on touch,
+    // and never pass an inverted interval to coerceIn near a corner.
+    val minW = minOf(MIN_CROP_SPAN, rect.width)
+    val minH = minOf(MIN_CROP_SPAN, rect.height)
+    return Rect(
+        if (x < 0) requested.left.coerceIn(0f, max(rect.left, rect.right - minW)) else rect.left,
+        if (y < 0) requested.top.coerceIn(0f, max(rect.top, rect.bottom - minH)) else rect.top,
+        if (x > 0) requested.right.coerceIn(minOf(rect.right, rect.left + minW), 1f) else rect.right,
+        if (y > 0) requested.bottom.coerceIn(minOf(rect.bottom, rect.top + minH), 1f) else rect.bottom,
+    )
 }
 
 /**
- * Re-fit [rect] to a target display aspect ratio (W:H in *pixels*). Because the
- * rectangle is stored in normalized image coords, the pixel aspect of the box is
- * (w * imgW) / (h * imgH); we adjust height to satisfy it, keeping it in bounds.
+ * A side follows its own axis and keeps the opposite midpoint in place.
+ * For a corner, project the proposed diagonal onto the locked ratio in
+ * IMAGE PIXELS (not fractions of differently sized axes). The opposite
+ * corner stays fixed, even if the finger crosses it or leaves the photo.
  */
 internal fun constrainToAspect(
     rect: Rect,
@@ -625,33 +645,37 @@ internal fun constrainToAspect(
     imgH: Float,
     anchor: Handle = Handle.BR,
 ): Rect {
-    val w = rect.right - rect.left
-    // desired normalized height so the pixel aspect (w*imgW)/(nh*imgH) == aspect.
-    // NOT clamped to 1 yet: clamping first hid an overflow from the availH check below
-    // whenever the fixed edge was the image's top (availH == 1), so a full-frame crop on a
-    // landscape photo ignored 1:1 or any portrait lock and stayed at the photo's own aspect.
-    var nh = (w * imgW / aspect) / imgH
-    var nw = w
-    // The corner OPPOSITE the dragged handle stays fixed and the box grows toward the
-    // handle: a left/top edge drag keeps the right/bottom edge, and vice versa. (The old
-    // code always kept the top-left corner, so TL/TR drags moved the wrong edges.)
-    val leftFixed = anchor != Handle.TL && anchor != Handle.BL && anchor != Handle.L
-    val topFixed = anchor != Handle.TL && anchor != Handle.TR && anchor != Handle.T
-    // Clamp the height to the room past the fixed edge, shrinking width to keep the aspect.
-    val availH = (if (topFixed) 1f - rect.top else rect.bottom).coerceAtLeast(0.05f)
-    if (nh > availH) {
-        nh = availH
-        nw = ((nh * imgH * aspect) / imgW).coerceIn(0.05f, 1f)
+    val x = anchor.xSign
+    val y = anchor.ySign
+    if (x == 0 && y == 0) return rect
+    val pivotX = when (x) { -1 -> rect.right; 1 -> rect.left; else -> rect.center.x }
+    val pivotY = when (y) { -1 -> rect.bottom; 1 -> rect.top; else -> rect.center.y }
+    fun room(p: Float, sign: Int) = when (sign) {
+        -1 -> p
+        1 -> 1f - p
+        else -> 2f * minOf(p, 1f - p)
     }
-    nh = nh.coerceIn(0.05f, 1f)
-    var l = if (leftFixed) rect.left else rect.right - nw
-    var t = if (topFixed) rect.top else rect.bottom - nh
-    // Shift back into [0,1] without resizing.
-    if (l < 0f) l = 0f
-    if (t < 0f) t = 0f
-    if (l + nw > 1f) l = (1f - nw).coerceAtLeast(0f)
-    if (t + nh > 1f) t = (1f - nh).coerceAtLeast(0f)
-    return Rect(l, t, (l + nw).coerceAtMost(1f), (t + nh).coerceAtMost(1f))
+
+    // Solve for a single span, then clamp it once. Clamping both axes
+    // independently silently broke panoramic ratios near the minimum.
+    val slope = aspect.toDouble() * imgH / imgW
+    val wantedH = when {
+        x == 0 -> rect.height.toDouble()
+        y == 0 -> rect.width / slope
+        else -> (rect.width.toDouble() * imgW * aspect + rect.height.toDouble() * imgH) /
+            ((1.0 + aspect.toDouble() * aspect) * imgH)
+    }
+    val maxH = minOf(room(pivotX, x) / slope, room(pivotY, y).toDouble())
+    val minH = minOf(maxH, max(MIN_CROP_SPAN.toDouble(), MIN_CROP_SPAN / slope))
+    val height = wantedH.coerceIn(minH, maxH)
+    val h = height.toFloat()
+    val w = (height * slope).toFloat()
+    return Rect(
+        (pivotX - if (x < 0) w else if (x == 0) w * .5f else 0f).coerceAtLeast(0f),
+        (pivotY - if (y < 0) h else if (y == 0) h * .5f else 0f).coerceAtLeast(0f),
+        (pivotX + if (x > 0) w else if (x == 0) w * .5f else 0f).coerceAtMost(1f),
+        (pivotY + if (y > 0) h else if (y == 0) h * .5f else 0f).coerceAtMost(1f),
+    )
 }
 
 /**
@@ -668,7 +692,7 @@ internal fun largestCenteredAspect(rect: Rect, aspect: Float, imgW: Float, imgH:
     var nh = (imgW / aspect) / imgH
     if (nh > 1f) {
         nh = 1f
-        nw = ((imgH * aspect) / imgW).coerceIn(0.05f, 1f)
+        nw = ((imgH * aspect) / imgW).coerceAtMost(1f)
     }
     val cx = (rect.left + rect.right) / 2f
     val cy = (rect.top + rect.bottom) / 2f
