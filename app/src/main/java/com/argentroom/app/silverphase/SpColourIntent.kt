@@ -89,7 +89,7 @@ internal fun SpAmberNotice(host: SpEditorHost) {
 private fun SpLabDisplay(selected: Boolean, enabled: Boolean, supported: Boolean, change: (Boolean) -> Unit) {
     if (!selected) return
     val view = LocalView.current
-    SpHelp(spS(if (supported) R.string.lab_filmic_active else R.string.lab_filmic_inactive))
+    SpHelp(spS(if (supported) R.string.lab_filmic_info else R.string.lab_filmic_inactive))
     SpTextAction(spS(R.string.lab_remove_lc), enabled, SpStyle.accent) {
         change(false)
         SpHaptics.select(view)

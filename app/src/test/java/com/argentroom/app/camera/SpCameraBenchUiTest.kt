@@ -312,7 +312,9 @@ class SpCameraBenchUiTest {
         mount()
         control(R.string.spcam_choose_film).performClick()
         val group = compose.onNodeWithText(app.getString(R.string.sp_filter_experimental))
-        group.performScrollTo().performClick()
+        group.performScrollTo().performClick().assertIsSelected()
+        val bounds = group.fetchSemanticsNode().touchBoundsInRoot
+        assertTrue("Film Lab tab: $bounds", bounds.width >= 47.5f && bounds.height >= 47.5f)
         compose.runOnIdle { adjustable = false }
         group.assertIsNotEnabled()
         control(R.string.lab_filmic).assertIsNotEnabled().assertIsNotSelected()

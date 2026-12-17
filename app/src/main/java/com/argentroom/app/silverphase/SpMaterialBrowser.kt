@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -131,7 +132,7 @@ internal fun SpMaterialList(
                 SpMaterialFilter.RECENT -> lc.key in recent
                 else -> false
             }
-            val results = if (showPreset && lc != null && lcMatches(lc.title, words)) {
+            val results = if (showPreset && lcMatches(lc.title, words)) {
                 matches.toMutableList().apply {
                     // First contact row in Lab, after all native profiles in All.
                     add(if (filter == SpMaterialFilter.EXPERIMENTAL) minOf(1, size) else size, lc)
@@ -486,15 +487,19 @@ private fun MaterialTile(
         .testTag("material." + item.key)
     val cover: @Composable () -> Unit = {
         val artwork = if (sheet) Modifier.fillMaxWidth() else Modifier.width(artWidth)
-        Box(artwork.aspectRatio(SpDesign.materialArtworkAspect).clip(RoundedCornerShape(7.dp))) {
-            SpCover(item.cover, item.glyph, Modifier.fillMaxSize(), reqWidth = artWidth)
-            if (photo != null) SpContactProof(photo)
-            if (!sheet) SelectedMark(active, Modifier.align(Alignment.TopStart).padding(3.dp))
+        Box(artwork.aspectRatio(SpDesign.materialArtworkAspect)) {
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp))) {
+                SpCover(item.cover, item.glyph, Modifier.fillMaxSize(), reqWidth = artWidth)
+                if (photo != null) SpContactProof(photo)
+            }
+            // Put the tick in the frame, not over the first letters of a
+            // manufacturer. The same corner works on a stacked large-type card.
+            SelectedMark(active, Modifier.align(Alignment.TopStart).offset(x = (-7).dp, y = (-7).dp))
         }
     }
     val title: @Composable () -> Unit = {
         Text(
-            item.title, style = SpDesign.sectionTitle, color = if (enabled) SpStyle.primary else SpStyle.secondary,
+            item.title, style = SpDesign.sectionTitle.copy(lineBreak = LineBreak.Heading), color = if (enabled) SpStyle.primary else SpStyle.secondary,
             maxLines = 3, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -508,7 +513,9 @@ private fun MaterialTile(
             Text(grade, style = SpDesign.help, color = SpStyle.accent)
             Text(medium.joinToString(" · "), style = SpDesign.help, color = SpStyle.secondary)
         } else {
-            Text(metadata, style = SpDesign.help, color = SpStyle.secondary)
+            val line = if (sheet && enabled && item.key == LcPreset.CARD)
+                metadata.replaceFirst(" · ", "\n") else metadata
+            Text(line, style = SpDesign.help.copy(lineBreak = LineBreak.Heading), color = SpStyle.secondary)
         }
     }
 
@@ -551,7 +558,6 @@ private fun MaterialTile(
                 }
             }
         }
-        if (sheet) SelectedMark(active, Modifier.align(Alignment.TopStart).padding(2.dp))
         // Independent 48dp sibling, not a nested clickable: the star never applies a look.
         if (onFavorite != null) {
             val label = spS(R.string.sp_item_desc, action, item.title)
@@ -579,8 +585,8 @@ private fun MaterialTile(
 @Composable
 private fun SelectedMark(active: Boolean, modifier: Modifier) {
     SpPopIn(active, modifier) {
-        Box(Modifier.size(19.dp).background(SpStyle.accent, CircleShape), contentAlignment = Alignment.Center) {
-            SpGlyphIcon(SpGlyph.CHECK, SpStyle.ink, Modifier.size(13.dp))
+        Box(Modifier.size(15.dp).background(SpStyle.accent, CircleShape), contentAlignment = Alignment.Center) {
+            SpGlyphIcon(SpGlyph.CHECK, SpStyle.ink, Modifier.size(11.dp))
         }
     }
 }

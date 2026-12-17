@@ -58,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -84,7 +86,10 @@ import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
-import com.argentroom.app.silverphase.spBrowserSelection
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpHaptics
+import com.argentroom.app.silverphase.spBrowserSelectionAnimated
+import com.argentroom.app.silverphase.spPressable
 import com.argentroom.app.silverphase.spChromeSurface
 import com.argentroom.app.silverphase.spClickable
 import kotlin.math.max
@@ -481,18 +486,40 @@ internal fun FilmStrip(
             rail.scrollTo(rail.maxValue)
         }
     }
+    val view = LocalView.current
+    val reduce = LocalSpReduceMotion.current
     Column {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(Modifier.weight(1f).horizontalScroll(rail)) {
-                for ((id, _) in groups) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rail).padding(horizontal = 8.dp)) {
+            for ((id, _) in groups) {
+                val active = id == group
+                val length = animateFloatAsState(
+                    if (active) 1f else 0f,
+                    if (reduce) SpMotion.snap() else SpMotion.easeOut(175),
+                    label = "bankIndex",
+                )
+                val accent = if (enabled) SpStyle.accent else SpStyle.muted
+                Box(
+                    Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
+                        .spPressable(enabled = enabled, role = Role.Tab) {
+                            if (!active) {
+                                group = id
+                                SpHaptics.select(view)
+                            }
+                        }
+                        .semantics { selected = active }
+                        .drawBehind {
+                            val radius = 10.dp.toPx() * length.value
+                            val y = size.height - 3.dp.toPx()
+                            if (radius > 0f) drawLine(
+                                accent, Offset(center.x - radius, y), Offset(center.x + radius, y),
+                                2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            )
+                        }.padding(horizontal = 11.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        stringResource(id),
-                        style = SpDesign.label, color = if (id == group) SpStyle.accent else SpStyle.secondaryText,
-                        modifier = Modifier.spClickable(enabled = enabled, role = Role.Tab) { group = id }
-                            .semantics { selected = id == group }.padding(horizontal = 11.dp, vertical = 13.dp),
+                        stringResource(id), style = SpDesign.label,
+                        color = if (active) accent else if (enabled) SpStyle.secondaryText else SpStyle.muted,
                     )
                 }
             }
@@ -542,8 +569,8 @@ private fun FilmBank(
                 Modifier
                     .width(104.dp)
                     .heightIn(min = SpDesign.cardHeight)
-                    .spBrowserSelection(selected)
-                    .spClickable(enabled = enabled, role = Role.RadioButton) {
+                    .spBrowserSelectionAnimated(selected)
+                    .spPressable(enabled = enabled, role = Role.RadioButton) {
                         if (!selected) {
                             if (stock == null) onLook?.invoke() else onPick(stock)
                         }
