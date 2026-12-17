@@ -65,8 +65,15 @@ See the [output contract](../app/src/main/java/com/argentroom/app/export/OutputD
 
 For formats with size controls, **Full** preserves the source resolution after crop. Other choices
 limit the long edge to 4096, 2048, 1024 pixels or a custom number. A limit does not enlarge a small
-image. Full-resolution high-bit-depth outputs skip bitmap resizing. A frame can change the final
-canvas dimensions.
+image. **Custom** accepts a maximum long edge of 256–16,384 pixels. Clearing the field means
+**Full**, not 256 pixels. For positive numbers outside the range, check the effective limit
+shown under the field before saving. A frame can change the canvas size but fits within the
+limit. High-bit-depth formats skip this resize and keep the choice for when you switch back.
+
+This is a limit on the **saved file**, not on the size processed by the film engine. For
+example, choosing 4096 pixels for a 6000-pixel photo does not ask the engine to work at
+4096. On a fresh render the final resize follows the film simulation. A crop may allow
+processing only part of the input; a cached result may skip rendering entirely.
 
 Fast is the default render route. **Settings → Export → Exact export** uses a slower reference
 route for exports; the interactive preview stays on Fast. Changing format or reducing the output

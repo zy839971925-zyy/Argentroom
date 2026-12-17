@@ -137,6 +137,10 @@ fun ExportSheet(
     // it. LocalResources is the lint-approved read and, unlike LocalContext.current.getString,
     // recomposes when the configuration changes (locale, font scale).
     val resources = LocalResources.current
+    // This is the delivery contract used by single photos, pairs and the
+    // library. Do not estimate an engine size from this cap or the preview.
+    val outputEdge = options.targetLongEdge()
+    val customSize = options.size == ExportSize.CUSTOM
     ExportSheetFrame(inSheet, onDismiss) {
         Column(
             modifier = Modifier
@@ -183,11 +187,18 @@ fun ExportSheet(
                     )
                     val summary = buildList {
                         add(resources.getString(options.format.labelRes()))
-                        if (!options.format.isHighBitDepth()) add(resources.getString(options.size.labelRes))
+                        if (!options.format.isHighBitDepth()) {
+                            add(when {
+                                !customSize -> resources.getString(options.size.labelRes)
+                                outputEdge == null -> resources.getString(R.string.tool_export_size_full)
+                                else -> resources.getString(R.string.export_edge_cap, outputEdge)
+                            })
+                        }
                         if (!isSceneLinear && !manyPhotos) add(resources.getString(colorSpace.labelRes()))
                     }.joinToString(" · ")
                     Text(
                         summary,
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_size_summary"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -339,7 +350,7 @@ fun ExportSheet(
                     display = { resources.getString(it.labelRes) },
                     onSelect = { onOptionsChange(options.copy(size = it)) },
                 )
-                if (options.size == ExportSize.CUSTOM) {
+                if (customSize) {
                     OutlinedTextField(
                         value = if (options.customLongEdge <= 0) "" else options.customLongEdge.toString(),
                         onValueChange = { v ->
@@ -348,16 +359,34 @@ fun ExportSheet(
                         label = { Text(stringResource(R.string.tool_export_long_edge)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_long_edge"),
                     )
                     Text(
                         stringResource(
-                            R.string.tool_export_custom_clamp,
+                            if (outputEdge == null) R.string.export_edge_empty else R.string.tool_export_custom_clamp,
                             ExportOptions.MIN_CUSTOM_EDGE,
                             ExportOptions.MAX_CUSTOM_EDGE,
                         ),
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_custom_rule").semantics {
+                            if (outputEdge == null) liveRegion = LiveRegionMode.Polite
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (outputEdge == null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (outputEdge != null) {
+                    val clamped = customSize && outputEdge != options.customLongEdge
+                    // A preset can carry an out-of-range value, too. Tell the user
+                    // what the writer will use without rewriting a half-typed value.
+                    Text(
+                        stringResource(R.string.export_edge_after_render, outputEdge),
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_output_cap").semantics {
+                            if (clamped) liveRegion = LiveRegionMode.Polite
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (clamped) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 // Output sharpening: applied after the resize, so it belongs with Dimensions and

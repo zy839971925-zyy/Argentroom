@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_edge_cap">出力の長辺 ≤ %1$d px</string>
+    <string name="export_edge_empty">空欄ではフルサイズで保存します。出力の長辺を制限するには %1$d〜%2$d px を入力してください。</string>
+    <string name="export_edge_after_render">出力の長辺は最大 %1$d px。処理サイズの上限ではありません。再処理する場合はフィルムシミュレーションの後で必要に応じて縮小します。</string>
+</resources>
