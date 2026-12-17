@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -290,7 +289,7 @@ private fun DrawScope.drawEmblem(label: Label, lines: List<Path>) = with(label) 
  * stamp and a localised TalkBack label even when other text is enlarged. */
 @Composable
 internal fun SpLabSwitch(active: Boolean, modifier: Modifier, onToggle: () -> Unit) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val title = spS(R.string.lab_group)
     val reduce = LocalSpReduceMotion.current
     val plate = animateColorAsState(
@@ -303,7 +302,7 @@ internal fun SpLabSwitch(active: Boolean, modifier: Modifier, onToggle: () -> Un
     )
     Box(
         modifier.spPressable(role = Role.Checkbox, pressedScale = .96f) {
-            SpHaptics.select(view)
+            studioTouch.select()
             onToggle()
         }.testTag("materials.lab").semantics {
             contentDescription = title

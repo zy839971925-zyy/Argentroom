@@ -7,6 +7,10 @@ import com.argentroom.app.render.*
 import com.argentroom.app.settings.*
 import com.argentroom.app.update.*
 import com.argentroom.app.ui.SpektraTheme
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -104,6 +108,24 @@ class SettingsScreenUiTest {
         compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
         click(R.string.export_darkroom_animation)
         assertEquals(listOf(SettingsAction.SetDarkroomAnimation(false)), calls.settings)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h540dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun touchAndMotionAreIndependentEvenOnACompactScreen() {
+        val calls = show(base.copy(reduceMotion = true, hapticsEnabled = false))
+        click(R.string.studio_pulses)
+        click(R.string.studio_motion)
+        compose.onNodeWithText(str(R.string.studio_motion_paused)).performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(SettingsAction.SetHaptics(true), SettingsAction.SetReduceMotion(false)), calls.settings)
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+            val dir = java.io.File("build/reports/desk-proofs").apply { mkdirs() }
+            dir.resolve("settings-feedback.png").outputStream().use {
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
     }
 
     @Test fun glassOffersOpacityAndOneTapBackIntoPermissionReview() {

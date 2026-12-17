@@ -28,6 +28,7 @@
  */
 package com.argentroom.app.camera
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -121,12 +122,11 @@ import com.argentroom.app.silverphase.SpCatalog
 import com.argentroom.app.silverphase.SpChromeButton
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.SpText
-import com.argentroom.app.silverphase.rememberSpReduceMotion
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -235,6 +235,7 @@ private fun SpCameraContent(
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val attached = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
@@ -244,7 +245,7 @@ private fun SpCameraContent(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
-    val reduceMotion by rememberSpReduceMotion()
+    val reduceMotion = LocalSpReduceMotion.current
 
     // --- persisted choices -------------------------------------------------------------------
     // A direct camera open can be the first catalog access of the process.
@@ -509,7 +510,7 @@ private fun SpCameraContent(
             filmsOpen = false
             // Press confirmation only. The shutter sound and contact frame
             // use independent exposure and accepted-file signals below.
-            SpHaptics.select(view)
+            studioTouch.select()
         }
     }
     fun shoot() {
@@ -522,7 +523,7 @@ private fun SpCameraContent(
         if (destination == CameraSaveChoice.REVIEW) return
         if (timer == ShotDelay.NOW) take(destination) else {
             filmsOpen = false
-            SpHaptics.select(view)
+            studioTouch.select()
             scheduled = destination
             countdown = timer.seconds
         }
@@ -630,7 +631,7 @@ private fun SpCameraContent(
                 FlashButton(flashMode, enabled = hasFlash && adjustable, rotation = controlRotation) {
                     flashMode = nextFlash(flashMode)
                     prefs.flash = flashMode
-                    SpHaptics.select(view)
+                    studioTouch.select()
                 }
                 MeteringMenu(
                     metering, enabled = adjustable, rotation = controlRotation,
@@ -649,7 +650,7 @@ private fun SpCameraContent(
                 )
                 CameraTimerButton(timer, adjustable, controlRotation) {
                     timer = timer.next()
-                    SpHaptics.select(view)
+                    studioTouch.select()
                 }
             },
             status = {
@@ -694,7 +695,7 @@ private fun SpCameraContent(
                         ) {
                             wantFront = !useFront
                             prefs.front = wantFront
-                            SpHaptics.select(view)
+                            studioTouch.select()
                         }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -704,7 +705,7 @@ private fun SpCameraContent(
                                 low = z.minZoomRatio, high = z.maxZoomRatio, ratio = z.zoomRatio,
                                 enabled = adjustable && lens != null && resumed && streaming && cameraOpen && !issue,
                                 rotation = controlRotation, reduceMotion = reduceMotion,
-                                onTick = { SpHaptics.select(view) },
+                                onTick = { studioTouch.select() },
                                 onZoom = { lens?.zoom(it) },
                             )
                         }
@@ -713,7 +714,7 @@ private fun SpCameraContent(
                         square = !square
                         prefs.square = square
                         feedback.say(if (square) R.string.camera_drive_square_hint else R.string.camera_drive_full_hint)
-                        SpHaptics.select(view)
+                        studioTouch.select()
                     }
                 }
             },
@@ -733,7 +734,7 @@ private fun SpCameraContent(
                                     // Session only: never overwrite the last plain stock.
                                     filmicLc = true
                                     feedback.say(R.string.camera_drive_lc_on)
-                                    SpHaptics.select(view)
+                                    studioTouch.select()
                                 }
                             }
                         },
@@ -742,7 +743,7 @@ private fun SpCameraContent(
                             filmicLc = false
                             filmId = stock.id
                             prefs.film = stock.id
-                            SpHaptics.select(view)
+                            studioTouch.select()
                         }
                     }
                 }

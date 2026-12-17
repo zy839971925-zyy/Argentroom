@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -92,7 +91,7 @@ internal fun SpLumenPhoto(host: SpEditorHost, proof: (@Composable (SpPhotoProof)
     val right = SpCatalog.stock(ctx, other) ?: return
     if (!left.isPaper || !right.isPaper || left.isMonochrome || right.isMonochrome) return
     val contact = proof?.invoke(SpPhotoProof.LUMEN) ?: return
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     PhotoGate(film.id to left.id, contact, host.enabled, "lumen", R.string.lumen_open) {
         MatchedPlates(
             "lumen", contact, left.id, right.id, left.name, right.name, R.string.lumen_guide, R.string.lumen_error,
@@ -102,7 +101,7 @@ internal fun SpLumenPhoto(host: SpEditorHost, proof: (@Composable (SpPhotoProof)
                     host.filmId == film.id && host.printId == left.id && contact.canUseNow()
                 ) {
                     host.setPaper(right)
-                    SpHaptics.select(view)
+                    studioTouch.select()
                 }
             }
         }
@@ -136,7 +135,7 @@ internal fun SpSiblingPhoto(
     if (!left.isPositive || !right.isPositive || left.targetPrint != null || right.targetPrint != null) return
     val contact = proof?.invoke(SpPhotoProof.SIBLING) ?: return
     val quartz = left.id == "lab_quartz_25" || right.id == "lab_quartz_25"
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     PhotoGate(left.id to right.id, contact, host.enabled, "sibling", R.string.sibling_open) {
         MatchedPlates(
             "sibling", contact, left.id, right.id, left.name, right.name,
@@ -145,7 +144,7 @@ internal fun SpSiblingPhoto(
             SpTextAction(stringResource(R.string.intent_apply, right.name), host.enabled, SpStyle.accent) {
                 if (host.enabled && contact.canUseNow() && host.slideSibling() == right.id) {
                     host.setFilm(right)
-                    SpHaptics.select(view)
+                    studioTouch.select()
                 }
             }
         }
@@ -250,7 +249,7 @@ private fun TrialPhoto(
     preferred: String,
     apply: (String) -> Unit,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     PhotoGate(identity, contact, host.enabled, tag, title) {
         var selected by remember { mutableStateOf(
             choices.firstOrNull { it.first == preferred }?.first ?: choices.first().first
@@ -260,7 +259,7 @@ private fun TrialPhoto(
         SpChoice(spS(R.string.intent_candidate), selected, choices) {
             if (it != selected) {
                 selected = it
-                SpHaptics.select(view)
+                studioTouch.select()
             }
         }
         val showing = entry.first
@@ -269,7 +268,7 @@ private fun TrialPhoto(
                 SpTextAction(stringResource(R.string.intent_apply, label), host.enabled, SpStyle.accent) {
                     if (host.enabled && contact.canUseNow() && showing == selected) {
                         apply(showing)
-                        SpHaptics.select(view)
+                        studioTouch.select()
                     }
                 }
             }
@@ -284,7 +283,7 @@ private fun PhotoGate(
 ) {
     val owner = LocalLifecycleOwner.current.lifecycle
     val ready = enabled && contact.revision != null
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     key(owner, identity, contact.uri, contact.revision, ready) {
         var open by remember { mutableStateOf(false) }
         val title = stringResource(if (open) R.string.lab_proof_close_photo else titleId)
@@ -292,7 +291,7 @@ private fun PhotoGate(
             modifier = Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize).testTag("$tag.photo.toggle")
                 .spPressable(ready, role = Role.Button) {
                     if (open || (owner.currentState == Lifecycle.State.RESUMED && contact.canUseNow())) {
-                        SpHaptics.select(view)
+                        studioTouch.select()
                         open = !open
                     }
                 },
@@ -352,14 +351,14 @@ private fun PlateSplit(
 ) {
     val divider = remember { SliderState(.5f, 0, 0f..1f) }
     val cursor = remember(left, right) { mutableStateOf<Offset?>(null) }
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     fun moveTo(position: Float) {
         if (!position.isFinite()) return
         val target = position.coerceIn(0f, 1f)
         val split = divider.value
         // A centre detent for deliberate sweeps, no vibration on every pixel.
         if ((split < .5f && target >= .5f) || (split > .5f && target <= .5f)) {
-            SpHaptics.tick(view, major = true)
+            studioTouch.tick(major = true)
         }
         divider.value = target
     }

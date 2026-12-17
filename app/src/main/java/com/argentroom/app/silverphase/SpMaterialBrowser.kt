@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
@@ -458,7 +457,7 @@ private fun MaterialTile(
     onPick: () -> Unit,
 ) {
     val press = remember { MutableInteractionSource() }
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val action = spS(if (favorite) R.string.sp_remove_favorite else R.string.sp_add_favorite)
     val description = spS(R.string.sp_item_desc, item.title, detail)
     val proofLabel = if (photo != null) spS(R.string.studio_photo_proof) else null
@@ -474,7 +473,7 @@ private fun MaterialTile(
             onLongClickLabel = if (onFavorite != null) action else null, onLongClick = onFavorite,
             onClick = {
                 if (!active && enabled) {
-                    SpHaptics.select(view)
+                    studioTouch.select()
                     onPick()
                 }
             },

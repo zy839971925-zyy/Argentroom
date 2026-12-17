@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,10 +53,10 @@ internal fun LibraryFabMenu(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val title = stringResource(R.string.library_sources_add)
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val open = {
         if (!expanded) {
-            SpHaptics.select(view)
+            studioTouch.select()
             expanded = true
         }
     }

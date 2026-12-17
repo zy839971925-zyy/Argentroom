@@ -19,6 +19,7 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.settings.*
@@ -370,7 +371,7 @@ internal fun StageRail(
             val desk = LocalEditorWorkspace.current
             if (desk != null) DeskSwitch(desk)
             if (desk?.simple == true) {
-                val view = androidx.compose.ui.platform.LocalView.current
+                val studioTouch = rememberSpHaptics()
                 for (target in simpleTools) {
                     val current = active == target || (target == Category.SIMULATION && active?.mode == EditorMode.LOOKS)
                     val label = when (target) {
@@ -381,7 +382,7 @@ internal fun StageRail(
                     NavigationRailItem(
                         selected = !cropSelected && current,
                         onClick = {
-                            com.argentroom.app.silverphase.SpHaptics.select(view)
+                            studioTouch.select()
                             onOpen(if (!cropSelected && current) null else target)
                         },
                         icon = { Icon(categoryIcon(target), contentDescription = null) },

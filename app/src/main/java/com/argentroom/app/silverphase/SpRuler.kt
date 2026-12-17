@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -92,7 +91,7 @@ internal fun SpTickRuler(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val density = LocalDensity.current
     val spacingPx = with(density) { SpRulerScale.SPACING_DP.dp.toPx() }
     val unitsPerTick = step ?: remember(lo, hi) { SpRulerScale.step(lo, hi) }
@@ -148,7 +147,7 @@ internal fun SpTickRuler(
                         // interaction, but do not send the same recipe change twice.
                         if (target != last) currentPreview(target)
                         currentDragging(false)
-                        SpHaptics.release(view)
+                        studioTouch.release()
                         // Precision release: no velocity projection, no overshoot (ToolTickRuler.swift:1-3).
                         scope.launch {
                             settle.snapTo(from.toFloat())
@@ -177,7 +176,7 @@ internal fun SpTickRuler(
                         val tick = kotlin.math.round(clamped / unitsPerTick) * unitsPerTick
                         val major = abs(clamped - anchor) < resolution / 2 ||
                             abs(tick / majorUnit - kotlin.math.round(tick / majorUnit)) < 1e-7
-                        SpHaptics.tick(view, major)
+                        studioTouch.tick(major)
                         lastStep = s
                     }
                 }
@@ -187,7 +186,7 @@ internal fun SpTickRuler(
                 detectTapGestures(onDoubleTap = {
                     endInteraction()
                     currentReset()
-                    SpHaptics.release(view)
+                    studioTouch.release()
                 })
             },
     ) {

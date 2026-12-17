@@ -37,4 +37,10 @@
     <string name="library_sources_many">Añadir a «%1$s»</string>
     <string name="library_sources_in_place">Explorar una carpeta</string>
     <string name="library_sources_unavailable">Este selector no está disponible. Prueba otra fuente.</string>
+    <string name="studio_feedback">Tacto y movimiento</string>
+    <string name="studio_pulses">Respuesta háptica</string>
+    <string name="studio_pulses_note">Siente las selecciones y las marcas de la escala si el sistema lo permite.</string>
+    <string name="studio_motion">Reducir movimiento</string>
+    <string name="studio_motion_note">Simplifica las transiciones y omite los efectos de captura y revelado. También se respeta el ajuste del sistema.</string>
+    <string name="studio_motion_paused">En pausa al reducir el movimiento. Se conserva tu preferencia.</string>
 </resources>

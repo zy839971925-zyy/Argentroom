@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -38,7 +38,6 @@ import com.argentroom.app.R
 import com.argentroom.app.look.ParamsState
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpDesign
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.spPressable
@@ -61,7 +60,7 @@ internal fun DevelopmentClock(
     if ((if (paper) state.printProfile else state.filmProfile) != clock.stock) return
 
     val time = clock.actual(if (paper) state.printDevelopmentSeconds else state.filmDevelopmentSeconds)
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val reduce = LocalSpReduceMotion.current
     val colors = MaterialTheme.colorScheme
     val primary = if (darkroom) SpStyle.primary else colors.onSurface
@@ -110,7 +109,7 @@ internal fun DevelopmentClock(
                                     .semantics { selected = current; contentDescription = description }
                                     .spPressable(enabled, role = Role.RadioButton) {
                                         if (current) return@spPressable
-                                        SpHaptics.tick(view, major = seconds == clock.standard)
+                                        studioTouch.tick(major = seconds == clock.standard)
                                         if (paper) state.printDevelopmentSeconds = seconds
                                         else state.filmDevelopmentSeconds = seconds
                                     },

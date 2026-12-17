@@ -23,7 +23,6 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +66,7 @@ internal fun Modifier.elasticPages(
 ): Modifier {
     if (!enabled || count < 2 || pitch <= 0f) return this
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val latest by rememberUpdatedState(choose)
     val offset by rememberUpdatedState(scroll)
     return pointerInput(spring, count, selected, pitch, rtl) {
@@ -93,7 +92,7 @@ internal fun Modifier.elasticPages(
             val first = pull.sample(down.position, size, at, true) ?: return@awaitEachGesture
             try {
                 spring.show(first)
-                SpHaptics.tick(view, major = true)
+                studioTouch.tick(major = true)
                 var lastTick = down.uptimeMillis
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -110,13 +109,13 @@ internal fun Modifier.elasticPages(
                     }
                     if (!change.pressed) {
                         if (change.previousPressed && next.commit && next.page != selected) {
-                            SpHaptics.release(view)
+                            studioTouch.release()
                             latest(next.page)
                         }
                         break
                     }
                     if (next.commit && next.page != spring.page && change.uptimeMillis - lastTick >= 70L) {
-                        SpHaptics.tick(view, major = false)
+                        studioTouch.tick(major = false)
                         lastTick = change.uptimeMillis
                     }
                     spring.show(next)

@@ -37,4 +37,10 @@
     <string name="library_sources_many">Zu „%1$s“ hinzufügen</string>
     <string name="library_sources_in_place">Ordner durchsuchen</string>
     <string name="library_sources_unavailable">Diese Auswahl ist nicht verfügbar. Versuche eine andere Quelle.</string>
+    <string name="studio_feedback">Berührung und Bewegung</string>
+    <string name="studio_pulses">Haptisches Feedback</string>
+    <string name="studio_pulses_note">Spürbare Auswahl und Rastpunkte, wenn die Systemhaptik aktiv ist.</string>
+    <string name="studio_motion">Bewegung reduzieren</string>
+    <string name="studio_motion_note">Weniger Übergänge, keine Aufnahme- oder Entwicklungseffekte. Auch die Systemvorgaben gelten.</string>
+    <string name="studio_motion_paused">Bei reduzierter Bewegung pausiert. Deine Auswahl bleibt gespeichert.</string>
 </resources>

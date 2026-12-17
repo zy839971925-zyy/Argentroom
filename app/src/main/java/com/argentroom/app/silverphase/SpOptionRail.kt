@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -49,7 +48,7 @@ internal fun <T> SpOptionRail(
     val reduce = LocalSpReduceMotion.current
     val chrome = LocalStudioChrome.current
     val colors = MaterialTheme.colorScheme
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val labelSizes = remember(options, density, measurer, labelStyle) {
@@ -129,7 +128,7 @@ internal fun <T> SpOptionRail(
                             .selectable(
                                 selected = selected, enabled = enabled, role = role, interactionSource = press,
                                 indication = if (chrome.glass) null else LocalIndication.current,
-                                onClick = { if (!selected) { SpHaptics.select(view); onSelect(item) } },
+                                onClick = { if (!selected) { studioTouch.select(); onSelect(item) } },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {

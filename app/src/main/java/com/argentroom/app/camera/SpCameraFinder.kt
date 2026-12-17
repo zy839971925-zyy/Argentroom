@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,7 +24,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.SpDesign
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpStyle
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -50,7 +49,7 @@ internal fun BoxScope.CameraFinder(
     square: Boolean = false, preview: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     var frame by remember { mutableStateOf(IntSize.Zero) }
     var dragging by remember { mutableStateOf(false) }
     val film = remember(lens) { FilmDrag() }
@@ -58,13 +57,13 @@ internal fun BoxScope.CameraFinder(
     fun setEv(value: Float) {
         val new = value.coerceIn(SpCameraDevelop.EV_MIN, SpCameraDevelop.EV_MAX)
         if (new == ev && !dragging) return
-        if ((new * 10f).roundToInt() % 10 == 0) SpHaptics.tick(view, major = true)
+        if ((new * 10f).roundToInt() % 10 == 0) studioTouch.tick(major = true)
         onEv(new)
     }
     fun centre() = Offset(frame.width / 2f, frame.height / 2f)
     fun meter(p: Offset, hold: Boolean) {
         if (lens == null) return
-        if (hold) SpHaptics.select(view)
+        if (hold) studioTouch.select()
         lens.meter(p, hold)
     }
     val actions = if (inputEnabled && lens != null) listOf(

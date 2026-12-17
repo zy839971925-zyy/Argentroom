@@ -5,6 +5,7 @@
  */
 package com.argentroom.app.camera
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
@@ -65,7 +66,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.SpDesign
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.spChromeSurface
@@ -110,7 +109,7 @@ internal fun GridOverlay(mode: GridMode) {
 @Composable
 internal fun BoxScope.LevelOverlay(rotation: Float) {
     val ctx = LocalContext.current
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     var roll by remember { mutableStateOf<Float?>(null) }
     DisposableEffect(ctx) {
         val sensors = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -138,7 +137,7 @@ internal fun BoxScope.LevelOverlay(rotation: Float) {
     var wasAligned by remember { mutableStateOf(false) }
     val aligned = levelAligned(wasAligned, levelAngle)
     LaunchedEffect(aligned) {
-        if (aligned && !wasAligned) SpHaptics.select(view)
+        if (aligned && !wasAligned) studioTouch.select()
         wasAligned = aligned
     }
     Row(

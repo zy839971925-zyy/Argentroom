@@ -37,4 +37,10 @@
     <string name="library_sources_many">Ajouter à « %1$s »</string>
     <string name="library_sources_in_place">Parcourir un dossier</string>
     <string name="library_sources_unavailable">Ce sélecteur est indisponible. Essayez une autre source.</string>
+    <string name="studio_feedback">Toucher et mouvement</string>
+    <string name="studio_pulses">Retour haptique</string>
+    <string name="studio_pulses_note">Ressentez les sélections et les graduations si le système le permet.</string>
+    <string name="studio_motion">Réduire les animations</string>
+    <string name="studio_motion_note">Simplifie les transitions et ignore les effets de prise de vue et de développement. Le réglage système est respecté.</string>
+    <string name="studio_motion_paused">En pause quand les animations sont réduites. Votre choix est conservé.</string>
 </resources>

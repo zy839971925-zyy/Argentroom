@@ -3,7 +3,6 @@ package com.argentroom.app.silverphase
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import com.argentroom.app.R
 import com.argentroom.app.look.ColourIntent
 import com.argentroom.app.look.LiveContact
@@ -18,7 +17,7 @@ internal fun SpColourIntent(
     proof: (@Composable (SpPhotoProof) -> LiveContact?)? = null,
 ) {
     val s = host.state
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val mono = SpCatalog.stock(LocalContext.current, host.filmId)?.isMonochrome == true
     val fitReady = !mono && s.adaptationWindow && !s.adaptationSurface && s.spectralGaussianBlur <= 0f
     val intent = ColourIntent.read(s)
@@ -31,7 +30,7 @@ internal fun SpColourIntent(
         help = R.string.lab_intent_help,
     ) { choice ->
         ColourIntent.valueOf(choice).applyTo(s)
-        SpHaptics.select(view)
+        studioTouch.select()
     }
     if (!host.digitalIntermediate && !mono) {
         proof?.invoke(SpPhotoProof.INTENT)?.let { contact ->
@@ -54,7 +53,7 @@ internal fun SpColourIntent(
                 Input.STOCK_OBSERVER -> R.string.lab_observer
                 Input.CAT16_XY -> R.string.lab_cat16
             }) }, enabled = host.enabled,
-        ) { s.inputGamutCompress = Input.valueOf(it); SpHaptics.select(view) }
+        ) { s.inputGamutCompress = Input.valueOf(it); studioTouch.select() }
         SpChoice(spS(R.string.editor_sim_output_gamut), s.outputGamutCompress.name,
             Output.entries.map { it.name to spS(when (it) {
                 Output.LEGACY_CLIP -> R.string.editor_gamut_off
@@ -65,7 +64,7 @@ internal fun SpColourIntent(
                 Output.JZAZBZ -> R.string.editor_gamut_jzazbz
                 Output.CAM16UCS -> R.string.editor_gamut_cam16ucs
             }) }, enabled = host.enabled && !host.digitalIntermediate,
-        ) { s.outputGamutCompress = Output.valueOf(it); SpHaptics.select(view) }
+        ) { s.outputGamutCompress = Output.valueOf(it); studioTouch.select() }
     }
     if (s.inputGamutCompress == Input.STOCK_OBSERVER && !fitReady) SpHelp(spS(R.string.lab_fit_idle))
 }
@@ -76,10 +75,10 @@ internal fun SpColourIntent(
 internal fun SpAmberNotice(host: SpEditorHost) {
     if (!host.state.balanceToFilmStock) return
     if (StockCatalog.entry(LocalContext.current, host.filmId)?.balance != "tungsten") return
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     SpTextAction(spS(R.string.lab_disable_amber), host.enabled, SpStyle.accent) {
         host.state.balanceToFilmStock = false
-        SpHaptics.select(view)
+        studioTouch.select()
     }
 }
 
@@ -88,10 +87,10 @@ internal fun SpAmberNotice(host: SpEditorHost) {
 @Composable
 private fun SpLabDisplay(selected: Boolean, enabled: Boolean, supported: Boolean, change: (Boolean) -> Unit) {
     if (!selected) return
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     SpHelp(spS(if (supported) R.string.lab_filmic_info else R.string.lab_filmic_inactive))
     SpTextAction(spS(R.string.lab_remove_lc), enabled, SpStyle.accent) {
         change(false)
-        SpHaptics.select(view)
+        studioTouch.select()
     }
 }

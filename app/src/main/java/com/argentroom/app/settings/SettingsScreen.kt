@@ -13,6 +13,7 @@
  */
 package com.argentroom.app.settings
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
@@ -131,15 +132,6 @@ internal fun SettingsScreen(
         SettingsGroup(
             stringResource(R.string.screen_settings_appearance),
             buildList<@Composable () -> Unit> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add {
-                    SettingToggleRow(
-                        title = stringResource(R.string.export_darkroom_animation),
-                        icon = MaterialSymbols.Image,
-                        note = stringResource(R.string.export_darkroom_animation_note),
-                        checked = state.darkroomAnimation,
-                        onCheckedChange = { onAction(SettingsAction.SetDarkroomAnimation(it)) },
-                    )
-                }
                 if (!material) add {
                     SettingToggleRow(
                         title = stringResource(R.string.studio_opaque),
@@ -193,6 +185,44 @@ internal fun SettingsScreen(
                         title = stringResource(R.string.studio_access),
                         icon = MaterialSymbols.PhotoLibrary, trailing = MaterialSymbols.ChevronRight,
                         onClick = onReviewAccess,
+                    )
+                }
+            },
+        )
+
+        // A local preference can quiet a control, never override Android.
+        // Keep the darkroom preference intact while motion is reduced.
+        SettingsGroup(
+            stringResource(R.string.studio_feedback),
+            buildList<@Composable () -> Unit> {
+                add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.studio_pulses),
+                        icon = MaterialSymbols.Tune,
+                        note = stringResource(R.string.studio_pulses_note),
+                        checked = state.hapticsEnabled,
+                        onCheckedChange = { onAction(SettingsAction.SetHaptics(it)) },
+                    )
+                }
+                add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.studio_motion),
+                        icon = MaterialSymbols.Pause,
+                        note = stringResource(R.string.studio_motion_note),
+                        checked = state.reduceMotion,
+                        onCheckedChange = { onAction(SettingsAction.SetReduceMotion(it)) },
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.export_darkroom_animation),
+                        icon = MaterialSymbols.Image,
+                        note = stringResource(
+                            if (LocalSpReduceMotion.current || state.reduceMotion) R.string.studio_motion_paused
+                            else R.string.export_darkroom_animation_note,
+                        ),
+                        checked = state.darkroomAnimation,
+                        onCheckedChange = { onAction(SettingsAction.SetDarkroomAnimation(it)) },
                     )
                 }
             },

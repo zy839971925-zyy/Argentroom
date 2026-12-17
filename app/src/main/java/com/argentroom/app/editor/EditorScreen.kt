@@ -1357,7 +1357,7 @@ internal fun EditorScreen(
         settings, enabled = !exportInFlight && !modalOverlayShown && !interacting.value &&
             (!spNarrow || (spMaterials == null && !spToolsOpen)),
     )
-    val deskView = androidx.compose.ui.platform.LocalView.current
+    val deskTouch = com.argentroom.app.silverphase.rememberSpHaptics()
     val spCameraOpen = !workspace.simple && spNarrow && spStage == com.argentroom.app.silverphase.SpStage.CAMERA
     LaunchedEffect(engine, sourceUri, spCameraOpen, spLatitudeRetry) {
         val e = engine
@@ -1605,7 +1605,7 @@ internal fun EditorScreen(
             menuItems = {
                 listOf(
                     com.argentroom.app.silverphase.SpMenuItem(ctx.getString(workspace.action), workspace.enabled) {
-                        workspace.select(deskView)
+                        workspace.select(deskTouch)
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_photos)) {
                         closeCrop()

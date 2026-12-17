@@ -267,11 +267,11 @@ internal fun EditorTopBar(
                     onDismissRequest = { menuOpen = false },
                 ) {
                     val desk = LocalEditorWorkspace.current
-                    val view = androidx.compose.ui.platform.LocalView.current
+                    val studioTouch = com.argentroom.app.silverphase.rememberSpHaptics()
                     if (desk != null) androidx.compose.material3.DropdownMenuItem(
                         text = { Text(stringResource(desk.action)) },
                         enabled = desk.enabled,
-                        onClick = { menuOpen = false; desk.select(view) },
+                        onClick = { menuOpen = false; desk.select(studioTouch) },
                     )
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(stringResource(R.string.editor_open_photo)) },

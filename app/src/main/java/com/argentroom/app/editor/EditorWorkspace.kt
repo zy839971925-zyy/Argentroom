@@ -1,7 +1,6 @@
 /* Argentroom — workspace density belongs to the photographer, never to the negative. GPLv3. */
 package com.argentroom.app.editor
 
-import android.view.View
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -22,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,10 +71,10 @@ internal class EditorWorkspace(
     private val switch: () -> Unit,
 ) {
     val action get() = if (simple) R.string.desk_use_pro else R.string.desk_use_simple
-    fun select(view: View) {
+    fun select(studioTouch: SpHaptics) {
         if (!enabled) return
         switch()
-        SpHaptics.select(view)
+        studioTouch.select()
     }
 }
 
@@ -99,7 +97,7 @@ internal fun rememberEditorWorkspace(settings: AppSettings, enabled: Boolean): E
 /** Fixed-size hit target. Swap the label, not the bar or the photo surface. */
 @Composable
 internal fun DeskSwitch(desk: EditorWorkspace, width: Dp = 48.dp) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val reduce = LocalSpReduceMotion.current
     val action = stringResource(desk.action)
     val simple = stringResource(R.string.desk_simple)
@@ -122,7 +120,7 @@ internal fun DeskSwitch(desk: EditorWorkspace, width: Dp = 48.dp) {
     Box(
         Modifier.size(width, 48.dp).clip(CircleShape).background(bg.value)
             .semantics { contentDescription = action; stateDescription = current }
-            .spPressable(enabled = desk.enabled) { desk.select(view) },
+            .spPressable(enabled = desk.enabled) { desk.select(studioTouch) },
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(

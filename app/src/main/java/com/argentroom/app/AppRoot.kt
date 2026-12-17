@@ -52,6 +52,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.StudioFeedback
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.rememberSpReduceMotion
 import kotlinx.coroutines.CancellationException
@@ -917,7 +918,11 @@ internal fun AppContent(host: AppHost, settings: AppSettings) {
     val updateUi by updateVm.uiState.collectAsStateWithLifecycle()
     // Argentroom C06: no launch-time update check -- the app makes no network requests.
     val reduceMotion by rememberSpReduceMotion()
-    CompositionLocalProvider(LocalSpReduceMotion provides reduceMotion) {
+    StudioFeedback(
+        systemMotionOff = reduceMotion,
+        reduceMotion = settingsUi.reduceMotion,
+        hapticsEnabled = settingsUi.hapticsEnabled,
+    ) {
         SpektraTheme(
             dark = dark, dynamicColor = settingsUi.dynamicColor,
             studioStyle = settingsUi.studioStyle, reduceTransparency = settingsUi.reduceTransparency,

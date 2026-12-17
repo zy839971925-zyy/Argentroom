@@ -5,6 +5,7 @@
  */
 package com.argentroom.app.camera
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
@@ -59,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -87,7 +87,6 @@ import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.LocalSpReduceMotion
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.spBrowserSelectionAnimated
 import com.argentroom.app.silverphase.spPressable
 import com.argentroom.app.silverphase.spChromeSurface
@@ -486,7 +485,7 @@ internal fun FilmStrip(
             rail.scrollTo(rail.maxValue)
         }
     }
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val reduce = LocalSpReduceMotion.current
     Column {
         Row(Modifier.fillMaxWidth().horizontalScroll(rail).padding(horizontal = 8.dp)) {
@@ -503,7 +502,7 @@ internal fun FilmStrip(
                         .spPressable(enabled = enabled, role = Role.Tab) {
                             if (!active) {
                                 group = id
-                                SpHaptics.select(view)
+                                studioTouch.select()
                             }
                         }
                         .semantics { selected = active }

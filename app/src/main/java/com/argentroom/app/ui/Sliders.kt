@@ -7,6 +7,7 @@
  */
 package com.argentroom.app.ui
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.library.*
@@ -55,7 +56,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -93,7 +93,7 @@ fun EnhancedSlider(
     default: Float? = null,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val interaction = LocalSliderInteraction.current
     var editing by remember { mutableStateOf(false) }
     val formatted = formatValue(value, decimals)
@@ -116,7 +116,7 @@ fun EnhancedSlider(
                 {
                     onValueChange(snap(dv, range, step))
                     onValueChangeFinished?.invoke()
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                 }
             }
             val pillDescription = stringResource(
@@ -147,7 +147,7 @@ fun EnhancedSlider(
                         },
                         onSettled = {
                             onValueChangeFinished?.invoke()
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                             interaction.onFinished()
                         },
                     )
@@ -190,7 +190,7 @@ fun EnhancedSlider(
                 val zone = detentZone(snapped, default?.let { d -> snap(d, range, step) }, range)
                 // One tick on arriving at the default or at either end of the range.
                 if (zone != SliderZone.FREE && zone != lastZone.value) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                 }
                 lastZone.value = zone
                 onValueChange(snapped)
@@ -198,7 +198,7 @@ fun EnhancedSlider(
             },
             onValueChangeFinished = {
                 onValueChangeFinished?.invoke()
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                 interaction.onFinished()
             },
             // M3 Expressive track: the fill grows from the parameter's neutral point, so a
@@ -245,7 +245,7 @@ fun EnhancedSlider(
                 onConfirm = {
                     onValueChange(it)
                     onValueChangeFinished?.invoke()
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                 },
             )
         }

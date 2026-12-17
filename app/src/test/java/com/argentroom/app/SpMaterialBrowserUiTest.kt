@@ -986,7 +986,9 @@ class SpMaterialBrowserUiTest {
         assertTrue(sheet.closed())
     }
 
-    @Test fun lightBracketKeepsTheMeterAndHalationUntilTheAbsoluteValueIsAccepted() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun lightBracketKeepsTheMeterAndHalationUntilTheAbsoluteValueIsAccepted() {
         val sheet = SampleSheet()
         val rev = Any()
         val state = host.state

@@ -16,6 +16,8 @@ class SettingsViewModelTest {
         override var darkroomAnimation = true
         override var studioStyle = StudioStyle.GLASS
         override var reduceTransparency = false
+        override var reduceMotion = false
+        override var hapticsEnabled = true
         override var theme = ThemeMode.SYSTEM
         override var dynamicColor = true
         override var fullScreenEditing = true
@@ -56,6 +58,22 @@ class SettingsViewModelTest {
         assertTrue(restored.dynamicColor)
     }
 
+    @Test fun feedbackIsIndependentAcrossRestartsAndNeverOverridesTheDarkroomChoice() {
+        val store = FakeStore()
+        val vm = SettingsViewModel(store, edges)
+        assertTrue(vm.uiState.value.hapticsEnabled)
+        assertFalse(vm.uiState.value.reduceMotion)
+        vm.onAction(SettingsAction.SetReduceMotion(true))
+        assertTrue(vm.uiState.value.hapticsEnabled)
+        vm.onAction(SettingsAction.SetHaptics(false))
+        val restored = SettingsViewModel(store, edges)
+        assertTrue(restored.uiState.value.reduceMotion)
+        assertFalse(restored.uiState.value.hapticsEnabled)
+        restored.onAction(SettingsAction.SetReduceMotion(false))
+        assertFalse(restored.uiState.value.hapticsEnabled)
+        assertTrue(restored.uiState.value.darkroomAnimation)
+    }
+
     @Test fun fastExportNoiseRequiresAnExplicitOptIn() {
         val store = FakeStore()
         val model = SettingsViewModel(store, edges)
@@ -80,6 +98,8 @@ class SettingsViewModelTest {
         val actions = listOf(
             SettingsAction.SetStudioStyle(StudioStyle.MATERIAL),
             SettingsAction.SetReduceTransparency(true),
+            SettingsAction.SetHaptics(false),
+            SettingsAction.SetReduceMotion(true),
             SettingsAction.SetTheme(ThemeMode.LIGHT),
             SettingsAction.SetDynamicColor(false),
             SettingsAction.SetFullScreenEditing(false),
@@ -99,6 +119,8 @@ class SettingsViewModelTest {
         assertEquals(StudioStyle.MATERIAL, s.studioStyle)
         assertEquals(StudioStyle.MATERIAL, store.studioStyle)
         assertTrue(store.reduceTransparency && s.reduceTransparency)
+        assertTrue(store.reduceMotion && s.reduceMotion)
+        assertFalse(store.hapticsEnabled || s.hapticsEnabled)
         assertEquals(ThemeMode.LIGHT, s.theme); assertEquals(ThemeMode.LIGHT, store.theme)
         assertFalse(s.dynamicColor); assertFalse(store.dynamicColor)
         assertFalse(s.fullScreenEditing); assertFalse(store.fullScreenEditing)

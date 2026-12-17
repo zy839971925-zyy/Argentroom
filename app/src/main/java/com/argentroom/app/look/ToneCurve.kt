@@ -11,6 +11,7 @@
  */
 package com.argentroom.app.look
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
@@ -50,7 +51,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -233,7 +233,7 @@ fun ToneCurveEditor(
     onChange: (List<Pair<Float, Float>>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
     val identityColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
     val canvasBg = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -265,7 +265,7 @@ fun ToneCurveEditor(
                             latestOnChange(
                                 ToneCurveMath.add(latestPoints, p.x / size.width, 1f - p.y / size.height)
                             )
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                         }
                     },
                     onDoubleTap = { p ->
@@ -273,7 +273,7 @@ fun ToneCurveEditor(
                         val i = nearestPointIndex(pts, p, size.width.toFloat(), size.height.toFloat(), touchPx)
                         if (i > 0 && i < pts.lastIndex) {
                             latestOnChange(ToneCurveMath.remove(latestPoints, i))
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                         }
                     },
                 )

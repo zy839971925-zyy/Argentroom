@@ -4,6 +4,7 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.ui.*
@@ -36,7 +37,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -86,7 +86,7 @@ internal fun Pad2D(
     // same relative 2D drag, with [wheelLabels] (x, y) marking the two positive axes.
     wheelLabels: Pair<String, String>? = null,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val interaction = LocalSliderInteraction.current
     val latestX = rememberUpdatedState(x)
     val latestY = rememberUpdatedState(y)
@@ -102,7 +102,7 @@ internal fun Pad2D(
             dx(x)?.let(x.onValueChange)
             dx(y)?.let(y.onValueChange)
             onValueChangeFinished?.invoke()
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
         }
     } else null
     val latestReset = rememberUpdatedState(reset)
@@ -155,7 +155,7 @@ internal fun Pad2D(
                         val zx = detentZone(vx, dx(ax), ax.range)
                         val zy = detentZone(vy, dx(ay), ay.range)
                         if ((zx != SliderZone.FREE && zx != zoneX) || (zy != SliderZone.FREE && zy != zoneY)) {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                         }
                         zoneX = zx
                         zoneY = zy
@@ -319,7 +319,7 @@ internal fun StepWave(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val interaction = LocalSliderInteraction.current
     val latestSelected = rememberUpdatedState(selected)
     val latestSelect = rememberUpdatedState(onSelect)
@@ -343,7 +343,7 @@ internal fun StepWave(
                 val next = stepWaveIndex(start, travelled, stopPx, latestLabels.value.size)
                 if (next != index) {
                     index = next
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                     latestSelect.value(next)
                 }
                 interaction.onChange(SliderReadout(latestTitle.value, latestLabels.value.getOrElse(index) { "" }))
@@ -414,7 +414,7 @@ internal fun IconSlider(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val interaction = LocalSliderInteraction.current
     val latestSelected = rememberUpdatedState(selected)
     val latestSelect = rememberUpdatedState(onSelect)
@@ -432,7 +432,7 @@ internal fun IconSlider(
             detectTapGestures { pos ->
                 val i = iconSliderIndexAt(pos.x, size.width.toFloat(), trackPadPx, latestLabels.value.size)
                 if (i != latestSelected.value) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                     latestSelect.value(i)
                 }
             }
@@ -451,7 +451,7 @@ internal fun IconSlider(
                     val next = stepWaveIndex(start, travelled, stopPx, latestLabels.value.size)
                     if (next != index) {
                         index = next
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                         latestSelect.value(next)
                     }
                     interaction.onChange(SliderReadout(latestTitle.value, latestLabels.value.getOrElse(index) { "" }))
@@ -550,7 +550,7 @@ internal fun SunburstToggle(
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val active = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.outlineVariant
     val onText = stringResource(R.string.editor_rail_tool_on)
@@ -559,7 +559,7 @@ internal fun SunburstToggle(
         modifier
             .width(76.dp)
             .toggleable(value = on, role = androidx.compose.ui.semantics.Role.Switch) {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                 onToggle(it)
             },
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -37,4 +37,10 @@
     <string name="library_sources_many">批量添加到「%1$s」</string>
     <string name="library_sources_in_place">直接浏览文件夹</string>
     <string name="library_sources_unavailable">此选择器暂不可用，请换一种方式打开。</string>
+    <string name="studio_feedback">触感与动效</string>
+    <string name="studio_pulses">触觉反馈</string>
+    <string name="studio_pulses_note">选片、拨动刻度时轻振，跟随系统触感设置。</string>
+    <string name="studio_motion">减少动态效果</string>
+    <string name="studio_motion_note">简化转场，跳过拍摄和显影特效。系统关闭动画时也会生效。</string>
+    <string name="studio_motion_paused">减少动态效果期间暂停，保留你的选择。</string>
 </resources>
