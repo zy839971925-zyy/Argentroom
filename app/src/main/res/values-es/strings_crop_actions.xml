@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="crop_step_smaller">Reducir el recorte</string>
+    <string name="crop_step_larger">Ampliar el recorte</string>
+    <string name="crop_step_left">Mover a la izquierda</string>
+    <string name="crop_step_right">Mover a la derecha</string>
+    <string name="crop_step_up">Mover arriba</string>
+    <string name="crop_step_down">Mover abajo</string>
+    <string name="crop_step_frame">Ancho: %1$d %%. Alto: %2$d %%. Centro: %3$d %% desde la izquierda, %4$d %% desde arriba.</string>
+    <string name="crop_step_portrait">Cambiar a formato vertical</string>
+    <string name="crop_step_landscape">Cambiar a formato horizontal</string>
+</resources>

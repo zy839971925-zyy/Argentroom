@@ -55,11 +55,14 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -83,6 +86,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -90,7 +94,13 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import com.argentroom.app.silverphase.rememberSpHaptics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selectableGroup
@@ -198,14 +208,16 @@ internal class CropDraft(
         val next = applyDrag(rect, handle, dx, dy, lockedAspect, imgW, imgH)
         // Projecting a clamped corner can change the final float bit.
         // Do not turn a stationary crop into an undo step.
-        if (kotlin.math.abs(next.left - rect.left) > 1e-6f ||
-            kotlin.math.abs(next.top - rect.top) > 1e-6f ||
-            kotlin.math.abs(next.right - rect.right) > 1e-6f ||
-            kotlin.math.abs(next.bottom - rect.bottom) > 1e-6f
-        ) {
+        if (visiblyDifferent(rect, next)) {
             rect = next
             touched = true
         }
+    }
+
+    fun step(step: CropStep): Boolean {
+        rect = step.target(rect) ?: return false
+        touched = true
+        return true
     }
 
     fun straightenTo(degrees: Float) {
@@ -333,6 +345,8 @@ internal fun CropCanvas(
     var hoverHandle by remember(draft, canvasSize) { mutableStateOf(Handle.NONE) }
     val canvasDesc = stringResource(R.string.tool_crop_canvas_desc)
     val resetLabel = stringResource(R.string.tool_crop_reset)
+    val resources = LocalResources.current
+    val pulse = rememberSpHaptics()
 
     Box(
         modifier
@@ -349,13 +363,33 @@ internal fun CropCanvas(
                 .aspectRatio(draft.imageAspect)
                 .fillMaxWidth()
                 .onSizeChanged { canvasSize = it }
-                // Drag-only canvas: a screen reader can at least reset to the full frame; the
-                // ratio buttons in the panel remain the accessible way to constrain it.
                 .semantics {
                     contentDescription = canvasDesc
-                    customActions = listOf(
-                        CustomAccessibilityAction(resetLabel) { draft.reset(); true },
-                    )
+                    // Do not build formatted announcements or race a second
+                    // action on every frame of a direct manipulation.
+                    if (!dragging) {
+                        val frame = draft.rect
+                        stateDescription = resources.getString(
+                            R.string.crop_step_frame, (frame.width * 100).roundToInt(),
+                            (frame.height * 100).roundToInt(), (frame.center.x * 100).roundToInt(),
+                            (frame.center.y * 100).roundToInt(),
+                        )
+                        customActions = buildList {
+                            for (step in CropStep.entries) {
+                                if (step.target(frame) == null) continue
+                                add(CustomAccessibilityAction(resources.getString(step.label)) {
+                                    draft.step(step).also { if (it) pulse.select() }
+                                })
+                            }
+                            if (!draft.isReset) {
+                                add(CustomAccessibilityAction(resetLabel) {
+                                    draft.reset()
+                                    pulse.select()
+                                    true
+                                })
+                            }
+                        }
+                    }
                 }
                 .pointerInput(draft, canvasSize) {
                     val tol = 24.dp.toPx()
@@ -439,6 +473,7 @@ internal fun ColumnScope.CropPanelContent(
 
     // --- aspect ratio: M3 connected button group (single select), theme colours ---
     val aspectGroupDesc = stringResource(R.string.tool_crop_aspect_group)
+    val pulse = rememberSpHaptics()
     Row(
         Modifier
             .fillMaxWidth()
@@ -458,51 +493,78 @@ internal fun ColumnScope.CropPanelContent(
                 label = label,
                 selected = draft.aspect == a,
                 shape = connectedShape(i, entries.size),
-                onClick = { draft.pickAspect(a) },
+                onClick = {
+                    if (draft.aspect != a) pulse.select()
+                    draft.pickAspect(a)
+                },
             )
         }
     }
 
     // --- Rotate / Orientation / Reset ---
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        CropToolButton(
-            label = stringResource(R.string.editor_history_rotate),
-            description = stringResource(R.string.tool_crop_rotate),
-            icon = SpectraIcons.Rotate,
-            onClick = onRotate,
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+        // Reserve both orientation names up front so a quarter turn does
+        // not move Reset. Never split a single long word into fragments
+        // across neighbouring controls at large font scales.
+        val labels = listOf(
+            stringResource(R.string.editor_history_rotate),
+            stringResource(R.string.tool_crop_orient_portrait),
+            stringResource(R.string.tool_crop_orient_landscape),
+            stringResource(R.string.editor_reset_short),
         )
-        // Orientation flips every fixed ratio (4:5 <-> 5:4), so it only does something for a
-        // non-square fixed ratio. It stays in place, disabled, so the row never reflows.
-        val orientable = draft.aspect.isFixed && draft.aspect != CropAspect.SQUARE
-        CropToolButton(
-            label = stringResource(
-                if (draft.portrait) R.string.tool_crop_orient_portrait else R.string.tool_crop_orient_landscape,
-            ),
-            description = stringResource(
-                if (draft.portrait) R.string.tool_crop_portrait else R.string.tool_crop_landscape,
-            ),
-            enabled = orientable,
-            onClick = { draft.pickAspect(draft.aspect, !draft.portrait) },
-        ) { tint ->
-            // A small frame drawn tall or wide: the orientation the ratios are in.
-            Canvas(Modifier.size(if (draft.portrait) 14.dp else 20.dp, if (draft.portrait) 20.dp else 14.dp)) {
-                drawRoundRect(
-                    color = tint,
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = Stroke(width = 2.dp.toPx()),
-                )
+        val measurer = rememberTextMeasurer()
+        val style = MaterialTheme.typography.labelMedium
+        val room = constraints.maxWidth / 3 - with(LocalDensity.current) { 6.dp.roundToPx() }
+        val stacked = labels.any { measurer.measure(it, style, softWrap = false).size.width > room }
+        val actions: @Composable (Modifier) -> Unit = { slot ->
+            CropToolButton(
+                modifier = slot, stacked = stacked,
+                label = stringResource(R.string.editor_history_rotate),
+                description = stringResource(R.string.tool_crop_rotate),
+                icon = SpectraIcons.Rotate,
+                onClick = onRotate,
+            )
+            // Orientation flips every fixed ratio (4:5 <-> 5:4), so it only does something for a
+            // non-square fixed ratio. It stays in place, disabled, so the row never reflows.
+            val orientable = draft.aspect.isFixed && draft.aspect != CropAspect.SQUARE
+            CropToolButton(
+                modifier = slot, stacked = stacked,
+                label = stringResource(
+                    if (draft.portrait) R.string.tool_crop_orient_portrait else R.string.tool_crop_orient_landscape,
+                ),
+                description = stringResource(
+                    when {
+                        !orientable -> if (draft.portrait) R.string.tool_crop_portrait else R.string.tool_crop_landscape
+                        draft.portrait -> R.string.crop_step_landscape
+                        else -> R.string.crop_step_portrait
+                    },
+                ),
+                enabled = orientable,
+                onClick = { draft.pickAspect(draft.aspect, !draft.portrait) },
+            ) { tint ->
+                // A small frame drawn tall or wide: the orientation the ratios are in.
+                Canvas(Modifier.size(if (draft.portrait) 14.dp else 20.dp, if (draft.portrait) 20.dp else 14.dp)) {
+                    drawRoundRect(
+                        color = tint,
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                }
             }
+            CropToolButton(
+                modifier = slot, stacked = stacked,
+                label = stringResource(R.string.editor_reset_short),
+                description = stringResource(R.string.tool_crop_reset),
+                icon = SpectraIcons.Reset,
+                enabled = !draft.isReset,
+                onClick = draft::reset,
+            )
         }
-        CropToolButton(
-            label = stringResource(R.string.editor_reset_short),
-            description = stringResource(R.string.tool_crop_reset),
-            icon = SpectraIcons.Reset,
-            enabled = !draft.isReset,
-            onClick = draft::reset,
-        )
+        if (stacked) {
+            Column(Modifier.fillMaxWidth()) { actions(Modifier.fillMaxWidth()) }
+        } else {
+            Row(Modifier.fillMaxWidth()) { actions(Modifier.weight(1f)) }
+        }
     }
 }
 
@@ -512,6 +574,8 @@ private val CROP_PANEL_LOADING_HEIGHT = 168.dp
 /** One labelled tonal icon button in the crop panel's bottom row. */
 @Composable
 private fun CropToolButton(
+    modifier: Modifier,
+    stacked: Boolean,
     label: String,
     description: String,
     onClick: () -> Unit,
@@ -520,27 +584,50 @@ private fun CropToolButton(
     glyph: (@Composable (tint: Color) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.widthIn(min = 72.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val pulse = rememberSpHaptics()
+    val tint = if (enabled) colors.onSecondaryContainer else colors.onSurface.copy(alpha = .38f)
+    // Weight belongs on the direct row child, not TooltipBox's inner anchor.
+    Box(modifier.padding(horizontal = 2.dp)) {
         TextTooltip(description) {
-            FilledTonalIconButton(
-                onClick = onClick,
-                enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = description },
-            ) {
-                val tint = if (enabled) colors.onSecondaryContainer else colors.onSurface.copy(alpha = 0.38f)
-                if (icon != null) Icon(icon, contentDescription = null) else glyph?.invoke(tint)
+            val target = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .clickable(enabled = enabled, role = Role.Button) { pulse.select(); onClick() }
+                .semantics { contentDescription = description }
+                .padding(vertical = 4.dp)
+            val disc: @Composable () -> Unit = {
+                Surface(
+                    modifier = Modifier.size(40.dp), shape = CircleShape,
+                    color = if (enabled) colors.secondaryContainer else colors.onSurface.copy(alpha = .12f),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (icon != null) Icon(icon, contentDescription = null, tint = tint) else glyph?.invoke(tint)
+                    }
+                }
+            }
+            val caption: @Composable (Modifier) -> Unit = { textModifier ->
+                Text(
+                    label, modifier = textModifier.clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (enabled) colors.onSurfaceVariant else tint,
+                    textAlign = if (stacked) TextAlign.Start else TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (stacked) {
+                Row(
+                    target.padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    disc()
+                    caption(Modifier.weight(1f))
+                }
+            } else {
+                Column(target, horizontalAlignment = Alignment.CenterHorizontally) {
+                    disc()
+                    caption(Modifier.padding(top = 4.dp))
+                }
             }
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -590,7 +677,7 @@ internal fun pickHandle(rect: Rect, pos: Offset, canvas: IntSize, tol: Float): H
     return Handle.entries.first { it != Handle.NONE && it.xSign == x && it.ySign == y }
 }
 
-private const val MIN_CROP_SPAN = .05f
+internal const val MIN_CROP_SPAN = .05f
 
 private fun applyDrag(
     rect: Rect,

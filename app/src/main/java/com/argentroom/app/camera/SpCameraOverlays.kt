@@ -36,7 +36,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,7 +50,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +65,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -240,6 +241,11 @@ internal fun BoxScope.FocusOverlay(
     }
     val alpha by animateFloatAsState(if (dim && !dragging && !locked) .45f else 1f, if (reduceMotion) tween(0) else SpMotion.easeOut(200), label = "focusAlpha")
     val boxPx = with(density) { 56.dp.toPx() }
+    // CameraX gives us physical view coordinates. Compose places the box
+    // from the layout start; convert only the origin, never the AF target.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val x0 = (p.x - boxPx / 2f).roundToInt()
+    val xStart = if (rtl) frame.width - boxPx.roundToInt() - x0 else x0
     val tint = when (reading) {
         FocusReading.REJECTED -> SpStyle.destructive
         FocusReading.SEARCHING -> SpStyle.primary
@@ -247,8 +253,8 @@ internal fun BoxScope.FocusOverlay(
     }
     Box(
         Modifier
-            .align(AbsoluteAlignment.TopLeft)
-            .absoluteOffset { IntOffset((p.x - boxPx / 2f).roundToInt(), (p.y - boxPx / 2f).roundToInt()) }
+            .align(Alignment.TopStart)
+            .offset { IntOffset(xStart, (p.y - boxPx / 2f).roundToInt()) }
             .size(56.dp)
             .graphicsLayer {
                 scaleX = if (reduceMotion) 1f else min(amplitude, pulse.value)
@@ -260,14 +266,14 @@ internal fun BoxScope.FocusOverlay(
         if (!locked && frame.width >= 2f * boxPx) {
             // The sun handle rides the actual film EV. Swing to the inside
             // of the gate near its right edge, even in an RTL interface.
-            val left = p.x > frame.width - boxPx * 1.1f
+            val atStart = (p.x > frame.width - boxPx * 1.1f) != rtl
             val travel = if (ev >= 0f) SpCameraDevelop.EV_MAX else -SpCameraDevelop.EV_MIN
             val offsetDp = (-(ev / travel) * 22f).dp
             SpCamGlyphIcon(
                 SpCamGlyph.SUN, SpStyle.accent,
                 Modifier
-                    .align(if (left) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
-                    .absoluteOffset { IntOffset(if (left) -18.dp.roundToPx() else 18.dp.roundToPx(), offsetDp.roundToPx()) }
+                    .align(if (atStart) Alignment.CenterStart else Alignment.CenterEnd)
+                    .offset { IntOffset(if (atStart) -18.dp.roundToPx() else 18.dp.roundToPx(), offsetDp.roundToPx()) }
                     .size(12.dp),
             )
         }
@@ -282,7 +288,8 @@ internal fun BoxScope.FocusOverlay(
     if (badge != null) {
         Row(
             Modifier
-                .align(AbsoluteAlignment.TopLeft)
+                // focusLabel places its child in physical image coordinates.
+                .align(if (rtl) Alignment.TopEnd else Alignment.TopStart)
                 .focusLabel(p, frame, rotation)
                 .widthIn(max = 144.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }
