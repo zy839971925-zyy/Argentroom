@@ -70,6 +70,8 @@ class SpCameraBenchUiTest {
     private var open by mutableStateOf(false)
     private var square by mutableStateOf(false)
     private var lc by mutableStateOf(false)
+    private var currentFilm by mutableStateOf("cinestill_800t")
+    private var knobRotation by mutableFloatStateOf(0f)
     private var ratio by mutableFloatStateOf(1f)
     private val requests = mutableListOf<Float>()
     private var ratchets = 0
@@ -145,7 +147,8 @@ class SpCameraBenchUiTest {
                                 }
                             },
                             strip = {
-                                if (open) FilmStrip(stock, "cinestill_800t", lc, adjustable, onLook = { lc = true }) {
+                                if (open) FilmStrip(stock, currentFilm, lc, adjustable, onLook = { lc = true }) {
+                                    currentFilm = it.id
                                     lc = false
                                     open = false
                                 }
@@ -165,7 +168,11 @@ class SpCameraBenchUiTest {
                                     else countdown = timer.seconds
                                 }
                             },
-                            film = { FilmButton("CineStill 800T", open, true, 0f, lc) { open = !open } },
+                            film = {
+                                FilmButton(
+                                    stock.single { it.id == currentFilm }, open, adjustable, knobRotation, lc,
+                                ) { open = !open }
+                            },
                         )
                         if (contact in 0f..1f) ContactDrawing(photo, finder, thumb, Modifier.fillMaxSize()) { contact }
                         if (reviewing && latest != null) CameraLightbox(latest, true, onClose = { reviewing = false })
@@ -340,6 +347,28 @@ class SpCameraBenchUiTest {
         compose.onNodeWithContentDescription("Quartz 25").assertIsNotSelected().performClick()
         compose.runOnIdle { assertFalse(lc); assertEquals(full, finder) }
         control(R.string.lab_filmic).assertDoesNotExist()
+        val memo = control(R.string.spcam_choose_film)
+        val grip = memo.assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
+        assertTrue(grip.width >= 48f && grip.height >= 48f)
+        memo.assertTextContains("Quartz 25")
+        fun quartzInWindow(): Boolean {
+            val pixels = memo.captureToImage().asAndroidBitmap()
+            var turquoise = 0
+            // The upper window only, excluding the caption. Check real artwork, not
+            // just a changing state description next to a permanent generic icon.
+            for (y in 0 until 44) for (x in 0 until pixels.width) {
+                val c = pixels.getPixel(x, y)
+                if (Color.green(c) > Color.red(c) + 24 && Color.blue(c) > Color.red(c) + 12) turquoise++
+            }
+            return turquoise > 12
+        }
+        assertTrue(quartzInWindow())
+        capture("quartz-loaded")
+        compose.runOnIdle { knobRotation = -90f }
+        assertEquals(grip, memo.fetchSemanticsNode().touchBoundsInRoot)
+        assertTrue(quartzInWindow())
+        capture("quartz-rotated")
+        compose.runOnIdle { assertEquals(full, finder); assertEquals(0, shots) }
     }
 
     @Test fun twoShuttersCanPassThroughTheContactProofAndTimerCanCancel() {
@@ -492,5 +521,20 @@ class SpCameraBenchUiTest {
         } finally {
             file.delete()
         }
+    }
+}
+
+class CameraMemoGeometryTest {
+    @Test fun evenAnObliqueTurnKeepsTheReminderInsideTheOriginalDock() {
+        for (degrees in -360..360) {
+            val radians = Math.toRadians(degrees.toDouble())
+            val a = kotlin.math.abs(kotlin.math.cos(radians))
+            val b = kotlin.math.abs(kotlin.math.sin(radians))
+            val k = cameraMemoScale(degrees.toFloat())
+            assertTrue(k in .6f..1f)
+            assertTrue(k * (58 * a + 32 * b) <= 64.0001)
+            assertTrue(k * (32 * a + 58 * b) + 3.0 <= 44.0001)
+        }
+        assertEquals(1f, cameraMemoScale(0f), 0f)
     }
 }

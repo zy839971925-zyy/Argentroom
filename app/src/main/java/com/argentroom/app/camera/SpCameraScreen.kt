@@ -772,7 +772,7 @@ private fun SpCameraContent(
             shutter = { Shutter(canShoot || armed, busy, countdown, reduceMotion, ::shoot) },
             film = {
                 FilmButton(
-                    name = film?.name ?: stringResource(R.string.spcam_film_label),
+                    stock = film,
                     open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation, filmicLc = filmicLc,
                 ) { filmsOpen = !filmsOpen }
             },

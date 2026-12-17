@@ -413,26 +413,27 @@ internal fun LatestShot(
 
 @Composable
 internal fun FilmButton(
-    name: String, open: Boolean, enabled: Boolean, rotation: Float,
+    stock: SpStock?, open: Boolean, enabled: Boolean, rotation: Float,
     filmicLc: Boolean = false, onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.spcam_choose_film)
+    val name = stock?.name ?: stringResource(R.string.spcam_film_label)
+    val face = if (filmicLc) LC_ART else stock?.coverAsset
     val caption = if (filmicLc) stringResource(R.string.camera_drive_lc) else name
     val chosen = if (filmicLc) caption + " · " + stringResource(R.string.camera_drive_lc_on) else caption
     Column(
         Modifier
-            .widthIn(max = 104.dp)
-            .spClickable(enabled = enabled, onClick = onClick)
+            .widthIn(min = 64.dp, max = 104.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .spPressable(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = title; stateDescription = chosen },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxSize().spChromeSurface(radius = 22.dp), contentAlignment = Alignment.Center) {
-                SpGlyphIcon(
-                    SpGlyph.FILM,
-                    if (open || filmicLc) SpStyle.accent else if (enabled) SpStyle.primary else SpStyle.muted,
-                    Modifier.size(SpDesign.glyphSize).rotate(rotation),
-                )
+        Box(Modifier.size(64.dp, 44.dp), contentAlignment = Alignment.Center) {
+            if (face != null) {
+                CameraMemo(face, open, enabled, rotation)
+            } else {
+                SpGlyphIcon(SpGlyph.FILM, SpStyle.muted, Modifier.size(SpDesign.glyphSize).rotate(rotation))
             }
             if (filmicLc) {
                 Text(
