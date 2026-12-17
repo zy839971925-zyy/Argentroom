@@ -58,7 +58,12 @@ class LibraryStudioUiTest {
         }
     }
 
-    private fun start(style: StudioStyle = StudioStyle.GLASS, fontScale: Float = 1.5f) {
+    private fun start(
+        style: StudioStyle = StudioStyle.GLASS,
+        fontScale: Float = 1.5f,
+        access: GalleryAccess = GalleryAccess.NONE,
+        galleryLister: GalleryLister = GalleryLister { error("Must not list without access") },
+    ) {
         val library = LibraryViewModel(
             object : LibraryFolderStore {
                 override var treeUri: String? = null
@@ -67,7 +72,7 @@ class LibraryStudioUiTest {
             }, { LibraryListing("Roll 08", emptyList()) }, Dispatchers.Unconfined,
         )
         val gallery = GalleryViewModel(
-            { error("Must not list without access") }, { GalleryAccess.NONE }, Dispatchers.Unconfined,
+            galleryLister, { access }, Dispatchers.Unconfined,
         )
         val albums = AlbumsViewModel(
             object : AlbumStore {
@@ -131,6 +136,78 @@ class LibraryStudioUiTest {
         assertEquals(2, requests.size)
         assertEquals(uri, opened.single().first)
         assertTrue(opened.single().second.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun emptyLimitedAccessNeverClaimsThePhoneIsEmptyOrPromptsWithoutATap() {
+        start(access = GalleryAccess.PARTIAL, galleryLister = GalleryLister { GalleryListing(emptyList(), emptyMap()) })
+        compose.onNodeWithText(app.getString(R.string.gallery_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.gallery_partial_empty)).assertIsDisplayed()
+        // Initial viewport, without performScrollTo: the third action must
+        // fit above the floating button even at 1.5x on this 320dp device.
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val controls = listOf(R.string.studio_pick_photo, R.string.studio_pick_file, R.string.gallery_partial_change)
+        val zone = with(compose.density) { (screen.bottom - 80.dp.toPx()) to 48.dp.toPx() }
+        for (label in controls) {
+            val bounds = compose.onNodeWithText(app.getString(label)).fetchSemanticsNode().boundsInRoot
+            assertTrue("Action clipped: $label · $bounds", bounds.height >= zone.second && bounds.bottom <= zone.first)
+        }
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            val dir = File("build/reports/desk-proofs").apply { mkdirs() }
+            dir.resolve("gallery-partial.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        press(R.string.gallery_partial_change)
+        val request = requests.single()
+        assertTrue(request.contract is ActivityResultContracts.RequestMultiplePermissions)
+        compose.runOnIdle {
+            owner.activityResultRegistry.dispatchResult(request.code, Activity.RESULT_CANCELED, null)
+        }
+        press(R.string.studio_pick_photo)
+        assertEquals(2, requests.size)
+        assertTrue(requests.last().contract is ActivityResultContracts.PickVisualMedia)
+    }
+
+    @Test fun missingPermissionUiKeepsOneShotImportAvailable() {
+        start()
+        pickerUnavailable = true
+        press(R.string.studio_gallery_request)
+        compose.onNodeWithText(app.getString(R.string.gallery_access_unavailable)).assertIsDisplayed()
+        assertTrue(requests.isEmpty())
+        pickerUnavailable = false
+        press(R.string.studio_pick_file)
+        assertTrue(requests.single().contract is ActivityResultContracts.OpenDocument)
+    }
+
+    @Test fun transientListingFailureCanRetryWithoutRequestingMoreAccess() {
+        var outage = true
+        start(access = GalleryAccess.FULL, galleryLister = GalleryLister {
+            if (outage) throw SecurityException("temporarily unavailable")
+            GalleryListing(emptyList(), emptyMap())
+        })
+        compose.onNodeWithText(app.getString(R.string.gallery_failed_title)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.studio_pick_photo)).assertHasClickAction()
+        outage = false
+        press(R.string.library_refresh)
+        compose.onNodeWithText(app.getString(R.string.gallery_empty_title)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.gallery_failed_title)).assertDoesNotExist()
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun limitedGalleryUsesOneLabelledActionAtLargeType() {
+        val row = LibraryEntry("content://test/roll-01", "IMG_01.jpg", "image/jpeg", 1L, 1L)
+        start(fontScale = 1.7f, access = GalleryAccess.PARTIAL, galleryLister = GalleryLister {
+            GalleryListing(listOf(row), emptyMap())
+        })
+        val title = app.getString(R.string.gallery_partial) + " · " + app.getString(R.string.gallery_partial_change)
+        val scope = compose.onNodeWithText(title).assertIsDisplayed().assertHasClickAction()
+        scope.assertHeightIsAtLeast(48.dp)
+        val height = scope.fetchSemanticsNode().touchBoundsInRoot.height
+        assertTrue("Access button left no room for the grid: $height", height <= with(compose.density) { 120.dp.toPx() })
+        scope.performClick()
+        assertTrue(requests.single().contract is ActivityResultContracts.RequestMultiplePermissions)
     }
 
     @Test fun decliningBrowseStillLeavesAPicker() {

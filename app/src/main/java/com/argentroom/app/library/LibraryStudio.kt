@@ -116,7 +116,8 @@ internal fun StudioStart(
     onPickFile: (() -> Unit)?,
     secondaryAction: String,
     onSecondaryAction: () -> Unit,
-    gallery: Boolean,
+    @androidx.annotation.StringRes title: Int,
+    @androidx.annotation.StringRes body: Int,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Reserve space outside the scroller. The FAB must never sit over the only way
@@ -137,19 +138,24 @@ internal fun StudioStart(
                 Spacer(Modifier.height(16.dp))
             }
             Text(
-                stringResource(if (gallery) R.string.studio_pick_title else R.string.library_start_title),
+                stringResource(title),
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                stringResource(if (gallery) R.string.studio_pick_body else R.string.library_start_body),
+                stringResource(body),
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(if (compact) 18.dp else 28.dp))
+            // Give compact screens the label width before wrapping a
+            // single final character. Keep the full-height hit areas.
+            val padding = if (compact) PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                else ButtonDefaults.ContentPadding
             Button(
                 onClick = onPickPhoto,
+                contentPadding = padding,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                 colors = if (glass) ButtonDefaults.buttonColors(
                     containerColor = SpStyle.accent, contentColor = SpStyle.ink,
@@ -163,6 +169,7 @@ internal fun StudioStart(
                 Spacer(Modifier.height(10.dp))
                 FilledTonalButton(
                     onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    contentPadding = padding,
                     colors = if (glass) ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = SpStyle.primary,
                     ) else ButtonDefaults.filledTonalButtonColors(),

@@ -612,6 +612,7 @@ internal fun LibraryStartMessage(onPickPhoto: () -> Unit, onPickFile: (() -> Uni
         onPickFile = onPickFile,
         secondaryAction = stringResource(R.string.library_choose_folder),
         onSecondaryAction = onChooseFolder,
-        gallery = false,
+        title = R.string.library_start_title,
+        body = R.string.library_start_body,
     )
 }

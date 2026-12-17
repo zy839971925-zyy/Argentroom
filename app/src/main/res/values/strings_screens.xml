@@ -341,10 +341,13 @@
     <string name="gallery_access_body">Allow Argentroom to read your photos to browse them in the Library. They stay on your phone.</string>
     <string name="gallery_allow">Allow access</string>
     <string name="gallery_open_settings">Open settings</string>
-    <string name="gallery_partial">Showing only the photos you picked</string>
-    <string name="gallery_partial_change">Change</string>
+    <string name="gallery_partial">Selected photos only</string>
+    <string name="gallery_partial_change">Change selection</string>
+    <string name="gallery_partial_empty">No photos in this selection</string>
+    <string name="gallery_partial_empty_body">Only selected photos are visible here. Open one file or change your selection.</string>
+    <string name="gallery_access_unavailable">Photo access settings are unavailable. Open a photo or file instead.</string>
     <string name="gallery_failed_title">Couldn\'t read your photos</string>
-    <string name="gallery_failed_body">Try again in a moment.</string>
+    <string name="gallery_failed_body">You can still open a single photo or file. No extra access is needed.</string>
     <string name="gallery_empty_title">No photos yet</string>
     <string name="gallery_empty_body">Photos and RAW files on this phone show up here.</string>
     <string name="album_new">New album</string>

@@ -30,10 +30,13 @@
     <string name="gallery_access_title">在此浏览手机中的照片</string>
     <string name="gallery_allow">允许访问</string>
     <string name="gallery_open_settings">打开设置</string>
-    <string name="gallery_partial">仅显示已授权的照片</string>
+    <string name="gallery_partial">仅显示已选照片</string>
     <string name="gallery_partial_change">更改授权范围</string>
+    <string name="gallery_partial_empty">所选范围暂无照片</string>
+    <string name="gallery_partial_empty_body">你可以单独打开一张照片，或调整允许访问的范围。</string>
+    <string name="gallery_access_unavailable">暂时无法更改照片权限。请直接打开照片或文件。</string>
     <string name="gallery_failed_title">无法读取照片</string>
-    <string name="gallery_failed_body">请稍后重试。</string>
+    <string name="gallery_failed_body">仍可单独打开照片或文件，不需要扩大授权范围。</string>
     <string name="gallery_empty_title">暂无照片</string>
     <string name="gallery_empty_body">手机中的照片和 RAW 文件将显示在这里。</string>
     <string name="album_new">新建相册</string>

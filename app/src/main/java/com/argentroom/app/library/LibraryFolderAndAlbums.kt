@@ -421,6 +421,9 @@ internal fun LibraryFolderAndAlbums(
                         vm = galleryVm,
                         onPickPhoto = pickPhoto,
                         onPickFile = pickFile,
+                        onAccessUnavailable = {
+                            scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
+                        },
                         onSlideshow = onSlideshow,
                         query = query,
                         onQueryChange = vm::setQuery,
