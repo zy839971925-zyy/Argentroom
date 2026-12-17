@@ -32,7 +32,12 @@
     <string name="green_lime">黄绿</string>
     <string name="green_pair">输入 / 输出 · sRGB</string>
     <string name="green_evidence">共同有效的绿色：%1$d/19</string>
-    <string name="green_summary">只取六条测试路径都能比较的绿色，算相对原色的色相偏移中位数。负值偏黄，正值偏青。触边数指全部 19 个绿色中触及通道边界的数量，不是上面的五格。</string>
+    <string name="green_shared">共同样本</string>
+    <string name="green_own">各自样本</string>
+    <string name="green_own_heading">各行样本不同，不宜直接比较</string>
+    <string name="green_used">采用 %1$d/19</string>
+    <string name="green_summary">只取四种显色和两个诊断步骤都有效的绿色，计算相对原色的色相偏移中位数。负值偏黄，正值偏青。触边数按全部 19 个绿色统计，不是上面的五格。</string>
+    <string name="green_own_summary">每种显色分别剔除通道触边或接近灰色的样本，再计算相对原色的色相偏移中位数。负值偏黄，正值偏青。不足三个不算中位数。触边数仍按全部 19 个绿色统计。</string>
     <string name="green_missing">共同样本太少，不显示中位数。触边数是全部 19 个绿色中触及通道边界的数量。</string>
     <string name="green_boundaries">%1$d/19 触边</string>
 </resources>

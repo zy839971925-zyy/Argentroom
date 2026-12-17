@@ -16,6 +16,10 @@ data class PathProof internal constructor(
     val angle: Double?,
     /** Number of 19 outputs hitting a channel boundary, not the common subset. */
     val bounds: Int,
+    /** Eligible on this path alone, including all [GreenProof.common] samples. */
+    val available: Int,
+    /** Same statistic as [angle] on this path's own population. Never a ranking. */
+    val ownAngle: Double?,
 )
 
 @ConsistentCopyVisibility
@@ -28,6 +32,7 @@ data class GreenProof internal constructor(
 )
 
 internal object GreenProofs {
+    private const val PER_PATH = "bf4741bad94b6f54a9a04b34f68d179c675e08bd3a47b2faca65a5f8badb568b"
     private const val FIXTURE = "eac8a7436443292c70c0c8efbb89201786aaa0101e1659a3658e94301b0058a0"
 
     private fun chips(text: String) = text.split(' ').also { values ->
@@ -42,7 +47,8 @@ internal object GreenProofs {
     private fun load(context: Context): JSONObject = book ?: synchronized(this) {
         book ?: context.assets.open("silverphase/green_proofs.json").bufferedReader().use {
             JSONObject(it.readText()).also { index ->
-                require(index.getInt("schema") == 1 && index.getString("fixture") == FIXTURE)
+                require(index.getInt("schema") == 2 && index.getString("fixture") == FIXTURE &&
+                    index.getString("audit") == PER_PATH)
                 book = index
             }
         }
@@ -55,6 +61,11 @@ internal object GreenProofs {
         val text = context.assets.open("spektra/profiles/$id.json").bufferedReader().use { it.readText() }
         require(curveAssetHash(text) == reference.getString("digest"))
         return reference.getString("name").also { require(it.isNotBlank()) }
+    }
+
+    private fun angle(row: JSONObject, field: String, n: Int): Double? {
+        require(row.has(field) && row.isNull(field) == (n < 3))
+        return if (n < 3) null else row.getDouble(field).also { require(it in -180.0..180.0) }
     }
 
     fun resolve(context: Context, film: CurveSource): GreenProof? = try {
@@ -73,9 +84,12 @@ internal object GreenProofs {
                     ColourIntent.STUDIO -> "studio"
                     ColourIntent.EXPERIMENT -> "observer"
                 })
-                val h = if (n < 3) null else p.getDouble("angle").also { require(it in -180.0..180.0) }
+                val h = angle(p, "angle", n)
                 val clipped = p.getInt("bounds").also { require(it in 0..(19 - n)) }
-                PathProof(intent, chips(p.getString("chips")), h, clipped)
+                val available = p.getInt("available").also { require(it in n..(19 - clipped)) }
+                val own = angle(p, "ownAngle", available)
+                require(available != n || own == h)
+                PathProof(intent, chips(p.getString("chips")), h, clipped, available, own)
             }
             GreenProof(film.asset, print, chips(index.getString("source")), n, paths)
         }

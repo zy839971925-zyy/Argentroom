@@ -32,7 +32,12 @@
     <string name="green_lime">Verde-amarelo</string>
     <string name="green_pair">Entrada / saída · sRGB</string>
     <string name="green_evidence">Verdes em comum: %1$d/19</string>
-    <string name="green_summary">Mediana da mudança de matiz em relação à origem nos verdes válidos nos seis caminhos. − para amarelo, + para ciano. O limite de canal é contado nos 19 verdes, não nas cinco amostras.</string>
+    <string name="green_shared">Em comum</string>
+    <string name="green_own">Por caminho</string>
+    <string name="green_own_heading">Amostras diferentes · evite comparar diretamente</string>
+    <string name="green_used">%1$d/19 em uso</string>
+    <string name="green_summary">Mediana da mudança de matiz em relação à origem nos verdes válidos nos quatro caminhos e em duas etapas de diagnóstico. − para o amarelo, + para o ciano. O limite conta os 19 verdes, não as cinco amostras.</string>
+    <string name="green_own_summary">Cada caminho exclui verdes no limite de um canal ou próximos do cinza. São necessárias três amostras para a mediana da mudança de matiz. − para o amarelo, + para o ciano. O limite conta os 19 verdes.</string>
     <string name="green_missing">Poucos verdes em comum. O limite de canal é contado nos 19 verdes.</string>
     <string name="green_boundaries">%1$d/19 no limite</string>
 </resources>

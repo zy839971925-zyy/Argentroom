@@ -32,7 +32,12 @@
     <string name="green_lime">Yellow-green</string>
     <string name="green_pair">Input / output · sRGB</string>
     <string name="green_evidence">Greens in common: %1$d/19</string>
-    <string name="green_summary">Median hue shift against the source, using only greens valid on all six test paths. − toward yellow, + toward cyan. Bounds count all 19 greens hitting a channel limit, not these five swatches.</string>
+    <string name="green_shared">Shared set</string>
+    <string name="green_own">Per path</string>
+    <string name="green_own_heading">Different sets · not directly comparable</string>
+    <string name="green_used">%1$d/19 used</string>
+    <string name="green_summary">Median hue shift from the input for greens usable on all four paths and two diagnostic steps. − toward yellow, + toward cyan. Limits count all 19 greens, not the five chips.</string>
+    <string name="green_own_summary">Each median excludes greens at a channel limit or too close to grey on that path. − toward yellow, + toward cyan. No median below three samples. Limits still count all 19 greens.</string>
     <string name="green_missing">Too few common greens for a median. Bounds count all 19 greens hitting a channel limit.</string>
     <string name="green_boundaries">%1$d/19 at a limit</string>
     <string name="green_angle" translatable="false">%1$+.1f°</string>

@@ -78,22 +78,41 @@ The inspector compares four paths on the **same** synthetic input. The first
 half of each split tile is the input, the second half the model output. No
 transition interpolates the sample values. Use the two printed sRGB8 codes
 rather than sampling a screenshot, particularly on a wide-gamut screen.
-The separate signed plots share a centre-zero axis (±30° for this table).
-The comparison population also has to survive **two diagnostic paths**,
-so the green count need not equal 19 minus the edge count of any one path.
-A low count is a reason for caution, not evidence of a neutral result. A
-median is suppressed below three shared observations. Not a roll measurement,
-not a rendering of your edits and not an automatic recommendation.
 
-After reviewing a new [native export](data/stock-chips.csv), first check the
-updated stock and print routes. Update the reviewed fixture digest in
+**共同样本**适合比较同一款胶片的四种显色。**各自样本**只描述每种显色自己还原的绿色，不用来排名。例如 C200 均衡显色的共同样本是 13 个，中位数 −2.7°；只按均衡自己的有效样本统计有 18 个，中位数 +2.0°。色相从负变正，是因为多算了五个色样，并不是胶片改色。两个统计范围相同时不显示切换按钮。
+
+The signed plots use **one fixed scale per film** in both views: centred
+on zero, at least ±30°, extended to the next whole degree when needed.
+
+* **Shared set** (default): the same greens must survive all four paths
+  **and two diagnostic steps** (knee, XY + knee). Compare paths on these.
+* **Per path**: keep every usable green on each path separately. The sets
+  may differ; do not rank the paths by these numbers. For C200 Balanced,
+  the median goes from −2.7° (13 greens) to +2.0° (18) without changing
+  any output pixel. When every set is identical, no switch is shown.
+
+Both views use signed CIELCh hue differences from the input. An eligible
+patch has no sRGB channel at or beyond either limit on input or output,
+and C* ≥ 5 on both. A row's limit count considers outputs on all 19 patches;
+it need not equal 19 minus the number used. A median needs three or more.
+This is not a roll measurement, a preview of your edits or a recommendation.
+
+After reviewing both [paired](data/stock-chips.csv) and [per-path](data/colour-audit.csv)
+native exports, check their EDR-off routes, sample counts and boundary counts
+before changing either digest. On identical sets the packer checks that the
+two tables agree within their rounding precision and keeps the five-decimal
+value. Update the reviewed fixture digests in
 `tools/quality/stock_pocket.py` **and** `GreenProofs.kt`. The tool also pins
 the film/print hashes, print filters, upsampling table and fitted observer
 inputs. Changed renderer code still needs a fresh native export; hashes of
 data files cannot certify an implementation. With the reviewed inputs in
 place, use `python3 tools/quality/stock_pocket.py --write` to pack the table,
 or omit `--write` to verify it. Run `python3 tools/quality/test_stock_pocket.py`
-to compare every path and exercise stale data. If either profile in a pair
+to compare every path and exercise stale data. With the scientific environment
+below, use `python3 tools/quality/stock_pocket.py --verify-native` to regenerate
+the matched and per-path statistics from **the same** probe outputs, including
+the two diagnostics. This does not replace the full spectral and EDR audit.
+If either profile in a pair
 has changed, the inspector hides the strip instead of substituting a new
 print or changing the user's recipe.
 

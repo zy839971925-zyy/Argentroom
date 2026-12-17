@@ -32,7 +32,12 @@
     <string name="green_lime">Verde amarillento</string>
     <string name="green_pair">Entrada / salida · sRGB</string>
     <string name="green_evidence">Verdes comunes: %1$d/19</string>
-    <string name="green_summary">Mediana del cambio de tono respecto al original en los verdes válidos para las seis rutas. − hacia amarillo, + hacia cian. El límite de canal se cuenta en los 19 verdes, no en las cinco muestras.</string>
+    <string name="green_shared">En común</string>
+    <string name="green_own">Por ruta</string>
+    <string name="green_own_heading">Muestras distintas · no comparar directamente</string>
+    <string name="green_used">%1$d/19 en uso</string>
+    <string name="green_summary">Mediana del cambio de tono respecto al original en los verdes válidos para las cuatro rutas y dos pasos de diagnóstico. − hacia amarillo, + hacia cian. El límite se cuenta en los 19 verdes, no en las cinco muestras.</string>
+    <string name="green_own_summary">Cada ruta excluye los verdes en el límite de un canal o casi grises. Se necesitan tres muestras para la mediana del cambio de tono. − hacia amarillo, + hacia cian. El límite se cuenta en los 19 verdes.</string>
     <string name="green_missing">Muy pocos verdes comunes. El límite de canal se cuenta en los 19 verdes.</string>
     <string name="green_boundaries">%1$d/19 al límite</string>
 </resources>

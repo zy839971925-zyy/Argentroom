@@ -32,7 +32,12 @@
     <string name="green_lime">黄緑</string>
     <string name="green_pair">入力 / 出力 · sRGB</string>
     <string name="green_evidence">共通の有効な緑：%1$d/19</string>
-    <string name="green_summary">6 つの処理経路すべてで比較できる緑に対し、元の色相からの変化の中央値を示します。負は黄、正はシアン寄り。チャンネルの上限・下限に達した数は上の 5 色でなく緑 19 色が対象です。</string>
+    <string name="green_shared">共通の色</string>
+    <string name="green_own">経路別</string>
+    <string name="green_own_heading">対象の色が異なるため単純比較はできません</string>
+    <string name="green_used">%1$d/19 色を使用</string>
+    <string name="green_summary">4 つの処理経路と 2 つの検証段階で共通して有効な緑について、元の色相からの変化の中央値を示します。負は黄、正はシアン寄り。限界に達した数は上の 5 色でなく緑 19 色が対象です。</string>
+    <string name="green_own_summary">各経路でチャンネルの上限・下限に達した緑や灰色に近い緑を除き、3 色以上で元の色相からの変化の中央値を示します。負は黄、正はシアン寄り。限界に達した数は緑 19 色が対象です。</string>
     <string name="green_missing">共通の緑が少なすぎます。上限・下限に達した数は緑 19 色が対象です。</string>
     <string name="green_boundaries">限界に到達 %1$d/19</string>
 </resources>

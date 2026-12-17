@@ -142,7 +142,10 @@ class ProfileCurveInspectorTest {
                     assertEquals(id, ColourIntent.entries.toList(), chart.paths.map { it.intent })
                     assertTrue(id, chart.paths.all {
                         it.chips.size == 5 && (it.angle != null) == (chart.common >= 3) &&
-                            it.bounds in 0..(19 - chart.common)
+                            it.bounds in 0..(19 - chart.common) &&
+                            it.available in chart.common..(19 - it.bounds) &&
+                            (it.ownAngle != null) == (it.available >= 3) &&
+                            (it.available != chart.common || it.angle == it.ownAngle)
                     })
                     controls++
                 } else assertNull(id, data.greenProof)
@@ -207,7 +210,7 @@ class ProfileCurveInspectorTest {
         tag("green.stat.CLASSIC").assertTextContains("-12.8°", substring = true)
         tag("green.value.EXPERIMENT").performScrollTo()
         proof("green-pairs")
-        tag("green.stat.EXPERIMENT").performScrollTo()
+        tag("green.row.EXPERIMENT").performScrollTo()
         proof("green-stats")
         // After the touch interactions, move into keyboard navigation before requesting
         // focus on a clickable. Android excludes ordinary clickables in touch mode.
@@ -222,12 +225,61 @@ class ProfileCurveInspectorTest {
         tag("green.chip").assertDoesNotExist()
     }
 
+    @Test fun differentSampleBasesCanReverseDirectionWithoutChangingAPixelOrTheLoupe() {
+        val sample = requireNotNull(read("fujifilm_c200").greenProof)
+        val balanced = sample.paths.single { it.intent == ColourIntent.BALANCED }
+        assertEquals(13, sample.common)
+        assertEquals(18, balanced.available)
+        assertEquals(-2.67622, requireNotNull(balanced.angle), 1e-6)
+        assertEquals(2.012, requireNotNull(balanced.ownAngle), 1e-6)
+        mount("fujifilm_c200")
+        tag("green").performScrollTo().performClick()
+        val classic = sample.paths.single { it.intent == ColourIntent.CLASSIC }
+        assertEquals(classic.angle, classic.ownAngle)
+        val swatch = tag("green.pair.BALANCED")
+        fun image() = swatch.performScrollTo().captureToImage().asAndroidBitmap()
+        fun stat(angle: String, n: Int) {
+            tag("green.stat.BALANCED").assertTextContains(angle, substring = true)
+                .assertTextContains("$n/19", substring = true)
+                .assertTextContains("0/19", substring = true)
+        }
+        tag("green.input.3").performScrollTo().performClick()
+        val before = image()
+        stat("-2.7°", 13)
+        tag("green.mode.shared").assertIsSelected().assertHeightIsAtLeast(48.dp)
+        tag("green.mode.own").performScrollTo().assertHeightIsAtLeast(48.dp).performClick().assertIsSelected()
+        tag("green.count").assertTextEquals(ctx.getString(R.string.green_own_heading))
+        stat("+2.0°", 18)
+        tag("green.stat.CLASSIC").assertTextContains("13/19", substring = true)
+        tag("green.row.EXPERIMENT").performScrollTo()
+        proof("green-population")
+        assertTrue(before.sameAs(image()))
+        tag("green.input.3").assertIsSelected()
+        compose.runOnIdle { assertTrue(inputMode.requestInputMode(InputMode.Keyboard)) }
+        tag("green.mode.shared").performScrollTo()
+            .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            .assertIsFocused()
+        tag("green.mode.shared").performKeyInput { pressKey(Key.Enter) }
+        tag("green.mode.shared").assertIsSelected()
+        stat("-2.7°", 13)
+    }
+
     @Test fun reversalHasNoPaperAndSmallSampleCountsStayVisibleInRtl() {
         assertNull(requireNotNull(read("fujifilm_provia_100f").greenProof).print)
         mount("lab_altitude_d", 1.7f, LayoutDirection.Rtl)
         tag("green").performScrollTo().performClick()
         tag("green.input.4").performScrollTo().performClick().assertIsSelected()
         tag("green.count").assertTextContains("3/19", substring = true)
+        tag("green.stat.BALANCED").assertTextContains("+7.2°", substring = true)
+        for (key in listOf("own", "shared")) {
+            tag("green.mode.$key").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            checkText("green.mode.$key.label")
+        }
+        tag("green.mode.own").performScrollTo().performClick().assertIsSelected()
+        proof("green-large-rtl")
+        tag("green.stat.BALANCED").assertTextContains("+30.7°", substring = true)
+            .assertTextContains("18/19", substring = true)
+        tag("green.input.4").assertIsSelected()
         for (key in listOf("medium", "context", "chip", "pair", "count", "summary")) checkText("green.$key")
         for (path in ColourIntent.entries) {
             checkText("green.value.${path.name}")

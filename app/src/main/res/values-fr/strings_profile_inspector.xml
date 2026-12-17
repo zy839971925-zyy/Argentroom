@@ -32,7 +32,12 @@
     <string name="green_lime">Vert-jaune</string>
     <string name="green_pair">Entrée / sortie · sRGB</string>
     <string name="green_evidence">Verts en commun : %1$d/19</string>
-    <string name="green_summary">Écart de teinte médian par rapport à la source pour les verts exploitables sur les six trajets. − vers le jaune, + vers le cyan. Le seuil de canal concerne les 19 verts, pas ces cinq cases.</string>
+    <string name="green_shared">En commun</string>
+    <string name="green_own">Par trajet</string>
+    <string name="green_own_heading">Échantillons différents · éviter les comparaisons directes</string>
+    <string name="green_used">%1$d/19 retenus</string>
+    <string name="green_summary">Écart de teinte médian par rapport à la source pour les verts valides sur quatre trajets et deux étapes de contrôle. − vers le jaune, + vers le cyan. Le seuil de canal concerne les 19 verts, pas ces cinq cases.</string>
+    <string name="green_own_summary">Chaque trajet exclut les verts au seuil d’un canal ou proches du gris. Médiane de l’écart de teinte à partir de trois échantillons. − vers le jaune, + vers le cyan. Le seuil concerne les 19 verts.</string>
     <string name="green_missing">Trop peu de verts communs. Le seuil de canal concerne les 19 verts.</string>
     <string name="green_boundaries">%1$d/19 au seuil</string>
 </resources>

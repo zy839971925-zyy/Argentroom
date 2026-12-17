@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
@@ -41,13 +42,15 @@ private val names = listOf(
     R.string.green_emerald, R.string.green_lime,
 )
 
-/** The loupe changes only the chip column. Statistics stay paired to the full fixture. */
+/** The loupe changes only the chip column. The sample switch never changes any pixels. */
 @Composable
 internal fun GreenProofCard(proof: GreenProof) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     var chip by rememberSaveable(proof.asset) { mutableIntStateOf(2) }
     val input = proof.source[chip]
+    // Remember an inspection choice for this film, not an editor preference.
+    var individualFor by rememberSaveable { mutableStateOf<String?>(null) }
     CurveDisclosure(
         binding = proof.asset, tag = "green", subtitleTag = "green.medium",
         title = stringResource(R.string.green_title),
@@ -98,7 +101,12 @@ internal fun GreenProofCard(proof: GreenProof) {
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = colors.outlineVariant)
-        Distribution(proof)
+        val different = proof.paths.any { it.available != proof.common }
+        val individual = different && individualFor == proof.asset
+        if (different) {
+            SampleSelector(individual) { individualFor = if (it) proof.asset else null }
+        }
+        Distribution(proof, individual)
     }
 }
 
@@ -147,25 +155,88 @@ private fun SourcePatches(source: List<String>, index: Int, choose: (Int) -> Uni
     }
 }
 
+/** Neither option is a colour intent. Keep these with the statistics, below the loupe. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SampleSelector(individual: Boolean, choose: (Boolean) -> Unit) {
+    val touch = rememberSpHaptics()
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stack = maxWidth / LocalDensity.current.fontScale < 228.dp
+        FlowRow(
+            Modifier.fillMaxWidth().selectableGroup(), maxItemsInEachRow = if (stack) 1 else 2,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (own in listOf(false, true)) {
+                val active = individual == own
+                val key = if (own) "own" else "shared"
+                val title = stringResource(if (own) R.string.green_own else R.string.green_shared)
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).testTag("curve.green.mode.$key")
+                        .clip(shape)
+                        .background(if (active) colors.secondaryContainer else colors.surfaceContainerHigh)
+                        .semantics { selected = active }
+                        .spPressable(role = Role.RadioButton) {
+                            if (!active) { choose(own); touch.select() }
+                        }
+                        .drawBehind {
+                            if (active) {
+                                val y = size.height - 4.dp.toPx()
+                                drawLine(colors.onSecondaryContainer, Offset(center.x - 7.dp.toPx(), y),
+                                    Offset(center.x + 7.dp.toPx(), y), 2.dp.toPx(), StrokeCap.Round)
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        title, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                        color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().testTag("curve.green.mode.$key.label"),
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Direction is encoded by signed text as well as a centre-zero strip. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Distribution(proof: GreenProof) {
+private fun Distribution(proof: GreenProof, individual: Boolean) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    val extent = max(30, kotlin.math.ceil(proof.paths.maxOf { abs(it.angle ?: 0.0) }).toInt())
+    // One axis across both populations, even if one path extends beyond ±30°.
+    val extent = max(30, kotlin.math.ceil(proof.paths.maxOf {
+        max(abs(it.angle ?: 0.0), abs(it.ownAngle ?: 0.0))
+    }).toInt())
     Text(
-        stringResource(R.string.green_evidence, proof.common), style = type.titleSmall,
-        modifier = Modifier.fillMaxWidth().testTag("curve.green.count").semantics { heading() },
+        if (individual) stringResource(R.string.green_own_heading)
+        else stringResource(R.string.green_evidence, proof.common),
+        style = type.titleSmall,
+        modifier = Modifier.fillMaxWidth().testTag("curve.green.count").semantics {
+            heading()
+            liveRegion = LiveRegionMode.Polite
+        },
     )
     Text(
-        stringResource(if (proof.common < 3) R.string.green_missing else R.string.green_summary),
+        stringResource(when {
+            individual -> R.string.green_own_summary
+            proof.common < 3 -> R.string.green_missing
+            else -> R.string.green_summary
+        }),
         style = type.bodySmall.copy(textDirection = TextDirection.Content), color = colors.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().testTag("curve.green.summary"),
     )
     proof.paths.forEach { path ->
-        val angle = path.angle
-        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        val angle = if (individual) path.ownAngle else path.angle
+        val n = if (individual) path.available else proof.common
+        Column(
+            Modifier.fillMaxWidth().testTag("curve.green.row.${path.intent.name}")
+                .semantics(mergeDescendants = true) {},
+        ) {
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -178,7 +249,8 @@ private fun Distribution(proof: GreenProof) {
                     else -> stringResource(R.string.green_angle, angle)
                 }
                 Text(
-                    degree + "  ·  " + stringResource(R.string.green_boundaries, path.bounds),
+                    degree + "  ·  " + stringResource(R.string.green_used, n) +
+                        "  ·  " + stringResource(R.string.green_boundaries, path.bounds),
                     color = colors.onSurfaceVariant, style = type.bodySmall.copy(textDirection = TextDirection.ContentOrLtr),
                     modifier = Modifier.then(if (LocalDensity.current.fontScale > 1.3f) Modifier.fillMaxWidth() else Modifier)
                         .testTag("curve.green.stat.${path.intent.name}"),

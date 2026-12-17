@@ -32,7 +32,12 @@
     <string name="green_lime">Gelbgrün</string>
     <string name="green_pair">Eingabe / Ausgabe · sRGB</string>
     <string name="green_evidence">Gemeinsame Grüntöne: %1$d/19</string>
-    <string name="green_summary">Median der Farbtonänderung zum Original für gültige Grüntöne aller sechs Pfade. − zu Gelb, + zu Cyan. Das Kanallimit zählt bei allen 19 Grüntönen, nicht bei den fünf Feldern.</string>
+    <string name="green_shared">Gemeinsam</string>
+    <string name="green_own">Je Pfad</string>
+    <string name="green_own_heading">Andere Stichproben · nicht direkt vergleichbar</string>
+    <string name="green_used">%1$d/19 genutzt</string>
+    <string name="green_summary">Mediane Farbtonänderung zum Original bei gültigen Grüntönen aller vier Pfade und zweier Prüfschritte. − zu Gelb, + zu Cyan. Das Kanallimit zählt bei allen 19 Grüntönen, nicht bei den fünf Feldern.</string>
+    <string name="green_own_summary">Jeder Pfad schließt Grüntöne am Kanallimit oder nahe Grau aus. Mediane Farbtonänderung zum Original ab drei Proben. − zu Gelb, + zu Cyan. Das Kanallimit zählt bei allen 19 Grüntönen.</string>
     <string name="green_missing">Zu wenige gemeinsame Werte. Das Kanallimit wird bei allen 19 Grüntönen gezählt.</string>
     <string name="green_boundaries">%1$d/19 am Limit</string>
 </resources>

@@ -32,7 +32,12 @@
     <string name="green_lime">연두색</string>
     <string name="green_pair">입력 / 출력 · sRGB</string>
     <string name="green_evidence">공통으로 유효한 녹색: %1$d/19</string>
-    <string name="green_summary">여섯 경로 모두 유효한 녹색에서 원본 대비 색상 이동의 중앙값입니다. 음수는 노랑, 양수는 청록 쪽입니다. 채널 한계에 닿은 수는 위 다섯 색이 아닌 전체 녹색 19개를 기준으로 합니다.</string>
+    <string name="green_shared">공통 표본</string>
+    <string name="green_own">경로별 표본</string>
+    <string name="green_own_heading">표본이 달라 직접 비교할 수 없습니다</string>
+    <string name="green_used">%1$d/19개 사용</string>
+    <string name="green_summary">네 가지 경로와 두 진단 단계에서 모두 유효한 녹색의 원본 대비 색상 이동 중앙값입니다. 음수는 노랑, 양수는 청록 쪽입니다. 채널 한계에 닿은 수는 위 다섯 색이 아닌 녹색 19개로 계산합니다.</string>
+    <string name="green_own_summary">경로별로 채널 한계에 닿거나 회색에 가까운 녹색을 제외하고 세 개 이상일 때 원본 대비 색상 이동 중앙값을 표시합니다. 음수는 노랑, 양수는 청록 쪽입니다. 채널 한계는 녹색 19개로 계산합니다.</string>
     <string name="green_missing">공통 녹색이 부족합니다. 채널 한계에 닿은 수는 녹색 19개를 기준으로 합니다.</string>
     <string name="green_boundaries">한계 도달 %1$d/19</string>
 </resources>
