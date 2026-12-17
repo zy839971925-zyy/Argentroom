@@ -46,6 +46,23 @@ class SliderInputTest {
     }
 
     @Test
+    fun phoneKeysHandleWideAndLocalizedDigitsButNeverGuessGrouping() {
+        assertEquals(-1.25f, parseSliderInput(" －１．２５ ", rNeg, 0f, clamp = false))
+        assertEquals(2.5f, parseSliderInput("＋２，５", rNeg, 0f))
+        assertEquals(-1.25f, parseSliderInput("−١٫٢٥", rNeg, 0f))
+        assertEquals(-1.5f, parseSliderInput("-1.5e0", rNeg, 0f))
+        assertEquals(10f, parseSliderInput("10", r, 1f, clamp = false))
+        for (text in listOf("+-2", "1 000", "1,2.5", "3,2,3", "0x2p2", "2f", "11", "-1", "1e300")) {
+            assertNull(text, parseSliderInput(text, r, 1f, clamp = false))
+        }
+        assertEquals("-2.5", toggledNumber("＋2.5").text)
+        assertEquals("1,5", toggledNumber(" −1,5 ").text)
+        assertEquals("-", toggledNumber("").text)
+        assertEquals("0,00", "-0,00".unsignedZero())
+        assertEquals("-0,01", "-0,01".unsignedZero())
+    }
+
+    @Test
     fun rejectsNonNumbers() {
         assertNull(parseSliderInput("", r, 0f))
         assertNull(parseSliderInput("abc", r, 0f))

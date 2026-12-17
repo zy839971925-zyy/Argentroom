@@ -87,6 +87,8 @@ class SpPhoneInteractionTest {
         assertEquals(-1.5, parse(" −1,5 "))
         assertEquals(2.0, parse("2.00"))
         assertEquals(0.25, parse(".25"))
+        assertEquals(-.75, parse("－０．７５"))
+        assertNull(parse("0x1p-1"))
         for (text in listOf("", "-", "2.001", "-1,6", "NaN", "Infinity", "1.2.3")) assertNull(parse(text))
     }
 

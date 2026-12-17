@@ -71,19 +71,22 @@ class SettingsScreenUiTest {
         val calls = Calls()
         compose.setContent {
             SpektraTheme(dark = false, dynamicColor = false, studioStyle = state.studioStyle) {
-                SettingsScreen(
-                    state = state,
-                    onAction = { calls.settings += it },
-                    filmGroups = emptyList(),
-                    printGroups = emptyList(),
-                    onShowOnboarding = { calls.onboarding++ },
-                    onReviewAccess = { calls.access++ },
-                    onOpenDiagnostics = { calls.diagnostics++ },
-                    onOpenAbout = { calls.about++ },
-                    onOpenHowTo = { calls.howTo++ },
-                    updateUi = update,
-                    onUpdateAction = { calls.updates += it },
-                )
+                // Match AppRoot's surface rather than the host Activity window.
+                androidx.compose.material3.Surface {
+                    SettingsScreen(
+                        state = state,
+                        onAction = { calls.settings += it },
+                        filmGroups = emptyList(),
+                        printGroups = emptyList(),
+                        onShowOnboarding = { calls.onboarding++ },
+                        onReviewAccess = { calls.access++ },
+                        onOpenDiagnostics = { calls.diagnostics++ },
+                        onOpenAbout = { calls.about++ },
+                        onOpenHowTo = { calls.howTo++ },
+                        updateUi = update,
+                        onUpdateAction = { calls.updates += it },
+                    )
+                }
             }
         }
         compose.waitForIdle()

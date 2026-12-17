@@ -28,15 +28,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
@@ -49,6 +45,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +64,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -501,12 +498,13 @@ internal fun snap(v: Float, range: ClosedFloatingPointRange<Float>, step: Float)
 }
 
 internal fun formatValue(v: Float, decimals: Int): String =
-    if (decimals <= 0) v.roundToInt().toString() else "%.${decimals}f".format(v)
+    if (decimals <= 0) v.roundToInt().toString() else "%.${decimals}f".format(v).unsignedZero()
 
 /**
  * Parse a user-typed slider value into a snapped, in-range [Float], or null when the text
  * isn't a finite number. Tolerates surrounding whitespace, a leading '+', and a comma
- * decimal separator; clamps to [range] and snaps to [step] via the same [snap] the drag
+ * decimal separator; defaults to clamping to [range]. The dialog uses clamp=false to reject a
+ * mistyped endpoint instead. Snaps to [step] via the same [snap] the drag
  * path uses, so keyboard entry and dragging land on identical values. Pure (no Android
  * deps) so it is unit-tested in SliderInputTest.
  */
@@ -514,9 +512,10 @@ internal fun parseSliderInput(
     text: String,
     range: ClosedFloatingPointRange<Float>,
     step: Float,
+    clamp: Boolean = true,
 ): Float? {
-    val v = text.trim().removePrefix("+").replace(',', '.').toFloatOrNull() ?: return null
-    if (v.isNaN() || v.isInfinite()) return null
+    val v = text.editorNumber().toFloatOrNull() ?: return null
+    if (!v.isFinite() || (!clamp && v !in range)) return null
     return snap(v, range, step)
 }
 
@@ -535,49 +534,33 @@ internal fun NumericEntryDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,
 ) {
-    var text by remember { mutableStateOf(initial) }
-    val parsed = parseSliderInput(text, range, step)
-    // [parsed] clamps out-of-range input (Set still works, landing on the bound), so the range
-    // hint is flagged as an error both for unparseable text and for a typed value outside the
-    // range — the latter would otherwise be clamped silently.
-    val typed = text.trim().removePrefix("+").replace(',', '.').toFloatOrNull()
-    val outOfRange = typed != null && (typed < range.start || typed > range.endInclusive)
-    val isError = text.isNotBlank() && (parsed == null || outOfRange)
+    var entry by rememberSaveable(label, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(selectedNumber(initial))
+    }
+    // Dragging still stops at the end of the track. A typed-out mistake must
+    // never silently write that endpoint, either from the keyboard or Set.
+    val parsed = parseSliderInput(entry.text, range, step, clamp = false)
+    val isError = entry.text.isNotBlank() && parsed == null
+    val commit: () -> Unit = {
+        if (parsed != null) {
+            onConfirm(parsed)
+            onDismiss()
+        }
+    }
     val rangeHint = stringResource(
         R.string.widget_numeric_entry_range_hint,
         formatValue(range.start, decimals),
         formatValue(range.endInclusive, decimals),
     )
-    val signDescription = stringResource(R.string.widget_numeric_entry_sign_toggle)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(label, modifier = Modifier.semantics { heading() }) },
         text = {
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.widget_numeric_entry_field_label)) },
-                        isError = isError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (range.start < 0f) {
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = {
-                                text = when {
-                                    text.startsWith("-") -> text.removePrefix("-")
-                                    text.isBlank() -> "-"
-                                    else -> "-$text"
-                                }
-                            },
-                            modifier = Modifier.semantics { contentDescription = signDescription },
-                        ) { Text("±") }
-                    }
-                }
+                PreciseNumberField(
+                    entry, { entry = it }, negative = range.start < 0f,
+                    invalid = isError, onDone = commit,
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     rangeHint,
@@ -589,7 +572,7 @@ internal fun NumericEntryDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = parsed != null, onClick = { parsed?.let(onConfirm); onDismiss() }) {
+            TextButton(enabled = parsed != null, onClick = commit) {
                 Text(stringResource(R.string.widget_numeric_entry_set))
             }
         },

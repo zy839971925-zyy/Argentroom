@@ -1,6 +1,7 @@
 /* Argentroom phone editor: ruler arithmetic. GPL-3.0-or-later. */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.editorNumber
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -27,7 +28,7 @@ internal object SpRulerScale {
 
     /** Accept either decimal separator. Never silently clamp a typed edit. */
     fun parseEntry(text: String, lo: Double, hi: Double): Double? =
-        text.trim().replace('−', '-').replace(',', '.').toDoubleOrNull()
+        text.editorNumber().toDoubleOrNull()
             ?.takeIf { it.isFinite() && it >= lo && it <= hi }
 
     fun majorStep(minor: Double): Double {
