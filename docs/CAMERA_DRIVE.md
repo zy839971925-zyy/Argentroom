@@ -323,3 +323,69 @@ this host build uses the CPU fallback.
 - A second-pass difference demonstrates a risk, **not** that a given
   camera applied film twice. FFmpeg, a synthetic low-resolution chart and
   the host CPU do not measure Android's JPEG, RAW, HDR or camera ISP path.
+
+## Camera receipt → single-image editor export (opt-in host proof)
+
+This fixture lives outside all app source sets. It is **not** an APK, a
+CameraX sensor test, an Android ABI check or a timing benchmark. It uses
+synthetic JPEGs, the app's actual camera development path, real production
+Kotlin and Linux JNI, and Robolectric native graphics on API 35. It replaces
+MediaStore and supplies the user's edit choice programmatically. The queue,
+permission grants, hardware shutter, real process death, DNG, vendor ISP,
+gain maps and on-device GPU are out of scope.
+
+An already-built host test environment is required. Use a dedicated,
+trusted Linux checkout. Prepare these local inputs; no dependency or
+SDK is fetched and no personal photo is opened by the runner:
+
+* `$IN/main/`: current Kotlin/JVM debug classes for the app and engine,
+  as class directories, including the app's internal declarations.
+  `$BUILD_COMMIT` is the full **local** source revision used for these
+  classes and resources. The tool refuses changed tracked input trees;
+  the operator is responsible for clean prebuilt outputs, not just a tag.
+* Three UTF-8 files of absolute, colon-separated local classpath entries
+  in `$IN`: `tools-path` (Kotlin embeddable compiler and dependencies),
+  `compile-tests-path` (test compile dependencies, including Android
+  stubs and generated R classes) and `test-path` (test runtime, generated
+  resources, Robolectric test config and app manifest). Use this checkout's
+  versions, Kotlin Compose compiler plugin `$PLUGIN`, JDK 21, JUnit 4.13
+  and the already provisioned Robolectric SDK jars in `$ANDROID_JARS`.
+  These text files are local inputs, not standard Gradle export filenames.
+* Your own trusted, locally built `libspektra.so`. For example, compile
+  the production translation units serially, using the JDK's JNI headers,
+  without Android-only APIs or mock engine substitutions. Check the file
+  hash before reuse. A matching hash is not a substitute for provenance.
+
+```sh
+set -eu
+tmp="$(mktemp -d)"
+(
+  cd engine/spektra-core/src/main/cpp
+  for src in spektra_jni.cpp spektra.cpp gpu/*.cpp kernels/*.cpp io/*.cpp \
+             model/*.cpp profiles/*.cpp runtime/*.cpp runtime/stages/*.cpp; do
+    obj="$(printf '%s' "$src" | tr / _)"
+    c++ -O2 -fPIC -DNDEBUG -std=c++17 -pthread -I. \
+      -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+      -c "$src" -o "$tmp/$obj.o"
+  done
+  c++ -pthread -shared -Wl,-z,defs "$tmp"/*.o -o "$tmp/libspektra.so"
+)
+sha256sum "$tmp/libspektra.so"
+# Supply EXPECTED_SHA256 from your trusted build, not an unknown binary.
+python3 tools/quality/camera_reopen.py \
+  --inputs "$IN" --compiled-at "$BUILD_COMMIT" --compose-plugin "$PLUGIN" \
+  --android-jars "$ANDROID_JARS" --library "$tmp/libspektra.so" \
+  --sha256 "$EXPECTED_SHA256" --out "$tmp/receipt"
+```
+
+Both Fast with fast noise and Exact without fast noise must complete in
+separate JVMs. The generated 384 × 288 chart is processed as a square 800T
+print, a rotated Portra 400, mirrored Provia 100F and its same-input LC
+variant. The selected print has a real byte-derived receipt. A new editor
+session restores the linked negative and persisted recipe. Re-export and
+undo must independently yield the original JPEG bytes, not only matching
+settings. A +0.5 EV edit must change pixel values. The deliberate second
+pass is the explicit **use print as new image** control; it must differ
+even without cropping a square twice. `proof.json` appears only after
+all checks pass. It compares each route to its own first result, never
+requires Fast to equal Exact and contains no virtual-clock performance data.
