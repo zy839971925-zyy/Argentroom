@@ -70,6 +70,7 @@ data class ProfileCurveData(
     val proofGrade: String? = null,
     val baseDensity: List<Float>? = null,
     val inferredViolet: Boolean = false,
+    val source: CurveSource? = null,
 )
 
 internal data class DensityCoverage(val count: Int, val lowerNm: Int, val upperNm: Int)
@@ -171,6 +172,8 @@ internal fun loadProfileCurves(ctx: Context, profileId: String): ProfileCurveDat
     val densityCurves = logExposure?.let { table("density_curves", it.size) }
     val channelDensity = table("channel_density", wavelengths.size)
 
+    val declaredGrade = root.optJSONObject("metadata")?.optJSONObject("film_lab")?.optString("grade")
+    val source = CurveSources.resolve(ctx, profileId, text, declaredGrade)
     return ProfileCurveData(
         wavelengths = wavelengths,
         logSensitivity = logSensitivity,
@@ -182,7 +185,9 @@ internal fun loadProfileCurves(ctx: Context, profileId: String): ProfileCurveDat
         stage = info.optString("stage", ""),
         isMonochrome = info.optString("channel_model") == "bw",
         illuminant = info.optString("reference_illuminant", ""),
-        proofGrade = root.optJSONObject("metadata")?.optJSONObject("film_lab")?.optString("grade"),
+        source = source,
+        // No grade on a stale or unrecognised source. Keep the underlying plots usable.
+        proofGrade = declaredGrade?.takeIf { source != null },
         baseDensity = base,
         inferredViolet = root.optJSONObject("metadata")?.optJSONObject("film_lab")
             ?.optString("model") == "violet_tail",
@@ -312,6 +317,7 @@ internal fun CurveContent(data: ProfileCurveData, displayName: String) {
                 )
             }
         }
+        data.source?.let { CurveSourceCard(it) }
         if (data.logSensitivity != null) {
             ProfileChartCard(
                 R.string.screen_curves_sensitivity_title, R.string.screen_curves_sensitivity_subtitle,

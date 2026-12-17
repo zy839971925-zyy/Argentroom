@@ -11,4 +11,13 @@
     <string name="lab_compact">Lab</string>
     <string name="curve_coverage">Densités complètes : %1$d/%2$d bandes, %3$d–%4$d nm. Ce n’est pas la plage de sensibilité du film.</string>
     <string name="curve_slide_limit">À exposition maximale, la transmission simulée dépasse 100 %% dans %1$d bandes complètes sur %2$d. Les hautes lumières extrêmes sont estimées, non mesurées.</string>
+    <string name="curve_source_title">Origine du modèle</string>
+    <string name="curve_source_open">Afficher les sources</string>
+    <string name="curve_source_close">Masquer les sources</string>
+    <string name="curve_source_reference">Référence : %1$s</string>
+    <string name="curve_source_import">Modèle importé sans évaluation indépendante ici. Cela ne préjuge pas de sa précision.</string>
+    <string name="curve_source_b">Ajusté aux courbes publiées de sensibilité et de densité. Pas de vérification sur une autre pellicule.</string>
+    <string name="curve_source_c">Les documents techniques fixent les limites. La réponse est modélisée, pas mesurée sur un échantillon.</string>
+    <string name="curve_source_d">Étude expérimentale. Certaines propriétés sont déduites ou modifiées à dessein, et non mesurées sur un produit commercial.</string>
+    <string name="curve_source_lc">Courbes de la pellicule de base · sans le rendu LC</string>
 </resources>

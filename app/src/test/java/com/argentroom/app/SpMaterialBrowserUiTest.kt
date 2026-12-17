@@ -268,6 +268,11 @@ class SpMaterialBrowserUiTest {
         compose.runOnIdle { state.filmProfile = "kodak_portra_400" }
         inspectFilm()
         assertEquals("kodak_portra_400", profileIds.last())
+        // A legacy look may be layered on any film; curves always describe its base.
+        compose.runOnIdle { state.filmicLc = true }
+        label(R.string.editor_sim_view_film_curves).assertDoesNotExist()
+        label(R.string.curve_source_lc).performScrollTo().performClick()
+        assertEquals("kodak_portra_400", profileIds.last())
     }
 
     // Optional local visual inspection. The regression itself needs no photo, files or network.

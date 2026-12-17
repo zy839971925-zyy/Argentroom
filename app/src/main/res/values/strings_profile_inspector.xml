@@ -11,4 +11,13 @@
     <string name="lab_compact">Lab</string>
     <string name="curve_coverage">Complete density bands: %1$d/%2$d, %3$d–%4$d nm. This is not the range of film sensitivity.</string>
     <string name="curve_slide_limit">At the brightest curve endpoint, complete bands with model transmission over 100%%: %1$d/%2$d. Treat extreme highlights as estimates, not measurements.</string>
+    <string name="curve_source_title">Model source</string>
+    <string name="curve_source_open">Show source details</string>
+    <string name="curve_source_close">Hide source details</string>
+    <string name="curve_source_reference">Reference: %1$s</string>
+    <string name="curve_source_import">Imported model, not independently graded here. This is not a claim of measured accuracy.</string>
+    <string name="curve_source_b">Fitted to published sensitivity and density curves. No independent roll was used to verify the result.</string>
+    <string name="curve_source_c">Technical documents set the limits. The response itself is modeled, not measured from a roll.</string>
+    <string name="curve_source_d">A design study. Some behaviour is inferred or deliberately changed, not measured on a commercial stock.</string>
+    <string name="curve_source_lc">Base film curves · without the LC look</string>
 </resources>

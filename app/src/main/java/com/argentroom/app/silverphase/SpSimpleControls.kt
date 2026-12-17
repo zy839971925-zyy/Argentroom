@@ -108,7 +108,11 @@ internal fun SpProfileLink(host: SpEditorHost, paper: Boolean) {
     if (paper && (host.scanFilm || host.digitalIntermediate)) return
     val open = host.showProfile ?: return
     val studioTouch = rememberSpHaptics()
-    val label = if (paper) R.string.editor_sim_view_print_curves else R.string.editor_sim_view_film_curves
+    val label = when {
+        paper -> R.string.editor_sim_view_print_curves
+        host.state.filmicLc -> R.string.curve_source_lc
+        else -> R.string.editor_sim_view_film_curves
+    }
     SpTextAction(spS(label), host.enabled, SpStyle.accent) {
         studioTouch.select()
         open(paper)

@@ -64,7 +64,9 @@ class ProfileCurveInspectorTest {
         val lines = mutableListOf<TextLayoutResult>()
         tag(name).performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
         val layout = lines.single()
-        assertFalse("$name · ${layout.layoutInput.text.text}: ${layout.size} / ${layout.lineCount} lines", layout.hasVisualOverflow)
+        assertFalse("$name · ${layout.layoutInput.text.text}: ${layout.size} / ${layout.lineCount} lines" +
+            " [${layout.multiParagraph.width}×${layout.multiParagraph.height}, " +
+            "height=${layout.didOverflowHeight}, width=${layout.didOverflowWidth}]", layout.hasVisualOverflow)
     }
 
     private fun proof(name: String) {
@@ -74,6 +76,47 @@ class ProfileCurveInspectorTest {
         dir.resolve("curve-$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
 
+    @Test fun staleGradeEditAndDevelopmentMismatchNeverBorrowTheSameLabel() {
+        val asset = "lab_double_x_540s"
+        val source = checkNotNull(read(asset).source)
+        val body = ctx.assets.open("spektra/processes/$asset.json").bufferedReader().use { it.readText() }
+        assertTrue(source.matches(asset, body, "B"))
+        assertTrue(source.matches(asset, body.replace("\n", "\r\n"), "B"))
+        assertFalse(source.matches(asset, body + " ", "B"))
+        assertFalse(source.matches(asset, body, "C"))
+        assertFalse(source.matches(asset, body, null))
+        assertFalse(source.matches("lab_double_x", body, "B"))
+        assertNotEquals(source.digest, read("lab_double_x_300s").source!!.digest)
+        assertEquals("U", read("cinestill_800t").source!!.grade)
+        assertEquals("C", read("lab_altitude_d").source!!.grade)
+        assertEquals("D", read("lab_lumen_40").source!!.grade)
+    }
+
+    @Test fun traceTheActualRollWithoutConfusingAnUpstreamParentWithOriginalMeasurement() {
+        mount("cinestill_800t")
+        tag("confidence").assertDoesNotExist()
+        val header = tag("source")
+        header.performScrollTo().assertHasClickAction().performClick()
+        tag("confidence").assertTextEquals(ctx.getString(R.string.curve_source_import))
+        tag("reference").assertTextContains("VISION3 500T", substring = true)
+        tag("signature").assertTextContains("CC-BY-SA-4.0", substring = true)
+        tag("signature").performScrollTo().assertIsDisplayed()
+        proof("origin")
+        header.performScrollTo().performClick()
+        tag("confidence").assertDoesNotExist()
+    }
+
+    @Test fun aProcessAndItsExactBindingRemainReadableInLargeRtlText() {
+        mount("lab_double_x_540s", 1.7f, LayoutDirection.Rtl)
+        tag("source").performScrollTo().performClick()
+        tag("confidence").assertTextEquals(ctx.getString(R.string.curve_source_b))
+        tag("reference").assertTextContains("5222", substring = true)
+        tag("signature").assertTextContains("lab_double_x_540s", substring = true)
+        proof("origin-rtl")
+        for (key in listOf("origin", "confidence", "reference", "signature")) checkText(key)
+    }
+
+
     @Test fun currentAssetsHaveConsistentAxesAndNoPathLookups() {
         val groups = listOf("profiles", "processes")
         for (group in groups) {
@@ -82,6 +125,10 @@ class ProfileCurveInspectorTest {
             assertTrue(ids.size >= if (group == "profiles") 138 else 8)
             for (id in ids) {
                 val data = read(id)
+                val source = requireNotNull(data.source) { "Missing binding for $id" }
+                assertEquals(id, source.asset)
+                assertEquals(id, data.proofGrade ?: "U", source.grade)
+                assertEquals(id, 64, source.digest.length)
                 assertEquals(id, (380..780 step 5).map { it.toFloat() }, data.wavelengths)
                 assertEquals(id, 81, data.logSensitivity?.size)
                 assertEquals(id, 81, data.channelDensity?.size)

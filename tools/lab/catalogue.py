@@ -12,12 +12,14 @@ import argparse
 import csv
 import hashlib
 import io
+import json
 import math
 
 import build_profiles as lab
 from sensitometry import ASSETS, BANDS, ROOT, require
 
 LEDGER = lab.HERE / "catalogue.csv"
+CURVE_SOURCES = lab.PHONE.with_name("curve_sources.json")
 UPSTREAM = ROOT / "tools/upstream"
 REFIT = frozenset(lab.read(lab.HERE / "refit.json")["original"])
 SILVER = {
@@ -125,14 +127,75 @@ def encode(records):
     return sheet.getvalue().encode("utf-8")
 
 
+# Short identifiers, not plots, proprietary data or an attribution by the
+# manufacturers. Full relationships and document links stay in materials.json.
+REFERENCES = {
+    "ultra_parent": "Kodak Ultra Endura",
+    "e4020": "Kodak E-4020",
+    "aerial": "Kodak AS-2652",
+    "reversal": "FOMAPAN R",
+    "ortho": "ILFORD ORTHO PLUS",
+    "warm": "ILFORD MULTIGRADE FB WARMTONE",
+    "bypass": "Bleach bypass",
+    "500t": "Kodak VISION3 500T",
+    "prism64": "Spektrafilm · Kodachrome 64",
+    "quartz25": "SpektraLab · K-14 25 / Kodak E-55",
+    "2383": "Kodak 2383",
+    "kodak_doublex": "Spektrafilm · Double-X",
+    "5222": "Kodak H-1-5222",
+    "kodak_trix": "Spektrafilm · Tri-X",
+    "7266": "Kodak H-1-7266",
+    "kodak_2302": "Spektrafilm · 2302",
+    "2302": "Kodak 2302 / 3302",
+}
+
+
+def curve_sources(records):
+    """Attach evidence to a specific opened curve, not just the shelf name."""
+    require(set(REFERENCES) == set(lab.settings()["sources"]), "Update short references")
+    entries = {}
+    clocks = set()
+    for row in records:
+        short = {k: row[k] for k in ("grade", "lineage", "terms", "revision", "sha256")}
+        key = row["id"]
+        if row["grade"] != "U":
+            short["reference"] = " · ".join(REFERENCES[k] for k in row["sources"].split(";"))
+        elif key == "cinestill_800t" and row["parent"] == "kodak_vision3_500t":
+            short["reference"] = REFERENCES["500t"]
+        entries[key] = short
+        if key in lab.cinema.INPUTS:
+            for seconds in lab.cinema.INPUTS[key][2]:
+                asset = lab.cinema.asset_id(key, seconds)
+                if asset == key:
+                    continue
+                body = ASSETS / "processes" / (asset + ".json")
+                data = lab.read(body)
+                require(data["info"]["stock"] == key and
+                        data["metadata"]["development_seconds"] == seconds and
+                        data["metadata"]["film_lab"]["grade"] == short["grade"],
+                        f"Unexpected process identity: {asset}")
+                entries[asset] = dict(short, sha256=lab.sha(body.read_bytes().replace(b"\r\n", b"\n")))
+                clocks.add(asset)
+    require(clocks == {p.stem for p in (ASSETS / "processes").glob("*.json")},
+            "Evidence missing for a development clock")
+    lines = []
+    for asset, entry in sorted(entries.items()):
+        encoded = json.dumps(entry, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        lines.append(f"    {json.dumps(asset)}: {encoded}")
+    return ('{\n  "schema": 1,\n  "profiles": {\n' + ",\n".join(lines) + '\n  }\n}\n').encode("utf-8")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--write", action="store_true", help="Replace the reviewed inventory")
     args = ap.parse_args()
     results = audit()
     payload = encode(results)
+    sources = curve_sources(results)
     if args.write:
         LEDGER.write_bytes(payload)
+        CURVE_SOURCES.write_bytes(sources)
     else:
         require(LEDGER.read_bytes().replace(b"\r\n", b"\n") == payload, "Stale material ledger")
+        require(CURVE_SOURCES.read_bytes().replace(b"\r\n", b"\n") == sources, "Stale curve sources")
     print(f"{len(results)} profiles including {sum(r['grade'] != 'U' for r in results)} Lab materials")

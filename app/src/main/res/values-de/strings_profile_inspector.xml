@@ -11,4 +11,13 @@
     <string name="lab_compact">Lab</string>
     <string name="curve_coverage">Vollständige Dichtedaten: %1$d/%2$d Bänder, %3$d–%4$d nm. Nicht der Empfindlichkeitsbereich des Films.</string>
     <string name="curve_slide_limit">Am hellen Kurvenende liegt die modellierte Transmission in %1$d von %2$d vollständigen Bändern über 100%%. Extreme Lichter sind Schätzungen, keine Messwerte.</string>
+    <string name="curve_source_title">Herkunft des Modells</string>
+    <string name="curve_source_open">Details zur Quelle anzeigen</string>
+    <string name="curve_source_close">Details zur Quelle ausblenden</string>
+    <string name="curve_source_reference">Grundlage: %1$s</string>
+    <string name="curve_source_import">Übernommenes Modell ohne eigene Einstufung. Daraus lässt sich keine Messgenauigkeit ableiten.</string>
+    <string name="curve_source_b">An veröffentlichte Empfindlichkeits- und Dichtekurven angepasst. Keine Prüfung an einer unabhängigen Filmrolle.</string>
+    <string name="curve_source_c">Technische Daten geben den Rahmen vor. Die Reaktion wurde modelliert, nicht am Material gemessen.</string>
+    <string name="curve_source_d">Designstudie mit teils abgeleiteten oder bewusst veränderten Eigenschaften. Keine Messung eines Handelsprodukts.</string>
+    <string name="curve_source_lc">Kurven des Basisfilms · ohne LC-Look</string>
 </resources>

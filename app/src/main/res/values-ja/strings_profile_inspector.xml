@@ -11,4 +11,13 @@
     <string name="lab_compact">実験</string>
     <string name="curve_coverage">濃度データ完備：%1$d/%2$d 帯域、%3$d–%4$d nm。フィルムの感光域とは異なります。</string>
     <string name="curve_slide_limit">曲線の最高露光点では、データの揃った %2$d 帯域のうち %1$d 帯域でモデルの透過率が 100%% を超えます。極端なハイライトは推定値であり、実測値ではありません。</string>
+    <string name="curve_source_title">モデルの出典</string>
+    <string name="curve_source_open">出典の詳細を表示</string>
+    <string name="curve_source_close">出典の詳細を閉じる</string>
+    <string name="curve_source_reference">参照資料：%1$s</string>
+    <string name="curve_source_import">既存のモデルを採用しています。独自の評価は行っておらず、精度を保証するものではありません。</string>
+    <string name="curve_source_b">公開された感度と濃度の曲線に合わせたモデルです。別のフィルムでの検証は行っていません。</string>
+    <string name="curve_source_c">技術資料に基づいて範囲を定め、応答を推定しました。実物を測定した値ではありません。</string>
+    <string name="curve_source_d">設計上の実験です。推定や意図的な変更を含み、市販品の実測値ではありません。</string>
+    <string name="curve_source_lc">ベースフィルムの曲線 · LC 色調は含みません</string>
 </resources>

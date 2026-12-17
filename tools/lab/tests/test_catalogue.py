@@ -45,6 +45,20 @@ class CatalogueTest(unittest.TestCase):
     def setUpClass(cls):
         cls.rows = catalogue.audit()
 
+    def test_every_curve_including_process_variants_has_one_current_binding(self):
+        body = catalogue.curve_sources(self.rows)
+        self.assertEqual(body, catalogue.CURVE_SOURCES.read_bytes().replace(b"\r\n", b"\n"))
+        cards = json.loads(body)["profiles"]
+        files = {f.stem: f for folder in ("profiles", "processes")
+                 for f in (lab.ASSETS / folder).glob("*.json")}
+        self.assertEqual(set(files), set(cards))
+        for key, path in files.items():
+            row = cards[key]
+            self.assertEqual(row["sha256"], lab.sha(path.read_bytes().replace(b"\r\n", b"\n")))
+            self.assertEqual(row["grade"] == "U", row["lineage"] != "film-lab")
+        self.assertEqual(cards["cinestill_800t"]["reference"], "Kodak VISION3 500T")
+        self.assertNotEqual(cards["lab_double_x"]["sha256"], cards["lab_double_x_300s"]["sha256"])
+
     def test_ledger_complete_and_current(self):
         self.assertEqual(catalogue.encode(self.rows),
                          catalogue.LEDGER.read_bytes().replace(b"\r\n", b"\n"))

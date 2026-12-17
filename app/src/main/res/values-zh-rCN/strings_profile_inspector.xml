@@ -11,4 +11,13 @@
     <string name="lab_compact">实验</string>
     <string name="curve_coverage">密度数据齐全的波段：%1$d/%2$d，%3$d–%4$d nm。这个范围不代表胶片的感光范围。</string>
     <string name="curve_slide_limit">在曲线最高曝光端，%2$d 个数据完整的波段中有 %1$d 个的模型透过率超过 100%%。极亮部仅为推算，并非实测。</string>
+    <string name="curve_source_title">模型出处</string>
+    <string name="curve_source_open">展开资料</string>
+    <string name="curve_source_close">收起资料</string>
+    <string name="curve_source_reference">建模参考：%1$s</string>
+    <string name="curve_source_import">沿用上游模型，尚未在这里独立评级。未评级不代表精度高或低。</string>
+    <string name="curve_source_b">依据公开的感光度与密度曲线拟合，尚未用独立实拍样卷验证。</string>
+    <string name="curve_source_c">依据技术资料限定范围，再推算响应曲线。不是对实物逐项测量的结果。</string>
+    <string name="curve_source_d">这是一项设计实验，部分特性来自推演或主动改动，不是市售材料的实测结果。</string>
+    <string name="curve_source_lc">查看基底胶片曲线 · 不含徕卡仿色</string>
 </resources>
