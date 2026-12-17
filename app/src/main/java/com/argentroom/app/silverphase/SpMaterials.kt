@@ -3,8 +3,9 @@
  * The adaptive contact sheet and list live in SpMaterialBrowser.kt.
  * MaterialChooser.swift (MobileMaterialFilter, MaterialChooser vertical branch,
  * PhoneMaterialModule) and StockCatalogCore.swift. Catalog data is Silverphase's own
- * StockCatalog.json (assets/silverphase/stock_catalog.json); packaging artwork is the
- * Silverphase AI cover set (CC BY-SA 4.0, license/ARTWORK.md), downscaled to 384px WebP.
+ * StockCatalog.json (assets/silverphase/stock_catalog.json); existing WebP covers
+ * use the Silverphase AI art set (CC BY-SA 4.0, license/ARTWORK.md). Unillustrated
+ * films and Film Lab use separate original type and vector plates.
  */
 package com.argentroom.app.silverphase
 
@@ -58,7 +59,12 @@ internal data class SpStock(
     val isFilm: Boolean get() = !isPaper
     /** packagingArtworkURL: Portra 800 pushes reuse the Portra 800 box. */
     val coverAsset: String
-        get() = if (isExperimental && labGrade != null) LAB_ART + id else "silverphase/covers/" + (if (id == "kodak_portra_800_push1" || id == "kodak_portra_800_push2") "kodak_portra_800" else id) + ".webp"
+        get() = when {
+            isExperimental && labGrade != null -> LAB_ART + id
+            id == "kodak_portra_800_push1" || id == "kodak_portra_800_push2" ->
+                "silverphase/covers/kodak_portra_800.webp"
+            else -> spBoxArt(id) ?: "silverphase/covers/$id.webp"
+        }
     val kindLabel: String
         get() = when {
             isMonochrome && isPositive -> spS(R.string.sp_kind_mono) + " · " + spS(R.string.sp_kind_positive)
@@ -188,6 +194,10 @@ internal object SpCovers {
 
 @Composable
 internal fun SpCover(asset: String?, fallback: SpGlyph, modifier: Modifier, reqWidth: androidx.compose.ui.unit.Dp = 112.dp) {
+    if (asset != null && asset.startsWith(BOX_ART)) {
+        SpBoxArtwork(asset.removePrefix(BOX_ART), modifier)
+        return
+    }
     if (asset != null && asset.startsWith(LAB_ART)) {
         SpLabArtwork(asset.removePrefix(LAB_ART), modifier)
         return

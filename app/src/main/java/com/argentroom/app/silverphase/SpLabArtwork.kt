@@ -36,23 +36,54 @@ import com.argentroom.app.R
 internal const val LAB_ART = "lab-art:"
 
 /** Identical marks on the camera rail, editor card, list and contact sheet. */
-private enum class Label(val id: String, val code: String, private val palette: LabPalette) {
-    ALTITUDE("lab_altitude_d", "01", LabPalette.ALTITUDE),
-    SILVER("lab_silver_r", "02", LabPalette.SILVER),
-    BLUE("lab_blue_hour", "03", LabPalette.BLUE),
-    NOCTURNE("lab_nocturne_t", "04", LabPalette.NOCTURNE),
-    UMBER("lab_umber_fibre", "05", LabPalette.UMBER),
-    CARBON("lab_carbon_print", "06", LabPalette.CARBON),
-    DOUBLE("lab_double_x", "07", LabPalette.DOUBLE),
-    REVERSAL("lab_tri_x_r", "08", LabPalette.REVERSAL),
-    PRINT("lab_print_2302", "09", LabPalette.PRINT),
-    PRISM("lab_prism_64", "10", LabPalette.PRISM),
-    QUARTZ("lab_quartz_25", "11", LabPalette.QUARTZ),
-    LUMEN("lab_lumen_40", "12", LabPalette.LUMEN);
+private const val PRINT_STOCK = "PRINT"
+private const val NEGATIVE_STOCK = "NEGATIVE"
+private const val SLIDE_STOCK = "REVERSAL"
+
+private enum class Label(
+    val id: String, val code: String, private val palette: LabPalette,
+    val headline: String, val cut: String, val medium: String, val study: String? = null,
+) {
+    ALTITUDE("lab_altitude_d", "01", LabPalette.ALTITUDE, "Altitude", "D", NEGATIVE_STOCK),
+    SILVER("lab_silver_r", "02", LabPalette.SILVER, "Silver", "R", SLIDE_STOCK),
+    BLUE("lab_blue_hour", "03", LabPalette.BLUE, "Blue", "Hour", NEGATIVE_STOCK),
+    NOCTURNE("lab_nocturne_t", "04", LabPalette.NOCTURNE, "Nocturne", "T", NEGATIVE_STOCK),
+    UMBER("lab_umber_fibre", "05", LabPalette.UMBER, "Umber", "Fibre", PRINT_STOCK),
+    CARBON("lab_carbon_print", "06", LabPalette.CARBON, "Carbon", "Print", PRINT_STOCK),
+    DOUBLE("lab_double_x", "07", LabPalette.DOUBLE, "Double-X", "5222", NEGATIVE_STOCK, "Kodak 5222"),
+    REVERSAL("lab_tri_x_r", "08", LabPalette.REVERSAL, "Tri-X", "7266", SLIDE_STOCK, "Kodak 7266"),
+    PRINT("lab_print_2302", "09", LabPalette.PRINT, "Silver Print", "2302", PRINT_STOCK, "Kodak 2302"),
+    PRISM("lab_prism_64", "10", LabPalette.PRISM, "Prism", "64", SLIDE_STOCK),
+    QUARTZ("lab_quartz_25", "11", LabPalette.QUARTZ, "Quartz", "25", SLIDE_STOCK),
+    LUMEN("lab_lumen_40", "12", LabPalette.LUMEN, "Lumen", "40", PRINT_STOCK);
 
     val ink: Color get() = palette.ink
     val paper: Color get() = palette.paper
     val foil: Color get() = palette.foil
+}
+
+/** Light header = print material. A study credits its source below the
+ * independent imprint; it never puts a manufacturer's mark on a made-up emulsion. */
+private fun Label.typeset() = LabelPlate().apply {
+    val stock = medium == PRINT_STOCK
+    val ground = if (stock) paper.toArgb() else ink.toArgb()
+    val text = if (stock) ink.toArgb() else paper.toArgb()
+    block(0, 0, 320, 40, ground)
+    title("Argentroom Film Lab", 14, 30, 27, 244, text, LabelPlate.bold, -.01f)
+    title(code, 298, 30, 24, 34, text, LabelPlate.narrow, .035f, Paint.Align.RIGHT)
+    block(0, 40, 320, 44, foil.toArgb())
+    title(headline, 13, 88, 43, 145, paper.toArgb(), LabelPlate.narrow)
+    title(cut, 13, 134, 51, 145, foil.toArgb())
+    block(0, 148, 320, 180, if (stock) paper.toArgb() else foil.toArgb())
+    title(medium, 15, 171, 20, 127, ink.toArgb(), LabelPlate.narrow, .08f)
+    if (study != null) {
+        title("Study: " + study, 303, 171, 20, 158, ink.toArgb(), LabelPlate.plain, .0f, Paint.Align.RIGHT)
+    } else {
+        repeat(15) { i ->
+            val x = 182 + i * 8
+            block(x, 157, x + if (i % 3 == 0) 5 else 2, 171, ink.toArgb())
+        }
+    }
 }
 
 @Composable
@@ -86,30 +117,20 @@ internal fun SpLabArtwork(id: String, modifier: Modifier) {
             }
             else -> emptyList()
         }
-        val type = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = label.paper.toArgb()
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            textSize = 12f
-            letterSpacing = .1f
-        }
+        val plate = label.typeset()
         onDrawBehind {
             if (x <= 0f || y <= 0f) return@onDrawBehind
             scale(x, y, Offset.Zero) {
                 drawRect(label.ink, size = Size(160f, 90f))
                 drawRect(tint, size = Size(160f, 90f))
-                clipRect(4f, 4f, 156f, 72f) {
-                    drawEmblem(label, lines)
-                }
-                drawRect(label.ink, Offset(0f, 72f), Size(160f, 18f))
-                drawLine(label.paper.copy(.42f), Offset(6f, 72f), Offset(154f, 72f), .7f)
-                drawIntoCanvas {
-                    it.nativeCanvas.drawText("LAB  /  " + label.code, 8f, 85.5f, type)
-                }
-                repeat(12) { i ->
-                    drawRect(if (i < 8) label.paper.copy(.85f) else label.foil,
-                        Offset(95f + i * 5f, 78f), Size(if (i % 3 == 0) 3.3f else 1.5f, 6f))
+                clipRect(82f, 22f, 160f, 74f) {
+                    withTransform({
+                        translate(61f, 21f)
+                        scale(.75f, .75f, Offset.Zero)
+                    }) { drawEmblem(label, lines) }
                 }
             }
+            drawIntoCanvas { plate.draw(it.nativeCanvas, size.width, size.height) }
         }
     })
 }

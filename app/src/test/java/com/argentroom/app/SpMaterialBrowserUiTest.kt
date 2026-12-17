@@ -1390,6 +1390,26 @@ class SpMaterialBrowserUiTest {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+    fun adjacentCartonsInThePickerKeepTheirOwnRecipeAndTheirRealName() {
+        host.state.filmProfile = "fujifilm_200"
+        screen { SpMaterialList(host, false, memory, true) }
+        tile("fujifilm_200").assertIsDisplayed().assertIsSelected()
+        tile("fujifilm_400").assertIsDisplayed().assertIsNotSelected()
+        tile("fujifilm_64t_type_ii").assertIsDisplayed()
+        inspectDesk("carton", "picker")
+        tile("fujifilm_400").performClick().assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(listOf("fujifilm_400"), host.picks)
+            assertEquals("fujifilm_400", host.state.filmProfile)
+        }
+        action(R.string.studio_list_view).performClick()
+        tile("fujifilm_400").assertIsDisplayed().assertIsSelected()
+        inspectDesk("carton", "list")
+    }
+
     @Test fun favoritesSearchAndViewStyleAreNotEdits() {
         screen { SpMaterialList(host, false, memory, true) }
         val sheet = compose.onNodeWithTag("materials.contact-sheet")
