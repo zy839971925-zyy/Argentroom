@@ -92,9 +92,11 @@ std::uint64_t validate(const spk_image& src, const spk_image& out) {
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc < 14 || argc > 16)
+    const bool chart = argc == 17 && std::string(argv[14]) == "camera-chart";
+    if (argc < 14 || (argc > 16 && !chart))
         throw std::runtime_error("Usage: photo_pair assets width height box film paper direct "
-                                 "intent route noise repeat halo output.f32 [rows-16x9 | rect-4x3 | off|dir-percent [no-sharpen]] < photo.rgba");
+                                 "intent route noise repeat halo output.f32 [rows-16x9 | rect-4x3 | "
+                                 "off|dir-percent [no-sharpen] | camera-chart ev-hundredths usm-percent] < photo.rgba");
     const int width = number(argv[2], 64, 8192);
     const int height = number(argv[3], 64, 8192);
     const int box = number(argv[4], 1, 64);
@@ -108,7 +110,9 @@ int main(int argc, char** argv) try {
     const int halo = number(argv[12], 0, 2);
     const bool rows = argc == 15 && std::string(argv[14]) == "rows-16x9";
     const bool rect = argc == 15 && std::string(argv[14]) == "rect-4x3";
-    const bool trial = argc >= 15 && !rows && !rect;
+    const bool trial = argc >= 15 && !rows && !rect && !chart;
+    if (chart && (width != 512 || height != 384 || box != 1))
+        throw std::runtime_error("Camera control requires the 512 x 384 fixture at native size");
     if (argc == 16 && std::string(argv[15]) != "no-sharpen")
         throw std::runtime_error("Invalid scanner control");
     const bool bypass = trial && std::string(argv[14]) == "off";
@@ -133,6 +137,11 @@ int main(int argc, char** argv) try {
     p.print_profile = paper.c_str();
     p.scan_film = direct;
     p.input_cctf_decoding = 0;
+    if (chart) {
+        p.film_format_mm = 32.f; // 24 mm short side, 4:3, as in cameraFilmFormatMm().
+        p.exposure_compensation_ev = number(argv[15], -400, 400) / 100.f;
+        p.scanner_unsharp[1] = number(argv[16], 0, 100) / 100.f;
+    }
     p.output_color_space = SPK_CS_SRGB;
     spk_image expected = input;
     if (rows) {

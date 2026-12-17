@@ -271,3 +271,55 @@ while the dialog is open. Dismissal, a newer selection or failed verification ne
 silently converts the print into an editable input. Unrecognised files retain their
 ordinary import behaviour; neither a changed public JPEG nor a newly installed copy
 of the app is guaranteed to recognise an earlier print.
+
+## Separating the negative, the JPEG and a second film pass
+
+A capture and an edit with matching settings should both read the original,
+never a previous print. To check the engineering consequence of a *deliberate*
+second film pass, run this offline host control from the repository root.
+It uses generated numerical patches, not a real camera, test chart brand,
+phone, human face or manufacturer's profile. Prerequisites: C++17, Python
+3 with NumPy and FFmpeg with MJPEG support. No personal data is read.
+
+```sh
+set -eu
+root="$PWD"
+out="$(mktemp -d)"
+(
+  cd engine/spektra-core/src/main/cpp
+  c++ -std=c++17 -O2 -DNDEBUG -pthread -I. -I"$root/tools/parity" \
+    "$root/tools/quality/photo_pair.cpp" spektra.cpp gpu/*.cpp kernels/*.cpp \
+    io/*.cpp model/*.cpp profiles/*.cpp runtime/*.cpp runtime/stages/*.cpp \
+    -o "$out/photo_pair"
+)
+c++ -std=c++17 -O2 tools/quality/camera_fixture.cpp -o "$out/camera_fixture"
+python3 tools/quality/test_camera_control.py
+for route in fast exact; do
+  python3 tools/quality/camera_control.py --probe "$out/photo_pair" \
+    --fixture "$out/camera_fixture" --route "$route" --output "$out/$route.json"
+done
+```
+
+Optionally add `--reference /path/to/ciede2000testdata.txt` to check the colour
+metric against the 34 supplementary pairs from
+[Sharma, Wu and Dalal](https://hajim.rochester.edu/ece/sites/gsharma/ciede2000/).
+The table is not packaged and no download occurs. Without it, the report's
+`de_maxerror` is null. The result JSON contains hashes and measurements, not
+pictures. Each leg is a new native process with the same 512 × 384 source,
+a 32 mm film gate, classic intent, centre-weighted metering, 4 EV halation
+headroom and EDR. The grain branch enables grain and glare together; it is
+not a test of either in isolation. “Fast” requests accelerated export but
+this host build uses the CPU fallback.
+
+- Compare native float output before a +0.50 EV edit and after replaying
+  the initial settings. A mismatch is a hard failure. This is not a test
+  of editor history persistence; that is a separate Kotlin test.
+- Compare the 24 patch centres after only a host JPEG round trip and after
+  explicitly feeding that JPEG back through the film engine. A separate
+  8-bit no-codec control isolates the second pass from JPEG compression.
+- Contrast is the 8-, 4-, 2- and 1-pixel bar response relative to a broad
+  grey step. It is neither optical MTF nor evidence for adding sharpness.
+  The scanner-unsharp-off control changes one amount only.
+- A second-pass difference demonstrates a risk, **not** that a given
+  camera applied film twice. FFmpeg, a synthetic low-resolution chart and
+  the host CPU do not measure Android's JPEG, RAW, HDR or camera ISP path.
