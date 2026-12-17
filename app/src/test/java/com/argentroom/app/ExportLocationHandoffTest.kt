@@ -195,6 +195,35 @@ class ExportLocationHandoffTest {
         assertArrayEquals(samples(ColorSpace.REC2020, false), samples(ColorSpace.REC2020, true))
     }
 
+    @Test fun cameraPrintReservationMatchesFinalPostExifBytesBeforePublication() = runBlocking {
+        val rows = Rows(app, tmp.newFolder())
+        val descriptor = ExportOptions(ExportFormat.JPEG, 94, ExportSize.FULL, 0, "sample")
+            .outputDescriptor(ColorSpace.SRGB, true, 35)
+        val bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff429670.toInt()) }
+        val events = mutableListOf<String>()
+        var reserved: Pair<Long, String>? = null
+        val uri = try {
+            savePreparedToGallery(
+                app, bitmap, descriptor,
+                sourceExif = SourceExif(mapOf(ExifInterface.TAG_MODEL to "Synthetic lamp")),
+                displayName = "print",
+                onPrepared = { size, hash ->
+                    assertTrue(rows.media.isEmpty())
+                    reserved = size to hash
+                    events += "prepared"
+                },
+                onCommitted = { events += "committed" },
+            )
+        } finally {
+            bitmap.recycle()
+        }
+        val row = rows.media.getValue(uri)
+        assertFalse(row.pending)
+        assertEquals(listOf("prepared", "committed"), events)
+        assertEquals(row.file.length() to ExportCache.hex(digest(row.file)), reserved)
+        assertEquals("Synthetic lamp", ExifInterface(row.file).getAttribute(ExifInterface.TAG_MODEL))
+    }
+
     @Test fun editorOptOutThenFormatSwitchSharesOnlyNewBytes() = runHandoff(global = false)
     @Test fun globalOptOutRetiresAnOtherwiseReusableGpsFile() = runHandoff(global = true)
 

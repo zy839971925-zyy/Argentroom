@@ -26,6 +26,7 @@
 package com.argentroom.app.export
 
 import com.argentroom.app.*
+import com.argentroom.app.camera.SpCameraStorage
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
@@ -45,6 +46,7 @@ import com.argentroom.engine.SpektraEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,7 +60,27 @@ internal data class BatchExportSource(
     val kind: SourceKind,
     /** CameraX's paired JPEG carries this shutter's metadata on older RAW pipelines. */
     val metadataUri: Uri = uri,
+    /** Camera-only reservation, after final JPEG metadata but before publication. */
+    val onPrepared: ((Long, String) -> Unit)? = null,
 )
+
+/**
+ * A private camera negative moves after development. Its temporary URI and retained URI
+ * are never stable frame seeds. Match the editor's exact input digest (or its neutral
+ * fallback) only for the two styles that use a generated number. Ordinary batches retain
+ * their established numbering. Do not read a second full source for a fixed or unused mark.
+ */
+internal inline fun batchFrameNumber(
+    app: Context,
+    source: Uri,
+    frame: FrameSpec,
+    negativeSha: () -> String?,
+): Int {
+    val needsSeed = frame.style == FilmBorder.ROUGH_FILED ||
+        (frame.style.isStrip && frame.look.frameNumber == null)
+    val seed = if (needsSeed && SpCameraStorage.isCapture(app, source)) negativeSha() else source.toString()
+    return FilmBorderGeometry.frameNumberFor(seed)
+}
 
 /** A batch photo's settings: the whole edit, the manual turn and the masks to grade with. */
 internal class BatchPhotoEdit(
@@ -382,8 +404,13 @@ private suspend fun exportBatchPhoto(
         rawChromaNoise = state.rawChromaNoise,
         straightenDegrees = state.straightenDegrees,
     )
-    val srcExif = withContext(io) {
-        readExportSourceExif(app, source.metadataUri, descriptor, border, keepGps)
+    val (srcExif, frameNumber) = withContext(io) {
+        val scope = this
+        val exif = readExportSourceExif(app, source.metadataUri, descriptor, border, keepGps)
+        exif to batchFrameNumber(app, source.uri, border) {
+            // The decoded image may be a DNG; never use the companion JPEG's digest.
+            SourceDigests.of(app, source.uri) { !scope.isActive }?.first
+        }
     }
     val frameCaption = FrameCaptions.text(border.look, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))
     ExportWorkRuntime.reportStage(ExportStage.DECODE)
@@ -454,7 +481,7 @@ private suspend fun exportBatchPhoto(
                         border,
                         sized.width,
                         sized.height,
-                        FilmBorderGeometry.frameNumberFor(source.uri.toString()),
+                        frameNumber,
                         frameCaption,
                     )
                     val framed = layout?.let { l ->
@@ -472,9 +499,9 @@ private suspend fun exportBatchPhoto(
                 }
                 ExportWorkRuntime.reportStage(ExportStage.ENCODE)
                 withContext(io) {
-                    saveToGallery(
+                    savePreparedToGallery(
                         app, prepared, descriptor, options.jpegQuality, srcExif,
-                        displayName = baseName, onCommitted = onCommitted,
+                        displayName = baseName, onCommitted = onCommitted, onPrepared = source.onPrepared,
                     )
                 }
             }

@@ -182,7 +182,7 @@ thumbnail and the developed thumbnail **for that same exposure**, when
 available. These are small previews, not the DNG or full-size proofs. A tab
 without pixels stays disabled. Each fits independently: a print may be
 square, an original may be uncropped, or RAW framing may differ. There is
-no simulated wipe and no extra decode, export or database write. Closing
+no simulated wipe, export, database write or extra decode on entry. Closing
 returns to the same finder. A change of exposure ID, camera session or
 foreground state clears review. The shutter, timer, sensor controls and
 hardware-trigger path cannot initiate capture behind it.
@@ -205,3 +205,69 @@ The light table is optional, never an automatic interruption. Reduced
 motion removes its lift and crossfade. Test fixtures validate the Compose
 interactions with sample pixels and do not substitute for device checks of
 focus, exposure latency, thumbnail delivery, haptics or physical lens changes.
+
+### Check the actual saved JPEG
+
+The exposure's source label follows the **retained** file, not the RAW preference
+or a requested camera mode. For example, a RAW+JPEG session can develop a
+JPEG because of zoom or a RAW decode failure. The capture tab always shows
+the companion JPEG, not a RAW rendering.
+
+A magnifier and **100%** appear over an eligible print. Tap a point in that
+print to inspect the corresponding region of the saved JPEG; the accessibility
+action selects its centre. The read uses the same descriptor for a cancellable
+digest check and region decode. It only runs on request, rejects mismatched
+or inaccessible files and does not expand a thumbnail. The patch is capped
+at 1024 pixels per dimension with no subsampling or subsequent enlargement.
+It is not a full-image decode, HDR display proof, or lens-resolution estimate.
+A second tap or Back returns to the contact sheet. The 100% inspection is
+separate from the finder's square **1:1** crop.
+
+成片标签中的 DNG 或 JPEG 是实际用于显影的原片格式，不是“优先 RAW”的开关值。
+拍摄缩略图始终来自相机 JPEG。看到放大镜和 **100%** 时，轻点成片中的一个位置，
+可按原像素查看该处细节；再点一次或返回即可查看全图。缩略图不能用来判断成片锐度。
+若成片被替换、无权读取或无法核对，不会拿放大的缩略图顶替。
+
+## 拍摄前：确定原片来源
+
+后置相机支持 RAW 时，轻点 **RAW / JPG** 标记，选择「优先拍摄 RAW」或「相机 JPEG」。
+菜单也保留网格和水平仪。标记表示按当前取景将优先尝试的来源，**不是**成片承诺。
+若大字体下显示网格图标，也可通过该按钮打开同一菜单。
+
+- 优先 RAW：只有已确认的 1× 取景尝试 DNG。变焦、取景倍率仍在变化、DNG 读取失败时可改用 JPEG，避免把整张传感器图误当作变焦构图。
+- 相机 JPEG：使用 CameraX 提供的 JPEG 作底片。它已经过设备处理，但不等于厂商自带相机的算法或 HDR。
+- 切换原片来源可能重新连接相机。确认构图和曝光后再拍。切换不会改动已拍照片，也不会更换胶片。按住缩略图查看实际显影来源。
+
+## 从成片回到底片
+
+- 想调胶片、曝光、印片或方画幅，优先从相机缩略图或私有胶卷进入。编辑对象是保留的 DNG 或相机 JPEG，配方单独保存在本机。修改、撤销、重做都以原片为起点，不改写原片。
+- 从图库、系统选图或分享打开一张本机可核实的显影成片，先看到成片预览。选「编辑原片」会打开对应原片和**当前**配方。如果后来调过参数，不会悄悄覆盖成拍摄时的值。只有明确选「将成片作为新图再处理」，成片才会作为新输入。
+- 原片缺失、配方被清除或同一成片对应多张原片或多份拍摄配方时，不猜测。仍可查看成片，也可明确选择重新处理。仅查看或返回不会对它二次显影。
+- 从同一系统相册地址打开一张已登记的成片，即使系统隐藏了 GPS、行内容被替换或大小不明，也只会提示查看，不会仅凭相册编号找回底片。
+- 这不是可随图带走的 XMP。公开照片里不增加内部标识或配方。本机索引不参与备份。清除数据、换机、较早版本导出的旧照片、从其他地址打开且第三方重编码、系统隐去位置导致字节变化或提供方不报告大小时，可能无法识别，仍按普通导入处理。批量套用和另存的照片不在自动关联范围。
+
+### Private print receipts
+
+The local index is restricted to **camera-developed prints**. It contains hashes
+and the internal negative name, no pixels. Before publication, the encoder already
+has the final byte count and SHA-256 (including published EXIF). Reserve a
+binding to the intended negative and recipe there. A serial background worker
+seals it only after success, retention and sidecar save. An interrupted reservation
+or an ambiguous binding permits review, not automatic selection. This intentionally
+favours missing a link over editing the wrong exposure.
+
+A JPEG from the **RAW / Files** system document picker goes through the same
+review as a Photo Picker or gallery open. Only the image-only picker can supply
+an image-type fallback when neither name nor MIME type is usable. Cancelling
+either picker leaves a pending selection alone.
+
+On an ordinary open, only query the selected URI's size if an index exists. A
+matching size permits a cancellable worker to check the stream, then an exact
+retained negative, its digest and readable recipe. There is no gallery search or
+filename inference. A hash of the exact published MediaStore URI is only
+a negative check: redacted bytes, an unknown size or a recycled row that now
+points to another valid print must not grant access to any negative. A second check before accepting “Edit original” handles deletion
+while the dialog is open. Dismissal, a newer selection or failed verification never
+silently converts the print into an editable input. Unrecognised files retain their
+ordinary import behaviour; neither a changed public JPEG nor a newly installed copy
+of the app is guaranteed to recognise an earlier print.

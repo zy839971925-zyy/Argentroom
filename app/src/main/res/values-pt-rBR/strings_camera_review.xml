@@ -9,4 +9,19 @@
     <string name="camera_proof_failed">Sem revelação · original salvo</string>
     <string name="camera_proof_private">Original salvo só no app</string>
     <string name="camera_proof_partial">Original salvo · confira a receita</string>
+    <string name="camera_print_title">Foto revelada</string>
+    <string name="camera_print_linked">Edite o original com a receita mais recente sem aplicar outro efeito à cópia.</string>
+    <string name="camera_print_unlinked">Não foi possível identificar um único original com sua receita. Você ainda pode ver a cópia.</string>
+    <string name="camera_print_new">Editar cópia como nova imagem</string>
+    <string name="camera_print_checking">Verificando original…</string>
+    <string name="camera_proof_input">Revelado a partir de %1$s</string>
+    <string name="camera_proof_pixel">Ver cópia em tamanho real</string>
+    <string name="camera_proof_whole">Voltar à cópia inteira</string>
+    <string name="camera_proof_reading">Lendo pixels salvos…</string>
+    <string name="camera_proof_unavailable">Não foi possível verificar a cópia. Toque para voltar.</string>
+    <string name="camera_source_title">Original e composição</string>
+    <string name="camera_source_jpeg">JPEG da câmera</string>
+    <string name="camera_source_fallback">JPEG neste zoom · preferência por RAW</string>
+    <string name="camera_source_note">DNG apenas em 1×. Em outro zoom ou se o DNG estiver ilegível, será usado o JPEG. O filme é aplicado uma única vez ao original.</string>
+    <string name="spcam_prefer_raw">Preferir RAW</string>
 </resources>

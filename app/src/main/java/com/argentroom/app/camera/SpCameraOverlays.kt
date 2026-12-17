@@ -61,6 +61,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
@@ -364,6 +367,11 @@ internal fun Modifier.finderGestures(
         try {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                // A parent can claim this down after our Main pass. Do not arm a tap
+                // or the hold timer for that stream, even if a later up is unconsumed.
+                if (down.isConsumed || awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) {
+                    return@awaitEachGesture
+                }
                 val slop = viewConfiguration.touchSlop
                 val longPressMs = viewConfiguration.longPressTimeoutMillis
                 val downAt = SystemClock.uptimeMillis()
@@ -371,6 +379,8 @@ internal fun Modifier.finderGestures(
                 var mode = 0
                 var total = Offset.Zero
                 var lastSpan = 0f
+                var first: PointerId? = null
+                var second: PointerId? = null
                 while (true) {
                     val remaining = longPressMs - (SystemClock.uptimeMillis() - downAt)
                     val event = if (mode == 0 && remaining > 0) {
@@ -385,22 +395,35 @@ internal fun Modifier.finderGestures(
                         hold(down.position)
                         continue
                     }
+                    // ACTION_CANCEL becomes consumed synthetic releases in Compose.
+                    // A recognizer also loses ownership when another layer takes over.
+                    if (event.changes.any { it.isConsumed }) break
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.isEmpty()) {
-                        when (mode) {
-                            0 -> tap(down.position)
-                            1 -> Unit
+                        if (mode == 0) {
+                            val up = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull()
+                            if (up != null && up.id == down.id && up.changedToUp() &&
+                                (up.position - down.position).getDistance() <= slop
+                            ) tap(down.position)
                         }
                         break
                     }
                     if (pressed.size >= 2) {
                         if (mode == 1) end()
                         mode = 2
-                        val a = pressed[0].position
-                        val b = pressed[1].position
-                        val span = (a - b).getDistance()
-                        if (lastSpan > 0f && span > 0f) zoom(span / lastSpan)
-                        lastSpan = span
+                        val a = pressed[0]
+                        val b = pressed[1]
+                        val span = (a.position - b.position).getDistance()
+                        // A third finger replacing either partner changes geometry, not
+                        // magnification. Rebase on the pair, not the pointer count.
+                        val samePair = (first == a.id && second == b.id) || (first == b.id && second == a.id)
+                        if (samePair && lastSpan > 0f && span.isFinite() && span > 0f && span != lastSpan) {
+                            val factor = span / lastSpan
+                            if (factor.isFinite() && factor > 0f) zoom(factor)
+                        }
+                        first = a.id
+                        second = b.id
+                        lastSpan = if (span.isFinite()) span else 0f
                         event.changes.forEach { it.consume() }
                         continue
                     }
@@ -409,6 +432,7 @@ internal fun Modifier.finderGestures(
                         continue
                     }
                     val change = pressed.first()
+                    if (change.id != down.id) break
                     val delta = change.positionChange()
                     total += delta
                     if (mode == 0 && total.getDistance() > slop) {
@@ -417,6 +441,8 @@ internal fun Modifier.finderGestures(
                     if (mode == 1) {
                         drag(delta.y)
                         change.consume()
+                    } else if (mode == 0 && awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) {
+                        break
                     }
                 }
                 end()

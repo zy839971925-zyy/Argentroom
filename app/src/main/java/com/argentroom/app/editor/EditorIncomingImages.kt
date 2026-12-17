@@ -8,6 +8,7 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
+import com.argentroom.app.camera.CameraPrintLedger
 import com.argentroom.app.camera.SpCameraStorage
 import com.argentroom.app.source.*
 import com.argentroom.app.ui.*
@@ -21,10 +22,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** Presentation only. Never grants access, identifies a file, or authorizes an edit. */
+internal const val FROM_LIBRARY_GRID = "com.argentroom.app.category.FROM_LIBRARY_GRID"
 
 /**
  * Consumes the Activity's pending VIEW/SEND intent and launcher shortcut, and adopts a shared
@@ -40,6 +48,8 @@ internal fun EditorIncomingImageEffects(
     photoPicker: ManagedActivityResultLauncher<PickVisualMediaRequest, Uri?>,
     adoptIncomingImage: (uri: Uri, nameHint: String?, mimeHint: String?, ownedCopy: Uri?) -> Unit,
     setStatus: (String) -> Unit,
+    onCloseLibraryPrint: () -> Unit,
+    openUnlabelledPhotoPick: (Uri, String) -> Unit,
 ) {
     // #162 inbound import: consume the Activity's pending VIEW/SEND exactly once and
     // route it through the same dispatch as a picked document. A rejected shape
@@ -58,31 +68,52 @@ internal fun EditorIncomingImageEffects(
         enqueueIncomingImage(
             ctx, dispatchers, sourceMutationGate, incoming,
             preferOriginal = SharedSourceCopies.grantIsPersistable(intent),
+            origin = if (intent.hasCategory(FROM_LIBRARY_GRID)) SharedSourceCopies.Origin.LIBRARY
+            else SharedSourceCopies.Origin.INBOUND,
         )
     }
     val pendingImport by SharedSourceCopies.pendingImport.collectAsStateWithLifecycle()
+    var question by remember(pendingImport) { mutableStateOf<CameraPrintQuestion?>(null) }
+    question?.let { CameraPrintReview(it, dispatchers.io) }
     LaunchedEffect(pendingImport) {
         val pending = pendingImport ?: return@LaunchedEffect
         val imported = pending.result.await()
-        // Claim it exactly once, even if the effect restarts while adopting.
+        val app = ctx.applicationContext
+        // Keep ownership in the process until the user decides. Recreation may ask again
+        // but must not lose a temporary grant/copy or silently accept a baked print.
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean()
+        val selected = reviewCameraPrint(
+            app, imported, dispatchers.io,
+            isCurrent = { isActive && !cancelled.get() && sourceMutationGate.isCurrent(pending.selection) },
+        ) { available ->
+            val prompt = CameraPrintQuestion(imported.source, available, cancelled)
+            question = prompt
+            prompt.awaitChoice()
+        }
+        question = null
         if (!SharedSourceCopies.pendingImport.compareAndSet(pending, null)) return@LaunchedEffect
-        if (!sourceMutationGate.isCurrent(pending.selection)) {
-            // Hand the cleanup to the process scope BEFORE anything can cancel this effect:
-            // clearing the slot above re-keys it.
-            if (imported.copied) {
-                val app = ctx.applicationContext
-                app.appContainer.processScope.launch(dispatchers.io) { SharedSourceCopies.delete(app, imported.source) }
-            }
+        val current = sourceMutationGate.isCurrent(pending.selection) && !cancelled.get()
+        if (imported.copied && (!current || selected !== imported)) {
+            // The user closed review or chose the actual negative. A baked working copy
+            // belongs neither to the new acquisition nor to the retained camera roll.
+            app.appContainer.processScope.launch(dispatchers.io) { SharedSourceCopies.delete(app, imported.source) }
+        }
+        if (!current || selected == null) {
+            if (cancelled.get() && sourceMutationGate.isCurrent(pending.selection) &&
+                pending.origin == SharedSourceCopies.Origin.LIBRARY
+            ) onCloseLibraryPrint()
             return@LaunchedEffect
         }
-        if (imported.copyFailed) {
-            Diag.w("shared source copy failed; opening it for this session only")
+        if (pending.origin == SharedSourceCopies.Origin.PHOTO_PICKER && selected === imported &&
+            selected.metadata.needsImageOnlyFallback()
+        ) {
+            openUnlabelledPhotoPick(selected.source, selected.metadata.name)
+            return@LaunchedEffect
         }
+        if (selected.copyFailed) Diag.w("shared source copy failed; opening it for this session only")
         adoptIncomingImage(
-            imported.source,
-            imported.metadata.name,
-            imported.metadata.mime,
-            imported.source.takeIf { imported.copied },
+            selected.source, selected.metadata.name, selected.metadata.mime,
+            selected.source.takeIf { selected.copied },
         )
     }
     // #467: the launcher's "Open photo" shortcut opens the same picker as the Source panel.
@@ -92,6 +123,23 @@ internal fun EditorIncomingImageEffects(
         launcherShortcut.value = null
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
+}
+
+/** OpenDocument can also supply a camera print. Both pickers retain their existing
+ * URI and go through byte verification, but only PickVisualMedia promises an image
+ * if the provider supplies neither a useful MIME type nor a useful name. */
+internal fun enqueuePickedImage(
+    ctx: Context,
+    dispatchers: AppDispatchers,
+    gate: LatestSourceMutationGate,
+    result: Uri?,
+    imageOnly: Boolean,
+) {
+    if (result == null) return
+    enqueueIncomingImage(
+        ctx, dispatchers, gate, result, preferOriginal = true,
+        origin = if (imageOnly) SharedSourceCopies.Origin.PHOTO_PICKER else SharedSourceCopies.Origin.INBOUND,
+    )
 }
 
 /**
@@ -108,6 +156,7 @@ internal fun enqueueIncomingImage(
     gate: LatestSourceMutationGate,
     incoming: Uri,
     preferOriginal: Boolean,
+    origin: SharedSourceCopies.Origin = SharedSourceCopies.Origin.INBOUND,
 ) {
     val selection = gate.begin()
     val app = ctx.applicationContext
@@ -116,7 +165,7 @@ internal fun enqueueIncomingImage(
         prepareIncomingImage(app, incoming, preferOriginal) { gate.isCurrent(selection) }
     }
     val superseded = SharedSourceCopies.pendingImport.getAndUpdate {
-        SharedSourceCopies.PendingImport(selection, result)
+        SharedSourceCopies.PendingImport(selection, result, origin)
     }
     // Only one effect may claim a result. If this job replaced it first, the process
     // is responsible for releasing the old copy and its pending-file ownership.
@@ -156,8 +205,14 @@ internal fun prepareIncomingImage(
     if (copy != null && isCurrent()) {
         PhotoBrowse.rememberOrigin(copy.toString(), incoming.toString())
     }
+    val source = copy ?: incoming
+    val print = if (metadata.kind.isStill && isCurrent()) {
+        // Every route, including a temporary picker copy, verifies the bytes that would
+        // actually be adopted. No name-based guessing, directory scan or UI-thread IO.
+        runCatching { CameraPrintLedger(app).lookupSelection(source, incoming, isCurrent) }.getOrNull()
+    } else null
     return SharedSourceCopies.Imported(
-        source = copy ?: incoming, metadata = metadata,
-        copied = copy != null, copyFailed = needsCopy && copy == null,
+        source = source, metadata = metadata,
+        copied = copy != null, copyFailed = needsCopy && copy == null, cameraPrint = print,
     )
 }

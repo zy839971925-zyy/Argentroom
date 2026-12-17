@@ -9,4 +9,19 @@
     <string name="camera_proof_failed">Sin revelar · original guardado</string>
     <string name="camera_proof_private">Original solo en la aplicación</string>
     <string name="camera_proof_partial">Original guardado · revisa la receta</string>
+    <string name="camera_print_title">Foto revelada</string>
+    <string name="camera_print_linked">Edita el original con su última receta sin volver a aplicar un estilo a la copia.</string>
+    <string name="camera_print_unlinked">No se pudo verificar un único original con su receta. Puedes seguir viendo la copia.</string>
+    <string name="camera_print_new">Editar la copia como imagen nueva</string>
+    <string name="camera_print_checking">Verificando original…</string>
+    <string name="camera_proof_input">Revelado desde %1$s</string>
+    <string name="camera_proof_pixel">Ver la copia a tamaño real</string>
+    <string name="camera_proof_whole">Volver a la copia completa</string>
+    <string name="camera_proof_reading">Leyendo píxeles…</string>
+    <string name="camera_proof_unavailable">No se ha podido verificar la copia. Toca para volver.</string>
+    <string name="camera_source_title">Original y composición</string>
+    <string name="camera_source_jpeg">JPEG de cámara</string>
+    <string name="camera_source_fallback">JPEG con este zoom · se prefiere RAW</string>
+    <string name="camera_source_note">DNG solo con 1×. Con otro zoom o si no se puede leer el DNG, se usa JPEG. La película se aplica una vez al original.</string>
+    <string name="spcam_prefer_raw">Preferir RAW</string>
 </resources>

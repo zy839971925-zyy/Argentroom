@@ -236,6 +236,23 @@ suspend fun saveToGallery(
      * is internal.
      */
     onStaged: (File, Long, String) -> Unit = { _, _, _ -> },
+): Uri = savePreparedToGallery(
+    ctx, bmp, descriptor, jpegQuality, sourceExif, displayName, onCommitted, onStaged,
+)
+
+/** Preserve [saveToGallery]'s public and binary contract. Camera publication may additionally
+ * reserve an association with the verified post-EXIF bytes before any URI becomes visible.
+ * An intent alone must never authorize opening a negative or imply publication succeeded. */
+internal suspend fun savePreparedToGallery(
+    ctx: Context,
+    bmp: Bitmap,
+    descriptor: OutputDescriptor,
+    jpegQuality: Int = 95,
+    sourceExif: SourceExif = SourceExif(emptyMap()),
+    displayName: String? = null,
+    onCommitted: (Uri?) -> Unit = {},
+    onStaged: (File, Long, String) -> Unit = { _, _, _ -> },
+    onPrepared: ((Long, String) -> Unit)? = null,
 ): Uri {
     descriptor.requireExportable(Build.VERSION.SDK_INT)
     require(descriptor.encoder == OutputEncoder.ANDROID_BITMAP_PNG ||
@@ -335,6 +352,7 @@ suspend fun saveToGallery(
         } else {
             EncodedArtifact.fromHashedStage(stage, writtenBytes, ExportCache.hex(writeDigest.digest()))
         }
+        onPrepared?.invoke(artifact.length, artifact.sha256)
         val published = publishStagedToGallery(
             ctx,
             artifact,

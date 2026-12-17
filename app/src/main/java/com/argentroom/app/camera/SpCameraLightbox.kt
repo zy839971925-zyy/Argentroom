@@ -2,10 +2,8 @@
 package com.argentroom.app.camera
 
 import android.net.Uri
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,15 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -82,7 +77,8 @@ internal fun SpCameraShot.reviewStatus(): Int = when (phase) {
  * Opt-in contact review. Both bitmaps belong to the same exposure. A
  * developed DNG and its JPEG proxy can have different framing, so never
  * wipe one over the other or stretch them to imply registered pixels.
- * Reads existing thumbnails only. No image decode or render on entry.
+ * Entry uses existing thumbnails only. Actual JPEG pixels are read only
+ * when explicitly requested, never from a substitute DNG or the finder.
  */
 @Composable
 internal fun CameraLightbox(
@@ -146,10 +142,20 @@ internal fun CameraLightbox(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SpChromeButton(back, SpGlyph.BACK, modifier = Modifier.focusRequester(focus), onClick = onClose)
-                Text(
-                    shot.filmName, Modifier.weight(1f).padding(horizontal = 6.dp),
-                    style = SpDesign.label, color = SpStyle.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Text(
+                        shot.filmName, style = SpDesign.label, color = SpStyle.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    // Only after success: a bound RAW camera may actually keep its fallback JPEG.
+                    if (shot.phase == SpShotPhase.DONE) {
+                        val format = if (shot.name.endsWith(".dng", ignoreCase = true)) "DNG" else "JPEG"
+                        Text(
+                            stringResource(R.string.camera_proof_input, format), style = SpDesign.caption,
+                            color = SpStyle.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 if (onEditOriginal != null) {
                     val ready = shot.phase.retainedForEditor
                     Box(
@@ -176,22 +182,13 @@ internal fun CameraLightbox(
                 val w = minOf(maxWidth - border, (maxHeight - border) * aspect).coerceAtLeast(0.dp)
                 if (w > 0.dp) {
                     val corners = RoundedCornerShape(5.dp)
-                    Crossfade(
-                        current,
+                    CameraContactPicture(
+                        shot, current, caption, usingOriginal, reduced,
                         Modifier.size(w + border, w / aspect + border)
                             .clip(corners).background(SpStyle.ink)
                             .border(1.dp, SpStyle.primary.copy(.16f), corners)
-                            .padding(mat)
-                            // Announce one frame, not both during a crossfade.
-                            .semantics { contentDescription = caption },
-                        if (reduced) tween(0) else tween(185, easing = SpMotion.EaseOut),
-                        label = "contactSheetPrint",
-                    ) { bitmap ->
-                        Image(
-                            bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.Medium,
-                        )
-                    }
+                            .padding(mat),
+                    )
                 }
             }
             // Keep the result with the image even after a transient notice expires.

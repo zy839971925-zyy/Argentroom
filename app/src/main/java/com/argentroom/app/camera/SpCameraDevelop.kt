@@ -85,6 +85,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -151,6 +152,8 @@ internal data class SpCameraShot(
     val failed: Boolean = false,
     /** Distinguishes this shot from an unrelated editor or batch export. */
     val exportId: Long? = null,
+    /** Small, process-local check for a user-requested crop from the published JPEG. */
+    val printIdentity: CameraPrintIdentity? = null,
 )
 
 /** One immutable choice of stock, paper and defaults for both the print and its sidecar.
@@ -192,10 +195,12 @@ internal object SpCameraDevelop {
         var useDng: Boolean,
         val appOnly: Boolean,
         var recipeOriginal: Uri? = null,
+        var printIntent: CameraPrintLedger.Pending? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + ProcessDispatchers.default)
     private val contactLane = ProcessDispatchers.io.limitedParallelism(1)
+    private val receiptLane = ProcessDispatchers.io.limitedParallelism(1)
     private val queue = Channel<Pending>(Channel.UNLIMITED)
     private val ids = AtomicLong(0L)
     private val recoveryStarted = AtomicBoolean(false)
@@ -331,7 +336,7 @@ internal object SpCameraDevelop {
                     currentCoroutineContext().ensureActive()
                     Diag.w("camera develop interrupted: ${failure.javaClass.simpleName}")
                     val retained = keepOriginal(pending)
-                    val phase = if (retained) SpShotPhase.FAILED else SpShotPhase.RETAIN_FAILED
+                    val phase = if (retained != null) SpShotPhase.FAILED else SpShotPhase.RETAIN_FAILED
                     setShot(pending.id) { it.copy(phase = phase, failed = true) }
                 }
             }
@@ -366,15 +371,28 @@ internal object SpCameraDevelop {
 
     private suspend fun finishDevelop(p: Pending, outcome: ExportTerminalOutcome) {
         val retained = keepOriginal(p)
-        if (!retained) {
+        val published = (outcome as? ExportTerminalOutcome.Success)?.publishedUri?.let(Uri::parse)
+        val intent = p.printIntent
+        if (intent != null && outcome is ExportTerminalOutcome.Success) {
+            // A row hint alone can require review but cannot select a negative.
+            // Never block the shutter, renderer, thumbnail or publisher for a seal.
+            val app = p.app
+            val matched = retained?.takeIf { it == p.recipeOriginal }
+            scope.launch(receiptLane) {
+                val ledger = CameraPrintLedger(app)
+                if (published != null) ledger.notePublication(intent, published)
+                if (matched != null) ledger.seal(intent, matched) { isActive }
+            }
+        }
+        if (retained == null) {
             setShot(p.id) { it.copy(phase = SpShotPhase.RETAIN_FAILED, failed = true) }
         } else when (outcome) {
             is ExportTerminalOutcome.Success -> {
-                val published = outcome.publishedUri?.let(Uri::parse)
                 val thumb = published?.takeIf { mutable.value.lastOrNull()?.id == p.id }?.let {
                     withContext(ProcessDispatchers.io) { decodeThumb(p.app, it) }
                 }
-                setShot(p.id) { it.published(published, thumb, p.recipeOriginal) }
+                val proof = intent?.let { CameraPrintIdentity(it.printBytes, it.printDigest) }
+                setShot(p.id) { it.published(published, thumb, p.recipeOriginal).copy(printIdentity = proof) }
                 Diag.i("camera develop done in ${outcome.totalMs} ms")
             }
             is ExportTerminalOutcome.Failure -> {
@@ -426,13 +444,16 @@ internal object SpCameraDevelop {
         }
     }
 
-    private suspend fun keepOriginal(p: Pending): Boolean =
+    /** Return the actual retained source, not the requested mode or a success flag.
+     * The capture journal can recover a JPEG after a planned DNG was lost. */
+    private suspend fun keepOriginal(p: Pending): Uri? =
         withContext(ProcessDispatchers.io) {
             runCatching {
                 val file = p.capture.keepOriginal(p.useDng)
                 val uri = SpCameraStorage.uriFor(p.app, file)
                 setShot(p.id) { it.copy(original = uri, name = file.name) }
-            }.onFailure { Diag.w("camera could not keep original: ${it.javaClass.simpleName}") }.isSuccess
+                uri
+            }.onFailure { Diag.w("camera could not keep original: ${it.javaClass.simpleName}") }.getOrNull()
         }
 
     private data class DevelopResult(val runId: Long, val outcome: ExportTerminalOutcome)
@@ -515,9 +536,17 @@ internal object SpCameraDevelop {
         // successfully decoded image supplies the actual frame dimensions.
         val aspect = withContext(io) { captureAspect(app, jpeg) }
         val plan = CameraDevelopPlan(cameraEdit(app, p.recipe, profiles, settings, aspect), p.recipe.square)
+        fun prepared(length: Long, sha: String) {
+            // Resolve after any DNG → JPEG fallback. A bookkeeping error must not turn a
+            // completed render into a failed save or make a later retry publish it twice.
+            p.printIntent = runCatching {
+                val original = SpCameraStorage.uriFor(app, p.capture.original(p.useDng))
+                CameraPrintLedger(app).prepare(original, plan.recipeJson(), length, sha)
+            }.onFailure { Diag.w("camera receipt preparation failed: ${it.javaClass.simpleName}") }.getOrNull()
+        }
         suspend fun develop(source: BatchExportSource, onDecodeFailure: ((Throwable) -> Unit)? = null) =
             runBatchExport(
-                app, engine, listOf(source), plan.source, options, keepGps, started,
+                app, engine, listOf(source.copy(onPrepared = ::prepared)), plan.source, options, keepGps, started,
                 progress = progress, onDecodeFailure = onDecodeFailure, onImageDecoded = plan::decoded,
             )
         suspend fun developJpeg() = develop(BatchExportSource(jpeg, p.capture.jpeg.name, SourceKind.PHOTO))
@@ -600,18 +629,19 @@ internal object SpCameraDevelop {
     }.getOrNull()
 
     /** Small, upright decode of a gallery item for the thumbnail. Null when unreadable. */
-    private fun decodeThumb(context: Context, uri: Uri): ImageBitmap? = runCatching {
+    internal fun decodeThumb(context: Context, uri: Uri, edge: Int = THUMB_EDGE): ImageBitmap? = runCatching {
+        require(edge in 1..1024)
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         val longEdge = maxOf(bounds.outWidth, bounds.outHeight)
         if (longEdge <= 0) return@runCatching null
         var sample = 1
-        while (longEdge / (sample * 2) >= THUMB_EDGE) sample *= 2
+        while (longEdge.toLong() / (sample * 2L) >= edge) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         // The export writes orientation NORMAL (pixels are already upright), so no EXIF turn.
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }?.let { bmp ->
-            val scale = THUMB_EDGE.toFloat() / maxOf(bmp.width, bmp.height)
+            val scale = edge.toFloat() / maxOf(bmp.width, bmp.height)
             val out = if (scale < 1f) {
                 Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
                     .also { if (it !== bmp) bmp.recycle() }

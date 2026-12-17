@@ -644,10 +644,11 @@ private fun SpCameraContent(
                 }
                 CompositionMenu(
                     grid = grid, level = showLevel, enabled = adjustable, rotation = controlRotation,
-                    onGrid = { grid = it; prefs.grid = it },
-                    onLevel = { showLevel = it; prefs.level = it },
+                    onGrid = { grid = it; prefs.grid = it; studioTouch.select() },
+                    onLevel = { showLevel = it; prefs.level = it; studioTouch.select() },
                     raw = if (rawAvailable) prefersRaw else null,
-                    onRaw = { prefersRaw = it; prefs.prefersRaw = it },
+                    onRaw = { prefersRaw = it; prefs.prefersRaw = it; studioTouch.select() },
+                    nativeFraming = rawAvailable && prefersRaw && zoom?.zoomRatio == 1f && lens?.atUnityZoom() == true,
                 )
                 CameraTimerButton(timer, adjustable, controlRotation) {
                     timer = timer.next()

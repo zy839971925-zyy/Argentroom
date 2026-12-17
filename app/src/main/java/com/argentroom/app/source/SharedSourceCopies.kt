@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import com.argentroom.app.camera.CameraPrintMatch
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
@@ -47,10 +48,17 @@ internal object SharedSourceCopies {
         val metadata: SourceMetadata,
         val copied: Boolean,
         val copyFailed: Boolean,
+        val cameraPrint: CameraPrintMatch? = null,
     )
 
     /** A copy started for selection [selection]; adopted by the editor whenever it is shown. */
-    class PendingImport(val selection: Long, val result: Deferred<Imported>)
+    class PendingImport(
+        val selection: Long,
+        val result: Deferred<Imported>,
+        val origin: Origin = Origin.INBOUND,
+    )
+
+    enum class Origin { INBOUND, LIBRARY, PHOTO_PICKER }
 
     /** The process-wide import in flight (or finished but not yet adopted), if any. */
     val pendingImport = MutableStateFlow<PendingImport?>(null)

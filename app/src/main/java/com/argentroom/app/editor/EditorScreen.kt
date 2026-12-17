@@ -861,11 +861,7 @@ internal fun EditorScreen(
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            val displayName = uri.lastPathSegment?.substringAfterLast('/')
-                ?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.editor_source_picked_photo_name)
-            adoptSource(uri, SourceKind.PHOTO, displayName, ctx.getString(R.string.editor_status_photo_selected))
-        }
+        enqueuePickedImage(ctx, dispatchers, sourceMutationGate, uri, imageOnly = true)
     }
     // Shared dispatch for the document picker AND #162 inbound VIEW/SEND: one routing
     // decision (detectSourceKind, SourceDetect.kt), one adoption path. The picker accepts
@@ -876,7 +872,7 @@ internal fun EditorScreen(
     val rawPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) adoptIncomingImage(uri)
+        enqueuePickedImage(ctx, dispatchers, sourceMutationGate, uri, imageOnly = false)
     }
     // Batch export: this edit and the export sheet's settings on more photos
     // (EditorBatchExport.kt, BatchExport.kt).
@@ -908,7 +904,13 @@ internal fun EditorScreen(
         dispatchers = dispatchers,
         sourceMutationGate = sourceMutationGate,
         photoPicker = photoPicker,
+        onCloseLibraryPrint = onOpenLibrary,
+        openUnlabelledPhotoPick = { uri, name ->
+            adoptSource(uri, SourceKind.PHOTO, name, ctx.getString(R.string.editor_status_photo_selected))
+        },
         adoptIncomingImage = { uri, nameHint, mimeHint, ownedCopy ->
+            // Not on an unconfirmed print: dismissing review keeps the prior edit intact.
+            if (nameHint != null && detectSourceKind(nameHint, mimeHint).isStill) closeCrop()
             adoptIncomingImage(uri, nameHint, mimeHint, ownedCopy)
         },
         setStatus = { status = it },

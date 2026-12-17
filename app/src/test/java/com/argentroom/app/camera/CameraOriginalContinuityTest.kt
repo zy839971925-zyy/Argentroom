@@ -8,6 +8,12 @@ import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.editor.EditorSession
 import com.argentroom.app.editor.prepareIncomingImage
+import com.argentroom.app.export.SourceDigests
+import com.argentroom.app.export.batchFrameNumber
+import com.argentroom.app.look.FilmBorder
+import com.argentroom.app.look.FilmBorderGeometry
+import com.argentroom.app.look.FrameLook
+import com.argentroom.app.look.FrameSpec
 import com.argentroom.app.look.LcPreset
 import com.argentroom.app.look.ParamsState
 import com.argentroom.app.look.Presets
@@ -115,6 +121,54 @@ class CameraOriginalContinuityTest {
             }
         } finally {
             Recipes.delete(app, key)
+        }
+    }
+
+    @Test fun temporaryAndRetainedCameraFramesMatchTheEditorWithoutTouchingOrdinaryBatches() {
+        val files = SpCameraStorage.newCapture(app, 1_720_000_000_000L)
+        try {
+            jpeg(files.jpeg)
+            val temporary = SpCameraStorage.uriFor(app, files.jpeg)
+            val before = hash(temporary)
+            val digest = SourceDigests.of(app, temporary)?.first
+            val frames = listOf(
+                FrameSpec(FilmBorder.STRIP_135), FrameSpec(FilmBorder.ROLL_120),
+                FrameSpec(FilmBorder.HALF_FRAME), FrameSpec(FilmBorder.ROUGH_FILED),
+                // A fixed strip number is irrelevant to the filed edge's shape.
+                FrameSpec(FilmBorder.ROUGH_FILED, FrameLook(frameNumber = 9)),
+            )
+            var reads = 0
+            val first = frames.map { frame ->
+                val number = batchFrameNumber(app, temporary, frame) { reads++; digest }
+                FilmBorderGeometry.layout(frame, 768, 576, number)
+            }
+            assertEquals(frames.size, reads)
+            val retained = files.keepOriginal(false)
+            try {
+                val retainedUri = SpCameraStorage.uriFor(app, retained)
+                assertNotEquals(temporary, retainedUri)
+                assertArrayEquals(before, hash(retainedUri))
+                val editor = SourceDigests.of(app, retainedUri)?.first
+                assertEquals(digest, editor)
+                frames.forEachIndexed { index, frame ->
+                    val number = FilmBorderGeometry.frameNumberFor(editor)
+                    assertEquals(number, batchFrameNumber(app, retainedUri, frame) { editor })
+                    assertEquals(FilmBorderGeometry.layout(frame, 768, 576, number), first[index])
+                    val ordinary = Uri.parse("content://media/external/images/media/741")
+                    assertEquals(
+                        FilmBorderGeometry.frameNumberFor(ordinary.toString()),
+                        batchFrameNumber(app, ordinary, frame) { error("unexpected read") },
+                    )
+                }
+                for (frame in listOf(
+                    FrameSpec.NONE, FrameSpec(FilmBorder.PRINT_WHITE),
+                    FrameSpec(FilmBorder.STRIP_135, FrameLook(frameNumber = 9)),
+                )) batchFrameNumber(app, retainedUri, frame) { error("unexpected read") }
+            } finally {
+                retained.delete()
+            }
+        } finally {
+            files.discard()
         }
     }
 

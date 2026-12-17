@@ -102,6 +102,16 @@ internal fun detectSourceKind(name: String, mimeType: String?): SourceFileKind {
 }
 
 /**
+ * An ImageOnly picker can return nothing but an opaque ID. Preserve the old bitmap
+ * decoder for that case, but never override a known RAW, TIFF, video or document.
+ * OpenDocument and generic VIEW/SEND continue using [detectSourceKind] unmodified.
+ */
+internal fun SourceMetadata.needsImageOnlyFallback(): Boolean =
+    kind == SourceFileKind.RAW && !RawFormats.isRawFileName(name) &&
+        name.substringAfterLast('.', "").lowercase(Locale.ROOT) !in setOf("tif", "tiff") &&
+        mime.baseMimeType() in setOf(null, "", "application/octet-stream", "image/*")
+
+/**
  * The transfer function an imported clip is encoded with. Only [HLG] and [PQ] are HDR.
  *
  * [UNKNOWN] is not "SDR": a track can omit `KEY_COLOR_TRANSFER` entirely, and treating a missing

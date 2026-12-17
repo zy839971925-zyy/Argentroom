@@ -71,6 +71,7 @@ import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -200,14 +201,43 @@ internal fun CompositionMenu(
     /** "Prefer RAW capture", or null when the bound camera cannot capture RAW. */
     raw: Boolean? = null,
     onRaw: (Boolean) -> Unit = {},
+    /** A live prediction, not a promise; the proof table shows the actual decode. */
+    nativeFraming: Boolean = false,
 ) {
-    var open by remember { mutableStateOf(false) }
+    var open by remember(enabled, raw != null) { mutableStateOf(false) }
+    val aids = grid != GridMode.OFF || level
     Box {
-        SpCamButton(
-            title = stringResource(R.string.spcam_composition), glyph = SpCamGlyph.GRID, enabled = enabled,
-            rotation = rotation, selected = grid != GridMode.OFF || level,
-        ) { open = true }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SpStyle.menuSurface) {
+        if (raw == null) {
+            SpCamButton(
+                title = stringResource(R.string.spcam_composition), glyph = SpCamGlyph.GRID, enabled = enabled,
+                rotation = rotation, selected = aids,
+            ) { open = true }
+        } else {
+            CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation) { open = true }
+        }
+        DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }, containerColor = SpStyle.menuSurface) {
+            if (raw != null) {
+                // Choosing the active setting must not rebuild the capture session
+                // (and potentially lose a manual focus or zoom).
+                for (choice in listOf(true, false)) {
+                    val checked = choice == raw
+                    val label = if (choice) R.string.spcam_prefer_raw else R.string.camera_source_jpeg
+                    DropdownMenuItem(
+                        text = { Text(stringResource(label), style = SpDesign.parameter, color = SpStyle.primary) },
+                        leadingIcon = { CheckSlot(checked) },
+                        modifier = Modifier.semantics { selected = checked },
+                        onClick = {
+                            open = false
+                            if (enabled && !checked) onRaw(choice)
+                        },
+                    )
+                }
+                Text(
+                    stringResource(R.string.camera_source_note), style = SpDesign.help, color = SpStyle.secondaryText,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 248.dp),
+                )
+                HorizontalDivider(color = SpStyle.rule)
+            }
             val options = listOf(
                 GridMode.OFF to R.string.spcam_grid_off,
                 GridMode.THIRDS to R.string.spcam_grid_thirds,
@@ -217,23 +247,57 @@ internal fun CompositionMenu(
                 DropdownMenuItem(
                     text = { Text(stringResource(res), style = SpDesign.parameter, color = SpStyle.primary) },
                     leadingIcon = { CheckSlot(mode == grid) },
-                    onClick = { onGrid(mode); open = false },
+                    modifier = Modifier.semantics { selected = mode == grid },
+                    onClick = { open = false; if (enabled && mode != grid) onGrid(mode) },
                 )
             }
             HorizontalDivider(color = SpStyle.rule)
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.spcam_level), style = SpDesign.parameter, color = SpStyle.primary) },
                 leadingIcon = { CheckSlot(level) },
-                onClick = { onLevel(!level); open = false },
+                modifier = Modifier.semantics { selected = level },
+                onClick = { open = false; if (enabled) onLevel(!level) },
             )
-            if (raw != null) {
-                HorizontalDivider(color = SpStyle.rule)
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.spcam_prefer_raw), style = SpDesign.parameter, color = SpStyle.primary) },
-                    leadingIcon = { CheckSlot(raw) },
-                    onClick = { onRaw(!raw); open = false },
-                )
-            }
+        }
+    }
+}
+
+/** The format stamp replaces the grid glyph on RAW-capable cameras, never an
+ * extra slot in the header. Keep a full-size, labelled button at large type. */
+@Composable
+private fun CameraOriginalGate(
+    preferRaw: Boolean, nativeFraming: Boolean, aids: Boolean, enabled: Boolean,
+    rotation: Float, onClick: () -> Unit,
+) {
+    val title = stringResource(R.string.camera_source_title)
+    val state = stringResource(
+        when {
+            !preferRaw -> R.string.camera_source_jpeg
+            nativeFraming -> R.string.spcam_prefer_raw
+            else -> R.string.camera_source_fallback
+        },
+    )
+    val color = when {
+        !enabled -> SpStyle.muted
+        aids -> SpStyle.accent
+        else -> SpStyle.primary.copy(alpha = .9f)
+    }
+    Box(
+        modifier = Modifier.size(SpDesign.hitSize)
+            .spPressable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = title; stateDescription = state },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (LocalDensity.current.fontScale <= 1.35f) {
+            Text(
+                stringResource(if (preferRaw && nativeFraming) R.string.camera_badge_raw else R.string.camera_badge_jpg),
+                style = SpDesign.badge, color = color, maxLines = 1,
+                modifier = Modifier.rotate(rotation).clearAndSetSemantics { }
+                    .border(1.dp, color.copy(alpha = color.alpha * .66f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        } else {
+            SpCamGlyphIcon(SpCamGlyph.GRID, color, Modifier.size(SpDesign.glyphSize).rotate(rotation))
         }
     }
 }
