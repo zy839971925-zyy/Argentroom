@@ -521,7 +521,7 @@ A separate [GPU gate](../engine/spektra-core/src/main/cpp/gpu/tests/test_colour_
 checks the stages that actually ran, not just the requested backend. On
 Linux llvmpipe (Mesa 25.0.7, Khronos validation and synchronization checks),
 14 material/intent combinations each ran in Exact, Fast and native preview
-under **both** O2 and shipping math (O3, fast math without finite-only
+under **both** host O2 and the O3 stress profile (fast math without finite-only
 assumptions). These include 800T, Altitude D, Nocturne T, Portra 400
 alternating between Ultra and Lumen with and without EDR in the same warm
 engine, and the two direct-slide pairs, K64 / Prism and K25 / Quartz.

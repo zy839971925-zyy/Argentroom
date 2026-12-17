@@ -72,7 +72,10 @@ The film-profile licences have separate terms from the reference table.
 Use Python 3.11+ in an isolated environment with NumPy, SciPy ≥ 1.12 and
 `colour-science==0.4.7`. Build the native probe with the same compiler and flags
 for both paths. Set a fixed worker count; do not compare timers across machines.
-The following are **host CPU diagnostics**, not phone export times:
+The following are **host CPU diagnostics**, not phone export times.
+The historical `--shipping` name selects the `-O3` fast-math stress leg;
+omit it for the `-O2` host leg. Neither reads the
+[actual Android compile commands](ANDROID_PIPELINE_CHECKS.md#which-optimization-did-gradle-use):
 
 ```sh
 export SPK_NUM_THREADS=2

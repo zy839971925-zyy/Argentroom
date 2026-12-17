@@ -170,7 +170,9 @@ goldens for unchanged inputs are byte-stable and `git diff`-able. Goldens are ti
 2. Run the engine gate. `tools/parity/run_engine_parity.sh <outdir>` compiles every
    `engine/spektra-core/src/main/cpp/tests/test_*.cpp` that CI's `engine-parity` job runs (44
    cases) against the full engine source set and runs each with the same argv as CI; prefix
-   `SPK_PARITY_EXTRA_FLAGS="-O3 -ffast-math -fno-finite-math-only"` for the shipping-flags leg.
+   `SPK_PARITY_EXTRA_FLAGS="-O3 -ffast-math -fno-finite-math-only"` for the host stress leg.
+   These are standalone CMake Release flags, not a query of the
+   [Android build](../../docs/ANDROID_PIPELINE_CHECKS.md#which-optimization-did-gradle-use).
    The stage tests read the goldens through `spkvec_io.h` and compare in-process; the comparator
    below is for ad-hoc comparisons of `.spkvec` files.
 
@@ -191,7 +193,7 @@ goldens for unchanged inputs are byte-stable and `git diff`-able. Goldens are ti
 
 The CI split: the `parity` job builds `spkvec_compare` with CMake and runs its `--selftest`
 (keeping `spkvec_io.h` byte-compatible with `spkvec.py`); the `engine-parity` job is the stage
-gate, two legs (`-O2` and the shipping flags), driven by
+gate, two host legs (`-O2` and the CMake Release stress flags), driven by
 `run_engine_parity.sh`. The case matrix is in `cases.md`; a stage is "done" when its golden
 vector matches.
 

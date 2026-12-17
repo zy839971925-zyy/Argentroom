@@ -107,7 +107,7 @@ gate() {
 
 # Two legs, like engine-parity: the host side of every comparison (blur
 # tables, reference expose, mean/variance reductions) is f64 code that the
-# shipping -ffast-math is free to reassociate. The shaders themselves do not
+# host -ffast-math stress leg may reassociate. The shaders themselves do not
 # see host flags; the bars they are held to do.
 FLAGS_o2="-O2"
 FLAGS_ship="-O3 -ffast-math -fno-finite-math-only"

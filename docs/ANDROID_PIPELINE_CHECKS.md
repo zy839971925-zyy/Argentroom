@@ -38,7 +38,11 @@ for memory on small hosts; the same release tasks still have to pass.
 ```sh
 set -eu
 test ! -e keystore.properties
-./gradlew --offline --max-workers=1 -Pspk.abis=arm64-v8a :app:assembleRelease
+gradle_log="$(mktemp)"
+echo "Local log: $gradle_log"
+./gradlew --offline --console=plain --max-workers=1 -Pspk.abis=arm64-v8a \
+  :app:assembleRelease >"$gradle_log" 2>&1
+tail -4 "$gradle_log"
 ```
 
 Inspect the exact output just built. Here `--optimized` selects the
@@ -95,6 +99,57 @@ bash tools/r8_check/check_release_dex.sh "$apk" "$bt"
 Record the source revision, APK hash, logs, symbols and mapping together.
 Signing changes the bytes. Never reuse this hash, swap in this APK for
 the signed device gate, or use the test-only ABI switch for publication.
+
+### Which optimization did Gradle use?
+
+`assembleRelease` is a **Gradle variant**. It does not imply CMake
+`Release`. Inspect the generated commands from the same build before
+reusing host benchmarks. On Linux, without rebuilding or executing any
+compilation command:
+
+```sh
+db=engine/spektra-core/.cxx/tools/release/arm64-v8a/compile_commands.json
+python3 tools/perf_lab/android_compile_profile.py "$db" "$gradle_log"
+```
+
+The report matches the Gradle configure/build task names against the NDK
+working directory, groups sources by selected arguments in their recorded
+order and fingerprints both input files. Keep raw logs and compiler paths
+private. Use a fresh successful plain log, not concatenated CI jobs or a
+stale build directory. This is evidence of a recipe, not proof by itself
+that an arbitrary APK was built with it. Cross-check the stripped library
+against the APK entry; keep the unstripped ELF with the same build ID:
+
+```sh
+python3 - "$apk" <<'PYLIB'
+from pathlib import Path
+import sys, zipfile
+
+member = "lib/arm64-v8a/libspektra.so"
+folder = Path("app/build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out")
+with zipfile.ZipFile(sys.argv[1]) as z:
+    if z.read(member) != (folder / member).read_bytes():
+        sys.exit("Spektra library differs from the stripped build output")
+print("Spektra library matches the local stripped build")
+PYLIB
+```
+
+In one local unsigned ARM64 preflight (source tree
+`7bcb2855dc19907ec7c4d50e86b1702c2757850c`, NDK 28.2.13676358),
+Gradle selected **RelWithDebInfo** for Spektra. All 52 C++ units listed
+`-O2 -g -DNDEBUG`, not `-ffast-math`; `kernels/unpack_srgb.cpp`
+also listed `-fno-fast-math -ffp-contract=off`. The stripped
+`libspektra.so` matched the APK entry byte for byte; the pre-strip and
+post-strip build IDs matched. This is not a claim about another revision,
+other native libraries, device throughput or a signed release.
+
+Keep **both** parity legs. The historical `--shipping` switch on the
+film probe and the host `ship` leg mean the standalone CMake `Release`
+stress flags (`-O3 -ffast-math -fno-finite-math-only`), not an automatic
+read of Android flags. Different floating-point association can change
+both pixel values and stage timings. Match the actual optimization for a
+second comparison. Even matching `-O2` does not turn a host into an
+Android device or a kernel benchmark into an end-to-end export.
 
 ## Reproduce from the source root
 
