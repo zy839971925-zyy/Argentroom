@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spcam_latest">Letzte Aufnahme</string>
+    <string name="camera_proof_edit">Original öffnen</string>
+    <string name="camera_proof_waiting">In Warteschlange</string>
+    <string name="camera_proof_developing">Wird entwickelt…</string>
+    <string name="camera_proof_ready">Abzug fertig</string>
+    <string name="camera_proof_no_preview">Abzug fertig · keine Vorschau</string>
+    <string name="camera_proof_failed">Nicht entwickelt · Original behalten</string>
+    <string name="camera_proof_private">Original nur in der App</string>
+    <string name="camera_proof_partial">Original behalten · Rezept prüfen</string>
+</resources>

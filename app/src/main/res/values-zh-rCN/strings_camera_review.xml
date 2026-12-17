@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spcam_latest">最近一张</string>
+    <string name="camera_proof_edit">编辑原片</string>
+    <string name="camera_proof_waiting">等待显影</string>
+    <string name="camera_proof_developing">显影中…</string>
+    <string name="camera_proof_ready">显影完成</string>
+    <string name="camera_proof_no_preview">显影完成 · 暂无显影缩略图</string>
+    <string name="camera_proof_failed">未显影 · 已保留原片</string>
+    <string name="camera_proof_private">原片仅保存在应用内</string>
+    <string name="camera_proof_partial">已保留原片 · 请核对配方</string>
+</resources>

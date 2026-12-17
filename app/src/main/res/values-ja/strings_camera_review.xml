@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spcam_latest">最新の写真</string>
+    <string name="camera_proof_edit">原版を編集</string>
+    <string name="camera_proof_waiting">現像待ち</string>
+    <string name="camera_proof_developing">現像中…</string>
+    <string name="camera_proof_ready">現像完了</string>
+    <string name="camera_proof_no_preview">現像完了 · プレビューなし</string>
+    <string name="camera_proof_failed">未現像 · 原版を保存しました</string>
+    <string name="camera_proof_private">原版はアプリ内のみに保存</string>
+    <string name="camera_proof_partial">原版を保存 · レシピを確認</string>
+</resources>

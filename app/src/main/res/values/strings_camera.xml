@@ -32,7 +32,6 @@
     <string name="spcam_saved">Developed · saved to Photos</string>
     <string name="spcam_develop_failed">This shot could not be developed. The original is kept.</string>
     <string name="spcam_capture_failed">Could not take the photo</string>
-    <string name="spcam_latest">Latest shot, open in the editor</string>
     <string name="spcam_latest_developing">Still developing</string>
     <string name="spcam_ev_badge">Film %1$s EV</string>
     <string name="spcam_ev_reset">Reset film exposure</string>

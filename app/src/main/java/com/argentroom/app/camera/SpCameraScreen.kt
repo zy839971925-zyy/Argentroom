@@ -95,6 +95,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -275,7 +276,7 @@ private fun SpCameraContent(
             // Prefer the same 4:3 crop as capture. Devices can return a
             // different fallback size or sensor crop; the postview uses the saved JPEG.
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            setBackgroundColor(0xFF181818.toInt())
+            setBackgroundColor(SpStyle.canvas.toArgb())
         }
     }
     var retry by remember { mutableIntStateOf(0) }
@@ -792,9 +793,24 @@ private fun SpCameraContent(
             eligible = eligible, suppressed = reduceMotion || reviewing || filmsOpen,
         )
         if (inspecting && proof != null) {
-            CameraLightbox(proof, reduceMotion, onClose = { inspecting = false })
+            CameraLightbox(
+                proof, reduceMotion, onClose = { inspecting = false },
+                onEditOriginal = edit@{ reviewed ->
+                    if (!inspecting || !resumed || !attached.get() || scheduled != null ||
+                        SpCameraIntake.state.value.busy || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    ) return@edit
+                    val original = reviewed.reviewOriginalIfCurrent(SpCameraDevelop.shots.value.lastOrNull())
+                        ?: return@edit
+                    inspecting = false
+                    studioTouch.select()
+                    currentOpen(original)
+                },
+            )
         }
-        CameraFeedbackLayer(feedback, shots, controlRotation, reduceMotion, Modifier.align(Alignment.Center))
+        CameraFeedbackLayer(
+            feedback, shots, controlRotation, reduceMotion, Modifier.align(Alignment.Center),
+            reviewedId = proof?.id?.takeIf { inspecting },
+        )
     }
 }
 

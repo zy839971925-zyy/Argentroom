@@ -174,8 +174,10 @@ The transient gesture target is not a claim about the lens. The resting
 readout follows CameraX. Only settled, acknowledged 1× framing can select RAW.
 Existing pinch-to-zoom is independent of the scale's pointer target.
 
-Tap the last frame for the existing editor route. Hold it for an in-place
-light table if a preview exists. The two tabs show the oriented camera JPEG
+Tap a retained frame for the editor. While development is pending, a tap
+opens an existing preview instead; without pixels it reports the pending
+job. It never opens the editor automatically when the job finishes. Hold
+the frame for an in-place light table if a preview exists. The two tabs show the oriented camera JPEG
 thumbnail and the developed thumbnail **for that same exposure**, when
 available. These are small previews, not the DNG or full-size proofs. A tab
 without pixels stays disabled. Each fits independently: a print may be
@@ -184,6 +186,20 @@ no simulated wipe and no extra decode, export or database write. Closing
 returns to the same finder. A change of exposure ID, camera session or
 foreground state clears review. The shutter, timer, sensor controls and
 hardware-trigger path cannot initiate capture behind it.
+
+The status stays with the photo: queued, developing, ready (even when the
+print preview is missing), not developed, or kept in the app. If a private
+capture fell back to another file or saving the recipe failed, review the
+recipe before exporting. **Edit original** opens the retained JPEG or DNG,
+never the developed print, and is unavailable while the job is pending.
+The action checks the latest shot ID and original URI again at the tap.
+An original that could not be retained still uses temporary-file recovery
+via the finder thumbnail. Reviewing a frame does not dismiss a failure
+notice for a different exposure.
+
+长按最近一张，可在同一页查看显影进度和结果。显影时如果已有预览，轻点也能
+查看。显影缩略图缺失不代表显影失败。原片保留后可直接点“编辑原片”，不对已
+显影的照片再套一次胶片。
 
 The light table is optional, never an automatic interruption. Reduced
 motion removes its lift and crossfade. Test fixtures validate the Compose

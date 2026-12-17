@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -33,8 +34,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
@@ -43,7 +47,32 @@ import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.silverphase.spChromeSurface
+import com.argentroom.app.silverphase.spClickable
+
+private val SpShotPhase.retainedForEditor: Boolean
+    get() = when (this) {
+        SpShotPhase.DONE, SpShotPhase.FAILED, SpShotPhase.APP_ONLY -> true
+        SpShotPhase.WAITING, SpShotPhase.DEVELOPING, SpShotPhase.RETAIN_FAILED -> false
+    }
+
+/** A committed print is not an editor input. Recheck the live roll at activation:
+ * its last entry can change before Compose receives the next StateFlow value. */
+internal fun SpCameraShot.reviewOriginalIfCurrent(current: SpCameraShot?): Uri? =
+    original.takeIf {
+        current != null && id == current.id && original == current.original &&
+            phase.retainedForEditor && current.phase.retainedForEditor
+    }
+
+internal fun SpCameraShot.reviewStatus(): Int = when (phase) {
+    SpShotPhase.WAITING -> R.string.camera_proof_waiting
+    SpShotPhase.DEVELOPING -> R.string.camera_proof_developing
+    SpShotPhase.DONE -> if (developed == null) R.string.camera_proof_no_preview else R.string.camera_proof_ready
+    SpShotPhase.FAILED -> R.string.camera_proof_failed
+    SpShotPhase.APP_ONLY -> if (failed) R.string.camera_proof_partial else R.string.camera_proof_private
+    SpShotPhase.RETAIN_FAILED -> R.string.studio_camera_original_failed
+}
 
 /**
  * Opt-in contact review. Both bitmaps belong to the same exposure. A
@@ -57,7 +86,11 @@ internal fun CameraLightbox(
     reduced: Boolean,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onEditOriginal: ((SpCameraShot) -> Unit)? = null,
 ) {
+    // Temporary recovery has its own file check and lives outside review.
+    if (shot.phase == SpShotPhase.RETAIN_FAILED) return
+    val haptic = rememberSpHaptics()
     val original = shot.latent
     val print = shot.developed
     var originalSelected by remember(shot.id) { mutableStateOf(false) }
@@ -113,11 +146,21 @@ internal fun CameraLightbox(
                     shot.filmName, Modifier.weight(1f).padding(horizontal = 6.dp),
                     style = SpDesign.label, color = SpStyle.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (print == null && shot.phase.inProgress) {
-                    Text(
-                        stringResource(R.string.spcam_latest_developing), Modifier.widthIn(max = 118.dp),
-                        style = SpDesign.caption, color = SpStyle.accent, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
+                if (onEditOriginal != null) {
+                    val ready = shot.phase.retainedForEditor
+                    Box(
+                        Modifier.widthIn(min = SpDesign.hitSize, max = 128.dp).heightIn(min = SpDesign.hitSize)
+                            .clip(RoundedCornerShape(12.dp))
+                            .spClickable(enabled = ready) { if (ready) onEditOriginal(shot) }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(R.string.camera_proof_edit), style = SpDesign.label,
+                            color = if (ready) SpStyle.accent else SpStyle.muted,
+                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             BoxWithConstraints(
@@ -147,6 +190,16 @@ internal fun CameraLightbox(
                     }
                 }
             }
+            // Keep the result with the image even after a transient notice expires.
+            // Absence of a print thumbnail is not evidence of a failed print.
+            Text(
+                stringResource(shot.reviewStatus()),
+                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+                style = SpDesign.label, textAlign = TextAlign.Center,
+                color = if (shot.failed || shot.phase == SpShotPhase.FAILED) SpStyle.accent else SpStyle.primary.copy(.82f),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
             Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 for (source in listOf(true, false)) {
                     val label = stringResource(if (source) R.string.camera_drive_camera_thumb else R.string.camera_drive_print_thumb)
@@ -156,12 +209,15 @@ internal fun CameraLightbox(
                         Modifier.weight(1f).padding(vertical = 3.dp).heightIn(min = SpDesign.hitSize)
                             .clip(RoundedCornerShape(12.dp))
                             .background((if (selected) SpStyle.accent else SpStyle.primary).copy(if (selected) .094f else 0f))
-                            .selectable(selected = selected, enabled = enabled, role = Role.Tab) { originalSelected = source },
+                            .selectable(selected = selected, enabled = enabled, role = Role.Tab) {
+                                if (source != usingOriginal) haptic.select()
+                                originalSelected = source
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             label,
-                            style = SpDesign.label,
+                            style = SpDesign.label, textAlign = TextAlign.Center,
                             color = when {
                                 selected -> SpStyle.accent
                                 enabled -> SpStyle.primary

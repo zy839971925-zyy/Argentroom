@@ -31,7 +31,6 @@
     <string name="spcam_saved">显影完成 · 已存入相册</string>
     <string name="spcam_develop_failed">这张未能显影，原片已保留。</string>
     <string name="spcam_capture_failed">未能拍下照片</string>
-    <string name="spcam_latest">最近一张，在编辑器中打开</string>
     <string name="spcam_latest_developing">仍在显影</string>
     <string name="spcam_ev_badge">胶片 %1$s EV</string>
     <string name="spcam_ev_reset">重置胶片曝光</string>

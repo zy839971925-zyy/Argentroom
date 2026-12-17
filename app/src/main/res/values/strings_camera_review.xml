@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spcam_latest">Latest shot</string>
+    <string name="camera_proof_edit">Edit original</string>
+    <string name="camera_proof_waiting">Queued</string>
+    <string name="camera_proof_developing">Developing…</string>
+    <string name="camera_proof_ready">Print ready</string>
+    <string name="camera_proof_no_preview">Print ready · no preview</string>
+    <string name="camera_proof_failed">Not developed · original kept</string>
+    <string name="camera_proof_private">Original kept in the app</string>
+    <string name="camera_proof_partial">Original kept · check recipe</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spcam_latest">최근 사진</string>
+    <string name="camera_proof_edit">원본 편집</string>
+    <string name="camera_proof_waiting">현상 대기 중</string>
+    <string name="camera_proof_developing">현상 중…</string>
+    <string name="camera_proof_ready">현상 완료</string>
+    <string name="camera_proof_no_preview">현상 완료 · 미리보기 없음</string>
+    <string name="camera_proof_failed">현상되지 않음 · 원본 보관</string>
+    <string name="camera_proof_private">앱에만 원본 보관</string>
+    <string name="camera_proof_partial">원본 보관 · 레시피 확인</string>
+</resources>

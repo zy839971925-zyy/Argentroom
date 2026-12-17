@@ -338,15 +338,29 @@ internal fun LatestShot(
     onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.spcam_latest)
+    val status = shot?.let { stringResource(it.reviewStatus()) }
+    // While the original is moving, a tap may inspect an existing thumbnail
+    // but must never race the file handoff or schedule an automatic open.
+    val pendingReview = onInspect?.takeIf { shot?.phase?.inProgress == true }
     val inspectLabel = if (onInspect != null) stringResource(R.string.camera_drive_inspect) else null
+    val tapLabel = when {
+        pendingReview != null -> inspectLabel
+        shot?.phase?.inProgress == true || shot?.phase == SpShotPhase.RETAIN_FAILED -> null
+        shot != null || hasPrevious -> stringResource(R.string.camera_proof_edit)
+        else -> null
+    }
     Box(
         modifier
             .size(56.dp)
             .combinedClickable(
                 enabled = shot != null || hasPrevious, role = Role.Button,
-                onLongClickLabel = inspectLabel, onLongClick = onInspect, onClick = onClick,
+                onLongClickLabel = inspectLabel, onLongClick = onInspect,
+                onClickLabel = tapLabel, onClick = pendingReview ?: onClick,
             )
-            .semantics { contentDescription = title },
+            .semantics {
+                contentDescription = title
+                if (status != null) stateDescription = status
+            },
         contentAlignment = Alignment.Center,
     ) {
         val image = shot?.developed ?: shot?.latent
@@ -365,7 +379,7 @@ internal fun LatestShot(
                         img, null, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
                             // A shot still in the developer reads as a latent image.
-                            alpha = if (shot?.developed == null) 0.55f else 1f
+                            alpha = if (shot?.phase?.inProgress == true) 0.55f else 1f
                         },
                     )
                 } else {
