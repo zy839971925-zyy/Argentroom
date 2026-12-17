@@ -354,12 +354,9 @@ internal fun EditorScreen(
     // Write a touched draft to the recipe. A saved export no longer shows the photo, so its
     // result is dropped right here: Share straight after must not send the old file (the
     // snapshot watcher that normally does this only runs a frame later).
-    fun commitCropDraft() {
-        val c = cropDraftRef.value?.takeIf { it.touched }?.commit() ?: return
-        state.crop = c.crop
-        state.cropCenter = c.center
-        state.cropSize = c.size
-        state.straightenDegrees = c.straighten
+    fun commitCropDraft(turnClockwise: Boolean = false) {
+        val pending = cropDraftRef.value?.takeIf { it.touched }?.commit()
+        if (!session.commitFraming(pending, turnClockwise)) return
         cropDraftRef.value = null
         if (exportVm.current.done) exportVm.onAction(ExportAction.DismissResult)
     }
@@ -1226,7 +1223,9 @@ internal fun EditorScreen(
     // The Crop tab draws its frame on the photo only once the preview on screen is the
     // crop-free render; until then it shows the photo as it was and a loading panel.
     val cropFreePreview by screen.cropFreePreviewState
-    val cropCanvasBmp = preview?.takeIf { toolUi.cropOpen && it === cropFreePreview && !it.isRecycled }
+    val cropCanvasBmp = if (toolUi.cropOpen) {
+        cropFreePreview?.current(preview, sourceUri?.toString(), sourceKind.name, rotation, state.straightenDegrees)
+    } else null
     val cropDraft = cropCanvasBmp?.let {
         rememberCropDraft(it, state.crop, state.cropCenter, state.cropSize, state.straightenDegrees, cropDraftEpoch)
     }
@@ -1356,7 +1355,7 @@ internal fun EditorScreen(
     val spCropUi by rememberUpdatedState<@Composable ColumnScope.() -> Unit> {
         CropPanelContent(
             draft = cropDraft,
-            onRotate = { commitCropDraft(); rotation = rotation.next() },
+            onRotate = { commitCropDraft(turnClockwise = true) },
         )
     }
     // 拍摄: the scene-latitude measurement (SpLatitude.kt), recomputed only while the 拍摄 panel
@@ -1908,7 +1907,7 @@ internal fun EditorScreen(
                     CropPanelContent(
                         draft = cropDraft,
                         // Keep what was set so far: the rotated frame re-seeds from the recipe.
-                        onRotate = { commitCropDraft(); rotation = rotation.next() },
+                        onRotate = { commitCropDraft(turnClockwise = true) },
                     )
                 },
             )

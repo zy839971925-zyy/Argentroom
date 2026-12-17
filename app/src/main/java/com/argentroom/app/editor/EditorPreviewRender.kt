@@ -198,7 +198,7 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
     engineState: State<SpektraEngine?>,
     previewState: MutableState<Bitmap?>,
     beforePreviewState: MutableState<OriginalPreview?>,
-    cropFreePreviewState: MutableState<Bitmap?>,
+    cropFreePreviewState: MutableState<CropSurface?>,
     decodingState: MutableState<Boolean>,
     previewBusyState: MutableState<Boolean>,
     renderErrState: MutableState<String?>,
@@ -393,7 +393,9 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
             beforePreview = submission.before
             preview = after
             // The Crop tab draws on this frame only when it was rendered without the crop.
-            cropFreePreviewState.value = after.takeIf { !cacheKey.engineParams.io.crop }
+            cropFreePreviewState.value = if (!cacheKey.engineParams.io.crop) {
+                CropSurface(after, cacheKey.decode)
+            } else null
             SimResult.reportOutcome(renderId, AppRenderOutcome.CONSUMED)
             editorProbe.publishLivePreview(previewProbeLabel)
             val lastRenderMs = System.currentTimeMillis() - renderStart
