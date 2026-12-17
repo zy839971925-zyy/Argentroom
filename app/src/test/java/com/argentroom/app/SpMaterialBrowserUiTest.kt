@@ -752,7 +752,7 @@ class SpMaterialBrowserUiTest {
         screen { SpMaterialList(host, paper.value, memory, true) }
         action(R.string.sp_search_materials).performClick()
         val field = compose.onNode(hasSetTextAction())
-        for (query in listOf("LC", "Leica", "徕卡仿色")) {
+        for (query in listOf("LC", "Leica", "徕卡仿色", "徕卡仿色预设", "实验室LC")) {
             field.performTextReplacement(query)
             tile(LcPreset.CARD).assertIsDisplayed().assertIsNotEnabled()
         }
@@ -1526,6 +1526,23 @@ class SpMaterialBrowserUiTest {
         inspectDesk("carton", "list")
     }
 
+    @Test fun joinedWordsCanDistinguishPrintFilmFromPaperInTheActualTray() {
+        val original = host.state.snapshot()
+        screen { SpMaterialList(host, true, memory, true) }
+        action(R.string.sp_search_materials).performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("柯达电影正片")
+        tile("kodak_2383").assertIsDisplayed()
+        tile("kodak_ultra_endura").assertDoesNotExist()
+        field.performTextReplacement("柯达相纸")
+        tile("kodak_2383").assertDoesNotExist()
+        tile("kodak_portra_endura").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(original, host.state.snapshot())
+            assertTrue(host.picks.isEmpty())
+        }
+    }
+
     @Test fun favoritesSearchAndViewStyleAreNotEdits() {
         screen { SpMaterialList(host, false, memory, true) }
         val sheet = compose.onNodeWithTag("materials.contact-sheet")
@@ -1552,6 +1569,13 @@ class SpMaterialBrowserUiTest {
         action(R.string.sp_search_materials).performClick()
         val field = compose.onNode(hasSetTextAction())
         field.performTextInput("钨光 500")
+        tile("kodak_vision3_500t").assertIsDisplayed()
+        field.performTextReplacement("实验室石英25")
+        tile("lab_quartz_25").assertIsDisplayed()
+        tile(LcPreset.CARD).assertDoesNotExist()
+        field.performTextReplacement("灯光800T")
+        tile("cinestill_800t").assertIsSelected()
+        field.performTextReplacement("柯达电影负片５００Ｔ")
         tile("kodak_vision3_500t").assertIsDisplayed()
         tile("cinestill_800t").assertDoesNotExist()
         assertTrue(host.picks.isEmpty())

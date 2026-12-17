@@ -87,7 +87,10 @@ internal fun SpMaterialList(
             val description = listOfNotNull(s.mediumAndSpeed(entry), s.balanceLabel(entry)).joinToString(" · ")
             BrowserItem(
                 s.id, s.name, description, s.coverAsset, if (paper) SpGlyph.PHOTO else SpGlyph.FILM,
-                s, entry, SpStockSearch(s.id, s.name, s.speedLabel, s.isPaper, s.isPositive, s.isMonochrome, entry?.balance),
+                s, entry, SpStockSearch(
+                    s.id, s.name, s.speedLabel, s.isPaper, s.isPositive, s.isMonochrome, entry?.balance,
+                    printFilm = entry?.kind == "print_film", motion = entry?.groupId == "motion_picture_negative",
+                ),
             )
         }
     }

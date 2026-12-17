@@ -27,6 +27,11 @@ The histogram can move beside a narrow preview or step aside to keep the photo, 
 folder counter readable. Turning it off does not change the fit. Close the filmstrip by
 tapping the frame number again. [See the layout example](images/darkroom/README.md#small-screen).
 
+In **Film** or **Print**, search by name, speed, light balance or type. You do not have to
+insert spaces on a Chinese keyboard: `富士反转100`, `灯光800T`, `实验室石英25`, and `徕卡仿色预设`
+are valid queries. On the print shelf, `电影正片` (print film) and `相纸` (paper) describe different
+materials. Search stays within your current filter and never loads a result by itself.
+
 ## Compare before you commit
 
 Tap **Compare Original**. The original is on the left, the edit on the right. Drag the divider
