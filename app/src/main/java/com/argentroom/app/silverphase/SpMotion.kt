@@ -22,6 +22,10 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -101,6 +105,13 @@ internal object SpMotion {
     fun <T> easeOut(ms: Int): FiniteAnimationSpec<T> = tween(ms, easing = EaseOut)
     fun <T> easeInOut(ms: Int): FiniteAnimationSpec<T> = tween(ms, easing = EaseInOut)
     fun <T> snap(): FiniteAnimationSpec<T> = tween(0)
+
+    /** Inline help and nested tools open in place without sweeping other rows when reduced. */
+    fun revealPanel(reduce: Boolean): EnterTransition = if (reduce) EnterTransition.None else
+        expandVertically(smooth028(IntSize.VisibilityThreshold)) + fadeIn(easeOut(180))
+
+    fun hidePanel(reduce: Boolean): ExitTransition = if (reduce) ExitTransition.None else
+        fadeOut(easeOut(140)) + shrinkVertically(smooth028(IntSize.VisibilityThreshold))
 
     fun routeTransition(reduce: Boolean, back: Boolean = false, grow: Boolean = false): ContentTransform {
         val fade = if (reduce) REDUCED_FADE_MS else 180

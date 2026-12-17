@@ -14,6 +14,8 @@
  */
 package com.argentroom.app.library
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
@@ -364,9 +366,11 @@ internal fun LibraryExportProgress(modifier: Modifier = Modifier) {
                     (p.done + p.failed).toFloat() / p.total.coerceAtLeast(1),
                     running,
                 ).coerceIn(0f, 1f)
-                val shown by androidx.compose.animation.core.animateFloatAsState(
-                    batchFraction, androidx.compose.animation.core.tween(450, easing = com.argentroom.app.silverphase.SpMotion.EaseOut), label = "batchProgress",
-                )
+                val shown = if (LocalSpReduceMotion.current) batchFraction else {
+                    androidx.compose.animation.core.animateFloatAsState(
+                        batchFraction, SpMotion.easeOut(450), label = "batchProgress",
+                    ).value
+                }
                 LinearProgressIndicator(
                     progress = { shown },
                     color = MaterialTheme.colorScheme.primary,

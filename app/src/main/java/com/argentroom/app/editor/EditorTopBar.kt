@@ -6,6 +6,8 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.export.*
@@ -190,7 +192,11 @@ internal fun EditorTopBar(
             // long press and would land on top of what the hold does.
             val fadeAlpha by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (fading.value) BAR_FADE_ALPHA else 1f,
-                animationSpec = if (fading.value) PANEL_DIM_OUT_SPEC else PANEL_DIM_IN_SPEC,
+                animationSpec = when {
+                    LocalSpReduceMotion.current -> SpMotion.snap()
+                    fading.value -> PANEL_DIM_OUT_SPEC
+                    else -> PANEL_DIM_IN_SPEC
+                },
                 label = "barFade",
             )
             val fade = Modifier.graphicsLayer { alpha = fadeAlpha }

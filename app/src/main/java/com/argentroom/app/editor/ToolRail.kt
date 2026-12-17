@@ -12,6 +12,7 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
@@ -183,13 +184,14 @@ internal fun ToolRail(
             if (!steering) latestOnScrolledTo(stage)
         }
     }
+    val reduce = LocalSpReduceMotion.current
     LaunchedEffect(activeStage, entries) {
         if (shownStage != activeStage) {
             val target = entries.indexOfFirst { it.stage == activeStage }
             if (target >= 0) {
                 steering = true
                 try {
-                    listState.animateScrollToItem(target)
+                    if (reduce) listState.scrollToItem(target) else listState.animateScrollToItem(target)
                 } finally {
                     steering = false
                 }

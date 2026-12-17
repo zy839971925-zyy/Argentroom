@@ -32,15 +32,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
 import androidx.compose.material3.Text
@@ -88,8 +82,8 @@ private fun SpHelpReveal(visible: Boolean, @StringRes help: Int?) {
     if (help == null) return
     AnimatedVisibility(
         visible,
-        enter = expandVertically(SpMotion.smooth028(IntSize.VisibilityThreshold)) + fadeIn(SpMotion.easeOut(180)),
-        exit = fadeOut(SpMotion.easeOut(140)) + shrinkVertically(SpMotion.smooth028(IntSize.VisibilityThreshold)),
+        enter = SpMotion.revealPanel(LocalSpReduceMotion.current),
+        exit = SpMotion.hidePanel(LocalSpReduceMotion.current),
     ) {
         Text(
             spS(help), style = SpDesign.help, color = SpStyle.secondaryText,
@@ -152,8 +146,14 @@ internal fun SpFlag(title: String, value: Boolean, enabled: Boolean = true, @Str
     val on = spS(R.string.sp_state_on); val off = spS(R.string.sp_state_off)
     val glass = LocalStudioChrome.current.glass
     // C05: enabled state, box ring and check animate; the box dips under the finger.
-    val rowAlpha by animateFloatAsState(if (enabled) 1f else 0.45f, SpMotion.easeOut(200), label = "flagEnabled")
-    val ring by animateColorAsState(if (value) SpStyle.accent else SpStyle.primary.copy(alpha = 0.3f), SpMotion.easeOut(160), label = "flagRing")
+    val reduce = LocalSpReduceMotion.current
+    val rowAlpha by animateFloatAsState(
+        if (enabled) 1f else 0.45f, if (reduce) SpMotion.snap() else SpMotion.easeOut(200), label = "flagEnabled",
+    )
+    val ring by animateColorAsState(
+        if (value) SpStyle.accent else SpStyle.primary.copy(alpha = 0.3f),
+        if (reduce) SpMotion.snap() else SpMotion.easeOut(160), label = "flagRing",
+    )
     val press = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -210,7 +210,9 @@ internal fun SpChoice(
     val overlay = LocalSpOverlay.current
     var origin by remember { mutableStateOf<SpOrigin?>(null) }
     val reduce = LocalSpReduceMotion.current
-    val rowAlpha by animateFloatAsState(if (enabled) 1f else 0.45f, SpMotion.easeOut(200), label = "choiceEnabled")
+    val rowAlpha by animateFloatAsState(
+        if (enabled) 1f else 0.45f, if (reduce) SpMotion.snap() else SpMotion.easeOut(200), label = "choiceEnabled",
+    )
     val press = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -271,7 +273,10 @@ internal fun SpChoice(
 /** A 13dp text action row (e.g. 恢复拍摄时白平衡). */
 @Composable
 internal fun SpTextAction(title: String, enabled: Boolean = true, color: Color = SpStyle.primary, onClick: () -> Unit) {
-    val rowAlpha by animateFloatAsState(if (enabled) 1f else 0.45f, SpMotion.easeOut(200), label = "actionEnabled")
+    val reduce = LocalSpReduceMotion.current
+    val rowAlpha by animateFloatAsState(
+        if (enabled) 1f else 0.45f, if (reduce) SpMotion.snap() else SpMotion.easeOut(200), label = "actionEnabled",
+    )
     val press = remember { MutableInteractionSource() }
     Box(
         Modifier.heightIn(min = SpDesign.hitSize)

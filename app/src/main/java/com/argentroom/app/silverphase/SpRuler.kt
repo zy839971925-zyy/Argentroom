@@ -20,7 +20,6 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -110,6 +109,15 @@ internal fun SpTickRuler(
     val highlight = remember { Animatable(0f) }
     val settle = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // Observe the preference without restarting pointerInput (or ending a live edit).
+    val quiet by rememberUpdatedState(LocalSpReduceMotion.current)
+    androidx.compose.runtime.LaunchedEffect(quiet) {
+        if (quiet) {
+            overscroll = 0f
+            settle.snapTo(0f)
+            highlight.snapTo(0f)
+        }
+    }
     val currentValue by rememberUpdatedState(value)
     val currentPreview by rememberUpdatedState(onPreview)
     val currentDragging by rememberUpdatedState(onDragging)
@@ -139,7 +147,7 @@ internal fun SpTickRuler(
                         accumulated = 0f
                         lastStep = (currentValue / unitsPerTick).roundToInt()
                         currentDragging(true)
-                        scope.launch { settle.snapTo(0f) }
+                        scope.launch { settle.snapTo(0f); highlight.snapTo(0f) }
                     },
                     onDragEnd = {
                         val last = interaction ?: currentValue
@@ -152,7 +160,7 @@ internal fun SpTickRuler(
                         currentDragging(false)
                         studioTouch.release()
                         // Precision release: no velocity projection, no overshoot (ToolTickRuler.swift:1-3).
-                        scope.launch {
+                        if (!quiet) scope.launch {
                             settle.snapTo(from.toFloat())
                             settle.animateTo(0f, SpMotion.easeOut(140))
                             highlight.animateTo(0f, SpMotion.easeOut(180))
@@ -166,14 +174,14 @@ internal fun SpTickRuler(
                     val proposed = start - accumulated / spacingPx * unitsPerTick
                     val clamped = SpRulerScale.quantized(proposed, lo, hi, resolution)
                     val prev = interaction ?: currentValue
-                    if (abs(clamped - prev) > 0.0001) {
+                    if (!quiet && abs(clamped - prev) > 0.0001) {
                         highlightDir = if (clamped > prev) 1f else -1f
                         if (highlight.value < 1f) scope.launch { highlight.snapTo(1f) }
                     }
                     interaction = clamped
                     if (clamped != prev) currentPreview(clamped)
                     val excess = proposed - clamped
-                    overscroll = (excess / (1 + abs(excess) / (unitsPerTick * 2)) * 0.2).toFloat()
+                    overscroll = if (quiet) 0f else (excess / (1 + abs(excess) / (unitsPerTick * 2)) * 0.2).toFloat()
                     val s = (clamped / unitsPerTick).roundToInt()
                     if (s != lastStep) {
                         val tick = kotlin.math.round(clamped / unitsPerTick) * unitsPerTick
@@ -193,12 +201,12 @@ internal fun SpTickRuler(
                 })
             },
     ) {
-        val shown = (interaction ?: value) + overscroll + settle.value
+        val shown = (interaction ?: value) + if (quiet) 0f else overscroll + settle.value
         val length = size.width
         val center = length / 2
         val half = (length / (2 * spacingPx) + 1) * unitsPerTick
         val baseAlpha = if (enabled) 1f else 0.35f
-        val emphasis = highlight.value
+        val emphasis = if (quiet) 0f else highlight.value
         val direction = highlightDir
         SpRulerScale.forEachTick(shown - half, shown + half, lo, hi, unitsPerTick, anchor, majorUnit) { v, major ->
             val x = (center + (v - shown) / unitsPerTick * spacingPx).toFloat()
@@ -374,10 +382,8 @@ private fun SpRulerHelp(open: Boolean, @androidx.annotation.StringRes help: Int?
     if (help == null) return
     androidx.compose.animation.AnimatedVisibility(
         open,
-        enter = androidx.compose.animation.expandVertically(SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)) +
-            androidx.compose.animation.fadeIn(SpMotion.easeOut(180)),
-        exit = androidx.compose.animation.fadeOut(SpMotion.easeOut(140)) +
-            androidx.compose.animation.shrinkVertically(SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)),
+        enter = SpMotion.revealPanel(LocalSpReduceMotion.current),
+        exit = SpMotion.hidePanel(LocalSpReduceMotion.current),
     ) {
         Text(stringResource(help), style = SpDesign.help, color = SpStyle.secondaryText, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }

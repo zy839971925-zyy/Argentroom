@@ -6,11 +6,14 @@
  */
 package com.argentroom.app.look
 
+import androidx.compose.animation.EnterTransition
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.library.*
 import com.argentroom.app.ui.*
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -241,17 +244,17 @@ fun AutoExposureControl(
             onDismissRequest = collapse,
             properties = PopupProperties(focusable = true),
         ) {
-            // Animate on first appearance: slide in from the direction of the button.
+            // A freshly mounted "visible=true" starts at rest. Lift only a few dp from
+            // the anchor, not the full height of a long menu; dismiss without a delay.
+            val reduce = LocalSpReduceMotion.current
+            val visibility = remember { MutableTransitionState(reduce).apply { targetState = true } }
+            val lift = with(LocalDensity.current) { 12.dp.roundToPx() }
             AnimatedVisibility(
-                visible = true,
-                enter = slideInVertically(
-                    // If above → slide up (negative = from below the panel's final position).
-                    // If below → slide down (positive).
-                    initialOffsetY = { fullHeight ->
-                        if (popupIsAbove) fullHeight else -fullHeight
-                    },
-                    animationSpec = tween(220, easing = com.argentroom.app.silverphase.SpMotion.EaseOut),
-                ) + fadeIn(animationSpec = tween(220, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
+                visibleState = visibility,
+                enter = if (reduce) EnterTransition.None else slideInVertically(
+                    initialOffsetY = { if (popupIsAbove) lift else -lift },
+                    animationSpec = tween(180, easing = com.argentroom.app.silverphase.SpMotion.EaseOut),
+                ) + fadeIn(animationSpec = tween(150, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
             ) {
                 Surface(
                     modifier = Modifier
