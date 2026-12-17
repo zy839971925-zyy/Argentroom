@@ -51,6 +51,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.stateDescription
+import java.text.NumberFormat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -82,13 +86,13 @@ fun MaskGeometryOverlay(
     val image: ImageBitmap = rememberLeasedImage(bitmap) ?: return
 
     // The geometry being edited: the first component's shape (defaulting to a centered radial).
-    var shape by remember {
+    var shape by remember(mask) {
         mutableStateOf(mask.components.firstOrNull()?.shape ?: MaskComponent.Radial(0.5f, 0.5f, 0.3f, 0.3f, 0.5f))
     }
     val committedShape = mask.components.firstOrNull()?.shape
         ?: MaskComponent.Radial(0.5f, 0.5f, 0.3f, 0.3f, 0.5f)
     // Emitted only for an armed #139 oracle, after this real Composable owns its local draft.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(mask) {
         editorProbe.publishMaskDraftInitialized(
             bitmapWidth = bitmap.width,
             bitmapHeight = bitmap.height,
@@ -98,10 +102,16 @@ fun MaskGeometryOverlay(
     }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val pulse = rememberSpHaptics()
-    val handleRef = remember { mutableStateOf(MaskGesture.Handle.NONE) }
+    var motion by remember(mask, canvasSize) { mutableStateOf<MaskComponent?>(null) }
+    var dragging by remember(mask, canvasSize) { mutableStateOf(false) }
+    val config = LocalConfiguration.current
+    val compact = config.screenWidthDp < 360 || config.fontScale > 1.35f
+    val resources = LocalResources.current
+    val locale = config.locales[0]
+    val percent = remember(locale) { NumberFormat.getPercentInstance(locale) }
 
     fun confirm() {
-        onConfirm(mask.withPrimaryShape(shape))
+        if (!dragging) onConfirm(mask.withPrimaryShape(shape))
     }
 
     Box(
@@ -130,15 +140,22 @@ fun MaskGeometryOverlay(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val applyLabel = stringResource(R.string.tool_apply)
-                // A filled "Done" button, as in Crop; its accessible name stays "Apply".
+                // Keep a complete title and a reachable labelled button at large type.
                 TextTooltip(applyLabel) {
-                    androidx.compose.material3.Button(
-                        onClick = { confirm() },
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .semantics { contentDescription = applyLabel },
-                    ) {
-                        Text(stringResource(R.string.tool_done))
+                    if (compact) {
+                        androidx.compose.material3.FilledIconButton(onClick = { confirm() }, enabled = !dragging) {
+                            Icon(SpectraIcons.Confirm, contentDescription = applyLabel)
+                        }
+                    } else {
+                        androidx.compose.material3.Button(
+                            onClick = { confirm() },
+                            enabled = !dragging,
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .semantics { contentDescription = applyLabel },
+                        ) {
+                            Text(stringResource(R.string.tool_done))
+                        }
                     }
                 }
             }
@@ -154,32 +171,76 @@ fun MaskGeometryOverlay(
                         .aspectRatio(imageAspect)
                         .fillMaxWidth()
                         .onSizeChanged { canvasSize = it }
-                        // Drag-only canvas: the Masks panel's position sliders are the accessible
-                        // editor; here a screen reader can revert the draft to the saved shape.
                         .semantics {
                             contentDescription = canvasDesc
-                            customActions = listOf(
-                                CustomAccessibilityAction(revertLabel) { shape = committedShape; true },
-                            )
+                            if (!dragging) {
+                                // Values are in image space. RTL changes the labels, not the directions.
+                                val centre = shape.imageCentre()
+                                if (centre != null) {
+                                    val x = resources.getString(R.string.tool_masks_position_x)
+                                    val y = resources.getString(R.string.tool_masks_position_y)
+                                    stateDescription = "$x: ${percent.format(centre.x)}, $y: ${percent.format(centre.y)}"
+                                }
+                                customActions = buildList {
+                                    for (step in MaskStep.entries) {
+                                        if (step.target(shape) == null) continue
+                                        add(CustomAccessibilityAction(resources.getString(step.label)) {
+                                            val next = step.target(shape)
+                                            if (next == null || dragging) false else {
+                                                shape = next
+                                                pulse.select()
+                                                true
+                                            }
+                                        })
+                                    }
+                                    if (shape != committedShape) {
+                                        add(CustomAccessibilityAction(revertLabel) {
+                                            if (dragging || shape == committedShape) false else {
+                                                shape = committedShape
+                                                pulse.select()
+                                                true
+                                            }
+                                        })
+                                    }
+                                }
+                            }
                         }
-                        .pointerInput(canvasSize) {
-                            detectDragGestures(
-                                orientationLock = null,
-                                shouldAwaitTouchSlop = { true },
-                                onDragStart = { down, _, _ ->
-                                    val p = down.position
-                                    handleRef.value = MaskGesture.pick(
-                                        shape, p.x, p.y, canvasSize.width, canvasSize.height,
-                                    )
-                                    if (handleRef.value != MaskGesture.Handle.NONE) pulse.select()
-                                },
-                                onDragEnd = { _ -> handleRef.value = MaskGesture.Handle.NONE },
-                                onDragCancel = { handleRef.value = MaskGesture.Handle.NONE },
-                            ) { change, drag ->
-                                change.consume()
-                                val w = canvasSize.width.toFloat().coerceAtLeast(1f)
-                                val h = canvasSize.height.toFloat().coerceAtLeast(1f)
-                                shape = MaskGesture.applyDrag(shape, handleRef.value, drag.x / w, drag.y / h)
+                        .pointerInput(mask, canvasSize) {
+                            var handle = MaskGesture.Handle.NONE
+                            fun endGesture() {
+                                handle = MaskGesture.Handle.NONE
+                                motion = null
+                                dragging = false
+                            }
+                            try {
+                                detectDragGestures(
+                                    orientationLock = null,
+                                    shouldAwaitTouchSlop = { true },
+                                    onDragStart = { down, _, _ ->
+                                        val p = down.position
+                                        handle = MaskGesture.pick(
+                                            shape, p.x, p.y, canvasSize.width, canvasSize.height,
+                                        )
+                                        if (handle != MaskGesture.Handle.NONE) {
+                                            dragging = true
+                                            pulse.select()
+                                        }
+                                    },
+                                    onDragEnd = { _ ->
+                                        motion?.let { shape = it }
+                                        endGesture()
+                                    },
+                                    onDragCancel = { endGesture() },
+                                ) { change, drag ->
+                                    if (handle != MaskGesture.Handle.NONE) {
+                                        change.consume()
+                                        val w = canvasSize.width.toFloat().coerceAtLeast(1f)
+                                        val h = canvasSize.height.toFloat().coerceAtLeast(1f)
+                                        motion = MaskGesture.applyDrag(motion ?: shape, handle, drag.x / w, drag.y / h)
+                                    }
+                                }
+                            } finally {
+                                endGesture()
                             }
                         },
                 ) {
@@ -189,22 +250,41 @@ fun MaskGeometryOverlay(
                             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                             dstOffset = IntOffset(0, 0),
                         )
-                        drawMaskChrome(shape)
+                        drawMaskChrome(motion ?: shape)
                     }
                 }
             }
 
-            Text(
-                stringResource(R.string.tool_mask_geometry_hint),
-                color = SpektraBrand.onCanvas.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            )
+            if (config.screenHeightDp >= 400) {
+                Text(
+                    stringResource(R.string.tool_mask_geometry_hint),
+                    color = SpektraBrand.onCanvas.copy(alpha = 0.82f),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
-/** Draw the editable shape: a radial ellipse + its center/edge handles, or a gradient axis + endpoints. */
+private fun MaskComponent.imageCentre(): Offset? = when (this) {
+    is MaskComponent.Radial -> Offset(cx, cy)
+    is MaskComponent.Linear -> Offset((x0 + x1) / 2f, (y0 + y1) / 2f)
+    is MaskComponent.Semantic, is BoundSemantic -> null
+}
+
+internal enum class MaskStep(val label: Int, private val dx: Float, private val dy: Float) {
+    LEFT(R.string.crop_step_left, -.02f, 0f),
+    RIGHT(R.string.crop_step_right, .02f, 0f),
+    UP(R.string.crop_step_up, 0f, -.02f),
+    DOWN(R.string.crop_step_down, 0f, .02f);
+
+    fun target(shape: MaskComponent): MaskComponent? =
+        MaskGesture.applyDrag(shape, MaskGesture.Handle.MOVE, dx, dy).takeIf { it != shape }
+}
+
 /**
  * Eight cubic arcs defined in the mask's own normalized axes, then mapped
  * to image pixels. A DrawScope.rotate around an oval would only agree with

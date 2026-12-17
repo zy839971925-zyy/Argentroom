@@ -78,4 +78,62 @@ class CropCanvasTouchTest {
             assertTrue(d.commit().crop)
         }
     }
+
+    @Test fun cancellationRestoresExactlyThePreviousDraftIncludingItsDirtyFlag() {
+        val d = draft(.5f)
+        val original = d.commit()
+        compose.setContent { CropCanvas(photo, d) }
+        frame().performTouchInput {
+            down(center)
+            moveTo(center + Offset(62f, 0f), delayMillis = 80L)
+            moveTo(center + Offset(90f, 0f), delayMillis = 80L)
+        }
+        compose.runOnIdle {
+            assertFalse(d.touched)
+            assertEquals(original, d.commit())
+        }
+        frame().performTouchInput { cancel() }
+        compose.runOnIdle {
+            assertFalse(d.touched)
+            assertEquals(original, d.commit())
+        }
+        frame().performTouchInput {
+            down(center)
+            moveTo(center + Offset(46f, 0f), delayMillis = 80L)
+            moveTo(center + Offset(71f, 0f), delayMillis = 80L)
+            up()
+        }
+        val first = compose.runOnIdle {
+            assertTrue(d.touched)
+            assertTrue(d.rect.center.x > .60f)
+            d.commit()
+        }
+        frame().performTouchInput {
+            down(center)
+            moveTo(center - Offset(58f, 0f), delayMillis = 80L)
+            moveTo(center - Offset(86f, 0f), delayMillis = 80L)
+            cancel()
+        }
+        compose.runOnIdle {
+            assertTrue(d.touched)
+            assertEquals(first, d.commit())
+        }
+    }
+
+    @Test fun staleStrokeCannotOverwriteAnExternalChangeOrDirtyAnOutAndBackFrame() {
+        val d = draft(.5f)
+        val bothWays = d.Stroke(Handle.MOVE)
+        bothWays.move(.11f, .12f)
+        assertNotEquals(d.rect, bothWays.frame)
+        bothWays.move(-.11f, -.12f)
+        bothWays.finish()
+        assertFalse(d.touched)
+
+        val stale = d.Stroke(Handle.MOVE)
+        stale.move(.12f, .10f)
+        assertTrue(d.step(CropStep.LEFT))
+        val after = d.commit()
+        stale.finish()
+        assertEquals(after, d.commit())
+    }
 }

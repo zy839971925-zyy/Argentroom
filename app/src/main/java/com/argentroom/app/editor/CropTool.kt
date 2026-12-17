@@ -204,14 +204,35 @@ internal class CropDraft(
     val isReset: Boolean
         get() = rect == FULL_FRAME && straighten == 0f && aspect == CropAspect.FREE
 
-    fun drag(handle: Handle, dx: Float, dy: Float) {
-        val next = applyDrag(rect, handle, dx, dy, lockedAspect, imgW, imgH)
-        // Projecting a clamped corner can change the final float bit.
-        // Do not turn a stationary crop into an undo step.
-        if (visiblyDifferent(rect, next)) {
-            rect = next
+    /**
+     * Keep motion outside the draft until up. Cancellation (system back,
+     * a resized window, a replaced preview) never commits a partial frame,
+     * nor does it roll back the last successful gesture or its touched flag.
+     */
+    inner class Stroke(private val handle: Handle) {
+        private val initial = rect
+        private val constraint = lockedAspect
+        private val angle = straighten
+        var frame = initial
+            private set
+
+        fun move(dx: Float, dy: Float) {
+            val next = applyDrag(frame, handle, dx, dy, constraint, imgW, imgH)
+            if (visiblyDifferent(frame, next)) frame = next
+        }
+
+        fun finish() {
+            // A different control could have changed the frame while this
+            // gesture was active. It takes priority over a late pointer up.
+            if (rect != initial || lockedAspect != constraint || straighten != angle) return
+            if (!visiblyDifferent(initial, frame)) return
+            rect = frame
             touched = true
         }
+    }
+
+    fun drag(handle: Handle, dx: Float, dy: Float) {
+        Stroke(handle).apply { move(dx, dy); finish() }
     }
 
     fun step(step: CropStep): Boolean {
@@ -335,9 +356,8 @@ internal fun CropCanvas(
     // Pixel size of the laid-out image (set by onSizeChanged on the image Box). Used to convert
     // drag pixels <-> normalized coords.
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    // The handle grabbed at drag-start. Mutated from the gesture callbacks, never read during
-    // composition.
-    val handleRef = remember(draft, canvasSize) { mutableStateOf(Handle.NONE) }
+    // Read the in-motion rectangle only during drawing, not composition.
+    var liveFrame by remember(draft, canvasSize) { mutableStateOf<Rect?>(null) }
     // The rule-of-thirds grid shows while a handle is held, as in every phone crop tool.
     var dragging by remember(draft, canvasSize) { mutableStateOf(false) }
     // Mouse/trackpad (DeX, ChromeOS, desktop windows): the handle under the cursor, so the
@@ -407,24 +427,43 @@ internal fun CropCanvas(
                     }
                 }
                 .pointerHoverIcon(PointerIcon(cropCursorType(hoverHandle)))
-                .pointerInput(draft, canvasSize) {
+                .pointerInput(draft, canvasSize, draft.rect, draft.lockedAspect, draft.straighten) {
                     // Resolve the handle at contact, not at the later position
                     // that crosses touch slop and may already be on another edge.
                     val tol = 24.dp.toPx()
-                    detectDragGestures(
-                        orientationLock = null,
-                        shouldAwaitTouchSlop = { true },
-                        onDragStart = { down, _, _ ->
-                            handleRef.value = pickHandle(draft.rect, down.position, canvasSize, tol)
-                            dragging = true
-                        },
-                        onDragEnd = { _ -> handleRef.value = Handle.NONE; dragging = false },
-                        onDragCancel = { handleRef.value = Handle.NONE; dragging = false },
-                    ) { change, drag ->
-                        change.consume()
-                        val w = canvasSize.width.toFloat().coerceAtLeast(1f)
-                        val h = canvasSize.height.toFloat().coerceAtLeast(1f)
-                        draft.drag(handleRef.value, drag.x / w, drag.y / h)
+                    var stroke: CropDraft.Stroke? = null
+                    fun endGesture() {
+                        stroke = null
+                        liveFrame = null
+                        dragging = false
+                    }
+                    try {
+                        detectDragGestures(
+                            orientationLock = null,
+                            shouldAwaitTouchSlop = { true },
+                            onDragStart = { down, _, _ ->
+                                val handle = pickHandle(draft.rect, down.position, canvasSize, tol)
+                                stroke = draft.Stroke(handle)
+                                dragging = true
+                            },
+                            onDragEnd = { _ ->
+                                stroke?.finish()
+                                endGesture()
+                            },
+                            onDragCancel = { endGesture() },
+                        ) { change, drag ->
+                            change.consume()
+                            val w = canvasSize.width.toFloat().coerceAtLeast(1f)
+                            val h = canvasSize.height.toFloat().coerceAtLeast(1f)
+                            stroke?.let {
+                                it.move(drag.x / w, drag.y / h)
+                                liveFrame = it.frame
+                            }
+                        }
+                    } finally {
+                        // Gesture cancellation callbacks are not guaranteed
+                        // when this modifier itself is removed or replaced.
+                        endGesture()
                     }
                 },
         ) {
@@ -440,7 +479,7 @@ internal fun CropCanvas(
                         scale(cover, cover, pivot)
                     }) { drawImageFit(image) }
                 }
-                drawCropChrome(draft.rect, grid = dragging || delta != 0f, fineGrid = delta != 0f)
+                drawCropChrome(liveFrame ?: draft.rect, grid = dragging || delta != 0f, fineGrid = delta != 0f)
             }
         }
     }
