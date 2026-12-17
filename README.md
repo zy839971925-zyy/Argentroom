@@ -16,6 +16,14 @@ An offline darkroom for Android. No account, advertising or network permission.
 
 [Screens and sample credits](docs/images/darkroom/README.md) · Compose rendered on a host with sample data, not device captures.
 
+## Shoot once. Develop again.
+
+Choose a film before taking the picture. The camera keeps the negative and a private,
+editable recipe; the finished JPEG is for viewing or sharing. Reopen the camera shot
+to change the film or undo an edit without applying yesterday's look twice. Opening a
+recognised print from the gallery lets you **Edit original** instead of starting over.
+[How it works, including RAW and JPEG](docs/CAMERA_DRIVE.md) · [1.3.9 notes](docs/releases/v1.3.9.md)
+
 ## One frame, three ways
 
 | Light | Start with | What to watch |
@@ -34,7 +42,7 @@ The film profile controls how the emulsion responds to light. The print changes 
 lands on paper. Try changing just the paper, or scan the film directly. Both choices keep your
 original intact.
 
-## Film Lab · in this source branch
+## Film Lab
 
 Open a frame, not a help sheet. **Simple** keeps the film, light, colour and crop
 controls close. **Pro** brings back the entire desk, including masks and curves.
@@ -141,14 +149,14 @@ permissions and open one picture with the system picker. The sample screens abov
 
 1. Open the [latest official Release](https://github.com/zy839971925-zyy/Argentroom/releases/latest)
    on your Android device. Choose the **APK** under **Assets**, not the source ZIP or a CI artifact.
-2. Check your device against the release notes. Android 7.0 (API 24) or newer is required.
+2. From 1.3.9, use an **ARM64 (arm64-v8a)** Android 7.0 (API 24) or newer system. There is no x86_64 build in this release.
    Use the system installer. If asked, allow installation from that source only for this install.
 3. Choose a style, review or skip permissions, then open one photo. To update, download the next official APK from the same page.
 
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. See the [1.3.8 release notes](docs/releases/v1.3.8.md) for changes and
+with its entry. See the [1.3.9 release notes](docs/releases/v1.3.9.md) for changes and
 the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
 for host-only performance, image comparisons and device checks still needed.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Argentroom v1.3.9 (versionCode 33)
+
+- Develop camera captures from the retained original; restore its editable recipe when reopening, and distinguish a verified print from a new image. Inspect saved JPEG pixels rather than enlarging a small thumbnail.
+- Fill missing film artwork, separate the community Leica-style preset, and refine motion, haptics, crop, history and metering controls.
+- Correct a bounded 800T highlight-edge discontinuity without a global hue change. Very thin high-contrast lines remain a limitation.
+- Ship ARM64 only, preserving package ID, signing lineage and minimum Android 7. Require installation over the verified 1.3.8 APK and run the existing instrumentation on exactly the bytes being released.
+- [Release notes / 中文说明](docs/releases/v1.3.9.md)
+
 ## Argentroom v1.3.8 (versionCode 32) · release candidate
 
 - Open the editor without a blocking gesture prompt. Simple and Pro share the

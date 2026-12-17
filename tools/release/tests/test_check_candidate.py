@@ -81,13 +81,14 @@ class CandidateTest(unittest.TestCase):
     def test_each_release_abi_needs_real_architecture_and_all_four_modules(self):
         with native_payload(checks.RELEASE_ABIS) as apk:
             checks.check_native(apk, checks.RELEASE_ABIS)
-        with native_payload(checks.TEST_ABIS) as apk:
-            checks.check_native(apk, checks.TEST_ABIS)
-            with self.assertRaises(ValueError):
+        # The previous dual-ABI or an x86-only build must not ship as v1.3.9.
+        self.assertEqual(checks.RELEASE_ABIS, {"arm64-v8a": 183})
+        for legacy in ({"arm64-v8a": 183, "x86_64": 62}, {"x86_64": 62}):
+            with native_payload(legacy) as apk, self.assertRaises(ValueError):
                 checks.check_native(apk, checks.RELEASE_ABIS)
         for apk in (
             native_payload(checks.RELEASE_ABIS, omit="libspektra.so"),
-            native_payload(checks.RELEASE_ABIS, architecture=183),
+            native_payload(checks.RELEASE_ABIS, architecture=62),
             native_payload(dict(checks.RELEASE_ABIS, x86=3)),
         ):
             with apk, self.assertRaises(ValueError):

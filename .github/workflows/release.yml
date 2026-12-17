@@ -259,7 +259,7 @@ jobs:
       - name: Run release JVM tests and lint
         run: |
           set -euo pipefail
-          ./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+          ./gradlew -Pspk.abis=arm64-v8a \
             :app:testReleaseUnitTest \
             :lib:libraw:testReleaseUnitTest \
             :engine:spektra-core:testReleaseUnitTest \
@@ -276,7 +276,7 @@ jobs:
           set -euo pipefail
           test ! -e keystore.properties
           test ! -e argentroom-release.jks
-          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:assembleRelease --stacktrace
+          ./gradlew -Pspk.abis=arm64-v8a :app:assembleRelease --stacktrace
           APK=app/build/outputs/apk/release/app-release-unsigned.apk
           test -f "$APK"
           if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK" >/dev/null 2>&1; then
@@ -290,7 +290,7 @@ jobs:
       - name: Assemble exact-candidate instrumentation APK
         run: |
           set -euo pipefail
-          ./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+          ./gradlew -Pspk.abis=arm64-v8a \
             :app:assembleReleaseAndroidTest \
             :engine:spektra-core:assembleDebugAndroidTest \
             --stacktrace
@@ -320,11 +320,11 @@ jobs:
       - name: Capture locked release runtime classpath
         run: |
           set -euo pipefail
-          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:writeReleaseRuntimeClasspath
+          ./gradlew -Pspk.abis=arm64-v8a :app:writeReleaseRuntimeClasspath
           test -s build/release-runtime-classpath.txt
           cp build/release-runtime-classpath.txt build/release-runtime-classpath.first.txt
           rm build/release-runtime-classpath.txt
-          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:writeReleaseRuntimeClasspath
+          ./gradlew -Pspk.abis=arm64-v8a :app:writeReleaseRuntimeClasspath
           cmp build/release-runtime-classpath.first.txt build/release-runtime-classpath.txt
 
       - name: Verify R8 and 16 KiB candidate invariants
@@ -338,7 +338,7 @@ jobs:
           bash tools/r8_check/check_release_dex.sh "$APK" "$BT"
           ELF_ROOT="$(mktemp -d)"
           trap 'rm -rf "$ELF_ROOT"' EXIT
-          unzip -oq "$APK" 'lib/arm64-v8a/*.so' 'lib/x86_64/*.so' -d "$ELF_ROOT"
+          unzip -oq "$APK" 'lib/arm64-v8a/*.so' -d "$ELF_ROOT"
           mapfile -t SO_FILES < <(find "$ELF_ROOT/lib" -type f -name '*.so' | LC_ALL=C sort)
           if [ "${#SO_FILES[@]}" -eq 0 ]; then
             echo "::error::Candidate contains no 64-bit native libraries"
@@ -852,7 +852,7 @@ jobs:
 
           ELF_ROOT="$(mktemp -d)"
           trap 'rm -rf "$ELF_ROOT"' EXIT
-          unzip -oq "$APK" 'lib/arm64-v8a/*.so' 'lib/x86_64/*.so' -d "$ELF_ROOT"
+          unzip -oq "$APK" 'lib/arm64-v8a/*.so' -d "$ELF_ROOT"
           mapfile -t SO_FILES < <(find "$ELF_ROOT/lib" -type f -name '*.so' | LC_ALL=C sort)
           if [ "${#SO_FILES[@]}" -eq 0 ]; then
             echo "::error::Signed candidate contains no 64-bit native libraries"
@@ -875,6 +875,22 @@ jobs:
           done
 
           python3 tools/release/check_candidate.py --tag "$VERSION" --apk "$APK" --aapt "$BT/aapt2"
+
+      - name: Verify the previous official APK for the in-place upgrade
+        run: |
+          set -euo pipefail
+          mkdir -p build/upgrade
+          apk=build/upgrade/previous.apk
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
+            https://github.com/zy839971925-zyy/Argentroom/releases/download/v1.3.8/Argentroom-v1.3.8.apk -o "$apk"
+          echo "5e4e696ecd68e567d820925a3fd4509a4ce97ac7e3c7314baef2fc00bcd4b949  $apk" | sha256sum -c -
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --print-certs "$apk" > build/upgrade/previous-cert.txt
+          cert="$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' build/upgrade/previous-cert.txt)"
+          test -n "$cert"
+          python3 tools/release/check_candidate.py --certificate "$cert"
+          "$bt/aapt2" dump badging "$apk" > build/upgrade/previous-badging.txt
+          grep -E "^package: name='com[.]argentroom[.]app' versionCode='32' versionName='1[.]3[.]8'([[:space:]]|$)" build/upgrade/previous-badging.txt
 
       - name: Enable KVM group permissions
         run: |

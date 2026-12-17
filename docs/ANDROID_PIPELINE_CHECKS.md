@@ -45,8 +45,7 @@ echo "Local log: $gradle_log"
 tail -4 "$gradle_log"
 ```
 
-Inspect the exact output just built. Here `--optimized` selects the
-**test-only** ARM64 inventory check; it is not a release approval. The
+Inspect the exact output just built. A release inventory check is not signing or publication approval. The
 application ID and version must match Gradle. The native checks examine
 each library's architecture and page alignment. The DEX check looks for
 classes and members that JNI needs *after* R8 has run.
@@ -59,7 +58,7 @@ test -s "$apk"
 test -s app/build/outputs/mapping/release/mapping.txt
 test -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
 sha256sum "$apk"
-python3 tools/release/check_candidate.py --optimized --apk "$apk" --aapt "$bt/aapt2"
+python3 tools/release/check_candidate.py --apk "$apk" --aapt "$bt/aapt2"
 "$bt/zipalign" -c -P 16 4 "$apk"
 python3 -B tools/quality/arm64_preflight.py --apk "$apk"
 python3 - "$apk" <<'PY'
@@ -162,22 +161,18 @@ Android device or a kernel benchmark into an end-to-end export.
 ## Reproduce from the source root
 
 Use a configured Android build host matching the [release workflow](../.github/workflows/release.yml).
-The following tasks do not publish a release. The release contract still
-requires both ABIs. The API 35 x86_64 installation gate compares the bytes
-pulled from the device to the exact APK proposed for publication; a separately
-built test APK for the app cannot replace it. See
-[smoke script](../tools/ci/release_device_smoke.sh) and
-[package checks](../tools/release/check_candidate.py). A future ARM-only
-contract must establish equivalent installation, exact-byte verification,
-instrumentation and JNI coverage on an Android environment that loads the
-ARM libraries before changing the package checks.
+The following tasks do not publish a release. The shipping contract is ARM64 only.
+The API 35 guest must load the ARM64 libraries. The [signed candidate smoke test](../tools/ci/release_device_smoke.sh)
+installs the authenticated previous release, updates in place, reads back the exact installed APK,
+then runs both instrumentation entry points. No sibling x86 build is accepted.
+A native-bridge emulator does not measure ARM64 phone performance or camera colour.
 
 ```sh
-./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+./gradlew -Pspk.abis=arm64-v8a \
   :app:testReleaseUnitTest :engine:spektra-core:testReleaseUnitTest \
   :lib:libraw:testReleaseUnitTest :lib:pngwriter:testReleaseUnitTest \
   :lib:tiffwriter:testReleaseUnitTest :app:lintRelease --stacktrace
-./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+./gradlew -Pspk.abis=arm64-v8a \
   :app:assembleReleaseAndroidTest :engine:spektra-core:assembleDebugAndroidTest --stacktrace
 ```
 

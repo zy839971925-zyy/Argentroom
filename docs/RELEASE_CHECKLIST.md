@@ -19,9 +19,9 @@ Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. 
 - [ ] Run [CI](../.github/workflows/ci.yml) manually on `main`. Check each stage, including
       software Vulkan, numerical fixtures, native safety checks, JVM suites and emulator smoke.
       Review individual skips. A passing wrapper is not evidence for a skipped hardware path.
-- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.8`
+- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.9`
       and **both sign_only and publish unchecked**. The tag can be absent. Signing and publication must be skipped.
-      Require a valid unsigned candidate, the APK gate companion, dual-ABI libraries, R8/JNI
+      Require a valid unsigned candidate, the APK gate companion, ARM64-only libraries, R8/JNI
       checks, 16 KiB checks, exact source/relink archive and both SPDX documents.
 - [ ] Prepare release evidence with synthetic or consented photos. Review portrait, landscape,
       small-screen controls, larger type, motion reduced, a cancelled export and a new export.
@@ -114,7 +114,7 @@ as part of a routine release.
 Recheck the pinned certificate and environment configuration before approval. `release-signing`
 approval is required for either signed route; `release-publication` approval applies only when using
 the in-workflow publisher. The expected public artifact is `com.argentroom.app`, version
-1.3.8 (code 32), both `arm64-v8a` and `x86_64`, signed with the new v1.3.0 certificate above.
+1.3.9 (code 33), only `arm64-v8a`, signed with the new v1.3.0 certificate above.
 It is a fresh install relative to v1.2.0, not a cover upgrade. A green **Build** or an
 `optimized` filename does not qualify: that artifact uses a debug certificate. If the
 configured certificate differs from the pin, the approved key is unavailable, or a digest,
@@ -131,10 +131,10 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
 3. Review the run, candidate ID, digest and attempt before approving `release-signing`.
    Gradle does not run in that job. Only the exact verified candidate and test companion are
    signed. Signing material is removed before later checks. Both signer fingerprints must match.
-4. Verify exact APK identity, two 64-bit ABI inventories, R8 declarations, legal files and 16 KiB
-   alignment. The API 35 x86_64 emulator installs the signed APK, pulls the installed base, compares
+4. Verify exact APK identity, the ARM64-only native inventory, R8 declarations, legal files and 16 KiB
+   alignment. The API 35 guest must advertise ARM64; it installs the pinned, signed 1.3.8 app, updates in place to the signed candidate without uninstalling, checks package identity, pulls the installed base, compares
    its bytes and runs instrumentation. This exercises the same APK users receive, **not** an ARM
-   performance test. The x86_64 libraries add download size versus the earlier ARM64-only APK.
+   performance test. No substitute or x86-only APK qualifies.
 5. The `sign_only` job leaves only the five public assets as a short-lived artifact. Download that
    artifact whose name starts with `public-` (not the internal `signed-release-` artifact), without rebuilding or replacing files. With the owner's explicit publication authority,
    create a draft using the authenticated `gh` CLI, upload the five named files below, compare their
@@ -147,14 +147,14 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
 ## Verify the public release
 
 Check the [published page](https://github.com/zy839971925-zyy/Argentroom/releases) for the right
-repository, tag, commit, notes, attribution and immutable status. For v1.3.8 the five uploaded
+repository, tag, commit, notes, attribution and immutable status. For v1.3.9 the five uploaded
 files are:
 
 ```text
-Argentroom-v1.3.8.apk
-Argentroom-v1.3.8-libraw-source-relink.zip
-Argentroom-v1.3.8-app.spdx.json
-Argentroom-v1.3.8-libraw.spdx.json
+Argentroom-v1.3.9.apk
+Argentroom-v1.3.9-libraw-source-relink.zip
+Argentroom-v1.3.9-app.spdx.json
+Argentroom-v1.3.9-libraw.spdx.json
 SHA256SUMS.txt
 ```
 

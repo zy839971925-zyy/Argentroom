@@ -24,7 +24,41 @@ retain_failure_evidence() {
 }
 trap retain_failure_evidence EXIT
 
-adb install --no-streaming -r signed/app-release.apk
+# Run the *shipping* ARM64 code, not a rebuilt x86 APK. An x86 guest may
+# advertise ARM64 via the Android native bridge; do not infer it from the host.
+guest_abis="$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+bridge="$(adb shell getprop ro.dalvik.vm.native.bridge | tr -d '\r')"
+printf 'advertised=%s\nnative_bridge=%s\n' "$guest_abis" "$bridge" > build/device-smoke/arm64-runtime.txt
+if [[ ",$guest_abis," != *,arm64-v8a,* ]]; then
+  echo "::error::This Android image does not advertise arm64-v8a. Do not substitute an x86 build."
+  exit 1
+fi
+package=com.argentroom.app
+device_identity() {
+  local listing installed uid
+  listing="$(adb shell dumpsys package "$package" | tr -d '\r')"
+  installed="$(awk -F= '/^[[:space:]]*firstInstallTime=/{print $2; exit}' <<< "$listing")"
+  uid="$(adb shell pm list packages -U "$package" | tr -d '\r' | awk '$1=="package:com.argentroom.app" && $2 ~ /^uid:[0-9]+$/ {print $2}')"
+  [[ "$installed" =~ ^[0-9]{4}- && "$uid" =~ ^uid:[0-9]+$ ]] || return 1
+  printf '%s\n%s\n' "$installed" "$uid"
+}
+verify_installed() {
+  local code="$1" listing
+  listing="$(adb shell dumpsys package "$package" | tr -d '\r')"
+  grep -Eq "^[[:space:]]*versionCode=${code}([[:space:]]|$)" <<< "$listing"
+  grep -Eq '^[[:space:]]*primaryCpuAbi=arm64-v8a[[:space:]]*$' <<< "$listing"
+}
+# The predecessor is authenticated by the workflow (digest, signer, package,
+# version). A plain install on a fresh guest must succeed before the update.
+adb install --no-streaming --abi arm64-v8a build/upgrade/previous.apk
+verify_installed 32
+adb shell am start -W -n "$package/.MainActivity" > build/device-smoke/previous-start.txt
+grep -Fq 'Status: ok' build/device-smoke/previous-start.txt
+device_identity > build/device-smoke/previous-install-id.txt
+adb install --no-streaming --abi arm64-v8a -r signed/app-release.apk
+verify_installed 33
+device_identity > build/device-smoke/current-install-id.txt
+cmp build/device-smoke/previous-install-id.txt build/device-smoke/current-install-id.txt
 adb install --no-streaming -r signed/app-release-gate-androidTest.apk
 adb install --no-streaming -r candidate/engine-boundary-debug-androidTest.apk
 
