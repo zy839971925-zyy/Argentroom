@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_export_fast_noise">Grão e brilho mais rápidos</string>
+    <string name="settings_export_fast_noise_note">A amostragem mais rápida pode mudar o padrão do grão e do brilho.</string>
+    <string name="settings_default_export_frame">Moldura de exportação padrão · %1$s</string>
+    <string name="settings_frame_sample">Foto de exemplo · Os dados de captura são os da foto exportada.</string>
+    <string name="export_use_global_frame">Usar a moldura de exportação padrão</string>
+</resources>

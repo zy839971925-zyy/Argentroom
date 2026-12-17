@@ -18,6 +18,10 @@ import com.argentroom.app.render.*
 import com.argentroom.app.ui.*
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.runtime.key
+import com.argentroom.app.silverphase.rememberSpHaptics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -60,15 +63,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
-
-/** Long edge of the style thumbnails in the Frame tab, in pixels. */
-private const val STYLE_THUMB_EDGE = 160
 
 /** Long edge of the framed copy the editor shows while the Frame tab is open. */
 private const val FRAMED_PREVIEW_EDGE = 1600
@@ -99,7 +97,9 @@ internal fun framedThumbnail(preview: Bitmap?, spec: FrameSpec, edge: Int, capti
 @Composable
 internal fun rememberFramedPreview(preview: Bitmap?, spec: FrameSpec, edge: Int, caption: String? = null): Bitmap? {
     val dispatchers = rememberAppDispatchers()
-    var framed by remember { mutableStateOf<Bitmap?>(null) }
+    // A retiring photo (including its printed EXIF caption) must not stay in a new photo's
+    // proof while the next render is queued. Keep continuity for same-photo width drags.
+    var framed by remember(preview, edge, spec.style) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(preview, spec, edge, caption) {
         framed = withContext(dispatchers.default) {
             val source = preview ?: return@withContext null
@@ -119,12 +119,16 @@ internal fun rememberFrameCaption(look: FrameLook, sourceUri: Uri?, filmProfile:
     val context = LocalContext.current
     val dispatchers = rememberAppDispatchers()
     val needsExif = look.caption == CaptionKind.SHOT_INFO || look.caption == CaptionKind.DATE
-    val tags by produceState(emptyMap<String, String>(), sourceUri, needsExif) {
-        value = if (sourceUri == null || !needsExif) emptyMap() else {
-            withContext(dispatchers.io) { readSourceExif(context.applicationContext, sourceUri).tags }
+    // produceState keys restart its producer, not its cached value. Never flash another
+    // photo's metadata while a slow content provider opens the current source.
+    val tags by key(sourceUri, needsExif) {
+        produceState(emptyMap<String, String>()) {
+            if (sourceUri != null && needsExif) {
+                value = withContext(dispatchers.io) { readSourceExif(context.applicationContext, sourceUri).tags }
+            }
         }
     }
-    val stock = remember(filmProfile, look.caption) {
+    val stock = remember(context, filmProfile, look.caption) {
         if (look.caption == CaptionKind.FILM_STOCK) StockCatalog.displayName(context, filmProfile) else null
     }
     return FrameCaptions.text(look, tags, stock)
@@ -294,6 +298,7 @@ private fun EdgeMarkingControls(spec: FrameSpec, onChange: (FrameSpec) -> Unit) 
 /** A one-of-N row of text chips that scrolls sideways when the labels run long. */
 @Composable
 private fun FrameChipRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val pulse = rememberSpHaptics()
     Row(
         Modifier
             .fillMaxWidth()
@@ -311,13 +316,18 @@ private fun FrameChipRow(labels: List<String>, selected: Int, onSelect: (Int) ->
                 border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
-                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(i) }),
+                    .selectable(selected = isSelected, role = Role.RadioButton) {
+                        if (!isSelected) {
+                            pulse.select()
+                            onSelect(i)
+                        }
+                    }.heightIn(min = 48.dp),
             ) {
                 Text(
                     label,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.wrapContentHeight().padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
@@ -342,68 +352,10 @@ private fun FrameNote(text: String) {
     )
 }
 
-/** One thumbnail per style, each painted around the current preview. */
-@Composable
-private fun FrameStyleRow(spec: FrameSpec, preview: Bitmap?, onSelect: (FilmBorder) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FilmBorder.entries.forEach { style ->
-            // The look follows into the thumbnails (colour, width), but not the aspect: a row
-            // of identical padded squares would hide what tells the styles apart.
-            val thumbSpec = FrameSpec(style, spec.look.copy(aspect = FrameAspect.ORIGINAL))
-            val thumb = rememberFramedPreview(preview, thumbSpec, STYLE_THUMB_EDGE)
-            val selected = style == spec.style
-            val label = stringResource(style.labelRes)
-            Column(
-                Modifier
-                    .width(76.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(style) })
-                    .padding(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier.size(68.dp),
-                ) {
-                    // Generated thumbnails are ours; the bare preview (None) is the editor's
-                    // and is only drawn under a read lease, as it can be recycled at any time.
-                    val shown = if (style == FilmBorder.NONE) {
-                        preview?.takeUnless { it.isRecycled }?.let { rememberLeasedImage(it) }
-                    } else thumb?.asImageBitmap()
-                    if (shown != null) {
-                        Image(
-                            bitmap = shown,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.padding(4.dp),
-                        )
-                    }
-                }
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
 /** Colour swatches; "Style default" and "From photo" are text chips beside them. */
 @Composable
 private fun FrameColorRow(selected: FrameColor, onSelect: (FrameColor) -> Unit) {
+    val pulse = rememberSpHaptics()
     Row(
         Modifier
             .fillMaxWidth()
@@ -420,18 +372,25 @@ private fun FrameColorRow(selected: FrameColor, onSelect: (FrameColor) -> Unit) 
             } else {
                 BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             }
+            val choose = {
+                if (!isSelected) {
+                    pulse.select()
+                    onSelect(color)
+                }
+            }
             val argb = color.argb
             if (argb != null) {
                 Box(
                     Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
+                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = choose)
+                        .semantics { contentDescription = label }
+                        .padding(4.dp)
                         .border(ring, CircleShape)
                         .padding(if (isSelected) 5.dp else 0.dp)
                         .clip(CircleShape)
-                        .background(Color(argb))
-                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(color) })
-                        .semantics { contentDescription = label },
+                        .background(Color(argb)),
                 )
             } else {
                 Surface(
@@ -441,13 +400,14 @@ private fun FrameColorRow(selected: FrameColor, onSelect: (FrameColor) -> Unit) 
                     border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
-                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(color) }),
+                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = choose)
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.wrapContentHeight().padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }
             }

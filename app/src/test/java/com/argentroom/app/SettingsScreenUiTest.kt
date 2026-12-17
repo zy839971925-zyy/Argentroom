@@ -155,6 +155,24 @@ class SettingsScreenUiTest {
         )
     }
 
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun expandingDefaultFrameIsReadOnlyUntilARealSelection() {
+        val calls = show()
+        val header = RuntimeEnvironment.getApplication().getString(
+            R.string.settings_default_export_frame, str(FilmBorder.NONE.labelRes),
+        )
+        val button = compose.onNodeWithText(header)
+        button.performScrollTo().performClick()
+        compose.onNodeWithText(str(R.string.settings_frame_sample)).performScrollTo().assertIsDisplayed()
+        assertEquals(emptyList<SettingsAction>(), calls.settings)
+        click(FilmBorder.PRINT_WHITE.labelRes)
+        assertEquals(listOf(SettingsAction.SetExportDefaultFrame(FrameSpec(FilmBorder.PRINT_WHITE))), calls.settings)
+        button.performScrollTo().performClick()
+        compose.onNodeWithText(str(R.string.settings_frame_sample)).assertDoesNotExist()
+    }
+
     @Test fun keepGpsToggleDispatchesAction() {
         val calls = show()
         compose.onNodeWithText(str(R.string.screen_settings_keep_gps)).performScrollTo().assertIsOff()

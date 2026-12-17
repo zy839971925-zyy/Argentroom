@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_export_fast_noise">Grano y velo luminoso más rápidos</string>
+    <string name="settings_export_fast_noise_note">El muestreo más rápido puede cambiar el patrón del grano y del velo luminoso.</string>
+    <string name="settings_default_export_frame">Marco de exportación predeterminado · %1$s</string>
+    <string name="settings_frame_sample">Foto de ejemplo · Los datos de captura serán los de la foto exportada.</string>
+    <string name="export_use_global_frame">Usar el marco de exportación predeterminado</string>
+</resources>

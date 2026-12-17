@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_export_fast_noise">Grain et voile lumineux accélérés</string>
+    <string name="settings_export_fast_noise_note">Un échantillonnage plus rapide peut modifier le motif du grain et du voile lumineux.</string>
+    <string name="settings_default_export_frame">Cadre par défaut · %1$s</string>
+    <string name="settings_frame_sample">Aperçu sur une photo témoin · Les données proviennent de la photo exportée.</string>
+    <string name="export_use_global_frame">Utiliser le cadre par défaut</string>
+</resources>
