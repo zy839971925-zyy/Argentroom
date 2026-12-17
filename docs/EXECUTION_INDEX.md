@@ -21,7 +21,7 @@ for a source archive. This page describes this tree, not a claim that a build ha
 
 | Component | Source setting |
 | :--- | :--- |
-| App | `1.3.8` / versionCode `32` · `com.argentroom.app` |
+| App | `1.3.9` / versionCode `33` · `com.argentroom.app` |
 | SDK | min 24, target 36, compile 37 |
 | Build tools | Android `36.0.0`, JDK 21, JVM target 17 |
 | Build system | AGP `9.5.0`, Kotlin `2.4.21`, Gradle `9.6.1` |

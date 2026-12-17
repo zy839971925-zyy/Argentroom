@@ -5,6 +5,9 @@
  */
 package com.argentroom.app.library
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
@@ -137,14 +140,17 @@ internal fun LibrarySlideshow(frames: List<LibraryEntry>, start: Int = 0, onClos
     // effect keyed on currentPage would cancel its own scroll halfway. Each round waits for
     // the pager to be idle, then for SLIDE_MS of no touching, then advances; any drag in
     // between restarts the round, so a manual swipe also gets a full SLIDE_MS.
-    LaunchedEffect(playing, frames.size) {
+    val reduce = LocalSpReduceMotion.current
+    LaunchedEffect(playing, frames.size, reduce) {
         if (!playing || frames.size < 2) return@LaunchedEffect
         while (true) {
             snapshotFlow { pager.isScrollInProgress }.first { !it }
             val touched = withTimeoutOrNull(SLIDE_MS) { snapshotFlow { pager.isScrollInProgress }.first { it } }
             if (touched != null) continue
             try {
-                pager.animateScrollToPage((pager.settledPage + 1) % frames.size)
+                val next = (pager.settledPage + 1) % frames.size
+                // On wrap, never flash backward through the previous photos.
+                if (reduce || next == 0) pager.scrollToPage(next) else pager.animateScrollToPage(next)
             } catch (e: CancellationException) {
                 // A drag took the pager mid-animation; only stop if the show itself closed.
                 ensureActive()
@@ -196,8 +202,8 @@ internal fun LibrarySlideshow(frames: List<LibraryEntry>, start: Int = 0, onClos
         }
         AnimatedVisibility(
             visible = controls,
-            enter = fadeIn(com.argentroom.app.silverphase.SpMotion.easeOut(200)),
-            exit = fadeOut(com.argentroom.app.silverphase.SpMotion.easeOut(200)),
+            enter = if (reduce) EnterTransition.None else fadeIn(com.argentroom.app.silverphase.SpMotion.easeOut(200)),
+            exit = if (reduce) ExitTransition.None else fadeOut(com.argentroom.app.silverphase.SpMotion.easeOut(200)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(

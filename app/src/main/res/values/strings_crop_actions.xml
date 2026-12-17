@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="crop_step_smaller">Make the crop smaller</string>
+    <string name="crop_step_larger">Enlarge the crop</string>
+    <string name="crop_step_left">Move left</string>
+    <string name="crop_step_right">Move right</string>
+    <string name="crop_step_up">Move up</string>
+    <string name="crop_step_down">Move down</string>
+    <string name="crop_step_frame">Width %1$d%%, height %2$d%%. Centre %3$d%% from the left, %4$d%% from the top.</string>
+    <string name="crop_step_portrait">Switch to portrait ratios</string>
+    <string name="crop_step_landscape">Switch to landscape ratios</string>
+</resources>

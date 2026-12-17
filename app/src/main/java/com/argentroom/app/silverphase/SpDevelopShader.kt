@@ -135,7 +135,7 @@ half4 main(float2 xy) {
  */
 @Composable
 fun SpDevelopReveal(print: Bitmap, negative: Bitmap, scanStyle: Boolean, modifier: Modifier = Modifier, finished: () -> Unit) {
-    val animationsOff by rememberSpReduceMotion()
+    val animationsOff = LocalSpReduceMotion.current
     if (Build.VERSION.SDK_INT < 33 || animationsOff || print.isRecycled || negative.isRecycled) {
         LaunchedEffect(print) { finished() }
         return

@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">이전 내보내기를 Pictures/Argentroom에 저장했습니다</string>
     <string name="editor_status_prev_export_failed">이전 내보내기에 실패했습니다</string>
     <string name="editor_status_prev_export_cancelled">이전 내보내기가 취소되었습니다</string>
-    <string name="editor_status_prev_export_reconciling">이전 내보내기가 중단됨 · 저장 상태를 맞추는 중</string>
+    <string name="editor_status_prev_export_reconciling">저장 여부를 확인할 수 없습니다. 갤러리를 확인해 주세요. 편집은 계속할 수 있습니다.</string>
     <string name="editor_status_rendering_full">내보내기 렌더링 중…</string>
     <string name="editor_status_saved_to_gallery">Pictures/Argentroom에 저장됨</string>
     <string name="editor_status_export_complete_retrying_save">내보내기 완료 · 편집 세션 저장 재시도 중</string>
@@ -134,6 +134,7 @@
     <string name="editor_sample_hint_color">마스크가 대상으로 할 색(예: 빨강)을 탭한 다음 적용하세요.</string>
     <string name="editor_status_wb_set">중성색으로 화이트 밸런스를 설정했습니다</string>
     <string name="editor_share_export_title">내보낸 파일 공유</string>
+    <string name="editor_saved_location_changed">위치 정보가 꺼져 저장만 하고 공유하지 않았습니다. 위치 정보 없이 내보내려면 공유를 다시 누르세요.</string>
     <string name="editor_status_no_share_target">이 이미지를 받을 수 있는 앱이 설치되어 있지 않습니다</string>
     <string name="editor_status_no_open_target">이 이미지를 열 수 있는 앱이 설치되어 있지 않습니다</string>
     <string name="editor_status_cancelling_export">내보내기 취소 중</string>
@@ -562,12 +563,13 @@
     <string name="editor_hint_paper">인화지와 슬라이드 모드</string>
     <string name="editor_hint_scanner">스캐너 선명도와 흰색·검은색 점 보정</string>
     <string name="editor_hint_output">출력 색 공간, 색역 압축, 인코딩</string>
+    <string name="editor_wait_export_options">미리보기가 준비되면 내보내기 설정이 열립니다.</string>
+    <string name="editor_wait_share">미리보기가 준비되면 공유를 시작합니다.</string>
     <string name="editor_msg_export_failed">이 사진을 내보내지 못했습니다. 다시 시도하거나 더 작은 크기 또는 다른 형식을 선택하세요.</string>
-    <string name="editor_msg_export_failed_memory">이 크기로 내보내기에는 메모리가 부족합니다. 더 작은 크기를 선택하세요.</string>
+    <string name="editor_msg_export_failed_memory">메모리가 부족합니다. 다른 앱을 닫고 다시 시도하세요. 크기를 줄여 내보내도 원본 크기로 처리해야 할 수 있습니다.</string>
     <string name="editor_msg_export_source_changed">원본 사진이 변경되었거나 더 이상 읽을 수 없어 저장하지 않았습니다. 사진과 접근 권한을 확인하고 다시 시도하세요.</string>
-    <string name="editor_msg_export_failed_raw_preview">이 RAW는 내장된 작은 미리보기로만 읽을 수 있어 아무것도 저장되지 않았습니다.</string>
+    <string name="editor_msg_export_failed_raw_preview">RAW에 내장된 미리보기만 읽을 수 있어 저장하지 않았습니다. 전체 해상도의 원본을 여세요.</string>
     <string name="editor_msg_export_failed_raw_memory">이 RAW를 전체 해상도로 읽을 여유 메모리가 부족해 아무것도 저장되지 않았습니다. 다른 앱을 닫고 다시 시도하세요.</string>
-    <string name="editor_msg_retry">다시 시도</string>
     <string name="editor_msg_change_settings">설정 변경</string>
     <string name="editor_msg_export_settings_unsupported">이 내보내기 설정은 함께 사용할 수 없습니다. 다른 형식이나 색 공간을 선택하세요.</string>
     <string name="editor_msg_lut_bake_failed">LUT를 만들지 못했습니다. 다시 시도하세요.</string>

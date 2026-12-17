@@ -5,9 +5,8 @@
 #
 # stage_split's own header says its absolute milliseconds are HOST numbers that
 # do not transfer to the phone. This builds the same source for arm64 with the
-# NDK and the shipping flags, so the numbers are the device's, and runs it twice:
-# once on the CPU route and once on the Fast GPU export route. That A/B is the
-# only thing that answers "what does the GPU actually save on a real export".
+# NDK and the standalone fast-math stress flags. It compares CPU with the Fast GPU
+# export route on that device. It is not the APK or a click-to-file measurement.
 #
 # Usage: bash tools/stage_split/build_push_run_device.sh [SIDE] [REPS]
 # Env:   ANDROID_NDK, ADB_SERIAL, SKIP_COOL=1
@@ -37,9 +36,8 @@ mkdir -p "$OUT" "$CAP"
 
 SRC="$CPP/spektra.cpp $CPP/kernels/*.cpp $CPP/io/*.cpp $CPP/model/*.cpp \
      $CPP/profiles/*.cpp $CPP/runtime/*.cpp $CPP/runtime/stages/*.cpp $CPP/gpu/*.cpp"
-# The SHIPPING flags: an export runs -O3 -ffast-math -fno-finite-math-only, and
-# a stage split taken at -O2 ranks the stages differently (that is the whole
-# reason stage_split exists).
+# Standalone CMake Release stress profile. Gradle can choose RelWithDebInfo
+# instead; check the actual variant before comparing stage rankings.
 FLAGS="--target=aarch64-linux-android30 -std=c++17 -O3 -ffast-math -fno-finite-math-only \
   -DSPK_ENABLE_VULKAN -I$CPP -I tools/parity -static-libstdc++"
 

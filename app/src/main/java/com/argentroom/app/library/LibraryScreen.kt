@@ -19,15 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.graphicsLayer
-import com.argentroom.app.silverphase.LocalSpReduceMotion
-import com.argentroom.app.silverphase.SpMotion
-import com.argentroom.app.silverphase.spChromeSurface
-import com.argentroom.app.silverphase.spPressFeedback
-import com.argentroom.app.silverphase.studioPressLight
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -83,10 +74,6 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButtonMenu
-import androidx.compose.material3.FloatingActionButtonMenuItem
-import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -617,91 +604,6 @@ internal fun LibraryMessage(title: String, body: String, action: String, onActio
     }
 }
 
-/**
- * The Library's M3 Expressive FAB menu: the FAB morphs into a close button and lists the ways
- * to open a photo (Pen board, "Library · FAB menu"). Back closes the open menu first.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun LibraryFabMenu(
-    onOpenPhoto: () -> Unit,
-    onOpenRaw: () -> Unit,
-    onImportPhotos: () -> Unit,
-    onImportFiles: () -> Unit,
-    onChooseFolder: () -> Unit,
-) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = expanded) { expanded = false }
-    val openLabel = stringResource(R.string.editor_open_photo)
-    val closeLabel = stringResource(R.string.screen_close)
-    FloatingActionButtonMenu(
-        expanded = expanded,
-        // Scaffold already positions the FAB above navigation bars.
-        button = {
-            if (LocalStudioChrome.current.glass) {
-                val press = remember { MutableInteractionSource() }
-                val angle = animateFloatAsState(
-                    if (expanded) 45f else 0f,
-                    if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(.01f),
-                    label = "importMenu",
-                )
-                Box(
-                    Modifier.size(56.dp).spChromeSurface(shape = CircleShape).studioPressLight(press)
-                        .clickable(
-                            interactionSource = press, indication = null, role = Role.Button,
-                            onClick = { expanded = !expanded },
-                        ).semantics { contentDescription = if (expanded) closeLabel else openLabel },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        MaterialSymbols.Add, contentDescription = null,
-                        modifier = Modifier.size(28.dp).spPressFeedback(press).graphicsLayer { rotationZ = angle.value },
-                        tint = if (expanded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                    )
-                }
-            } else ToggleFloatingActionButton(
-                checked = expanded,
-                onCheckedChange = { expanded = it },
-                modifier = Modifier.semantics {
-                    contentDescription = if (expanded) closeLabel else openLabel
-                },
-            ) {
-                Icon(
-                    if (checkedProgress > 0.5f) SpectraIcons.Cancel else MaterialSymbols.Add,
-                    contentDescription = null,
-                )
-            }
-        },
-    ) {
-        FloatingActionButtonMenuItem(
-            onClick = { expanded = false; onOpenPhoto() },
-            text = { Text(openLabel) },
-            icon = { Icon(SpectraIcons.OpenPhoto, contentDescription = null) },
-        )
-        FloatingActionButtonMenuItem(
-            onClick = { expanded = false; onOpenRaw() },
-            text = { Text(stringResource(R.string.editor_source_open_raw)) },
-            icon = { Icon(SpectraIcons.ImportRaw, contentDescription = null) },
-        )
-        FloatingActionButtonMenuItem(
-            onClick = { expanded = false; onImportPhotos() },
-            text = { Text(stringResource(R.string.library_import_photos)) },
-            icon = { Icon(SpectraIcons.AddToAlbum, contentDescription = null) },
-        )
-        FloatingActionButtonMenuItem(
-            onClick = { expanded = false; onImportFiles() },
-            text = { Text(stringResource(R.string.library_import_files)) },
-            icon = { Icon(SpectraIcons.ImportFiles, contentDescription = null) },
-        )
-        FloatingActionButtonMenuItem(
-            onClick = { expanded = false; onChooseFolder() },
-            text = { Text(stringResource(R.string.library_choose_folder)) },
-            icon = { Icon(SpectraIcons.Folder, contentDescription = null) },
-        )
-    }
-}
-
-
 /** A single pick does not require the user to grant a folder. */
 @Composable
 internal fun LibraryStartMessage(onPickPhoto: () -> Unit, onPickFile: (() -> Unit)?, onChooseFolder: () -> Unit) {
@@ -710,6 +612,7 @@ internal fun LibraryStartMessage(onPickPhoto: () -> Unit, onPickFile: (() -> Uni
         onPickFile = onPickFile,
         secondaryAction = stringResource(R.string.library_choose_folder),
         onSecondaryAction = onChooseFolder,
-        gallery = false,
+        title = R.string.library_start_title,
+        body = R.string.library_start_body,
     )
 }

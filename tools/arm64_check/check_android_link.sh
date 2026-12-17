@@ -17,7 +17,7 @@
 # __ANDROID__` territory), so a JNI-side mistake is invisible to it too.
 #
 # This script closes both holes without a device and without gradle: it links
-# libspektra.so for arm64 with the real NDK clang, the real shipping flags, the
+# libspektra.so for arm64 with NDK Clang, standalone Release stress flags, the
 # CMakeLists source list, `-Wl,--no-undefined`, and the project's 16 KB page
 # flag — then checks the LOAD alignment CI gates.
 #

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="mask_axes_separate">X축과 Y축 개별 조절</string>
+    <string name="mask_axes_equal">두 축을 X축 반경에 맞추기</string>
+    <string name="mask_axes_link">반경 함께 조절</string>
+    <string name="mask_axes_x">X축 반경</string>
+    <string name="mask_axes_y">Y축 반경</string>
+    <string name="mask_axes_angle">축 각도(°)</string>
+    <string name="mask_axes_fraction">너비에 맞춰 X 비율을, 높이에 맞춰 Y 비율을 정한 후 회전하세요.</string>
+</resources>

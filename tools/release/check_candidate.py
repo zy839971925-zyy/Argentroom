@@ -24,7 +24,7 @@ APPLICATION_ID = "com.argentroom.app"
 # The v1.2.0 production key material was unavailable in GitHub/workspace, so v1.3.0
 # cannot cover-install v1.2.0; users must uninstall v1.2.0 first.
 PUBLIC_CERT = "9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4"
-RELEASE_ABIS = {"arm64-v8a": 183, "x86_64": 62}  # ELF e_machine
+RELEASE_ABIS = {"arm64-v8a": 183}  # ELF e_machine
 TEST_ABIS = {"arm64-v8a": 183}
 LIBRARIES = {"libspektra.so", "libsfraw.so", "libsfpng.so", "libsftiff.so"}
 STABLE = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")

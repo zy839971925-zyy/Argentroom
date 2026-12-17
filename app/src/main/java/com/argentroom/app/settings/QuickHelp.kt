@@ -58,7 +58,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalContext
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -211,14 +211,9 @@ internal const val HELP_PULSE_MS = 2400
 fun QuickHelpPulse(state: QuickHelpState) {
     val spot = state.pulsing ?: return
     val target = state.spots[spot]
-    val progress = remember(spot) { Animatable(0f) }
-    val context = LocalContext.current
-    val reduceMotion = remember(context) {
-        android.provider.Settings.Global.getFloat(
-            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-        ) == 0f
-    }
-    LaunchedEffect(spot) {
+    val reduceMotion = LocalSpReduceMotion.current
+    val progress = remember(spot, reduceMotion) { Animatable(0f) }
+    LaunchedEffect(spot, reduceMotion) {
         if (reduceMotion) {
             kotlinx.coroutines.delay(HELP_PULSE_MS.toLong())
         } else {

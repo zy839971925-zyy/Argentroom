@@ -11,4 +11,33 @@
     <string name="lab_compact">实验</string>
     <string name="curve_coverage">密度数据齐全的波段：%1$d/%2$d，%3$d–%4$d nm。这个范围不代表胶片的感光范围。</string>
     <string name="curve_slide_limit">在曲线最高曝光端，%2$d 个数据完整的波段中有 %1$d 个的模型透过率超过 100%%。极亮部仅为推算，并非实测。</string>
+    <string name="curve_source_title">模型出处</string>
+    <string name="curve_source_open">展开资料</string>
+    <string name="curve_source_close">收起资料</string>
+    <string name="curve_source_reference">建模参考：%1$s</string>
+    <string name="curve_source_import">沿用上游模型，尚未在这里独立评级。未评级不代表精度高或低。</string>
+    <string name="curve_source_b">依据公开的感光度与密度曲线拟合，尚未用独立实拍样卷验证。</string>
+    <string name="curve_source_c">依据技术资料限定范围，再推算响应曲线。不是对实物逐项测量的结果。</string>
+    <string name="curve_source_d">这是一项设计实验，部分特性来自推演或主动改动，不是市售材料的实测结果。</string>
+    <string name="curve_source_lc">查看基底胶片曲线 · 不含徕卡仿色</string>
+    <string name="green_title">绿色对照 · 四种显色</string>
+    <string name="green_open">展开绿色对照</string>
+    <string name="green_close">收起绿色对照</string>
+    <string name="green_direct">底片直扫</string>
+    <string name="green_context">固定 sRGB 色卡 · 精确模式 · EDR 关 · 不含徕卡仿色。不是当前照片或实拍测量。</string>
+    <string name="green_grey" formatted="false">18% 灰</string>
+    <string name="green_pine">松绿</string>
+    <string name="green_leaf">叶绿</string>
+    <string name="green_emerald">翠绿</string>
+    <string name="green_lime">黄绿</string>
+    <string name="green_pair">输入 / 输出 · sRGB</string>
+    <string name="green_evidence">共同有效的绿色：%1$d/19</string>
+    <string name="green_shared">共同样本</string>
+    <string name="green_own">各自样本</string>
+    <string name="green_own_heading">各行样本不同，不宜直接比较</string>
+    <string name="green_used">采用 %1$d/19</string>
+    <string name="green_summary">只取四种显色和两个诊断步骤都有效的绿色，计算相对原色的色相偏移中位数。负值偏黄，正值偏青。触边数按全部 19 个绿色统计，不是上面的五格。</string>
+    <string name="green_own_summary">每种显色分别剔除通道触边或接近灰色的样本，再计算相对原色的色相偏移中位数。负值偏黄，正值偏青。不足三个不算中位数。触边数仍按全部 19 个绿色统计。</string>
+    <string name="green_missing">共同样本太少，不显示中位数。触边数是全部 19 个绿色中触及通道边界的数量。</string>
+    <string name="green_boundaries">%1$d/19 触边</string>
 </resources>

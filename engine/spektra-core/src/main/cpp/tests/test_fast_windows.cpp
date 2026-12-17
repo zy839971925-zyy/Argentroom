@@ -151,6 +151,20 @@ bool film_window(const std::string& root) {
                 std::fprintf(stderr, "DIR/grain blur=%g request=[%d,%d)\n", blur, r[0], r[1]);
                 return false;
             }
+            if (blur < 0.0) {
+                // Unused halo rows must not be written back at all. This also
+                // catches regressions that silently inflate the live working
+                // set while preserving every pixel of a narrow output crop.
+                for (int y = 0; y < height; ++y) {
+                    if (y >= r[0] && y < r[1]) continue;
+                    for (int p = y * width * 3; p < (y + 1) * width * 3; ++p) {
+                        if (got[p] != -1000.0f) {
+                            std::fprintf(stderr, "Unneeded DIR write at row %d outside [%d,%d)\n", y, r[0], r[1]);
+                            return false;
+                        }
+                    }
+                }
+            }
             ++cases;
         }
     }

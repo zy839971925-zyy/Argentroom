@@ -12,6 +12,8 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.library.*
@@ -62,7 +64,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -183,13 +184,14 @@ internal fun ToolRail(
             if (!steering) latestOnScrolledTo(stage)
         }
     }
+    val reduce = LocalSpReduceMotion.current
     LaunchedEffect(activeStage, entries) {
         if (shownStage != activeStage) {
             val target = entries.indexOfFirst { it.stage == activeStage }
             if (target >= 0) {
                 steering = true
                 try {
-                    listState.animateScrollToItem(target)
+                    if (reduce) listState.scrollToItem(target) else listState.animateScrollToItem(target)
                 } finally {
                     steering = false
                 }
@@ -263,7 +265,7 @@ private fun ToolCard(
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val name = stringResource(tool.labelRes)
     val lit = switch?.on ?: modified
     val onState = stringResource(R.string.editor_rail_tool_on)
@@ -291,7 +293,7 @@ private fun ToolCard(
                         onLongClickLabel = if (switch != null) toggleLabel else null,
                         onLongClick = switch?.let { sw ->
                             {
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                studioTouch.emit(HapticFeedbackConstants.LONG_PRESS)
                                 sw.set(!sw.on)
                             }
                         },

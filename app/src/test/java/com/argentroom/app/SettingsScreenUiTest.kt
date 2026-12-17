@@ -7,6 +7,10 @@ import com.argentroom.app.render.*
 import com.argentroom.app.settings.*
 import com.argentroom.app.update.*
 import com.argentroom.app.ui.SpektraTheme
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -67,19 +71,22 @@ class SettingsScreenUiTest {
         val calls = Calls()
         compose.setContent {
             SpektraTheme(dark = false, dynamicColor = false, studioStyle = state.studioStyle) {
-                SettingsScreen(
-                    state = state,
-                    onAction = { calls.settings += it },
-                    filmGroups = emptyList(),
-                    printGroups = emptyList(),
-                    onShowOnboarding = { calls.onboarding++ },
-                    onReviewAccess = { calls.access++ },
-                    onOpenDiagnostics = { calls.diagnostics++ },
-                    onOpenAbout = { calls.about++ },
-                    onOpenHowTo = { calls.howTo++ },
-                    updateUi = update,
-                    onUpdateAction = { calls.updates += it },
-                )
+                // Match AppRoot's surface rather than the host Activity window.
+                androidx.compose.material3.Surface {
+                    SettingsScreen(
+                        state = state,
+                        onAction = { calls.settings += it },
+                        filmGroups = emptyList(),
+                        printGroups = emptyList(),
+                        onShowOnboarding = { calls.onboarding++ },
+                        onReviewAccess = { calls.access++ },
+                        onOpenDiagnostics = { calls.diagnostics++ },
+                        onOpenAbout = { calls.about++ },
+                        onOpenHowTo = { calls.howTo++ },
+                        updateUi = update,
+                        onUpdateAction = { calls.updates += it },
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -106,6 +113,24 @@ class SettingsScreenUiTest {
         assertEquals(listOf(SettingsAction.SetDarkroomAnimation(false)), calls.settings)
     }
 
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h540dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun touchAndMotionAreIndependentEvenOnACompactScreen() {
+        val calls = show(base.copy(reduceMotion = true, hapticsEnabled = false))
+        click(R.string.studio_pulses)
+        click(R.string.studio_motion)
+        compose.onNodeWithText(str(R.string.studio_motion_paused)).performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(SettingsAction.SetHaptics(true), SettingsAction.SetReduceMotion(false)), calls.settings)
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+            val dir = java.io.File("build/reports/desk-proofs").apply { mkdirs() }
+            dir.resolve("settings-feedback.png").outputStream().use {
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+    }
+
     @Test fun glassOffersOpacityAndOneTapBackIntoPermissionReview() {
         val calls = show(base.copy(studioStyle = StudioStyle.GLASS))
         compose.onNodeWithText(str(R.string.screen_settings_theme)).assertDoesNotExist()
@@ -128,6 +153,24 @@ class SettingsScreenUiTest {
             listOf(SettingsAction.SetDynamicColor(true), SettingsAction.SetStudioStyle(StudioStyle.GLASS)),
             calls.settings,
         )
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun expandingDefaultFrameIsReadOnlyUntilARealSelection() {
+        val calls = show()
+        val header = RuntimeEnvironment.getApplication().getString(
+            R.string.settings_default_export_frame, str(FilmBorder.NONE.labelRes),
+        )
+        val button = compose.onNodeWithText(header)
+        button.performScrollTo().performClick()
+        compose.onNodeWithText(str(R.string.settings_frame_sample)).performScrollTo().assertIsDisplayed()
+        assertEquals(emptyList<SettingsAction>(), calls.settings)
+        click(FilmBorder.PRINT_WHITE.labelRes)
+        assertEquals(listOf(SettingsAction.SetExportDefaultFrame(FrameSpec(FilmBorder.PRINT_WHITE))), calls.settings)
+        button.performScrollTo().performClick()
+        compose.onNodeWithText(str(R.string.settings_frame_sample)).assertDoesNotExist()
     }
 
     @Test fun keepGpsToggleDispatchesAction() {

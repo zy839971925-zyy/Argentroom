@@ -1,4 +1,4 @@
-/* Argentroom — optional first-use permission review. GPLv3. */
+/* Argentroom — explicit permission review in Settings. GPLv3. */
 package com.argentroom.app.settings
 
 import android.content.Intent
@@ -40,9 +40,6 @@ import com.argentroom.app.ui.MaterialSymbols
  */
 @Composable
 internal fun StudioSetup(
-    firstRun: Boolean,
-    style: StudioStyle,
-    onStyle: (StudioStyle) -> Unit,
     onRequested: (List<String>) -> Unit,
     onFinish: () -> Unit,
 ) {
@@ -95,22 +92,13 @@ internal fun StudioSetup(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(if (firstRun && canReview) R.string.screen_welcome_skip else R.string.sp_done))
+                    Text(stringResource(if (canReview) R.string.screen_welcome_skip else R.string.sp_done))
                 }
             }
             Column(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                     .padding(top = 12.dp, bottom = 16.dp),
             ) {
-                if (firstRun) {
-                    Text(
-                        stringResource(R.string.studio_setup_title), style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() },
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    StudioStylePicker(style = style, onStyle = onStyle)
-                    Spacer(Modifier.height(24.dp))
-                }
                 Text(
                     stringResource(R.string.studio_access), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() },
@@ -149,27 +137,24 @@ internal fun StudioSetup(
                     Text(stringResource(when {
                         canReview && skipped.isEmpty() -> R.string.studio_access_review
                         canReview -> R.string.studio_access_selection
-                        firstRun -> R.string.screen_welcome_get_started
                         else -> R.string.sp_done
                     }))
                 }
-                if (firstRun && canReview) {
+                if (canReview) {
                     TextButton(onClick = onFinish, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.studio_access_later))
                     }
                 }
-                if (!firstRun || reviewed || granted.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            val intent = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null),
-                            )
-                            failed = runCatching { context.startActivity(intent) }.isFailure
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) { Text(stringResource(R.string.studio_access_manage)) }
-                }
+                TextButton(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        )
+                        failed = runCatching { context.startActivity(intent) }.isFailure
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.studio_access_manage)) }
             }
         }
     }

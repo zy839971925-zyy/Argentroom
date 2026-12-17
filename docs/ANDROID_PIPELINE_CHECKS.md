@@ -5,17 +5,174 @@ verification steps, **not** a signed APK, a completed Actions run or a phone tim
 The source review used standalone host compilers, linked resources, JUnit and
 Robolectric. It did not accept SDK licenses or run a physical handset.
 
+## Daily ARM64 iteration
+
+For a phone-focused development loop, limit the native payload, not the API
+floor. These local tasks do not exercise the signed release or prove mobile
+performance. Run the native build only when you need a device package.
+
+```sh
+./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
+  --tests '*.SpCamera*Test' --tests '*.FilmicLc*Test' --tests '*.ProfileCurveInspectorTest'
+./gradlew -Pspk.abis=arm64-v8a :app:assembleDebug
+```
+
+The JVM tests run on the **host**, not on an ARM CPU in Android. ARM64 is
+a packaging choice, not an increase to minSdk 24. A 32-bit-only Android
+userspace cannot load these libraries. Neither a debug build nor Build's
+test-signed, optimized ARM64 artifact is an in-place upgrade for the
+published app. Do not uninstall the production app as a workaround.
+
+## Offline ARM64 preflight before signing
+
+**仅检查下一版的未签名包。** 它不能安装，不证明已用正式证书签名，也不验证
+覆盖安装或手机速度。不要卸载现有版本。发布仍需走下方完整流程。
+
+Use a clean, credential-free checkout with JDK 21, Android SDK and cached
+Gradle dependencies. Run in a **new shell** from the repository root.
+This rebuilds the release variant without any signing material, not debug.
+It is safe to keep a production installation on your phone: the commands
+never contact it. A single worker prevents lint and R8 from competing
+for memory on small hosts; the same release tasks still have to pass.
+
+```sh
+set -eu
+test ! -e keystore.properties
+gradle_log="$(mktemp)"
+echo "Local log: $gradle_log"
+./gradlew --offline --console=plain --max-workers=1 -Pspk.abis=arm64-v8a \
+  :app:assembleRelease >"$gradle_log" 2>&1
+tail -4 "$gradle_log"
+```
+
+Inspect the exact output just built. A release inventory check is not signing or publication approval. The
+application ID and version must match Gradle. The native checks examine
+each library's architecture and page alignment. The DEX check looks for
+classes and members that JNI needs *after* R8 has run.
+
+```sh
+set -eu
+bt="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0"
+apk=app/build/outputs/apk/release/app-release-unsigned.apk
+test -s "$apk"
+test -s app/build/outputs/mapping/release/mapping.txt
+test -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+sha256sum "$apk"
+python3 tools/release/check_candidate.py --apk "$apk" --aapt "$bt/aapt2"
+"$bt/zipalign" -c -P 16 4 "$apk"
+python3 -B tools/quality/arm64_preflight.py --apk "$apk"
+python3 - "$apk" <<'PY'
+from pathlib import Path
+import sys, zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for module in ("app", "engine/spektra-core", "lib/libraw"):
+        root = Path(module, "src/main/assets")
+        sources = [p for p in root.rglob("*") if p.is_file()]
+        if not sources:
+            sys.exit("No assets in " + module)
+        for p in sources:
+            if z.read("assets/" + p.relative_to(root).as_posix()) != p.read_bytes():
+                sys.exit("Asset mismatch: " + str(p))
+        print(module, len(sources), "unchanged assets")
+PY
+bash tools/r8_check/check_release_dex.sh "$apk" "$bt"
+```
+
+**Only have the APK?** For a read-only layout check on a trusted local file,
+run just `python3 -B tools/quality/arm64_preflight.py --apk "$apk"` (Python
+3.10+; optionally add `--expected-sha256` with an independently recorded
+digest of these exact bytes). No Android SDK, credential, installation,
+downloads or device connection. The tool prints JSON to stdout, inspects
+the ZIP members and checks **every** native ELF, including dependencies.
+It expects this project's ordinary single-disk, comment-free ZIP32 APK
+with direct-load, uncompressed ARM64 libraries and 16 KiB-aligned file
+data. This is intentionally narrower than all valid Android containers.
+A 16 KiB ZIP offset and the alignment of each ELF `PT_LOAD` are different
+requirements; neither proves a working 16 KiB runtime. See the
+[Android page-size guide](https://developer.android.com/guide/practices/page-sizes)
+and [zipalign](https://developer.android.com/tools/zipalign).
+
+This host-only result does not replace `aapt2`, `zipalign`, R8/JNI
+inspection, asset matching, release identity, licensing or signature checks.
+Verify the **final signed file** on a compatible ARM64 device with the
+production app still installed: same application ID, higher version code,
+matching signing lineage, install as an upgrade without clearing data,
+reopen saved recipes and perform actual JNI preview/export. Verify the
+runtime page size on the tested device; a 4 KiB run does not qualify 16 KiB.
+Do not relabel an x86_64 emulation run as native ARM64, reuse a debug key
+or change the production ABI gate on this tool's evidence.
+
+Record the source revision, APK hash, logs, symbols and mapping together.
+Signing changes the bytes. Never reuse this hash, swap in this APK for
+the signed device gate, or use the test-only ABI switch for publication.
+
+### Which optimization did Gradle use?
+
+`assembleRelease` is a **Gradle variant**. It does not imply CMake
+`Release`. Inspect the generated commands from the same build before
+reusing host benchmarks. On Linux, without rebuilding or executing any
+compilation command:
+
+```sh
+db=engine/spektra-core/.cxx/tools/release/arm64-v8a/compile_commands.json
+python3 tools/perf_lab/android_compile_profile.py "$db" "$gradle_log"
+```
+
+The report matches the Gradle configure/build task names against the NDK
+working directory, groups sources by selected arguments in their recorded
+order and fingerprints both input files. Keep raw logs and compiler paths
+private. Use a fresh successful plain log, not concatenated CI jobs or a
+stale build directory. This is evidence of a recipe, not proof by itself
+that an arbitrary APK was built with it. Cross-check the stripped library
+against the APK entry; keep the unstripped ELF with the same build ID:
+
+```sh
+python3 - "$apk" <<'PYLIB'
+from pathlib import Path
+import sys, zipfile
+
+member = "lib/arm64-v8a/libspektra.so"
+folder = Path("app/build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out")
+with zipfile.ZipFile(sys.argv[1]) as z:
+    if z.read(member) != (folder / member).read_bytes():
+        sys.exit("Spektra library differs from the stripped build output")
+print("Spektra library matches the local stripped build")
+PYLIB
+```
+
+In one local unsigned ARM64 preflight (source tree
+`7bcb2855dc19907ec7c4d50e86b1702c2757850c`, NDK 28.2.13676358),
+Gradle selected **RelWithDebInfo** for Spektra. All 52 C++ units listed
+`-O2 -g -DNDEBUG`, not `-ffast-math`; `kernels/unpack_srgb.cpp`
+also listed `-fno-fast-math -ffp-contract=off`. The stripped
+`libspektra.so` matched the APK entry byte for byte; the pre-strip and
+post-strip build IDs matched. This is not a claim about another revision,
+other native libraries, device throughput or a signed release.
+
+Keep **both** parity legs. The historical `--shipping` switch on the
+film probe and the host `ship` leg mean the standalone CMake `Release`
+stress flags (`-O3 -ffast-math -fno-finite-math-only`), not an automatic
+read of Android flags. Different floating-point association can change
+both pixel values and stage timings. Match the actual optimization for a
+second comparison. Even matching `-O2` does not turn a host into an
+Android device or a kernel benchmark into an end-to-end export.
+
 ## Reproduce from the source root
 
 Use a configured Android build host matching the [release workflow](../.github/workflows/release.yml).
-The following tasks do not publish a release.
+The following tasks do not publish a release. The shipping contract is ARM64 only.
+The API 35 guest must load the ARM64 libraries. The [signed candidate smoke test](../tools/ci/release_device_smoke.sh)
+installs the authenticated previous release, updates in place, reads back the exact installed APK,
+then runs both instrumentation entry points. No sibling x86 build is accepted.
+A native-bridge emulator does not measure ARM64 phone performance or camera colour.
 
 ```sh
-./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+./gradlew -Pspk.abis=arm64-v8a \
   :app:testReleaseUnitTest :engine:spektra-core:testReleaseUnitTest \
   :lib:libraw:testReleaseUnitTest :lib:pngwriter:testReleaseUnitTest \
   :lib:tiffwriter:testReleaseUnitTest :app:lintRelease --stacktrace
-./gradlew -Pspk.abis=arm64-v8a,x86_64 \
+./gradlew -Pspk.abis=arm64-v8a \
   :app:assembleReleaseAndroidTest :engine:spektra-core:assembleDebugAndroidTest --stacktrace
 ```
 

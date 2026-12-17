@@ -3,10 +3,13 @@
  * The adaptive contact sheet and list live in SpMaterialBrowser.kt.
  * MaterialChooser.swift (MobileMaterialFilter, MaterialChooser vertical branch,
  * PhoneMaterialModule) and StockCatalogCore.swift. Catalog data is Silverphase's own
- * StockCatalog.json (assets/silverphase/stock_catalog.json); packaging artwork is the
- * Silverphase AI cover set (CC BY-SA 4.0, license/ARTWORK.md), downscaled to 384px WebP.
+ * StockCatalog.json (assets/silverphase/stock_catalog.json); existing WebP covers
+ * use the Silverphase AI art set (CC BY-SA 4.0, license/ARTWORK.md). Unillustrated
+ * films and Film Lab use separate original type and vector plates.
  */
 package com.argentroom.app.silverphase
+
+import com.argentroom.app.editor.LocalEditorWorkspace
 
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -56,7 +59,12 @@ internal data class SpStock(
     val isFilm: Boolean get() = !isPaper
     /** packagingArtworkURL: Portra 800 pushes reuse the Portra 800 box. */
     val coverAsset: String
-        get() = if (isExperimental && labGrade != null) LAB_ART + id else "silverphase/covers/" + (if (id == "kodak_portra_800_push1" || id == "kodak_portra_800_push2") "kodak_portra_800" else id) + ".webp"
+        get() = when {
+            isExperimental && labGrade != null -> LAB_ART + id
+            id == "kodak_portra_800_push1" || id == "kodak_portra_800_push2" ->
+                "silverphase/covers/kodak_portra_800.webp"
+            else -> spBoxArt(id) ?: "silverphase/covers/$id.webp"
+        }
     val kindLabel: String
         get() = when {
             isMonochrome && isPositive -> spS(R.string.sp_kind_mono) + " · " + spS(R.string.sp_kind_positive)
@@ -105,8 +113,19 @@ internal object SpCatalog {
 
 /** Favourites and recents persist per device, like the iOS @State seeded per session. */
 internal class SpMaterialMemory(ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("silverphase_materials", Context.MODE_PRIVATE)
-    val favorites = mutableStateListOf<String>().apply { addAll(prefs.getString("fav", "")!!.split(',').filter { it.isNotBlank() }) }
+    companion object {
+        private const val STORE = "silverphase_materials"
+        /** Read-only snapshot for the camera. Favorites can include papers, retired IDs and LC. */
+        fun favoriteIds(ctx: Context): List<String> = try {
+            ctx.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString("fav", "").orEmpty()
+                .split(',').filter { it.isNotBlank() }.distinct()
+        } catch (_: ClassCastException) {
+            emptyList()
+        }
+    }
+
+    private val prefs = ctx.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val favorites = mutableStateListOf<String>().apply { addAll(favoriteIds(ctx)) }
     val recent = mutableStateListOf<String>().apply { addAll(prefs.getString("recent", "")!!.split(',').filter { it.isNotBlank() }) }
     var contactSheet by mutableStateOf(prefs.getBoolean("contact_sheet", true))
         private set
@@ -186,6 +205,14 @@ internal object SpCovers {
 
 @Composable
 internal fun SpCover(asset: String?, fallback: SpGlyph, modifier: Modifier, reqWidth: androidx.compose.ui.unit.Dp = 112.dp) {
+    if (asset == LC_ART) {
+        SpLcArtwork(modifier)
+        return
+    }
+    if (asset != null && asset.startsWith(BOX_ART)) {
+        SpBoxArtwork(asset.removePrefix(BOX_ART), modifier)
+        return
+    }
     if (asset != null && asset.startsWith(LAB_ART)) {
         SpLabArtwork(asset.removePrefix(LAB_ART), modifier)
         return
@@ -253,7 +280,7 @@ internal interface SpMaterialHost {
 /** A single change action; the image, identity and balance always transition as one item. */
 @Composable
 internal fun SpPhoneMaterialModule(
-    host: SpMaterialHost, paper: Boolean, enabled: Boolean,
+    host: SpEditorHost, paper: Boolean, enabled: Boolean,
     onOrigin: (SpOrigin) -> Unit = {}, onChoose: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -261,19 +288,24 @@ internal fun SpPhoneMaterialModule(
     val positive = SpCatalog.stock(ctx, host.filmId)?.isPositive == true
     val output = if (paper) stockOutput(positive, host.scanFilm, host.digitalIntermediate) else StockOutput.PRINT
     val entry = stock?.let { StockCatalog.entry(ctx, it.id) }
-    val name = when (output) {
+    val look = !paper && host.state.filmicLc
+    val preset = look && LcPreset.selected(host.state)
+    val name = if (preset) spS(R.string.camera_drive_lc) else when (output) {
         StockOutput.POSITIVE_SCAN -> spS(R.string.sp_positive_direct_scan)
         StockOutput.DIRECT_SCAN -> spS(R.string.sp_no_print_profile)
         StockOutput.DIGITAL_INTERMEDIATE -> spS(R.string.sp_digital_intermediate)
         StockOutput.PRINT -> stock?.name ?: spS(if (paper) R.string.sp_choose_paper else R.string.sp_choose_film)
     }
     val subtitle = when {
+        look && !LcPreset.supported(host.state) -> spS(R.string.lab_filmic_inactive)
+        preset -> spS(R.string.lab_lc_recipe)
+        look -> spS(R.string.lab_filmic)
         output == StockOutput.DIGITAL_INTERMEDIATE -> "Cineon Log"
         output != StockOutput.PRINT -> spS(R.string.sp_scan_film_directly_sub)
         stock == null -> spS(if (paper) R.string.sp_print_material else R.string.sp_film_material)
         else -> stock.mediumAndSpeed(entry)
     }
-    val asset = when (output) {
+    val asset = if (preset) LC_ART else when (output) {
         StockOutput.PRINT -> stock?.coverAsset
         StockOutput.DIGITAL_INTERMEDIATE -> DI_ART
         else -> SCAN_ART
@@ -293,7 +325,9 @@ internal fun SpPhoneMaterialModule(
             .spOriginOf(onOrigin, radiusPx = with(LocalDensity.current) { 12.dp.toPx() })
             .spPressable(enabled = enabled && canChange, onClick = onChoose)
             .clip(RoundedCornerShape(12.dp)).background(SpStyle.well)
-            .padding(10.dp)
+            // Leave room for the complete headroom rail in the default
+            // 390dp desk. Keep artwork, type and touch dimensions intact.
+            .padding(horizontal = 10.dp, vertical = if (LocalEditorWorkspace.current?.simple == true) 6.dp else 10.dp)
             .semantics { contentDescription = description },
     ) {
         // At 320dp/150% type the old side-by-side title was just two letters wide.

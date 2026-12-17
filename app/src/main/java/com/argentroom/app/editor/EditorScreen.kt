@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.argentroom.app.silverphase.SpProcessControls
 import com.argentroom.app.silverphase.SpQuickActions
-import com.argentroom.app.silverphase.spHoldToCompare
 import com.argentroom.app.silverphase.spS
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -253,7 +252,11 @@ internal fun EditorScreen(
     // #161: busy/done are DERIVED from the one export state machine, never parallel
     // flags — the pill can no longer claim "Exporting…" over a finished export, and no
     // path can forget to clear a boolean the phase transition already implies.
+    val runningExportId by remember(exportUiState) {
+        derivedStateOf { exportUiState.value.run { if (inFlight) runtimeRunId else null } }
+    }
     val exportInFlight by remember(exportUiState) { derivedStateOf { exportUiState.value.inFlight } }
+    val displacedNotice by remember(exportUiState) { derivedStateOf { exportUiState.value.displacedNotice } }
     val exportDone by remember(exportUiState) { derivedStateOf { exportUiState.value.done } }
     val exportLastShare by remember(exportUiState) { derivedStateOf { exportUiState.value.lastShare } }
     val defaultExportFrame = settings.exportFrameSpec
@@ -355,12 +358,9 @@ internal fun EditorScreen(
     // Write a touched draft to the recipe. A saved export no longer shows the photo, so its
     // result is dropped right here: Share straight after must not send the old file (the
     // snapshot watcher that normally does this only runs a frame later).
-    fun commitCropDraft() {
-        val c = cropDraftRef.value?.takeIf { it.touched }?.commit() ?: return
-        state.crop = c.crop
-        state.cropCenter = c.center
-        state.cropSize = c.size
-        state.straightenDegrees = c.straighten
+    fun commitCropDraft(turnClockwise: Boolean = false) {
+        val pending = cropDraftRef.value?.takeIf { it.touched }?.commit()
+        if (!session.commitFraming(pending, turnClockwise)) return
         cropDraftRef.value = null
         if (exportVm.current.done) exportVm.onAction(ExportAction.DismissResult)
     }
@@ -396,7 +396,10 @@ internal fun EditorScreen(
         engineState = engineState,
         previewTickState = previewTickState,
         sourceRenderAllowed = sourceRenderAllowed,
-        patchSuppressed = { toolVm.current.anyOverlayOpen || viewerVm.current.compare },
+        patchSuppressed = {
+            toolVm.current.anyOverlayOpen || (viewerVm.current.compare &&
+                screen.previewState.value != null && screen.beforePreviewState.value != null)
+        },
     )
     val magnifierOpen by zoom.magnifierOpenState
     val roiOverlay by zoom.roiOverlayState
@@ -525,6 +528,9 @@ internal fun EditorScreen(
     // retained terminal outcome instead of turning a committed MediaStore row into CANCELLED.
     LaunchedEffect(
         exportRuntimeState,
+        // A very fast job may pass through Running and Finished between Idle samples.
+        // Only key on the cursor while idle: Terminal must not cancel its own durable flush.
+        if (exportRuntimeState === ExportRuntimeState.Idle) runningExportId else null,
         exportSourceIdentity,
         recipeReady,
         onSessionCheckpoint,
@@ -565,40 +571,48 @@ internal fun EditorScreen(
     // Snapshot, restore, undo/redo and the settle step live on EditorSession (#452).
     fun snapshotNow(): EditSnapshot = session.snapshot()
 
+    fun onHistoryMove(backward: Boolean) {
+        // Do not expose the preceding photo for Share in the frame before
+        // the export identity watcher observes the restored recipe.
+        if (exportVm.current.done) exportVm.onAction(ExportAction.DismissResult)
+        liveCursorMutated = true
+        previewTick++
+        status = ctx.getString(if (backward) R.string.editor_status_undo else R.string.editor_status_redo)
+    }
+
     fun doUndo() {
+        if (exportVm.current.inFlight) return
         if (discardCropDraft()) {
             status = ctx.getString(R.string.editor_status_undo)
             return
         }
         session.undo() ?: return
-        liveCursorMutated = true
-        previewTick++
-        status = ctx.getString(R.string.editor_status_undo)
+        onHistoryMove(backward = true)
     }
 
     fun doRedo() {
-        // Redo would restore a recipe over a crop draft that never entered history, and the
-        // draft's new adjustments would be lost for good: Redo waits until the draft is committed.
+        if (exportVm.current.inFlight) return
         if (cropDraftRef.value?.touched == true) return
         session.redo() ?: return
-        liveCursorMutated = true
-        previewTick++
-        status = ctx.getString(R.string.editor_status_redo)
+        onHistoryMove(backward = false)
     }
 
-    // Hold Undo: the whole history as a named list (timeline, index of the live state).
     var historySheet by screen.historySheetState
 
-    /** Walks undo or redo from the live state at [from] to timeline index [to]. */
-    fun jumpHistory(from: Int, to: Int) {
+    fun pendingFrame() = cropDraftRef.value?.takeIf { it.touched }?.commit()
+
+    fun openHistory() {
+        if (exportVm.current.inFlight) return
+        historySheet = session.visibleHistory(pendingFrame())
+    }
+
+    fun jumpHistory(timeline: List<EditSnapshot>, from: Int, to: Int) {
+        // A dismissed phone modal can stay composed during its exit transition.
+        if (historySheet?.first !== timeline) return
+        historySheet = null
+        if (exportVm.current.inFlight || !session.selectHistory(timeline, from, to, pendingFrame())) return
         discardCropDraft()
-        var moved = false
-        repeat(from - to) { if (session.undo() != null) moved = true }
-        repeat(to - from) { if (session.redo() != null) moved = true }
-        if (!moved) return
-        liveCursorMutated = true
-        previewTick++
-        status = ctx.getString(if (to < from) R.string.editor_status_undo else R.string.editor_status_redo)
+        onHistoryMove(backward = to < from)
     }
 
     fun captureEditorSessionDocument(): EditorSessionDocument? = buildEditorSessionDocument(
@@ -723,7 +737,7 @@ internal fun EditorScreen(
             EditHistorySheet(
                 timeline = timeline,
                 current = current,
-                onPick = { to -> historySheet = null; jumpHistory(current, to) },
+                onPick = { to -> jumpHistory(timeline, current, to) },
                 onDismiss = { historySheet = null },
             )
         }
@@ -847,11 +861,7 @@ internal fun EditorScreen(
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            val displayName = uri.lastPathSegment?.substringAfterLast('/')
-                ?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.editor_source_picked_photo_name)
-            adoptSource(uri, SourceKind.PHOTO, displayName, ctx.getString(R.string.editor_status_photo_selected))
-        }
+        enqueuePickedImage(ctx, dispatchers, sourceMutationGate, uri, imageOnly = true)
     }
     // Shared dispatch for the document picker AND #162 inbound VIEW/SEND: one routing
     // decision (detectSourceKind, SourceDetect.kt), one adoption path. The picker accepts
@@ -862,7 +872,7 @@ internal fun EditorScreen(
     val rawPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) adoptIncomingImage(uri)
+        enqueuePickedImage(ctx, dispatchers, sourceMutationGate, uri, imageOnly = false)
     }
     // Batch export: this edit and the export sheet's settings on more photos
     // (EditorBatchExport.kt, BatchExport.kt).
@@ -894,7 +904,13 @@ internal fun EditorScreen(
         dispatchers = dispatchers,
         sourceMutationGate = sourceMutationGate,
         photoPicker = photoPicker,
+        onCloseLibraryPrint = onOpenLibrary,
+        openUnlabelledPhotoPick = { uri, name ->
+            adoptSource(uri, SourceKind.PHOTO, name, ctx.getString(R.string.editor_status_photo_selected))
+        },
         adoptIncomingImage = { uri, nameHint, mimeHint, ownedCopy ->
+            // Not on an unconfirmed print: dismissing review keeps the prior edit intact.
+            if (nameHint != null && detectSourceKind(nameHint, mimeHint).isStill) closeCrop()
             adoptIncomingImage(uri, nameHint, mimeHint, ownedCopy)
         },
         setStatus = { status = it },
@@ -1105,6 +1121,14 @@ internal fun EditorScreen(
     fun requestExport() = exportActions.requestExport()
     fun requestShare() = exportActions.requestShare()
 
+    // Fit may already be on the GPU while the registered render + original pair is
+    // still pending. The tablet menu, keyboard and compact desk must agree here.
+    val comparison = viewerUi.comparison(
+        hasFilm = preview != null,
+        hasOriginal = beforePreview != null,
+        reserved = toolUi.cropOpen || (activeCategory == Category.FRAME && !exportOptions.frameSpec.isNone),
+        busy = exportInFlight || decoding,
+    )
     // Hardware keyboard shortcuts + Back handling (EditorBackAndShortcuts.kt).
     EditorBackAndShortcuts(
         toolUi = toolUi,
@@ -1128,6 +1152,7 @@ internal fun EditorScreen(
         },
         requestExport = { closeCrop(); requestExport() },
         hasSource = sourceUri != null,
+        compareEnabled = comparison.enabled,
         openPhotoInfo = ::openPhotoInfo,
         previousEdit = previousEdit,
         applyPreviousEdit = ::applyPreviousEdit,
@@ -1215,7 +1240,9 @@ internal fun EditorScreen(
     // The Crop tab draws its frame on the photo only once the preview on screen is the
     // crop-free render; until then it shows the photo as it was and a loading panel.
     val cropFreePreview by screen.cropFreePreviewState
-    val cropCanvasBmp = preview?.takeIf { toolUi.cropOpen && it === cropFreePreview && !it.isRecycled }
+    val cropCanvasBmp = if (toolUi.cropOpen) {
+        cropFreePreview?.current(preview, sourceUri?.toString(), sourceKind.name, rotation, state.straightenDegrees)
+    } else null
     val cropDraft = cropCanvasBmp?.let {
         rememberCropDraft(it, state.crop, state.cropCenter, state.cropSize, state.straightenDegrees, cropDraftEpoch)
     }
@@ -1243,7 +1270,8 @@ internal fun EditorScreen(
         } else PreviewRegion(
             zoomRequests = viewerVm.zoomRequests,
             controlsBottomInset = panelInset,
-            peekOriginal = viewerUi.originalPeek,
+            peekOriginal = comparison.peek,
+            onPhonePeek = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) },
             preview = preview,
             placeholder = openPlaceholder,
             before = beforePreview,
@@ -1251,7 +1279,7 @@ internal fun EditorScreen(
             decoding = decoding,
             exporting = exportInFlight,
             renderErr = renderErr,
-            compareMode = viewerUi.compare,
+            compareMode = comparison.split,
             showHistogram = viewerUi.histogram,
             showClipping = viewerUi.showClipping,
             gpuEnabled = gpuEnabled,
@@ -1344,7 +1372,7 @@ internal fun EditorScreen(
     val spCropUi by rememberUpdatedState<@Composable ColumnScope.() -> Unit> {
         CropPanelContent(
             draft = cropDraft,
-            onRotate = { commitCropDraft(); rotation = rotation.next() },
+            onRotate = { commitCropDraft(turnClockwise = true) },
         )
     }
     // 拍摄: the scene-latitude measurement (SpLatitude.kt), recomputed only while the 拍摄 panel
@@ -1357,7 +1385,7 @@ internal fun EditorScreen(
         settings, enabled = !exportInFlight && !modalOverlayShown && !interacting.value &&
             (!spNarrow || (spMaterials == null && !spToolsOpen)),
     )
-    val deskView = androidx.compose.ui.platform.LocalView.current
+    val deskTouch = com.argentroom.app.silverphase.rememberSpHaptics()
     val spCameraOpen = !workspace.simple && spNarrow && spStage == com.argentroom.app.silverphase.SpStage.CAMERA
     LaunchedEffect(engine, sourceUri, spCameraOpen, spLatitudeRetry) {
         val e = engine
@@ -1456,6 +1484,8 @@ internal fun EditorScreen(
         }
         override fun setFilm(stock: com.argentroom.app.silverphase.SpStock) {
             val s = session.params
+            // Including a tap on the plain stock underneath a community preset.
+            s.filmicLc = false
             val oldFilm = s.filmProfile
             if (stock.id == oldFilm) return
             val oldPositive = com.argentroom.app.silverphase.SpCatalog.stock(ctx, oldFilm)?.isPositive == true
@@ -1516,10 +1546,11 @@ internal fun EditorScreen(
     // slot only; reading its ticks here would invalidate the entire editor (#270).
     val spStatusText = when {
         exportInFlight -> null
-        viewerUi.originalPeek -> stringResource(R.string.sp_state_original)
+        comparison.peek -> stringResource(R.string.sp_state_original)
         decoding -> stringResource(R.string.sp_state_reading)
         previewBusy -> stringResource(R.string.sp_state_processing)
         renderErr != null -> stringResource(R.string.sp_state_failed)
+        comparison.split -> stringResource(R.string.sp_compare_original)
         preview != null -> stringResource(R.string.sp_state_preview)
         else -> null
     }
@@ -1551,22 +1582,19 @@ internal fun EditorScreen(
             }
         }
         val hasPhoto = preview != null || gpuProxy != null
-        // The GPU can show its fit proxy before the first pair of CPU comparison frames
-        // arrives. Do not switch it off and present an empty canvas during that interval.
-        val canCompare = !ownCanvas && preview != null && beforePreview != null && !exportInFlight
         val canUndo = !exportInFlight && (editHistory.canUndo || cropDraft?.touched == true)
         val canRedo = !exportInFlight && editHistory.canRedo && cropDraft?.touched != true
-        val hasHistory = !exportInFlight && (editHistory.canUndo || editHistory.canRedo)
+        val hasHistory = canUndo || canRedo
         val showHistory: () -> Unit = {
-            historySheet = historyTimeline(editHistory.snapshotState(), snapshotNow())
+            openHistory()
         }
         val compareAction: () -> Unit = { viewerVm.onAction(EditorViewerAction.ToggleCompare) }
         val peekAction: (Boolean) -> Unit = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) }
         com.argentroom.app.silverphase.SpPhoneEditorBody(
             stage = spStage.onDesk(workspace.simple),
             quickActions = if (sourceUri == null && !hasPhoto) null else SpQuickActions(
-                canUndo = canUndo, canRedo = canRedo, compareEnabled = canCompare,
-                comparing = viewerUi.compare, onUndo = ::doUndo, onRedo = ::doRedo,
+                canUndo = canUndo, canRedo = canRedo, compareEnabled = comparison.enabled,
+                comparing = comparison.split, onUndo = ::doUndo, onRedo = ::doRedo,
                 onHistory = showHistory.takeIf { hasHistory }, onCompare = compareAction, onPeekOriginal = peekAction,
             ),
             onStage = { st -> spMaterials = null; spToolsOpen = false; spToolName = null; spStageId = st.id },
@@ -1601,7 +1629,7 @@ internal fun EditorScreen(
             menuItems = {
                 listOf(
                     com.argentroom.app.silverphase.SpMenuItem(ctx.getString(workspace.action), workspace.enabled) {
-                        workspace.select(deskView)
+                        workspace.select(deskTouch)
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_photos)) {
                         closeCrop()
@@ -1619,7 +1647,7 @@ internal fun EditorScreen(
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_zoom_to_fit), hasPhoto && !ownCanvas, divider = true) {
                         viewerVm.requestZoom(ViewerZoom.FIT)
                     },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_compare_original), canCompare, checked = viewerUi.compare && !ownCanvas) {
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_compare_original), comparison.enabled, checked = comparison.split) {
                         compareAction()
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_histogram), hasPhoto && !ownCanvas, checked = viewerUi.histogram && !ownCanvas) {
@@ -1641,13 +1669,9 @@ internal fun EditorScreen(
                 )
             },
             slots = com.argentroom.app.silverphase.SpPhoneSlots(
-                canvas = {
-                    Box(
-                        // In split view a held finger belongs to the divider; a user can
-                        // still peek at the full original by holding the toolbar control.
-                        Modifier.fillMaxSize().spHoldToCompare(canCompare && !viewerUi.compare, peekAction),
-                    ) { previewRegion(0.dp, false) }
-                },
+                // The image owns hold-to-compare. Do not borrow presses from its
+                // folder strip, frame counter, split handle or transient readouts.
+                canvas = { previewRegion(0.dp, false) },
                 status = {
                     val dimensions = com.argentroom.app.silverphase.rememberSpPixelSize(
                         ctx, detailsUri, detailsOwner, !viewerUi.chromeHidden, dispatchers.io,
@@ -1809,7 +1833,7 @@ internal fun EditorScreen(
                 canRedo = editHistory.canRedo && cropDraft?.touched != true,
                 onUndo = { doUndo() },
                 onRedo = { doRedo() },
-                onShowHistory = { historySheet = historyTimeline(editHistory.snapshotState(), snapshotNow()) },
+                onShowHistory = { openHistory() },
                 onPeekOriginal = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) },
                 fading = interacting,
                 onOpenSource = {
@@ -1845,8 +1869,8 @@ internal fun EditorScreen(
                 onCrop = { toolVm.onAction(EditorToolAction.OpenCrop) },
                 // The Crop and Frame canvases have no split view, original peek, histogram or
                 // clipping overlay, so those toggles rest while either shows.
-                compare = viewerUi.compare && !ownCanvas,
-                compareEnabled = (preview != null || gpuProxy != null) && !ownCanvas,
+                compare = comparison.split,
+                compareEnabled = comparison.enabled,
                 viewTogglesEnabled = (preview != null || gpuProxy != null) && !ownCanvas,
                 histogram = viewerUi.histogram && !ownCanvas,
                 clipWarnings = viewerUi.clipWarnings && !ownCanvas,
@@ -1900,7 +1924,7 @@ internal fun EditorScreen(
                     CropPanelContent(
                         draft = cropDraft,
                         // Keep what was set so far: the rotated frame re-seeds from the recipe.
-                        onRotate = { commitCropDraft(); rotation = rotation.next() },
+                        onRotate = { commitCropDraft(turnClockwise = true) },
                     )
                 },
             )
@@ -1930,15 +1954,10 @@ internal fun EditorScreen(
 
             // --- full-screen export mask, or the finished export's share / snackbar ---
             EditorExportResult(
-                exportInFlight = exportInFlight,
+                runningId = runningExportId,
+                displacedNotice = displacedNotice,
                 exportDone = exportDone,
                 preview = preview,
-                onCancelExport = {
-                    val running = exportRuntimeState as? ExportRuntimeState.Running
-                    if (running != null && ExportWorkRuntime.cancel(running.runId)) {
-                        status = ctx.getString(R.string.editor_status_cancelling_export)
-                    }
-                },
                 exportLastShare = exportLastShare,
                 exportVm = exportVm,
                 ctx = ctx,
@@ -1988,8 +2007,7 @@ internal fun EditorScreen(
                 ) {
                     (history ?: displayedHistory)?.let { (timeline, current) ->
                         EditHistoryContent(timeline, current) { to ->
-                            historySheet = null
-                            jumpHistory(current, to)
+                            jumpHistory(timeline, current, to)
                         }
                     }
                 }

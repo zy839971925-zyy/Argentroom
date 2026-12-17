@@ -9,6 +9,11 @@
  */
 package com.argentroom.app.export
 
+import com.argentroom.app.silverphase.spControlId
+import com.argentroom.app.silverphase.rememberSpHaptics
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
@@ -64,7 +69,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -121,6 +128,8 @@ fun ExportSheet(
     /** False draws the same body on a plain surface: for previews and screenshot tests (#456). */
     inSheet: Boolean = true,
     globalFrame: FrameSpec? = null,
+    /** Grade request, not just the preset card: restored edits can use LC with other stocks. */
+    filmicLc: Boolean = false,
 ) {
     var savingPreset by remember { mutableStateOf(false) }
     var managingPresets by remember { mutableStateOf(false) }
@@ -128,6 +137,10 @@ fun ExportSheet(
     // it. LocalResources is the lint-approved read and, unlike LocalContext.current.getString,
     // recomposes when the configuration changes (locale, font scale).
     val resources = LocalResources.current
+    // This is the delivery contract used by single photos, pairs and the
+    // library. Do not estimate an engine size from this cap or the preview.
+    val outputEdge = options.targetLongEdge()
+    val customSize = options.size == ExportSize.CUSTOM
     ExportSheetFrame(inSheet, onDismiss) {
         Column(
             modifier = Modifier
@@ -170,15 +183,22 @@ fun ExportSheet(
                             stringResource(R.string.tool_export_title)
                         },
                         style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier.spControlId("ar_export_sheet").semantics { heading() },
                     )
                     val summary = buildList {
                         add(resources.getString(options.format.labelRes()))
-                        if (!options.format.isHighBitDepth()) add(resources.getString(options.size.labelRes))
+                        if (!options.format.isHighBitDepth()) {
+                            add(when {
+                                !customSize -> resources.getString(options.size.labelRes)
+                                outputEdge == null -> resources.getString(R.string.tool_export_size_full)
+                                else -> resources.getString(R.string.export_edge_cap, outputEdge)
+                            })
+                        }
                         if (!isSceneLinear && !manyPhotos) add(resources.getString(colorSpace.labelRes()))
                     }.joinToString(" · ")
                     Text(
                         summary,
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_size_summary"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -189,6 +209,16 @@ fun ExportSheet(
                     stringResource(R.string.library_export_own_edits),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (filmicLc) {
+                // Scene-linear exports bypass the entire grade. Encoded sRGB still runs it
+                // in a 16/32-bit container; do not infer the grade from the file depth.
+                val usesLc = !isSceneLinear && FilmicLcStandard.supports(colorSpace, cctf)
+                Text(
+                    stringResource(if (usesLc) R.string.export_lc_applied else R.string.export_lc_skipped),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (usesLc) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             // --- Actions ---
@@ -320,7 +350,7 @@ fun ExportSheet(
                     display = { resources.getString(it.labelRes) },
                     onSelect = { onOptionsChange(options.copy(size = it)) },
                 )
-                if (options.size == ExportSize.CUSTOM) {
+                if (customSize) {
                     OutlinedTextField(
                         value = if (options.customLongEdge <= 0) "" else options.customLongEdge.toString(),
                         onValueChange = { v ->
@@ -329,16 +359,34 @@ fun ExportSheet(
                         label = { Text(stringResource(R.string.tool_export_long_edge)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_long_edge"),
                     )
                     Text(
                         stringResource(
-                            R.string.tool_export_custom_clamp,
+                            if (outputEdge == null) R.string.export_edge_empty else R.string.tool_export_custom_clamp,
                             ExportOptions.MIN_CUSTOM_EDGE,
                             ExportOptions.MAX_CUSTOM_EDGE,
                         ),
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_custom_rule").semantics {
+                            if (outputEdge == null) liveRegion = LiveRegionMode.Polite
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (outputEdge == null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (outputEdge != null) {
+                    val clamped = customSize && outputEdge != options.customLongEdge
+                    // A preset can carry an out-of-range value, too. Tell the user
+                    // what the writer will use without rewriting a half-typed value.
+                    Text(
+                        stringResource(R.string.export_edge_after_render, outputEdge),
+                        modifier = Modifier.fillMaxWidth().spControlId("ar_export_output_cap").semantics {
+                            if (clamped) liveRegion = LiveRegionMode.Polite
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (clamped) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 // Output sharpening: applied after the resize, so it belongs with Dimensions and
@@ -383,7 +431,7 @@ fun ExportSheet(
                 onOptionsChange = onOptionsChange,
                 previewBitmap = previewBitmap,
                 caption = frameCaption,
-                captionKnown = !manyPhotos,
+                librarySelection = manyPhotos,
                 engineFilmEdge = engineFilmEdge,
                 globalFrame = globalFrame,
             )
@@ -536,7 +584,7 @@ private fun FilmBorderSection(
     onOptionsChange: (ExportOptions) -> Unit,
     previewBitmap: Bitmap?,
     caption: String?,
-    captionKnown: Boolean,
+    librarySelection: Boolean,
     engineFilmEdge: Boolean = false,
     globalFrame: FrameSpec? = null,
 ) {
@@ -564,28 +612,24 @@ private fun FilmBorderSection(
     if (globalFrame != null) {
         val resolved = options.resolveFrameDefault(globalFrame)
         val inheritLabel = stringResource(R.string.export_use_global_frame)
+        val pulse = rememberSpHaptics()
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                value = options.useGlobalFrame, role = Role.Switch,
+            ) { inherit ->
+                pulse.select()
+                // Make an independent local copy, not the stale override that
+                // happened to be saved before the global look changed.
+                onOptionsChange(
+                    if (inherit) options.copy(useGlobalFrame = true)
+                    else options.withFrame(resolved.frameSpec),
+                )
+            },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                inheritLabel,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Switch(
-                checked = options.useGlobalFrame,
-                onCheckedChange = { inherit ->
-                    onOptionsChange(
-                        if (inherit) options.copy(useGlobalFrame = true)
-                        else options.withFrame(resolved.frameSpec),
-                    )
-                },
-                modifier = Modifier.semantics {
-                    contentDescription = inheritLabel
-                },
-            )
+            Text(inheritLabel, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = options.useGlobalFrame, onCheckedChange = null)
         }
         if (options.useGlobalFrame) {
             Text(
@@ -593,8 +637,22 @@ private fun FilmBorderSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!globalFrame.isNone) {
+                if (!librarySelection) OutputFrameProof(previewBitmap, globalFrame, caption)
+                else {
+                    SampleFrameControls(globalFrame, onChange = null)
+                    BorderOutputNote()
+                }
+            }
             return
         }
+    }
+    if (librarySelection) {
+        // A library selection can contain many independent crops and captions.
+        // Do not open a user's first photo or imply all copies will be identical.
+        SampleFrameControls(options.frameSpec) { onOptionsChange(options.withFrame(it)) }
+        if (!options.frameSpec.isNone) BorderOutputNote()
+        return
     }
     // The Frame tab's controls, so a library export can frame its photos too.
     FrameControls(
@@ -603,23 +661,32 @@ private fun FilmBorderSection(
         preview = previewBitmap,
         frameless = false,
         caption = caption,
-        captionKnown = captionKnown,
+        captionKnown = true,
     )
-    if (options.frameSpec.isNone) return
+    if (!options.frameSpec.isNone) OutputFrameProof(previewBitmap, options.frameSpec, caption)
+}
+
+@Composable
+private fun BorderOutputNote() {
     Text(
         stringResource(R.string.tool_export_border_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+private fun OutputFrameProof(previewBitmap: Bitmap?, spec: FrameSpec, caption: String?) {
+    BorderOutputNote()
     // A small framed copy of the current preview, painted by the same code as the export, so
     // what the sheet shows is what the file gets. Painted off the main thread under a preview
     // read lease, not in composition (#270); the old thumbnail stays up until the new one is ready.
-    rememberFramedPreview(previewBitmap, options.frameSpec, BORDER_THUMB_EDGE, caption)?.let { framed ->
+    rememberFramedPreview(previewBitmap, spec, BORDER_THUMB_EDGE, caption)?.let { framed ->
         Image(
             bitmap = framed.asImageBitmap(),
             contentDescription = stringResource(
                 R.string.tool_export_border_preview_cd,
-                stringResource(options.border.labelRes),
+                stringResource(spec.style.labelRes),
             ),
             contentScale = ContentScale.Fit,
             modifier = Modifier

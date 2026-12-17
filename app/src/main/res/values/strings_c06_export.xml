@@ -3,5 +3,7 @@
     <string name="settings_export_fast_noise">Faster grain and glare</string>
     <string name="settings_export_fast_noise_note">Uses a faster sampler. The grain and glare pattern can change.</string>
     <string name="settings_default_export_frame">Default export frame · %1$s</string>
+    <string name="settings_frame_sample">Sample photo · Captions and colours depend on each export.</string>
+    <string name="frame_markings_hint">A–Z, digits and ASCII punctuation · %1$d / %2$d</string>
     <string name="export_use_global_frame">Use the default export frame</string>
 </resources>

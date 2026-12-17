@@ -88,7 +88,7 @@ def routes():
 
 def compile_probe(work, jobs, shipping, target="film_check"):
     # Mirror tools/parity/run_engine_parity.sh. One fresh directory per invocation.
-    require(target in ("film_check", "spectral_probe", "photo_pair"), "Unknown native probe")
+    require(target in ("film_check", "spectral_probe", "photo_pair", "halo_profile"), "Unknown native probe")
     units = [CPP / 'spektra.cpp', Path(__file__).with_name(target + '.cpp')]
     for folder in ('gpu', 'kernels', 'io', 'model', 'profiles', 'runtime', 'runtime/stages'):
         units.extend(sorted((CPP / folder).glob('*.cpp')))
@@ -210,7 +210,7 @@ def verify(output, matrix):
 def main():
     cli = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     cli.add_argument('--jobs', type=int, default=2, help='parallel C++ compile jobs (default 2)')
-    cli.add_argument('--shipping', action='store_true', help='host shipping math flags instead of -O2')
+    cli.add_argument('--shipping', action='store_true', help='host -O3 fast-math stress profile instead of -O2; does not inspect the APK')
     cli.add_argument('--csv', type=Path, help='write per-pair sentinels to this file')
     cli.add_argument('--chart', type=Path, help='render the 25-stock contact sheet to this PNG')
     cli.add_argument('--headroom', action='store_true',

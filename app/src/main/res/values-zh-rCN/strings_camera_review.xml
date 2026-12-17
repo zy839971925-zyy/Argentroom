@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spcam_latest">最近一张</string>
+    <string name="camera_proof_edit">编辑原片</string>
+    <string name="camera_proof_waiting">等待显影</string>
+    <string name="camera_proof_developing">显影中…</string>
+    <string name="camera_proof_ready">显影完成</string>
+    <string name="camera_proof_no_preview">显影完成 · 暂无显影缩略图</string>
+    <string name="camera_proof_failed">未显影 · 已保留原片</string>
+    <string name="camera_proof_private">原片仅保存在应用内</string>
+    <string name="camera_proof_partial">已保留原片 · 请核对配方</string>
+    <string name="camera_print_title">已显影的照片</string>
+    <string name="camera_print_linked">从原片恢复配方，避免叠加胶片效果。</string>
+    <string name="camera_print_unlinked">未找到唯一匹配的原片与配方。你仍可查看成片。</string>
+    <string name="camera_print_new">将成片作为新图</string>
+    <string name="camera_print_checking">正在核对原片…</string>
+    <string name="camera_proof_input">用 %1$s 显影</string>
+    <string name="camera_proof_pixel">查看成片原像素</string>
+    <string name="camera_proof_whole">返回完整成片</string>
+    <string name="camera_proof_reading">正在读取原像素…</string>
+    <string name="camera_proof_unavailable">无法核对成片，轻点返回。</string>
+    <string name="camera_source_title">原片与构图</string>
+    <string name="camera_source_jpeg">相机 JPEG</string>
+    <string name="camera_source_fallback">当前构图使用 JPEG，已选优先 RAW</string>
+    <string name="camera_source_note">仅 1× 可优先用 RAW。缩放或 DNG 读取失败时用 JPEG。胶片只套一次。</string>
+</resources>

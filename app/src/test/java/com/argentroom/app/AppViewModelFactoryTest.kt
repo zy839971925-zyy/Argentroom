@@ -19,6 +19,8 @@ class AppViewModelFactoryTest {
         override var darkroomAnimation = true
         override var studioStyle = StudioStyle.GLASS
         override var reduceTransparency = false
+        override var reduceMotion = false
+        override var hapticsEnabled = true
         override var theme = ThemeMode.SYSTEM
         override var dynamicColor = true
         override var fullScreenEditing = true

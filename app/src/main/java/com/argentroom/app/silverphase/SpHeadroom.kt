@@ -21,12 +21,12 @@ internal val HeadroomDraft.label: Int get() = when (this) {
 /** This is a shortcut for the existing 0–8 EV ruler, not a preset or a mode switch. */
 @Composable
 internal fun SpHeadroomShortcuts(halo: CineStillHalo, enabled: Boolean, onChange: (Float) -> Unit) {
-    SpHelp(stringResource(R.string.sp_800t_quick_hint))
     SpOptionRail(
         options = HeadroomDraft.entries.map { it.ev to stringResource(it.label) },
         current = halo.headroomEv, enabled = enabled && halo.canAdjustHeadroom,
         role = Role.RadioButton, onSelect = onChange,
     )
+    SpHelp(stringResource(R.string.sp_800t_quick_hint))
 }
 
 @StringRes

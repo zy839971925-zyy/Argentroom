@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">exportação anterior salva em Pictures/Argentroom</string>
     <string name="editor_status_prev_export_failed">a exportação anterior falhou</string>
     <string name="editor_status_prev_export_cancelled">exportação anterior cancelada</string>
-    <string name="editor_status_prev_export_reconciling">exportação anterior interrompida · conciliando o armazenamento</string>
+    <string name="editor_status_prev_export_reconciling">Salvamento não confirmado. Confira a galeria. Você pode continuar editando.</string>
     <string name="editor_status_rendering_full">renderizando a exportação…</string>
     <string name="editor_status_saved_to_gallery">salvo em Pictures/Argentroom</string>
     <string name="editor_status_export_complete_retrying_save">exportação concluída · tentando salvar a sessão do editor de novo</string>
@@ -138,6 +138,7 @@
     <string name="editor_sample_hint_color">Toque na cor que a máscara deve mirar (ex.: um vermelho) e depois aplique.</string>
     <string name="editor_status_wb_set">balanço de branco ajustado a partir de um neutro</string>
     <string name="editor_share_export_title">Compartilhar exportação</string>
+    <string name="editor_saved_location_changed">Localização desativada. Foto salva, não compartilhada. Toque de novo em Compartilhar para exportar sem localização.</string>
     <string name="editor_status_no_share_target">nenhum app instalado pode receber esta imagem</string>
     <string name="editor_status_no_open_target">nenhum app instalado pode abrir esta imagem</string>
     <string name="editor_status_cancelling_export">cancelando a exportação</string>
@@ -566,12 +567,13 @@
     <string name="editor_hint_paper">Papel de ampliação e modo slide</string>
     <string name="editor_hint_scanner">Nitidez do scanner e correção dos pontos branco e preto</string>
     <string name="editor_hint_output">Espaço de cor de saída, compressão de gama e codificação</string>
+    <string name="editor_wait_export_options">As opções de exportação abrirão após a prévia.</string>
+    <string name="editor_wait_share">O compartilhamento começará após a prévia.</string>
     <string name="editor_msg_export_failed">Não foi possível exportar esta foto. Tente de novo ou escolha um tamanho menor ou outro formato.</string>
-    <string name="editor_msg_export_failed_memory">Memória insuficiente para exportar neste tamanho. Tente um tamanho menor.</string>
+    <string name="editor_msg_export_failed_memory">Memória insuficiente. Feche outros apps e tente de novo. Uma saída menor ainda pode exigir processamento em resolução total.</string>
     <string name="editor_msg_export_source_changed">O original mudou ou não está mais disponível. Nada foi salvo. Confira a foto e as permissões antes de tentar novamente.</string>
-    <string name="editor_msg_export_failed_raw_preview">Este RAW só pôde ser lido como sua pequena prévia incorporada, então nada foi salvo.</string>
+    <string name="editor_msg_export_failed_raw_preview">Só foi possível ler a prévia do RAW. Nada foi salvo. Abra um original em resolução total.</string>
     <string name="editor_msg_export_failed_raw_memory">Memória livre insuficiente para ler este RAW em resolução total, então nada foi salvo. Feche outros apps e tente novamente.</string>
-    <string name="editor_msg_retry">Tentar de novo</string>
     <string name="editor_msg_change_settings">Alterar configurações</string>
     <string name="editor_msg_export_settings_unsupported">Estas configurações de exportação não funcionam juntas. Tente outro formato ou espaço de cor.</string>
     <string name="editor_msg_lut_bake_failed">Não foi possível criar a LUT. Tente de novo.</string>

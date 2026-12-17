@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spcam_latest">Latest shot</string>
+    <string name="camera_proof_edit">Edit original</string>
+    <string name="camera_proof_waiting">Queued</string>
+    <string name="camera_proof_developing">Developing…</string>
+    <string name="camera_proof_ready">Print ready</string>
+    <string name="camera_proof_no_preview">Print ready · no preview</string>
+    <string name="camera_proof_failed">Not developed · original kept</string>
+    <string name="camera_proof_private">Original kept in the app</string>
+    <string name="camera_proof_partial">Original kept · check recipe</string>
+    <string name="camera_print_title">Developed photo</string>
+    <string name="camera_print_linked">Edit the original with its latest recipe instead of applying a second look to this print.</string>
+    <string name="camera_print_unlinked">No unique original and recipe could be verified. You can still view the print.</string>
+    <string name="camera_print_new">Edit the print as a new image</string>
+    <string name="camera_print_checking">Checking original…</string>
+    <string name="camera_proof_input">Developed from %1$s</string>
+    <string name="camera_proof_pixel">Inspect saved pixels at 1:1</string>
+    <string name="camera_proof_whole">Return to the full print</string>
+    <string name="camera_proof_reading">Reading saved pixels…</string>
+    <string name="camera_proof_unavailable">This print could not be verified. Tap to return.</string>
+    <string name="camera_proof_ratio" translatable="false" formatted="false">100%</string>
+    <string name="camera_proof_dimensions" translatable="false">100%% · %1$d × %2$d</string>
+    <string name="camera_source_title">Original &amp; composition</string>
+    <string name="camera_source_jpeg">Camera JPEG</string>
+    <string name="camera_source_fallback">JPEG at this zoom · RAW preferred</string>
+    <string name="camera_source_note">Prefer RAW uses DNG at 1×. Other zoom settings or a DNG read failure use JPEG. Either original gets one film pass.</string>
+    <string name="camera_badge_raw" translatable="false">RAW</string>
+    <string name="camera_badge_jpg" translatable="false">JPG</string>
+</resources>

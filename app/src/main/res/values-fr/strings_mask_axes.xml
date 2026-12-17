@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="mask_axes_separate">Régler X et Y séparément</string>
+    <string name="mask_axes_equal">Appliquer le rayon X aux deux axes</string>
+    <string name="mask_axes_link">Régler les rayons ensemble</string>
+    <string name="mask_axes_x">Rayon X</string>
+    <string name="mask_axes_y">Rayon Y</string>
+    <string name="mask_axes_angle">Angle des axes (°)</string>
+    <string name="mask_axes_fraction">Réglez X selon la largeur et Y selon la hauteur, puis faites pivoter.</string>
+</resources>

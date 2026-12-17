@@ -1,521 +1,290 @@
-/*
- * Argentroom for Android — replayable editing guide. GPLv3.
- * Film modeling powered by spektrafilm.
- *
- * Three pages, one idea and one looping animation each (the "simple intro" Akshay picked on
- * 2026-11-08 over a longer darkroom story):
- *   (1) Real film looks — the sample photo wipes between plain digital and a film look.
- *   (2) Tap a film      — a fingertip taps along a stock strip and the photo follows.
- *   (3) Save it         — a wavy progress line fills and a cookie-shaped tick pops.
- *
- * The sample photo is drawn in code (no bundled image) and the looks are colour matrices,
- * so the guide never waits on the engine. Reduced motion freezes every loop on a still frame.
- */
+// Argentroom · First light. GPL-3.0-only.
+// A rehearsal with the production controls. It has no editor, export queue,
+// storage writer or permission launcher. Photo credits: docs/FIRST_LIGHT.md.
 package com.argentroom.app.settings
 
-import com.argentroom.app.R
-import com.argentroom.app.*
-import com.argentroom.app.ui.*
-import androidx.annotation.StringRes
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.scale
-import com.argentroom.app.silverphase.LocalSpReduceMotion
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.floor
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlinx.coroutines.launch
+import com.argentroom.app.R
+import com.argentroom.app.editor.CompareSlider
+import com.argentroom.app.export.ExportFormat
+import com.argentroom.app.render.rememberLeasedImage
+import com.argentroom.app.render.retirePreviewBitmap
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpGlyph
+import com.argentroom.app.silverphase.SpGlyphIcon
+import com.argentroom.app.silverphase.SpOptionRail
+import com.argentroom.app.ui.Darkroom
+import com.argentroom.app.ui.Dropdown
+import com.argentroom.app.ui.StudioBarContrast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private data class IntroPage(@StringRes val title: Int, @StringRes val body: Int, val periodMs: Int)
+private enum class Lesson(val label: Int, val title: Int, val body: Int) {
+    FILM(R.string.sp_stage_film, R.string.screen_intro_look_title, R.string.screen_intro_look_body),
+    COMPARE(R.string.lab_proof_show, R.string.screen_intro_tap_title, R.string.screen_intro_tap_body),
+    EXPORT(R.string.sp_export, R.string.screen_intro_save_title, R.string.screen_intro_save_body),
+}
 
-private val INTRO_PAGES = listOf(
-    IntroPage(R.string.screen_intro_look_title, R.string.screen_intro_look_body, 5600),
-    IntroPage(R.string.screen_intro_tap_title, R.string.screen_intro_tap_body, 6400),
-    IntroPage(R.string.screen_intro_save_title, R.string.screen_intro_save_body, 4200),
-)
+private const val PLATE_RATIO = 542f / 509f
 
-/**
- * Replayable sample in Settings. [StudioSetup] owns first use and permission review.
- * Finishing this visual guide does not change any access decision or editing session.
- */
+private data class LightTable(val original: Bitmap, val film: Bitmap)
+
+/** No network or access to the personal gallery. Two registered, full-colour
+ * teaching plates are enough, even when the user returns to this guide. */
 @Composable
-fun WelcomeFlow(onFinish: () -> Unit) {
-    val pagerState = rememberPagerState(pageCount = { INTRO_PAGES.size })
-    val scope = rememberCoroutineScope()
-    val reduceMotion = LocalSpReduceMotion.current
-    val scene = remember { introSceneBitmap() }
-    val last = pagerState.currentPage == INTRO_PAGES.lastIndex
-    val pageIndicator = stringResource(
-        R.string.screen_welcome_page_indicator, pagerState.currentPage + 1, INTRO_PAGES.size,
-    )
+private fun rememberPlates(): LightTable? {
+    val resources = LocalResources.current
+    val plates by produceState<LightTable?>(null, resources) {
+        var original: Bitmap? = null
+        var film: Bitmap? = null
+        try {
+            withContext(Dispatchers.Default) {
+                val options = BitmapFactory.Options().apply { inScaled = false }
+                original = BitmapFactory.decodeResource(resources, R.drawable.guide_harbour, options)
+                film = BitmapFactory.decodeResource(resources, R.drawable.guide_harbour_800t, options)
+            }
+            val a = original
+            val b = film
+            if (a != null && b != null && a.width == b.width && a.height == b.height) {
+                value = LightTable(a, b)
+                awaitDispose { }
+            }
+        } finally {
+            original?.let(::retirePreviewBitmap)
+            film?.let(::retirePreviewBitmap)
+        }
+    }
+    return plates
+}
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .safeDrawingPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+/** Production split view, including its keyboard, magnifier and TalkBack
+ * actions. When switching film, reveal the second exposure from the right:
+ * the same physical orientation as the comparison divider. */
+@Composable
+private fun ProofWindow(plates: LightTable?, lesson: Lesson, selected: Boolean, modifier: Modifier) {
+    val frame = RoundedCornerShape(18.dp)
+    Box(
+        modifier.aspectRatio(PLATE_RATIO)
+            .clip(frame).background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), frame)
+            .testTag("first_light.frame"),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.End) {
-            if (!last) {
-                TextButton(onClick = onFinish) { Text(stringResource(R.string.screen_welcome_skip)) }
-            }
-        }
-        HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
-            IntroPageContent(
-                page = INTRO_PAGES[page],
-                index = page,
-                scene = scene,
-                animate = !reduceMotion && pagerState.currentPage == page,
+        if (plates == null) {
+            SpGlyphIcon(SpGlyph.APERTURE, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(28.dp))
+        } else if (lesson == Lesson.COMPARE) {
+            CompareSlider(plates.original, plates.film)
+        } else {
+            val a = rememberLeasedImage(plates.original) ?: return@Box
+            val b = rememberLeasedImage(plates.film) ?: return@Box
+            val reveal = animateFloatAsState(
+                targetValue = if (lesson == Lesson.EXPORT || selected) 1f else 0f,
+                animationSpec = if (LocalSpReduceMotion.current) snap() else tween(320),
+                label = "firstLightReveal",
             )
-        }
-        if (last) {
-            Text(
-                stringResource(R.string.help_attribution),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                stringResource(R.string.screen_welcome_author_links),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                Modifier.weight(1f).semantics { contentDescription = pageIndicator },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                repeat(INTRO_PAGES.size) { i ->
-                    val active = pagerState.currentPage == i
-                    val w by animateDpAsState(if (active) 22.dp else 6.dp, com.argentroom.app.silverphase.SpMotion.smooth028(), label = "dot")
-                    Box(
-                        Modifier
-                            .size(width = w, height = 6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (active) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                    )
-                }
-            }
-            Button(
-                onClick = {
-                    if (last) onFinish()
-                    else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                },
-                modifier = Modifier.height(48.dp),
-            ) {
-                Text(stringResource(if (last) R.string.screen_welcome_get_started else R.string.screen_welcome_next))
+            val caption = stringResource(R.string.guide_neon)
+            Box(Modifier.fillMaxSize().semantics { contentDescription = caption }) {
+                Image(a, null, Modifier.fillMaxSize())
+                Image(b, null, Modifier.fillMaxSize().drawWithContent {
+                    val fraction = reveal.value
+                    if (fraction >= 1f) drawContent()
+                    else if (fraction > 0f) clipRect(left = size.width * (1f - fraction)) {
+                        this@drawWithContent.drawContent()
+                    }
+                })
             }
         }
     }
 }
 
 @Composable
-private fun IntroPageContent(page: IntroPage, index: Int, scene: ImageBitmap, animate: Boolean) {
-    // One loop per page. A frozen phase is chosen so the still frame (reduced motion, or a
-    // neighbouring page during a swipe) shows the idea: mid-wipe, a tile picked, saved.
-    val still = when (index) { 0 -> 0.30f; 1 -> 0.30f; else -> 0.92f }
-    val phase = if (animate) {
-        rememberInfiniteTransition(label = "intro$index").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(page.periodMs, easing = LinearEasing)),
-            label = "phase$index",
-        ).value
-    } else still
-    val colors = IntroColors(
-        accent = MaterialTheme.colorScheme.primary,
-        onAccent = MaterialTheme.colorScheme.onPrimary,
-        track = MaterialTheme.colorScheme.secondaryContainer,
-        text = MaterialTheme.colorScheme.onSurface,
-        textMuted = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    val digital = stringResource(R.string.screen_intro_digital)
-    val saved = stringResource(R.string.screen_intro_saved)
-    val measurer = rememberTextMeasurer()
-
-    // The art takes what is left after the words, so a landscape or split-screen window
-    // still shows the title and body; a window too short for both scrolls.
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val side = minOf(maxWidth, 360.dp, (maxHeight - 150.dp).coerceAtLeast(96.dp))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Canvas(
-                Modifier
-                    .size(side)
-                    // Decorative: the title and body below carry the meaning for TalkBack.
-                    .clearAndSetSemantics { },
-            ) {
-                when (index) {
-                    0 -> drawWipe(scene, phase, colors, measurer, digital)
-                    1 -> drawTapAFilm(scene, phase, colors, measurer)
-                    else -> drawSaveIt(scene, phase, colors, measurer, saved)
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                stringResource(page.title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
+private fun FirstLightControls(
+    lesson: Lesson, onLesson: (Lesson) -> Unit, selected: Boolean, onFilm: (Boolean) -> Unit,
+    format: ExportFormat, onFormat: (ExportFormat) -> Unit, modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val page = stringResource(R.string.screen_welcome_page_indicator, lesson.ordinal + 1, Lesson.entries.size)
+    val denseType = LocalDensity.current.fontScale >= 1.4f
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (denseType) 6.dp else 10.dp)) {
+        SpOptionRail(
+            options = Lesson.entries.map { it to stringResource(it.label) },
+            current = lesson, pageNavigation = true,
+            modifier = Modifier.fillMaxWidth().testTag("first_light.pages").semantics { stateDescription = page },
+            onSelect = onLesson,
+        )
+        Text(
+            stringResource(lesson.title), style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+            modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+        )
+        val explanation = if (lesson == Lesson.EXPORT && format == ExportFormat.PNG) R.string.guide_png else lesson.body
+        Text(
+            stringResource(explanation), style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant, modifier = Modifier.testTag("first_light.explanation"),
+        )
+        when (lesson) {
+            Lesson.FILM -> SpOptionRail(
+                options = listOf(false to stringResource(R.string.sp_state_original), true to "800T"),
+                current = selected, onSelect = onFilm,
+                modifier = Modifier.fillMaxWidth().testTag("first_light.stock"),
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(page.body),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 320.dp),
-            )
-        }
-    }
-}
-
-private class IntroColors(
-    val accent: Color,
-    val onAccent: Color,
-    val track: Color,
-    val text: Color,
-    val textMuted: Color,
-)
-
-/* ---------------------------------------------------------------- looks */
-
-/** The film looks shown in the intro, as colour matrices (illustrative, not the engine). */
-internal enum class IntroLook(val label: String, val matrix: ColorMatrix?) {
-    DIGITAL("Digital", null),
-    PORTRA("Portra 400", lookMatrix(saturation = 1.05f, contrast = 1.05f, r = 1.06f, g = 1.0f, b = 0.88f)),
-    EKTAR("Ektar 100", lookMatrix(saturation = 1.6f, contrast = 1.18f)),
-    VISION("500T", lookMatrix(saturation = 0.9f, contrast = 1.02f, r = 0.9f, g = 1.0f, b = 1.12f)),
-    HP5("HP5", lookMatrix(saturation = 0f, contrast = 1.25f)),
-}
-
-/**
- * Saturation about Rec. 709 luma, then contrast about mid-grey, then per-channel gain.
- * Offsets are in 0..255 units, as android.graphics.ColorMatrix (and Compose's) expects.
- */
-internal fun lookMatrix(
-    saturation: Float,
-    contrast: Float,
-    r: Float = 1f,
-    g: Float = 1f,
-    b: Float = 1f,
-): ColorMatrix {
-    val lr = 0.2126f; val lg = 0.7152f; val lb = 0.0722f
-    val s = saturation
-    val sat = arrayOf(
-        floatArrayOf(lr * (1 - s) + s, lg * (1 - s), lb * (1 - s)),
-        floatArrayOf(lr * (1 - s), lg * (1 - s) + s, lb * (1 - s)),
-        floatArrayOf(lr * (1 - s), lg * (1 - s), lb * (1 - s) + s),
-    )
-    val gains = floatArrayOf(r, g, b)
-    val offset = (1 - contrast) * 127.5f
-    val m = FloatArray(20)
-    for (row in 0..2) {
-        val k = contrast * gains[row]
-        m[row * 5 + 0] = sat[row][0] * k
-        m[row * 5 + 1] = sat[row][1] * k
-        m[row * 5 + 2] = sat[row][2] * k
-        m[row * 5 + 4] = offset * gains[row]
-    }
-    m[18] = 1f
-    return ColorMatrix(m)
-}
-
-/* ---------------------------------------------------------------- the sample photo */
-
-private const val SCENE_W = 480
-private const val SCENE_H = 360
-
-/** Draws the dusk lake once into a bitmap; every page then reuses it under a colour filter. */
-private fun introSceneBitmap(): ImageBitmap {
-    val bmp = ImageBitmap(SCENE_W, SCENE_H)
-    CanvasDrawScope().draw(
-        Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(bmp),
-        Size(SCENE_W.toFloat(), SCENE_H.toFloat()),
-    ) { drawIntroScene() }
-    return bmp
-}
-
-private fun DrawScope.drawIntroScene() {
-    val w = size.width; val h = size.height
-    drawRect(
-        Brush.verticalGradient(
-            0f to SpektraBrand.introSkyTop, 0.6f to SpektraBrand.introSkyMid, 1f to SpektraBrand.introSkyLow,
-            endY = h * 0.62f,
-        ),
-    )
-    drawCircle(SpektraBrand.introSun, radius = 20f, center = Offset(w * 0.68f, h * 0.46f))
-    fun ridge(baseY: Float, step: Float, wave: (Float) -> Float, color: Color) {
-        val p = Path().apply {
-            moveTo(0f, baseY)
-            var x = 0f
-            while (x <= w) { lineTo(x, baseY - wave(x)); x += step }
-            lineTo(w, h); lineTo(0f, h); close()
-        }
-        drawPath(p, color)
-    }
-    ridge(h * 0.55f, 12f, { x -> 26f * sin(x / 50f) + 12f * sin(x / 17f + 1f) }, SpektraBrand.introHillFar)
-    ridge(h * 0.63f, 10f, { x -> 20f * sin(x / 70f + 2f) + 7f * sin(x / 12f) }, SpektraBrand.introHillNear)
-    drawRect(
-        Brush.verticalGradient(
-            listOf(SpektraBrand.introLakeTop, SpektraBrand.introLakeLow), startY = h * 0.67f, endY = h,
-        ),
-        topLeft = Offset(0f, h * 0.67f), size = Size(w, h * 0.33f),
-    )
-    for (i in 0 until 18) {
-        drawRect(
-            SpektraBrand.introGlint,
-            topLeft = Offset(w * 0.68f - 20f + sin(i.toFloat()) * 7f, h * 0.69f + i * 6f),
-            size = Size(40f - i * 1.6f, 2.5f),
-        )
-    }
-    for (i in 0 until 12) {
-        val x = 20f + i * 20f + (i % 3) * 6f
-        val th = 40f + (i * 37 % 32)
-        drawPath(
-            Path().apply { moveTo(x, h * 0.71f); lineTo(x + 9f, h * 0.71f - th); lineTo(x + 18f, h * 0.71f); close() },
-            SpektraBrand.introTrees,
-        )
-    }
-}
-
-private fun DrawScope.photo(scene: ImageBitmap, look: IntroLook, topLeft: Offset, sz: Size, radius: Float, alpha: Float = 1f) {
-    val clip = Path().apply { addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + sz.width, topLeft.y + sz.height, CornerRadius(radius))) }
-    clipPath(clip) {
-        drawImage(
-            scene,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(SCENE_W, SCENE_H),
-            dstOffset = IntOffset(topLeft.x.toInt(), topLeft.y.toInt()),
-            dstSize = IntSize(sz.width.toInt(), sz.height.toInt()),
-            alpha = alpha,
-            colorFilter = look.matrix?.let { ColorFilter.colorMatrix(it) },
-        )
-    }
-}
-
-private fun easeOut(t: Float): Float { val c = t.coerceIn(0f, 1f); return 1f - (1f - c).pow(3) }
-private fun easeInOut(t: Float): Float {
-    val c = t.coerceIn(0f, 1f)
-    return if (c < 0.5f) 4f * c * c * c else 1f - (-2f * c + 2f).pow(3) / 2f
-}
-
-private fun DrawScope.chip(measurer: TextMeasurer, text: String, x: Float, y: Float, color: Color, alignEnd: Boolean) {
-    val layout = measurer.measure(text, TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color))
-    val padH = 10.dp.toPx(); val hgt = layout.size.height + 8.dp.toPx()
-    val wid = layout.size.width + padH * 2
-    val left = if (alignEnd) x - wid else x
-    drawRoundRect(SpektraBrand.introChipScrim, Offset(left, y - hgt), Size(wid, hgt), CornerRadius(hgt / 2))
-    drawText(layout, topLeft = Offset(left + padH, y - hgt + 4.dp.toPx()))
-}
-
-private fun DrawScope.fingertip(c: Offset, pressed: Boolean) {
-    drawCircle(SpektraBrand.introTouchHalo, radius = (if (pressed) 20 else 24).dp.toPx(), center = c)
-    drawCircle(SpektraBrand.introTouch, radius = (if (pressed) 10 else 12).dp.toPx(), center = c)
-}
-
-/* ---------------------------------------------------------------- page 1: wipe */
-
-private fun DrawScope.drawWipe(scene: ImageBitmap, phase: Float, colors: IntroColors, measurer: TextMeasurer, digital: String) {
-    val s = size.minDimension
-    val x = s * 0.04f; val y = s * 0.14f; val w = s * 0.92f; val h = s * 0.72f; val r = s * 0.08f
-    val k = 0.04f + 0.92f * easeInOut((sin(2f * PI.toFloat() * phase - 1.2f) + 1f) / 2f)
-    photo(scene, IntroLook.DIGITAL, Offset(x, y), Size(w, h), r)
-    clipRect(left = x, top = y, right = x + w * k, bottom = y + h) {
-        photo(scene, IntroLook.PORTRA, Offset(x, y), Size(w, h), r)
-    }
-    val dx = x + w * k
-    drawLine(SpektraBrand.introDivider, Offset(dx, y), Offset(dx, y + h), strokeWidth = 3.dp.toPx())
-    drawCircle(SpektraBrand.introDivider, radius = 11.dp.toPx(), center = Offset(dx, y + h / 2))
-    // The film look fills the left of the divider, so it is labelled on the left. The chips
-    // sit on the photo, which is dark in either theme: fixed light text, not theme roles.
-    chip(measurer, IntroLook.PORTRA.label, x + 10.dp.toPx(), y + h - 10.dp.toPx(), SpektraBrand.introChipAccent, alignEnd = false)
-    chip(measurer, digital, x + w - 10.dp.toPx(), y + h - 10.dp.toPx(), SpektraBrand.introChipText, alignEnd = true)
-}
-
-/* ---------------------------------------------------------------- page 2: tap a film */
-
-private val STRIP = listOf(IntroLook.PORTRA, IntroLook.EKTAR, IntroLook.VISION, IntroLook.HP5)
-
-private fun DrawScope.drawTapAFilm(scene: ImageBitmap, phase: Float, colors: IntroColors, measurer: TextMeasurer) {
-    val s = size.minDimension
-    val cyc = phase * STRIP.size
-    val i = floor(cyc).toInt().coerceIn(0, STRIP.lastIndex)
-    val f = cyc - i
-    val x = s * 0.04f; val y = s * 0.04f; val w = s * 0.92f; val h = s * 0.6f; val r = s * 0.07f
-    photo(scene, STRIP[(i + STRIP.size - 1) % STRIP.size], Offset(x, y), Size(w, h), r)
-    photo(scene, STRIP[i], Offset(x, y), Size(w, h), r, alpha = easeOut(f * 4f))
-    val gap = s * 0.033f
-    val tw = (w - gap * (STRIP.size - 1)) / STRIP.size
-    val th = tw * 0.9f
-    val ty = y + h + s * 0.06f
-    STRIP.forEachIndexed { j, look ->
-        val tx = x + j * (tw + gap)
-        val on = j == i
-        val pop = if (on) 1f + 0.06f * sin(f.times(4f).coerceIn(0f, 1f) * PI.toFloat()) else 1f
-        scale(pop, pivot = Offset(tx + tw / 2, ty + th / 2)) {
-            if (on) {
-                val pad = 3.dp.toPx()
-                drawRoundRect(
-                    colors.accent, Offset(tx - pad, ty - pad), Size(tw + pad * 2, th + pad * 2),
-                    CornerRadius(12.dp.toPx()), style = Stroke(width = 3.dp.toPx()),
+            Lesson.COMPARE -> Unit
+            Lesson.EXPORT -> {
+                val resources = LocalResources.current
+                Dropdown(
+                    label = stringResource(R.string.tool_export_format),
+                    selected = format,
+                    options = listOf(ExportFormat.JPEG, ExportFormat.PNG),
+                    display = { resources.getString(if (it == ExportFormat.PNG)
+                        R.string.tool_export_format_png else R.string.tool_export_format_jpeg) },
+                    onSelect = onFormat,
+                    modifier = Modifier.fillMaxWidth().testTag("first_light.format"),
                 )
             }
-            photo(scene, look, Offset(tx, ty), Size(tw, th), 10.dp.toPx())
         }
-        val label = measurer.measure(
-            look.label,
-            TextStyle(fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) colors.accent else colors.textMuted),
-        )
-        drawText(label, topLeft = Offset(tx + tw / 2 - label.size.width / 2f, ty + th + 6.dp.toPx()))
     }
-    fingertip(Offset(x + i * (tw + gap) + tw * 0.62f, ty + th * 0.66f), pressed = f < 0.2f)
 }
 
-/* ---------------------------------------------------------------- page 3: save it */
-
-private fun DrawScope.drawSaveIt(scene: ImageBitmap, phase: Float, colors: IntroColors, measurer: TextMeasurer, saved: String) {
-    val s = size.minDimension
-    val x = s * 0.12f; val y = s * 0.06f; val w = s * 0.76f; val h = s * 0.57f
-    photo(scene, IntroLook.PORTRA, Offset(x, y), Size(w, h), s * 0.07f)
-    val k = (phase / 0.6f).coerceIn(0f, 1f)
-    val bx = s * 0.12f; val bw = s * 0.76f; val by = s * 0.75f
-    val stroke = 7.dp.toPx()
-    val gapPx = 12.dp.toPx()
-    if (bx + bw * k + gapPx < bx + bw) {
-        drawLine(colors.track, Offset(bx + bw * k + gapPx, by), Offset(bx + bw, by), strokeWidth = stroke, cap = StrokeCap.Round)
-    }
-    if (k > 0f) {
-        // Hand-drawn wavy indicator (the M3 Expressive wavy progress look); flattens when done.
-        val amp = if (k < 1f) 3.5.dp.toPx() else 0f
-        val wave = Path()
-        var px = bx
-        while (px <= bx + bw * k) {
-            val py = by + sin(px / 9.dp.toPx() * 2f - phase * 40f) * amp
-            if (px == bx) wave.moveTo(px, py) else wave.lineTo(px, py)
-            px += 2f
-        }
-        drawPath(wave, colors.accent, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-    if (k >= 1f) {
-        val e = easeOut((phase - 0.6f) / 0.15f)
-        val c = Offset(s * 0.5f, y + h / 2)
-        val rad = s * 0.12f * e
-        if (rad > 0f) {
-            drawPath(cookie(c, rad, 9, 0.07f, phase * 2f), colors.accent)
-            val check = Path().apply {
-                moveTo(c.x - rad * 0.42f, c.y)
-                lineTo(c.x - rad * 0.1f, c.y + rad * 0.33f)
-                lineTo(c.x + rad * 0.46f, c.y - rad * 0.33f)
+/**
+ * Shared by the cold start and Settings. Only the explicit finish actions
+ * may leave this surface. A pending VIEW, SEND or shortcut always wins:
+ * those calls pass no pick/camera actions and keep the incoming work intact.
+ */
+@Composable
+internal fun WelcomeFlow(
+    onFinish: () -> Unit,
+    onPick: (() -> Unit)? = null,
+    onCamera: (() -> Unit)? = null,
+) {
+    var lesson by rememberSaveable { mutableStateOf(Lesson.FILM) }
+    var selected by rememberSaveable { mutableStateOf(true) }
+    var format by rememberSaveable { mutableStateOf(ExportFormat.JPEG) }
+    val plates = rememberPlates()
+    BackHandler(enabled = lesson != Lesson.FILM) { lesson = Lesson.entries[lesson.ordinal - 1] }
+    Darkroom {
+        StudioBarContrast(dark = true)
+        val colors = MaterialTheme.colorScheme
+        Box(
+            Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val font = LocalDensity.current.fontScale.coerceIn(1f, 2f)
+            val side = if (font >= 1.4f) 12.dp else 20.dp
+            Column(Modifier.widthIn(max = 1024.dp).fillMaxSize().padding(horizontal = side)) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SpGlyphIcon(SpGlyph.APERTURE, colors.primary, Modifier.size(24.dp))
+                    Text(
+                        stringResource(R.string.app_name), color = colors.onSurface,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(if (lesson == Lesson.EXPORT) R.string.sp_done else R.string.screen_welcome_skip))
+                    }
+                }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val wide = maxWidth >= 520.dp && maxWidth > maxHeight
+                    // Reserve room for the actual instruction at large type
+                    // before sizing the photo. The same cap applies on all pages.
+                    val copyRoom = 210.dp + 146.dp * (font - 1f)
+                    val maxPlateHeight = maxOf(138.dp, minOf(maxHeight * .58f, maxHeight - copyRoom))
+                    val scroll = rememberScrollState()
+                    val controls: @Composable () -> Unit = {
+                        FirstLightControls(lesson, { lesson = it }, selected, { selected = it }, format, { format = it })
+                    }
+                    if (wide) {
+                        val inset = ((maxHeight - 230.dp) / 2).coerceIn(8.dp, 68.dp)
+                        Row(
+                            Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                ProofWindow(plates, lesson, selected, Modifier)
+                            }
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll)
+                                    .padding(top = inset, bottom = 8.dp),
+                            ) { controls() }
+                        }
+                    } else {
+                        // Register the frame AND the tabs. Centring each page by its own
+                        // height moved the lamp when Compare replaced the stock selector.
+                        // Keep a small top inset on short/large-type devices; no fixed text
+                        // heights, and the whole panel still scrolls past the pinned actions.
+                        val plateHeight = minOf(minOf(maxWidth, 486.dp) / PLATE_RATIO, maxPlateHeight)
+                        val reserve = 260.dp * font
+                        val inset = ((maxHeight - plateHeight - reserve) / 2).coerceIn(8.dp, 68.dp)
+                        Column(
+                            Modifier.widthIn(max = 486.dp).fillMaxSize().verticalScroll(scroll)
+                                .padding(top = inset, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (font >= 1.4f) 12.dp else 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            ProofWindow(plates, lesson, selected, Modifier.heightIn(max = maxPlateHeight))
+                            controls()
+                        }
+                    }
+                }
+                val actionPadding = if (font >= 1.4f) {
+                    PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                } else ButtonDefaults.ContentPadding
+                Row(
+                    Modifier.widthIn(max = 486.dp).align(Alignment.CenterHorizontally)
+                        .fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onCamera != null) {
+                        OutlinedButton(
+                            onClick = onCamera, contentPadding = actionPadding, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("first_light.camera"),
+                        ) { Text(stringResource(R.string.spcam_entry)) }
+                    }
+                    Button(
+                        onClick = onPick ?: {
+                            if (lesson == Lesson.EXPORT) onFinish() else lesson = Lesson.entries[lesson.ordinal + 1]
+                        },
+                        contentPadding = actionPadding,
+                        modifier = Modifier.weight(1.35f).heightIn(min = 52.dp).testTag("first_light.primary"),
+                    ) {
+                        Text(stringResource(when {
+                            onPick != null -> R.string.editor_open_photo
+                            lesson != Lesson.EXPORT -> R.string.screen_welcome_next
+                            else -> R.string.screen_welcome_get_started
+                        }))
+                    }
+                }
             }
-            drawPath(check, colors.onAccent, style = Stroke(width = rad * 0.18f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        val label = measurer.measure(saved, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.text))
-        drawText(label, topLeft = Offset(s * 0.5f - label.size.width / 2f, s * 0.82f))
     }
 }
-
-/** A scalloped "cookie" outline (M3 Expressive shape family), drawn as a polar path. */
-private fun cookie(c: Offset, radius: Float, lobes: Int, depth: Float, rotation: Float): Path = Path().apply {
-    val n = 120
-    for (step in 0..n) {
-        val a = step.toFloat() / n * 2f * PI.toFloat()
-        val rr = radius * (1f + depth * cos(lobes * (a + rotation)))
-        val px = c.x + cos(a) * rr
-        val py = c.y + sin(a) * rr
-        if (step == 0) moveTo(px, py) else lineTo(px, py)
-    }
-    close()
-}
-

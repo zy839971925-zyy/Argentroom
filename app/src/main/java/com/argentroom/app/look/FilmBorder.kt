@@ -184,9 +184,40 @@ data class FrameLook(
         fun cleanEdgeLabel(raw: String): String =
             raw.uppercase(java.util.Locale.ROOT).filter { it in ' '..'~' }.trim().take(EDGE_LABEL_MAX)
 
+        /** The UI accepts full-width keyboard forms of printable ASCII, but the file format
+         * and renderer remain unchanged. Do not trim the next word's leading separator. */
+        internal fun draftEdgeLabel(raw: String): String = buildString {
+            for (c in raw) append(
+                when (c) {
+                    '\u3000' -> ' '
+                    in '\uFF01'..'\uFF5E' -> c - 0xFEE0
+                    else -> c
+                },
+            )
+        }.uppercase(java.util.Locale.ROOT).filter { it in ' '..'~' }.trimStart().take(EDGE_LABEL_MAX)
+
+        /** Keep the UTF-16 storage bound without cutting a supplementary CJK
+         * character or emoji in half. Preserve spaces while a user is typing. */
+        internal fun draftCaption(raw: String): String = buildString {
+            var i = 0
+            while (i < raw.length && length < CAPTION_MAX) {
+                val c = raw[i++]
+                when {
+                    c.isHighSurrogate() -> if (i < raw.length && raw[i].isLowSurrogate()) {
+                        if (length + 2 > CAPTION_MAX) break
+                        append(c)
+                        append(raw[i++])
+                    }
+                    c.isLowSurrogate() -> continue
+                    c == '\r' || c == '\n' -> append(' ')
+                    else -> append(c)
+                }
+            }
+        }
+
         /** A custom caption as kept: one line, trimmed and capped. */
         fun cleanCaption(raw: String): String =
-            raw.replace(Regex("\\s+"), " ").trim().take(CAPTION_MAX)
+            draftCaption(raw.replace(Regex("\\s+"), " ").trim())
 
         /** Lenient: a missing object, key or unknown name falls back to the default. */
         fun fromJson(json: JSONObject?): FrameLook {

@@ -342,7 +342,9 @@ internal fun SimulationSection(
                 OutlinedButton(
                     onClick = onOpenFilmCurves,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.editor_sim_view_film_curves)) }
+                ) {
+                    Text(stringResource(if (s.filmicLc) R.string.curve_source_lc else R.string.editor_sim_view_film_curves))
+                }
             }
             SimPart.EXPOSURE -> {
                 // Camera exposure, the first thing a photographer reaches for: Edit opens on it.

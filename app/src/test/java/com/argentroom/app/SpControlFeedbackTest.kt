@@ -2,10 +2,19 @@
 package com.argentroom.app
 
 import com.argentroom.app.silverphase.SpControlFeedback
+import com.argentroom.app.silverphase.formatFixed
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SpControlFeedbackTest {
+    @Test fun rulerDoesNotAnnounceAChangeOfSignAtRoundedZero() {
+        assertEquals("0.00", formatFixed(-0.0, 2))
+        assertEquals("0.00", formatFixed(-.00499, 2))
+        assertEquals("-0.01", formatFixed(-.005, 2))
+        assertEquals("0", formatFixed(-.42, 0))
+        assertEquals("-0.004", formatFixed(-.004, 3))
+    }
+
     @Test fun rulerCueTracksInteractionNotEveryTick() {
         fun cue(v: Double, editing: Boolean = false, enabled: Boolean = true) =
             SpControlFeedback.mark(v, 4.0, 0.1, editing, enabled)

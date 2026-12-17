@@ -70,6 +70,52 @@ can have different eligible sets. For example, the +7.2° paired result for
 Altitude D uses 3/19, whereas the unpaired +30.7° in the main table uses 18/19.
 No source reflectance tables are included in this strip.
 
+#### 口袋色卡 · Reading this in the editor
+
+在胶片感光曲线中展开「绿色对照」。点上面的五格之一，下面四行会并排显示同一个输入与各自输出，附 sRGB8 值。下方独立的色相统计**不会**跟着取样框变动。负片使用标题标注的固定印片；反转片直扫。它不会读取当前照片、切换模式，或把自定义滤色、相纸、徕卡仿色等编辑叠到样本上。黑白材料和相纸没有这张彩色色卡。
+
+The inspector compares four paths on the **same** synthetic input. The first
+half of each split tile is the input, the second half the model output. No
+transition interpolates the sample values. Use the two printed sRGB8 codes
+rather than sampling a screenshot, particularly on a wide-gamut screen.
+
+**共同样本**适合比较同一款胶片的四种显色。**各自样本**只描述每种显色自己还原的绿色，不用来排名。例如 C200 均衡显色的共同样本是 13 个，中位数 −2.7°；只按均衡自己的有效样本统计有 18 个，中位数 +2.0°。色相从负变正，是因为多算了五个色样，并不是胶片改色。两个统计范围相同时不显示切换按钮。
+
+The signed plots use **one fixed scale per film** in both views: centred
+on zero, at least ±30°, extended to the next whole degree when needed.
+
+* **Shared set** (default): the same greens must survive all four paths
+  **and two diagnostic steps** (knee, XY + knee). Compare paths on these.
+* **Per path**: keep every usable green on each path separately. The sets
+  may differ; do not rank the paths by these numbers. For C200 Balanced,
+  the median goes from −2.7° (13 greens) to +2.0° (18) without changing
+  any output pixel. When every set is identical, no switch is shown.
+
+Both views use signed CIELCh hue differences from the input. An eligible
+patch has no sRGB channel at or beyond either limit on input or output,
+and C* ≥ 5 on both. A row's limit count considers outputs on all 19 patches;
+it need not equal 19 minus the number used. A median needs three or more.
+This is not a roll measurement, a preview of your edits or a recommendation.
+
+After reviewing both [paired](data/stock-chips.csv) and [per-path](data/colour-audit.csv)
+native exports, check their EDR-off routes, sample counts and boundary counts
+before changing either digest. On identical sets the packer checks that the
+two tables agree within their rounding precision and keeps the five-decimal
+value. Update the reviewed fixture digests in
+`tools/quality/stock_pocket.py` **and** `GreenProofs.kt`. The tool also pins
+the film/print hashes, print filters, upsampling table and fitted observer
+inputs. Changed renderer code still needs a fresh native export; hashes of
+data files cannot certify an implementation. With the reviewed inputs in
+place, use `python3 tools/quality/stock_pocket.py --write` to pack the table,
+or omit `--write` to verify it. Run `python3 tools/quality/test_stock_pocket.py`
+to compare every path and exercise stale data. With the scientific environment
+below, use `python3 tools/quality/stock_pocket.py --verify-native` to regenerate
+the matched and per-path statistics from **the same** probe outputs, including
+the two diagnostics. This does not replace the full spectral and EDR audit.
+If either profile in a pair
+has changed, the inspector hides the strip instead of substituting a new
+print or changing the user's recipe.
+
 ### Scene light, camera exposure and print brightness are separate
 
 Changing the camera EV while the print link is on kept the 18% card within
@@ -475,7 +521,7 @@ A separate [GPU gate](../engine/spektra-core/src/main/cpp/gpu/tests/test_colour_
 checks the stages that actually ran, not just the requested backend. On
 Linux llvmpipe (Mesa 25.0.7, Khronos validation and synchronization checks),
 14 material/intent combinations each ran in Exact, Fast and native preview
-under **both** O2 and shipping math (O3, fast math without finite-only
+under **both** host O2 and the O3 stress profile (fast math without finite-only
 assumptions). These include 800T, Altitude D, Nocturne T, Portra 400
 alternating between Ultra and Lumen with and without EDR in the same warm
 engine, and the two direct-slide pairs, K64 / Prism and K25 / Quartz.

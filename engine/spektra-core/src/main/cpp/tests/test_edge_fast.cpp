@@ -168,6 +168,104 @@ void exact_headroom(spk_engine* engine) {
     spk_set_band_render_limits(0, 0);
 }
 
+// Frame after rotating and selecting a 1:1 gate on a portrait. Keep the
+// brightest patch outside the crop, to catch metering or headroom mistakes.
+void crop_rows(spk_engine* engine) {
+    constexpr int width = 576, height = 768;
+    std::vector<float> pixels(width * height * 3);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const int dx = x - 317, dy = y - 260;
+            const float value = y < 38 ? 32.f : x < 92 ? .18f :
+                dx * dx + dy * dy < 900 ? 1.f : x < 482 ? .001f : ((x + y) % 8) * .04f;
+            for (int c = 0; c < 3; ++c) pixels[(y * width + x) * 3 + c] = value;
+        }
+    }
+    spk_image in{pixels.data(), width, height, SPK_CS_PROPHOTO};
+    spk_params p{};
+    p.film_profile = "cinestill_800t";
+    p.print_profile = "kodak_2383";
+    spk_default_params(&p);
+    p.disable_buffer_memos = p.fast_render = p.extended_dynamic_range = 1;
+    p.glare_active = p.print_glare_active = p.allow_gpu_scan = 0;
+    p.halation_active = 1;
+    p.halation_headroom_ev = 4;
+    p.halation_boost_ev = .6f;
+    p.film_format_mm = 35;
+    p.crop = 1;
+    p.crop_center[0] = .5f;
+    p.crop_center[1] = .4375f;
+    p.crop_size[0] = p.crop_size[1] = .75f;
+    auto render = [&](Output& out) {
+        check(spk_simulate(engine, &in, &p, &out) == SPK_OK && out.data, "crop simulate");
+        return spk::stage_timing_snapshot().edge;
+    };
+    for (int grain : {0, 1}) {
+        p.grain_active = grain;
+        p.gpu_export = grain ? SPK_GPU_EXPORT_FAST_NOISE : SPK_GPU_EXPORT_OFF;
+        Output whole, narrow, shared;
+        if (!grain) {
+            spk_set_band_render_limits(0, 0);
+            render(whole);
+        }
+        spk_set_band_render_limits(1, 166000);
+        spk_set_whole_frame_pixel_limit(1);
+        check(!render(narrow).shared, "small device refuses contiguous crop");
+        spk_set_whole_frame_pixel_limit(0);
+        const auto start = spk_band_render_bands();
+        const auto work = render(shared);
+        const auto count = spk_band_render_bands() - start;
+        const double delta = grain ? 0. : compare(whole, shared);
+        const double legacy = compare(narrow, shared);
+        std::printf("Contiguous crop grain=%d shape %d x %d, bands=%llu shared=%d whole=%g narrow=%g\n",
+                    grain, shared.width, shared.height, static_cast<unsigned long long>(count),
+                    int(work.shared), delta, legacy);
+        check(shared.width == width && shared.height == width, "1:1 row geometry");
+        check(count >= 4 && work.shared == 1, "one exposure on complete rows");
+        check(delta < .002 && legacy < .002, "cropped Fast parity");
+    }
+    // A very bright strip remains outside the cut. Test an interior crop
+    // then a bottom/right-aligned crop ending at the last input sample.
+    // An odd pitch also exercises mid-row parallel chunk boundaries.
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < 10; ++x)
+            pixels[(y * width + x) * 3] = 80.f;
+    const auto input_copy = pixels;
+    p.auto_exposure = 1;
+    for (int grain : {0, 1}) {
+        const int cut = grain ? 551 : 539;
+        p.crop_size[0] = float(cut) / height;
+        p.crop_size[1] = 575.f / height;
+        p.crop_center[0] = grain ? .75f : .51f;
+        p.crop_center[1] = grain ? .75f : .48f;
+        p.grain_active = grain;
+        p.gpu_export = grain ? SPK_GPU_EXPORT_FAST_NOISE : SPK_GPU_EXPORT_OFF;
+        p.scene_latitude_active = grain;
+        Output whole, narrow, shared;
+        if (!grain) {
+            spk_set_band_render_limits(0, 0);
+            render(whole);
+        }
+        spk_set_band_render_limits(1, 166000);
+        spk_set_whole_frame_pixel_limit(1);
+        check(!render(narrow).shared, "column crop still honors the input memory cap");
+        spk_set_whole_frame_pixel_limit(0);
+        const auto start = spk_band_render_bands();
+        const auto work = render(shared);
+        const auto count = spk_band_render_bands() - start;
+        const double delta = grain ? 0. : compare(whole, shared);
+        const double legacy = compare(narrow, shared);
+        std::printf("Strided crop grain=%d shape %d x %d, bands=%llu shared=%d whole=%g narrow=%g\n",
+                    grain, shared.width, shared.height, static_cast<unsigned long long>(count),
+                    int(work.shared), delta, legacy);
+        check(shared.width == cut && shared.height == 575, "off-axis crop geometry");
+        check(count >= 4 && work.shared == 1, "one exposure on selected columns");
+        check(delta < .002 && legacy < .002, "strided crop Fast parity");
+        check(input_copy == pixels, "crop never overwrites its source");
+    }
+    spk_set_band_render_limits(0, 0);
+}
+
 // Without a physical gate, a +4 EV print still needs the real 800T PSF.
 // Only exposure is shared, not the output. Compare the old low-cap pass,
 // the whole-frame reference and a retry after cancellation.
@@ -371,6 +469,7 @@ int main(int argc, char** argv) {
         }
     }
     plain_print(engine, {pixels.data(), w, h, SPK_CS_PROPHOTO});
+    crop_rows(engine);
     edge(engine, {pixels.data(), w, h, SPK_CS_PROPHOTO}, "120_645");
     edge(engine, {pixels.data(), h, w, SPK_CS_PROPHOTO}, "135");
     spk_engine_destroy(engine);

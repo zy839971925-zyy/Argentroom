@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_edge_cap">Côté long ≤ %1$d px</string>
+    <string name="export_edge_empty">Vide, le champ conserve la pleine taille. Saisissez %1$d–%2$d px pour limiter la sortie.</string>
+    <string name="export_edge_after_render">Côté long en sortie : %1$d px au maximum, sans limiter la taille de traitement. Lors d’un nouveau rendu, la réduction suit la simulation du film.</string>
+</resources>

@@ -4,8 +4,8 @@
 #
 #   tools/perf_lab/build_fft_conv_device_bench.sh [/path/to/ndk] [outdir]
 #
-# Built at the SHIPPING release flags, because a number measured at -O2 does not
-# describe the APK (-ffast-math reassociates; see docs/research/perf-lab.md 14).
+# Standalone fast-math stress build, not a read of the Android release variant.
+# Check the actual optimization separately; -ffast-math can reassociate.
 # Statically linked libc++ so the binary runs from /data/local/tmp with no
 # libc++_shared.so pushed beside it.
 set -euo pipefail

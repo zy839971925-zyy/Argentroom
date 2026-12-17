@@ -18,6 +18,7 @@
  */
 package com.argentroom.app.library
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.look.*
@@ -220,8 +221,10 @@ internal fun FolderStrip(model: FolderStripModel, modifier: Modifier = Modifier)
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = folderStripScrollTarget(model.currentIndex),
     )
+    val reduce = LocalSpReduceMotion.current
     LaunchedEffect(model.currentIndex) {
-        listState.animateScrollToItem(folderStripScrollTarget(model.currentIndex))
+        val target = folderStripScrollTarget(model.currentIndex)
+        if (reduce) listState.scrollToItem(target) else listState.animateScrollToItem(target)
     }
     LazyRow(
         state = listState,

@@ -33,4 +33,13 @@
     <string name="camera_drive_frame_square">元画像を残して正方形に現像</string>
     <string name="camera_drive_square_hint">正方形に現像 · 元画像はそのまま</string>
     <string name="camera_drive_full_hint">フルフレーム</string>
+    <string name="camera_drive_lc">ライカ風</string>
+    <string name="camera_drive_lc_off">コミュニティの色調をオフにしました</string>
+    <string name="camera_drive_lc_srgb">オフのままです · 設定で出力を sRGB に変更してください。</string>
+    <string name="camera_drive_lc_on">現像時のみ適用 · 非公式の 8 ビット sRGB ルック</string>
+    <string name="camera_drive_zoom_roll">ズーム · 目盛りをタップまたはスライド</string>
+    <string name="camera_drive_camera_thumb">撮影サムネイル</string>
+    <string name="camera_drive_print_thumb">現像サムネイル</string>
+    <string name="camera_drive_inspect">直近の写真をプレビュー</string>
+    <string name="camera_drive_inspect_hint">サムネイルを長押しで確認</string>
 </resources>

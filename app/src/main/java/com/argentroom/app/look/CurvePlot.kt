@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.argentroom.app.look
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -41,7 +42,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.LocalSpReduceMotion
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpMotion
 import java.text.NumberFormat
 import kotlin.math.pow
@@ -108,7 +107,7 @@ internal fun CurvePlot(
     val rule = MaterialTheme.colorScheme.outlineVariant
     val readout = MaterialTheme.colorScheme.primary
     val background = MaterialTheme.colorScheme.surface
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val selected = cursor.intValue.coerceIn(x.indices)
     val wavelength = kind != PlotKind.CHARACTERISTIC
     val anchors = remember(inferredViolet) {
@@ -168,7 +167,7 @@ internal fun CurvePlot(
     fun choose(index: Int): Boolean {
         if (index !in x.indices || index == cursor.intValue) return false
         cursor.intValue = index
-        if (wavelength && anchors.any { x[index] == it.toFloat() }) SpHaptics.tick(view, major = true)
+        if (wavelength && anchors.any { x[index] == it.toFloat() }) studioTouch.tick(major = true)
         return true
     }
 
@@ -216,12 +215,12 @@ internal fun CurvePlot(
                                     else -> false
                                 }
                             }.focusable()
-                            .pointerInput(x, cursor, view) {
+                            .pointerInput(x, cursor, studioTouch) {
                                 detectTapGestures { p ->
                                     if (size.width > 0) choose(nearestCurvePoint(x, lowest + p.x / size.width * range))
                                 }
                             }
-                            .pointerInput(x, cursor, view) {
+                            .pointerInput(x, cursor, studioTouch) {
                                 fun seek(p: Offset) {
                                     if (size.width > 0) choose(nearestCurvePoint(x, lowest + p.x / size.width * range))
                                 }

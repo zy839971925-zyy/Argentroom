@@ -35,6 +35,11 @@ import com.argentroom.app.editor.CURRENT_PLATE
 import com.argentroom.app.editor.EditorWorkspace
 import com.argentroom.app.editor.LocalEditorWorkspace
 import com.argentroom.app.look.Presets
+import com.argentroom.app.look.LcPreset
+import com.argentroom.app.look.BuiltInPreset
+import com.argentroom.app.look.BuiltInPresets
+import com.argentroom.engine.ColorSpace
+import com.argentroom.engine.SimResult
 import com.argentroom.app.look.CONTACT_FRAME_LIMIT
 import com.argentroom.app.look.LiveContact
 import com.argentroom.app.look.FilmEdgeCapture
@@ -263,6 +268,11 @@ class SpMaterialBrowserUiTest {
         compose.runOnIdle { state.filmProfile = "kodak_portra_400" }
         inspectFilm()
         assertEquals("kodak_portra_400", profileIds.last())
+        // A legacy look may be layered on any film; curves always describe its base.
+        compose.runOnIdle { state.filmicLc = true }
+        label(R.string.editor_sim_view_film_curves).assertDoesNotExist()
+        label(R.string.curve_source_lc).performScrollTo().performClick()
+        assertEquals("kodak_portra_400", profileIds.last())
     }
 
     // Optional local visual inspection. The regression itself needs no photo, files or network.
@@ -325,6 +335,43 @@ class SpMaterialBrowserUiTest {
         assertEquals(before, host.state.snapshot())
     }
 
+    /** The benchmark must not operate an unrelated ruler left open by an earlier visit. */
+    private fun exerciseBenchmarkControls() {
+        fun control() = compose.onNodeWithTag("ar_film_grain_strength")
+        val before = host.state.snapshot()
+        val prior = host.state.grainAmount
+        val enabled = host.state.grainActive
+        compose.onNodeWithTag("ar_editor_export").assertContentDescriptionEquals(app.getString(R.string.sp_export))
+        action(R.string.sp_stage_camera).performClick().assertIsSelected()
+        control().assertDoesNotExist()
+        action(R.string.sp_stage_film).performClick().assertIsSelected()
+        compose.onNodeWithTag("ar_film_panel").assertIsDisplayed()
+        compose.onNode(hasText(app.getString(R.string.sp_grain)) and
+            hasAnyAncestor(hasTestTag("ar_film_sections"))).performScrollTo().performClick()
+        val flag = action(R.string.sp_grain)
+        if (!enabled) flag.performScrollTo().performClick()
+        flag.assertIsOn()
+        val target = if (prior == .75f) 1f else .75f
+        fun setStrength(value: Float) {
+            control().performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .assertContentDescriptionEquals(app.getString(R.string.sp_grain_strength))
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(value) }
+            compose.runOnIdle { assertEquals(value, host.state.grainAmount, .0001f) }
+            compose.onNodeWithTag("ar_film_grain_strength_value")
+                .assertTextEquals(String.format(java.util.Locale.US, "%.2f", value))
+        }
+        setStrength(target)
+        setStrength(prior)
+        if (!enabled) flag.performScrollTo().performClick()
+        // Return via the real navigator as well: the hidden Pro stage is
+        // separate from the edit snapshot checked below. The original desk
+        // flow must still remember Development through the next Simple visit.
+        action(R.string.sp_stage_film).assertIsSelected()
+        action(R.string.sp_stage_development).performClick().assertIsSelected()
+        control().assertDoesNotExist()
+        compose.runOnIdle { assertEquals(before, host.state.snapshot()) }
+    }
+
     private fun runPhoneDesk(font: Float, name: String) {
         val simple = mutableStateOf(true)
         val cursor = mutableStateOf<SpStage?>(SpStage.DEVELOPMENT)
@@ -370,9 +417,16 @@ class SpMaterialBrowserUiTest {
         compose.onNodeWithTag("test.canvas").assertIsDisplayed()
         inspectDesk(name, "simple")
         if (font == 1f) {
+            // The 800T first-light choices must not open half outside the
+            // scroll viewport. Do not call performScrollTo before measuring.
+            listOf(R.string.sp_800t_ev_recorded, R.string.sp_800t_ev_soft, R.string.sp_800t_ev_default).forEach { id ->
+                val station = label(id).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue("Truncated headroom target: $station", station.height >= 47f)
+            }
             action(R.string.desk_use_pro).assertIsDisplayed().performClick()
             action(R.string.sp_stage_development).assertIsSelected()
             inspectDesk(name, "pro")
+            if (name == "phone") exerciseBenchmarkControls()
             action(R.string.desk_use_simple).assertIsDisplayed().performClick()
         } else {
             // A 320dp screen at 165% font gets a dedicated status-row
@@ -396,6 +450,13 @@ class SpMaterialBrowserUiTest {
         tile("lab_altitude_d").assertIsDisplayed()
             .assert(hasContentDescription(app.getString(R.string.lab_grade_c), substring = true))
             .assert(hasContentDescription(app.getString(R.string.sp_daylight), substring = true))
+        // This assertion deliberately precedes a tap or any scroll: a partly
+        // visible tile passes assertIsDisplayed() even with the grade cut off.
+        val first = tile("lab_altitude_d").fetchSemanticsNode()
+        assertTrue(
+            "First LAB card clipped at $name: ${first.boundsInRoot} vs ${first.size}",
+            first.boundsInRoot.height + 1f >= first.size.height,
+        )
         compose.runOnIdle {
             assertEquals(SpStage.DEVELOPMENT, cursor.value)
             assertEquals(false, materials.value)
@@ -646,23 +707,127 @@ class SpMaterialBrowserUiTest {
         paper.assertDoesNotExist()
     }
 
-    @Test fun communityDisplayLookIsOptInAndCanAlwaysBeTurnedBackOff() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onePresetInLabReplacesTheStockAndNeverSticksToTheNextStock() {
         val s = host.state
-        s.outputColorSpace = com.argentroom.engine.ColorSpace.SRGB
+        s.outputColorSpace = ColorSpace.SRGB
         s.savingCctfEncoding = true
+        s.exposureCompensationEv = .45f
+        s.digitalIntermediate = true
+        screen { SpMaterialList(host, false, memory, true) }
+        compose.onNodeWithTag("materials.lab").performClick()
+        val lc = tile(LcPreset.CARD)
+        lc.assertIsDisplayed().assertIsNotSelected()
+            .assert(hasContentDescription(app.getString(R.string.lab_lc_recipe), substring = true))
+        compose.onNodeWithTag("favorite." + LcPreset.CARD).performClick()
+        compose.runOnIdle { assertTrue(host.picks.isEmpty()) }
+        lc.performClick().assertIsSelected()
+        inspectDesk("lc", "picker")
+        compose.runOnIdle {
+            assertEquals(listOf(LcPreset.BASE), host.picks)
+            assertTrue(LcPreset.selected(s))
+            assertEquals(.45f, s.exposureCompensationEv, 0f)
+            assertFalse(s.digitalIntermediate)
+            assertEquals(LcPreset.CARD, memory.recent.first())
+            assertTrue(LcPreset.CARD in memory.favorites)
+            val saved = Presets.toJsonString(s)
+            assertFalse(saved.contains(LcPreset.CARD))
+            val restored = ParamsState()
+            Presets.decode(org.json.JSONObject(saved), restored)
+            assertTrue(LcPreset.selected(restored))
+        }
+        tile("lab_altitude_d").performClick()
+        compose.runOnIdle {
+            assertFalse(s.filmicLc)
+            assertEquals("lab_altitude_d", s.filmProfile)
+        }
+    }
+
+    @Test fun presetIsSearchableDisabledInWideGamutAndDoesNotAppearAmongPapers() {
+        val s = host.state
+        s.outputColorSpace = ColorSpace.REC2020
+        val before = s.snapshot()
+        val paper = mutableStateOf(false)
+        screen { SpMaterialList(host, paper.value, memory, true) }
+        action(R.string.sp_search_materials).performClick()
+        val field = compose.onNode(hasSetTextAction())
+        for (query in listOf("LC", "Leica", "徕卡仿色", "徕卡仿色预设", "实验室LC")) {
+            field.performTextReplacement(query)
+            tile(LcPreset.CARD).assertIsDisplayed().assertIsNotEnabled()
+        }
+        compose.runOnIdle {
+            assertEquals(before, s.snapshot())
+            paper.value = true
+        }
+        tile(LcPreset.CARD).assertDoesNotExist()
+    }
+
+    @Test fun inheritedLookOnAnotherFilmCanBeRemovedWithoutReplacingItsRecipe() {
+        val s = host.state
+        s.filmicLc = true
+        s.outputColorSpace = ColorSpace.REC2020
         val before = s.toParams()
         inspect(SpStage.OUTPUT)
-        val toggle = action(R.string.lab_filmic)
-        toggle.performScrollTo().assertIsOff().performClick()
-        compose.runOnIdle {
-            assertTrue(s.filmicLc)
-            assertEquals(before, s.toParams())
-            s.outputColorSpace = com.argentroom.engine.ColorSpace.REC2020
-        }
         label(R.string.lab_filmic_inactive).performScrollTo().assertIsDisplayed()
-        toggle.performScrollTo().assertIsOn().performClick()
-        compose.runOnIdle { assertFalse(s.filmicLc) }
-        toggle.assertIsOff().assertIsNotEnabled()
+        label(R.string.lab_remove_lc).performScrollTo().performClick()
+        compose.runOnIdle {
+            assertFalse(s.filmicLc)
+            assertEquals(before, s.toParams())
+        }
+        label(R.string.lab_remove_lc).assertDoesNotExist()
+        action(R.string.lab_filmic).assertDoesNotExist()
+    }
+
+    @Test fun plainStockUnderAPresetIsStillSelectableAndBuiltInResetsTheLook() {
+        val s = host.state
+        s.filmProfile = LcPreset.BASE
+        s.scanFilm = true
+        s.filmicLc = true
+        screen { SpMaterialList(host, false, memory, true) }
+        action(R.string.sp_search_materials).performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("provia 100f")
+        tile(LcPreset.BASE).assertIsNotSelected().performClick().assertIsSelected()
+        compose.runOnIdle {
+            assertFalse(s.filmicLc)
+            assertEquals(LcPreset.BASE, s.filmProfile)
+            s.filmicLc = true
+            val patch = org.json.JSONObject().put("filmProfile", LcPreset.BASE)
+            BuiltInPresets.apply(BuiltInPreset("standard", "Standard", "slide", "", patch), s)
+            assertFalse(s.filmicLc)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun presetAndPlainProviaProofsShareAScanButNotTheirDisplayGrade() {
+        val s = host.state
+        s.filmicLc = true // an inherited combination, not a reason to tint every preview
+        s.outputColorSpace = ColorSpace.SRGB
+        s.savingCctfEncoding = true
+        val before = s.snapshot()
+        val session = editorStockSession(app, s, true, "proof", "proof") { null }
+        val preset = session.paramsFor(LcPreset.CARD)
+        assertEquals(LcPreset.BASE, preset.filmProfile)
+        assertTrue(preset.io.scanFilm)
+        assertFalse(preset.io.digitalIntermediate)
+        assertEquals(preset, session.paramsFor(LcPreset.BASE))
+        fun pixels(key: String): ByteArray {
+            val data = ByteBuffer.allocateDirect(32 * 12).order(ByteOrder.nativeOrder())
+            val floats = data.asFloatBuffer()
+            for (i in 0 until 96) floats.put((i / 3 + .5f) / 32f)
+            return SimResult.fromExternalBuffer(data, 32, 1, ColorSpace.SRGB) {}.use {
+                val image = session.finishFor(key)(it)
+                ByteBuffer.allocate(image.byteCount).also { out -> image.copyPixelsToBuffer(out) }.array()
+            }
+        }
+        val plain = pixels(LcPreset.BASE)
+        val look = pixels(LcPreset.CARD)
+        assertFalse(plain.contentEquals(look))
+        assertArrayEquals(plain, pixels("cinestill_800t"))
+        assertEquals(before, s.snapshot())
+        s.filmicLc = false
+        assertArrayEquals(look, pixels(LcPreset.CARD))
     }
 
     @Test fun printLinkFlagPreservesExposureSettingsAndDisappearsOnBypass() {
@@ -826,7 +991,9 @@ class SpMaterialBrowserUiTest {
         assertTrue(sheet.closed())
     }
 
-    @Test fun lightBracketKeepsTheMeterAndHalationUntilTheAbsoluteValueIsAccepted() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun lightBracketKeepsTheMeterAndHalationUntilTheAbsoluteValueIsAccepted() {
         val sheet = SampleSheet()
         val rev = Any()
         val state = host.state
@@ -1339,6 +1506,43 @@ class SpMaterialBrowserUiTest {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+    fun adjacentCartonsInThePickerKeepTheirOwnRecipeAndTheirRealName() {
+        host.state.filmProfile = "fujifilm_200"
+        screen { SpMaterialList(host, false, memory, true) }
+        tile("fujifilm_200").assertIsDisplayed().assertIsSelected()
+        tile("fujifilm_400").assertIsDisplayed().assertIsNotSelected()
+        tile("fujifilm_64t_type_ii").assertIsDisplayed()
+        inspectDesk("carton", "picker")
+        tile("fujifilm_400").performClick().assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(listOf("fujifilm_400"), host.picks)
+            assertEquals("fujifilm_400", host.state.filmProfile)
+        }
+        action(R.string.studio_list_view).performClick()
+        tile("fujifilm_400").assertIsDisplayed().assertIsSelected()
+        inspectDesk("carton", "list")
+    }
+
+    @Test fun joinedWordsCanDistinguishPrintFilmFromPaperInTheActualTray() {
+        val original = host.state.snapshot()
+        screen { SpMaterialList(host, true, memory, true) }
+        action(R.string.sp_search_materials).performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("柯达电影正片")
+        tile("kodak_2383").assertIsDisplayed()
+        tile("kodak_ultra_endura").assertDoesNotExist()
+        field.performTextReplacement("柯达相纸")
+        tile("kodak_2383").assertDoesNotExist()
+        tile("kodak_portra_endura").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(original, host.state.snapshot())
+            assertTrue(host.picks.isEmpty())
+        }
+    }
+
     @Test fun favoritesSearchAndViewStyleAreNotEdits() {
         screen { SpMaterialList(host, false, memory, true) }
         val sheet = compose.onNodeWithTag("materials.contact-sheet")
@@ -1365,6 +1569,13 @@ class SpMaterialBrowserUiTest {
         action(R.string.sp_search_materials).performClick()
         val field = compose.onNode(hasSetTextAction())
         field.performTextInput("钨光 500")
+        tile("kodak_vision3_500t").assertIsDisplayed()
+        field.performTextReplacement("实验室石英25")
+        tile("lab_quartz_25").assertIsDisplayed()
+        tile(LcPreset.CARD).assertDoesNotExist()
+        field.performTextReplacement("灯光800T")
+        tile("cinestill_800t").assertIsSelected()
+        field.performTextReplacement("柯达电影负片５００Ｔ")
         tile("kodak_vision3_500t").assertIsDisplayed()
         tile("cinestill_800t").assertDoesNotExist()
         assertTrue(host.picks.isEmpty())

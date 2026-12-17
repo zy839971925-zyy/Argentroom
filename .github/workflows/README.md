@@ -23,8 +23,7 @@ need review together with the [source checks](../../tools/ci/source_checks.sh).
 - An upload receipt includes the source commit, workflow run, attempt, artifact ID and digest.
   Re-run **all** jobs after a failed release. A partial re-run must not reuse older receipts.
 - The signing job never runs Gradle. It checks the production certificate, aligns the candidate
-  and verifies the exact installed base APK against the signed artifact. The x86_64 emulator is a
-  compatibility check, not a measurement of ARM64 performance.
+  and verifies the exact installed base APK against the signed artifact. The API 35 guest must advertise ARM64 and actually install/run the ARM64 build over the pinned previous official APK. A native-bridge run is a compatibility check, not a measurement of ARM64 phone performance.
 - Public Release assets are limited to the app APK, LibRaw source/relink bundle, two SPDX
   documents and a checksum list. Do not put device logs, instrumentation, signing files or
   debugging symbols in the public Release. Workflow artifacts in a public repository can also
@@ -36,7 +35,7 @@ need review together with the [source checks](../../tools/ci/source_checks.sh).
 The candidate, attestation and Android smoke steps adapt
 [Spektrafilm for Android at bb53c80](https://github.com/thetechgeekko/Spektrafilm-android/tree/bb53c80ab81f6f1d885ff613f4218f83c6c87f65/.github/workflows)
 by Akshay Sharma (GPLv3). Argentroom keeps its own identity and release history, removes automatic
-tag publishing, checks both shipping ABIs, qualifies software Vulkan and separates the signing
+tag publishing, checks the shipping ARM64 ABI, qualifies software Vulkan and separates the signing
 and publishing environments. The CI workflow is scoped to checked-in deterministic tests and
 source integrity; it does not claim parity with every upstream research job.
 

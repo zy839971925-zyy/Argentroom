@@ -13,6 +13,7 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
+import com.argentroom.app.camera.SpCameraStorage
 import com.argentroom.app.source.*
 import android.content.Context
 import android.net.Uri
@@ -163,6 +164,7 @@ internal class EditorSourceAdoption(
                         ref.accessMode == SourceAccessMode.PERSISTED ||
                         SharedSourceCopies.isCopy(ctx, ref.uri) ||
                         AlbumImports.isCopy(ctx, ref.uri) ||
+                        SpCameraStorage.isRetainedReference(ctx, uri) ||
                         PhoneGallery.isReadable(ctx, ref.uri)
                     ) {
                         readyStatus

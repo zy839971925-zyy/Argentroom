@@ -19,6 +19,7 @@
  */
 package com.argentroom.app.look
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.*
 import com.argentroom.app.ui.*
 import androidx.compose.foundation.BorderStroke
@@ -119,9 +120,12 @@ internal fun FilmStockStrip(
     val previews = frames.forSource(currentSource)
 
     // A pick from the browser (or Undo) brings that stock into the large slot.
+    val reduce = LocalSpReduceMotion.current
     LaunchedEffect(selectedId) {
         val index = stripSelectedIndex(stocks, selectedId)
-        if (state.currentItem != index) state.animateScrollToItem(index)
+        if (state.currentItem != index) {
+            if (reduce) state.scrollToItem(index) else state.animateScrollToItem(index)
+        }
     }
 
     HorizontalMultiBrowseCarousel(

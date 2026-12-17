@@ -32,4 +32,15 @@
     <string name="studio_camera_saved_private">アプリ内だけに保存しました。サムネイルをタップすると編集できます。</string>
     <string name="studio_camera_recipe_failed">原版はアプリ内に残りましたが、レシピを保存できませんでした。サムネイルをタップして編集できます。</string>
     <string name="studio_camera_original_failed">原版を保存できませんでした。サムネイルをタップして一時ファイルを開いてみてください。</string>
+    <string name="library_sources_add">写真を追加</string>
+    <string name="library_sources_one">1 枚だけ編集</string>
+    <string name="library_sources_many">「%1$s」にまとめて追加</string>
+    <string name="library_sources_in_place">フォルダで表示</string>
+    <string name="library_sources_unavailable">選択画面を開けません。別の方法をお試しください。</string>
+    <string name="studio_feedback">触覚と動き</string>
+    <string name="studio_pulses">触覚フィードバック</string>
+    <string name="studio_pulses_note">システムの設定に応じて、選択時や目盛りの操作時に軽く振動します。</string>
+    <string name="studio_motion">動きを減らす</string>
+    <string name="studio_motion_note">画面の切り替えを簡略化し、撮影・現像の演出を省きます。システムの設定も反映します。</string>
+    <string name="studio_motion_paused">動きを減らしている間は停止します。設定は保持されます。</string>
 </resources>

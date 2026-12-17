@@ -62,7 +62,29 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
     var recipeReady by recipeReadyState
     var preview by previewState
     var status by statusState
-    when (val runtime = exportRuntimeState) {
+    // Compose may still hold A's event while the process is already on B. Do not
+    // adopt it, write a terminal checkpoint or withdraw the current owner's mask.
+    val runtime = exportRuntimeState
+    if (runtime !== ExportWorkRuntime.state.value) return
+    fun retire(runId: Long) {
+        if (exportVm.current.runtimeRunId != runId) return
+        exportVm.onAction(ExportAction.RunDisowned(runId))
+        if (exportPublication?.first == runId) exportPublication = null
+        status = ctx.getString(R.string.editor_status_prev_export_reconciling)
+    }
+    // StateFlow can conflate Running(A) → Finished(A) → Running(B) or Idle.
+    // Only A is displaced. Its storage outcome is unknown, not failure or success.
+    val tracked = exportVm.current.runtimeRunId
+    if (tracked != null) {
+        val observed = when (runtime) {
+            ExportRuntimeState.Idle -> null
+            is ExportRuntimeState.Running -> runtime.runId
+            is ExportRuntimeState.Finished -> runtime.runId
+        }
+        if (observed != null && observed < tracked) return
+        if (observed != tracked) retire(tracked)
+    }
+    when (runtime) {
         ExportRuntimeState.Idle -> {
             if (exportVm.current.phase == EditorExportPhase.RECONCILING) {
                 exportVm.onAction(ExportAction.RuntimeIdle)
@@ -75,7 +97,7 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
             // source and gates only the pixels. A revoked source still remembers its own
             // in-flight run so process-death recovery can reconcile it (ticket #139).
             if (!exportRunOwnedByEditor(runtime.sourceIdentity, exportSourceIdentity)) {
-                exportVm.onAction(ExportAction.RunDisowned(runtime.runId))
+                retire(runtime.runId)
                 return
             }
             if (
@@ -93,12 +115,16 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
         }
         is ExportRuntimeState.Finished -> {
             if (!exportPublicationAuthorized(runtime.sourceIdentity, exportSourceIdentity)) {
+                retire(runtime.runId)
+                // A lingering editor must not consume a different live editor's file.
+                if (runtime.sourceIdentity != exportSourceIdentity &&
+                    ExportSourceIdentityAuthority.isCurrentBinding(runtime.sourceIdentity)
+                ) return
                 val discarded = ExportWorkRuntime.claimFinished(runtime.runId)
                     ?: return
                 recycleUnpublishedExport(discarded)
                 lastHandledExportRun = runtime.runId
-                exportPublication = null
-                exportVm.onAction(ExportAction.RunDisowned(runtime.runId))
+                if (exportPublication?.first == runtime.runId) exportPublication = null
                 return
             }
             if (!recipeReady || sessionCheckpointAction[0] == null) return
@@ -109,7 +135,7 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
             // flush, the replacement UI can restore the terminal marker exactly once.
             when (val pending = runtime.outcome) {
                 is ExportTerminalOutcome.Success -> {
-                    exportVm.onAction(ExportAction.Terminal(EditorExportPhase.SUCCESS))
+                    exportVm.onAction(ExportAction.Terminal(EditorExportPhase.SUCCESS, runtime.runId))
                     status = ctx.getString(R.string.editor_status_saved_to_gallery)
                 }
                 is ExportTerminalOutcome.Failure -> {
@@ -227,31 +253,23 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
                         )
                     } else {
                         exportVm.onAction(ExportAction.SetPhase(EditorExportPhase.FAILURE))
-                        // The cause is in the diagnostics log above; the user gets what
-                        // happened and what to try, with Retry reopening the export sheet.
-                        val cause = outcome.cause
-                        val message = ctx.getString(
-                            when {
-                                cause is ExportSourceChangedException ->
-                                    R.string.editor_msg_export_source_changed
-                                cause is ExportSourceDegradedException && cause.previewOnly ->
-                                    R.string.editor_msg_export_failed_raw_preview
-                                cause is ExportSourceDegradedException ->
-                                    R.string.editor_msg_export_failed_raw_memory
-                                cause is com.argentroom.libraw.RawDecodeException &&
-                                    cause.status == com.argentroom.libraw.DecodeStatus.NO_MEMORY ->
-                                    R.string.editor_msg_export_failed_raw_memory
-                                isMemoryExhaustion(cause) -> R.string.editor_msg_export_failed_memory
-                                cause is UltraHdrAttachmentException -> R.string.editor_msg_export_hdr_failed
-                                else -> R.string.editor_msg_export_failed
-                            },
-                        )
+                        // The cause is in diagnostics. Only offer the sheet when it
+                        // can help: output settings cannot restore a missing original
+                        // or replace an embedded RAW thumbnail with a full decode.
+                        val advice = exportAdvice(outcome.cause)
+                        val offered = exportVm.current
+                        val failedRunId = runtime.runId
+                        val message = ctx.getString(advice.message)
                         status = message
                         messageScope.showEditorMessage(
                             snackbarHost,
                             message,
-                            actionLabel = ctx.getString(R.string.editor_msg_retry),
-                        ) { exportVm.onAction(ExportAction.OpenSheet) }
+                            actionLabel = if (advice.review) ctx.getString(R.string.editor_msg_change_settings) else null,
+                        ) {
+                            if (advice.review && lastHandledExportRun == failedRunId) {
+                                exportVm.reviewExportChoices(exportSourceIdentity, offered)
+                            }
+                        }
                     }
                 }
                 is ExportTerminalOutcome.Cancelled -> {

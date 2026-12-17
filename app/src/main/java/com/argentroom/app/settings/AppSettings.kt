@@ -256,6 +256,14 @@ class AppSettings private constructor(
         get() = StudioStyle.fromKey(store[KEY_STUDIO_STYLE])
         set(v) { store.edit { it[KEY_STUDIO_STYLE] = v.key } }
 
+    override var reduceMotion: Boolean
+        get() = store[KEY_REDUCE_MOTION] ?: false
+        set(v) { store.edit { it[KEY_REDUCE_MOTION] = v } }
+
+    override var hapticsEnabled: Boolean
+        get() = store[KEY_HAPTICS_ENABLED] ?: true
+        set(v) { store.edit { it[KEY_HAPTICS_ENABLED] = v } }
+
     override var reduceTransparency: Boolean
         get() = store[KEY_REDUCE_TRANSPARENCY] ?: false
         set(v) { store.edit { it[KEY_REDUCE_TRANSPARENCY] = v } }
@@ -416,6 +424,8 @@ class AppSettings private constructor(
         // DataStore-only keys: there are no legacy SharedPreferences values to migrate.
         private val KEY_DARKROOM_ANIMATION = booleanPreferencesKey("darkroom_animation")
         private val KEY_STUDIO_STYLE = stringPreferencesKey("studio_style")
+        private val KEY_REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("studio_haptics")
         private val KEY_REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
         private val KEY_THEME = stringPreferencesKey("theme")
         private val KEY_LIBRARY_TREE = stringPreferencesKey("library_tree_uri")

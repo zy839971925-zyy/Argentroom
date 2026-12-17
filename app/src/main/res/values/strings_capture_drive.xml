@@ -33,4 +33,13 @@
     <string name="camera_drive_frame_square">Use a square print and keep the full original</string>
     <string name="camera_drive_square_hint">Square print · full original retained</string>
     <string name="camera_drive_full_hint">Full frame</string>
+    <string name="camera_drive_lc">Leica style</string>
+    <string name="camera_drive_lc_off">Community look off</string>
+    <string name="camera_drive_lc_srgb">Look off · choose sRGB output in Settings first.</string>
+    <string name="camera_drive_lc_on">Applied on development only · unofficial 8-bit sRGB look</string>
+    <string name="camera_drive_zoom_roll">Zoom · tap a mark or slide to adjust</string>
+    <string name="camera_drive_camera_thumb">Camera preview</string>
+    <string name="camera_drive_print_thumb">Print preview</string>
+    <string name="camera_drive_inspect">Preview latest shot</string>
+    <string name="camera_drive_inspect_hint">Hold thumbnail to review</string>
 </resources>

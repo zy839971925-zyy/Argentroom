@@ -2,6 +2,7 @@
 package com.argentroom.app.silverphase
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.max
@@ -52,11 +53,15 @@ internal class PagePull(
             (delta.x / max(threshold, pitch)).coerceIn(-1f, 1f),
             (delta.y / notch).coerceIn(-1f, 1f),
         )
-        if (inside) return PullSample(point, start, false, force)
+        if (inside) return PullSample(point, start, false, force, origin.x)
         val next = when {
-            x != start -> x
-            abs(delta.y) >= threshold -> {
-                val steps = 1 + min(count - 2, ((abs(delta.y) - threshold) / notch).toInt())
+            // Starting on a divider must not turn a vertical pull the other
+            // way because of a pixel of sideways drift. A deliberate sideways
+            // crossing still points directly at a page, including on diagonals.
+            x != start && (abs(delta.x) >= threshold || abs(delta.x) >= abs(delta.y)) -> x
+            abs(delta.y) >= threshold || abs(delta.y) > abs(delta.x) -> {
+                val pastArm = (abs(delta.y) - threshold).coerceAtLeast(0f)
+                val steps = 1 + min(count - 2, (pastArm / notch).toInt())
                 (start + (if (delta.y < 0f) steps else -steps) + count) % count
             }
             else -> {
@@ -64,8 +69,32 @@ internal class PagePull(
                 (start + (if (forward) 1 else -1) + count) % count
             }
         }
-        return PullSample(point, next, true, force)
+        return PullSample(point, next, true, force, origin.x)
     }
 }
 
-internal data class PullSample(val at: Offset, val page: Int, val commit: Boolean, val tension: Offset)
+internal data class PullSample(
+    val at: Offset, val page: Int, val commit: Boolean, val tension: Offset, val homeX: Float,
+)
+
+/** Screen coordinates. As the finger runs out of headroom the badge rounds
+ * the fingertip instead of jumping from above it to below. Keep the chosen
+ * side for the whole gesture, even when the pointer crosses the midline. */
+internal fun pullBadge(
+    root: IntSize, finger: Offset, homeX: Float, badge: Size, rim: Float, gap: Float,
+): Offset? {
+    val w = badge.width
+    val h = badge.height
+    val maxX = root.width - w - rim
+    val maxY = root.height - h - rim
+    if (maxX < rim || maxY < rim) return null
+    val above = finger.y - gap - h
+    val below = finger.y + gap
+    val u = ((rim - above) / (gap + h)).coerceIn(0f, 1f)
+    val t = u * u * (3f - 2f * u)
+    val side = if (homeX <= root.width * .5f) 1f else -1f
+    val arc = side * (w * .5f + gap * .7f) * (4f * t * (1f - t))
+    val x = finger.x - w * .5f + arc
+    val y = max(above, rim) * (1f - t) + below * t
+    return Offset(x.coerceIn(rim, maxX), y.coerceIn(rim, maxY))
+}

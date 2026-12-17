@@ -16,6 +16,27 @@ import kotlin.math.max
 
 /** The Frame tab's styles, width, colour and aspect on top of the original fixed borders. */
 class FrameLookTest {
+    @Test fun fullWidthRollNumbersEnterTheExistingAsciiEdgeFormat() {
+        assertEquals("HK 800T / 12 ", FrameLook.draftEdgeLabel("　Ｈｋ　８００ｔ ／ １２ "))
+        assertEquals("HK 800T / 12", FrameLook.cleanEdgeLabel(FrameLook.draftEdgeLabel("　Ｈｋ　８００ｔ ／ １２ ")))
+        assertEquals("", FrameLook.cleanEdgeLabel("ＨＫ")) // Do not reinterpret an old stored value.
+        assertEquals(FrameLook.EDGE_LABEL_MAX, FrameLook.draftEdgeLabel("８".repeat(50)).length)
+    }
+
+    @Test fun captionLimitCannotLeaveASplitSurrogateInAFileOrLiveDraft() {
+        val prefix = "光".repeat(FrameLook.CAPTION_MAX - 1)
+        val rare = "\uD840\uDC00"
+        val boundary = prefix.dropLast(1) + rare
+        assertEquals(prefix, FrameLook.draftCaption(prefix + rare))
+        assertEquals(boundary, FrameLook.cleanCaption(boundary + "B"))
+        assertEquals("桥影", FrameLook.cleanCaption("桥\uD840影\uDC00"))
+        assertEquals("A ", FrameLook.draftCaption("A "))
+        assertEquals(
+            boundary, FrameLook.fromJson(FrameLook(captionText = boundary).toJson()).captionText,
+        )
+    }
+
+
 
     private val sizes = listOf(3000 to 2000, 2000 to 3000, 1000 to 1000, 37 to 23, 6000 to 1000)
 

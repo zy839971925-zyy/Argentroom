@@ -22,6 +22,10 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -68,6 +72,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.MotionDurationScale
@@ -95,6 +105,13 @@ internal object SpMotion {
     fun <T> easeOut(ms: Int): FiniteAnimationSpec<T> = tween(ms, easing = EaseOut)
     fun <T> easeInOut(ms: Int): FiniteAnimationSpec<T> = tween(ms, easing = EaseInOut)
     fun <T> snap(): FiniteAnimationSpec<T> = tween(0)
+
+    /** Inline help and nested tools open in place without sweeping other rows when reduced. */
+    fun revealPanel(reduce: Boolean): EnterTransition = if (reduce) EnterTransition.None else
+        expandVertically(smooth028(IntSize.VisibilityThreshold)) + fadeIn(easeOut(180))
+
+    fun hidePanel(reduce: Boolean): ExitTransition = if (reduce) ExitTransition.None else
+        fadeOut(easeOut(140)) + shrinkVertically(smooth028(IntSize.VisibilityThreshold))
 
     fun routeTransition(reduce: Boolean, back: Boolean = false, grow: Boolean = false): ContentTransform {
         val fade = if (reduce) REDUCED_FADE_MS else 180
@@ -327,36 +344,75 @@ internal fun spAnimationsOff(ctx: Context): Boolean =
     runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
         .getOrDefault(false)
 
+// Do not change the Activity's View flags, Android haptic settings or
+// animator scale. Other windows (and the OS) have their own policy.
+private val LocalPulseGate = compositionLocalOf<State<Boolean>?> { null }
+
+@Composable
+internal fun StudioFeedback(
+    systemMotionOff: Boolean,
+    reduceMotion: Boolean,
+    hapticsEnabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val enabled = rememberUpdatedState(hapticsEnabled)
+    val platform = LocalHapticFeedback.current
+    val delegate = remember(platform) {
+        object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                if (enabled.value) platform.performHapticFeedback(hapticFeedbackType)
+            }
+        }
+    }
+    CompositionLocalProvider(
+        LocalSpReduceMotion provides (systemMotionOff || reduceMotion),
+        LocalPulseGate provides enabled,
+        LocalHapticFeedback provides delegate,
+        content = content,
+    )
+}
+
+@Composable
+internal fun rememberSpHaptics(): SpHaptics {
+    val view = LocalView.current
+    val enabled = LocalPulseGate.current
+    return remember(view, enabled) { SpHaptics(view, enabled) }
+}
+
 /**
  * ToolTickRuler haptics (UIImpactFeedbackGenerator .light): a major tick at intensity 1.0,
  * a minor tick at 0.6, release at 0.4. Android has no intensity on HapticFeedbackConstants,
  * so the levels map to the closest constants per API level:
  *  - API 34+: major SEGMENT_TICK, minor SEGMENT_FREQUENT_TICK;
- *  - API 30–33: major CLOCK_TICK + minor TEXT_HANDLE_MOVE (lighter);
+ *  - API 27–33: major CLOCK_TICK + minor TEXT_HANDLE_MOVE (lighter);
  *  - below: CLOCK_TICK for both.
  * Release: KEYBOARD_RELEASE (API 27+, the lightest view haptic), else CLOCK_TICK.
  */
-internal object SpHaptics {
-    fun tick(view: View, major: Boolean) {
+internal class SpHaptics(private val view: View, private val enabled: State<Boolean>?) {
+    // No IGNORE_* flags: the platform can always decline a requested pulse.
+    fun emit(constant: Int): Boolean =
+        enabled?.value != false && view.performHapticFeedback(constant)
+
+    fun tick(major: Boolean) {
         val c = when {
             Build.VERSION.SDK_INT >= 34 -> if (major) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
             Build.VERSION.SDK_INT >= 27 -> if (major) HapticFeedbackConstants.CLOCK_TICK else HapticFeedbackConstants.TEXT_HANDLE_MOVE
             else -> HapticFeedbackConstants.CLOCK_TICK
         }
-        view.performHapticFeedback(c)
+        emit(c)
     }
 
-    fun release(view: View) {
+    fun release() {
         // No VIBRATE permission is declared (and none is added), so the 0.4 release uses the
         // lightest view haptic instead of a VibrationEffect composition.
-        view.performHapticFeedback(
+        emit(
             if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.KEYBOARD_RELEASE else HapticFeedbackConstants.CLOCK_TICK,
         )
     }
 
     /** A selection change (stage tab, material) — light. */
-    fun select(view: View) {
-        view.performHapticFeedback(
+    fun select() {
+        emit(
             if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK,
         )
     }

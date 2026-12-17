@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -21,10 +23,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.argentroom.app.silverphase.SpFinderFinish
 import com.argentroom.app.silverphase.SpStyle
+import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -98,32 +103,86 @@ internal fun CaptureCurtain(token: Long, modifier: Modifier) {
     CameraClock(token, CURTAIN_MS) { t -> CurtainDrawing(modifier, t) }
 }
 
-/** Two dark stainless leaves instead of a full-screen white flash. */
+/** Three overlapping vanes per curtain. The brushed finish moves with the
+ * leaves; all gradients live in the draw cache, not the frame callback.
+ * Outside the two moving slabs, the live finder is entirely untouched. */
 @Composable
 internal fun CurtainDrawing(modifier: Modifier, time: () -> Float) {
-    Canvas(modifier) {
-        val t = time()
-        val travel = ease(t, 0f, .32f) * (1f - ease(t, .33f, 1f))
-        val amount = travel * size.height * .5f
-        if (amount < .5f) return@Canvas
-        clipRect {
-            val panel = Size(size.width, amount)
-            val edge = SpStyle.primary.copy(alpha = .23f * travel)
-            drawRect(SpStyle.ink, size = panel, alpha = .94f)
-            drawRect(SpStyle.ink, Offset(0f, size.height - amount), panel, alpha = .94f)
-            for (y in listOf(amount, size.height - amount)) {
-                drawLine(edge, Offset(0f, y), Offset(size.width, y), .8.dp.toPx())
+    Spacer(modifier.drawWithCache {
+        val w = size.width
+        val half = size.height * .5f
+        if (w < 1f || half < 1f) return@drawWithCache onDrawBehind {}
+        val leaf = Size(w, half)
+        val end = Offset(w, half * .55f)
+        val upper = SpFinderFinish.upperLeaf(end)
+        val lower = SpFinderFinish.lowerLeaf(end)
+        val glint = SpFinderFinish.leafEdge(w)
+        val hair = max(1f, .55.dp.toPx())
+        val rim = min(hair, half / 6f)
+        val bevel = SpFinderFinish.leafBevel
+        val shadow = SpFinderFinish.leafShadow
+        onDrawBehind {
+            val t = time()
+            val travel = ease(t, 0f, .32f) * (1f - ease(t, .33f, 1f))
+            val amount = travel * half
+            if (amount < .5f) return@onDrawBehind
+            clipRect {
+                // Draw fixed-size slabs even on the first and last frame.
+                // Sliding a shader is cheaper than rebuilding it for each crop.
+                for (side in 0..1) {
+                    val top = side == 0
+                    translate(top = if (top) amount - half else size.height - amount) {
+                        drawRect(if (top) upper else lower, size = leaf, alpha = .97f)
+                        for (index in 1..2) {
+                            val y = index * half / 3f
+                            drawLine(shadow, Offset(0f, y), Offset(w, y), rim, alpha = .85f)
+                            val lip = if (top) y - rim else y + rim
+                            drawLine(bevel, Offset(0f, lip), Offset(w, lip), rim, alpha = .35f)
+                        }
+                        val edge = if (top) half - rim * .5f else rim * .5f
+                        drawLine(
+                            glint, Offset(0f, edge), Offset(w, edge), rim,
+                            alpha = (if (top) .92f else .42f) * (1f - .84f * ease(travel, .88f, 1f)),
+                        )
+                    }
+                }
+            }
+        }
+    })
+}
+
+private enum class ContactState { PENDING, WAITING, FLYING, RETIRED }
+
+/** Timeout for starting the proof, never for completing an accepted one.
+ * Only the saved JPEG is eligible. A review, the film tray, switching off
+ * motion, or losing the shot retires this token without replay on return. */
+@Composable
+internal fun CaptureContact(
+    token: Long, picture: ImageBitmap?, from: Rect, to: Rect, modifier: Modifier,
+    eligible: Boolean, suppressed: Boolean,
+) {
+    var state by remember(token) {
+        mutableStateOf(if (suppressed) ContactState.RETIRED else ContactState.PENDING)
+    }
+    val ready = picture != null && picture.width > 0 && picture.height > 0 &&
+        from.isFinite && !from.isEmpty && to.isFinite && !to.isEmpty
+    LaunchedEffect(token, eligible, ready, suppressed) {
+        when {
+            state == ContactState.RETIRED -> Unit
+            suppressed -> state = ContactState.RETIRED
+            eligible && ready -> state = ContactState.FLYING
+            state == ContactState.FLYING || state == ContactState.WAITING -> state = ContactState.RETIRED
+            eligible -> {
+                state = ContactState.WAITING
+                delay(1800)
+                state = ContactState.RETIRED
             }
         }
     }
-}
-
-@Composable
-internal fun CaptureContact(
-    token: Long, picture: ImageBitmap, from: Rect, to: Rect, modifier: Modifier,
-) {
-    CameraClock(token, CONTACT_MS) { time ->
-        ContactDrawing(picture, from, to, modifier, time)
+    if (eligible && !suppressed && ready && state == ContactState.FLYING && picture != null) {
+        CameraClock(token, CONTACT_MS) { time ->
+            ContactDrawing(picture, from, to, modifier, time)
+        }
     }
 }
 

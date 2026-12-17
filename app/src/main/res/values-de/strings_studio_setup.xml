@@ -32,4 +32,15 @@
     <string name="studio_camera_saved_private">Nur in der App gespeichert. Zum Bearbeiten auf die Miniatur tippen.</string>
     <string name="studio_camera_recipe_failed">Original in der App erhalten, Rezept nicht gespeichert. Zum Bearbeiten auf die Miniatur tippen.</string>
     <string name="studio_camera_original_failed">Das Original konnte nicht gespeichert werden. Versuche, die temporäre Datei über die Miniatur zu öffnen.</string>
+    <string name="library_sources_add">Fotos hinzufügen</string>
+    <string name="library_sources_one">Ein Bild bearbeiten</string>
+    <string name="library_sources_many">Zu „%1$s“ hinzufügen</string>
+    <string name="library_sources_in_place">Ordner durchsuchen</string>
+    <string name="library_sources_unavailable">Diese Auswahl ist nicht verfügbar. Versuche eine andere Quelle.</string>
+    <string name="studio_feedback">Berührung und Bewegung</string>
+    <string name="studio_pulses">Haptisches Feedback</string>
+    <string name="studio_pulses_note">Spürbare Auswahl und Rastpunkte, wenn die Systemhaptik aktiv ist.</string>
+    <string name="studio_motion">Bewegung reduzieren</string>
+    <string name="studio_motion_note">Weniger Übergänge, keine Aufnahme- oder Entwicklungseffekte. Auch die Systemvorgaben gelten.</string>
+    <string name="studio_motion_paused">Bei reduzierter Bewegung pausiert. Deine Auswahl bleibt gespeichert.</string>
 </resources>

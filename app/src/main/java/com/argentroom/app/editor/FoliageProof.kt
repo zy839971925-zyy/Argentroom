@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -29,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -49,7 +49,6 @@ import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpCatalog
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpEditorHost
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpPaperPhoto
 import com.argentroom.app.silverphase.SpStock
@@ -129,7 +128,7 @@ internal fun FoliageProof(
     val ctx = LocalContext.current
     val pair = FoliageBook.lookup(ctx, state) ?: return
     var open by remember(pair) { mutableStateOf(false) }
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val reduce = LocalSpReduceMotion.current
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -145,7 +144,7 @@ internal fun FoliageProof(
                 .testTag("paper.proof").semantics { stateDescription = disclosure }
                 .spPressable(enabled) {
                     open = !open
-                    SpHaptics.select(view)
+                    studioTouch.select()
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -178,7 +177,7 @@ internal fun FoliageProof(
                                 .spPressable(enabled, role = Role.RadioButton) {
                                     // A late tap must never commit an old film's paper.
                                     if (state.printProfile != stock.id && FoliageBook.lookup(ctx, state) == pair) {
-                                        SpHaptics.select(view)
+                                        studioTouch.select()
                                         onPick(stock)
                                     }
                                 }.padding(horizontal = 12.dp, vertical = 8.dp),

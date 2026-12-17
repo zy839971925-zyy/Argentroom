@@ -145,31 +145,39 @@ internal fun editorStockSession(
             finish.key, edgeNames,
         ),
         source = source,
-        paramsFor = { id ->
+        paramsFor = { key ->
             if (forFilm) {
+                val id = LcPreset.filmFor(key)
                 val print = pairedPrint(id)
                 val p = variants.getValue(filmVariant(id, print) to print)
-                val next = if (id == currentFilm) route else route.changeFilm(
-                    oldPositive, catalog.firstOrNull { it.id == id }?.isPositive == true,
-                )
+                val next = when {
+                    key == LcPreset.CARD -> FilmRoute(scanFilm = true, digitalIntermediate = false)
+                    id == currentFilm -> route
+                    else -> route.changeFilm(oldPositive, catalog.firstOrNull { it.id == id }?.isPositive == true)
+                }
                 val proof = next.proof(p, id, print, STOCK_PREVIEW_EDGE)
                 val name = edgeNames[id]
                 if (name == null) proof else proof.copy(
                     camera = proof.camera.copy(filmEdge = proof.camera.filmEdge.copy(edgeText = name)),
                 )
             } else {
+                val id = key
                 val silver = SilverPrint.isSilverPaper(id)
                 val p = variants.getValue("" to if (silver) id else "")
                 FilmRoute.PRINT.proof(p, currentFilm, id, STOCK_PREVIEW_EDGE)
             }
         },
         toBitmap = finish::bitmap,
+        finishFor = { key ->
+            if (forFilm) ({ result -> finish.filmProof(result, key == LcPreset.CARD) })
+            else finish::bitmap
+        },
         // "Balance to film stock" adapts the decoded photo to the CURRENT film; a
         // tile for another film must show that film's adaptation, as a tap would.
         retarget = if (forFilm) {
             { id ->
                 ProofBalance {
-                    filmBalanceRetarget(filmBalanceFor(ctx, balance, currentFilm), filmBalanceFor(ctx, balance, id))
+                    filmBalanceRetarget(filmBalanceFor(ctx, balance, currentFilm), filmBalanceFor(ctx, balance, LcPreset.filmFor(id)))
                 }
             }
         } else {
@@ -192,10 +200,12 @@ private class StockProofFinish(state: ParamsState) {
     // A late skin detection changes the look even if the user's sliders did not move.
     val key = listOf(cctf, saturation, vibrance, gamut, filmicLc, local, skin?.fingerprint)
 
-    fun bitmap(res: com.argentroom.engine.SimResult) = simResultToBitmapGraded(
+    fun bitmap(res: com.argentroom.engine.SimResult) = filmProof(res, filmicLc)
+
+    fun filmProof(res: com.argentroom.engine.SimResult, applyLc: Boolean) = simResultToBitmapGraded(
         res, cctf, saturation, vibrance, gamut,
         local.withSkinField(cropIo, entry = skin),
-        filmicLc = filmicLc,
+        filmicLc = applyLc,
     )
 }
 
@@ -268,7 +278,6 @@ internal fun editorPresetPreviewHost(
         val cctf = state.savingCctfEncoding
         val saturation = state.saturation
         val vibrance = state.vibrance
-        val filmicLc = state.filmicLc
         val gamut = state.gamutCompress
         val local = state.localAdjustments.toList()
         val skin = SkinFields.current()
@@ -277,7 +286,7 @@ internal fun editorPresetPreviewHost(
             StockPreviewSession(
                 sourceUri = sourceUri,
                 key = listOf(
-                    snapshot.ticket.request, baseline, looks.keys, cctf, saturation, vibrance, gamut, filmicLc, local,
+                    snapshot.ticket.request, baseline, looks.keys, cctf, saturation, vibrance, gamut, local,
                     skin?.fingerprint,
                 ),
                 source = {
@@ -304,7 +313,7 @@ internal fun editorPresetPreviewHost(
                     simResultToBitmapGraded(
                         res, cctf, saturation, vibrance, gamut,
                         local.withSkinField(cropIo, entry = skin),
-                        filmicLc = filmicLc,
+                        filmicLc = false, // bundled presets select an ordinary stock
                     )
                 },
             ),

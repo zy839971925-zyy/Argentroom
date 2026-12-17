@@ -59,11 +59,14 @@ internal class CameraFeedback {
 internal class RollNotices(seed: List<SpCameraShot>) {
     private var previous = seed.associate { it.id to it.phase }
 
-    fun read(shots: List<SpCameraShot>): Int? {
+    fun read(shots: List<SpCameraShot>, reviewedId: Long? = null): Int? {
         var message: Int? = null
         var priority = 0
         for (shot in shots) {
             if (shot.phase.inProgress || previous[shot.id]?.inProgress == false) continue
+            // This one shot already has a live status beside its photo. Keep
+            // surfacing failures from older exposures and temporary recovery.
+            if (shot.id == reviewedId && shot.phase != SpShotPhase.RETAIN_FAILED) continue
             val (level, label) = when {
                 shot.phase == SpShotPhase.RETAIN_FAILED -> 4 to R.string.studio_camera_original_failed
                 shot.phase == SpShotPhase.FAILED -> 3 to R.string.spcam_develop_failed
@@ -84,9 +87,10 @@ internal class RollNotices(seed: List<SpCameraShot>) {
 @Composable
 internal fun CameraFeedbackLayer(
     model: CameraFeedback, shots: List<SpCameraShot>, rotation: Float, reduce: Boolean, modifier: Modifier,
+    reviewedId: Long? = null,
 ) {
     val roll = remember { RollNotices(shots) }
-    LaunchedEffect(shots) { roll.read(shots)?.let(model::say) }
+    LaunchedEffect(shots, reviewedId) { roll.read(shots, reviewedId)?.let(model::say) }
     LaunchedEffect(model.serial) {
         if (model.text != null) {
             delay(2400)
@@ -130,7 +134,7 @@ internal fun cameraProgress(active: SpCameraShot?): Float? {
 internal fun CameraStatus(
     drive: SpDriveState, pending: Int, active: SpCameraShot?, progress: Float?,
     sensor: SensorExposure?, filmEv: Float, dragging: Boolean, hints: Boolean,
-    onResetSensor: (() -> Unit)?, onResetFilm: (() -> Unit)?,
+    onResetSensor: (() -> Unit)?, onResetFilm: (() -> Unit)?, reviewHint: Boolean = false,
 ) {
     val percent = drive.processPercent
     val status = when {
@@ -143,6 +147,7 @@ internal fun CameraStatus(
             stringResource(R.string.spcam_developing_progress, (progress * 100).toInt()) + " · " + active.filmName
         active != null -> stringResource(R.string.spcam_developing) + " " + active.filmName
         pending > 0 -> stringResource(R.string.spcam_developing)
+        reviewHint -> stringResource(R.string.camera_drive_inspect_hint)
         hints -> stringResource(R.string.camera_drive_camera_hint)
         else -> stringResource(R.string.spcam_preview_raw)
     }

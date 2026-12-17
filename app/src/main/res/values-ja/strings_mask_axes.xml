@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="mask_axes_separate">X と Y を個別に調整</string>
+    <string name="mask_axes_equal">両軸を X の半径に合わせる</string>
+    <string name="mask_axes_link">半径をまとめて調整</string>
+    <string name="mask_axes_x">X 軸の半径</string>
+    <string name="mask_axes_y">Y 軸の半径</string>
+    <string name="mask_axes_angle">軸の角度（°）</string>
+    <string name="mask_axes_fraction">幅に対する X、高さに対する Y の比率を決めてから回転します。</string>
+</resources>

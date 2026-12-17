@@ -5,17 +5,19 @@
  */
 package com.argentroom.app.camera
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.export.*
 import com.argentroom.app.settings.*
 import androidx.camera.core.ImageCapture
-import androidx.camera.core.ZoomState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -37,6 +39,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,17 +54,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
+import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -70,6 +81,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
+import com.argentroom.app.look.LcPreset
+import com.argentroom.app.silverphase.LC_ART
 import com.argentroom.app.silverphase.SpCover
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
@@ -77,10 +90,11 @@ import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
-import com.argentroom.app.silverphase.spBrowserSelection
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.spBrowserSelectionAnimated
+import com.argentroom.app.silverphase.spPressable
 import com.argentroom.app.silverphase.spChromeSurface
 import com.argentroom.app.silverphase.spClickable
-import kotlin.math.abs
 import kotlin.math.max
 
 // ---------------------------------------------------------------------------------------------
@@ -187,14 +201,43 @@ internal fun CompositionMenu(
     /** "Prefer RAW capture", or null when the bound camera cannot capture RAW. */
     raw: Boolean? = null,
     onRaw: (Boolean) -> Unit = {},
+    /** A live prediction, not a promise; the proof table shows the actual decode. */
+    nativeFraming: Boolean = false,
 ) {
-    var open by remember { mutableStateOf(false) }
+    var open by remember(enabled, raw != null) { mutableStateOf(false) }
+    val aids = grid != GridMode.OFF || level
     Box {
-        SpCamButton(
-            title = stringResource(R.string.spcam_composition), glyph = SpCamGlyph.GRID, enabled = enabled,
-            rotation = rotation, selected = grid != GridMode.OFF || level,
-        ) { open = true }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SpStyle.menuSurface) {
+        if (raw == null) {
+            SpCamButton(
+                title = stringResource(R.string.spcam_composition), glyph = SpCamGlyph.GRID, enabled = enabled,
+                rotation = rotation, selected = aids,
+            ) { open = true }
+        } else {
+            CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation) { open = true }
+        }
+        DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }, containerColor = SpStyle.menuSurface) {
+            if (raw != null) {
+                // Choosing the active setting must not rebuild the capture session
+                // (and potentially lose a manual focus or zoom).
+                for (choice in listOf(true, false)) {
+                    val checked = choice == raw
+                    val label = if (choice) R.string.spcam_prefer_raw else R.string.camera_source_jpeg
+                    DropdownMenuItem(
+                        text = { Text(stringResource(label), style = SpDesign.parameter, color = SpStyle.primary) },
+                        leadingIcon = { CheckSlot(checked) },
+                        modifier = Modifier.semantics { selected = checked },
+                        onClick = {
+                            open = false
+                            if (enabled && !checked) onRaw(choice)
+                        },
+                    )
+                }
+                Text(
+                    stringResource(R.string.camera_source_note), style = SpDesign.help, color = SpStyle.secondaryText,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 248.dp),
+                )
+                HorizontalDivider(color = SpStyle.rule)
+            }
             val options = listOf(
                 GridMode.OFF to R.string.spcam_grid_off,
                 GridMode.THIRDS to R.string.spcam_grid_thirds,
@@ -204,23 +247,57 @@ internal fun CompositionMenu(
                 DropdownMenuItem(
                     text = { Text(stringResource(res), style = SpDesign.parameter, color = SpStyle.primary) },
                     leadingIcon = { CheckSlot(mode == grid) },
-                    onClick = { onGrid(mode); open = false },
+                    modifier = Modifier.semantics { selected = mode == grid },
+                    onClick = { open = false; if (enabled && mode != grid) onGrid(mode) },
                 )
             }
             HorizontalDivider(color = SpStyle.rule)
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.spcam_level), style = SpDesign.parameter, color = SpStyle.primary) },
                 leadingIcon = { CheckSlot(level) },
-                onClick = { onLevel(!level); open = false },
+                modifier = Modifier.semantics { selected = level },
+                onClick = { open = false; if (enabled) onLevel(!level) },
             )
-            if (raw != null) {
-                HorizontalDivider(color = SpStyle.rule)
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.spcam_prefer_raw), style = SpDesign.parameter, color = SpStyle.primary) },
-                    leadingIcon = { CheckSlot(raw) },
-                    onClick = { onRaw(!raw); open = false },
-                )
-            }
+        }
+    }
+}
+
+/** The format stamp replaces the grid glyph on RAW-capable cameras, never an
+ * extra slot in the header. Keep a full-size, labelled button at large type. */
+@Composable
+private fun CameraOriginalGate(
+    preferRaw: Boolean, nativeFraming: Boolean, aids: Boolean, enabled: Boolean,
+    rotation: Float, onClick: () -> Unit,
+) {
+    val title = stringResource(R.string.camera_source_title)
+    val state = stringResource(
+        when {
+            !preferRaw -> R.string.camera_source_jpeg
+            nativeFraming -> R.string.spcam_prefer_raw
+            else -> R.string.camera_source_fallback
+        },
+    )
+    val color = when {
+        !enabled -> SpStyle.muted
+        aids -> SpStyle.accent
+        else -> SpStyle.primary.copy(alpha = .9f)
+    }
+    Box(
+        modifier = Modifier.size(SpDesign.hitSize)
+            .spPressable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = title; stateDescription = state },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (LocalDensity.current.fontScale <= 1.35f) {
+            Text(
+                stringResource(if (preferRaw && nativeFraming) R.string.camera_badge_raw else R.string.camera_badge_jpg),
+                style = SpDesign.badge, color = color, maxLines = 1,
+                modifier = Modifier.rotate(rotation).clearAndSetSemantics { }
+                    .border(1.dp, color.copy(alpha = color.alpha * .66f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        } else {
+            SpCamGlyphIcon(SpCamGlyph.GRID, color, Modifier.size(SpDesign.glyphSize).rotate(rotation))
         }
     }
 }
@@ -234,8 +311,8 @@ internal fun CheckSlot(checked: Boolean) {
 
 @Composable
 internal fun SpPill(
-    text: String, accent: Boolean = false, description: String? = null,
-    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+    text: String, modifier: Modifier = Modifier,
+    accent: Boolean = false, description: String? = null, onClick: (() -> Unit)? = null,
 ) {
     Text(
         text,
@@ -253,39 +330,6 @@ internal fun SpPill(
 }
 
 @Composable
-internal fun ZoomChips(zoom: ZoomState?, enabled: Boolean, rotation: Float, onZoom: (Float) -> Unit) {
-    val z = zoom ?: return
-    val stops = buildList {
-        if (z.minZoomRatio < 0.95f) add(z.minZoomRatio)
-        add(1f)
-        if (z.maxZoomRatio >= 2f) add(2f)
-        if (z.maxZoomRatio >= 5f) add(5f)
-    }
-    if (stops.size < 2 && z.maxZoomRatio <= 1f) return
-    // The chip nearest the current ratio shows the live ratio (e.g. 1.4x), as the iOS lens pill.
-    val current = z.zoomRatio
-    val nearest = stops.minByOrNull { abs(it - current) } ?: 1f
-    Row(Modifier.spChromeSurface(radius = 22.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (stop in stops) {
-            val selected = stop == nearest
-            val shown = if (selected) current else stop
-            Text(
-                formatZoom(shown),
-                style = SpDesign.label.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                color = if (selected) SpStyle.accent else SpStyle.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .size(width = SpDesign.iosHitSize, height = SpDesign.iosHitSize)
-                    .spClickable(enabled = enabled) { onZoom(stop) }
-                    .semantics { this.selected = selected }
-                    .rotate(rotation)
-                    .padding(top = 13.dp),
-            )
-        }
-    }
-}
-
-@Composable
 internal fun Shutter(
     enabled: Boolean, busy: Boolean, countdown: Int, reduceMotion: Boolean, onClick: () -> Unit,
 ) {
@@ -293,8 +337,18 @@ internal fun Shutter(
         else stringResource(R.string.spcam_shutter)
     val input = remember { MutableInteractionSource() }
     val down by input.collectIsPressedAsState()
+    // The same clickable owns the event. No interceptor, pointer delay
+    // or render callback is introduced by the off-centre mechanical travel.
+    val tactile = LocalStudioChrome.current.refract && !reduceMotion && countdown == 0
+    var point by remember { mutableStateOf(Offset.Unspecified) }
+    LaunchedEffect(input, tactile) {
+        point = Offset.Unspecified
+        if (tactile) input.interactions.collect {
+            if (it is PressInteraction.Press) point = it.pressPosition
+        }
+    }
     val travel by animateFloatAsState(
-        if (down) .84f else if (busy) .91f else 1f,
+        when { reduceMotion -> 1f; down -> .925f; busy -> .97f; else -> 1f },
         if (reduceMotion) tween(0) else SpMotion.easeOut(if (down) 80 else 170),
         label = "driveTravel",
     )
@@ -305,12 +359,27 @@ internal fun Shutter(
             .clickable(interactionSource = input, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = title }
             .graphicsLayer { alpha = if (enabled || busy) 1f else 0.45f }
-            .shutterBezel(busy || countdown > 0),
+            .shutterBezel(busy || countdown > 0 || (reduceMotion && down)),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier.size(if (countdown > 0) 27.dp else 58.dp)
-                .graphicsLayer { scaleX = travel; scaleY = travel }
+                .graphicsLayer {
+                    scaleX = travel
+                    scaleY = travel
+                    val sink = ((1f - travel) / .075f).coerceIn(0f, 1f)
+                    translationY = 1.6.dp.toPx() * sink
+                    val press = point
+                    if (tactile && press.isSpecified && press.x.isFinite() && press.y.isFinite()) {
+                        val middle = 42.dp.toPx()
+                        cameraDistance = 640.dp.toPx()
+                        rotationX = 5f * sink * ((press.y - middle) / middle).coerceIn(-1f, 1f)
+                        rotationY = -5f * sink * ((press.x - middle) / middle).coerceIn(-1f, 1f)
+                    } else {
+                        rotationX = 0f
+                        rotationY = 0f
+                    }
+                }
                 .clip(if (countdown > 0) RoundedCornerShape(6.dp) else CircleShape)
                 .shutterFace(busy || countdown > 0),
         )
@@ -329,14 +398,38 @@ internal fun LatestShot(
     rotation: Float,
     reduceMotion: Boolean,
     modifier: Modifier,
+    onInspect: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.spcam_latest)
+    val archive = shot == null && hasPrevious
+    val status = when {
+        archive -> stringResource(R.string.camera_proof_edit)
+        shot != null -> stringResource(shot.reviewStatus())
+        else -> null
+    }
+    // While the original is moving, a tap may inspect an existing thumbnail
+    // but must never race the file handoff or schedule an automatic open.
+    val pendingReview = onInspect?.takeIf { shot?.phase?.inProgress == true }
+    val inspectLabel = if (onInspect != null) stringResource(R.string.camera_drive_inspect) else null
+    val tapLabel = when {
+        pendingReview != null -> inspectLabel
+        shot?.phase?.inProgress == true || shot?.phase == SpShotPhase.RETAIN_FAILED -> null
+        shot != null || hasPrevious -> stringResource(R.string.camera_proof_edit)
+        else -> null
+    }
     Box(
         modifier
             .size(56.dp)
-            .spClickable(enabled = shot != null || hasPrevious, onClick = onClick)
-            .semantics { contentDescription = title },
+            .combinedClickable(
+                enabled = shot != null || hasPrevious, role = Role.Button,
+                onLongClickLabel = inspectLabel, onLongClick = onInspect,
+                onClickLabel = tapLabel, onClick = pendingReview ?: onClick,
+            )
+            .semantics {
+                contentDescription = title
+                if (status != null) stateDescription = status
+            },
         contentAlignment = Alignment.Center,
     ) {
         val image = shot?.developed ?: shot?.latent
@@ -355,11 +448,16 @@ internal fun LatestShot(
                         img, null, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
                             // A shot still in the developer reads as a latent image.
-                            alpha = if (shot?.developed == null) 0.55f else 1f
+                            alpha = if (shot?.phase?.inProgress == true) 0.55f else 1f
                         },
                     )
                 } else {
-                    SpGlyphIcon(SpGlyph.PHOTO, SpStyle.primary.copy(alpha = 0.7f), Modifier.size(SpDesign.glyphSize))
+                    // Do not reveal an earlier photograph unprompted on a fresh launch.
+                    SpGlyphIcon(
+                        if (archive) SpGlyph.FILM_STACK else SpGlyph.PHOTO,
+                        if (archive) SpStyle.accent else SpStyle.primary.copy(alpha = 0.7f),
+                        Modifier.size(SpDesign.glyphSize),
+                    )
                 }
             }
         }
@@ -405,24 +503,39 @@ internal fun LatestShot(
 }
 
 @Composable
-internal fun FilmButton(name: String, open: Boolean, enabled: Boolean, rotation: Float, onClick: () -> Unit) {
+internal fun FilmButton(
+    stock: SpStock?, open: Boolean, enabled: Boolean, rotation: Float,
+    filmicLc: Boolean = false, onClick: () -> Unit,
+) {
     val title = stringResource(R.string.spcam_choose_film)
+    val name = stock?.name ?: stringResource(R.string.spcam_film_label)
+    val face = if (filmicLc) LC_ART else stock?.coverAsset
+    val caption = if (filmicLc) stringResource(R.string.camera_drive_lc) else name
+    val chosen = if (filmicLc) caption + " · " + stringResource(R.string.camera_drive_lc_on) else caption
     Column(
         Modifier
-            .widthIn(max = 104.dp)
-            .spClickable(enabled = enabled, onClick = onClick)
-            .semantics { contentDescription = title; stateDescription = name },
+            .widthIn(min = 64.dp, max = 104.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .spPressable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = title; stateDescription = chosen },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(44.dp).spChromeSurface(radius = 22.dp), contentAlignment = Alignment.Center) {
-            SpGlyphIcon(
-                SpGlyph.FILM,
-                if (open) SpStyle.accent else if (enabled) SpStyle.primary else SpStyle.muted,
-                Modifier.size(SpDesign.glyphSize).rotate(rotation),
-            )
+        Box(Modifier.size(64.dp, 44.dp), contentAlignment = Alignment.Center) {
+            if (face != null) {
+                CameraMemo(face, open, enabled, rotation)
+            } else {
+                SpGlyphIcon(SpGlyph.FILM, SpStyle.muted, Modifier.size(SpDesign.glyphSize).rotate(rotation))
+            }
+            if (filmicLc) {
+                Text(
+                    "LC", color = SpStyle.ink, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).clip(RoundedCornerShape(4.dp))
+                        .background(SpStyle.accent).padding(horizontal = 3.dp),
+                )
+            }
         }
         Text(
-            name, style = SpDesign.caption, color = SpStyle.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            caption, style = SpDesign.caption, color = SpStyle.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 3.dp),
         )
     }
@@ -442,77 +555,141 @@ internal val CameraCardCaption = SpDesign.caption.copy(
 )
 
 @Composable
-internal fun FilmStrip(films: List<SpStock>, selectedId: String, onPick: (SpStock) -> Unit) {
+internal fun FilmStrip(
+    films: List<SpStock>, selectedId: String, filmicLc: Boolean = false, enabled: Boolean = true,
+    favorites: List<String> = emptyList(), recent: List<String> = emptyList(),
+    onLook: (() -> Unit)? = null, onPick: (SpStock) -> Unit,
+) {
     val rail = rememberScrollState()
-    val groups = remember(films) {
-        linkedMapOf(
-            R.string.sp_filter_all to films,
-            R.string.sp_filter_negative to films.filter { !it.isMonochrome && !it.isPositive },
-            R.string.sp_filter_positive to films.filter { !it.isMonochrome && it.isPositive },
-            R.string.sp_filter_mono to films.filter { it.isMonochrome },
-            R.string.sp_filter_experimental to films.filter { it.labGrade != null },
-        ).filterValues { it.isNotEmpty() }
+    val groups = remember(films, favorites, recent, onLook != null) {
+        cameraRollBanks(films, favorites, recent, onLook != null)
     }
-    var group by remember(groups) { mutableStateOf(R.string.sp_filter_all) }
+    var group by remember(groups) { mutableIntStateOf(R.string.sp_filter_all) }
+    val reduce = LocalSpReduceMotion.current
+    val widths = remember(groups) { mutableStateMapOf<Int, Int>() }
+    var viewport by remember { mutableIntStateOf(0) }
+    val gutter = with(LocalDensity.current) { 8.dp.roundToPx() }
+    // A tap near an edge reveals only the missing part of the tab. Never
+    // move the bank during a roll change, fling or finder gesture.
+    LaunchedEffect(group, rail.maxValue, widths.toMap(), viewport) {
+        if (viewport <= 0 || widths.size != groups.size || rail.maxValue !in 1 until Int.MAX_VALUE) {
+            return@LaunchedEffect
+        }
+        val start = groups.keys.takeWhile { it != group }.sumOf { widths.getValue(it) }
+        val span = (widths[group] ?: return@LaunchedEffect) + 2 * gutter
+        val target = cameraTabOffset(rail.value, viewport, start, span)
+        if (rail.value != target) {
+            if (reduce) rail.scrollTo(target) else rail.animateScrollTo(target, SpMotion.easeOut(150))
+        }
+    }
+    val studioTouch = rememberSpHaptics()
     Column {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rail).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().onSizeChanged { viewport = it.width }.horizontalScroll(rail)
+                .padding(horizontal = 8.dp),
         ) {
             for ((id, _) in groups) {
-                Text(
-                    stringResource(id),
-                    style = SpDesign.label, color = if (id == group) SpStyle.accent else SpStyle.secondaryText,
-                    modifier = Modifier.spClickable(role = Role.Tab) { group = id }
-                        .semantics { selected = id == group }.padding(horizontal = 11.dp, vertical = 13.dp),
+                val active = id == group
+                val length = animateFloatAsState(
+                    if (active) 1f else 0f,
+                    if (reduce) SpMotion.snap() else SpMotion.easeOut(175),
+                    label = "bankIndex",
                 )
+                val accent = if (enabled) SpStyle.accent else SpStyle.muted
+                Box(
+                    Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
+                        .onSizeChanged { widths[id] = it.width }
+                        .spPressable(enabled = enabled, role = Role.Tab) {
+                            if (!active) {
+                                group = id
+                                studioTouch.select()
+                            }
+                        }
+                        .semantics { selected = active }
+                        .drawBehind {
+                            val radius = 10.dp.toPx() * length.value
+                            val y = size.height - 3.dp.toPx()
+                            if (radius > 0f) drawLine(
+                                accent, Offset(center.x - radius, y), Offset(center.x + radius, y),
+                                2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            )
+                        }.padding(horizontal = 11.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(id), style = SpDesign.label,
+                        color = if (active) accent else if (enabled) SpStyle.secondaryText else SpStyle.muted,
+                    )
+                }
             }
         }
-        FilmBank(groups[group] ?: films, selectedId, onPick)
+        val bank = groups[group] ?: CameraRollBank(films)
+        FilmBank(
+            bank.films, if (filmicLc) LcPreset.CARD else selectedId,
+            enabled, bank.look, onLook, onPick,
+        )
     }
 }
 
 @Composable
-private fun FilmBank(films: List<SpStock>, selectedId: String, onPick: (SpStock) -> Unit) {
+private fun FilmBank(
+    films: List<SpStock>, selectedId: String, enabled: Boolean, lcIndex: Int,
+    onLook: (() -> Unit)?, onPick: (SpStock) -> Unit,
+) {
     val state = rememberLazyListState()
-    LaunchedEffect(films) {
-        val index = films.indexOfFirst { it.id == selectedId }
+    val rows = remember(films, lcIndex) {
+        buildList<SpStock?> {
+            addAll(films)
+            // A key for the UI only, never an invented spectral stock.
+            if (lcIndex >= 0) add(lcIndex, null)
+        }
+    }
+    LaunchedEffect(rows) {
+        val index = rows.indexOfFirst { (it?.id ?: LcPreset.CARD) == selectedId }
         state.scrollToItem((index - 1).coerceAtLeast(0))
     }
     LazyRow(
         state = state,
-        // Wraps its cards (at least 84 dp + padding) so a larger system font never clips them.
         modifier = Modifier.fillMaxWidth().heightIn(min = SpDesign.cardHeight + 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        items(films, key = { it.id }) { stock ->
-            val selected = stock.id == selectedId
+        items(rows, key = { it?.id ?: LcPreset.CARD }) { stock ->
+            val selected = (stock?.id ?: LcPreset.CARD) == selectedId
+            val title = stock?.name ?: stringResource(R.string.camera_drive_lc)
+            val label = stock?.name ?: stringResource(R.string.lab_filmic)
+            val caption = if (stock == null) "Provia 100F · LC"
+                else stock.speedLabel ?: if (stock.isExperimental) "Film Lab" else ""
+            val note = if (stock == null) stringResource(R.string.lab_lc_recipe) else caption
             Column(
                 Modifier
                     .width(104.dp)
                     .heightIn(min = SpDesign.cardHeight)
-                    .spBrowserSelection(selected)
-                    .spClickable { onPick(stock) }
-                    .semantics { contentDescription = stock.name; this.selected = selected }
+                    .spBrowserSelectionAnimated(selected)
+                    .spPressable(enabled = enabled, role = Role.RadioButton) {
+                        if (!selected) {
+                            if (stock == null) onLook?.invoke() else onPick(stock)
+                        }
+                    }
+                    .semantics {
+                        contentDescription = label
+                        this.selected = selected
+                        if (note.isNotEmpty()) stateDescription = note
+                    }
                     .padding(SpDesign.cardInset),
             ) {
                 SpCover(
-                    stock.coverAsset, SpGlyph.FILM,
+                    stock?.coverAsset ?: LC_ART, SpGlyph.FILM,
                     Modifier.fillMaxWidth().height(SpDesign.artworkHeight).clip(RoundedCornerShape(SpDesign.artworkRadius)),
                     reqWidth = 96.dp,
                 )
-                // Silverphase BrowserCard: title on a fixed 14 pt line, subtitle on a fixed 12 pt
-                // line, 4 pt under the artwork. Compose's default line height plus font padding
-                // overran the 84 dp card and clipped the name (1.0.1); fixed, trimmed line boxes
-                // keep both lines inside it at any font scale, and a long name ellipsizes.
                 Text(
-                    stock.name, style = CameraCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    title, style = CameraCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     softWrap = false,
                     modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
                 )
                 Text(
-                    stock.speedLabel.orEmpty(), style = CameraCardCaption, color = SpStyle.secondaryText,
+                    caption, style = CameraCardCaption, color = SpStyle.secondaryText,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
                     modifier = Modifier.fillMaxWidth(),
                 )

@@ -1,8 +1,21 @@
 # Export a photograph
 
 Open **Export**, choose a format and confirm the size. A gallery save writes a new file under
-`Pictures/Argentroom`. Sharing hands the result to the app you choose; it is different from
-saving a permanent gallery copy.
+`Pictures/Argentroom`. **Share** can reuse the last saved result for the same edit. Otherwise
+the editor exports first and opens the system share sheet after the save. Closing the share
+sheet does not delete that gallery copy.
+
+A preview may still be developing when you tap **Export** or **Share**. Only your last tap
+waits, and only for this photo. If a waiting message appears, **Cancel** withdraws that tap
+without interrupting the preview. Once the export itself starts, use **Cancel export**.
+
+A preset loaded after the sheet appears cannot overwrite the settings on screen. Automatically
+reusing a preset cannot switch location metadata back on. To include a location, select the
+preset explicitly or use the location switch and review any Android permission request. This
+does not remove metadata from a file you have already saved. When you change the export
+settings (including location), **Share** makes a fresh copy instead of sending the obsolete
+file. If you disable location in Settings during a share export, the saved file stays on your
+device; tap **Share** again to export without location.
 
 ## Which format?
 
@@ -29,6 +42,11 @@ It can still reuse the rendered pixels and scene data. To test your phone, run t
 [synthetic JPEG/R round trip](../tools/baseline/README.md#check-the-ultra-hdr-file-not-just-the-in-memory-map)
 and [check a saved file](../tools/baseline/README.md#check-a-saved-file) separately.
 
+The gain map follows the chosen anti-halation backing. On 800T, **Follow film**
+uses a wider reflection than the generic **High** override, which is a different
+model. See [gain maps and location-safe sharing](OUTPUT_HANDOFF.md) for the
+approximation and repeatable checks.
+
 ### What the file keeps
 
 | Finished output | Final size limit, output sharpening and added frame | Original camera tags |
@@ -47,8 +65,15 @@ See the [output contract](../app/src/main/java/com/argentroom/app/export/OutputD
 
 For formats with size controls, **Full** preserves the source resolution after crop. Other choices
 limit the long edge to 4096, 2048, 1024 pixels or a custom number. A limit does not enlarge a small
-image. Full-resolution high-bit-depth outputs skip bitmap resizing. A frame can change the final
-canvas dimensions.
+image. **Custom** accepts a maximum long edge of 256–16,384 pixels. Clearing the field means
+**Full**, not 256 pixels. For positive numbers outside the range, check the effective limit
+shown under the field before saving. A frame can change the canvas size but fits within the
+limit. High-bit-depth formats skip this resize and keep the choice for when you switch back.
+
+This is a limit on the **saved file**, not on the size processed by the film engine. For
+example, choosing 4096 pixels for a 6000-pixel photo does not ask the engine to work at
+4096. On a fresh render the final resize follows the film simulation. A crop may allow
+processing only part of the input; a cached result may skip rendering entirely.
 
 Fast is the default render route. **Settings → Export → Exact export** uses a slower reference
 route for exports; the interactive preview stays on Fast. Changing format or reducing the output
@@ -58,7 +83,10 @@ result and a fresh render are different measurements.
 Large images can be processed in overlapping bands. Available memory, file format, active effects
 and the device's thermal state all matter. Leave sufficient space for the output and working files.
 If you see an error, note the source dimensions, format, selected look and failure stage before
-retrying. A small test export is useful for diagnosis, not proof of a full-size pass.
+retrying. **Change settings** reopens the same choices; it does not silently repeat a write.
+A missing original or an embedded RAW preview cannot be fixed by choosing another output
+format. Restore access to the full image first. A small test export is useful for diagnosis,
+not proof of a full-size pass.
 
 ## When a single photo takes minutes
 
@@ -86,6 +114,10 @@ before retrying. [How the times are measured](ANDROID_PIPELINE_CHECKS.md#find-a-
 
 - Use **sRGB** for broad compatibility. A wide-gamut export needs a colour-managed viewer. Check
   both the file's embedded profile and the viewer before judging unexpected shifts.
+- The [community LC preset](COMMUNITY_DISPLAY.md) finishes the image in **encoded
+  sRGB**. A 16-bit encoded-sRGB file still includes that 8-bit display effect;
+  a linear file or a different colour space skips it without erasing the recipe.
+  Return to encoded sRGB to apply it again. The app does not force a colour space.
 - A film edge is part of the engine's rendering. An additional export frame is a separate feature.
   High-bit-depth and scene-linear files skip the bitmap frame; an active engine edge also prevents
   double framing.

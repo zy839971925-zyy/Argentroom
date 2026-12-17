@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -120,7 +121,7 @@ internal fun SpProcessTabs(
     /** Root bounds of each segment, for the panel morph's origin. */
     onSegmentOrigin: (SpStage, SpOrigin) -> Unit = { _, _ -> },
 ) {
-    val view = androidx.compose.ui.platform.LocalView.current
+    val studioTouch = rememberSpHaptics()
     val simple = LocalEditorWorkspace.current?.simple == true
     val stages = if (simple) simpleStages else SpStage.entries
     // Simple reorders and omits stages. Its segment index is NOT an enum ordinal.
@@ -154,7 +155,7 @@ internal fun SpProcessTabs(
     val hover = (spring.page ?: tracking).takeIf { enabled }
     val lensIndex = hover ?: selectedIndex
     // Keep the last lens position while closing. A new press positions it under the finger.
-    var lastLens by remember { mutableStateOf(selectedIndex ?: 0) }
+    var lastLens by remember { mutableIntStateOf(selectedIndex ?: 0) }
     LaunchedEffect(lensIndex) {
         if (lensIndex != null) lastLens = lensIndex
     }
@@ -213,7 +214,7 @@ internal fun SpProcessTabs(
                                 // Include the last position; a quick swipe may have no MOVE.
                                 if (ch.previousPressed) {
                                     ch.consume()
-                                    SpHaptics.select(view)
+                                    studioTouch.select()
                                     currentSelect(stages[idx])
                                 }
                                 break
@@ -275,7 +276,7 @@ internal fun SpProcessTabs(
                         if (glass && highlighted && !reduceMotion) 1.08f else 1f,
                         if (reduceMotion) SpMotion.snap() else SpMotion.pop(0.001f), label = "tabPop",
                     )
-                    val commit = { SpHaptics.select(view); currentSelect(s) }
+                    val commit = { studioTouch.select(); currentSelect(s) }
                     val target = if (scrollable) {
                         Modifier.width(segW)
                             .selectable(

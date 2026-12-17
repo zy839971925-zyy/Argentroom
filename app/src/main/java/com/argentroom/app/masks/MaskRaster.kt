@@ -18,7 +18,7 @@ object MaskRaster {
         require(w > 0 && h > 0) { "mask raster dimensions must be positive" }
         require(y in 0 until h) { "mask raster row is outside the image" }
         require(out.size >= w) { "mask raster row scratch is undersized" }
-        if (mask.components.isEmpty() && !mask.invert) {
+        if ((mask.components.isEmpty() && !mask.invert) || mask.unresolved()) {
             java.util.Arrays.fill(out, 0, w, 0f)
             return
         }
@@ -27,7 +27,7 @@ object MaskRaster {
         val ny = (y + 0.5f) * invH
         var x = 0
         while (x < w) {
-            out[x] = finiteAlpha(mask.alphaAt((x + 0.5f) * invW, ny))
+            out[x] = finiteAlpha(mask.resolvedAlphaAt((x + 0.5f) * invW, ny))
             x++
         }
     }
@@ -41,7 +41,7 @@ object MaskRaster {
     fun rasterize(mask: Mask, w: Int, h: Int): FloatArray {
         require(w > 0 && h > 0) { "mask raster dimensions must be positive" }
         val out = FloatArray(Math.multiplyExact(w, h))
-        if (mask.components.isEmpty() && !mask.invert) return out  // selects nothing → all 0
+        if ((mask.components.isEmpty() && !mask.invert) || mask.unresolved()) return out  // selects nothing → all 0
         val invW = 1f / w
         val invH = 1f / h
         var i = 0
@@ -51,7 +51,7 @@ object MaskRaster {
             var x = 0
             while (x < w) {
                 val nx = (x + 0.5f) * invW
-                out[i] = finiteAlpha(mask.alphaAt(nx, ny))
+                out[i] = finiteAlpha(mask.resolvedAlphaAt(nx, ny))
                 x++; i++
             }
             y++

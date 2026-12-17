@@ -29,7 +29,15 @@
     <string name="lab_film_clock">Revelado del negativo</string>
     <string name="lab_print_clock">Revelado de la copia</string>
     <string name="lab_clock_note">Min:s · Estándar %1$s. Más tiempo aumenta el contraste.</string>
-    <string name="lab_clock_readout">%1$s, %2$d minutos y %3$d segundos</string>
+    <string name="lab_clock_readout">%1$s, %2$s y %3$s</string>
+    <plurals name="lab_clock_minutes">
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="other">%1$d minutos</item>
+    </plurals>
+    <plurals name="lab_clock_seconds">
+        <item quantity="one">%1$d segundo</item>
+        <item quantity="other">%1$d segundos</item>
+    </plurals>
     <string name="lab_proof_title">Prueba de follaje</string>
     <string name="lab_proof_show">Comparar</string>
     <string name="lab_proof_hide">Cerrar</string>
@@ -55,4 +63,8 @@
     <string name="lab_filmic_info">Estilo no oficial lc_standard de filmic de Ying Wang (MIT). Tras el escaneo y antes de las máscaras, aporta calidez incluso en blanco y negro. Desactívalo para conservar la precisión total.</string>
     <string name="lab_filmic_active">Estilo comunitario · sRGB de 8 bits · no oficial</string>
     <string name="lab_filmic_inactive">En pausa · se requiere salida sRGB con codificación.</string>
+    <string name="lab_lc_recipe">Provia 100F · no oficial · sRGB de 8 bits</string>
+    <string name="lab_remove_lc">Quitar estilo Leica</string>
+    <string name="export_lc_applied">Estilo Leica · Procesado en sRGB de 8 bits</string>
+    <string name="export_lc_skipped">El estilo Leica no se aplica a esta salida. Se conserva el ajuste.</string>
 </resources>

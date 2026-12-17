@@ -21,6 +21,8 @@ import com.argentroom.app.look.*
 import com.argentroom.app.render.*
 import com.argentroom.app.ui.*
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +46,7 @@ import com.argentroom.app.masks.MaskComponent
 import com.argentroom.app.masks.SemanticClass
 import com.argentroom.app.masks.TierADelta
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MasksSection(
     s: ParamsState,
@@ -62,7 +65,7 @@ fun MasksSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = {
                 s.localAdjustments = masks + defaultRadialAdjustment()
                 onSelectedIndexChange(masks.size)
@@ -152,26 +155,20 @@ fun MasksSection(
         // --- Shape (radial: position / size / feather) ---
         val comp = adj.mask.components.firstOrNull()
         val radial = comp?.shape as? MaskComponent.Radial
-        if (comp != null && radial != null) {
-            fun setShape(r: MaskComponent.Radial) =
-                set(adj.copy(mask = adj.mask.copy(components = listOf(comp.copy(shape = r)))))
-            EnhancedSlider(stringResource(R.string.tool_masks_position_x), radial.cx, 0f..1f,
-                { setShape(radial.copy(cx = it)) }, step = 0.01f, decimals = 2, default = 0.5f)
-            EnhancedSlider(stringResource(R.string.tool_masks_position_y), radial.cy, 0f..1f,
-                { setShape(radial.copy(cy = it)) }, step = 0.01f, decimals = 2, default = 0.5f)
-            EnhancedSlider(stringResource(R.string.tool_masks_size), radial.rx, 0.02f..1f,
-                { setShape(radial.copy(rx = it, ry = it)) },
-                step = 0.01f, decimals = 2, default = 0.3f, tooltip = stringResource(R.string.tool_masks_size_help))
-            EnhancedSlider(stringResource(R.string.tool_masks_feather), radial.feather, 0f..1f,
-                { setShape(radial.copy(feather = it)) },
-                step = 0.01f, decimals = 2, default = 0.5f, tooltip = stringResource(R.string.tool_masks_feather_help))
+        if (radial != null) {
+            androidx.compose.runtime.key(idx) {
+                RadialControls(radial) { edit ->
+                    // Preserve edits made between input packets, including
+                    // updates from the precise-value dialog and assistive tech.
+                    s.localAdjustments = s.localAdjustments.editRadial(idx, edit)
+                }
+            }
         }
 
-        // --- Shape (gradient: the two endpoints the ramp runs between) ---
         val linear = comp?.shape as? MaskComponent.Linear
-        if (comp != null && linear != null) {
+        if (linear != null) {
             fun setShape(l: MaskComponent.Linear) =
-                set(adj.copy(mask = adj.mask.copy(components = listOf(comp.copy(shape = l)))))
+                set(adj.copy(mask = adj.mask.withPrimaryShape(l)))
             Text(
                 stringResource(R.string.tool_masks_gradient_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -190,10 +187,9 @@ fun MasksSection(
         }
 
         // --- Skin (AI): which skin, and how the selection edge sits ---
-        val skinComp = adj.mask.components.firstOrNull()
-        if (skinComp != null && skin != null) {
+        if (skin != null) {
             fun setSkin(v: MaskComponent.Semantic) =
-                set(adj.copy(mask = adj.mask.copy(components = listOf(skinComp.copy(shape = v)))))
+                set(adj.copy(mask = adj.mask.withPrimaryShape(v)))
             fun toggle(cls: SemanticClass, on: Boolean) {
                 val next = if (on) skin.classes + cls else skin.classes - cls
                 // At least one kind of skin stays selected; an empty mask would look broken.

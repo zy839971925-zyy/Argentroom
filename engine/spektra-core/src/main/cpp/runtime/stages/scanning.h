@@ -202,6 +202,11 @@ struct ScanningParams {
     // fused GPU kernel (its encode is in the shader); the linear GPU variant
     // stays eligible because its encode runs here.
     const EdrToneMap* edr = nullptr;
+
+    // A bare-base stock can carry a red reflection next to a clipped lamp.
+    // Protect it from *scanner* undershoot, never from the optical PSF.
+    // Private stage weight only; no parameter/preset/ABI expansion.
+    double reflection_weight = 0.;
 };
 
 // One-time GPU scan self-check state: 0 = not yet run, 1 = passed, 2 = failed

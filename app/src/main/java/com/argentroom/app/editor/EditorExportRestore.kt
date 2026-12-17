@@ -94,6 +94,9 @@ internal fun rememberEditorExportRestore(
                     initialExportState.sheetOpen, initialExportState.phase, coldStart,
                 ),
             ),
+            // Defaults may be seeded. A checkpoint, even a closed sheet
+            // after an opt-out, already has a user's own choices.
+            seedPreset = restoredExport == null,
         )
         true
     }

@@ -8,8 +8,8 @@
 | --- | --- |
 | 安装、选片、做出第一张照片 | [Getting started](getting-started.md) |
 | 切换 Material 3、玻璃界面与导出动画 | [Studio styles and permissions](STUDIO_STYLES_AND_ACCESS.md) |
-| 选胶片、相纸和预设 | [Films and papers](films-and-papers.md) · [123 presets](PRESETS.md) |
-| 调色、对比、控制光晕 | [Editing](editing.md) · [How the engine works](how-it-works.md) |
+| 选胶片、相纸和预设 | [Films and papers](films-and-papers.md) · [125 presets](PRESETS.md) · [徕卡仿色](COMMUNITY_DISPLAY.md) |
+| 调色、对比、控制光晕 | [Editing](editing.md) · [历史与构图](editing.md#history-and-framing) · [How the engine works](how-it-works.md) |
 | 导出格式、尺寸、速度 | [Exporting](exporting.md) · [Diagnose a slow export](exporting.md#when-a-single-photo-takes-minutes) |
 | 解决权限、存储和升级问题 | [FAQ](faq.md) |
 
@@ -18,8 +18,10 @@
 | 任务 | Reference |
 | --- | --- |
 | 找模块、配置开发环境 | [Architecture](ARCHITECTURE.md) · [Versions and build tools](EXECUTION_INDEX.md) · [Maintainers](MAINTAINERS.md) |
+| 检查 800T 的高光红晕与扫描锐化 | [Halation edge profiles](HALATION_RIMS.md) |
+| 核查全宽裁剪是否复用曝光 | [Full-width crop](FULL_WIDTH_CROP.md) |
 | 核对上游和数据格式 | [Profile sources](UPSTREAM_PARITY.md) · [Mask schema](MASK_JSON_SCHEMA.md) |
-| 验证渲染和性能 | [Pipeline checks](ANDROID_PIPELINE_CHECKS.md) · [800T measurements](PERF_EDGE_EXPORT.md) · [Device protocol](RELEASE_CHECKLIST.md#measure-a-phone) |
+| 验证渲染和性能 | [Pipeline checks](ANDROID_PIPELINE_CHECKS.md) · [800T measurements](PERF_EDGE_EXPORT.md) · [裁剪](FULL_WIDTH_CROP.md) · [蒙版](MASK_ROWS.md) · [Device protocol](RELEASE_CHECKLIST.md#measure-a-phone) |
 | 构建签名包和发布 | [中文交接](../RELEASE_HANDOFF.md) · [Release checklist](RELEASE_CHECKLIST.md) · [GitHub Actions](../.github/workflows/README.md) |
 | 核查许可、署名、源码包 | [Licensing](LICENSING.md) · [Notices](../NOTICE.md) · [LibRaw](dependencies/LIBRAW.md) |
 

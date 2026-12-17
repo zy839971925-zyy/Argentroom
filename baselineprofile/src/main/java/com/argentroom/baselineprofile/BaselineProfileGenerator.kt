@@ -34,6 +34,6 @@ class BaselineProfileGenerator {
         includeInStartupProfile = false,
     ) {
         startEditor()
-        editJourney()
+        editJourney(exercisePull = true)
     }
 }

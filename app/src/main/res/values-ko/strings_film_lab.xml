@@ -29,7 +29,13 @@
     <string name="lab_film_clock">네거티브 현상</string>
     <string name="lab_print_clock">프린트 현상</string>
     <string name="lab_clock_note">분:초 · 표준 %1$s. 시간이 길수록 콘트라스트가 강해집니다.</string>
-    <string name="lab_clock_readout">%1$s, %2$d분 %3$d초</string>
+    <string name="lab_clock_readout">%1$s, %2$s %3$s</string>
+    <plurals name="lab_clock_minutes">
+        <item quantity="other">%1$d분</item>
+    </plurals>
+    <plurals name="lab_clock_seconds">
+        <item quantity="other">%1$d초</item>
+    </plurals>
     <string name="lab_proof_title">나뭇잎 색 비교</string>
     <string name="lab_proof_show">비교</string>
     <string name="lab_proof_hide">닫기</string>
@@ -55,4 +61,8 @@
     <string name="lab_filmic_info">Ying Wang의 filmic(MIT) lc_standard 행렬과 곡선을 스캔 후 마스크 전에 적용합니다. 흑백도 따뜻해집니다. 비공식 8비트 sRGB 효과로, 원래 정밀도를 유지하려면 끄세요.</string>
     <string name="lab_filmic_active">비공식 스타일 · 8비트 sRGB</string>
     <string name="lab_filmic_inactive">일시 중지 · sRGB 출력과 인코딩이 필요합니다.</string>
+    <string name="lab_lc_recipe">Provia 100F · 비공식 · 8비트 sRGB</string>
+    <string name="lab_remove_lc">라이카 스타일 해제</string>
+    <string name="export_lc_applied">라이카풍 · 8비트 sRGB 색상 처리</string>
+    <string name="export_lc_skipped">이 출력에는 라이카풍 색상이 적용되지 않습니다. 프리셋은 유지됩니다.</string>
 </resources>

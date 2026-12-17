@@ -4,6 +4,7 @@
  */
 package com.argentroom.app.library
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
@@ -17,9 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.platform.LocalView
 import com.argentroom.app.silverphase.LocalSpReduceMotion
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpPopIn
 import com.argentroom.app.silverphase.spPressFeedback
@@ -445,7 +444,7 @@ private fun LibraryCell(
     val thumb = rememberLibraryThumbnail(entry.browseFrame())
     val reduceMotion = LocalSpReduceMotion.current
     val press = remember { MutableInteractionSource() }
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     // The kit's photo grid: rounded tiles; a selected tile shrinks inside its cell and takes
     // a filled check, every tile shows an empty check circle while selecting.
     val spatial = if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(0.25.dp)
@@ -458,7 +457,7 @@ private fun LibraryCell(
             .clip(RoundedCornerShape(CELL_CORNER))
             .combinedClickable(
                 interactionSource = press, indication = null,
-                onClick = { if (selecting) SpHaptics.select(view); onClick() },
+                onClick = { if (selecting) studioTouch.select(); onClick() },
                 onLongClick = onLongClick, onLongClickLabel = selectLabel,
             )
             .semantics(mergeDescendants = true) {

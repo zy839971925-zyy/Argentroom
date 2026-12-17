@@ -28,6 +28,7 @@
  */
 package com.argentroom.app.camera
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -64,7 +65,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,7 +79,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -88,9 +90,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -109,21 +114,21 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.argentroom.app.ProcessDispatchers
 import com.argentroom.app.R
+import com.argentroom.app.look.LcPreset
 import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.settings.AppSettings
-import com.argentroom.app.silverphase.SpCatalog
 import com.argentroom.app.silverphase.SpChromeButton
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
-import com.argentroom.app.silverphase.SpHaptics
 import com.argentroom.app.silverphase.SpMotion
-import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.SpText
-import com.argentroom.app.silverphase.rememberSpReduceMotion
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The camera. Full screen; draws its own dark canvas and pads itself for the system bars.
@@ -229,6 +234,7 @@ private fun SpCameraContent(
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val attached = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
@@ -238,15 +244,25 @@ private fun SpCameraContent(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
-    val reduceMotion by rememberSpReduceMotion()
+    val reduceMotion = LocalSpReduceMotion.current
 
     // --- persisted choices -------------------------------------------------------------------
-    val films: List<SpStock> = remember(ctx) { SpCatalog.films(ctx) }
-    var filmId by remember { mutableStateOf(initialFilm(prefs, AppSettings.from(app).defaultFilmProfile, films)) }
+    // A direct camera open can be the first catalog access of the process.
+    // Start the finder without waiting for the asset read + JSON parse. A
+    // blank bank cannot enable the shutter or overwrite the preferred film.
+    val book by produceState(CameraRollBook(), app) {
+        value = withContext(ProcessDispatchers.io) { CameraRollBook.load(app) }
+    }
+    val films = book.films
+    var filmId by remember(films) {
+        mutableStateOf(if (films.isEmpty()) "" else initialFilm(prefs, AppSettings.from(app).defaultFilmProfile, films))
+    }
     var flashMode by remember { mutableIntStateOf(prefs.flash) }
     var grid by remember { mutableStateOf(prefs.grid) }
     var showLevel by remember { mutableStateOf(prefs.level) }
     var square by remember { mutableStateOf(prefs.square) }
+    // Deliberately not a global or saved preference. New sessions start clean.
+    var filmicLc by remember(films) { mutableStateOf(false) }
     var metering by remember { mutableStateOf(prefs.metering) }
     var wantFront by remember { mutableStateOf(prefs.front) }
     var prefersRaw by remember { mutableStateOf(prefs.prefersRaw) }
@@ -260,7 +276,7 @@ private fun SpCameraContent(
             // Prefer the same 4:3 crop as capture. Devices can return a
             // different fallback size or sensor crop; the postview uses the saved JPEG.
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            setBackgroundColor(0xFF181818.toInt())
+            setBackgroundColor(SpStyle.canvas.toArgb())
         }
     }
     var retry by remember { mutableIntStateOf(0) }
@@ -455,6 +471,7 @@ private fun SpCameraContent(
     var countdown by remember { mutableIntStateOf(0) }
     var scheduled by remember { mutableStateOf<CameraSaveChoice?>(null) }
     var filmsOpen by remember { mutableStateOf(false) }
+    var recentRolls by remember { mutableStateOf(emptyList<String>()) }
     var draggingEv by remember { mutableStateOf(false) }
     var finder by remember { mutableStateOf(Rect.Zero) }
     var thumb by remember { mutableStateOf(Rect.Zero) }
@@ -462,10 +479,18 @@ private fun SpCameraContent(
     val film = films.firstOrNull { it.id == filmId }
     val busy = drive.busy
     val armed = scheduled != null
-    val adjustable = !busy && !armed
+    // The review lives on one shot in this resumed camera session only.
+    // Never carry stale pixels into a new shot, lens or resumed screen.
+    val proof = latest?.takeIf {
+        resumed && !busy && !armed && it.phase != SpShotPhase.RETAIN_FAILED &&
+            (it.latent != null || it.developed != null)
+    }
+    var inspecting by remember(proof?.id, session, resumed) { mutableStateOf(false) }
+    val reviewing = inspecting && proof != null
+    val adjustable = !busy && !armed && !reviewing
     val canShoot = cameraCanExpose(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
-        issue || lens == null || lens.adjusting, busy, film != null, developing,
+        reviewing || issue || lens == null || lens.adjusting, busy, film != null, developing,
     )
     fun cancelTimer() {
         scheduled = null
@@ -473,20 +498,20 @@ private fun SpCameraContent(
     }
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
-        if (!canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
-        val recipe = SpCameraRecipe(filmId, metering, exposureEv, square)
+        if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
+        val recipe = cameraSelection(filmId, metering, exposureEv, square, filmicLc)
         val accepted = SpCameraIntake.take(
             app, capture, recipe, useFront, lens.atUnityZoom(),
             appOnly = destination == CameraSaveChoice.APP_ONLY,
         ) {
-            attached.get() && resumed && streaming && cameraOpen && !cameraIssue && !lens.adjusting && imageCapture === capture &&
+            attached.get() && !inspecting && resumed && streaming && cameraOpen && !cameraIssue && !lens.adjusting && imageCapture === capture &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         if (accepted) {
             filmsOpen = false
             // Press confirmation only. The shutter sound and contact frame
             // use independent exposure and accepted-file signals below.
-            SpHaptics.select(view)
+            studioTouch.select()
         }
     }
     fun shoot() {
@@ -494,12 +519,12 @@ private fun SpCameraContent(
             cancelTimer()
             return
         }
-        if (!canShoot || lens == null || lens.adjusting || SpCameraIntake.state.value.busy) return
+        if (inspecting || !canShoot || lens == null || lens.adjusting || SpCameraIntake.state.value.busy) return
         val destination = chooseSave()
         if (destination == CameraSaveChoice.REVIEW) return
         if (timer == ShotDelay.NOW) take(destination) else {
             filmsOpen = false
-            SpHaptics.select(view)
+            studioTouch.select()
             scheduled = destination
             countdown = timer.seconds
         }
@@ -524,13 +549,13 @@ private fun SpCameraContent(
             currentTake(destination)
         }
     }
-    BackHandler(enabled = armed || filmsOpen) {
-        if (armed) cancelTimer() else filmsOpen = false
+    BackHandler(enabled = reviewing || armed || filmsOpen) {
+        if (reviewing) inspecting = false else if (armed) cancelTimer() else filmsOpen = false
     }
 
     val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
     DisposableEffect(sound) { onDispose { runCatching { sound?.release() } } }
-    var since by remember { mutableStateOf(drive.serial) }
+    var since by remember { mutableLongStateOf(drive.serial) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         since = SpCameraIntake.state.value.serial
         cancelTimer()
@@ -555,7 +580,20 @@ private fun SpCameraContent(
     val accessibility = remember(app) {
         app.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     }
-    LaunchedEffect(resumed) { if (resumed) runCatching { keyFocus.requestFocus() } }
+    LaunchedEffect(resumed, reviewing) { if (resumed && !reviewing) runCatching { keyFocus.requestFocus() } }
+    var reviewTaught by remember { mutableStateOf(false) }
+    var reviewHint by remember { mutableStateOf(false) }
+    LaunchedEffect(proof?.id, proof?.phase, reviewing) {
+        reviewHint = false
+        if (reviewing) reviewTaught = true
+        if (proof?.phase == SpShotPhase.DONE && !reviewTaught) {
+            delay(850)
+            reviewHint = true
+            delay(3600)
+            reviewHint = false
+            reviewTaught = true
+        }
+    }
     var hints by remember { mutableStateOf(false) }
     LaunchedEffect(resumed, streaming) {
         hints = resumed && streaming
@@ -578,12 +616,15 @@ private fun SpCameraContent(
         }
         CameraBench(
             index = acceptedIndex, square = square, reduce = reduceMotion,
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            filmEv = exposureEv.takeIf { resumed && streaming && !issue && !noLens },
+            dragging = draggingEv,
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .then(if (reviewing) Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { } else Modifier),
             back = {
                 SpRoundGlass {
                     SpChromeButton(
                         stringResource(R.string.spcam_back), SpGlyph.BACK, modifier = Modifier.rotate(controlRotation),
-                        onClick = { if (armed) cancelTimer() else if (filmsOpen) filmsOpen = false else onClose() },
+                        onClick = { if (reviewing) inspecting = false else if (armed) cancelTimer() else if (filmsOpen) filmsOpen = false else onClose() },
                     )
                 }
             },
@@ -591,7 +632,7 @@ private fun SpCameraContent(
                 FlashButton(flashMode, enabled = hasFlash && adjustable, rotation = controlRotation) {
                     flashMode = nextFlash(flashMode)
                     prefs.flash = flashMode
-                    SpHaptics.select(view)
+                    studioTouch.select()
                 }
                 MeteringMenu(
                     metering, enabled = adjustable, rotation = controlRotation,
@@ -603,19 +644,21 @@ private fun SpCameraContent(
                 }
                 CompositionMenu(
                     grid = grid, level = showLevel, enabled = adjustable, rotation = controlRotation,
-                    onGrid = { grid = it; prefs.grid = it },
-                    onLevel = { showLevel = it; prefs.level = it },
+                    onGrid = { grid = it; prefs.grid = it; studioTouch.select() },
+                    onLevel = { showLevel = it; prefs.level = it; studioTouch.select() },
                     raw = if (rawAvailable) prefersRaw else null,
-                    onRaw = { prefersRaw = it; prefs.prefersRaw = it },
+                    onRaw = { prefersRaw = it; prefs.prefersRaw = it; studioTouch.select() },
+                    nativeFraming = rawAvailable && prefersRaw && zoom?.zoomRatio == 1f && lens?.atUnityZoom() == true,
                 )
                 CameraTimerButton(timer, adjustable, controlRotation) {
                     timer = timer.next()
-                    SpHaptics.select(view)
+                    studioTouch.select()
                 }
             },
             status = {
                 CameraStatus(
                     drive, developing, active, exportProgress, lens?.exposure, exposureEv, draggingEv, hints,
+                    reviewHint = reviewHint,
                     onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
                         { lens.setExposure(0) }
                     } else null,
@@ -654,20 +697,26 @@ private fun SpCameraContent(
                         ) {
                             wantFront = !useFront
                             prefs.front = wantFront
-                            SpHaptics.select(view)
+                            studioTouch.select()
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    ZoomChips(zoom, enabled = adjustable && lens != null, rotation = controlRotation) {
-                        lens?.zoom(it)
-                        SpHaptics.select(view)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        val z = zoom
+                        androidx.compose.runtime.key(lens) {
+                            if (z != null) CameraZoomRing(
+                                low = z.minZoomRatio, high = z.maxZoomRatio, ratio = z.zoomRatio,
+                                enabled = adjustable && lens != null && resumed && streaming && cameraOpen && !issue,
+                                rotation = controlRotation, reduceMotion = reduceMotion,
+                                onTick = { studioTouch.select() },
+                                onZoom = { lens?.zoom(it) },
+                            )
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     FrameMask(square, adjustable, controlRotation, reduceMotion) {
                         square = !square
                         prefs.square = square
                         feedback.say(if (square) R.string.camera_drive_square_hint else R.string.camera_drive_full_hint)
-                        SpHaptics.select(view)
+                        studioTouch.select()
                     }
                 }
             },
@@ -677,11 +726,28 @@ private fun SpCameraContent(
                     enter = if (reduceMotion) fadeIn(tween(0)) else expandVertically(SpMotion.smooth028()) + fadeIn(SpMotion.smooth028()),
                     exit = if (reduceMotion) fadeOut(tween(0)) else shrinkVertically(SpMotion.smooth028()) + fadeOut(SpMotion.smooth028()),
                 ) {
-                    FilmStrip(films, filmId) { stock ->
+                    FilmStrip(
+                        films, filmId, filmicLc, adjustable,
+                        favorites = book.favorites, recent = recentRolls,
+                        onLook = {
+                            if (adjustable) {
+                                if (AppSettings.from(app).defaultOutputColorSpace != com.argentroom.engine.ColorSpace.SRGB) {
+                                    feedback.say(R.string.camera_drive_lc_srgb)
+                                } else {
+                                    // Session only: never overwrite the last plain stock.
+                                    filmicLc = true
+                                    prefs.loaded(LcPreset.CARD)
+                                    feedback.say(R.string.camera_drive_lc_on)
+                                    studioTouch.select()
+                                }
+                            }
+                        },
+                    ) { stock ->
                         if (adjustable) {
+                            filmicLc = false
                             filmId = stock.id
-                            prefs.film = stock.id
-                            SpHaptics.select(view)
+                            prefs.loaded(stock.id)
+                            studioTouch.select()
                         }
                     }
                 }
@@ -692,6 +758,9 @@ private fun SpCameraContent(
                     waiting = developing, progress = exportProgress.takeIf { active?.id == latest?.id },
                     rotation = controlRotation, reduceMotion = reduceMotion,
                     modifier = Modifier.onGloballyPositioned { thumb = it.boundsInRoot() },
+                    onInspect = if (proof != null && !reviewing) {
+                        { if (!SpCameraIntake.state.value.busy && scheduled == null) inspecting = true }
+                    } else null,
                 ) {
                     val shot = latest ?: run {
                         previousOriginal?.let(onOpenInEditor)
@@ -707,31 +776,42 @@ private fun SpCameraContent(
             shutter = { Shutter(canShoot || armed, busy, countdown, reduceMotion, ::shoot) },
             film = {
                 FilmButton(
-                    name = film?.name ?: stringResource(R.string.spcam_film_label),
-                    open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation,
-                ) { filmsOpen = !filmsOpen }
+                    stock = film,
+                    open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation, filmicLc = filmicLc,
+                ) {
+                    // Do not reorder an open shelf out from under a finger.
+                    if (!filmsOpen) recentRolls = prefs.recentLoads
+                    filmsOpen = !filmsOpen
+                }
             },
         )
 
         val picture = latest?.latent
         val eligible = spShowContact(drive, since, latest?.id, resumed, reduceMotion) &&
             latest?.phase != SpShotPhase.RETAIN_FAILED
-        // The queue is authoritative. Don't replay an animation later if
-        // effects are enabled midway through a session or decode was slow.
-        var showProof by remember(drive.serial) { mutableStateOf(!reduceMotion) }
-        LaunchedEffect(drive.serial, eligible, reduceMotion) {
-            if (reduceMotion) showProof = false
-            if (eligible && showProof) {
-                delay(1800)
-                showProof = false
-            }
-        }
-        if (picture != null && eligible && showProof) {
-            CaptureContact(
-                drive.serial, picture, finder.translate(-origin), thumb.translate(-origin), Modifier.fillMaxSize(),
+        CaptureContact(
+            drive.serial, picture, finder.translate(-origin), thumb.translate(-origin), Modifier.fillMaxSize(),
+            eligible = eligible, suppressed = reduceMotion || reviewing || filmsOpen,
+        )
+        if (inspecting && proof != null) {
+            CameraLightbox(
+                proof, reduceMotion, onClose = { inspecting = false },
+                onEditOriginal = edit@{ reviewed ->
+                    if (!inspecting || !resumed || !attached.get() || scheduled != null ||
+                        SpCameraIntake.state.value.busy || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    ) return@edit
+                    val original = reviewed.reviewOriginalIfCurrent(SpCameraDevelop.shots.value.lastOrNull())
+                        ?: return@edit
+                    inspecting = false
+                    studioTouch.select()
+                    currentOpen(original)
+                },
             )
         }
-        CameraFeedbackLayer(feedback, shots, controlRotation, reduceMotion, Modifier.align(Alignment.Center))
+        CameraFeedbackLayer(
+            feedback, shots, controlRotation, reduceMotion, Modifier.align(Alignment.Center),
+            reviewedId = proof?.id?.takeIf { inspecting },
+        )
     }
 }
 
@@ -764,3 +844,9 @@ internal fun Modifier.cameraReleaseKeys(
         else -> false
     }
 }.focusRequester(focus).focusable()
+
+/** Resolve before the shutter hand-off. Queued captures made with earlier
+ * releases still honour their original stock, rather than being rebased on load. */
+internal fun cameraSelection(
+    film: String, metering: SpCameraMetering, exposureEv: Float, square: Boolean, preset: Boolean,
+) = SpCameraRecipe(if (preset) LcPreset.BASE else film, metering, exposureEv, square, preset)

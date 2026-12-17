@@ -32,4 +32,15 @@
     <string name="studio_camera_saved_private">Salvo só no app. Toque na miniatura para editar.</string>
     <string name="studio_camera_recipe_failed">Original mantido no app, mas a receita não foi salva. Toque na miniatura para editar.</string>
     <string name="studio_camera_original_failed">Não foi possível salvar o original. Toque na miniatura para tentar abrir o arquivo temporário.</string>
+    <string name="library_sources_add">Adicionar fotos</string>
+    <string name="library_sources_one">Editar uma imagem</string>
+    <string name="library_sources_many">Adicionar a “%1$s”</string>
+    <string name="library_sources_in_place">Explorar uma pasta</string>
+    <string name="library_sources_unavailable">Este seletor não está disponível. Tente outra fonte.</string>
+    <string name="studio_feedback">Toque e movimento</string>
+    <string name="studio_pulses">Resposta tátil</string>
+    <string name="studio_pulses_note">Sinta seleções e marcas da escala se a resposta tátil do sistema estiver ativa.</string>
+    <string name="studio_motion">Reduzir movimento</string>
+    <string name="studio_motion_note">Simplifica as transições e pula os efeitos de captura e revelação. As preferências do sistema são respeitadas.</string>
+    <string name="studio_motion_paused">Em pausa enquanto o movimento é reduzido. Sua preferência foi salva.</string>
 </resources>

@@ -34,4 +34,15 @@
     <string name="studio_camera_saved_private">Saved in the app only. Tap the thumbnail to edit.</string>
     <string name="studio_camera_recipe_failed">Original kept in the app, but the recipe could not be saved. Tap the thumbnail to edit.</string>
     <string name="studio_camera_original_failed">Could not save the original. Try opening the temporary image from the thumbnail.</string>
+    <string name="library_sources_add">Add photos</string>
+    <string name="library_sources_one">Edit a single image</string>
+    <string name="library_sources_many">Add to “%1$s”</string>
+    <string name="library_sources_in_place">Browse in place</string>
+    <string name="library_sources_unavailable">This picker is unavailable. Try a different source.</string>
+    <string name="studio_feedback">Touch and motion</string>
+    <string name="studio_pulses">Haptic feedback</string>
+    <string name="studio_pulses_note">Feel selections and ruler ticks when system haptics are on.</string>
+    <string name="studio_motion">Reduce motion</string>
+    <string name="studio_motion_note">Limit transitions and skip capture and printing effects. The system can also reduce motion.</string>
+    <string name="studio_motion_paused">Paused while motion is reduced. Your choice is saved.</string>
 </resources>

@@ -23,9 +23,10 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -65,7 +66,7 @@ internal fun Modifier.elasticPages(
 ): Modifier {
     if (!enabled || count < 2 || pitch <= 0f) return this
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val latest by rememberUpdatedState(choose)
     val offset by rememberUpdatedState(scroll)
     return pointerInput(spring, count, selected, pitch, rtl) {
@@ -91,7 +92,7 @@ internal fun Modifier.elasticPages(
             val first = pull.sample(down.position, size, at, true) ?: return@awaitEachGesture
             try {
                 spring.show(first)
-                SpHaptics.tick(view, major = true)
+                studioTouch.tick(major = true)
                 var lastTick = down.uptimeMillis
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -108,13 +109,13 @@ internal fun Modifier.elasticPages(
                     }
                     if (!change.pressed) {
                         if (change.previousPressed && next.commit && next.page != selected) {
-                            SpHaptics.release(view)
+                            studioTouch.release()
                             latest(next.page)
                         }
                         break
                     }
                     if (next.commit && next.page != spring.page && change.uptimeMillis - lastTick >= 70L) {
-                        SpHaptics.tick(view, major = false)
+                        studioTouch.tick(major = false)
                         lastTick = change.uptimeMillis
                     }
                     spring.show(next)
@@ -139,7 +140,17 @@ internal fun Modifier.pullReadout(
     val style = MaterialTheme.typography.labelLarge
     return onGloballyPositioned { spring.anchor = it }.drawWithCache {
         val label = spring.page?.let { labels.getOrNull(it) }
-        val layout = label?.let { measurer.measure(it, style, maxLines = 1) }
+        val rim = 9.dp.toPx()
+        val chrome = 38.dp.toPx()
+        // Reserve the full horizontal stretch when shaping the label. Don't
+        // blink off at high font scales or remeasure during pointer moves.
+        val available = ((size.width - 2 * rim) / 1.1f - chrome).toInt().coerceAtLeast(1)
+        val layout = label?.let {
+            measurer.measure(
+                it, style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = available),
+            )
+        }
         onDrawWithContent {
             drawContent()
             if (layout == null) return@onDrawWithContent
@@ -147,22 +158,19 @@ internal fun Modifier.pullReadout(
             val node = spring.anchor?.takeIf { it.isAttached } ?: return@onDrawWithContent
             val root = node.findRootCoordinates().size
             val zero = node.positionInRoot()
-            val rim = 9.dp.toPx()
-            val tall = max(38.dp.toPx(), layout.size.height + 16.dp.toPx())
-            val base = layout.size.width + 38.dp.toPx()
+            val tall = max(chrome, layout.size.height + 16.dp.toPx())
+            val base = layout.size.width + chrome
             val reach = if (reduce) Offset.Zero else grip.tension
             val w = base + min(tall * .24f, base * .1f) * abs(reach.x)
             val h = tall + tall * .065f * (abs(reach.y) - abs(reach.x))
-            if (w + 2 * rim > root.width || h + 2 * rim > root.height) return@onDrawWithContent
             val p = if (reduce) center else grip.at
-            val x = (zero.x + p.x - w * .5f).coerceIn(rim, root.width - w - rim) - zero.x
-            val gap = 42.dp.toPx()
-            val top = zero.y + p.y - gap - h
-            val y = (if (top > rim) top else zero.y + p.y + gap)
-                .coerceIn(rim, root.height - h - rim) - zero.y
+            val badge = Size(w, h)
+            val topLeft = pullBadge(root, zero + p, zero.x + grip.homeX, badge, rim, 42.dp.toPx())
+                ?: return@onDrawWithContent
+            val x = topLeft.x - zero.x
+            val y = topLeft.y - zero.y
             val tint = if (grip.commit) SpStyle.accent else SpStyle.secondaryText
             val radius = CornerRadius(h * .5f)
-            val badge = Size(w, h)
             drawRoundRect(SpStyle.ink.copy(alpha = .18f), Offset(x, y + 3.dp.toPx()), badge, radius)
             drawRoundRect(SpStyle.well, Offset(x, y), badge, radius)
             drawRoundRect(tint, Offset(x, y), badge, radius, style = Stroke(1.dp.toPx()))

@@ -6,8 +6,8 @@ package com.argentroom.app.library
 
 import com.argentroom.app.R
 import com.argentroom.app.*
-import com.argentroom.app.diagnostics.*
 import com.argentroom.app.ui.*
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -15,12 +15,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -54,6 +55,7 @@ internal fun GalleryTab(
     currentUri: String?,
     onPickPhoto: () -> Unit,
     onPickFile: () -> Unit,
+    onAccessUnavailable: () -> Unit,
     onSlideshow: (List<LibraryEntry>) -> Unit,
     onOpen: (uri: Uri, frames: List<LibraryEntry>) -> Unit,
 ) {
@@ -69,17 +71,20 @@ internal fun GalleryTab(
         refused = result.values.none { it }
         vm.refresh()
     }
-    val request = {
-        if (refused) {
-            runCatching {
+    val request: () -> Unit = {
+        try {
+            if (refused && state.access == GalleryAccess.NONE) {
                 ctx.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)),
                 )
-            }.onFailure { Diag.w("gallery settings open failed: ${it.message}") }
-        } else {
-            ask.launch(PhoneGallery.permissions())
+            } else {
+                ask.launch(PhoneGallery.permissions())
+            }
+        } catch (_: ActivityNotFoundException) {
+            onAccessUnavailable()
+        } catch (_: SecurityException) {
+            onAccessUnavailable()
         }
-        Unit
     }
     // Gallery composes behind onboarding too. Never request a permission from composition or
     // onResume: the system picker grants just the selected item, and works after a denial.
@@ -91,13 +96,13 @@ internal fun GalleryTab(
                 if (refused) R.string.studio_gallery_settings else R.string.studio_gallery_request,
             ),
             onSecondaryAction = request,
-            gallery = true,
+            title = R.string.studio_pick_title,
+            body = R.string.studio_pick_body,
         )
-        state.failed -> LibraryMessage(
-            title = stringResource(R.string.gallery_failed_title),
-            body = stringResource(R.string.gallery_failed_body),
-            action = stringResource(R.string.library_refresh),
-            onAction = vm::refresh,
+        state.failed -> StudioStart(
+            onPickPhoto = onPickPhoto, onPickFile = onPickFile,
+            secondaryAction = stringResource(R.string.library_refresh), onSecondaryAction = vm::refresh,
+            title = R.string.gallery_failed_title, body = R.string.gallery_failed_body,
         )
         state.entries.isEmpty() && state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val loading = stringResource(R.string.library_loading)
@@ -106,19 +111,22 @@ internal fun GalleryTab(
                 modifier = Modifier.semantics { contentDescription = loading },
             )
         }
+        state.entries.isEmpty() -> {
+            // A partial grant with no eligible rows says nothing about the rest of the device.
+            // Keep the system picker usable without turning refresh into a permission prompt.
+            val partial = state.access == GalleryAccess.PARTIAL
+            StudioStart(
+                onPickPhoto = onPickPhoto, onPickFile = onPickFile,
+                secondaryAction = stringResource(
+                    if (partial) R.string.gallery_partial_change else R.string.library_refresh,
+                ),
+                onSecondaryAction = if (partial) request else vm::refresh,
+                title = if (partial) R.string.gallery_partial_empty else R.string.gallery_empty_title,
+                body = if (partial) R.string.gallery_partial_empty_body else R.string.gallery_empty_body,
+            )
+        }
         else -> Column(Modifier.fillMaxSize()) {
-            if (state.access == GalleryAccess.PARTIAL) {
-                GalleryPartialBanner(onChange = { ask.launch(PhoneGallery.permissions()) })
-            }
-            if (state.entries.isEmpty()) {
-                LibraryMessage(
-                    title = stringResource(R.string.gallery_empty_title),
-                    body = stringResource(R.string.gallery_empty_body),
-                    action = stringResource(R.string.library_refresh),
-                    onAction = vm::refresh,
-                )
-                return@Column
-            }
+            if (state.access == GalleryAccess.PARTIAL) GalleryPartialBanner(onChange = request)
             val shown = remember(state.entries, query) { applyLibraryQuery(state.entries, query) }
             LaunchedEffect(shown) { vm.retainVisible(shown) }
             LibraryFindBar(query, onQueryChange, onSlideshow = { onSlideshow(shown) }, hasFrames = shown.isNotEmpty())
@@ -149,22 +157,20 @@ internal fun GalleryTab(
 /** Android 14's "Select photos": only the chosen photos are visible; Change picks again. */
 @Composable
 private fun GalleryPartialBanner(onChange: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
+    val colors = MaterialTheme.colorScheme
+    // A single, full-width target. The old trailing button could squeeze the scope
+    // warning down to one character per line on narrow phones with large type.
+    TextButton(
+        onClick = onChange,
         shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        colors = ButtonDefaults.textButtonColors(
+            containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
+        ),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 48.dp),
     ) {
-        Row(
-            Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.gallery_partial),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onChange) { Text(stringResource(R.string.gallery_partial_change)) }
-        }
+        Text(
+            stringResource(R.string.gallery_partial) + " · " + stringResource(R.string.gallery_partial_change),
+            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+        )
     }
 }

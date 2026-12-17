@@ -6,19 +6,28 @@
  */
 package com.argentroom.app.look
 
+import androidx.compose.animation.EnterTransition
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.library.*
 import com.argentroom.app.ui.*
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -116,14 +126,14 @@ private fun DragHandle(modifier: Modifier = Modifier) {
  * Placement logic:
  *   - If there is enough room ABOVE the anchor (anchorBounds.top >= popupContentSize.height),
  *     place the panel so its bottom edge meets the anchor's top edge (grows upward).
- *   - Otherwise, place the panel so its top edge meets the anchor's bottom edge (grows downward).
- *   - Horizontally, align the panel's left edge to the anchor's left edge.
+ *   - Otherwise prefer below; if neither fits, choose the side covering less of the anchor.
+ *   - Horizontally align leading edges, including when the UI runs right-to-left.
  *   - Both x and y are clamped to stay fully within the window bounds.
  *
- * The [placeAbove] callback lets the composable know which direction was chosen so
+ * The [onPlacedAbove] callback lets the composable know which direction was chosen so
  * the drag-handle can be positioned on the correct edge.
  */
-private class MeteringPopupPositionProvider(
+internal class MeteringPopupPositionProvider(
     private val onPlacedAbove: (Boolean) -> Unit,
 ) : PopupPositionProvider {
     override fun calculatePosition(
@@ -132,7 +142,10 @@ private class MeteringPopupPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val placeAbove = anchorBounds.top >= popupContentSize.height
+        val above = anchorBounds.top
+        val below = windowSize.height - anchorBounds.bottom
+        val placeAbove = above >= popupContentSize.height ||
+            (below < popupContentSize.height && above > below)
         onPlacedAbove(placeAbove)
 
         val y = if (placeAbove) {
@@ -143,7 +156,9 @@ private class MeteringPopupPositionProvider(
             anchorBounds.bottom
         }
 
-        val x = anchorBounds.left
+        val x = if (layoutDirection == LayoutDirection.Rtl) {
+            anchorBounds.right - popupContentSize.width
+        } else anchorBounds.left
 
         // Clamp so the panel never goes off-screen.
         val clampedX = x.coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
@@ -183,10 +198,9 @@ fun AutoExposureControl(
     // Whether the popup was last placed above the button (drives drag direction logic).
     var popupIsAbove by remember { mutableStateOf(true) }
 
-    // Accumulated vertical drag on the button (swipe-up to expand).
-    var buttonDragAccum by remember { mutableFloatStateOf(0f) }
-    // Accumulated vertical drag on the list panel (swipe-down to collapse).
-    var listDragAccum by remember { mutableFloatStateOf(0f) }
+    val haptics = rememberSpHaptics()
+    val latestAuto by rememberUpdatedState(autoExposure)
+    val changeAuto by rememberUpdatedState(onAutoExposureChange)
     // Threshold (px) for swipe recognition — ~40dp worth at most densities.
     val swipeThresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
 
@@ -195,7 +209,8 @@ fun AutoExposureControl(
 
     // Let the rows scroll on short displays; reserve the close gesture for the handle.
     val swipeHandle = Modifier
-        .pointerInput(popupIsAbove) {
+        .pointerInput(popupIsAbove, swipeThresholdPx) {
+            var listDragAccum = 0f
             detectVerticalDragGestures(
                 onDragStart = { listDragAccum = 0f },
                 onDragEnd = { listDragAccum = 0f },
@@ -223,35 +238,37 @@ fun AutoExposureControl(
         MeteringPopupPositionProvider(onPlacedAbove = { popupIsAbove = it })
     }
 
-    // The drag handle's swipe-to-collapse has no TalkBack equivalent, so (as Material's bottom
-    // sheet handle does) it carries a name plus a "dismiss" accessibility action.
     val handleDescription = stringResource(R.string.widget_ae_drag_handle)
     val dismissLabel = stringResource(R.string.widget_ae_dismiss_menu)
-    val handleSemantics = Modifier.semantics(mergeDescendants = true) {
-        contentDescription = handleDescription
-        dismiss(dismissLabel) { collapse(); true }
-    }
+    // Keep the grip visually small, but reserve a full target for drag, tap and TalkBack.
+    val grip = Modifier.size(84.dp, 48.dp)
+        .semantics {
+            contentDescription = handleDescription
+            dismiss(dismissLabel) { collapse(); true }
+        }
+        .then(swipeHandle)
+        .clickable(role = Role.Button, onClickLabel = dismissLabel, onClick = collapse)
 
     // ----- Popup containing the metering-method panel -----
-    // Placed outside the normal layout flow; the anchor Box below provides the bounds.
-    // focusable = true enables tap-outside-to-dismiss and back-press dismissal.
-    if (expanded) {
+    // Call *inside* the anchor: a sibling popup would use the bounds of the
+    // surrounding editor (which may be a long scrolling column), not our button.
+    val meteringWindow: @Composable () -> Unit = {
         Popup(
             popupPositionProvider = positionProvider,
             onDismissRequest = collapse,
             properties = PopupProperties(focusable = true),
         ) {
-            // Animate on first appearance: slide in from the direction of the button.
+            // A freshly mounted "visible=true" starts at rest. Lift only a few dp from
+            // the anchor, not the full height of a long menu; dismiss without a delay.
+            val reduce = LocalSpReduceMotion.current
+            val visibility = remember { MutableTransitionState(reduce).apply { targetState = true } }
+            val lift = with(LocalDensity.current) { 12.dp.roundToPx() }
             AnimatedVisibility(
-                visible = true,
-                enter = slideInVertically(
-                    // If above → slide up (negative = from below the panel's final position).
-                    // If below → slide down (positive).
-                    initialOffsetY = { fullHeight ->
-                        if (popupIsAbove) fullHeight else -fullHeight
-                    },
-                    animationSpec = tween(220, easing = com.argentroom.app.silverphase.SpMotion.EaseOut),
-                ) + fadeIn(animationSpec = tween(220, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
+                visibleState = visibility,
+                enter = if (reduce) EnterTransition.None else slideInVertically(
+                    initialOffsetY = { if (popupIsAbove) lift else -lift },
+                    animationSpec = tween(180, easing = com.argentroom.app.silverphase.SpMotion.EaseOut),
+                ) + fadeIn(animationSpec = tween(150, easing = com.argentroom.app.silverphase.SpMotion.EaseOut)),
             ) {
                 Surface(
                     modifier = Modifier
@@ -273,17 +290,12 @@ fun AutoExposureControl(
                         // When above we render the main content first, then the handle.
                         if (!popupIsAbove) {
                             // Below: handle at top.
-                            Box(
-                                modifier = Modifier
-                                    .wrapContentSize()
-                                    .then(handleSemantics)
-                                    .then(swipeHandle)
-                                    .padding(top = 8.dp, bottom = 4.dp)
-                                    .align(Alignment.CenterHorizontally),
-                                contentAlignment = Alignment.Center,
-                            ) {
+                            Box(grip.align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
                                 DragHandle()
                             }
+                        } else {
+                            // Keep the measured height identical on either side.
+                            Spacer(Modifier.height(8.dp))
                         }
 
                         Text(
@@ -308,7 +320,10 @@ fun AutoExposureControl(
                                 label = stringResource(R.string.widget_ae_off_manual),
                                 isSelected = !autoExposure,
                                 onClick = {
-                                    onAutoExposureChange(false)
+                                    if (autoExposure) {
+                                        haptics.select()
+                                        onAutoExposureChange(false)
+                                    }
                                     expanded = false
                                 },
                             )
@@ -326,8 +341,9 @@ fun AutoExposureControl(
                                     label = meteringMethodLabel(method),
                                     isSelected = autoExposure && autoExposureMethod == method,
                                     onClick = {
-                                        onAutoExposureChange(true)
-                                        onMethodChange(method)
+                                        if (!autoExposure || autoExposureMethod != method) haptics.select()
+                                        if (!autoExposure) onAutoExposureChange(true)
+                                        if (autoExposureMethod != method) onMethodChange(method)
                                         // Keep the list open so the user sees the selection.
                                         // Dismissed via swipe, tap-outside, or back-press.
                                     },
@@ -337,15 +353,7 @@ fun AutoExposureControl(
 
                         if (popupIsAbove) {
                             // Above: handle at bottom — nearest the button.
-                            Box(
-                                modifier = Modifier
-                                    .wrapContentSize()
-                                    .then(handleSemantics)
-                                    .then(swipeHandle)
-                                    .padding(top = 4.dp, bottom = 8.dp)
-                                    .align(Alignment.CenterHorizontally),
-                                contentAlignment = Alignment.Center,
-                            ) {
+                            Box(grip.align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
                                 DragHandle()
                             }
                         } else {
@@ -358,30 +366,44 @@ fun AutoExposureControl(
     }
 
     // ----- Collapsed "Auto" button (stays in normal layout flow) -----
-    // This Box is the popup anchor — the Popup() sibling above is positioned relative to it.
-    // Tap: if off → turn on and expand. If on → toggle list visibility.
-    // Swipe up: expand the list.
+    // Share the same switch-on path for swipe and tap. Read the current edit
+    // even if a preset, Undo or a different photo changed under this stable modifier.
+    val open = {
+        if (!latestAuto) {
+            haptics.select()
+            changeAuto(true)
+        }
+        expanded = true
+    }
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { buttonDragAccum = 0f },
-                    onDragEnd = { buttonDragAccum = 0f },
-                    onDragCancel = { buttonDragAccum = 0f },
-                    onVerticalDrag = { change, dragAmount ->
+        modifier = modifier.fillMaxWidth().pointerInput(swipeThresholdPx) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var dy = 0f
+                val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, extra ->
+                    // Leave a downward swipe for the surrounding scroll view.
+                    if (extra < 0f) {
                         change.consume()
-                        buttonDragAccum += dragAmount
-                        // Negative dragAmount = upward swipe → expand.
-                        if (buttonDragAccum < -swipeThresholdPx) {
-                            if (!autoExposure) onAutoExposureChange(true)
-                            expanded = true
-                            buttonDragAccum = 0f
-                        }
-                    },
-                )
-            },
+                        dy = extra
+                    }
+                } ?: return@awaitEachGesture
+                var opened = false
+                fun checkThreshold() {
+                    if (!opened && dy < -swipeThresholdPx) {
+                        opened = true
+                        open()
+                    }
+                }
+                checkThreshold()
+                verticalDrag(start.id) { movement ->
+                    dy += movement.positionChange().y
+                    movement.consume()
+                    checkThreshold()
+                }
+            }
+        },
     ) {
+        if (expanded) meteringWindow()
         // Both buttons announce as "Auto-exposure, <On, method | Off, manual exposure>, button";
         // the swipe-up gesture needs no accessible twin because a tap does the same thing.
         val aeDescription = stringResource(R.string.widget_ae_description)
@@ -390,57 +412,53 @@ fun AutoExposureControl(
         val chooseLabel = stringResource(R.string.widget_ae_choose_method)
         val turnOnLabel = stringResource(R.string.widget_ae_turn_on)
         TextTooltip(stringResource(R.string.widget_ae_tooltip)) {
-        if (autoExposure) {
-            // ON: filled/accent button showing active method name.
-            Button(
-                onClick = {
-                    // Tap while on: toggle the list panel.
-                    expanded = !expanded
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        contentDescription = aeDescription
-                        stateDescription = aeStateOn
-                        onClick(label = chooseLabel, action = null)
-                    },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-            ) {
-                Text(
-                    stringResource(R.string.widget_ae_button_on, currentLabel),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        } else {
-            // OFF: outlined button, subtitle "Manual exposure".
-            Column(Modifier.fillMaxWidth()) {
-                OutlinedButton(
+            if (autoExposure) {
+                // ON: filled/accent button showing active method name.
+                Button(
                     onClick = {
-                        // Tap while off: turn on and expand.
-                        onAutoExposureChange(true)
-                        expanded = true
+                        // Tap while on: toggle the list panel.
+                        expanded = !expanded
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics {
                             contentDescription = aeDescription
-                            stateDescription = aeStateOff
-                            onClick(label = turnOnLabel, action = null)
+                            stateDescription = aeStateOn
+                            onClick(label = chooseLabel, action = null)
                         },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) {
-                    Text(stringResource(R.string.widget_ae_button_off))
+                    Text(
+                        stringResource(R.string.widget_ae_button_on, currentLabel),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
-                Text(
-                    stringResource(R.string.widget_ae_manual_exposure),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                )
+            } else {
+                // OFF: outlined button, subtitle "Manual exposure".
+                Column(Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = open,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics {
+                                contentDescription = aeDescription
+                                stateDescription = aeStateOff
+                                onClick(label = turnOnLabel, action = null)
+                            },
+                    ) {
+                        Text(stringResource(R.string.widget_ae_button_off))
+                    }
+                    Text(
+                        stringResource(R.string.widget_ae_manual_exposure),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                    )
+                }
             }
-        }
         }
     }
 }

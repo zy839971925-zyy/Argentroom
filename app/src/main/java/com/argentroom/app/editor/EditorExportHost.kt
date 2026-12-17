@@ -35,10 +35,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun EditorExportResult(
-    exportInFlight: Boolean,
+    runningId: Long?,
+    displacedNotice: Long?,
     exportDone: Boolean,
     preview: Bitmap?,
-    onCancelExport: () -> Unit,
     exportLastShare: Pair<String, String>?,
     exportVm: ExportViewModel,
     ctx: Context,
@@ -47,11 +47,33 @@ internal fun EditorExportResult(
     setStatus: (String) -> Unit,
 ) {
     // --- full-screen export mask ---
-    if (exportInFlight) {
-        ExportMask(
-            photo = preview,
-            onCancel = onCancelExport,
-        )
+    if (runningId != null) {
+        // A held press must not transfer to a successor. A late accessibility action
+        // still targets only the displayed id, even before the next recomposition.
+        key(runningId) {
+            ExportMask(
+                photo = preview,
+                onCancel = {
+                    if (ExportWorkRuntime.cancel(runningId)) {
+                        setStatus(ctx.getString(R.string.editor_status_cancelling_export))
+                    }
+                },
+            )
+        }
+    } else if (displacedNotice != null) {
+        // The compact phone status shows preview state, not arbitrary messages.
+        // Do not dismiss or delay another batch's only Stop action. This notice
+        // never intercepts Back or keeps the editor locked during reconciliation.
+        val batch by BatchExportTracker.state.collectAsStateWithLifecycle()
+        var handled by rememberSaveable(displacedNotice) { mutableStateOf(false) }
+        if (!handled && batch == null) LaunchedEffect(displacedNotice) {
+            snackbarHost.showSnackbar(
+                message = ctx.getString(R.string.editor_status_prev_export_reconciling),
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            handled = true
+        }
     } else if (exportDone) {
         // The result, without covering the photo: the pill shows its check, and either
         // the share sheet opens (the run came from Share) or a Snackbar says where the
@@ -61,24 +83,33 @@ internal fun EditorExportResult(
         var announced by rememberSaveable { mutableStateOf<String?>(null) }
         LaunchedEffect(result) {
             if (result == null || announced == result.first) return@LaunchedEffect
-            announced = result.first
+            val outcome = exportVm.claimResult(result, AppSettings.from(ctx).exportKeepGps)
             val (published, mime) = result
-            if (exportVm.current.shareWhenDone) {
-                exportVm.onAction(ExportAction.ShareHandled)
-                if (!shareExportedFile(ctx, published, mime)) {
-                    setStatus(ctx.getString(R.string.editor_status_no_share_target))
+            when (outcome) {
+                ExportHandoff.STALE -> return@LaunchedEffect
+                ExportHandoff.LOCATION_CHANGED -> {
+                    val message = ctx.getString(R.string.editor_saved_location_changed)
+                    setStatus(message)
+                    scope.showEditorMessage(snackbarHost, message)
                 }
-            } else {
-                scope.showEditorMessage(
-                    snackbarHost,
-                    ctx.getString(R.string.editor_export_saved),
-                    actionLabel = ctx.getString(R.string.editor_export_open),
-                ) {
-                    if (!openExportedFile(ctx, published, mime)) {
-                        setStatus(ctx.getString(R.string.editor_status_no_open_target))
+                ExportHandoff.SHARE -> {
+                    if (!shareExportedFile(ctx, published, mime)) {
+                        setStatus(ctx.getString(R.string.editor_status_no_share_target))
+                    }
+                }
+                ExportHandoff.SAVED -> {
+                    scope.showEditorMessage(
+                        snackbarHost,
+                        ctx.getString(R.string.editor_export_saved),
+                        actionLabel = ctx.getString(R.string.editor_export_open),
+                    ) {
+                        if (!openExportedFile(ctx, published, mime)) {
+                            setStatus(ctx.getString(R.string.editor_status_no_open_target))
+                        }
                     }
                 }
             }
+            announced = result.first
         }
     }
 }
@@ -139,23 +170,10 @@ internal fun EditorExportSheetHost(
     // --- Lightroom-style export options sheet ---
     if (exportUi.sheetOpen || embedded) {
         val exportPresets by exportPresetVm.uiState.collectAsStateWithLifecycle()
-        // Opening the sheet: load the presets, then preselect the one used last so the
-        // Export button is two taps for a repeat export.
-        LaunchedEffect(Unit) {
-            exportPresetVm.onError = { setStatus(ctx.getString(R.string.editor_status_export_preset_failed, it)) }
-            exportPresetVm.load()
-        }
-        // Saveable, so a recreated Activity (theme or locale change) that restores the open
-        // sheet with the user's own edits does not overwrite them with the preset again.
-        var lastUsedApplied by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(exportPresets.lastUsed) {
-            val last = exportPresets.lastUsedPreset
-            if (!lastUsedApplied && last != null) {
-                lastUsedApplied = true
-                exportVm.onAction(ExportAction.SetOptions(last.options))
-                exportVm.onAction(ExportAction.SetKeepGps(last.keepGps))
-            }
-        }
+        // The explicit toolbar action snapshots an already loaded preset before
+        // opening. Late reads may update the chip list, not visible choices (GPS
+        // included). Restored sheets and failed exports keep their own values.
+        LaunchedEffect(exportPresetVm) { exportPresetVm.load() }
         val matchingPreset = exportPresets.presets.firstOrNull {
             it.matches(exportUi.options, exportUi.keepGps)
         }?.name
@@ -179,6 +197,7 @@ internal fun EditorExportSheetHost(
             colorSpace = state.outputColorSpace,
             onColorSpaceChange = { state.outputColorSpace = it },
             cctf = state.savingCctfEncoding,
+            filmicLc = state.filmicLc,
             onCctfChange = { state.savingCctfEncoding = it },
             keepGps = exportUi.keepGps,
             onKeepGpsChange = { exportVm.onAction(ExportAction.SetKeepGps(it)) },

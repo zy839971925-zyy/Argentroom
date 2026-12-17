@@ -33,4 +33,13 @@
     <string name="camera_drive_frame_square">切换方形出片，保留完整原片</string>
     <string name="camera_drive_square_hint">方形出片 · 完整保留原片</string>
     <string name="camera_drive_full_hint">完整画幅</string>
+    <string name="camera_drive_lc">徕卡仿色</string>
+    <string name="camera_drive_lc_off">社区仿色已关闭</string>
+    <string name="camera_drive_lc_srgb">未启用仿色 · 请先在设置中选择 sRGB 输出。</string>
+    <string name="camera_drive_lc_on">冲洗时生效 · 非官方仿色，8 位 sRGB</string>
+    <string name="camera_drive_zoom_roll">变焦 · 轻点刻度，或左右滑动微调</string>
+    <string name="camera_drive_camera_thumb">拍摄缩略图</string>
+    <string name="camera_drive_print_thumb">显影缩略图</string>
+    <string name="camera_drive_inspect">预览最近一张照片</string>
+    <string name="camera_drive_inspect_hint">长按底片，查看显影前后</string>
 </resources>

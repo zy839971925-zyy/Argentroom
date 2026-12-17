@@ -52,7 +52,7 @@ class EditorBenchmarks {
         },
     ) {
         pressHome()
-        startActivityAndWait()
+        startActivityAndWait(editorFixture())
         // Keep the trace open until the editor reports fully drawn, or TTFD is not reported.
         awaitFirstPreview()
     }

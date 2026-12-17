@@ -13,6 +13,8 @@ import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
 import com.argentroom.app.render.*
 import com.argentroom.app.silverphase.LocalSpPhoneCanvas
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.spHoldToCompare
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -95,14 +97,18 @@ internal fun PreviewRegion(
     scrub: PhotoScrub? = null,
     /** The folder strip, shown from the frame counter; null when there is no folder. */
     strip: FolderStripModel? = null,
+    /** Single timer for the image itself; null keeps the tablet's native detector. */
+    onPhonePeek: ((Boolean) -> Unit)? = null,
 ) {
-    // A split needs both images. Until the original arrives, expose the actions
-    // that remain available on the single preview. No changes to touch handling.
-    val splitVisible = compareMode && before != null
+    // A retained request must not hide the GPU fit proxy, strip or swipe until
+    // the actual registered split can take over the photo.
+    val pair = preview != null && before != null
+    val splitVisible = compareMode && pair
+    val peeking = peekOriginal && pair
     val previewDesc = when {
         preview == null && placeholder != null -> stringResource(R.string.sp_state_preview)
         preview == null -> stringResource(R.string.editor_preview_desc_empty)
-        peekOriginal && before != null -> stringResource(R.string.tool_viewer_original_desc)
+        peeking -> stringResource(R.string.tool_viewer_original_desc)
         splitVisible -> stringResource(R.string.editor_preview_desc_compare)
         else -> stringResource(R.string.editor_preview_desc_film)
     }
@@ -148,13 +154,14 @@ internal fun PreviewRegion(
     var settling by remember { mutableStateOf(false) }
     val latestSwipe by rememberUpdatedState(swipe)
     val latestShown by rememberUpdatedState(preview ?: placeholder)
-    val swipeEnabled = scrub == null && swipe != null && (swipe.hasNext || swipe.hasPrevious) &&
-        !zoomed && !compareMode && !peekOriginal && (preview != null || placeholder != null)
+    val swipeEnabled = !exporting && scrub == null && swipe != null && (swipe.hasNext || swipe.hasPrevious) &&
+        !zoomed && !splitVisible && !peeking && (preview != null || placeholder != null)
     // The folder strip: shown from the counter, hidden while zoomed in. A touch that starts
     // on it scrolls the strip, never the photo.
     var stripOpen by rememberSaveable { mutableStateOf(false) }
-    val stripShown = strip != null && stripOpen && !zoomed && !compareMode
+    val stripShown = strip != null && stripOpen && !zoomed && !splitVisible
     val phone = LocalSpPhoneCanvas.current
+    val reduced by rememberUpdatedState(LocalSpReduceMotion.current)
     val counter = if (phone && strip != null && strip.currentIndex >= 0) {
         rememberPhoneFolderLabel(strip.currentIndex + 1, strip.frames.size, stripShown)
     } else null
@@ -164,42 +171,60 @@ internal fun PreviewRegion(
     } else null
     var stripTopPx by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     val latestStripShown by rememberUpdatedState(stripShown)
-    val haptics = LocalHapticFeedback.current
+    val haptics by rememberUpdatedState(LocalHapticFeedback.current)
+    val eligibleSwipe by rememberUpdatedState(swipe.takeIf { swipeEnabled })
+    var swipeOwner by remember { mutableStateOf<String?>(null) }
     val swipeModifier = Modifier.photoSwipeGesture(
         enabled = (swipeEnabled || swiping) && !settling,
         ignoreDownAt = { latestStripShown && it.y >= stripTopPx },
         onStart = {
+            swipeOwner = eligibleSwipe?.sourceKey
             swiping = true
             swipeScope.launch { swipeX.stop() }
         },
         onDrag = { dx ->
             val nb = latestSwipe
             val shown = PhotoSwipeRules.shownOffset(dx, nb?.hasNext == true, nb?.hasPrevious == true)
-            swipeScope.launch { swipeX.snapTo(shown) }
+            if (!reduced) swipeScope.launch { swipeX.snapTo(shown) }
         },
         onEnd = { dx, velocityX ->
-            val nb = latestSwipe
+            val nb = eligibleSwipe?.takeIf { it.sourceKey == swipeOwner }
             val step = if (velocityX == null || nb == null) 0 else PhotoSwipeRules.commitStep(
                 dx, velocityX, swipeWidth, swipeFlingPx, swipeSlopPx, nb.hasNext, nb.hasPrevious,
             )
+            // The missing half of a comparison can arrive under the finger or
+            // while a thumbnail slides in. A folder may also have moved on.
+            // Check live ownership at the actual commit, not only at release:
+            // an obsolete gesture must not navigate the new photo or buzz.
+            fun commitIfCurrent(): Boolean {
+                val live = eligibleSwipe ?: return false
+                if (live.sourceKey != swipeOwner || step == 0 ||
+                    (step > 0 && !live.hasNext) || (step < 0 && !live.hasPrevious)
+                ) return false
+                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                live.onCommit(step)
+                return true
+            }
             settling = true
             swipeScope.launch {
                 try {
                     val incomingThumb = if (step > 0) nb?.next else nb?.previous
-                    if (step != 0 && nb != null && incomingThumb == null) {
+                    if (reduced) {
+                        // Preserve distance/velocity decisions without a full-screen
+                        // slide, spring or parallax. No dependence on a thumbnail.
+                        commitIfCurrent()
+                    } else if (step != 0 && nb != null && incomingThumb == null) {
                         // No thumbnail to slide in (still loading, or none exists): keep the
                         // current photo on screen and open the neighbour in place, rather
                         // than sliding out to a blank canvas.
                         swipeX.animateTo(0f, tween(SWIPE_BACK_MS, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))
-                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                        nb.onCommit(step)
+                        commitIfCurrent()
                     } else if (step != 0 && nb != null) {
                         heldIncoming = incomingThumb
                         swipeX.animateTo(-step * (swipeWidth + swipeGapPx), tween(SWIPE_COMMIT_MS, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))
                         val leaving = latestShown
                         val leavingKey = nb.sourceKey
-                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                        nb.onCommit(step)
+                        if (!commitIfCurrent()) return@launch
                         // Hold the neighbour in place until the editor has switched to the new
                         // photo AND it has something on screen (its stand-in or its render),
                         // so nothing blank flashes and a late frame of the old photo does not
@@ -216,6 +241,7 @@ internal fun PreviewRegion(
                 } finally {
                     // Also on cancellation (the editor leaving): never strand a transition.
                     withContext(NonCancellable) { swipeX.snapTo(0f) }
+                    swipeOwner = null
                     heldIncoming = null
                     swiping = false
                     settling = false
@@ -242,7 +268,7 @@ internal fun PreviewRegion(
             .then(swipeModifier)
             .photoScrubGesture(
                 scrub,
-                enabled = !swiping && !settling && !zoomed && !compareMode && !peekOriginal,
+                enabled = !exporting && !swiping && !settling && !zoomed && !splitVisible && !peeking,
                 ignoreDownAt = { latestStripShown && it.y >= stripTopPx },
             ),
         contentAlignment = Alignment.Center,
@@ -258,18 +284,25 @@ internal fun PreviewRegion(
         // Scale the CPU ZoomableImage starts at after a GPU-surface handoff: 1f for a pinch/
         // double-tap (continue from fit), 2f for the explicit "+" so it lands already zoomed.
         var gpuZoomInitial by remember { mutableFloatStateOf(1f) }
-        val clipMask = rememberClipMask(bmp, showClipping && !compareMode)
+        val clipMask = rememberClipMask(bmp, showClipping && !splitVisible)
         val gpuActive = gpuEnabled && gpuProxy != null && gpuLut != null &&
-            !compareMode && !(peekOriginal && before != null) && !showClipping && !gpuBroken && !gpuZoomHandoff &&
-            !swiping
+            !splitVisible && !showClipping && !gpuBroken && !gpuZoomHandoff && (!swiping || reduced)
+        val ownHold = phone && onPhonePeek != null
+        val canHold = bmp != null && before != null && !splitVisible && !exporting &&
+            !decoding && !swiping && !settling
+        val plate = if (phone && onPhonePeek != null) {
+            Modifier.fillMaxSize().spHoldToCompare(canHold, onPhonePeek)
+        } else Modifier.fillMaxSize()
         // The GPU surface is at fit whenever it shows: clear a zoom the CPU viewer reported
         // (e.g. the stand-in used during a swipe), so swiping is not left disabled.
         LaunchedEffect(gpuActive) { if (gpuActive) zoomed = false }
         if (gpuActive) GpuPreviewSurface(
-            proxy = gpuProxy!!,
-            lut = gpuLut!!,
+            proxy = gpuProxy,
+            lut = gpuLut,
             exposureGain = gpuGain,
-            modifier = Modifier.fillMaxSize(),
+            modifier = plate,
+            originalCover = before?.takeIf { peeking },
+            surround = LocalEditorCanvasColor.current,
             onPointPicked = onPointPicked,
             onZoomStart = { gpuZoomHandoff = true; gpuZoomInitial = 1f },
             onZoomIn = { gpuZoomHandoff = true; gpuZoomInitial = 2f },
@@ -283,10 +316,10 @@ internal fun PreviewRegion(
         // transparent only while a stand-in is showing, so an ordinary re-render (no
         // stand-in) is never faded.
         val revealAlpha = remember { Animatable(1f) }
-        LaunchedEffect(placeholder != null, bmp != null) {
+        LaunchedEffect(placeholder != null, bmp != null, reduced) {
             when {
                 placeholder != null && bmp == null -> revealAlpha.snapTo(0f)
-                placeholder != null -> revealAlpha.animateTo(1f, tween(OPEN_PLACEHOLDER_FADE_MS, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))
+                placeholder != null && !reduced -> revealAlpha.animateTo(1f, tween(OPEN_PLACEHOLDER_FADE_MS, easing = com.argentroom.app.silverphase.SpMotion.EaseOut))
                 else -> revealAlpha.snapTo(1f)
             }
         }
@@ -326,17 +359,15 @@ internal fun PreviewRegion(
                 gpuActive -> Unit
                 // Keep the slider mounted through a hold so the user's split position
                 // survives a momentary original peek. No new render or zoom hand-off.
-                bmp != null && compareMode && before != null ->
-                    CompareSlider(before = before, after = bmp, showOriginal = peekOriginal)
+                bmp != null && splitVisible && before != null ->
+                    CompareSlider(before = before, after = bmp, showOriginal = peeking)
                 bmp != null -> ZoomableImage(
                     bitmap = bmp,
                     // Clipping warnings: the GPU surface steps aside while they show
                     // (gpuActive above), as it does for compare, so the mask always has
                     // the CPU frame it was computed from underneath it.
                     overlay = clipMask,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = revealAlpha.value },
+                    modifier = plate.graphicsLayer { alpha = revealAlpha.value },
                     // The swipe's stand-in for the GPU surface always starts at fit.
                     initialScale = if (swiping) 1f else gpuZoomInitial,
                     zoomRequests = zoomRequests,
@@ -348,7 +379,8 @@ internal fun PreviewRegion(
                     // A tap toggles controls. The colour/WB sampler uses its own
                     // surface, so the hold here is free for a momentary comparison.
                     peek = before,
-                    forcePeek = peekOriginal,
+                    forcePeek = peeking,
+                    localHold = !ownHold,
                     // Lightroom-style zoom: render the visible region at native resolution
                     // (renderKey = previewTick so an edit while zoomed re-renders the crop).
                     renderKey = renderKey,
@@ -378,7 +410,7 @@ internal fun PreviewRegion(
                 phoneAspect = when {
                     !phone -> null
                     !showHistogram || bmp == null || zoomed || swiping || gpuActive ||
-                        compareMode || peekOriginal || stripShown -> 0f
+                        splitVisible || peeking || stripShown -> 0f
                     else -> {
                         // A long press can reveal the other frame within ZoomableImage.
                         // Reserve the larger width; neither frame is sampled or resized here.
@@ -443,7 +475,7 @@ internal fun PreviewRegion(
                     .padding(end = 12.dp),
             )
         }
-        if (stripShown && strip != null) {
+        if (stripShown) {
             FolderStrip(
                 model = FolderStripModel(
                     frames = strip.frames,

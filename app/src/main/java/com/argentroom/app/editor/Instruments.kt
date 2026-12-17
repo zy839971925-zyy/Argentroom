@@ -16,6 +16,7 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.ui.*
@@ -48,7 +49,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -155,7 +155,7 @@ internal fun Instrument(
     // What a FILL_KNOB shows in its middle; the caption's initial when not given.
     glyph: String? = null,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val interaction = LocalSliderInteraction.current
     val hint = rememberUpdatedState(LocalInstrumentHint.current)
     val formatted = formatValue(value, decimals)
@@ -173,7 +173,7 @@ internal fun Instrument(
         {
             onValueChange(d)
             onValueChangeFinished?.invoke()
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
     val latestReset = rememberUpdatedState(reset)
@@ -209,7 +209,7 @@ internal fun Instrument(
                     raw = instrumentDragValue(raw, deltaPx, travelPx, range, fine)
                     val v = detent(snap(raw, range, step), snappedDefault, range)
                     val z = detentZone(v, snappedDefault, range)
-                    if (z != SliderZone.FREE && z != zone) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (z != SliderZone.FREE && z != zone) studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                     zone = z
                     latestChange.value(v)
                     interaction.onChange(SliderReadout(latestLabel.value, formatValue(v, decimals), readoutEdit(v)))
@@ -231,7 +231,7 @@ internal fun Instrument(
                 } finally {
                     dragging = false
                     latestFinished.value?.invoke()
-                    if (completed) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (completed) studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                     interaction.onFinished()
                 }
             }

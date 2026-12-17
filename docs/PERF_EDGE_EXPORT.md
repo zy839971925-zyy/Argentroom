@@ -105,7 +105,7 @@ Peak |ΔRGB| of each **old forced render vs its old whole** (same compiler and s
 | CPU leg | strip/4EV | portrait/4EV | strip/0EV | portrait/0EV | lamp | gradient |
 |---|---|---|---|---|---|---|
 | GCC -O2 | 0.11829 | 0.18887 | 0.086812 | 0.27961 | 4.3184e-05 | 0.0066653 |
-| GCC release flags | 0.11636 | 0.19007 | 1 | 1 | 3.5424e-05 | 0.0066651 |
+| GCC host O3 stress flags | 0.11636 | 0.19007 | 1 | 1 | 3.5424e-05 | 0.0066651 |
 | NDK Clang 19 / Linux | 0.11488 | 0.1858 | 0.083921 | 1 | 3.9965e-05 | 0.0066652 |
 
 On these six noise-off fixtures, for each of the three compiler configurations **new bands vs pristine whole, new whole vs pristine whole, and new bands vs new whole all had peak |ΔRGB| = 0**, seam windows included. The old-to-new band change therefore equals the old errors in that table. The 4-EV Exact strip and portrait were bit-identical to the corresponding old mode (whole or forced). All 16 edge-off controls per compiler also matched bitwise. With grain/glare enabled on the flat sky, the 8 × 8 residual standard-deviation ratio (new/old) ranged 1.000000000–1.000000000. On the clipped white lamp, the 55–105 px ring mean of R−(G+B)/2 changed by at most 1.14e-07. The non-null callback repeated the same statistics on all three compilers for the 44-case reports. No assertion of bit identity on arbitrary images or across compilers.

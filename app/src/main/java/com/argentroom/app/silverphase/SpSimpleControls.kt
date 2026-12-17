@@ -14,7 +14,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import com.argentroom.app.R
 import com.argentroom.app.editor.LocalEditorWorkspace
 import com.argentroom.app.look.LiveContact
@@ -108,10 +107,14 @@ internal fun SpSimpleColor(
 internal fun SpProfileLink(host: SpEditorHost, paper: Boolean) {
     if (paper && (host.scanFilm || host.digitalIntermediate)) return
     val open = host.showProfile ?: return
-    val view = LocalView.current
-    val label = if (paper) R.string.editor_sim_view_print_curves else R.string.editor_sim_view_film_curves
+    val studioTouch = rememberSpHaptics()
+    val label = when {
+        paper -> R.string.editor_sim_view_print_curves
+        host.state.filmicLc -> R.string.curve_source_lc
+        else -> R.string.editor_sim_view_film_curves
+    }
     SpTextAction(spS(label), host.enabled, SpStyle.accent) {
-        SpHaptics.select(view)
+        studioTouch.select()
         open(paper)
     }
 }
@@ -160,7 +163,7 @@ internal fun ColumnScope.SpSimpleControls(
     proof: (@Composable (SpPhotoProof) -> LiveContact?)? = null,
 ) {
     val desk = LocalEditorWorkspace.current
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val ctx = LocalContext.current
     key(stage) {
         val opened = remember { android.os.SystemClock.uptimeMillis() }
@@ -193,7 +196,7 @@ internal fun ColumnScope.SpSimpleControls(
                 }
             }
             if (desk != null) SpTextAction(spS(R.string.desk_advanced), desk.enabled, SpStyle.accent) {
-                desk.select(view)
+                desk.select(studioTouch)
             }
         }
     }

@@ -217,11 +217,15 @@ internal class EditorSession(
         committedSnapshot.value = snap
     }
 
-    /** One undo step: restores and returns the target, or null when there is nothing to undo. */
-    fun undo(): EditSnapshot? = history.undo(snapshot())?.also(::restore)
+    /** A just-finished slider gesture may not have reached its capture effect yet. */
+    fun undo(): EditSnapshot? = step(-1)
+    fun redo(): EditSnapshot? = step(1)
 
-    /** One redo step: restores and returns the target, or null when there is nothing to redo. */
-    fun redo(): EditSnapshot? = history.redo(snapshot())?.also(::restore)
+    private fun step(direction: Int): EditSnapshot? {
+        val live = snapshot()
+        val pending = settleDecision(restoring.value, committedSnapshot.value, live).push
+        return history.moveBy(direction, live, listOfNotNull(pending))?.also(::restore)
+    }
 
     /**
      * The catalog half of the restore, run once per composition when the catalog arrives:

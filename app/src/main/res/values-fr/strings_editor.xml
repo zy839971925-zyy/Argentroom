@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">export précédent enregistré dans Pictures/Argentroom</string>
     <string name="editor_status_prev_export_failed">l’export précédent a échoué</string>
     <string name="editor_status_prev_export_cancelled">export précédent annulé</string>
-    <string name="editor_status_prev_export_reconciling">export précédent interrompu · rapprochement du stockage en cours</string>
+    <string name="editor_status_prev_export_reconciling">Enregistrement non confirmé. Vérifiez la galerie. Vous pouvez continuer la retouche.</string>
     <string name="editor_status_rendering_full">rendu de l’export…</string>
     <string name="editor_status_saved_to_gallery">enregistré dans Pictures/Argentroom</string>
     <string name="editor_status_export_complete_retrying_save">export terminé · nouvelle tentative d’enregistrement de la session</string>
@@ -138,6 +138,7 @@
     <string name="editor_sample_hint_color">Touchez la couleur que le masque doit cibler (p. ex. un rouge), puis appliquez.</string>
     <string name="editor_status_wb_set">balance des blancs réglée sur un neutre</string>
     <string name="editor_share_export_title">Partager l’export</string>
+    <string name="editor_saved_location_changed">Localisation désactivée. Photo enregistrée, non partagée. Touchez à nouveau Partager pour exporter sans localisation.</string>
     <string name="editor_status_no_share_target">aucune app installée ne peut recevoir cette image</string>
     <string name="editor_status_no_open_target">aucune app installée ne peut ouvrir cette image</string>
     <string name="editor_status_cancelling_export">annulation de l’export</string>
@@ -566,12 +567,13 @@
     <string name="editor_hint_paper">Papier de tirage et mode diapositive</string>
     <string name="editor_hint_scanner">Netteté du scanner et correction des points blanc et noir</string>
     <string name="editor_hint_output">Espace colorimétrique de sortie, compression de gamut et encodage</string>
+    <string name="editor_wait_export_options">Les options d’export s’ouvriront après l’aperçu.</string>
+    <string name="editor_wait_share">Le partage commencera après l’aperçu.</string>
     <string name="editor_msg_export_failed">Impossible d\'exporter cette photo. Réessayez, ou choisissez une taille plus petite ou un autre format.</string>
-    <string name="editor_msg_export_failed_memory">Mémoire insuffisante pour exporter à cette taille. Essayez une taille plus petite.</string>
+    <string name="editor_msg_export_failed_memory">Mémoire insuffisante. Fermez les autres applis et réessayez. Même un petit fichier peut nécessiter un traitement en pleine résolution.</string>
     <string name="editor_msg_export_source_changed">L’original a changé ou n’est plus disponible. Rien n’a été enregistré. Vérifiez la photo et les droits d’accès avant de réessayer.</string>
-    <string name="editor_msg_export_failed_raw_preview">Ce RAW n\'a pu être lu que sous forme de sa petite vignette intégrée, rien n\'a donc été enregistré.</string>
+    <string name="editor_msg_export_failed_raw_preview">Seul l’aperçu intégré au RAW est lisible. Aucune photo enregistrée. Ouvrez un original en pleine résolution.</string>
     <string name="editor_msg_export_failed_raw_memory">Mémoire libre insuffisante pour lire ce RAW en pleine résolution, rien n\'a donc été enregistré. Fermez d\'autres apps et réessayez.</string>
-    <string name="editor_msg_retry">Réessayer</string>
     <string name="editor_msg_change_settings">Modifier les réglages</string>
     <string name="editor_msg_export_settings_unsupported">Ces réglages d\'export ne sont pas compatibles. Essayez un autre format ou un autre espace colorimétrique.</string>
     <string name="editor_msg_lut_bake_failed">Impossible de créer la LUT. Réessayez.</string>

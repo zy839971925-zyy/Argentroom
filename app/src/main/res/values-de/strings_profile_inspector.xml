@@ -11,4 +11,33 @@
     <string name="lab_compact">Lab</string>
     <string name="curve_coverage">Vollständige Dichtedaten: %1$d/%2$d Bänder, %3$d–%4$d nm. Nicht der Empfindlichkeitsbereich des Films.</string>
     <string name="curve_slide_limit">Am hellen Kurvenende liegt die modellierte Transmission in %1$d von %2$d vollständigen Bändern über 100%%. Extreme Lichter sind Schätzungen, keine Messwerte.</string>
+    <string name="curve_source_title">Herkunft des Modells</string>
+    <string name="curve_source_open">Details zur Quelle anzeigen</string>
+    <string name="curve_source_close">Details zur Quelle ausblenden</string>
+    <string name="curve_source_reference">Grundlage: %1$s</string>
+    <string name="curve_source_import">Übernommenes Modell ohne eigene Einstufung. Daraus lässt sich keine Messgenauigkeit ableiten.</string>
+    <string name="curve_source_b">An veröffentlichte Empfindlichkeits- und Dichtekurven angepasst. Keine Prüfung an einer unabhängigen Filmrolle.</string>
+    <string name="curve_source_c">Technische Daten geben den Rahmen vor. Die Reaktion wurde modelliert, nicht am Material gemessen.</string>
+    <string name="curve_source_d">Designstudie mit teils abgeleiteten oder bewusst veränderten Eigenschaften. Keine Messung eines Handelsprodukts.</string>
+    <string name="curve_source_lc">Kurven des Basisfilms · ohne LC-Look</string>
+    <string name="green_title">Grüntöne · vier Farbpfade</string>
+    <string name="green_open">Grünvergleich zeigen</string>
+    <string name="green_close">Grünvergleich ausblenden</string>
+    <string name="green_direct">Direkter Filmscan</string>
+    <string name="green_context">Feste sRGB-Felder · Exakt · EDR aus · ohne LC. Weder dein Foto noch eine Filmmessung.</string>
+    <string name="green_grey" formatted="false">18% Grau</string>
+    <string name="green_pine">Kiefer</string>
+    <string name="green_leaf">Blattgrün</string>
+    <string name="green_emerald">Smaragd</string>
+    <string name="green_lime">Gelbgrün</string>
+    <string name="green_pair">Eingabe / Ausgabe · sRGB</string>
+    <string name="green_evidence">Gemeinsame Grüntöne: %1$d/19</string>
+    <string name="green_shared">Gemeinsam</string>
+    <string name="green_own">Je Pfad</string>
+    <string name="green_own_heading">Andere Stichproben · nicht direkt vergleichbar</string>
+    <string name="green_used">%1$d/19 genutzt</string>
+    <string name="green_summary">Mediane Farbtonänderung zum Original bei gültigen Grüntönen aller vier Pfade und zweier Prüfschritte. − zu Gelb, + zu Cyan. Das Kanallimit zählt bei allen 19 Grüntönen, nicht bei den fünf Feldern.</string>
+    <string name="green_own_summary">Jeder Pfad schließt Grüntöne am Kanallimit oder nahe Grau aus. Mediane Farbtonänderung zum Original ab drei Proben. − zu Gelb, + zu Cyan. Das Kanallimit zählt bei allen 19 Grüntönen.</string>
+    <string name="green_missing">Zu wenige gemeinsame Werte. Das Kanallimit wird bei allen 19 Grüntönen gezählt.</string>
+    <string name="green_boundaries">%1$d/19 am Limit</string>
 </resources>

@@ -121,6 +121,12 @@ internal object SpektraBrand {
     /** Text on a selected (white) segment of the crop's connected button group. */
     val onCanvasSelected = Color(0xFF0B0B0D)
 
+    /** Green proof: the patch itself is encoded RGB data, never a theme tint.
+     * The two fixed swatches indicate directions in the signed hue plot only. */
+    fun proofPatch(rgbHex: String) = Color(0xFF000000.toInt() or rgbHex.toInt(16))
+    val proofTowardYellow = Color(0xFFE8AF58)
+    val proofTowardCyan = Color(0xFF59B9B6)
+
     /** Histogram fills over the preview: luma, then R/G/B. */
     val histLuma = Color(0x33FFFFFF)
     val histRed = Color(0x88FF4040)

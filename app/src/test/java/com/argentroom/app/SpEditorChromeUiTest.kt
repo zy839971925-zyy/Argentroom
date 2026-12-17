@@ -19,9 +19,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.editor.CompareSlider
+import com.argentroom.app.editor.PreviewRegion
 import com.argentroom.app.editor.EditorWorkspace
 import com.argentroom.app.editor.LocalEditorWorkspace
 import com.argentroom.app.editor.onDesk
+import com.argentroom.app.library.ZoomableImage
 import com.argentroom.app.silverphase.*
 import com.argentroom.app.ui.SpektraTheme
 import org.junit.Assert.*
@@ -206,6 +208,88 @@ class SpEditorChromeUiTest {
         assertEquals(listOf(0 to true, 1 to false), events)
         canvas.performTouchInput { up() }
         assertEquals(2, events.size)
+    }
+
+    @Test fun originalHoldEndsWithoutAlsoHidingTheEditor() {
+        val before = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888)
+        val after = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888)
+        val events = mutableListOf<Boolean>()
+        var held by mutableStateOf(false)
+        var toggles = 0
+        compose.setContent {
+            Box(Modifier.size(280.dp).testTag("plate").spHoldToCompare(true) {
+                held = it
+                events += it
+            }) {
+                ZoomableImage(
+                    bitmap = after, peek = before, forcePeek = held,
+                    modifier = Modifier.fillMaxSize(), onPointPicked = { _, _ -> toggles++ },
+                )
+            }
+        }
+        val plate = compose.onNodeWithTag("plate")
+        // After our 250 ms timer but before Compose's long press, lifting
+        // must not reach the nested tap-to-hide recognizer as a click.
+        plate.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(310)
+        compose.runOnIdle { assertEquals(listOf(true), events) }
+        plate.performTouchInput { advanceEventTime(310); up() }
+        compose.mainClock.advanceTimeBy(600)
+        compose.runOnIdle {
+            assertEquals(listOf(true, false), events)
+            assertEquals("An original peek cannot also hide chrome", 0, toggles)
+        }
+        plate.performTouchInput { advanceEventTime(650); click(center) }
+        compose.mainClock.advanceTimeBy(600)
+        compose.runOnIdle { assertEquals("A real tap must still work", 1, toggles) }
+    }
+
+    @Test fun aRealPhoneCanvasHasOneOwnerEvenPastTheSecondLongPressDeadline() {
+        val before = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888)
+        val after = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888)
+        val events = mutableListOf<String>()
+        var held by mutableStateOf(false)
+        var locked by mutableStateOf(false)
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(LocalSpPhoneCanvas provides true, LocalSpReduceMotion provides true) {
+                    Box(Modifier.size(280.dp).testTag("render")) {
+                        PreviewRegion(
+                            zoomRequests = kotlinx.coroutines.flow.emptyFlow(),
+                            preview = after, placeholder = null, before = before,
+                            busy = false, decoding = false, exporting = locked, renderErr = null,
+                            compareMode = false, showHistogram = false, showClipping = false,
+                            gpuEnabled = false, gpuProxy = null, gpuLut = null, gpuGain = 1f,
+                            onPointPicked = { _, _ -> events += "tap" },
+                            onOpenMagnifier = { events += "magnifier" }, renderKey = 0,
+                            roiOverlay = null, onRoiSettled = { events += "roi" }, onRoiCleared = {},
+                            peekOriginal = held, onPhonePeek = { held = it; events += if (it) "down" else "up" },
+                        )
+                    }
+                }
+            }
+        }
+        val plate = compose.onNodeWithTag("render")
+        plate.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(750)
+        compose.runOnIdle {
+            assertEquals(listOf("down"), events)
+            locked = true
+        }
+        compose.waitForIdle()
+        action(R.string.tool_viewer_original_desc).assertDoesNotExist()
+        plate.performTouchInput { advanceEventTime(750); up() }
+        compose.mainClock.advanceTimeBy(600)
+        compose.runOnIdle {
+            assertFalse(held)
+            assertEquals(listOf("down", "up"), events)
+            locked = false
+        }
+        plate.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(350)
+        plate.performTouchInput { cancel() }
+        compose.mainClock.advanceTimeBy(350)
+        compose.runOnIdle { assertEquals(listOf("down", "up", "down", "up"), events) }
     }
 
     @Test fun splitIsAdjustableAndSurvivesAFullOriginalPeek() {

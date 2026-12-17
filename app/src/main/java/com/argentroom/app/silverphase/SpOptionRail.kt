@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -49,14 +48,18 @@ internal fun <T> SpOptionRail(
     val reduce = LocalSpReduceMotion.current
     val chrome = LocalStudioChrome.current
     val colors = MaterialTheme.colorScheme
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val labelSizes = remember(options, density, measurer, labelStyle) {
         options.map { (_, label) -> measurer.measure(label, labelStyle, maxLines = 1).size }
     }
+    val longest = labelSizes.maxOf { it.width }
     val minWidth = with(density) {
-        maxOf(SpDesign.hitSize.roundToPx(), labelSizes.maxOf { it.width } + 24.dp.roundToPx())
+        maxOf(SpDesign.hitSize.roundToPx(), longest + 24.dp.roundToPx())
+    }
+    val snugWidth = with(density) {
+        maxOf(SpDesign.hitSize.roundToPx(), longest + 8.dp.roundToPx())
     }
     val railHeight = with(density) {
         maxOf(SpDesign.hitSize, labelSizes.maxOf { it.height }.toDp() + 16.dp)
@@ -70,7 +73,11 @@ internal fun <T> SpOptionRail(
     )
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val viewport = constraints.maxWidth
-        val width = maxOf(minWidth, viewport / options.size)
+        // A few pixels of decorative padding should not send the last page
+        // off screen at large type. Keep equal pitch for hit-testing and the
+        // glass, never scale text or shrink a 48dp target. Longer rows scroll.
+        val slot = viewport / options.size
+        val width = if (pageNavigation && slot >= snugWidth) slot else maxOf(minWidth, slot)
         val segment = with(density) { width.toDp() }
         val selectedIndex = options.indexOfFirst { it.first == current }
         // A custom EV value is not the first preset. Leave every segment unselected
@@ -121,7 +128,7 @@ internal fun <T> SpOptionRail(
                             .selectable(
                                 selected = selected, enabled = enabled, role = role, interactionSource = press,
                                 indication = if (chrome.glass) null else LocalIndication.current,
-                                onClick = { if (!selected) { SpHaptics.select(view); onSelect(item) } },
+                                onClick = { if (!selected) { studioTouch.select(); onSelect(item) } },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {

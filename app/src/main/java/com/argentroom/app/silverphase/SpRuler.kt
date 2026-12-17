@@ -11,13 +11,15 @@
 package com.argentroom.app.silverphase
 
 import com.argentroom.app.R
+import com.argentroom.app.ui.PreciseNumberField
+import com.argentroom.app.ui.selectedNumber
+import com.argentroom.app.ui.unsignedZero
 import com.argentroom.app.*
 import com.argentroom.app.library.*
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,9 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -56,7 +58,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -64,7 +66,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -92,7 +93,7 @@ internal fun SpTickRuler(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val density = LocalDensity.current
     val spacingPx = with(density) { SpRulerScale.SPACING_DP.dp.toPx() }
     val unitsPerTick = step ?: remember(lo, hi) { SpRulerScale.step(lo, hi) }
@@ -108,6 +109,15 @@ internal fun SpTickRuler(
     val highlight = remember { Animatable(0f) }
     val settle = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // Observe the preference without restarting pointerInput (or ending a live edit).
+    val quiet by rememberUpdatedState(LocalSpReduceMotion.current)
+    androidx.compose.runtime.LaunchedEffect(quiet) {
+        if (quiet) {
+            overscroll = 0f
+            settle.snapTo(0f)
+            highlight.snapTo(0f)
+        }
+    }
     val currentValue by rememberUpdatedState(value)
     val currentPreview by rememberUpdatedState(onPreview)
     val currentDragging by rememberUpdatedState(onDragging)
@@ -137,7 +147,7 @@ internal fun SpTickRuler(
                         accumulated = 0f
                         lastStep = (currentValue / unitsPerTick).roundToInt()
                         currentDragging(true)
-                        scope.launch { settle.snapTo(0f) }
+                        scope.launch { settle.snapTo(0f); highlight.snapTo(0f) }
                     },
                     onDragEnd = {
                         val last = interaction ?: currentValue
@@ -148,9 +158,9 @@ internal fun SpTickRuler(
                         // interaction, but do not send the same recipe change twice.
                         if (target != last) currentPreview(target)
                         currentDragging(false)
-                        SpHaptics.release(view)
+                        studioTouch.release()
                         // Precision release: no velocity projection, no overshoot (ToolTickRuler.swift:1-3).
-                        scope.launch {
+                        if (!quiet) scope.launch {
                             settle.snapTo(from.toFloat())
                             settle.animateTo(0f, SpMotion.easeOut(140))
                             highlight.animateTo(0f, SpMotion.easeOut(180))
@@ -164,20 +174,20 @@ internal fun SpTickRuler(
                     val proposed = start - accumulated / spacingPx * unitsPerTick
                     val clamped = SpRulerScale.quantized(proposed, lo, hi, resolution)
                     val prev = interaction ?: currentValue
-                    if (abs(clamped - prev) > 0.0001) {
+                    if (!quiet && abs(clamped - prev) > 0.0001) {
                         highlightDir = if (clamped > prev) 1f else -1f
                         if (highlight.value < 1f) scope.launch { highlight.snapTo(1f) }
                     }
                     interaction = clamped
                     if (clamped != prev) currentPreview(clamped)
                     val excess = proposed - clamped
-                    overscroll = (excess / (1 + abs(excess) / (unitsPerTick * 2)) * 0.2).toFloat()
+                    overscroll = if (quiet) 0f else (excess / (1 + abs(excess) / (unitsPerTick * 2)) * 0.2).toFloat()
                     val s = (clamped / unitsPerTick).roundToInt()
                     if (s != lastStep) {
                         val tick = kotlin.math.round(clamped / unitsPerTick) * unitsPerTick
                         val major = abs(clamped - anchor) < resolution / 2 ||
                             abs(tick / majorUnit - kotlin.math.round(tick / majorUnit)) < 1e-7
-                        SpHaptics.tick(view, major)
+                        studioTouch.tick(major)
                         lastStep = s
                     }
                 }
@@ -187,16 +197,16 @@ internal fun SpTickRuler(
                 detectTapGestures(onDoubleTap = {
                     endInteraction()
                     currentReset()
-                    SpHaptics.release(view)
+                    studioTouch.release()
                 })
             },
     ) {
-        val shown = (interaction ?: value) + overscroll + settle.value
+        val shown = (interaction ?: value) + if (quiet) 0f else overscroll + settle.value
         val length = size.width
         val center = length / 2
         val half = (length / (2 * spacingPx) + 1) * unitsPerTick
         val baseAlpha = if (enabled) 1f else 0.35f
-        val emphasis = highlight.value
+        val emphasis = if (quiet) 0f else highlight.value
         val direction = highlightDir
         SpRulerScale.forEachTick(shown - half, shown + half, lo, hi, unitsPerTick, anchor, majorUnit) { v, major ->
             val x = (center + (v - shown) / unitsPerTick * spacingPx).toFloat()
@@ -228,7 +238,7 @@ internal fun SpTickRuler(
     }
 }
 
-internal fun formatFixed(v: Double, digits: Int): String = String.format(java.util.Locale.US, "%.${digits}f", v)
+internal fun formatFixed(v: Double, digits: Int): String = String.format(java.util.Locale.US, "%.${digits}f", v).unsignedZero()
 
 /** RulerParameterRow.swift: title + tappable number, then the 44dp ruler, 8dp after. */
 @Composable
@@ -247,13 +257,16 @@ internal fun SpRulerRow(
     step: Double? = null,
     enabled: Boolean = true,
     @androidx.annotation.StringRes help: Int? = null,
+    controlId: String? = null,
 ) {
     var helpOpen by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Double?>(null) }
     var entering by remember(enabled, title) { mutableStateOf(false) }
-    var entry by remember { mutableStateOf("") }
     val resolution = 10.0.pow(-fractionDigits)
     val shown = preview ?: value
+    val entryLabel = stringResource(R.string.sp_enter_value, title)
+    // One formatting pass for the sighted and spoken value, not one per animation frame.
+    val display = remember(shown, fractionDigits) { formatFixed(shown, fractionDigits) }
     // Draw a short mark on changed settings. It opens out during a drag or
     // numeric edit, then contracts on release and clears on a reset. Only
     // the focus state animates: the readout and the underlying value never lag.
@@ -273,6 +286,7 @@ internal fun SpRulerRow(
             SpHelpLabel(title, help, helpOpen, { helpOpen = !helpOpen }, Modifier.weight(1f))
             Box(
                 Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
+                    .spControlId(controlId?.let { it + "_value" })
                     .drawBehind {
                         val fraction = SpControlFeedback.fraction(markTarget, mark.value, reduce)
                         if (fraction > 0f) {
@@ -287,12 +301,12 @@ internal fun SpRulerRow(
                     }
                     .spPressable(enabled = enabled, pressedScale = 0.96f) {
                         onInteraction(false)
-                        entry = formatFixed(value, fractionDigits); entering = true
+                        entering = true
                     }
-                    .semantics { contentDescription = spS(com.argentroom.app.R.string.sp_enter_value, title) },
+                    .semantics { contentDescription = entryLabel },
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Text(formatFixed(shown, fractionDigits), style = SpDesign.numericValue, textAlign = TextAlign.End)
+                Text(display, style = SpDesign.numericValue, textAlign = TextAlign.End)
             }
         }
         SpTickRuler(
@@ -302,10 +316,10 @@ internal fun SpRulerRow(
             onDragging = { dragging -> if (!dragging) preview = null; onInteraction(dragging) },
             onReset = { preview = null; onReset() },
             // The whole strip takes the horizontal drag: no need to hit a tick.
-            modifier = Modifier.fillMaxWidth().height(SpDesign.hitSize)
+            modifier = Modifier.fillMaxWidth().height(SpDesign.hitSize).spControlId(controlId)
                 .semantics {
                     contentDescription = title
-                    stateDescription = formatFixed(shown, fractionDigits)
+                    stateDescription = display
                     // steps = tick count, so TalkBack's adjust gesture moves one ruler tick at a time.
                     val tick = step ?: SpRulerScale.step(rLo, rHi)
                     val steps = (((rHi - rLo) / tick).roundToInt() - 1).coerceIn(0, 1000)
@@ -324,31 +338,37 @@ internal fun SpRulerRow(
         SpRulerHelp(helpOpen, help)
     }
     if (entering) {
-        val typed = SpRulerScale.parseEntry(entry, entryLo, entryHi)
+        var entry by rememberSaveable(title, stateSaver = TextFieldValue.Saver) {
+            mutableStateOf(selectedNumber(display))
+        }
+        val typed = SpRulerScale.parseEntry(entry.text, entryLo, entryHi)
+        val commit: () -> Unit = {
+            if (typed != null && entering) {
+                entering = false
+                onInteraction(false)
+                onValue(typed)
+            }
+        }
         AlertDialog(
             onDismissRequest = { entering = false },
-            title = { Text(spS(com.argentroom.app.R.string.sp_enter_value, title)) },
+            title = { Text(entryLabel) },
             text = {
                 Column {
-                    OutlinedTextField(
-                        entry, { entry = it }, singleLine = true, isError = typed == null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    PreciseNumberField(
+                        entry, { entry = it }, negative = entryLo < 0.0,
+                        invalid = typed == null && entry.text.isNotBlank(), onDone = commit,
                     )
                     Text(
-                        spS(com.argentroom.app.R.string.sp_range, trimNumber(entryLo), trimNumber(entryHi)), style = SpDesign.help,
+                        stringResource(R.string.sp_range, trimNumber(entryLo), trimNumber(entryHi)), style = SpDesign.help,
                         color = if (typed == null) androidx.compose.material3.MaterialTheme.colorScheme.error else SpStyle.secondaryText,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             },
             confirmButton = {
-                TextButton(enabled = typed != null, onClick = {
-                    entering = false
-                    onInteraction(false)
-                    typed?.let(onValue)
-                }) { Text(spS(com.argentroom.app.R.string.sp_ok)) }
+                TextButton(enabled = typed != null, onClick = commit) { Text(stringResource(R.string.sp_ok)) }
             },
-            dismissButton = { TextButton({ entering = false }) { Text(spS(com.argentroom.app.R.string.sp_cancel)) } },
+            dismissButton = { TextButton({ entering = false }) { Text(stringResource(R.string.sp_cancel)) } },
         )
     }
 }
@@ -362,11 +382,9 @@ private fun SpRulerHelp(open: Boolean, @androidx.annotation.StringRes help: Int?
     if (help == null) return
     androidx.compose.animation.AnimatedVisibility(
         open,
-        enter = androidx.compose.animation.expandVertically(SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)) +
-            androidx.compose.animation.fadeIn(SpMotion.easeOut(180)),
-        exit = androidx.compose.animation.fadeOut(SpMotion.easeOut(140)) +
-            androidx.compose.animation.shrinkVertically(SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)),
+        enter = SpMotion.revealPanel(LocalSpReduceMotion.current),
+        exit = SpMotion.hidePanel(LocalSpReduceMotion.current),
     ) {
-        Text(spS(help), style = SpDesign.help, color = SpStyle.secondaryText, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        Text(stringResource(help), style = SpDesign.help, color = SpStyle.secondaryText, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }

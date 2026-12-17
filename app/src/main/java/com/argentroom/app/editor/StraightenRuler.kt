@@ -9,6 +9,7 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.ui.*
@@ -31,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -90,7 +90,7 @@ internal fun StraightenRuler(
     // The fixed needle; the crop panel passes the theme's primary (amber).
     needle: Color = SpektraBrand.onCanvas,
 ) {
-    val view = LocalView.current
+    val studioTouch = rememberSpHaptics()
     val current by rememberUpdatedState(degrees)
     val change by rememberUpdatedState(onChange)
     val title = stringResource(R.string.tool_crop_straighten)
@@ -124,7 +124,7 @@ internal fun StraightenRuler(
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(onDoubleTap = {
-                        if (current != 0f) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        if (current != 0f) studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                         change(0f)
                     })
                 }
@@ -142,7 +142,7 @@ internal fun StraightenRuler(
                         if (next != before) {
                             // A tick per whole degree crossed, and on landing in the level detent.
                             if (floor(next) != floor(before) || (next == 0f) != (before == 0f)) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                studioTouch.emit(HapticFeedbackConstants.CLOCK_TICK)
                             }
                             change(next)
                         }

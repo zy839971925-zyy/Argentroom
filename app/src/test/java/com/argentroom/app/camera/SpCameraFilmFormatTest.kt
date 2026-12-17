@@ -11,6 +11,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpCameraFilmFormatTest {
+    @Test
+    fun presetResolvesBeforeCaptureAndOrdinaryShotsNeverInheritIt() {
+        val original = "cinestill_800t"
+        val lc = cameraSelection(original, SpCameraMetering.OFF, .5f, true, true)
+        assertEquals(SpCameraRecipe(LcPreset.BASE, SpCameraMetering.OFF, .5f, true, true), lc)
+        val plain = cameraSelection(original, SpCameraMetering.OFF, .5f, true, false)
+        assertEquals(SpCameraRecipe(original, SpCameraMetering.OFF, .5f, true, false), plain)
+        assertEquals(original, plain.copy(filmicLc = true).filmId) // historical pending request
+    }
+
+
+    @Test fun onlyAnExplicitCameraLookCanPinTheShotToEncodedSrgb() {
+        val shot = ParamsState()
+        shot.outputColorSpace = com.argentroom.engine.ColorSpace.REC2020
+        shot.savingCctfEncoding = false
+        val before = shot.toParams()
+        applyCameraDisplayLook(shot, false)
+        assertEquals(before, shot.toParams())
+        assertTrue(!shot.filmicLc)
+        applyCameraDisplayLook(shot, true)
+        assertEquals(com.argentroom.engine.ColorSpace.SRGB, shot.outputColorSpace)
+        assertTrue(shot.savingCctfEncoding && shot.filmicLc)
+        val reopened = ParamsState()
+        Presets.decode(Presets.encode(shot), reopened)
+        assertTrue(reopened.filmicLc && reopened.savingCctfEncoding)
+        assertEquals(com.argentroom.engine.ColorSpace.SRGB, reopened.outputColorSpace)
+    }
 
     @Test
     fun shortSideIs24mmAtTheCaptureAspect() {

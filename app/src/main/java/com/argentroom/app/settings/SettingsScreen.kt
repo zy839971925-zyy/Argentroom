@@ -13,6 +13,13 @@
  */
 package com.argentroom.app.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.stateDescription
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
@@ -131,15 +138,6 @@ internal fun SettingsScreen(
         SettingsGroup(
             stringResource(R.string.screen_settings_appearance),
             buildList<@Composable () -> Unit> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add {
-                    SettingToggleRow(
-                        title = stringResource(R.string.export_darkroom_animation),
-                        icon = MaterialSymbols.Image,
-                        note = stringResource(R.string.export_darkroom_animation_note),
-                        checked = state.darkroomAnimation,
-                        onCheckedChange = { onAction(SettingsAction.SetDarkroomAnimation(it)) },
-                    )
-                }
                 if (!material) add {
                     SettingToggleRow(
                         title = stringResource(R.string.studio_opaque),
@@ -198,6 +196,44 @@ internal fun SettingsScreen(
             },
         )
 
+        // A local preference can quiet a control, never override Android.
+        // Keep the darkroom preference intact while motion is reduced.
+        SettingsGroup(
+            stringResource(R.string.studio_feedback),
+            buildList<@Composable () -> Unit> {
+                add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.studio_pulses),
+                        icon = MaterialSymbols.Tune,
+                        note = stringResource(R.string.studio_pulses_note),
+                        checked = state.hapticsEnabled,
+                        onCheckedChange = { onAction(SettingsAction.SetHaptics(it)) },
+                    )
+                }
+                add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.studio_motion),
+                        icon = MaterialSymbols.Pause,
+                        note = stringResource(R.string.studio_motion_note),
+                        checked = state.reduceMotion,
+                        onCheckedChange = { onAction(SettingsAction.SetReduceMotion(it)) },
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.export_darkroom_animation),
+                        icon = MaterialSymbols.Image,
+                        note = stringResource(
+                            if (LocalSpReduceMotion.current || state.reduceMotion) R.string.studio_motion_paused
+                            else R.string.export_darkroom_animation_note,
+                        ),
+                        checked = state.darkroomAnimation,
+                        onCheckedChange = { onAction(SettingsAction.SetDarkroomAnimation(it)) },
+                    )
+                }
+            },
+        )
+
         // --- Export (what people change most, so it comes before the render internals) ---
         SettingsGroup(
             stringResource(R.string.screen_settings_export),
@@ -225,18 +261,40 @@ internal fun SettingsScreen(
                 add {
                     RowBody {
                         var expanded by remember { mutableStateOf(false) }
-                        TextButton(onClick = { expanded = !expanded }) {
-                            Text(stringResource(
-                                R.string.settings_default_export_frame,
-                                stringResource(state.exportBorder.labelRes),
-                            ))
+                        val reduce = LocalSpReduceMotion.current
+                        val pulse = rememberSpHaptics()
+                        val detail = stringResource(
+                            if (expanded) R.string.widget_state_expanded else R.string.widget_state_collapsed,
+                        )
+                        val rotation = animateFloatAsState(
+                            if (expanded) -90f else 90f,
+                            animationSpec = if (reduce) SpMotion.snap() else SpMotion.easeOut(160),
+                            label = "default-frame",
+                        )
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth().semantics { stateDescription = detail },
+                            onClick = { pulse.select(); expanded = !expanded },
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.settings_default_export_frame,
+                                    stringResource(state.exportBorder.labelRes),
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                MaterialSymbols.ChevronRight, contentDescription = null,
+                                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation.value },
+                            )
                         }
-                        if (expanded) {
-                            FrameControls(
+                        AnimatedVisibility(
+                            visible = expanded,
+                            enter = SpMotion.revealPanel(reduce),
+                            exit = SpMotion.hidePanel(reduce),
+                        ) {
+                            SampleFrameControls(
                                 spec = FrameSpec(state.exportBorder, state.exportFrame),
                                 onChange = { onAction(SettingsAction.SetExportDefaultFrame(it)) },
-                                preview = null,
-                                frameless = false,
                             )
                         }
                     }

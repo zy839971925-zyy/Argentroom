@@ -65,10 +65,6 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButtonMenu
-import androidx.compose.material3.FloatingActionButtonMenuItem
-import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -208,10 +204,29 @@ internal fun LibraryFolderAndAlbums(
         }
     }
     var newAlbumFor by remember { mutableStateOf<List<AlbumItem>?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) vm.chooseFolder(tree.toString())
+    fun unavailable() {
+        scope.launch { snackbar.showSnackbar(res.getString(R.string.library_sources_unavailable)) }
     }
-    val choose = { picker.launch(state.treeUri?.let(Uri::parse)) }
+    // Some profiles have no DocumentsUI, or prohibit starting it. Do not request a
+    // wider grant as a fallback. Cancellations are a normal result, not an error.
+    fun launchPicker(launch: () -> Unit) {
+        try {
+            launch()
+        } catch (_: android.content.ActivityNotFoundException) {
+            unavailable()
+        } catch (_: SecurityException) {
+            unavailable()
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) {
+            vm.chooseFolder(tree.toString())
+            // The global add button also lives on Gallery and Albums. Show the new
+            // selection (or its read error); on cancellation stay right where we were.
+            onTab(LibraryTab.FOLDER)
+        }
+    }
+    val choose = { launchPicker { picker.launch(state.treeUri?.let(Uri::parse)) } }
     // Single picks are not frames from a previously browsed folder. Send them through the
     // existing editor source-adoption path without attaching an unrelated swipe sequence.
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -222,9 +237,9 @@ internal fun LibraryFolderAndAlbums(
         if (uri != null) onOpen(uri, emptyList())
     }
     val pickPhoto: () -> Unit = {
-        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        launchPicker { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
-    val pickFile: () -> Unit = { rawPicker.launch(arrayOf("*/*")) }
+    val pickFile: () -> Unit = { launchPicker { rawPicker.launch(arrayOf("*/*")) } }
     // Import: many at once, into the Imported album. Both pickers grant reads the app may keep.
     val importPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         importInto(uris.map(Uri::toString), true)
@@ -290,12 +305,13 @@ internal fun LibraryFolderAndAlbums(
                     onOpenPhoto = pickPhoto,
                     onOpenRaw = pickFile,
                     onImportPhotos = {
-                        importPhotos.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        launchPicker {
+                            importPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
                     },
-                    onImportFiles = { importFiles.launch(arrayOf("*/*")) },
+                    onImportFiles = { launchPicker { importFiles.launch(arrayOf("*/*")) } },
                     onChooseFolder = choose,
+                    changingFolder = state.treeUri != null,
                 )
             }
         },
@@ -405,6 +421,9 @@ internal fun LibraryFolderAndAlbums(
                         vm = galleryVm,
                         onPickPhoto = pickPhoto,
                         onPickFile = pickFile,
+                        onAccessUnavailable = {
+                            scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
+                        },
                         onSlideshow = onSlideshow,
                         query = query,
                         onQueryChange = vm::setQuery,

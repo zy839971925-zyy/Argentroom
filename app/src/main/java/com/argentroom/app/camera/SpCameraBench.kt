@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -63,6 +64,8 @@ internal fun CameraBench(
     index: Long = 0,
     square: Boolean = false,
     reduce: Boolean = false,
+    filmEv: Float? = null,
+    dragging: Boolean = false,
 ) {
     BoxWithConstraints(modifier) {
         val side = maxWidth >= 470.dp && maxWidth > maxHeight
@@ -83,7 +86,7 @@ internal fun CameraBench(
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     status()
-                    Hood(Modifier.weight(1f).fillMaxWidth(), true, square, finder, strip)
+                    Hood(Modifier.weight(1f).fillMaxWidth(), true, square, finder, strip, filmEv, dragging, reduce)
                     optics()
                 }
                 Column(
@@ -117,7 +120,7 @@ internal fun CameraBench(
                     ) { tools() }
                 }
                 status()
-                Hood(Modifier.weight(1f).fillMaxWidth(), false, square, finder, strip)
+                Hood(Modifier.weight(1f).fillMaxWidth(), false, square, finder, strip, filmEv, dragging, reduce)
                 optics()
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = if (narrow) 8.dp else 20.dp)
@@ -139,8 +142,11 @@ internal fun CameraBench(
 private fun Hood(
     modifier: Modifier, landscape: Boolean, square: Boolean,
     finder: @Composable BoxScope.(Boolean) -> Unit, strip: @Composable () -> Unit,
+    filmEv: Float?, dragging: Boolean, reduce: Boolean,
 ) {
-    Box(modifier.foldHood(landscape, square), contentAlignment = Alignment.Center) {
+    val plates = remember(landscape, square) { Modifier.foldHood(landscape, square) }
+    Box(modifier.then(plates), contentAlignment = Alignment.Center) {
+        if (filmEv != null && filmEv.isFinite()) FilmIndex(landscape, square, filmEv, dragging, reduce)
         Box(Modifier.fillMaxSize().padding(HOOD_RAIL), contentAlignment = Alignment.Center) {
             finder(landscape)
         }

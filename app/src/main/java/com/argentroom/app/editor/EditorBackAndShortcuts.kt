@@ -41,6 +41,7 @@ internal fun EditorBackAndShortcuts(
     openPhotoPicker: () -> Unit,
     requestExport: () -> Unit,
     hasSource: Boolean,
+    compareEnabled: Boolean,
     openPhotoInfo: () -> Unit,
     previousEdit: PreviousEdit?,
     applyPreviousEdit: (PreviousEdit) -> Unit,
@@ -72,7 +73,7 @@ internal fun EditorBackAndShortcuts(
                 true
             }
             EditorShortcut.EXPORT -> !overlayOpen && run { requestExport(); true }
-            EditorShortcut.TOGGLE_COMPARE -> !overlayOpen && run {
+            EditorShortcut.TOGGLE_COMPARE -> compareEnabled && !overlayOpen && run {
                 viewerVm.onAction(EditorViewerAction.ToggleCompare)
                 true
             }

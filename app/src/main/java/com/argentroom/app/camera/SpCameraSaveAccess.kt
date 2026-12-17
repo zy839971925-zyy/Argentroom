@@ -44,8 +44,9 @@ internal fun Context.canPublishCameraShot(): Boolean =
  * thumbnail and the existing editor swipe strip. Only names in our own private directory
  * are indexed, off the UI thread; there is no device photos query or bitmap decode. */
 @Composable
-internal fun rememberLegacyCameraRoll(): List<Uri> {
-    if (Build.VERSION.SDK_INT >= 29) return emptyList()
+internal fun rememberCameraRoll(): List<Uri> {
+    // API 29+ only lifted the permission requirement for publishing the developed JPEG.
+    // The editable camera negative is still private on ALL API levels.
     val app = LocalContext.current.applicationContext
     val archive by produceState(emptyList<Uri>(), app) {
         value = withContext(ProcessDispatchers.io) {

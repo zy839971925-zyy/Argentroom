@@ -450,9 +450,50 @@ inline float fast_srgb_encode(float ad) {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
+// Only an encoded Adobe RGB output needs a tag: its legacy fractional
+// power expects nonnegative light, whereas EDR needs the signed residual
+// intact up to the last matrix multiply. Keep the established NaN layout
+// everywhere untouched by this correction, including unsharpened probes.
+// One bit per pixel only on that route, never a fourth float plane.
+// Each task owns whole words, irrespective of the scheduler's cut points.
+using RimMask = std::unique_ptr<std::uint32_t[]>;
+template <typename Apply>
+RimMask visit_reflections(int n, bool tag, const Apply& apply) {
+    if (!tag) {
+        parallel_for(0, n, [&](int lo, int hi) {
+            for (int p = lo; p < hi; ++p) apply(p);
+        });
+        return {};
+    }
+    const int count = n / 32 + (n % 32 != 0);
+    RimMask words(new std::uint32_t[count]);
+    parallel_for(0, count, [&](int lo, int hi) {
+        for (int w = lo; w < hi; ++w) {
+            const int first = 32 * w, valid = std::min(32, n - first);
+            std::uint32_t bits = 0;
+            for (int k = 0; k < valid; ++k)
+                if (apply(first + k)) bits |= std::uint32_t{1} << k;
+            words[w] = bits;
+        }
+    });
+    return words;
+}
+
+inline bool corrected(const std::uint32_t* bits, int p) {
+    return bits && ((bits[p / 32] >> (p % 32)) & 1u);
+}
+
+inline double encode_rim_channel(spk_color_space cs, double v, bool marked) {
+    // Clip finite negative gamut excursions BEFORE the fractional power.
+    // Do not conceal non-finite inputs or alter any other transfer curve.
+    if (marked && cs == SPK_CS_ADOBE_RGB && v < 0. && std::isfinite(v)) v = 0.;
+    return output_cctf_encode(cs, v);
+}
+
 void fast_encode_span(const float* __restrict l0, const float* __restrict l1,
                       const float* __restrict l2, float* __restrict out, int n,
-                      const float* Mcp, bool cctf, bool srgb_like, spk_color_space cs) {
+                      const float* Mcp, bool cctf, bool srgb_like, spk_color_space cs,
+                      const std::uint32_t* rim, int first) {
     const float m0 = Mcp[0], m1 = Mcp[1], m2 = Mcp[2], m3 = Mcp[3], m4 = Mcp[4],
                 m5 = Mcp[5], m6 = Mcp[6], m7 = Mcp[7], m8 = Mcp[8];
     constexpr int kS = 256;
@@ -474,9 +515,10 @@ void fast_encode_span(const float* __restrict l0, const float* __restrict l1,
                 float v[3];
                 if (cctf) {
                     const float x = a[i], y = b[i], z = c[i];
-                    v[0] = static_cast<float>(output_cctf_encode(cs, static_cast<double>(m0 * x + m1 * y + m2 * z)));
-                    v[1] = static_cast<float>(output_cctf_encode(cs, static_cast<double>(m3 * x + m4 * y + m5 * z)));
-                    v[2] = static_cast<float>(output_cctf_encode(cs, static_cast<double>(m6 * x + m7 * y + m8 * z)));
+                    const bool mark = corrected(rim, first + s0 + i);
+                    v[0] = static_cast<float>(encode_rim_channel(cs, m0 * x + m1 * y + m2 * z, mark));
+                    v[1] = static_cast<float>(encode_rim_channel(cs, m3 * x + m4 * y + m5 * z, mark));
+                    v[2] = static_cast<float>(encode_rim_channel(cs, m6 * x + m7 * y + m8 * z, mark));
                 } else {
                     v[0] = a[i]; v[1] = b[i]; v[2] = c[i];
                 }
@@ -559,6 +601,135 @@ bool fast_positive_xyz(const Profile& film, const ViewingIlluminant& viewing,
     return true;
 }
 
+struct ReflectionGuard {
+    const double* y = nullptr;
+    double weight = 0.;
+    bool edr = false;
+    bool adobe = false;
+};
+
+inline double reflection_ramp(double t) {
+    t = std::clamp(t, 0., 1.);
+    return t * t * (3. - 2. * t);
+}
+
+struct ReflectionTap { double r, g, b; };
+
+// Two kinds of evidence in the existing five-tap footprint. A strong
+// core may yield a one-pixel rim on a small preview. At a softer edge
+// require red light to continue into the opposite shadow as well. Take
+// the strongest continuous score over eight directions, never snap to
+// a chosen direction. No neighbour is averaged into the centre.
+template <typename Tap>
+inline double reflection_light(int x, int y, int width, int height,
+                               const ReflectionGuard& guard, const Tap& read) {
+    constexpr double grey = .18;
+    const double red = read(x, y).r;
+    double strength = 0.;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (!dx && !dy) continue;
+            const auto tap = [&](int d) {
+                return read(std::clamp(x + dx * d, 0, width - 1),
+                            std::clamp(y + dy * d, 0, height - 1));
+            };
+            const auto light = [&](const ReflectionTap& t) {
+                return guard.y[0] * t.r + guard.y[1] * t.g + guard.y[2] * t.b;
+            };
+            const double peak = std::max(light(tap(1)), light(tap(2)));
+            if (!(peak > .5 * grey)) continue;
+            // One stop above middle grey supplies a direct highlight
+            // witness. Do not require a second red tap just to recover
+            // the first one: it may be below the film toe.
+            if (peak >= 2. * grey) return 1.;
+            const double core = reflection_ramp(peak / grey - 1.);
+            strength = std::max(strength, core * core);
+            const auto tail = tap(-1);
+            const double spill = tail.r - 1.5 * std::max({0., tail.g, tail.b});
+            if (!(spill > red / 16.)) continue;
+            const double source = reflection_ramp(2. * peak / grey - 1.);
+            const double away = reflection_ramp((8. * spill - .5 * red) / (red + 1. / 2048.));
+            strength = std::max(strength, source * source * away);
+            if (strength >= 1.) return 1.;
+        }
+    }
+    return strength;
+}
+
+// A bright core can subtract more green and blue than exist in the
+// adjacent red reflection. In linear RGB this can drive Y below zero;
+// the paper mapping then prints a black contour. Bound the high-pass
+// residual only on such negative excursions. Preserve its direction for
+// visible colour, and retain positive and small detail. No neighbouring pixels
+// are mixed beyond the scanner's existing kernel.
+//
+// Let E be the excess drop beyond the knee, S the remaining permitted drop.
+// Restore E^2 / (E + S) in Y by moving towards the unsharpened sample.
+// This is C1 at the knee, tends to a finite limit and cannot overshoot the
+// reference. Fade the correction in over one stop of absolute negative
+// detail so small grain and deep toe noise do not engage it.
+template <typename Centre, typename T, typename Support>
+inline bool protect_reflection(const Centre* base, T* result, const ReflectionGuard& guard,
+                               const Support& light) {
+    const auto* y = guard.y;
+    // Scanner saturation is not enough. Green and blue must together
+    // subtract from red's luminance, i.e. the sharpening is trying to
+    // cancel real red light using a signed residual. Leave all in-gamut
+    // colours alone, even when they are bright orange or saturated red.
+    const double signed_gb = y[1] * result[1] + y[2] * result[2];
+    if (!(signed_gb < 0.)) return false;
+    // Measure redness on the *unsharpened* side: a white lamp can make a
+    // neutral edge look red after the high pass. Require a long-wave excess
+    // already present in the reference, easing from 4:3 towards 16:9.
+    const double r = base[0];
+    const double g = base[1];
+    const double b = base[2];
+    const double cool = std::max(g, b);
+    if (!(r > 0. && .75 * r > cool)) return false;
+    const double red_y = y[0] * r;
+    const double y0 = red_y + y[1] * g + y[2] * b;
+    const double output_y = y[0] * result[0] + signed_gb;
+    const double loss = y0 - output_y;
+    // The second tap of a weak reflection can lose ~0.004 in linear
+    // Y. A high floor protects its first tap but leaves a black second
+    // contour. Ease in at half a 10-bit linear interval, not one percent.
+    constexpr double start = 1. / 2048.;
+    const double excess = loss - y0 / 16.;
+    if (!(loss > start && y0 > 0. && excess > 0.)) return false;
+    const double support = light();
+    if (!(support > 0.)) return false;
+    // Full protection when signed GB cancels a quarter of the reference
+    // red's Y. The small floor keeps chroma decisions stable near black.
+    const double colour = reflection_ramp((.75 * r - cool) / (.1875 * (r + start)));
+    const double risk = reflection_ramp(-signed_gb / (.25 * red_y + .5 * start));
+    const double ratio = excess / loss;
+    const double mix = guard.weight * support * reflection_ramp(loss / start - 1.) * colour * risk;
+    const double regain = mix * ratio * ratio;
+    // Under EDR, nonpositive Y already prints black. Interpolating
+    // through invisible negative values would keep the tap black for most
+    // of the fade, then light it up all at once. Ease the invisible endpoint
+    // to zero. Without EDR, only an entirely negative RGB is invisible.
+    const double hidden = guard.edr
+        ? -2. * output_y
+        : -.5 * std::max({result[0], result[1], result[2]});
+    const double black = hidden > 0. ? (1. - mix) * reflection_ramp(hidden / start) : 0.;
+    for (int c = 0; c < 3; ++c) {
+        const double v = result[c];
+        result[c] = static_cast<T>(v + regain * (double(base[c]) - v) - black * v);
+    }
+    return true;
+}
+
+ReflectionGuard reflection_guard(const ScanningParams& p) {
+    if (!(p.reflection_weight > 0. && p.unsharp_sigma > 0. && p.unsharp_amount > 0.)) return {};
+    const auto* y = edr_luminance_row(p.output_color_space);
+    // ACES AP0 has a negative weight, where opposing signs alone do not
+    // establish a scanner undershoot. Retain its existing scan.
+    if (y[0] < 0. || y[1] < 0. || y[2] < 0.) return {};
+    return {y, p.reflection_weight, p.edr != nullptr,
+            p.output_cctf_encoding && p.output_color_space == SPK_CS_ADOBE_RGB};
+}
+
 // Bounded EDR scan for a physical gate. The sign of post-unsharp Y
 // determines whether the paper toe maps a near-black sample to colour or
 // to zero. Rounding to float before that decision can flip a channel from
@@ -567,7 +738,7 @@ bool fast_positive_xyz(const Profile& film, const ViewingIlluminant& viewing,
 // rather than a full linear frame plus two full blur planes.
 template <typename Compute, typename Encode>
 void edge_scan_fir5(int w, int h, const double (&k)[5], double amount,
-                    const Compute& compute, const Encode& encode) {
+                    const Compute& compute, const Encode& encode, const ReflectionGuard& guard) {
     const int stride = 3 * w;
     // Radius two and both dimensions >= 2: a single reflection suffices.
     const auto reflect = [](int y, int n) {
@@ -611,7 +782,15 @@ void edge_scan_fir5(int w, int h, const double (&k)[5], double amount,
                     const double centre = rows[2][i];
                     lin[c] = centre + amount * (centre - blur);
                 }
-                encode(y * w + x, lin);
+                const bool moved = guard.y && protect_reflection(rows[2] + 3 * x, lin, guard, [&] {
+                    // FIR taps reflect, but the support test must clamp both axes
+                    // to the actual frame just like the full-plane scanner.
+                    return reflection_light(x, y, w, h, guard, [&](int col, int row) {
+                        const auto* v = rows[row - y + 2] + 3 * col;
+                        return ReflectionTap{v[0], v[1], v[2]};
+                    });
+                });
+                encode(y * w + x, lin, moved && guard.adobe);
             }
             double* oldest = rows[0];
             for (int j = 0; j < 4; ++j) rows[j] = rows[j + 1];
@@ -649,7 +828,15 @@ void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
 
     // 1) XYZ -> linear output RGB, planar.
     std::unique_ptr<float[]> lin_buf(new float[np * 3]);
-    float* L[3] = {lin_buf.get(), lin_buf.get() + np, lin_buf.get() + 2 * np};
+    const auto guard = reflection_guard(params);
+    RimMask rim;
+    // A staged scan can alias xyz and rgb_out. Do not write the guide to
+    // the output planes then: unread interleaved XYZ may be overwritten.
+    // In the normal disjoint route put the sharpened result in lin_buf
+    // immediately, avoiding a full three-plane copy before encoding.
+    const bool disjoint = guard.y && xyz != rgb_out;
+    float* guide = disjoint ? rgb_out : lin_buf.get();
+    float* L[3] = {guide, guide + np, guide + 2 * np};
     parallel_for(0, npix, [&](int lo, int hi) {
         for (int p = lo; p < hi; ++p) {
             float X = xyz[static_cast<size_t>(p) * 3], Y = xyz[static_cast<size_t>(p) * 3 + 1],
@@ -689,11 +876,49 @@ void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
             alpha = static_cast<float>(1.0 + a);
             T.push_back({us, -a});
         }
-        std::unique_ptr<float[]> tmp(new float[np]);
-        for (int c = 0; c < 3; ++c) {
-            fast::fast_multi_gauss_plane(L[c], width, height, alpha, T.data(),
-                                         static_cast<int>(T.size()), tmp.get());
-            std::memcpy(L[c], tmp.get(), np * sizeof(float));
+        if (guard.y) {
+            // The outgoing buffer is unused until encode. Even if it also held
+            // input XYZ, that entire conversion finished above. Stage the three
+            // sharpened planes there; the other three retain the base values.
+            float* result = disjoint ? lin_buf.get() : rgb_out;
+            float* U[3] = {result, result + np, result + 2 * np};
+            std::unique_ptr<float[]> lens_plane(do_lens ? new float[np] : nullptr);
+            for (int c = 0; c < 3; ++c) {
+                fast::fast_multi_gauss_plane(L[c], width, height, alpha, T.data(),
+                                             static_cast<int>(T.size()), U[c]);
+                if (do_lens) {
+                    // Guard relative to the lens image, not the sharp source.
+                    const fast::GaussTerm lens{ls, 1.};
+                    fast::fast_multi_gauss_plane(L[c], width, height, 0.f, &lens, 1, lens_plane.get());
+                    std::memcpy(L[c], lens_plane.get(), np * sizeof(float));
+                }
+            }
+            rim = visit_reflections(npix, guard.adobe, [&](int i) {
+                const float base[] = {L[0][i], L[1][i], L[2][i]};
+                float v[] = {U[0][i], U[1][i], U[2][i]};
+                const bool moved = protect_reflection(base, v, guard, [&] {
+                    return reflection_light(i % width, i / width, width, height, guard,
+                        [&](int x, int y) {
+                            const int j = y * width + x;
+                            return ReflectionTap{L[0][j], L[1][j], L[2][j]};
+                        });
+                });
+                if (moved) for (int c = 0; c < 3; ++c) U[c][i] = v[c];
+                return moved;
+            });
+            // No worker reads the guide after this join. Interleaved output
+            // can now reuse it; only the aliased route needs a copy.
+            for (int c = 0; c < 3; ++c) {
+                if (disjoint) L[c] = U[c];
+                else std::memcpy(L[c], U[c], np * sizeof(float));
+            }
+        } else {
+            std::unique_ptr<float[]> tmp(new float[np]);
+            for (int c = 0; c < 3; ++c) {
+                fast::fast_multi_gauss_plane(L[c], width, height, alpha, T.data(),
+                                             static_cast<int>(T.size()), tmp.get());
+                std::memcpy(L[c], tmp.get(), np * sizeof(float));
+            }
         }
     }
     // EDR belongs on the completed linear scan, after unsharp and before
@@ -710,7 +935,7 @@ void fast_scan_tail(const ScanningParams& params, const double* output_matrix,
             }
         }
         fast_encode_span(L[0] + lo, L[1] + lo, L[2] + lo, rgb_out + static_cast<size_t>(lo) * 3,
-                         hi - lo, Mc, cctf, srgb_like, cs);
+                         hi - lo, Mc, cctf, srgb_like, cs, rim.get(), lo);
     });
     if (params.tone_curve.active) {
         parallel_for(0, npix, [&](int lo, int hi) {
@@ -1223,7 +1448,7 @@ void scan(const Profile& film, const ScanningParams& params,
     const double* Mc = kRGB_to_RGB_CCTF[params.output_color_space];
     const spk_color_space cs = params.output_color_space;
     const double* edr_y = params.edr ? edr_luminance_row(cs) : nullptr;
-    auto encode_pixel = [&](int p, const double* lin_in) {
+    auto encode_pixel = [&](int p, const double* lin_in, bool mark = false) {
         float* out = rgb_out + static_cast<size_t>(p) * 3;
         // Silverphase Highlight Expansion, on the completed linear scan just
         // before the encode (default off: `lin` is the caller's triple).
@@ -1240,7 +1465,7 @@ void scan(const Profile& film, const ScanningParams& params,
                 double adapted = Mc[c * 3 + 0] * lin[0] +
                                  Mc[c * 3 + 1] * lin[1] +
                                  Mc[c * 3 + 2] * lin[2];
-                v = output_cctf_encode(cs, adapted);
+                v = encode_rim_channel(cs, adapted, mark);
             } else {
                 v = lin[c];
             }
@@ -1259,7 +1484,8 @@ void scan(const Profile& film, const ScanningParams& params,
             gaussian_fir5_weights_d(params.unsharp_sigma, k)) {
             ++edge_work().deferred;
             EdgeSpan fused(edge_work().edr_fir_ms);
-            edge_scan_fir5(width, height, k, params.unsharp_amount, compute_pixel, encode_pixel);
+            edge_scan_fir5(width, height, k, params.unsharp_amount, compute_pixel, encode_pixel,
+                           reflection_guard(params));
             return;
         }
         // No unsharp: the existing fused f64 path below is already one pass.
@@ -1364,6 +1590,18 @@ void scan(const Profile& film, const ScanningParams& params,
     // in the linear output space, after the lens blur and before the CAT02
     // round-trip + CCTF. (apply_gaussian_blur / apply_unsharp_mask in
     // model/diffusion.py.)
+    const auto guard = reflection_guard(params);
+    if (guard.y) {
+        // Preserve a colour guide in the uninitialised output, not a second
+        // full linear buffer. The f64 scanner still evaluates the original
+        // unsharp, including the GPU path; only the limited residual needs
+        // the guide. No writes to the final output until that pass joins.
+        parallel_for(0, npix, [&](int lo, int hi) {
+            for (size_t i = size_t(lo) * 3; i < size_t(hi) * 3; ++i)
+                rgb_out[i] = static_cast<float>(lin_rgb[i]);
+        });
+    }
+
     if (do_unsharp && !gpu_blur_enabled(params.allow_gpu)) {
         // PEAK MEMORY (#300), CPU route: the unsharp mask is per-channel, so it
         // runs one channel at a time over a single float64 plane instead of a
@@ -1439,11 +1677,28 @@ void scan(const Profile& film, const ScanningParams& params,
         });
     }
 
+    RimMask rim;
+    if (guard.y) {
+        // Join this pass before encode takes ownership of the guide.
+        rim = visit_reflections(npix, guard.adobe, [&](int p) {
+            const size_t i = static_cast<size_t>(p) * 3;
+            return protect_reflection(rgb_out + i, lin_rgb + i, guard, [&] {
+                return reflection_light(p % width, p / width, width, height, guard,
+                    [&](int col, int row) {
+                        const float* v = rgb_out + 3 * (size_t(row) * width + col);
+                        return ReflectionTap{v[0], v[1], v[2]};
+                    });
+            });
+        });
+    }
+
     // Encode the (compressed/blurred/sharpened) plane — the same encode_pixel
     // the fused path runs, on the same values.
     parallel_for(0, npix, [&](int lo, int hi) {
-        for (int p = lo; p < hi; ++p)
-            encode_pixel(p, lin_rgb + static_cast<size_t>(p) * 3);
+        for (int p = lo; p < hi; ++p) {
+            const size_t i = static_cast<size_t>(p) * 3;
+            encode_pixel(p, lin_rgb + i, corrected(rim.get(), p));
+        }
     });
 }
 

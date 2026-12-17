@@ -19,6 +19,9 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.settings.*
@@ -105,13 +108,15 @@ internal fun StageRow(
                 val modified = mode != null && Category.entries.any { it.mode == mode && it in dirty }
                 val label = stringResource(mode?.labelRes ?: R.string.tool_crop_title)
                 val hint = stringResource(mode?.hintRes ?: R.string.tool_crop_title)
+                val reduce = LocalSpReduceMotion.current
                 val fill by animateColorAsState(
-                    if (selected) colors.secondaryContainer else Color.Transparent, RAIL_PAINT, label = "modeFill",
+                    if (selected) colors.secondaryContainer else Color.Transparent,
+                    if (reduce) SpMotion.snap() else RAIL_PAINT, label = "modeFill",
                 )
                 TextTooltip(hint, modifier = if (selected) Modifier.weight(1f, fill = false) else Modifier) {
                     Row(
                         Modifier
-                            .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())
+                            .then(if (reduce) Modifier else Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()))
                             .heightIn(min = 48.dp)
                             .widthIn(min = 48.dp)
                             .clip(CircleShape)
@@ -270,7 +275,9 @@ internal fun ToolRow(
             val modified = cat in dirty
             // M3 Expressive toggle: round when off, square (16dp corners) when chosen.
             val corner by animateDpAsState(
-                if (selected) 16.dp else 26.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "toolShape",
+                if (selected) 16.dp else 26.dp,
+                if (LocalSpReduceMotion.current) SpMotion.snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+                label = "toolShape",
             )
             Column(
                 Modifier
@@ -370,7 +377,7 @@ internal fun StageRail(
             val desk = LocalEditorWorkspace.current
             if (desk != null) DeskSwitch(desk)
             if (desk?.simple == true) {
-                val view = androidx.compose.ui.platform.LocalView.current
+                val studioTouch = rememberSpHaptics()
                 for (target in simpleTools) {
                     val current = active == target || (target == Category.SIMULATION && active?.mode == EditorMode.LOOKS)
                     val label = when (target) {
@@ -381,7 +388,7 @@ internal fun StageRail(
                     NavigationRailItem(
                         selected = !cropSelected && current,
                         onClick = {
-                            com.argentroom.app.silverphase.SpHaptics.select(view)
+                            studioTouch.select()
                             onOpen(if (!cropSelected && current) null else target)
                         },
                         icon = { Icon(categoryIcon(target), contentDescription = null) },

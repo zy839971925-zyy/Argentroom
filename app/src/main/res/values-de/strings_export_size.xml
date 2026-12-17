@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_edge_cap">Lange Seite ≤ %1$d px</string>
+    <string name="export_edge_empty">Leer bedeutet volle Größe. Mit %1$d–%2$d px die Ausgabe begrenzen.</string>
+    <string name="export_edge_after_render">Lange Seite der Ausgabe: max. %1$d px. Das ist nicht die Rechengröße. Bei Neuberechnung wird erst nach der Filmsimulation verkleinert.</string>
+</resources>

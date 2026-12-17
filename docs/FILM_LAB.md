@@ -72,7 +72,10 @@ The film-profile licences have separate terms from the reference table.
 Use Python 3.11+ in an isolated environment with NumPy, SciPy ≥ 1.12 and
 `colour-science==0.4.7`. Build the native probe with the same compiler and flags
 for both paths. Set a fixed worker count; do not compare timers across machines.
-The following are **host CPU diagnostics**, not phone export times:
+The following are **host CPU diagnostics**, not phone export times.
+The historical `--shipping` name selects the `-O3` fast-math stress leg;
+omit it for the `-O2` host leg. Neither reads the
+[actual Android compile commands](ANDROID_PIPELINE_CHECKS.md#which-optimization-did-gradle-use):
 
 ```sh
 export SPK_NUM_THREADS=2
@@ -203,6 +206,30 @@ times resolve to the centre. A non-centre time selects a private profile before
 JNI dispatch, after proof retargeting. Cache entries use the resolved identity.
 An ordinary stock never receives another stock's process, and no hidden curve
 is listed as a separate material.
+
+### Reading the curve source
+
+In either editor, open the film or print curves and expand **Model source**.
+For example, 800T identifies its Spektrafilm/Silverphase lineage and
+VISION3 500T model reference. This does not assert a manufacturer
+relationship. The community LC look is applied after scanning; its
+film link deliberately shows the underlying material, not a fictitious
+LC emulsion.
+
+B, C and D describe **how the model was built**, not how attractive it is
+or how a particular photo will reproduce. Imported U records are ungraded
+here, not a fourth quality tier. The source row identifies the family,
+supporting material where applicable, source revision, model terms and a
+short SHA-256 fingerprint. Full credits and document links remain below.
+
+The inspector checks the **opened** file against the offline
+[curve index](../app/src/main/assets/silverphase/curve_sources.json).
+The 138 profiles and eight non-default development variants have separate
+bindings. For example the 300 s and 540 s Double-X developments have
+different digests. Only CRLF is normalized to LF. An absent index, unknown
+ID, changed grade or mismatched content suppresses the source card and
+grade, not the curves. This is a consistency check, not a digital signature.
+It runs in the curve browser, never when selecting stock, rendering or saving.
 
 ### Sources and reproducible builds
 

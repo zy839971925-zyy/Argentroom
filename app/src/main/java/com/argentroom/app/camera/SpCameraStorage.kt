@@ -68,6 +68,25 @@ internal object SpCameraStorage {
         uri.lastPathSegment?.substringAfterLast('/')?.takeIf { isCapture(context, uri) }
             ?.let { SpCameraCaptureFiles.shutterDate(it, PREFIX) }
 
+    /** Only the exact URI of a retained camera negative has a stable recipe key. Staging
+     * shares this authority; it is deliberately NOT covered. Pure (also used by UI status). */
+    fun isRetainedReference(context: Context, uri: Uri): Boolean {
+        if (!isCapture(context, uri)) return false
+        val name = uri.lastPathSegment ?: return false
+        if (SpCameraCaptureFiles.shutterDate(name, PREFIX) == null) return false
+        return uri == Uri.Builder().scheme("content").authority(authority(context))
+            .appendPath(PATH_NAME).appendPath(name).build()
+    }
+
+    /** Blocking. Do not treat a display name, an empty target or a provider alias as proof
+     * that the photo backing a recipe is still in our private roll. */
+    fun isRetainedOriginal(context: Context, uri: Uri): Boolean {
+        if (!isRetainedReference(context, uri)) return false
+        val file = File(directory(context), uri.lastPathSegment ?: return false)
+        return runCatching { file.isFile && file.length() > 0L && uriFor(context, file) == uri }
+            .getOrDefault(false)
+    }
+
     /** Retention may have failed before or after the rename. The staging
      * URI is a recovery option, not proof that its bytes are still there. */
     suspend fun canOpenOriginal(context: Context, uri: Uri): Boolean {

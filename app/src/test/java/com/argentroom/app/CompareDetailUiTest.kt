@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.editor.CompareSlider
 import com.argentroom.app.editor.PreviewRegion
+import com.argentroom.app.library.PhotoSwipeNeighbours
 import com.argentroom.app.render.acquirePreviewLease
 import com.argentroom.app.render.retirePreviewBitmap
 import com.argentroom.app.silverphase.LocalSpReduceMotion
@@ -192,6 +193,90 @@ class CompareDetailUiTest {
         slider().assertIsDisplayed().performTouchInput { click(centerRight) }
         val progress = slider().fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
         assertTrue(progress.current > .95f)
+    }
+
+    @Test fun aPendingSplitDoesNotStealTheOnlyVisiblePhotoThenThePairedDividerOwnsTheSwipe() {
+        var original by mutableStateOf<Bitmap?>(null)
+        val moves = mutableListOf<Int>()
+        val neighbours = PhotoSwipeNeighbours("frame", null, null, true, true) { moves += it }
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(LocalSpReduceMotion provides true) {
+                    Box(Modifier.fillMaxSize().testTag("photo")) {
+                        PreviewRegion(
+                            zoomRequests = emptyFlow(), preview = after, placeholder = null, before = original,
+                            busy = false, decoding = false, exporting = false, renderErr = null,
+                            compareMode = true, showHistogram = false, showClipping = false,
+                            gpuEnabled = false, gpuProxy = null, gpuLut = null, gpuGain = 1f,
+                            onPointPicked = { _, _ -> }, onOpenMagnifier = {},
+                            renderKey = 0, roiOverlay = null, onRoiSettled = {}, onRoiCleared = {},
+                            swipe = neighbours,
+                        )
+                    }
+                }
+            }
+        }
+        slider().assertDoesNotExist()
+        val photo = compose.onNodeWithTag("photo")
+        // No frame or stand-in yet. Even a full-width drag must do nothing.
+        photo.performTouchInput { swipeLeft() }
+        compose.runOnIdle {
+            assertTrue(moves.isEmpty())
+            after = plate(false)
+        }
+        action(R.string.editor_preview_desc_film).assertIsDisplayed()
+        photo.performTouchInput { swipeLeft() }
+        compose.runOnIdle { assertEquals(listOf(1), moves) }
+
+        // Starting on one photo does not reserve a page change over a split
+        // view that became ready before the finger left the screen.
+        photo.performTouchInput {
+            down(centerRight - Offset(20f, 0f))
+            moveTo(center)
+        }
+        compose.runOnIdle { original = before }
+        slider().assertIsDisplayed()
+        photo.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(listOf(1), moves) }
+        slider().performTouchInput { swipeRight() }
+        val progress = slider().fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertTrue("Drag the divider, not the picture", progress.current > .8f)
+        compose.runOnIdle { assertEquals(listOf(1), moves) }
+    }
+
+    @Test fun aSwipeSettlingOnTheOldPhotoCannotCommitBehindANewOne() {
+        after = plate(false)
+        var key by mutableStateOf("old")
+        val moves = mutableListOf<String>()
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                CompositionLocalProvider(LocalSpReduceMotion provides false) {
+                    Box(Modifier.fillMaxSize().testTag("photo")) {
+                        val owner = key
+                        PreviewRegion(
+                            zoomRequests = emptyFlow(), preview = after, placeholder = null, before = null,
+                            busy = false, decoding = false, exporting = false, renderErr = null,
+                            compareMode = false, showHistogram = false, showClipping = false,
+                            gpuEnabled = false, gpuProxy = null, gpuLut = null, gpuGain = 1f,
+                            onPointPicked = { _, _ -> }, onOpenMagnifier = {},
+                            renderKey = 0, roiOverlay = null, onRoiSettled = {}, onRoiCleared = {},
+                            swipe = PhotoSwipeNeighbours(owner, null, null, true, false) { moves += owner },
+                        )
+                    }
+                }
+            }
+        }
+        val photo = compose.onNodeWithTag("photo")
+        photo.assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        photo.performTouchInput { swipeLeft() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnUiThread { key = "new" }
+        compose.mainClock.advanceTimeBy(600L)
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { assertTrue("A stale release committed $moves", moves.isEmpty()) }
+        photo.performTouchInput { swipeLeft() }
+        compose.runOnIdle { assertEquals(listOf("new"), moves) }
     }
 
     @Test fun announceOnlyWhatTheActualFrameCanDoBeforeDuringAndAfterASplit() {

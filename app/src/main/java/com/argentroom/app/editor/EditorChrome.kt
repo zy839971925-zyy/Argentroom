@@ -23,13 +23,11 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -43,18 +41,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.rememberSpHaptics
+import com.argentroom.app.silverphase.spPressFeedback
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -87,7 +87,7 @@ internal fun StatusPill(
         renderErr != null -> PillState.Error(renderErr)
         else -> null
     }
-    val reduce = com.argentroom.app.silverphase.LocalSpReduceMotion.current
+    val reduce = LocalSpReduceMotion.current
     AnimatedContent(
         targetState = state,
         modifier = modifier,
@@ -161,13 +161,17 @@ internal fun PressIconButton(
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     IconButton(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
-        modifier = modifier.scale(if (pressed) 0.88f else 1f),
-    ) { content() }
+        modifier = modifier,
+    ) {
+        // Keep the hit box stationary; animate the impression, not the target.
+        Box(Modifier.spPressFeedback(interaction, enabled, .91f), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
 }
 
 /**
@@ -208,14 +212,13 @@ internal fun HoldIconButton(
     }
     // The button can leave composition mid-hold (the bar hides); the hold must still end,
     // or the original would stay on screen with no finger down.
-    DisposableEffect(Unit) {
+    DisposableEffect(enabled) {
         onDispose { if (held) { held = false; holdEnd.value() } }
     }
     Box(
         modifier
             .minimumInteractiveComponentSize()
             .size(40.dp)
-            .scale(if (pressed) 0.88f else 1f)
             .clip(androidx.compose.foundation.shape.CircleShape)
             .combinedClickable(
                 interactionSource = interaction,
@@ -238,7 +241,11 @@ internal fun HoldIconButton(
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        Box(Modifier.spPressFeedback(interaction, enabled, .91f), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
 }
 
 /**
@@ -371,9 +378,14 @@ internal fun BoxScope.PanelOverlay(
     // frame of the fade re-measures anything. That matters: the preview is a weight(1f)
     // sibling, and a per-frame remeasure of it is what forced the GPU preview off once
     // already (the note under the call site).
+    val reduce = LocalSpReduceMotion.current
     val alpha = animateFloatAsState(
         targetValue = if (dimming.value) PANEL_DIM_ALPHA else 1f,
-        animationSpec = if (dimming.value) PANEL_DIM_OUT_SPEC else PANEL_DIM_IN_SPEC,
+        animationSpec = when {
+            reduce -> SpMotion.snap()
+            dimming.value -> PANEL_DIM_OUT_SPEC
+            else -> PANEL_DIM_IN_SPEC
+        },
         label = "panelDim",
     )
     AnimatedVisibility(
@@ -381,11 +393,8 @@ internal fun BoxScope.PanelOverlay(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .graphicsLayer { this.alpha = alpha.value },
-        // C06: Silverphase smooth(0.28) instead of the M3 bouncy spring.
-        enter = expandVertically(com.argentroom.app.silverphase.SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)) +
-            fadeIn(com.argentroom.app.silverphase.SpMotion.easeOut(180)),
-        exit = fadeOut(com.argentroom.app.silverphase.SpMotion.easeOut(140)) +
-            shrinkVertically(com.argentroom.app.silverphase.SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)),
+        enter = SpMotion.revealPanel(reduce),
+        exit = SpMotion.hidePanel(reduce),
     ) { content() }
 }
 
@@ -420,9 +429,11 @@ internal fun AdjustmentPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val screenH = localConfigurationHeightDp()
+    val reduce = LocalSpReduceMotion.current
+    val fixed = fixedHeight != null
     val maxH by animateDpAsState(
         (screenH * if (tall) PANEL_TALL_FRACTION else PANEL_COMPACT_FRACTION).dp,
-        com.argentroom.app.silverphase.SpMotion.smooth028(androidx.compose.ui.unit.Dp.VisibilityThreshold),
+        if (reduce) SpMotion.snap() else SpMotion.smooth028(Dp.VisibilityThreshold),
         label = "panelMaxHeight",
     )
     val expandLabel = stringResource(R.string.editor_panel_expand)
@@ -430,7 +441,20 @@ internal fun AdjustmentPanel(
     val title = category?.let { stringResource(it.labelRes) } ?: ""
     val panelTitle = stringResource(R.string.editor_panel_title, title)
     val closeLabel = stringResource(R.string.editor_close_panel_named, title)
-    val closeAction = stringResource(R.string.editor_close)
+    val haptics = rememberSpHaptics()
+    val close by rememberUpdatedState(onDismiss)
+    val resize by rememberUpdatedState(onTallChange)
+    val grip = remember { MutableInteractionSource() }
+    val pressed by grip.collectIsPressedAsState()
+    val gripScale = animateFloatAsState(
+        if (reduce) 1f else if (pressed) 1.25f else if (tall) .82f else 1f,
+        if (reduce) SpMotion.snap() else SpMotion.smooth028(.005f), label = "panelGrip",
+    )
+    val gripAction = when {
+        fixed -> closeLabel
+        tall -> collapseLabel
+        else -> expandLabel
+    }
     // The kit's supporting panel: surfaceContainer (the stage row under it uses the same
     // colour, so the two read as one panel), 28dp (extra-large) top corners.
     Surface(
@@ -445,56 +469,64 @@ internal fun AdjustmentPanel(
                 .fillMaxWidth()
                 .then(if (fixedHeight != null) Modifier.height(fixedHeight) else Modifier.heightIn(max = maxH)),
         ) {
-            // drag-handle header: swipe DOWN to dismiss. The drag has no accessible
-            // equivalent, so the header is also exposed as a "Close <category> panel"
-            // button via a semantics-only click action (touch behaviour unchanged).
+            // Touch, keyboard and accessibility activation mean the same thing.
+            // On a tabletop display the hinge fixes the height: do not offer a fake
+            // height step, or leak it into the user's next unfolded edit.
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp) // #181: it is a button for TalkBack; 46dp natural
-                    .pointerInput(category, tall) {
-                        // Decide on release from the whole drag, not per sample: one
-                        // gesture moves exactly one step (tall -> compact -> closed).
+                    .heightIn(min = 48.dp)
+                    .pointerInput(category, tall, fixed) {
                         var total = 0f
                         val threshold = PANEL_DRAG_STEP.toPx()
                         detectVerticalDragGestures(
                             onDragStart = { total = 0f },
                             onDragEnd = {
                                 when {
-                                    total < -threshold -> onTallChange(true)
-                                    total > threshold && tall -> onTallChange(false)
-                                    total > threshold -> onDismiss()
+                                    total < -threshold && !fixed && !tall -> { haptics.select(); resize(true) }
+                                    total > threshold && !fixed && tall -> { haptics.select(); resize(false) }
+                                    total > threshold -> close()
                                 }
                             },
                         ) { _, dragAmount -> total += dragAmount }
                     }
-                    // M3: a sheet's drag handle must also work without dragging. A tap
-                    // cycles compact <-> tall; closing stays on drag-down, Back and the
-                    // accessibility click below.
-                    .pointerInput(tall) { detectTapGestures { onTallChange(!tall) } }
                     .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = closeLabel
-                        onClick(label = closeAction) { onDismiss(); true }
-                        // The drag has no accessible equivalent; offer the height step too.
-                        customActions = listOf(
-                            if (tall) {
-                                CustomAccessibilityAction(collapseLabel) { onTallChange(false); true }
-                            } else {
-                                CustomAccessibilityAction(expandLabel) { onTallChange(true); true }
-                            },
-                        )
+                        contentDescription = if (fixed) closeLabel else panelTitle
+                        dismiss(closeLabel) { close(); true }
+                    }
+                    .clickable(
+                        interactionSource = grip,
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = gripAction,
+                    ) {
+                        if (fixed) close() else {
+                            haptics.select()
+                            resize(!tall)
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .padding(top = 8.dp)
-                            .size(width = 36.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
-                    )
+                    if (fixed) {
+                        Icon(
+                            SpectraIcons.Cancel, contentDescription = null,
+                            modifier = Modifier.padding(top = 8.dp).size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .padding(top = 8.dp)
+                                .size(width = 36.dp, height = 4.dp)
+                                .graphicsLayer { scaleX = gripScale.value }
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (pressed) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f),
+                                ),
+                        )
+                    }
                     if (tabs.size > 1 || sections.size > 1) {
                         // The tabs name the open group; a title here would repeat it.
                         Spacer(Modifier.height(8.dp))
@@ -537,7 +569,7 @@ internal fun AdjustmentPanel(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Deliberately here and not in the drag-handle header above: that header is
-                // one merged semantics node carrying its own "close panel" click action, and
+                // one merged semantics node carrying its own click and dismiss actions, and
                 // a nested button inside it would be unreachable to TalkBack.
                 if (onResetCategory != null) {
                     TextButton(
@@ -703,8 +735,9 @@ private val PANEL_DRAG_STEP = 24.dp
  * progress the panel shrinks slightly toward its bottom edge and drifts down, so the user
  * sees what Back will close before committing (M3: sheets scale toward the gesture).
  */
+@Composable
 internal fun Modifier.predictiveBackShrink(progress: Float): Modifier =
-    if (progress <= 0f) this else graphicsLayer {
+    if (progress <= 0f || LocalSpReduceMotion.current) this else graphicsLayer {
         val p = progress.coerceIn(0f, 1f)
         val s = 1f - PREDICTIVE_BACK_SCALE * p
         scaleX = s

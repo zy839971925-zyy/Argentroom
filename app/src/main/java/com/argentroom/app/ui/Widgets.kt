@@ -10,6 +10,11 @@
  */
 package com.argentroom.app.ui
 
+import androidx.compose.foundation.progressSemantics
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpGlyph
+import com.argentroom.app.silverphase.SpGlyphIcon
+import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
@@ -18,7 +23,6 @@ import com.argentroom.app.library.*
 import com.argentroom.app.look.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -233,7 +237,10 @@ fun SectionCard(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         padded = false,
     ) {
-        val rotation by animateFloatAsState(if (expanded) 180f else 0f, com.argentroom.app.silverphase.SpMotion.smooth028(), label = "chevron")
+        val rotation by animateFloatAsState(
+            if (expanded) 180f else 0f, if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(),
+            label = "chevron",
+        )
         // The header is one TalkBack node: "<title>, Expanded/Collapsed, heading, button".
         // The help badge and the enable switch stay separate, individually focusable nodes.
         val expandedState = stringResource(
@@ -279,10 +286,8 @@ fun SectionCard(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = androidx.compose.animation.expandVertically(com.argentroom.app.silverphase.SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)) +
-                androidx.compose.animation.fadeIn(com.argentroom.app.silverphase.SpMotion.easeOut(180)),
-            exit = androidx.compose.animation.fadeOut(com.argentroom.app.silverphase.SpMotion.easeOut(140)) +
-                androidx.compose.animation.shrinkVertically(com.argentroom.app.silverphase.SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)),
+            enter = SpMotion.revealPanel(LocalSpReduceMotion.current),
+            exit = SpMotion.hidePanel(LocalSpReduceMotion.current),
         ) {
             Column(
                 modifier = Modifier
@@ -457,7 +462,10 @@ fun AdvancedToggle(advanced: Boolean, onToggle: (Boolean) -> Unit) {
     // The same chevron, and the same rotation, as SectionCard's own disclosure — this is the
     // second kind of "there is more below" control in the editor and it read as a plain
     // sentence, with nothing to say it opened anything.
-    val rotation by animateFloatAsState(if (advanced) 180f else 0f, com.argentroom.app.silverphase.SpMotion.smooth028(), label = "advancedChevron")
+    val rotation by animateFloatAsState(
+        if (advanced) 180f else 0f, if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(),
+        label = "advancedChevron",
+    )
     TextButton(
         onClick = { onToggle(!advanced) },
         modifier = Modifier.fillMaxWidth(),
@@ -651,7 +659,16 @@ internal fun SpectraLoadingIndicator(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
-    androidx.compose.material3.LoadingIndicator(modifier = modifier, color = color)
+    if (LocalSpReduceMotion.current) {
+        // A quiet, indeterminate aperture: no invented percentage and no endless morph.
+        val processing = stringResource(R.string.sp_state_processing)
+        SpGlyphIcon(
+            SpGlyph.APERTURE, color,
+            modifier.size(38.dp).progressSemantics().semantics { stateDescription = processing },
+        )
+    } else {
+        androidx.compose.material3.LoadingIndicator(modifier = modifier, color = color)
+    }
 }
 
 /**
@@ -668,6 +685,16 @@ internal fun ExportProgressIndicator(
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
     val raw by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
+    if (LocalSpReduceMotion.current) {
+        if (raw > 0f) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { raw }, modifier = modifier, color = color,
+            )
+        } else {
+            SpectraLoadingIndicator(modifier, color)
+        }
+        return
+    }
     // C05: glide between engine readings instead of stepping, so the indicator always moves.
     val fraction by androidx.compose.animation.core.animateFloatAsState(
         raw, androidx.compose.animation.core.tween(450, easing = androidx.compose.animation.core.LinearOutSlowInEasing),

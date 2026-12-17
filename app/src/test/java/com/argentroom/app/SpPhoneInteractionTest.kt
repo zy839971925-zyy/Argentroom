@@ -87,6 +87,8 @@ class SpPhoneInteractionTest {
         assertEquals(-1.5, parse(" −1,5 "))
         assertEquals(2.0, parse("2.00"))
         assertEquals(0.25, parse(".25"))
+        assertEquals(-.75, parse("－０．７５"))
+        assertNull(parse("0x1p-1"))
         for (text in listOf("", "-", "2.001", "-1,6", "NaN", "Infinity", "1.2.3")) assertNull(parse(text))
     }
 
@@ -103,6 +105,31 @@ class SpPhoneInteractionTest {
         assertFalse(reversal.matches(SpStockSearch.tokens("黑白")))
         assertFalse(pushed.matches(SpStockSearch.tokens("EI3200")))
         assertFalse(pushed.matches(SpStockSearch.tokens("---")))
+    }
+
+    @Test fun joinedChineseTermsKeepStockCodesIntactAndNeverGuessUnknownWords() {
+        val tungsten = SpStockSearch(
+            "kodak_vision3_500t", "Kodak Vision3 500T", "EI 500", false, false, false, "tungsten", motion = true,
+        )
+        val lab = SpStockSearch("lab_quartz_25", "Quartz 25", "ISO 25", false, true, false)
+        val print = SpStockSearch("kodak_2383", "Kodak 2383", null, true, false, false, printFilm = true)
+        val paper = SpStockSearch("kodak_endura", "Kodak Endura", null, true, false, false)
+        val reversal = SpStockSearch("fujifilm_provia_100f", "Provia 100F", "ISO 100", false, true, false, "daylight")
+        fun check(stock: SpStockSearch, vararg labels: String) {
+            for (label in labels) assertTrue(label, stock.matches(SpStockSearch.tokens(label)))
+        }
+        fun reject(stock: SpStockSearch, vararg labels: String) {
+            for (label in labels) assertFalse(label, stock.matches(SpStockSearch.tokens(label)))
+        }
+        check(tungsten, "灯光500T", "柯达电影负片５００Ｔ", "钨丝灯胶片 ＥＩ５００", "彩色胶卷500T", "Vision3钨光型")
+        reject(tungsten, "柯达正片500T", "柯达EI1600", "柯达负片未知", "柯达负片?xyz", "柯达EI500D")
+        check(reversal, "富士反转100", "富士日光型正片100F", "100f彩色反转片")
+        reject(reversal, "富士正色", "富士黑白", "富士反转100D", "富士电影")
+        check(lab, "Film Lab石英", "lab石英25", "实验室石英反转片25")
+        check(print, "柯达2383电影正片", "印片胶片", "Kodak Print Film", "Kodak PrintFilm")
+        check(paper, "柯达相纸", "Kodak paper")
+        reject(print, "相纸", "paper", "反转片")
+        reject(paper, "印片", "胶片", "printfilm")
     }
 
     @Test fun everyBundledMaterialCanBeFoundByDisplayNameAndStableId() {

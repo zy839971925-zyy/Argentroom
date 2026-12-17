@@ -48,9 +48,10 @@ class StudioSetupUiTest {
         }
     }
 
+    private var look by mutableStateOf(StudioStyle.GLASS)
+
     private fun start() {
         compose.setContent {
-            var look by remember { mutableStateOf(StudioStyle.GLASS) }
             val units = LocalDensity.current.density
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides owner,
@@ -59,7 +60,6 @@ class StudioSetupUiTest {
             ) {
                 SpektraTheme(dark = false, dynamicColor = false, studioStyle = look) {
                     StudioSetup(
-                        firstRun = true, style = look, onStyle = { look = it },
                         onRequested = { callbacks += it }, onFinish = { exits++ },
                     )
                 }
@@ -87,8 +87,8 @@ class StudioSetupUiTest {
     @Test fun optOutSurvivesLiveStyleChangeAndDenialNeverBlocksEntry() {
         start()
         press(R.string.studio_access_gps)
-        press(R.string.studio_material)
-        row(R.string.studio_material).assertIsSelected()
+        compose.runOnIdle { look = StudioStyle.MATERIAL }
+        compose.waitForIdle()
         row(R.string.studio_access_gps).assertIsOff()
         assertTrue(requests.isEmpty())
         press(R.string.studio_access_selection)
@@ -102,7 +102,9 @@ class StudioSetupUiTest {
             owner.activityResultRegistry.dispatchResult(request.code, Activity.RESULT_CANCELED, null)
         }
         compose.waitForIdle()
-        press(R.string.screen_welcome_get_started)
+        compose.onAllNodesWithText(RuntimeEnvironment.getApplication().getString(R.string.sp_done))
+            .onFirst().performClick()
+        compose.waitForIdle()
         assertEquals(1, exits)
         assertEquals(1, requests.size)
     }

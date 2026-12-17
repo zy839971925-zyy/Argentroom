@@ -27,6 +27,11 @@ The histogram can move beside a narrow preview or step aside to keep the photo, 
 folder counter readable. Turning it off does not change the fit. Close the filmstrip by
 tapping the frame number again. [See the layout example](images/darkroom/README.md#small-screen).
 
+In **Film** or **Print**, search by name, speed, light balance or type. You do not have to
+insert spaces on a Chinese keyboard: `富士反转100`, `灯光800T`, `实验室石英25`, and `徕卡仿色预设`
+are valid queries. On the print shelf, `电影正片` (print film) and `相纸` (paper) describe different
+materials. Search stays within your current filter and never loads a result by itself.
+
 ## Compare before you commit
 
 Tap **Compare Original**. The original is on the left, the edit on the right. Drag the divider
@@ -107,12 +112,45 @@ These [host-rendered examples](images/darkroom/README.md) use the same 800T and 
 settings for each pair. The small, grain-free drafts compare brightness. Check the main
 preview for the shape of the halo. 这些无颗粒小样用来比亮度，光晕边缘请看主预览。
 
+## History and framing
+
+Hold **Undo** or open the history list from the phone menu. The outlined dot
+with a solid centre marks the current frame. Newer steps above it are still
+available through Redo. Select any reachable row to restore that state. The
+list opens at your current step, not at the most recent one.
+
+- Opening the list previews the position of an unfinished crop. Dismiss it and
+  you are still editing that crop. A new edit replaces the old redo branch
+  when recorded. A move to another step can also commit the draft to that branch.
+- With the crop tool open, a **single tap** on Undo discards the draft first.
+  For a return trip, choose an earlier entry in the **history list** instead.
+  Redo can then restore the crop, within the history depth and memory limits.
+- A quarter turn rotates the framing and local mask geometry together. A drag
+  changes the draft on release, not when interrupted by a cancelled gesture.
+
+**试一次。** 拖动裁剪框，松手，先不要退出裁剪。长按「撤销」，空心圆中有
+实心点的那一行是当前状态。只想看步骤就收起列表。想回看上一个构图，点选
+它，再用「重做」回来。不要在裁剪工具里短按「撤销」来做这次对比：短按会
+直接丢弃还没提交的裁剪。过旧或过大的历史记录可能会被清理。
+
 ## Local adjustments and reuse
 
 Masks let you adjust selected parts of an image. Gradient and radial masks work well for broad
 lighting changes; colour and tone limits can refine the selection. A skin mask runs locally
 with the bundled segmentation model. Inspect the mask edge and use moderate opacity around hair
 and fine detail.
+
+**Try a pool of light.** Add a radial mask and adjust its exposure slightly.
+Choose **Position on photo** and pull an edge handle to make it elliptical.
+Adjust the two radii one at a time, then rotate the axes. The angle acts in
+normalised image coordinates, not in display pixels. Select **Use X radius for
+both axes** only when you want to copy one radius to the other. Matching
+normalised radii do not make a circle on a non-square photograph.
+
+**不用拖动也能定位。** 在「蒙版 → 在照片上定位」中，读屏操作可把蒙版向
+上下左右移动，每次移动画面对应边长的 2%，靠边时自动缩短。渐变的两个端点
+一起移动。改变位置后可选「恢复已保存的位置」。回到蒙版面板，还能分别调整
+椭圆两轴和角度，或者按坐标精调渐变端点。
 
 A recipe preserves editing choices. A LUT is a colour transform: it does not carry the exact
 grain pattern, halation, crop or local masks. Export a rendered image when another person needs

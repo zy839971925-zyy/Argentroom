@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_edge_cap">Lado largo ≤ %1$d px</string>
+    <string name="export_edge_empty">En blanco se conserva el tamaño completo. Introduce %1$d–%2$d px para limitar la salida.</string>
+    <string name="export_edge_after_render">Lado largo de salida: hasta %1$d px. No limita el tamaño de procesamiento. Al volver a procesar, la reducción se realiza después de la simulación de película.</string>
+</resources>

@@ -16,6 +16,14 @@ An offline darkroom for Android. No account, advertising or network permission.
 
 [Screens and sample credits](docs/images/darkroom/README.md) · Compose rendered on a host with sample data, not device captures.
 
+## Shoot once. Develop again.
+
+Choose a film before taking the picture. The camera keeps the negative and a private,
+editable recipe; the finished JPEG is for viewing or sharing. Reopen the camera shot
+to change the film or undo an edit without applying yesterday's look twice. Opening a
+recognised print from the gallery lets you **Edit original** instead of starting over.
+[How it works, including RAW and JPEG](docs/CAMERA_DRIVE.md) · [1.3.9 notes](docs/releases/v1.3.9.md)
+
 ## One frame, three ways
 
 | Light | Start with | What to watch |
@@ -34,7 +42,7 @@ The film profile controls how the emulsion responds to light. The print changes 
 lands on paper. Try changing just the paper, or scan the film directly. Both choices keep your
 original intact.
 
-## Film Lab · in this source branch
+## Film Lab
 
 Open a frame, not a help sheet. **Simple** keeps the film, light, colour and crop
 controls close. **Pro** brings back the entire desk, including masks and curves.
@@ -91,10 +99,12 @@ changes the film; neither model replaces an existing stock.
 and a bright wall. Lumen is a separate, lighter-base study with its own
 printer lights, not a silent change to Ultra.
 
-**Try the community display look.** In **Simple → Colour** or
-**Pro → Output**, toggle the [Ying Wang / filmic adaptation](docs/COMMUNITY_DISPLAY.md)
-and compare the same white wall. This optional 8-bit sRGB effect is off
-by default. It is not an official Leica profile or a cure for yellow greens.
+**Try one community preset.** In the editor or camera choose **Film Lab →
+Leica style**. It scans Provia 100F and applies the
+[Ying Wang / filmic adaptation](docs/COMMUNITY_DISPLAY.md). Select ordinary
+Provia 100F to compare the same white wall without that grade. Other film
+selections clear the effect. It is an unofficial 8-bit sRGB preset, not
+a measured film stock, a Leica calibration or a cure for yellow greens.
 
 **Develop a cinema negative.** In the film browser select **Film Lab → Double-X
 5222** and pair it with **Silver Print 2302**. Keep the print at 5:00, then
@@ -118,6 +128,9 @@ permissions and open one picture with the system picker. The sample screens abov
   metering menu, film exposure with a vertical swipe. The split shutter and the film slip
   mark different events: capture started, then the actual file entered the developer.
   Use the 3/10 second timer for a steady shot. The finder is not a simulated live print.
+- **[Revisit an edit](docs/editing.md#history-and-framing).** Hold Undo to inspect the timeline,
+  including a crop still in progress. Pick an earlier step and use Redo to return. See the
+  [full-width crop measurements](docs/FULL_WIDTH_CROP.md) for the 16:9 example.
 - **Try a film on your photo.** In the phone’s film or paper picker, tap the picture icon
   to [compare the visible choices](docs/films-and-papers.md#try-your-own-frame). These small,
   grain-free previews leave the edit untouched until you choose a card.
@@ -136,14 +149,14 @@ permissions and open one picture with the system picker. The sample screens abov
 
 1. Open the [latest official Release](https://github.com/zy839971925-zyy/Argentroom/releases/latest)
    on your Android device. Choose the **APK** under **Assets**, not the source ZIP or a CI artifact.
-2. Check your device against the release notes. Android 7.0 (API 24) or newer is required.
+2. From 1.3.9, use an **ARM64 (arm64-v8a)** Android 7.0 (API 24) or newer system. There is no x86_64 build in this release.
    Use the system installer. If asked, allow installation from that source only for this install.
 3. Choose a style, review or skip permissions, then open one photo. To update, download the next official APK from the same page.
 
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:
 uninstalling deletes local edits. If a release provides `SHA256SUMS.txt`, compare the APK's SHA-256
-with its entry. See the [1.3.8 release notes](docs/releases/v1.3.8.md) for changes and
+with its entry. See the [1.3.9 release notes](docs/releases/v1.3.9.md) for changes and
 the [800T strip measurements](docs/PERF_EDGE_EXPORT.md)
 for host-only performance, image comparisons and device checks still needed.
 

@@ -94,11 +94,12 @@ internal fun ColumnScope.SpProcessControls(
     fun num(
         title: String, value: Double, lo: Double, hi: Double, default: Double, step: Double? = null,
         digits: Int = 2, enabled: Boolean = true, entryLo: Double = lo, entryHi: Double = hi,
-        help: Int? = null,
+        help: Int? = null, controlId: String? = null,
         set: (Double) -> Unit,
     ) = SpRulerRow(
         title, value, lo, hi, default, onValue = set, onReset = { set(default) }, onInteraction = host::interaction,
         fractionDigits = digits, step = step, enabled = en && enabled, entryLo = entryLo, entryHi = entryHi, help = help,
+        controlId = controlId,
     )
 
     when (stage) {
@@ -214,7 +215,7 @@ internal fun ColumnScope.SpProcessControls(
                     SpFilmSection.FRAME to spS(R.string.sp_frame),
                 ),
                 current = section,
-                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp).spControlId("ar_film_sections"),
             ) { ui.filmSection = it }
             // Replace old rows immediately, rather than keeping two live sets of sliders.
             key(section) {
@@ -224,7 +225,11 @@ internal fun ColumnScope.SpProcessControls(
                         SpFilmSection.GRAIN -> {
                             SpFlag(spS(R.string.sp_grain), s.grainActive, en, help = R.string.sp_help_grain) { s.grainActive = it }
                             val grainOn = s.grainActive
-                            num(spS(R.string.sp_grain_strength), s.grainAmount.toDouble(), 0.0, 2.0, 1.0, step = 0.05, enabled = grainOn, help = R.string.sp_help_grain) { s.grainAmount = it.toFloat() }
+                            num(
+                                spS(R.string.sp_grain_strength), s.grainAmount.toDouble(), 0.0, 2.0, 1.0,
+                                step = 0.05, enabled = grainOn, help = R.string.sp_help_grain,
+                                controlId = "ar_film_grain_strength",
+                            ) { s.grainAmount = it.toFloat() }
                             SpFlag(spS(R.string.sp_sub_layers), s.grainSublayersActive, en && grainOn && !filmMono, help = R.string.sp_help_sublayers) { s.grainSublayersActive = it }
                             // grain_size_scale: area = base · scale² (Silverphase pipeline.cpp: particle_area_um2·size_scale²).
                             num(spS(R.string.sp_grain_size), SpGrainSize.scale(s.grainParticleAreaUm2), SpGrainSize.min, SpGrainSize.max, 1.0, step = 0.1, enabled = grainOn, help = R.string.sp_help_grain_size) {

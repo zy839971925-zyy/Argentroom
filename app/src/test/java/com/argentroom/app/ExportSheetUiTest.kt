@@ -1,14 +1,29 @@
 package com.argentroom.app
 
 import com.argentroom.app.export.*
+import com.argentroom.app.look.LcPreset
+import com.argentroom.app.look.ParamsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -74,6 +89,88 @@ class ExportSheetUiTest {
         return calls
     }
 
+    @Test
+    @Config(qualifiers = "zh-rCN-w360dp-h720dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun lcStatusTracksTheActualTransferAndNotTheContainerOrGradeRequestAlone() {
+        val state = ParamsState().apply {
+            filmProfile = LcPreset.BASE
+            scanFilm = true
+            outputColorSpace = ColorSpace.SRGB
+            savingCctfEncoding = true
+        }
+        val options = mutableStateOf(jpeg)
+        val count = mutableStateOf<Int?>(null)
+        compose.setContent {
+            MaterialTheme {
+                ExportSheet(
+                    options = options.value,
+                    onOptionsChange = { options.value = it },
+                    colorSpace = state.outputColorSpace,
+                    onColorSpaceChange = { state.outputColorSpace = it },
+                    cctf = state.savingCctfEncoding,
+                    onCctfChange = { state.savingCctfEncoding = it },
+                    keepGps = false,
+                    onKeepGpsChange = { error("GPS change") },
+                    onDismiss = { error("Unexpected dismissal") },
+                    onExport = { error("Unexpected save") },
+                    filmicLc = state.filmicLc,
+                    photoCount = count.value,
+                    inSheet = false,
+                )
+            }
+        }
+        val applied = compose.onNodeWithText(str(R.string.export_lc_applied))
+        val skipped = compose.onNodeWithText(str(R.string.export_lc_skipped))
+        fun space(from: Int, to: Int) {
+            compose.onNodeWithText(str(from)).performScrollTo().performClick()
+            compose.onNodeWithText(str(to)).performClick()
+        }
+        fun flipEncoding() {
+            compose.onNodeWithText(str(R.string.tool_export_cctf)).performScrollTo().performClick()
+        }
+        applied.assertDoesNotExist()
+        skipped.assertDoesNotExist()
+        val original = compose.runOnIdle { state.filmicLc = true; state.snapshot() }
+        applied.assertIsDisplayed()
+        skipped.assertDoesNotExist()
+        space(R.string.tool_color_space_srgb, R.string.tool_color_space_rec2020)
+        skipped.performScrollTo().assertIsDisplayed()
+        applied.assertDoesNotExist()
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val dir = java.io.File("build/reports/desk-proofs").apply { mkdirs() }
+            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+            dir.resolve("export-lc-skipped.png").outputStream().use {
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(true, LcPreset.selected(state))
+            assertEquals(ColorSpace.REC2020, state.outputColorSpace)
+        }
+        space(R.string.tool_color_space_rec2020, R.string.tool_color_space_srgb)
+        applied.performScrollTo().assertIsDisplayed()
+        flipEncoding()
+        skipped.performScrollTo().assertIsDisplayed()
+        flipEncoding()
+        for (format in listOf(ExportFormat.PNG16, ExportFormat.TIFF, ExportFormat.TIFF32F)) {
+            compose.runOnIdle { options.value = jpeg.copy(format = format) }
+            applied.performScrollTo().assertIsDisplayed()
+            skipped.assertDoesNotExist()
+        }
+        compose.runOnIdle { options.value = jpeg.copy(format = ExportFormat.SCENE_LINEAR_TIFF) }
+        skipped.performScrollTo().assertIsDisplayed()
+        applied.assertDoesNotExist()
+        compose.runOnIdle { options.value = jpeg }
+        applied.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(original, state.snapshot())
+            count.value = 2 // Library exports per-photo edits, not the editor's recipe
+        }
+        applied.assertDoesNotExist()
+        skipped.assertDoesNotExist()
+    }
+
     @Test fun exportButtonExports() {
         val calls = show()
         compose.onNode(exportButton()).performScrollTo().performClick()
@@ -86,6 +183,7 @@ class ExportSheetUiTest {
     // handle carries the accessibility Dismiss action, which is also what TalkBack offers.
     @Test fun sheetDismissActionDismissesWithoutExporting() {
         val calls = show()
+        compose.onNodeWithTag("ar_export_sheet").assertIsDisplayed()
         compose.onNodeWithText(str(R.string.tool_cancel)).assertDoesNotExist()
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
             .onFirst()
@@ -93,6 +191,92 @@ class ExportSheetUiTest {
         compose.waitForIdle()
         assertEquals(1, calls.dismissals)
         assertEquals(0, calls.exports)
+    }
+
+    @Config(sdk = [35], qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun outputLimitShowsWhatIsSavedWithoutChangingTheTypedValueOrRenderRequest() {
+        val options = mutableStateOf(jpeg.copy(size = ExportSize.CUSTOM, customLongEdge = 6000))
+        val count = mutableStateOf<Int?>(null)
+        val accepted = mutableListOf<ExportOptions>()
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    ExportSheet(
+                        options = options.value, onOptionsChange = { options.value = it },
+                        colorSpace = ColorSpace.SRGB, onColorSpaceChange = { error("Colour changed") },
+                        cctf = true, onCctfChange = { error("Encoding changed") },
+                        keepGps = false, onKeepGpsChange = { error("GPS changed") },
+                        onDismiss = { error("Unexpected dismissal") },
+                        onExport = { accepted += options.value }, photoCount = count.value, inSheet = false,
+                    )
+                }
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        val summary = compose.onNodeWithTag("ar_export_size_summary")
+        val input = compose.onNodeWithTag("ar_export_long_edge")
+        val note = compose.onNodeWithTag("ar_export_output_cap")
+        val rule = compose.onNodeWithTag("ar_export_custom_rule")
+        fun proof(name: String) {
+            if (System.getenv("ARGENTROOM_DESK_PROOFS") != "1") return
+            val dir = java.io.File("build/reports/desk-proofs").apply { mkdirs() }
+            val b = compose.onRoot().captureToImage().asAndroidBitmap()
+            dir.resolve("export-edge-$name.png").outputStream().use {
+                check(b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        fun limit(raw: Int, cap: Int) {
+            compose.runOnIdle {
+                assertEquals(raw, options.value.customLongEdge)
+                assertEquals(cap, options.value.targetLongEdge())
+            }
+            summary.assertTextContains(app.getString(R.string.export_edge_cap, cap), substring = true)
+            note.performScrollTo().assertIsDisplayed()
+                .assertTextEquals(app.getString(R.string.export_edge_after_render, cap))
+        }
+        limit(6000, 6000)
+        input.performScrollTo().performTextClearance()
+        summary.assertTextContains(str(R.string.tool_export_size_full), substring = true)
+        note.assertDoesNotExist()
+        rule.performScrollTo().assertIsDisplayed().assertTextEquals(
+            app.getString(R.string.export_edge_empty, ExportOptions.MIN_CUSTOM_EDGE, ExportOptions.MAX_CUSTOM_EDGE),
+        )
+        proof("empty")
+        compose.onNode(exportButton()).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(null, accepted.single().targetLongEdge()) }
+
+        input.performScrollTo().performTextReplacement("24")
+        limit(24, ExportOptions.MIN_CUSTOM_EDGE)
+        input.performScrollTo().performTextReplacement("20000")
+        limit(20000, ExportOptions.MAX_CUSTOM_EDGE)
+        proof("adjusted")
+        input.performScrollTo().performTextReplacement("6000")
+        limit(6000, 6000)
+        for (format in ExportFormat.entries.filter { it.isHighBitDepth() }) {
+            compose.runOnIdle { options.value = options.value.copy(format = format) }
+            input.assertDoesNotExist()
+            note.assertDoesNotExist()
+            rule.assertDoesNotExist()
+            compose.runOnIdle {
+                assertEquals(6000, options.value.customLongEdge)
+                assertEquals(null, options.value.targetLongEdge())
+            }
+        }
+        compose.runOnIdle { options.value = options.value.copy(format = ExportFormat.JPEG) }
+        limit(6000, 6000)
+        compose.onNode(exportButton()).performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(null, 6000), accepted.map { it.targetLongEdge() })
+            count.value = 4
+            options.value = options.value.copy(format = ExportFormat.PNG, size = ExportSize.LARGE)
+        }
+        input.assertDoesNotExist()
+        rule.assertDoesNotExist()
+        note.performScrollTo().assertTextEquals(app.getString(R.string.export_edge_after_render, 4096))
+        compose.runOnIdle { options.value = options.value.copy(size = ExportSize.FULL) }
+        note.assertDoesNotExist()
+        summary.assertTextContains(str(R.string.tool_export_size_full), substring = true)
     }
 
     @Test fun gpsRowToggles() {

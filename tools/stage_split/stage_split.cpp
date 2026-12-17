@@ -6,9 +6,9 @@
  *
  * WHY IT EXISTS. Every per-stage number we have ("grain is 42% of the engine",
  * "halation is 23%") was read off a DEBUG APK. The engine was the one module
- * already compiling at -O2 there, so the SHARES were meaningful -- but the
- * release APK builds the engine at -O3 -ffast-math -fno-finite-math-only, and
- * nobody had checked whether that speeds every stage by the same factor. If it
+ * already compiling at -O2 there. The standalone CMake Release profile uses
+ * -O3 -ffast-math -fno-finite-math-only (not necessarily the Gradle APK). Does
+ * that change every stage by the same factor? If it
  * does not, the shares move, and the GPU target list is drawn from the wrong
  * ranking. This measures it directly: same binary source, two flag sets.
  *

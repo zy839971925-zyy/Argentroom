@@ -72,7 +72,7 @@ internal class EditorScreenState {
      * else null. Compared by identity with [previewState]: any other publisher (a cropped
      * render, an export result) replaces the preview and so ends the match.
      */
-    val cropFreePreviewState: MutableState<Bitmap?> = mutableStateOf(null)
+    val cropFreePreviewState: MutableState<CropSurface?> = mutableStateOf(null)
     val previewBusyState: MutableState<Boolean> = mutableStateOf(false)
     val decodingState: MutableState<Boolean> = mutableStateOf(false)
     val renderErrState: MutableState<String?> = mutableStateOf(null)

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="mask_axes_separate">分别调整两轴</string>
+    <string name="mask_axes_equal">两轴都设为 X 轴半径</string>
+    <string name="mask_axes_link">同步调整两轴</string>
+    <string name="mask_axes_x">X 轴半径</string>
+    <string name="mask_axes_y">Y 轴半径</string>
+    <string name="mask_axes_angle">轴向角度（°）</string>
+    <string name="mask_axes_fraction">先按画面宽、高设两轴比例，再旋转。</string>
+</resources>

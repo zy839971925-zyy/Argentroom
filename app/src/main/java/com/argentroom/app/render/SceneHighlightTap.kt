@@ -89,7 +89,7 @@ internal object SceneHighlightTap {
      * Why: the scene tap restores a bright source above SDR white, but the halo the film drew
      * around it is in the render only, at SDR level. On an HDR display the source then brightens
      * while its halo does not, so the glow -- the look's signature -- reads weaker than on SDR.
-     * Running the scene through the same back-reflection model the engine uses (model/diffusion.cpp
+     * For conventional stocks use the engine's Gaussian bounce model (model/diffusion.cpp
      * step 3: a decaying sum of Gaussians at sigma*sqrt(k), added with strength `a`, then divided by
      * 1+a when renormalized) puts the halo into the scene light too, so it is lifted with its
      * source. On the low-resolution map grid and on luminance only: an approximation of the
@@ -125,6 +125,40 @@ internal object SceneHighlightTap {
         // overwrite the input, which may also be in a reusable render payload.
         for (i in glow.indices) glow[i] = (scene.y[i] + strength * glow[i]) * norm
         return SceneLuma(w, h, glow)
+    }
+
+    // See tools/quality/verify_hdr_projection.py. The native signed four-lobe
+    // mixtures must NOT be copied directly into coarse, rounded box passes:
+    // negative rings would be possible. Integrate over neutral luminance,
+    // constrain mass to one and use two non-negative, low-frequency lobes.
+    private const val BACKING_NEAR_WEIGHT = 0.71923f
+
+    internal fun withBackingGlow(
+        scene: SceneLuma,
+        reflected: Float,
+        depthCells: Float,
+        renormalize: Boolean,
+    ): SceneLuma {
+        if (!(reflected > 0f && depthCells > 0f) || !reflected.isFinite() || !depthCells.isFinite()) return scene
+        val w = scene.width
+        val h = scene.height
+        val tmp = FloatArray(w * h)
+        val work = FloatArray(w * h)
+        val out = FloatArray(w * h)
+        // A corrupt physical scale or microscopic crop must not turn a
+        // gain-map pass into an unbounded loop. Even the nearer lobe here
+        // would cover 16 whole frames per sigma. Ordinary crops are exact.
+        val depth = min(depthCells, 8f * max(w, h))
+        val direct = if (renormalize) 1f - reflected else 1f
+        val nearWeight = reflected * BACKING_NEAR_WEIGHT
+        val farWeight = reflected - nearWeight
+        // The source may be cached. Accumulate the first contribution
+        // before reusing both work planes; return only our private result.
+        val near = blurSeparable(scene.y, tmp, work, w, h, 2f * depth)
+        for (i in out.indices) out[i] = scene.y[i] * direct + nearWeight * near[i]
+        val far = blurSeparable(scene.y, tmp, work, w, h, 5f * depth)
+        for (i in out.indices) out[i] = max(0f, out[i] + farWeight * far[i])
+        return SceneLuma(w, h, out)
     }
 
     /**
@@ -167,9 +201,19 @@ internal object SceneHighlightTap {
             if (r <= 0) continue
             val inv = 1f / (2 * r + 1)
             java.util.Arrays.fill(acc, 0f)
-            for (k in -r..r) {
-                val o = k.coerceIn(0, h - 1) * w
-                for (x in 0 until w) acc[x] += a[o + x]
+            if (r >= h) {
+                // Very short crops: collapse repeated clamped samples.
+                val end = (h - 1) * w
+                for (x in 0 until w) acc[x] = a[x] * (r + 1) + a[end + x] * (r + 1 - h)
+                for (k in 1 until h) {
+                    val o = k * w
+                    for (x in 0 until w) acc[x] += a[o + x]
+                }
+            } else {
+                for (k in -r..r) {
+                    val o = k.coerceIn(0, h - 1) * w
+                    for (x in 0 until w) acc[x] += a[o + x]
+                }
             }
             for (y in 0 until h) {
                 val o = y * w
@@ -202,7 +246,12 @@ internal object SceneHighlightTap {
     private fun boxLine(src: FloatArray, dst: FloatArray, row: Int, len: Int, r: Int) {
         val inv = 1f / (2 * r + 1)
         var acc = 0f
-        for (k in -r..r) acc += src[row + k.coerceIn(0, len - 1)]
+        if (r >= len) {
+            acc = src[row] * (r + 1) + src[row + len - 1] * (r + 1 - len)
+            for (k in 1 until len) acc += src[row + k]
+        } else {
+            for (k in -r..r) acc += src[row + k.coerceIn(0, len - 1)]
+        }
         for (i in 0 until len) {
             dst[row + i] = acc * inv
             acc += src[row + min(i + r + 1, len - 1)] - src[row + max(i - r, 0)]
