@@ -68,7 +68,11 @@ internal fun SpCameraShot.reviewOriginalIfCurrent(current: SpCameraShot?): Uri? 
 internal fun SpCameraShot.reviewStatus(): Int = when (phase) {
     SpShotPhase.WAITING -> R.string.camera_proof_waiting
     SpShotPhase.DEVELOPING -> R.string.camera_proof_developing
-    SpShotPhase.DONE -> if (developed == null) R.string.camera_proof_no_preview else R.string.camera_proof_ready
+    SpShotPhase.DONE -> when {
+        failed -> R.string.camera_proof_partial
+        developed == null -> R.string.camera_proof_no_preview
+        else -> R.string.camera_proof_ready
+    }
     SpShotPhase.FAILED -> R.string.camera_proof_failed
     SpShotPhase.APP_ONLY -> if (failed) R.string.camera_proof_partial else R.string.camera_proof_private
     SpShotPhase.RETAIN_FAILED -> R.string.studio_camera_original_failed

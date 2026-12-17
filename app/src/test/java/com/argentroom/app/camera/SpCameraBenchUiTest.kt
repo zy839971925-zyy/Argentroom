@@ -632,6 +632,7 @@ class SpCameraBenchUiTest {
     }
 
     @Test fun neverNavigateToAnAbsentOrThirdPartyTemporaryOriginal() = kotlinx.coroutines.runBlocking {
+        bindCameraTestProviders(app)
         assertFalse(SpCameraStorage.canOpenOriginal(app, Uri.parse("content://external/camera.jpg")))
         val files = SpCameraStorage.newCapture(app)
         try {

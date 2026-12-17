@@ -2,11 +2,9 @@
 package com.argentroom.app.camera
 
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
-import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.editor.EditorSession
 import com.argentroom.app.editor.prepareIncomingImage
@@ -34,7 +32,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowContentResolver
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -42,17 +39,7 @@ import org.robolectric.shadows.ShadowContentResolver
 class CameraOriginalContinuityTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
-    @Before fun rebindProvidersToEachSandbox() {
-        // FileProvider caches path strategies by authority. Each host test has a fresh
-        // filesDir, so attach the real providers to the current manifest roots first.
-        fun attach(id: String, provider: FileProvider) {
-            val info = checkNotNull(app.packageManager.resolveContentProvider(id, PackageManager.GET_META_DATA))
-            provider.attachInfo(app, info)
-            ShadowContentResolver.registerProviderInternal(id, provider)
-        }
-        attach(SpCameraStorage.authority(app), SpCameraFileProvider())
-        attach(SharedSourceCopies.authority(app), FileProvider())
-    }
+    @Before fun bindProviders() = bindCameraTestProviders(app)
 
     private fun jpeg(file: File) {
         val colours = intArrayOf(Color.BLACK, Color.RED, Color.DKGRAY, Color.GREEN, Color.LTGRAY, Color.BLUE, Color.WHITE)

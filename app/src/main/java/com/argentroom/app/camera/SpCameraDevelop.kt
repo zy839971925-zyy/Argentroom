@@ -153,6 +153,30 @@ internal data class SpCameraShot(
     val exportId: Long? = null,
 )
 
+/** One immutable choice of stock, paper and defaults for both the print and its sidecar.
+ * A RAW failure happens before the decoded-frame callback. Its JPEG fallback therefore
+ * uses the same choice but gets its own actual dimensions, not a second Settings read.
+ * Only this one develop job owns the mutable edit; it never points at the live editor. */
+internal class CameraDevelopPlan(private val edit: BatchPhotoEdit, private val square: Boolean) {
+    val source = BatchEditSource.OwnEdits { edit }
+
+    fun decoded(state: ParamsState, aspect: Float) {
+        check(state === edit.state)
+        applyCameraFilmFormat(state, aspect, square)
+    }
+
+    fun recipeJson(): String = Presets.toJsonString(edit.state)
+}
+
+/** Keep publication and recipe failures distinct: never suggest printing a second copy just
+ * because a print was committed but its editor state could not be attached to this negative. */
+internal fun SpCameraShot.published(
+    publishedUri: Uri?, thumbnail: ImageBitmap?, recipeOriginal: Uri?,
+): SpCameraShot = copy(
+    phase = SpShotPhase.DONE, developed = thumbnail, resultUri = publishedUri,
+    failed = recipeOriginal != original,
+)
+
 internal object SpCameraDevelop {
     /** Exposure-compensation range the viewfinder drag allows (MobileCameraRecipe). */
     const val EV_MIN = -4f
@@ -167,6 +191,7 @@ internal object SpCameraDevelop {
         val recipe: SpCameraRecipe,
         var useDng: Boolean,
         val appOnly: Boolean,
+        var recipeOriginal: Uri? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + ProcessDispatchers.default)
@@ -349,7 +374,7 @@ internal object SpCameraDevelop {
                 val thumb = published?.takeIf { mutable.value.lastOrNull()?.id == p.id }?.let {
                     withContext(ProcessDispatchers.io) { decodeThumb(p.app, it) }
                 }
-                setShot(p.id) { it.copy(phase = SpShotPhase.DONE, developed = thumb, resultUri = published) }
+                setShot(p.id) { it.published(published, thumb, p.recipeOriginal) }
                 Diag.i("camera develop done in ${outcome.totalMs} ms")
             }
             is ExportTerminalOutcome.Failure -> {
@@ -488,16 +513,12 @@ internal object SpCameraDevelop {
         val jpeg = SpCameraStorage.uriFor(app, p.capture.jpeg)
         // Use the JPEG header if the develop is interrupted before a full decode. The
         // successfully decoded image supplies the actual frame dimensions.
-        var aspect = withContext(io) { captureAspect(app, jpeg) }
-        fun editFor(): BatchPhotoEdit = cameraEdit(app, p.recipe, profiles, settings, aspect)
-        fun applyDecodedAspect(state: ParamsState, decodedAspect: Float) {
-            aspect = decodedAspect
-            applyCameraFilmFormat(state, decodedAspect, p.recipe.square)
-        }
+        val aspect = withContext(io) { captureAspect(app, jpeg) }
+        val plan = CameraDevelopPlan(cameraEdit(app, p.recipe, profiles, settings, aspect), p.recipe.square)
         suspend fun develop(source: BatchExportSource, onDecodeFailure: ((Throwable) -> Unit)? = null) =
             runBatchExport(
-                app, engine, listOf(source), BatchEditSource.OwnEdits { editFor() }, options, keepGps, started,
-                progress = progress, onDecodeFailure = onDecodeFailure, onImageDecoded = ::applyDecodedAspect,
+                app, engine, listOf(source), plan.source, options, keepGps, started,
+                progress = progress, onDecodeFailure = onDecodeFailure, onImageDecoded = plan::decoded,
             )
         suspend fun developJpeg() = develop(BatchExportSource(jpeg, p.capture.jpeg.name, SourceKind.PHOTO))
 
@@ -522,11 +543,11 @@ internal object SpCameraDevelop {
         // The editor opens the retained original. Its recipe has the same frame and look.
         runCatching {
             val file = p.capture.original(p.useDng)
-            val key = Recipes.keyFor(SpCameraStorage.uriFor(app, file))
-            if (key != null) {
-                val json = Presets.toJsonString(editFor().state)
-                RecipeWorkRuntime.submit { app.appContainer.recipes.saveJson(key, json, file.name) }.await()
-            }
+            val original = SpCameraStorage.uriFor(app, file)
+            val key = checkNotNull(Recipes.keyFor(original))
+            val json = plan.recipeJson()
+            check(RecipeWorkRuntime.submit { app.appContainer.recipes.saveJson(key, json, file.name) }.await())
+            p.recipeOriginal = original
         }.onFailure { if (it is CancellationException) throw it else Diag.w("camera recipe save failed: ${it.javaClass.simpleName}") }
         return outcome
     }

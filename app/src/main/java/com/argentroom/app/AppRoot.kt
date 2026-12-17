@@ -710,7 +710,7 @@ internal fun AppRoot(
                 }
                 entry<CameraRoute> {
                     Darkroom {
-                        val originals = com.argentroom.app.camera.rememberLegacyCameraRoll()
+                        val originals = com.argentroom.app.camera.rememberCameraRoll()
                         com.argentroom.app.camera.SpCameraScreen(
                             onClose = { pop() },
                             previousOriginal = originals.firstOrNull(),

@@ -24,6 +24,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ComposeHostActivityRule
 import com.argentroom.app.R
+import com.argentroom.app.export.BatchExportSource
+import com.argentroom.app.export.ownEditFor
+import com.argentroom.app.look.ParamsState
+import com.argentroom.app.look.Presets
+import com.argentroom.app.source.SourceKind
+import kotlinx.coroutines.runBlocking
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.ui.SpektraTheme
@@ -159,6 +165,94 @@ class SpCameraInspectionUiTest {
         capture("private")
         control(R.string.camera_proof_edit).assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle { assertEquals(listOf(shot.original), opened) }
+    }
+
+    @Test fun publishedPrintWithoutItsExactSidecarRemainsPublishedButShowsAWarning() {
+        val result = Uri.parse("content://media/external/images/media/205")
+        val saved = shot.published(result, sample, shot.original)
+        assertEquals(SpShotPhase.DONE, saved.phase)
+        assertFalse(saved.failed)
+        assertEquals(R.string.camera_proof_ready, saved.reviewStatus())
+        val missing = shot.published(result, sample, null)
+        val different = shot.published(result, sample, Uri.parse("content://camera/original/8.dng"))
+        for (partial in listOf(missing, different)) {
+            assertEquals(SpShotPhase.DONE, partial.phase)
+            assertEquals(result, partial.resultUri)
+            assertEquals(shot.original, partial.reviewOriginalIfCurrent(partial))
+            assertEquals(R.string.camera_proof_partial, partial.reviewStatus())
+            assertEquals(R.string.studio_camera_recipe_failed, RollNotices(listOf(shot)).read(listOf(partial)))
+        }
+        mount(missing)
+        status(R.string.camera_proof_partial)
+    }
+
+    @Test fun aFreshRollListsPrivateOriginalsButDoesNotDecodeOrRevealThePreviousImage() {
+        bindCameraTestProviders(app)
+        val first = SpCameraStorage.newCapture(app, 1714356000000)
+        val staged = SpCameraStorage.newCapture(app, 1714356001000)
+        val second = SpCameraStorage.newCapture(app, 1714356002000)
+        first.jpeg.writeBytes(byteArrayOf(41))
+        val jpeg = first.keepOriginal(false)
+        try {
+            staged.jpeg.writeBytes(byteArrayOf(42))
+            second.dng.writeBytes(byteArrayOf(43))
+            val raw = second.keepOriginal(true)
+            try {
+                val expected = listOf(raw, jpeg).map { SpCameraStorage.uriFor(app, it) }
+                var result: List<Uri> = emptyList()
+                compose.setContent {
+                    val recent = rememberCameraRoll()
+                    androidx.compose.runtime.SideEffect { result = recent }
+                    SpektraTheme(dark = true, dynamicColor = false) {
+                        LatestShot(
+                            shot = null, hasPrevious = recent.isNotEmpty(), waiting = 0, progress = null,
+                            rotation = 0f, reduceMotion = true, modifier = Modifier,
+                        ) { recent.firstOrNull()?.let(opened::add) }
+                    }
+                }
+                compose.waitUntil(10_000L) { result.isNotEmpty() }
+                compose.runOnIdle { assertEquals(expected, result) }
+                compose.onNodeWithContentDescription(app.getString(R.string.spcam_latest)).assert(
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.camera_proof_edit)),
+                ).performClick()
+                compose.runOnIdle { assertEquals(listOf(expected.first()), opened) }
+            } finally {
+                raw.delete()
+            }
+        } finally {
+            jpeg.delete()
+            listOf(first, second, staged).forEach { it.discard() }
+        }
+    }
+
+    @Test fun rawFailureAndJpegFallbackShareOneLookAndTheSidecarRecordsActualDimensions() {
+        val raw = BatchExportSource(shot.original, "7.dng", SourceKind.RAW)
+        val jpg = BatchExportSource(Uri.parse("content://camera/capture/7.jpg"), "7.jpg", SourceKind.PHOTO)
+        val profiles = listOf("cinestill_800t", "kodak_2383")
+        var reads = 0
+        var selectedPaper = profiles.last()
+        val edit = ownEditFor(null, profiles) { state, _ ->
+            reads++
+            state.filmProfile = profiles.first()
+            state.printProfile = selectedPaper
+            state.exposureCompensationEv = .75f
+            state.creativeWbTint = -9f
+            applyCameraFilmFormat(state, 4f / 3f, true)
+        }
+        val plan = CameraDevelopPlan(edit, square = true)
+        val first = runBlocking { plan.source.editFor(raw) }
+        selectedPaper = "different_paper"
+        val fallback = runBlocking { plan.source.editFor(jpg) }
+        assertSame(first, fallback)
+        assertEquals(.75f to .75f, first.state.cropSize)
+        plan.decoded(fallback.state, 2f / 3f)
+        val recorded = ParamsState()
+        Presets.decode(Presets.parseImportJson(plan.recipeJson()), recorded)
+        assertEquals(1, reads)
+        assertEquals("kodak_2383", recorded.printProfile)
+        assertEquals(-9f, recorded.creativeWbTint)
+        assertEquals(2f / 3f, recorded.cropSize.first, .00001f)
+        assertEquals(Presets.toJsonString(fallback.state), Presets.toJsonString(recorded))
     }
 
     @Test fun thumbnailTapReviewsOnlyPendingPixelsAndNeverAutoOpensWhenDevelopmentFinishes() {

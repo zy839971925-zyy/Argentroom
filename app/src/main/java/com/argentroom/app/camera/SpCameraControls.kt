@@ -338,7 +338,12 @@ internal fun LatestShot(
     onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.spcam_latest)
-    val status = shot?.let { stringResource(it.reviewStatus()) }
+    val archive = shot == null && hasPrevious
+    val status = when {
+        archive -> stringResource(R.string.camera_proof_edit)
+        shot != null -> stringResource(shot.reviewStatus())
+        else -> null
+    }
     // While the original is moving, a tap may inspect an existing thumbnail
     // but must never race the file handoff or schedule an automatic open.
     val pendingReview = onInspect?.takeIf { shot?.phase?.inProgress == true }
@@ -383,7 +388,12 @@ internal fun LatestShot(
                         },
                     )
                 } else {
-                    SpGlyphIcon(SpGlyph.PHOTO, SpStyle.primary.copy(alpha = 0.7f), Modifier.size(SpDesign.glyphSize))
+                    // Do not reveal an earlier photograph unprompted on a fresh launch.
+                    SpGlyphIcon(
+                        if (archive) SpGlyph.FILM_STACK else SpGlyph.PHOTO,
+                        if (archive) SpStyle.accent else SpStyle.primary.copy(alpha = 0.7f),
+                        Modifier.size(SpDesign.glyphSize),
+                    )
                 }
             }
         }
