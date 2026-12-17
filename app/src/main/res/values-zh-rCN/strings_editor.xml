@@ -37,7 +37,7 @@
     <string name="editor_status_prev_export_saved">上次导出已保存至 Pictures/Argentroom</string>
     <string name="editor_status_prev_export_failed">上次导出失败</string>
     <string name="editor_status_prev_export_cancelled">上次导出已取消</string>
-    <string name="editor_status_prev_export_reconciling">上次导出中断 · 正在核对存储状态</string>
+    <string name="editor_status_prev_export_reconciling">保存结果未确认，请查看相册。可继续编辑。</string>
     <string name="editor_status_rendering_full">正在以完整分辨率渲染…</string>
     <string name="editor_status_saved_to_gallery">已保存至 Pictures/Argentroom</string>
     <string name="editor_status_export_complete_retrying_save">导出完成 · 正在重试保存编辑器会话</string>

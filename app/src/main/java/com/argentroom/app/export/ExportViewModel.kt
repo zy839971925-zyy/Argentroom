@@ -25,6 +25,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** Armed by a tap, then bound exactly once to the admitted run. Not persisted. */
+internal data class DeferredExportShare(val runId: Long? = null) {
+    fun forRun(id: Long): DeferredExportShare? = when (runId) {
+        null -> DeferredExportShare(id)
+        id -> this
+        else -> null
+    }
+}
+
 internal data class ExportUiState(
     val sheetOpen: Boolean,
     val options: ExportOptions,
@@ -41,7 +50,9 @@ internal data class ExportUiState(
      * The pill's Share half started this run: open the share sheet when it lands instead of
      * the "Saved" snackbar. Session-local like [lastShare], never journaled.
      */
-    val shareWhenDone: Boolean = false,
+    val deferredShare: DeferredExportShare? = null,
+    /** A lost observation, not a provider error or a terminal result. Session-only. */
+    val displacedNotice: Long? = null,
     /** Session-only. A late preset must not overwrite a sheet the user already saw. */
     val canSeedPreset: Boolean = true,
 ) {
@@ -49,6 +60,7 @@ internal data class ExportUiState(
     val inFlight: Boolean get() = phase == EditorExportPhase.RUNNING
     val done: Boolean get() = phase == EditorExportPhase.SUCCESS
     val maskVisible: Boolean get() = inFlight || done
+    val shareWhenDone: Boolean get() = deferredShare != null
 
     /** What the session checkpoint journals. [lastShare] is deliberately not part of it. */
     fun toSessionState() = EditorExportState(
@@ -97,7 +109,7 @@ internal sealed interface ExportAction {
     data class RunDisowned(val runId: Long) : ExportAction
 
     /** The tracked run reached a terminal outcome: stop tracking it and show [phase]. */
-    data class Terminal(val phase: EditorExportPhase) : ExportAction
+    data class Terminal(val phase: EditorExportPhase, val runId: Long? = null) : ExportAction
 
     /** Refine the shown phase without touching run tracking (e.g. SUCCESS -> RECONCILING). */
     data class SetPhase(val phase: EditorExportPhase) : ExportAction
@@ -169,7 +181,7 @@ internal class ExportViewModel : ViewModel() {
     fun claimResult(file: Pair<String, String>, locationAllowed: Boolean): ExportHandoff {
         val state = current
         if (!state.done || state.lastShare != file) return ExportHandoff.STALE
-        if (!state.shareWhenDone) return ExportHandoff.SAVED
+        if (state.deferredShare?.runId == null) return ExportHandoff.SAVED
         if (respectLocationOptOut(locationAllowed)) return ExportHandoff.LOCATION_CHANGED
         onAction(ExportAction.ShareHandled)
         return ExportHandoff.SHARE
@@ -210,16 +222,18 @@ internal class ExportViewModel : ViewModel() {
             // Export through the sheet is a plain save: it never inherits a pending share.
             ExportAction.OpenSheet ->
                 if (state.inFlight) state
-                else state.copy(sheetOpen = true, shareWhenDone = false, canSeedPreset = false)
+                else state.copy(sheetOpen = true, deferredShare = null, displacedNotice = null, canSeedPreset = false)
             is ExportAction.OpenWithPreset -> {
                 // Opening may race the first disk read. Once a sheet is visible,
                 // late IO may update the chips, never replace the user's choices.
                 if (state.sheetOpen || state.inFlight) state
-                else state.withImplicitPreset(action.lastUsed).copy(sheetOpen = true, shareWhenDone = false)
+                else state.withImplicitPreset(action.lastUsed).copy(
+                    sheetOpen = true, deferredShare = null, displacedNotice = null,
+                )
             }
             is ExportAction.ShareWhenDone ->
                 if (state.sheetOpen || state.inFlight) state
-                else state.withImplicitPreset(action.lastUsed).copy(shareWhenDone = true)
+                else state.withImplicitPreset(action.lastUsed).copy(deferredShare = DeferredExportShare())
             ExportAction.CloseSheet -> state.copy(sheetOpen = false)
             is ExportAction.SetOptions -> state.review(nextOptions = action.value)
             is ExportAction.SetKeepGps -> state.review(nextGps = action.value)
@@ -228,13 +242,22 @@ internal class ExportViewModel : ViewModel() {
             is ExportAction.Running -> state.copy(
                 phase = EditorExportPhase.RUNNING,
                 runtimeRunId = action.runId,
+                deferredShare = state.deferredShare?.forRun(action.runId),
+                displacedNotice = null,
                 lastShare = null,
             )
             ExportAction.RuntimeIdle ->
                 if (state.phase == EditorExportPhase.RECONCILING) state.copy(runtimeRunId = null) else state
             is ExportAction.RunDisowned ->
                 if (state.runtimeRunId == action.runId) {
-                    state.copy(phase = EditorExportPhase.RECONCILING, runtimeRunId = null)
+                    // Never pass a pending Share gesture to the next file.
+                    state.copy(
+                        phase = EditorExportPhase.RECONCILING,
+                        runtimeRunId = null,
+                        displacedNotice = action.runId,
+                        lastShare = null,
+                        deferredShare = null,
+                    )
                 } else {
                     state
                 }
@@ -243,21 +266,29 @@ internal class ExportViewModel : ViewModel() {
             is ExportAction.Terminal -> state.copy(
                 phase = action.phase,
                 runtimeRunId = null,
-                shareWhenDone = state.shareWhenDone && action.phase == EditorExportPhase.SUCCESS,
+                displacedNotice = null,
+                // The old result can be awaiting a checkpoint or its Compose handoff
+                // when a successor goes directly to Finished, without a Running sample.
+                deferredShare = state.deferredShare?.takeIf {
+                    action.phase == EditorExportPhase.SUCCESS &&
+                        (action.runId == null || it.runId == action.runId)
+                },
             )
             is ExportAction.SetPhase -> state.copy(
                 phase = action.phase,
-                shareWhenDone = state.shareWhenDone &&
-                    (action.phase == EditorExportPhase.RUNNING || action.phase == EditorExportPhase.SUCCESS),
+                deferredShare = state.deferredShare?.takeIf {
+                    action.phase == EditorExportPhase.RUNNING || action.phase == EditorExportPhase.SUCCESS
+                },
             )
             is ExportAction.SetShare -> state.copy(lastShare = action.value)
             ExportAction.DismissResult -> state.copy(
                 lastShare = null,
                 phase = EditorExportPhase.IDLE,
                 runtimeRunId = null,
-                shareWhenDone = false,
+                displacedNotice = null,
+                deferredShare = null,
             )
-            ExportAction.ShareHandled -> state.copy(shareWhenDone = false)
+            ExportAction.ShareHandled -> state.copy(deferredShare = null)
         }
     }
 }

@@ -62,7 +62,29 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
     var recipeReady by recipeReadyState
     var preview by previewState
     var status by statusState
-    when (val runtime = exportRuntimeState) {
+    // Compose may still hold A's event while the process is already on B. Do not
+    // adopt it, write a terminal checkpoint or withdraw the current owner's mask.
+    val runtime = exportRuntimeState
+    if (runtime !== ExportWorkRuntime.state.value) return
+    fun retire(runId: Long) {
+        if (exportVm.current.runtimeRunId != runId) return
+        exportVm.onAction(ExportAction.RunDisowned(runId))
+        if (exportPublication?.first == runId) exportPublication = null
+        status = ctx.getString(R.string.editor_status_prev_export_reconciling)
+    }
+    // StateFlow can conflate Running(A) → Finished(A) → Running(B) or Idle.
+    // Only A is displaced. Its storage outcome is unknown, not failure or success.
+    val tracked = exportVm.current.runtimeRunId
+    if (tracked != null) {
+        val observed = when (runtime) {
+            ExportRuntimeState.Idle -> null
+            is ExportRuntimeState.Running -> runtime.runId
+            is ExportRuntimeState.Finished -> runtime.runId
+        }
+        if (observed != null && observed < tracked) return
+        if (observed != tracked) retire(tracked)
+    }
+    when (runtime) {
         ExportRuntimeState.Idle -> {
             if (exportVm.current.phase == EditorExportPhase.RECONCILING) {
                 exportVm.onAction(ExportAction.RuntimeIdle)
@@ -75,7 +97,7 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
             // source and gates only the pixels. A revoked source still remembers its own
             // in-flight run so process-death recovery can reconcile it (ticket #139).
             if (!exportRunOwnedByEditor(runtime.sourceIdentity, exportSourceIdentity)) {
-                exportVm.onAction(ExportAction.RunDisowned(runtime.runId))
+                retire(runtime.runId)
                 return
             }
             if (
@@ -93,12 +115,16 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
         }
         is ExportRuntimeState.Finished -> {
             if (!exportPublicationAuthorized(runtime.sourceIdentity, exportSourceIdentity)) {
+                retire(runtime.runId)
+                // A lingering editor must not consume a different live editor's file.
+                if (runtime.sourceIdentity != exportSourceIdentity &&
+                    ExportSourceIdentityAuthority.isCurrentBinding(runtime.sourceIdentity)
+                ) return
                 val discarded = ExportWorkRuntime.claimFinished(runtime.runId)
                     ?: return
                 recycleUnpublishedExport(discarded)
                 lastHandledExportRun = runtime.runId
-                exportPublication = null
-                exportVm.onAction(ExportAction.RunDisowned(runtime.runId))
+                if (exportPublication?.first == runtime.runId) exportPublication = null
                 return
             }
             if (!recipeReady || sessionCheckpointAction[0] == null) return
@@ -109,7 +135,7 @@ internal suspend fun CoroutineScope.runExportRuntimeObserver(
             // flush, the replacement UI can restore the terminal marker exactly once.
             when (val pending = runtime.outcome) {
                 is ExportTerminalOutcome.Success -> {
-                    exportVm.onAction(ExportAction.Terminal(EditorExportPhase.SUCCESS))
+                    exportVm.onAction(ExportAction.Terminal(EditorExportPhase.SUCCESS, runtime.runId))
                     status = ctx.getString(R.string.editor_status_saved_to_gallery)
                 }
                 is ExportTerminalOutcome.Failure -> {

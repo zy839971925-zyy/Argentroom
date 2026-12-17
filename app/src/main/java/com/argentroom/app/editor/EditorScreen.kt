@@ -252,7 +252,11 @@ internal fun EditorScreen(
     // #161: busy/done are DERIVED from the one export state machine, never parallel
     // flags — the pill can no longer claim "Exporting…" over a finished export, and no
     // path can forget to clear a boolean the phase transition already implies.
+    val runningExportId by remember(exportUiState) {
+        derivedStateOf { exportUiState.value.run { if (inFlight) runtimeRunId else null } }
+    }
     val exportInFlight by remember(exportUiState) { derivedStateOf { exportUiState.value.inFlight } }
+    val displacedNotice by remember(exportUiState) { derivedStateOf { exportUiState.value.displacedNotice } }
     val exportDone by remember(exportUiState) { derivedStateOf { exportUiState.value.done } }
     val exportLastShare by remember(exportUiState) { derivedStateOf { exportUiState.value.lastShare } }
     val defaultExportFrame = settings.exportFrameSpec
@@ -524,6 +528,9 @@ internal fun EditorScreen(
     // retained terminal outcome instead of turning a committed MediaStore row into CANCELLED.
     LaunchedEffect(
         exportRuntimeState,
+        // A very fast job may pass through Running and Finished between Idle samples.
+        // Only key on the cursor while idle: Terminal must not cancel its own durable flush.
+        if (exportRuntimeState === ExportRuntimeState.Idle) runningExportId else null,
         exportSourceIdentity,
         recipeReady,
         onSessionCheckpoint,
@@ -1945,15 +1952,10 @@ internal fun EditorScreen(
 
             // --- full-screen export mask, or the finished export's share / snackbar ---
             EditorExportResult(
-                exportInFlight = exportInFlight,
+                runningId = runningExportId,
+                displacedNotice = displacedNotice,
                 exportDone = exportDone,
                 preview = preview,
-                onCancelExport = {
-                    val running = exportRuntimeState as? ExportRuntimeState.Running
-                    if (running != null && ExportWorkRuntime.cancel(running.runId)) {
-                        status = ctx.getString(R.string.editor_status_cancelling_export)
-                    }
-                },
                 exportLastShare = exportLastShare,
                 exportVm = exportVm,
                 ctx = ctx,

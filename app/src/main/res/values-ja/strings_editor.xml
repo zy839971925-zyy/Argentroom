@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">前回の書き出しをPictures/Argentroomに保存しました</string>
     <string name="editor_status_prev_export_failed">前回の書き出しに失敗しました</string>
     <string name="editor_status_prev_export_cancelled">前回の書き出しはキャンセルされました</string>
-    <string name="editor_status_prev_export_reconciling">前回の書き出しが中断されました · 保存状態を照合中</string>
+    <string name="editor_status_prev_export_reconciling">保存結果は未確認です。ギャラリーをご確認ください。編集は続けられます。</string>
     <string name="editor_status_rendering_full">書き出しをレンダリング中…</string>
     <string name="editor_status_saved_to_gallery">Pictures/Argentroomに保存しました</string>
     <string name="editor_status_export_complete_retrying_save">書き出し完了 · 編集セッションの保存を再試行中</string>

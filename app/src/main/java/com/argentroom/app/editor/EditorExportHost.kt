@@ -35,10 +35,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun EditorExportResult(
-    exportInFlight: Boolean,
+    runningId: Long?,
+    displacedNotice: Long?,
     exportDone: Boolean,
     preview: Bitmap?,
-    onCancelExport: () -> Unit,
     exportLastShare: Pair<String, String>?,
     exportVm: ExportViewModel,
     ctx: Context,
@@ -47,11 +47,33 @@ internal fun EditorExportResult(
     setStatus: (String) -> Unit,
 ) {
     // --- full-screen export mask ---
-    if (exportInFlight) {
-        ExportMask(
-            photo = preview,
-            onCancel = onCancelExport,
-        )
+    if (runningId != null) {
+        // A held press must not transfer to a successor. A late accessibility action
+        // still targets only the displayed id, even before the next recomposition.
+        key(runningId) {
+            ExportMask(
+                photo = preview,
+                onCancel = {
+                    if (ExportWorkRuntime.cancel(runningId)) {
+                        setStatus(ctx.getString(R.string.editor_status_cancelling_export))
+                    }
+                },
+            )
+        }
+    } else if (displacedNotice != null) {
+        // The compact phone status shows preview state, not arbitrary messages.
+        // Do not dismiss or delay another batch's only Stop action. This notice
+        // never intercepts Back or keeps the editor locked during reconciliation.
+        val batch by BatchExportTracker.state.collectAsStateWithLifecycle()
+        var handled by rememberSaveable(displacedNotice) { mutableStateOf(false) }
+        if (!handled && batch == null) LaunchedEffect(displacedNotice) {
+            snackbarHost.showSnackbar(
+                message = ctx.getString(R.string.editor_status_prev_export_reconciling),
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            handled = true
+        }
     } else if (exportDone) {
         // The result, without covering the photo: the pill shows its check, and either
         // the share sheet opens (the run came from Share) or a Snackbar says where the

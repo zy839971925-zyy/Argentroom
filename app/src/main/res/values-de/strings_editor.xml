@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">vorheriger Export in Pictures/Argentroom gespeichert</string>
     <string name="editor_status_prev_export_failed">vorheriger Export fehlgeschlagen</string>
     <string name="editor_status_prev_export_cancelled">vorheriger Export abgebrochen</string>
-    <string name="editor_status_prev_export_reconciling">vorheriger Export unterbrochen · Speicherabgleich läuft</string>
+    <string name="editor_status_prev_export_reconciling">Speichern unbestätigt. Galerie prüfen. Weiterbearbeiten ist möglich.</string>
     <string name="editor_status_rendering_full">Export wird gerendert…</string>
     <string name="editor_status_saved_to_gallery">in Pictures/Argentroom gespeichert</string>
     <string name="editor_status_export_complete_retrying_save">Export fertig · Speichern der Editor-Sitzung wird wiederholt</string>

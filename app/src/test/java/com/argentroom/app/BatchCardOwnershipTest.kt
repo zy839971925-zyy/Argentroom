@@ -6,13 +6,16 @@ package com.argentroom.app
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.argentroom.app.editor.BatchExportProgressEffect
+import com.argentroom.app.editor.*
 import com.argentroom.app.export.*
 import com.argentroom.app.library.LibraryExportProgress
+import com.argentroom.app.source.SourceKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -28,7 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Use the production dispatch, cancel, terminal reconciliation and both Compose hosts.
+ * Use the production dispatch, cancel, terminal reconciliation and the actual Compose hosts.
  * Only the worker body is controlled: no actual photo, MediaStore row or native render.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -78,6 +81,7 @@ class BatchCardOwnershipTest {
     }
 
     @After fun retireOnlyTheTestJob() {
+        if (screenDelegate.isInitialized()) screen.release()
         when (val s = ExportWorkRuntime.state.value) {
             is ExportRuntimeState.Running -> {
                 ExportWorkRuntime.cancel(s.runId)
@@ -88,6 +92,170 @@ class BatchCardOwnershipTest {
         }
         BatchExportTracker.state.value?.let { BatchExportTracker.acknowledge(it) }
         assertNull(BatchExportTracker.state.value)
+    }
+
+    private data class Single(
+        val running: ExportRuntimeState.Running,
+        val finish: CompletableDeferred<Unit>,
+    ) {
+        val id get() = running.runId
+    }
+
+    private fun single(photo: String = "a"): Single {
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val identity = ExportSourceIdentityAuthority.bind("content://fixture/$photo", SourceKind.PHOTO, false)
+        val id = checkNotNull(
+            ExportWorkRuntime.launch(app, ExportFormat.JPEG, System.currentTimeMillis(), identity) {
+                entered.complete(Unit)
+                finish.await()
+                ExportTerminalOutcome.Success(
+                    ExportFormat.JPEG, 0, null, 1, ExportPhaseSnapshot(0, 0, 0, 0, 0, 0),
+                )
+            },
+        )
+        waitFor { entered.await() }
+        val running = ExportWorkRuntime.state.value as ExportRuntimeState.Running
+        assertEquals(id, running.runId)
+        return Single(running, finish)
+    }
+
+    private fun retain(run: Single): ExportRuntimeState.Finished {
+        run.finish.complete(Unit)
+        val held = waitFor {
+            ExportWorkRuntime.state.first { it is ExportRuntimeState.Finished && it.runId == run.id }
+        } as ExportRuntimeState.Finished
+        assertTrue(held.outcome is ExportTerminalOutcome.Success)
+        return held
+    }
+
+    private val screenDelegate = lazy { EditorScreenState() }
+    private val screen by screenDelegate
+    private val vm = ExportViewModel()
+    private val status = mutableStateOf("")
+
+    private fun observe(editor: Single, event: ExportRuntimeState = ExportWorkRuntime.state.value) {
+        runBlocking {
+            runExportRuntimeObserver(
+                AppDispatchers(), vm, screen, app, editor.running.sourceIdentity,
+                mutableStateOf(event), status, this,
+            )
+        }
+    }
+
+    private fun assertCanContinueEditing() {
+        assertEquals(EditorExportPhase.RECONCILING, vm.current.phase)
+        assertEquals(app.getString(R.string.editor_status_prev_export_reconciling), status.value)
+        assertFalse(vm.current.maskVisible)
+        assertFalse(vm.current.shareWhenDone)
+        assertNull(vm.current.lastShare)
+        assertNull(vm.current.runtimeRunId)
+        assertNull(screen.exportPublicationState.value)
+        val choices = vm.current.options
+        vm.onAction(ExportAction.OpenSheet)
+        assertTrue(vm.current.sheetOpen)
+        assertEquals(choices, vm.current.options)
+        vm.onAction(ExportAction.CloseSheet)
+        assertFalse(vm.current.sheetOpen)
+    }
+
+    @Test fun skippedTerminalAndDelayedEventsNeitherAnnounceSuccessNorTrapOrShareTheNextPhoto() {
+        vm.onAction(ExportAction.ShareWhenDone())
+        val first = single()
+        observe(first)
+        assertTrue(vm.current.shareWhenDone)
+        assertEquals(first.id, screen.exportPublicationState.value?.first)
+        val old = retain(first)
+        val batch = start()
+        assertEquals(first.id + 1, batch.id)
+        screen.recipeReadyState.value = true
+        screen.sessionCheckpointAction[0] = { error("no stale checkpoint") }
+        observe(first, old)
+        assertEquals(first.id, vm.current.runtimeRunId)
+        observe(first) // The only event this editor sees from the newer batch is Running.
+        assertCanContinueEditing()
+        complete(batch)
+
+        screen.sessionCheckpointAction[0] = null
+        val next = single()
+        observe(next)
+        observe(next, old)
+        observe(next, first.running)
+        observe(next, ExportRuntimeState.Idle)
+        assertEquals(next.id, vm.current.runtimeRunId)
+        assertEquals(next.id, screen.exportPublicationState.value?.first)
+        assertFalse(vm.current.shareWhenDone)
+        assertTrue(ExportWorkRuntime.cancel(next.id))
+        assertTrue(claim(next.id) is ExportTerminalOutcome.Cancelled)
+        observe(next) // Idle is now current. No outcome may be inferred.
+        assertCanContinueEditing()
+    }
+
+    @Test fun anOldEditorDoesNotConsumeTheSuccessOfAnotherBoundSource() {
+        val old = single()
+        observe(old)
+        retain(old)
+        val other = single("different-source")
+        val fresh = retain(other)
+        observe(old, fresh)
+        assertCanContinueEditing()
+        assertSame(fresh.outcome, ExportWorkRuntime.claimFinished(other.id))
+    }
+
+    @Test fun singleMaskStopStaysWithTheDisplayedPhotoThroughAJobSwapAndStillCancelsTheCurrentOne() {
+        val first = single()
+        observe(first)
+        val host = SnackbarHostState()
+        compose.setContent {
+            val ui = vm.uiState.collectAsState().value
+            MaterialTheme {
+                EditorExportResult(
+                    runningId = ui.runtimeRunId,
+                    displacedNotice = ui.displacedNotice,
+                    exportDone = ui.done,
+                    preview = null,
+                    exportLastShare = ui.lastShare,
+                    exportVm = vm,
+                    ctx = LocalContext.current,
+                    scope = rememberCoroutineScope(),
+                    snackbarHost = host,
+                    setStatus = { status.value = it },
+                )
+                SnackbarHost(host)
+            }
+        }
+        val stop = compose.onNodeWithText(app.getString(R.string.editor_export_cancel))
+        stop.assertIsDisplayed().performTouchInput { down(center) }
+        retain(first)
+        val batch = start()
+        // A's callback is still visible while B owns the runtime slot.
+        stop.performTouchInput { up() }
+        compose.waitForIdle()
+        complete(batch)
+        observe(first)
+        stop.assertDoesNotExist()
+        val notice = compose.onNodeWithText(app.getString(R.string.editor_status_prev_export_reconciling))
+        notice.assertDoesNotExist() // batch result still owns the message slot
+        assertTrue(BatchExportTracker.acknowledge(checkNotNull(BatchExportTracker.state.value)))
+        notice.assertIsDisplayed()
+        assertTrue(compose.runOnIdle { checkNotNull(host.currentSnackbarData).visuals.withDismissAction })
+        assertCanContinueEditing()
+        notice.assertDoesNotExist()
+
+        val second = single()
+        observe(second)
+        stop.assertIsDisplayed().performTouchInput { down(center) }
+        retain(second)
+        val third = single()
+        observe(third) // Same button in a new composition during a held press.
+        stop.assertIsDisplayed().performTouchInput { up() }
+        compose.waitForIdle()
+        retain(third)
+        val fourth = single()
+        observe(fourth)
+        stop.assertIsDisplayed().performClick()
+        assertTrue(claim(fourth.id) is ExportTerminalOutcome.Cancelled)
+        assertEquals(app.getString(R.string.editor_status_cancelling_export), status.value)
     }
 
     @Test fun anOldStopCannotCancelTheNextJobButThisStopStillWorks() {

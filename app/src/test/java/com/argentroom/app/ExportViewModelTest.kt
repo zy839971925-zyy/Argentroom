@@ -112,6 +112,23 @@ class ExportViewModelTest {
         assertNull(vm.current.lastShare)
     }
 
+    @Test fun unconsumedShareIsNotInheritedAcrossRunsEvenIfTheNewRunningEventIsSkipped() {
+        for (observeRunning in listOf(true, false)) {
+            val vm = vm()
+            vm.onAction(ExportAction.ShareWhenDone())
+            vm.onAction(ExportAction.Running(5L))
+            vm.onAction(ExportAction.Running(5L))
+            vm.onAction(ExportAction.Terminal(EditorExportPhase.SUCCESS, 5L))
+            assertTrue(vm.current.shareWhenDone)
+            if (observeRunning) vm.onAction(ExportAction.Running(6L))
+            vm.onAction(ExportAction.Terminal(EditorExportPhase.SUCCESS, 6L))
+            val next = "content://media/6" to "image/jpeg"
+            vm.onAction(ExportAction.SetShare(next))
+            assertFalse(vm.current.shareWhenDone)
+            assertEquals(ExportHandoff.SAVED, vm.claimResult(next, true))
+        }
+    }
+
     @Test fun shareRequestSurvivesASuccessfulRun() {
         val vm = vm()
         vm.onAction(ExportAction.ShareWhenDone())

@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">export précédent enregistré dans Pictures/Argentroom</string>
     <string name="editor_status_prev_export_failed">l’export précédent a échoué</string>
     <string name="editor_status_prev_export_cancelled">export précédent annulé</string>
-    <string name="editor_status_prev_export_reconciling">export précédent interrompu · rapprochement du stockage en cours</string>
+    <string name="editor_status_prev_export_reconciling">Enregistrement non confirmé. Vérifiez la galerie. Vous pouvez continuer la retouche.</string>
     <string name="editor_status_rendering_full">rendu de l’export…</string>
     <string name="editor_status_saved_to_gallery">enregistré dans Pictures/Argentroom</string>
     <string name="editor_status_export_complete_retrying_save">export terminé · nouvelle tentative d’enregistrement de la session</string>

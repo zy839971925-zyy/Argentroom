@@ -50,7 +50,7 @@
     <string name="editor_status_prev_export_saved">previous export saved to Pictures/Argentroom</string>
     <string name="editor_status_prev_export_failed">previous export failed</string>
     <string name="editor_status_prev_export_cancelled">previous export cancelled</string>
-    <string name="editor_status_prev_export_reconciling">previous export interrupted · storage reconciliation is running</string>
+    <string name="editor_status_prev_export_reconciling">Save unconfirmed. Check your gallery. You can keep editing.</string>
     <string name="editor_status_rendering_full">rendering export…</string>
     <string name="editor_status_saved_to_gallery">saved to Pictures/Argentroom</string>
     <string name="editor_status_export_complete_retrying_save">export complete · retrying editor session save</string>

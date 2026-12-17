@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">이전 내보내기를 Pictures/Argentroom에 저장했습니다</string>
     <string name="editor_status_prev_export_failed">이전 내보내기에 실패했습니다</string>
     <string name="editor_status_prev_export_cancelled">이전 내보내기가 취소되었습니다</string>
-    <string name="editor_status_prev_export_reconciling">이전 내보내기가 중단됨 · 저장 상태를 맞추는 중</string>
+    <string name="editor_status_prev_export_reconciling">저장 여부를 확인할 수 없습니다. 갤러리를 확인해 주세요. 편집은 계속할 수 있습니다.</string>
     <string name="editor_status_rendering_full">내보내기 렌더링 중…</string>
     <string name="editor_status_saved_to_gallery">Pictures/Argentroom에 저장됨</string>
     <string name="editor_status_export_complete_retrying_save">내보내기 완료 · 편집 세션 저장 재시도 중</string>

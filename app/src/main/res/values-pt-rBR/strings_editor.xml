@@ -39,7 +39,7 @@
     <string name="editor_status_prev_export_saved">exportação anterior salva em Pictures/Argentroom</string>
     <string name="editor_status_prev_export_failed">a exportação anterior falhou</string>
     <string name="editor_status_prev_export_cancelled">exportação anterior cancelada</string>
-    <string name="editor_status_prev_export_reconciling">exportação anterior interrompida · conciliando o armazenamento</string>
+    <string name="editor_status_prev_export_reconciling">Salvamento não confirmado. Confira a galeria. Você pode continuar editando.</string>
     <string name="editor_status_rendering_full">renderizando a exportação…</string>
     <string name="editor_status_saved_to_gallery">salvo em Pictures/Argentroom</string>
     <string name="editor_status_export_complete_retrying_save">exportação concluída · tentando salvar a sessão do editor de novo</string>
