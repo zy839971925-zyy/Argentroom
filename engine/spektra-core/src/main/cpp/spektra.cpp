@@ -4649,12 +4649,17 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         frame_pixels <= shared_cap / 2 && band_window_enabled() &&
         ((p->gpu_export == SPK_GPU_EXPORT_OFF && !p->allow_gpu_scan) ||
          (p->gpu_export == SPK_GPU_EXPORT_FAST_NOISE && (!p->allow_gpu_scan || !spk::gpu::available())));
+    // A full-width crop is just a contiguous row window in band_rows.
+    // An off-centre horizontal cut is safe: auto exposure still meters
+    // the original, frame maxima see exactly the cut, and pixel pitch is
+    // unchanged. Keep any column crop on its narrow scratch allocation.
+    const bool rows_only = w == in->width && plan.input_width == w && !plan.col0 &&
+        h == plan.input_height && plan.row0 >= 0 && plan.row0 <= in->height - h;
     const bool plain = (band.compact_film || clean_cpu) && headroom_banded &&
         !p->overscan_active && !plan.edge.params && !plan.edge.layout.valid &&
-        !spk::date_imprint_wanted(*p) && w == in->width && h == in->height &&
-        !plan.row0 && !plan.col0;
+        !spk::date_imprint_wanted(*p) && rows_only;
     bool shared_exposure = sizeof(size_t) >= 8 && wide_fast_print && (signed_gate || plain) &&
-        !p->crop && !p->date_stamp_active &&
+        (!p->crop || plain) && !p->date_stamp_active &&
         (p->halation_boost_ev == 0 || band.compact_film || (clean_cpu && plain)) &&
         std::max(frame_pixels, input_pixels) <= std::min(shared_cap, 3 * strip_pixels);
     constexpr double kExposureShare = 0.38;

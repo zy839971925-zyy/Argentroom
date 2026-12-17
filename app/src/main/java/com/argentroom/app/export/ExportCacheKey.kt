@@ -214,7 +214,7 @@ internal object ExportCacheKey {
      * revision, a rebuilt LUT asset, a compiler flag change. It is deliberately manual: nothing
      * else can know that two builds produce different pixels from the same inputs.
      */
-    // Scanner undershoot can change the printed rim on a bare-base
-    // reflection. Do not share an older rendition through a cache hit.
-    const val NUMERIC_CONTRACT = "engine-2026-12-17-reflection-2"
+    // Shared exposure on full-width crops is close to, but not bit-
+    // identical to, the former repeated Fast passes. Retire old bytes.
+    const val NUMERIC_CONTRACT = "engine-2026-12-17-row-window-3"
 }

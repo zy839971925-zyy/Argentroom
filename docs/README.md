@@ -19,6 +19,7 @@
 | --- | --- |
 | 找模块、配置开发环境 | [Architecture](ARCHITECTURE.md) · [Versions and build tools](EXECUTION_INDEX.md) · [Maintainers](MAINTAINERS.md) |
 | 检查 800T 的高光红晕与扫描锐化 | [Halation edge profiles](HALATION_RIMS.md) |
+| 核查全宽裁剪是否复用曝光 | [Full-width crop](FULL_WIDTH_CROP.md) |
 | 核对上游和数据格式 | [Profile sources](UPSTREAM_PARITY.md) · [Mask schema](MASK_JSON_SCHEMA.md) |
 | 验证渲染和性能 | [Pipeline checks](ANDROID_PIPELINE_CHECKS.md) · [800T measurements](PERF_EDGE_EXPORT.md) · [Device protocol](RELEASE_CHECKLIST.md#measure-a-phone) |
 | 构建签名包和发布 | [中文交接](../RELEASE_HANDOFF.md) · [Release checklist](RELEASE_CHECKLIST.md) · [GitHub Actions](../.github/workflows/README.md) |

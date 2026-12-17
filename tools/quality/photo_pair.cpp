@@ -1,6 +1,7 @@
 // Argentroom · paired host measurements. GPL-3.0-only.
 // One process per cold leg. No test-only taps, backdoor, or Android claims.
 #include "spektra.h"
+#include "runtime/stage_timer.h"
 #include "model/gamut_compression.h"
 #include "reference_input.h"
 
@@ -93,7 +94,7 @@ std::uint64_t validate(const spk_image& src, const spk_image& out) {
 int main(int argc, char** argv) try {
     if (argc < 14 || argc > 16)
         throw std::runtime_error("Usage: photo_pair assets width height box film paper direct "
-                                 "intent route noise repeat halo output.f32 [off|dir-percent [no-sharpen]] < photo.rgba");
+                                 "intent route noise repeat halo output.f32 [rows-16x9 | off|dir-percent [no-sharpen]] < photo.rgba");
     const int width = number(argv[2], 64, 8192);
     const int height = number(argv[3], 64, 8192);
     const int box = number(argv[4], 1, 64);
@@ -105,7 +106,8 @@ int main(int argc, char** argv) try {
     const std::string intent = argv[8], route = argv[9], noise = argv[10];
     const int repeat = number(argv[11], 1, 12);
     const int halo = number(argv[12], 0, 2);
-    const bool trial = argc >= 15;
+    const bool rows = argc == 15 && std::string(argv[14]) == "rows-16x9";
+    const bool trial = argc >= 15 && !rows;
     if (argc == 16 && std::string(argv[15]) != "no-sharpen")
         throw std::runtime_error("Invalid scanner control");
     const bool bypass = trial && std::string(argv[14]) == "off";
@@ -131,6 +133,19 @@ int main(int argc, char** argv) try {
     p.scan_film = direct;
     p.input_cctf_decoding = 0;
     p.output_color_space = SPK_CS_SRGB;
+    spk_image expected = input;
+    if (rows) {
+        // Keep a genuine full-width off-centre window: no implicit resize,
+        // centre shift, partial column or fractional-height rounding.
+        if (preview || input.width % 16 || input.width / 16 * 9 > input.height * .94)
+            throw std::runtime_error("rows-16x9 expects an export with enough height and 16-aligned width");
+        p.crop = 1;
+        p.crop_center[0] = .5f;
+        p.crop_center[1] = .47f;
+        p.crop_size[0] = 1.f;
+        p.crop_size[1] = .5625f;
+        expected.height = input.width / 16 * 9;
+    }
     p.output_cctf_encoding = 1;
     p.fast_render = route != "exact";
     // Request the app's normal accelerated export on both legs. In a host
@@ -179,7 +194,10 @@ int main(int argc, char** argv) try {
         const auto work = cpuTime() - cpu;
         if (status != SPK_OK) throw std::runtime_error(spk_status_str(status));
         if (!polls) throw std::runtime_error("No cancellation checkpoints");
-        const auto check = validate(input, out.image);
+        const auto check = validate(expected, out.image);
+        if (rows)
+            std::fprintf(stderr, "window W=%d H=%d shared=%d\n", out.image.width, out.image.height,
+                         int(spk::stage_timing_snapshot().edge.shared));
         const double rss = peakRssMiB();
         char memory[32] = "null";
         if (rss > 0) std::snprintf(memory, sizeof(memory), "%.3f", rss);
@@ -192,7 +210,7 @@ int main(int argc, char** argv) try {
         std::fflush(stdout);
         if (!pass) {
             std::ofstream file(argv[13], std::ios::binary);
-            const auto bytes = size_t(input.width) * input.height * 3 * sizeof(float);
+            const auto bytes = size_t(out.image.width) * out.image.height * 3 * sizeof(float);
             file.write(reinterpret_cast<const char*>(out.image.data), bytes);
             file.close();
             if (!file)
