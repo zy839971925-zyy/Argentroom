@@ -787,21 +787,10 @@ private fun SpCameraContent(
         val picture = latest?.latent
         val eligible = spShowContact(drive, since, latest?.id, resumed, reduceMotion) &&
             latest?.phase != SpShotPhase.RETAIN_FAILED
-        // The queue is authoritative. Don't replay an animation later if
-        // effects are enabled midway through a session or decode was slow.
-        var showProof by remember(drive.serial) { mutableStateOf(!reduceMotion) }
-        LaunchedEffect(drive.serial, eligible, reduceMotion, reviewing) {
-            if (reduceMotion || reviewing) showProof = false
-            if (eligible && showProof) {
-                delay(1800)
-                showProof = false
-            }
-        }
-        if (!reviewing && picture != null && eligible && showProof) {
-            CaptureContact(
-                drive.serial, picture, finder.translate(-origin), thumb.translate(-origin), Modifier.fillMaxSize(),
-            )
-        }
+        CaptureContact(
+            drive.serial, picture, finder.translate(-origin), thumb.translate(-origin), Modifier.fillMaxSize(),
+            eligible = eligible, suppressed = reduceMotion || reviewing || filmsOpen,
+        )
         if (inspecting && proof != null) {
             CameraLightbox(proof, reduceMotion, onClose = { inspecting = false })
         }

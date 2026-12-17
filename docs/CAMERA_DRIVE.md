@@ -16,6 +16,8 @@
 拍下时的暗色双帘只表示相机已经开始拍摄。第二个动作是一格带齿孔的
 小照片滑向缩略图：它来自刚拍下的 JPEG，**不是**在屏幕上截的图，
 也不代表已经保存到相册。只有显影完成并收到成功回执，才报告已存入相册。
+下一张照片、展开胶卷夹或长按查看照片，都会收起前一格，不会在返回取景时重播。
+若缩略图来得太慢，收片动画会直接略过，不耽误下一次拍摄。
 减少动态效果时跳过两段动画；缩略图无法解码也不会阻止显影。
 
 **请先留好原片。** Android 7–9 若未授予相册写入权限，可以改为仅保留在应用内；
@@ -117,6 +119,11 @@ DNG counterpart fails or times out.
 The intake lane serializes paired callbacks and file journalling outside the UI.
 It opens the JPEG before the worker can move or discard it. EXIF, sampled JPEG
 decode and orientation then run independently on a single background lane.
+Once the current shot is eligible, it has 1.8 s to acquire the sampled JPEG and
+both layout anchors. This is a start deadline, not a cutoff partway through the
+680 ms movement. A new shot or opening the film tray or review takes priority.
+Neither a late thumbnail nor closing a tray can replay a retired movement.
+
 Only the latest contact holds a small image (384-pixel long edge, no viewfinder
 readback); an older completion cannot replace it. Drawing the contact never
 captures touch events. A job that has already been handed off may finish after

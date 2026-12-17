@@ -452,6 +452,90 @@ class SpCameraBenchUiTest {
         compose.runOnIdle { assertEquals(full, finder); assertEquals(0, shots) }
     }
 
+    @Test fun proofDeadlineOnlyGatesTheStartOfTheActualJpegAndNeverReplaysIt() {
+        var serial by mutableStateOf(1L)
+        var queued by mutableStateOf(false)
+        var decoded by mutableStateOf(false)
+        var hidden by mutableStateOf(false)
+        var placed by mutableStateOf(true)
+        val photo = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val finderBox = Rect(10f, 10f, 370f, 420f)
+        val receiver = Rect(30f, 705f, 100f, 775f)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CaptureContact(
+                serial, if (decoded) photo else null, finderBox, if (placed) receiver else Rect.Zero,
+                Modifier.fillMaxSize().testTag("proof"), eligible = queued, suppressed = hidden,
+            )
+        }
+        val view = compose.onNodeWithTag("proof")
+        fun advance(ms: Long, update: () -> Unit = {}) {
+            compose.runOnUiThread(update)
+            compose.mainClock.advanceTimeBy(ms)
+        }
+        // The shutter is independent of the time needed to save the file.
+        advance(2400)
+        view.assertDoesNotExist()
+        advance(1584) { queued = true }
+        view.assertDoesNotExist()
+        advance(400) { decoded = true }
+        view.assertIsDisplayed() // now 1984ms after enqueue, 400ms into the 680ms flight
+        advance(400)
+        view.assertDoesNotExist()
+        advance(96) { placed = false }
+        advance(96) { placed = true }
+        view.assertDoesNotExist()
+        // Late geometry and a slow second decode must not launch stale frames.
+        advance(2016) { serial++; placed = false }
+        advance(128) { placed = true }
+        view.assertDoesNotExist()
+        advance(2016) { serial++; decoded = false }
+        advance(128) { decoded = true }
+        view.assertDoesNotExist()
+        // Opening a higher-priority surface, or disabling motion, cancels
+        // the flight. Only a fresh queue event may show the next frame.
+        advance(128) { serial++ }
+        view.assertIsDisplayed()
+        advance(96) { hidden = true }
+        view.assertDoesNotExist()
+        advance(96) { hidden = false }
+        view.assertDoesNotExist()
+        advance(128) { serial++ }
+        view.assertIsDisplayed()
+        advance(96) { queued = false }
+        view.assertDoesNotExist()
+        advance(96) { queued = true }
+        view.assertDoesNotExist()
+    }
+
+    @Test fun shutterPreservesTheOpenFinderAndMovesOpaqueLeavesWithoutAFlash() {
+        var t by mutableFloatStateOf(0f)
+        compose.setContent {
+            Box(
+                Modifier.size(320.dp, 240.dp)
+                    .background(androidx.compose.ui.graphics.Color.White).testTag("gate"),
+            ) { CurtainDrawing(Modifier.fillMaxSize()) { t } }
+        }
+        fun exposure(at: Float): Bitmap {
+            compose.runOnIdle { t = at }
+            return compose.onNodeWithTag("gate").captureToImage().asAndroidBitmap()
+        }
+        val before = exposure(0f)
+        assertEquals(Color.WHITE, before.getPixel(14, 15))
+        val open = exposure(.16f)
+        val w = open.width
+        val h = open.height
+        fun Bitmap.level(x: Int, y: Int) = Color.red(getPixel(x, y))
+        assertEquals(Color.WHITE, open.getPixel(w / 2, h / 2))
+        assertTrue(open.level(w / 3, h / 8) in 5..60)
+        assertTrue(open.level(w / 3, h * 7 / 8) in 5..60)
+        assertTrue(open.level(w / 3, h / 8) > open.level(w * 9 / 10, h / 8) + 5)
+        val closed = exposure(.325f)
+        for (y in 0 until h) assertTrue(closed.level(w / 3, y) < 68)
+        val after = exposure(1f)
+        for (y in 0 until h) assertEquals(Color.WHITE, after.getPixel(w / 3, y))
+    }
+
     @Test fun twoShuttersCanPassThroughTheContactProofAndTimerCanCancel() {
         mount()
         assertTrue(finder.height >= 350f && thumb.width > 42f)
