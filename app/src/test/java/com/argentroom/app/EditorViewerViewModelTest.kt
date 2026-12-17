@@ -7,6 +7,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EditorViewerViewModelTest {
+    @Test fun comparisonNeedsBothSidesAndNeverSilentlyTurnsOffTheOnlyPreview() {
+        val viewer = EditorViewerUiState(compare = true, originalPeek = true)
+        val waiting = ComparePresentation(enabled = false, split = false, peek = false)
+        assertEquals(waiting, viewer.comparison(false, false, reserved = false, busy = false))
+        assertEquals(waiting, viewer.comparison(true, false, reserved = false, busy = false))
+        assertEquals(waiting, viewer.comparison(false, true, reserved = false, busy = false))
+        assertEquals(waiting, viewer.comparison(true, true, reserved = true, busy = false))
+        assertEquals(ComparePresentation(false, true, false), viewer.comparison(true, true, false, true))
+        assertEquals(ComparePresentation(true, true, true), viewer.comparison(true, true, false, false))
+        assertEquals(ComparePresentation(true, false, false), EditorViewerUiState().comparison(true, true, false, false))
+    }
+
     @Test fun startsWithEveryModeOff() {
         assertEquals(EditorViewerUiState(false, false, false), EditorViewerViewModel().current)
     }

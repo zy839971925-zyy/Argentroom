@@ -104,3 +104,17 @@ internal class EditorViewerViewModel : ViewModel() {
         }
     }
 }
+
+/** Requested mode survives asynchronous rendering. A GPU-only proxy cannot be wiped. */
+internal data class ComparePresentation(val enabled: Boolean, val split: Boolean, val peek: Boolean)
+
+internal fun EditorViewerUiState.comparison(
+    hasFilm: Boolean,
+    hasOriginal: Boolean,
+    reserved: Boolean,
+    busy: Boolean,
+): ComparePresentation {
+    val pair = hasFilm && hasOriginal && !reserved
+    // Keep an already visible pair during an export; never latch a new press behind its mask.
+    return ComparePresentation(enabled = pair && !busy, split = compare && pair, peek = originalPeek && pair && !busy)
+}

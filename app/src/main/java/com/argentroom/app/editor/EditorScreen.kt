@@ -395,7 +395,10 @@ internal fun EditorScreen(
         engineState = engineState,
         previewTickState = previewTickState,
         sourceRenderAllowed = sourceRenderAllowed,
-        patchSuppressed = { toolVm.current.anyOverlayOpen || viewerVm.current.compare },
+        patchSuppressed = {
+            toolVm.current.anyOverlayOpen || (viewerVm.current.compare &&
+                screen.previewState.value != null && screen.beforePreviewState.value != null)
+        },
     )
     val magnifierOpen by zoom.magnifierOpenState
     val roiOverlay by zoom.roiOverlayState
@@ -1104,6 +1107,14 @@ internal fun EditorScreen(
     fun requestExport() = exportActions.requestExport()
     fun requestShare() = exportActions.requestShare()
 
+    // Fit may already be on the GPU while the registered render + original pair is
+    // still pending. The tablet menu, keyboard and compact desk must agree here.
+    val comparison = viewerUi.comparison(
+        hasFilm = preview != null,
+        hasOriginal = beforePreview != null,
+        reserved = toolUi.cropOpen || (activeCategory == Category.FRAME && !exportOptions.frameSpec.isNone),
+        busy = exportInFlight || decoding,
+    )
     // Hardware keyboard shortcuts + Back handling (EditorBackAndShortcuts.kt).
     EditorBackAndShortcuts(
         toolUi = toolUi,
@@ -1127,6 +1138,7 @@ internal fun EditorScreen(
         },
         requestExport = { closeCrop(); requestExport() },
         hasSource = sourceUri != null,
+        compareEnabled = comparison.enabled,
         openPhotoInfo = ::openPhotoInfo,
         previousEdit = previousEdit,
         applyPreviousEdit = ::applyPreviousEdit,
@@ -1242,7 +1254,7 @@ internal fun EditorScreen(
         } else PreviewRegion(
             zoomRequests = viewerVm.zoomRequests,
             controlsBottomInset = panelInset,
-            peekOriginal = viewerUi.originalPeek,
+            peekOriginal = comparison.peek,
             onPhonePeek = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) },
             preview = preview,
             placeholder = openPlaceholder,
@@ -1251,7 +1263,7 @@ internal fun EditorScreen(
             decoding = decoding,
             exporting = exportInFlight,
             renderErr = renderErr,
-            compareMode = viewerUi.compare,
+            compareMode = comparison.split,
             showHistogram = viewerUi.histogram,
             showClipping = viewerUi.showClipping,
             gpuEnabled = gpuEnabled,
@@ -1518,12 +1530,11 @@ internal fun EditorScreen(
     // slot only; reading its ticks here would invalidate the entire editor (#270).
     val spStatusText = when {
         exportInFlight -> null
-        viewerUi.originalPeek -> stringResource(R.string.sp_state_original)
+        comparison.peek -> stringResource(R.string.sp_state_original)
         decoding -> stringResource(R.string.sp_state_reading)
         previewBusy -> stringResource(R.string.sp_state_processing)
         renderErr != null -> stringResource(R.string.sp_state_failed)
-        viewerUi.compare && preview != null && beforePreview != null && !ownCanvas ->
-            stringResource(R.string.sp_compare_original)
+        comparison.split -> stringResource(R.string.sp_compare_original)
         preview != null -> stringResource(R.string.sp_state_preview)
         else -> null
     }
@@ -1555,9 +1566,6 @@ internal fun EditorScreen(
             }
         }
         val hasPhoto = preview != null || gpuProxy != null
-        // The GPU can show its fit proxy before the first pair of CPU comparison frames
-        // arrives. Do not switch it off and present an empty canvas during that interval.
-        val canCompare = !ownCanvas && preview != null && beforePreview != null && !exportInFlight && !decoding
         val canUndo = !exportInFlight && (editHistory.canUndo || cropDraft?.touched == true)
         val canRedo = !exportInFlight && editHistory.canRedo && cropDraft?.touched != true
         val hasHistory = !exportInFlight && (editHistory.canUndo || editHistory.canRedo)
@@ -1569,8 +1577,8 @@ internal fun EditorScreen(
         com.argentroom.app.silverphase.SpPhoneEditorBody(
             stage = spStage.onDesk(workspace.simple),
             quickActions = if (sourceUri == null && !hasPhoto) null else SpQuickActions(
-                canUndo = canUndo, canRedo = canRedo, compareEnabled = canCompare,
-                comparing = viewerUi.compare, onUndo = ::doUndo, onRedo = ::doRedo,
+                canUndo = canUndo, canRedo = canRedo, compareEnabled = comparison.enabled,
+                comparing = comparison.split, onUndo = ::doUndo, onRedo = ::doRedo,
                 onHistory = showHistory.takeIf { hasHistory }, onCompare = compareAction, onPeekOriginal = peekAction,
             ),
             onStage = { st -> spMaterials = null; spToolsOpen = false; spToolName = null; spStageId = st.id },
@@ -1623,7 +1631,7 @@ internal fun EditorScreen(
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_zoom_to_fit), hasPhoto && !ownCanvas, divider = true) {
                         viewerVm.requestZoom(ViewerZoom.FIT)
                     },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_compare_original), canCompare, checked = viewerUi.compare && !ownCanvas) {
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_compare_original), comparison.enabled, checked = comparison.split) {
                         compareAction()
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_histogram), hasPhoto && !ownCanvas, checked = viewerUi.histogram && !ownCanvas) {
@@ -1845,8 +1853,8 @@ internal fun EditorScreen(
                 onCrop = { toolVm.onAction(EditorToolAction.OpenCrop) },
                 // The Crop and Frame canvases have no split view, original peek, histogram or
                 // clipping overlay, so those toggles rest while either shows.
-                compare = viewerUi.compare && !ownCanvas,
-                compareEnabled = (preview != null || gpuProxy != null) && !ownCanvas,
+                compare = comparison.split,
+                compareEnabled = comparison.enabled,
                 viewTogglesEnabled = (preview != null || gpuProxy != null) && !ownCanvas,
                 histogram = viewerUi.histogram && !ownCanvas,
                 clipWarnings = viewerUi.clipWarnings && !ownCanvas,
