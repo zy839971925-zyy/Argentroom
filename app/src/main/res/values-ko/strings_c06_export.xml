@@ -3,6 +3,7 @@
     <string name="settings_export_fast_noise">입자와 눈부심 처리 가속</string>
     <string name="settings_export_fast_noise_note">빠른 샘플링을 사용하면 입자와 눈부심의 분포가 달라질 수 있습니다.</string>
     <string name="settings_default_export_frame">기본 내보내기 프레임 · %1$s</string>
-    <string name="settings_frame_sample">예시 사진입니다. 촬영 정보는 내보내는 사진에서 가져옵니다.</string>
+    <string name="settings_frame_sample">예시 사진 · 색상과 캡션은 사진마다 달라집니다.</string>
+    <string name="frame_markings_hint">영문자, 숫자, ASCII 문장 부호 · %1$d / %2$d</string>
     <string name="export_use_global_frame">기본 내보내기 프레임 사용</string>
 </resources>

@@ -16,6 +16,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.editor.*
+import com.argentroom.app.export.*
+import com.argentroom.engine.ColorSpace
 import com.argentroom.app.look.*
 import com.argentroom.app.render.retirePreviewBitmap
 import com.argentroom.app.silverphase.StudioFeedback
@@ -60,7 +62,7 @@ class FrameStyleProofTest {
                 StudioFeedback(systemMotionOff = false, reduceMotion = true, hapticsEnabled = false) {
                     Surface {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                            DefaultFrameProof(spec) {
+                            SampleFrameControls(spec) {
                                 changes += it.style
                                 spec = it
                             }
@@ -121,5 +123,73 @@ class FrameStyleProofTest {
             retirePreviewBitmap(initial)
         }
         compose.onNodeWithText(res.getString(R.string.settings_frame_sample)).assertDoesNotExist()
+    }
+
+    @Test fun inheritedFramePreviewsTheEditorsActualPhotoAndCanBeDetachedByTappingTheLabel() {
+        val actual = Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.GREEN) }
+        val global = FrameSpec(FilmBorder.PRINT_WHITE, FrameLook(width = .1f))
+        var options by mutableStateOf(ExportOptions(
+            format = ExportFormat.JPEG, jpegQuality = 90, size = ExportSize.entries.first(),
+            customLongEdge = 0, customName = "", border = FilmBorder.STRIP_135, useGlobalFrame = true,
+        ))
+        compose.setContent {
+            SpektraTheme(dark = false, dynamicColor = false) {
+                ExportSheet(
+                    options, { options = it }, ColorSpace.SRGB, {}, false, {}, false, {},
+                    onDismiss = { error("No dismiss") }, onExport = { error("No export") },
+                    previewBitmap = actual, globalFrame = global,
+                )
+            }
+        }
+        val label = res.getString(R.string.export_use_global_frame)
+        val toggle = compose.onNodeWithText(label)
+        toggle.performScrollTo().assertIsOn()
+        compose.onNodeWithText(res.getString(R.string.settings_frame_sample)).assertDoesNotExist()
+        val cd = res.getString(R.string.tool_export_border_preview_cd, res.getString(global.style.labelRes))
+        compose.waitUntil(12_000L) {
+            compose.onAllNodesWithContentDescription(cd).fetchSemanticsNodes().isNotEmpty()
+        }
+        val rendered = compose.onNodeWithContentDescription(cd).performScrollTo().captureToImage().asAndroidBitmap()
+        assertEquals(Color.GREEN, rendered.getPixel(rendered.width / 2, rendered.height / 2))
+        toggle.performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(24f, center.y)) }
+        toggle.assertIsOff()
+        compose.runOnIdle {
+            assertFalse(options.useGlobalFrame)
+            assertEquals(global, options.frameSpec)
+        }
+        toggle.performClick().assertIsOn()
+    }
+
+    @Test fun libraryUsesALabelledSampleAndNeverShowsAFrameOnUnsupportedFormats() {
+        val global = FrameSpec(FilmBorder.INSTANT)
+        var options by mutableStateOf(ExportOptions(
+            format = ExportFormat.JPEG, jpegQuality = 90, size = ExportSize.entries.first(),
+            customLongEdge = 0, customName = "", useGlobalFrame = true,
+        ))
+        compose.setContent {
+            SpektraTheme(dark = false, dynamicColor = false) {
+                ExportSheet(
+                    options, { options = it }, ColorSpace.SRGB, {}, false, {}, false, {},
+                    onDismiss = { error("No dismiss") }, onExport = { error("No export") },
+                    photoCount = 3, globalFrame = global,
+                )
+            }
+        }
+        val toggle = compose.onNodeWithText(res.getString(R.string.export_use_global_frame))
+        val sample = compose.onNodeWithText(res.getString(R.string.settings_frame_sample))
+        sample.performScrollTo().assertIsDisplayed()
+        toggle.performScrollTo().assertIsOn().performClick()
+        toggle.assertIsOff()
+        sample.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(global, options.frameSpec)
+            options = options.copy(format = ExportFormat.PNG16)
+        }
+        toggle.assertDoesNotExist()
+        sample.assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(FrameSpec.NONE, options.effectiveFrame())
+            assertEquals(global, options.frameSpec)
+        }
     }
 }

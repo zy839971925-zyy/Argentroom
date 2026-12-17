@@ -10,6 +10,9 @@
 package com.argentroom.app.export
 
 import com.argentroom.app.silverphase.spControlId
+import com.argentroom.app.silverphase.rememberSpHaptics
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 
 import com.argentroom.app.R
 import com.argentroom.app.*
@@ -399,7 +402,7 @@ fun ExportSheet(
                 onOptionsChange = onOptionsChange,
                 previewBitmap = previewBitmap,
                 caption = frameCaption,
-                captionKnown = !manyPhotos,
+                librarySelection = manyPhotos,
                 engineFilmEdge = engineFilmEdge,
                 globalFrame = globalFrame,
             )
@@ -552,7 +555,7 @@ private fun FilmBorderSection(
     onOptionsChange: (ExportOptions) -> Unit,
     previewBitmap: Bitmap?,
     caption: String?,
-    captionKnown: Boolean,
+    librarySelection: Boolean,
     engineFilmEdge: Boolean = false,
     globalFrame: FrameSpec? = null,
 ) {
@@ -580,28 +583,24 @@ private fun FilmBorderSection(
     if (globalFrame != null) {
         val resolved = options.resolveFrameDefault(globalFrame)
         val inheritLabel = stringResource(R.string.export_use_global_frame)
+        val pulse = rememberSpHaptics()
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                value = options.useGlobalFrame, role = Role.Switch,
+            ) { inherit ->
+                pulse.select()
+                // Make an independent local copy, not the stale override that
+                // happened to be saved before the global look changed.
+                onOptionsChange(
+                    if (inherit) options.copy(useGlobalFrame = true)
+                    else options.withFrame(resolved.frameSpec),
+                )
+            },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                inheritLabel,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Switch(
-                checked = options.useGlobalFrame,
-                onCheckedChange = { inherit ->
-                    onOptionsChange(
-                        if (inherit) options.copy(useGlobalFrame = true)
-                        else options.withFrame(resolved.frameSpec),
-                    )
-                },
-                modifier = Modifier.semantics {
-                    contentDescription = inheritLabel
-                },
-            )
+            Text(inheritLabel, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = options.useGlobalFrame, onCheckedChange = null)
         }
         if (options.useGlobalFrame) {
             Text(
@@ -609,8 +608,22 @@ private fun FilmBorderSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!globalFrame.isNone) {
+                if (!librarySelection) OutputFrameProof(previewBitmap, globalFrame, caption)
+                else {
+                    SampleFrameControls(globalFrame, onChange = null)
+                    BorderOutputNote()
+                }
+            }
             return
         }
+    }
+    if (librarySelection) {
+        // A library selection can contain many independent crops and captions.
+        // Do not open a user's first photo or imply all copies will be identical.
+        SampleFrameControls(options.frameSpec) { onOptionsChange(options.withFrame(it)) }
+        if (!options.frameSpec.isNone) BorderOutputNote()
+        return
     }
     // The Frame tab's controls, so a library export can frame its photos too.
     FrameControls(
@@ -619,23 +632,32 @@ private fun FilmBorderSection(
         preview = previewBitmap,
         frameless = false,
         caption = caption,
-        captionKnown = captionKnown,
+        captionKnown = true,
     )
-    if (options.frameSpec.isNone) return
+    if (!options.frameSpec.isNone) OutputFrameProof(previewBitmap, options.frameSpec, caption)
+}
+
+@Composable
+private fun BorderOutputNote() {
     Text(
         stringResource(R.string.tool_export_border_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+private fun OutputFrameProof(previewBitmap: Bitmap?, spec: FrameSpec, caption: String?) {
+    BorderOutputNote()
     // A small framed copy of the current preview, painted by the same code as the export, so
     // what the sheet shows is what the file gets. Painted off the main thread under a preview
     // read lease, not in composition (#270); the old thumbnail stays up until the new one is ready.
-    rememberFramedPreview(previewBitmap, options.frameSpec, BORDER_THUMB_EDGE, caption)?.let { framed ->
+    rememberFramedPreview(previewBitmap, spec, BORDER_THUMB_EDGE, caption)?.let { framed ->
         Image(
             bitmap = framed.asImageBitmap(),
             contentDescription = stringResource(
                 R.string.tool_export_border_preview_cd,
-                stringResource(options.border.labelRes),
+                stringResource(spec.style.labelRes),
             ),
             contentScale = ContentScale.Fit,
             modifier = Modifier

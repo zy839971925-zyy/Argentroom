@@ -99,7 +99,10 @@ internal fun rememberFramedPreview(preview: Bitmap?, spec: FrameSpec, edge: Int,
     val dispatchers = rememberAppDispatchers()
     // A retiring photo (including its printed EXIF caption) must not stay in a new photo's
     // proof while the next render is queued. Keep continuity for same-photo width drags.
-    var framed by remember(preview, edge, spec.style) { mutableStateOf<Bitmap?>(null) }
+    var framed by remember(
+        preview, edge, spec.style,
+        if (spec.look.caption == CaptionKind.CUSTOM) CaptionKind.CUSTOM else caption,
+    ) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(preview, spec, edge, caption) {
         framed = withContext(dispatchers.default) {
             val source = preview ?: return@withContext null
@@ -236,7 +239,7 @@ private fun CaptionControls(spec: FrameSpec, onChange: (FrameSpec) -> Unit, capt
     if (look.caption == CaptionKind.CUSTOM) {
         OutlinedTextField(
             value = look.captionText,
-            onValueChange = { update(look.copy(captionText = it.replace('\n', ' ').take(FrameLook.CAPTION_MAX))) },
+            onValueChange = { update(look.copy(captionText = FrameLook.draftCaption(it))) },
             label = { Text(stringResource(R.string.frame_caption_text)) },
             singleLine = true,
             supportingText = { Text("${look.captionText.length} / ${FrameLook.CAPTION_MAX}") },
@@ -272,11 +275,13 @@ private fun EdgeMarkingControls(spec: FrameSpec, onChange: (FrameSpec) -> Unit) 
         value = look.edgeLabel,
         // Trailing spaces stay while typing (the next word follows); the layout trims them.
         onValueChange = { raw ->
-            val typed = raw.uppercase(java.util.Locale.ROOT).filter { it in ' '..'~' }.trimStart()
-            update(look.copy(edgeLabel = typed.take(FrameLook.EDGE_LABEL_MAX)))
+            update(look.copy(edgeLabel = FrameLook.draftEdgeLabel(raw)))
         },
         label = { Text(stringResource(R.string.frame_markings_label)) },
         placeholder = { Text(FilmBorderGeometry.EDGE_LABEL) },
+        supportingText = {
+            Text(stringResource(R.string.frame_markings_hint, look.edgeLabel.length, FrameLook.EDGE_LABEL_MAX))
+        },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )

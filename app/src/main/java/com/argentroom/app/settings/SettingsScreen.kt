@@ -292,7 +292,7 @@ internal fun SettingsScreen(
                             enter = SpMotion.revealPanel(reduce),
                             exit = SpMotion.hidePanel(reduce),
                         ) {
-                            DefaultFrameProof(
+                            SampleFrameControls(
                                 spec = FrameSpec(state.exportBorder, state.exportFrame),
                                 onChange = { onAction(SettingsAction.SetExportDefaultFrame(it)) },
                             )

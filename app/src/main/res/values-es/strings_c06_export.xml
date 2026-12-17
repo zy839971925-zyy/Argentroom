@@ -3,6 +3,7 @@
     <string name="settings_export_fast_noise">Grano y velo luminoso más rápidos</string>
     <string name="settings_export_fast_noise_note">El muestreo más rápido puede cambiar el patrón del grano y del velo luminoso.</string>
     <string name="settings_default_export_frame">Marco de exportación predeterminado · %1$s</string>
-    <string name="settings_frame_sample">Foto de ejemplo · Los datos de captura serán los de la foto exportada.</string>
+    <string name="settings_frame_sample">Ejemplo · El pie y los colores dependen de cada foto.</string>
+    <string name="frame_markings_hint">Letras A–Z, dígitos y signos ASCII · %1$d / %2$d</string>
     <string name="export_use_global_frame">Usar el marco de exportación predeterminado</string>
 </resources>

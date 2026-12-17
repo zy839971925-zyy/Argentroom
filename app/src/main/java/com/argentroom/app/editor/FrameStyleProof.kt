@@ -45,11 +45,11 @@ import kotlinx.coroutines.withContext
 
 private const val STYLE_THUMB_EDGE = 160
 
-/** Settings has no source photo. Use the bundled CC0 teaching plate ONLY here.
- * Never offer a sample as a substitute for an unavailable editor/export image.
- * It lives for the expanded row only; no gallery permission, EXIF or engine. */
+/** Settings and the library batch picker have no single source photo. The labelled
+ * CC0 plate is only a contact proof: no gallery permission, EXIF, engine or output
+ * file. Never use it to stand in for a missing photo in the single-image editor. */
 @Composable
-internal fun DefaultFrameProof(spec: FrameSpec, onChange: (FrameSpec) -> Unit) {
+internal fun SampleFrameControls(spec: FrameSpec, onChange: ((FrameSpec) -> Unit)?) {
     val resources = LocalResources.current
     val dispatchers = rememberAppDispatchers()
     val plate by produceState<Bitmap?>(null, resources) {
@@ -91,8 +91,10 @@ internal fun DefaultFrameProof(spec: FrameSpec, onChange: (FrameSpec) -> Unit) {
             )
         }
     }
-    Spacer(Modifier.height(12.dp))
-    FrameControls(spec, onChange, preview = plate, frameless = false)
+    if (onChange != null) {
+        Spacer(Modifier.height(12.dp))
+        FrameControls(spec, onChange, preview = plate, frameless = false)
+    }
 }
 
 /** Resize once per preview, not once per frame style, colour or finger movement.

@@ -170,7 +170,7 @@
     <string name="tool_export_border_none">无</string>
     <string name="tool_export_border_print">白边相纸</string>
     <string name="tool_export_border_filed">黑边</string>
-    <string name="tool_export_border_135">35 毫米胶片条</string>
+    <string name="tool_export_border_135">35 mm 胶片</string>
     <string name="tool_export_border_120">中画幅胶卷</string>
     <string name="tool_export_file_name_tokens">使用 {name}、{film}、{print}、{date} 或 {time} 填入照片名称、胶片与相纸型号或导出时间。</string>
     <string name="tool_export_sharpen">输出锐化</string>
