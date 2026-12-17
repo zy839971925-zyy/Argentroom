@@ -164,7 +164,14 @@ internal fun SpMaterialList(
         val sheet = canGrid && memory.contactSheet
         val count = if (sheet) columns else 1
         val stacked = !sheet && width < 190.dp + 104.dp * scale
-        val artWidth = if (sheet) (width - gap * (count - 1)) / count - 16.dp else 112.dp
+        // At 320 dp / large text the picture used to crowd the first
+        // LAB card until its white balance disappeared below the fold.
+        // Give the two short label lines priority over the artwork.
+        val artWidth = when {
+            sheet -> (width - gap * (count - 1)) / count - 16.dp
+            stacked -> (width - 16.dp - gap - 92.dp * scale).coerceIn(72.dp, 112.dp)
+            else -> 112.dp
+        }
 
         // Opening on DI or direct scan should reveal that workflow, not the dormant paper.
         // A search starts from the top. An ordinary tap never scrolls the image away.
@@ -449,7 +456,7 @@ private fun MaterialTile(
         // The LAB cover already identifies the section. Keep the grade and
         // material on separate lines rather than breaking a word in the
         // middle. TalkBack still receives the full localized description.
-        val grade = if (sheet && enabled && stock?.isExperimental == true) stock.evidence() else null
+        val grade = if ((sheet || stacked) && enabled && stock?.isExperimental == true) stock.evidence() else null
         if (grade != null && stock != null) {
             val medium = listOfNotNull(stock.mediumLabel(item.entry), stock.balanceLabel(item.entry))
             Text(grade, style = SpDesign.help, color = SpStyle.accent)
@@ -483,7 +490,7 @@ private fun MaterialTile(
                     ) { title() }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         cover()
-                        Box(Modifier.weight(1f)) { details() }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { details() }
                     }
                 }
                 else -> Row(

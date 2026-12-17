@@ -613,6 +613,8 @@ private fun SpCameraContent(
         }
         CameraBench(
             index = acceptedIndex, square = square, reduce = reduceMotion,
+            filmEv = exposureEv.takeIf { resumed && streaming && !issue && !noLens },
+            dragging = draggingEv,
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .then(if (reviewing) Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { } else Modifier),
             back = {

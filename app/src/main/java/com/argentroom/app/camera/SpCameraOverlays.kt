@@ -26,7 +26,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -36,13 +35,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,12 +49,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +84,10 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 @Composable
@@ -150,6 +158,55 @@ internal fun BoxScope.LevelOverlay(rotation: Float) {
     }
 }
 
+// PreviewView supplies physical (left, top) pixels, independent of the
+// interface language. These two overlays are children of a *centred* Box.
+// Anchor to the physical top left before applying any absolute offset.
+private fun Float.fitInside(length: Int, margin: Float): Float =
+    if (length < 2f * margin) length * .5f else coerceIn(margin, length - margin)
+
+/** Position the actual measured label, including its rotated footprint.
+ * A fixed offset crops long translations and tall type near the corners. */
+private fun Modifier.focusLabel(point: Offset, frame: IntSize, rotation: Float) = layout { measurable, constraints ->
+    val text = measurable.measure(constraints)
+    val r = Math.toRadians(rotation.toDouble())
+    val c = abs(cos(r)).toFloat()
+    val s = abs(sin(r)).toFloat()
+    val halfW = .5f * (text.width * c + text.height * s)
+    val halfH = .5f * (text.height * c + text.width * s)
+    val pad = 2.dp.toPx()
+    val arm = 37.dp.toPx() + halfH
+    val x = point.x.fitInside(frame.width, halfW + pad)
+    val below = point.y - arm < halfH + pad && point.y < frame.height * .5f
+    val y = (point.y + if (below) arm else -arm).fitInside(frame.height, halfH + pad)
+    layout(text.width, text.height) {
+        text.place((x - text.width * .5f).roundToInt(), (y - text.height * .5f).roundToInt())
+    }
+}
+
+/** Four separated brackets while seeking. A confirmed hold closes them.
+ * The dark keyline keeps the amber readable against a bright subject. */
+private fun Modifier.splitReticle(tint: Color, locked: Boolean) = drawWithCache {
+    val hair = 1.5.dp.toPx().coerceAtLeast(1f)
+    val inset = hair
+    val leg = if (locked) size.minDimension * .5f else 12.dp.toPx()
+    val marks = Path()
+    for (i in 0..3) {
+        val left = i == 0 || i == 3
+        val top = i < 2
+        val x = if (left) inset else size.width - inset
+        val y = if (top) inset else size.height - inset
+        marks.moveTo(if (left) leg else size.width - leg, y)
+        marks.lineTo(x, y)
+        marks.lineTo(x, if (top) leg else size.height - leg)
+    }
+    val contrast = Stroke(width = hair * 2f)
+    val index = Stroke(width = hair)
+    onDrawBehind {
+        drawPath(marks, SpStyle.ink.copy(alpha = .54f), style = contrast)
+        drawPath(marks, tint, style = index)
+    }
+}
+
 @Composable
 internal fun BoxScope.FocusOverlay(
     point: Offset?,
@@ -162,18 +219,21 @@ internal fun BoxScope.FocusOverlay(
     reduceMotion: Boolean,
 ) {
     val tap = point ?: return
+    if (frame.width <= 0 || frame.height <= 0 || !tap.x.isFinite() || !tap.y.isFinite()) return
     val locked = reading == FocusReading.HELD
     val density = LocalDensity.current
-    // Clamp only the overlay; the metering request uses the original point.
-    fun Float.fit(bound: Int, margin: Float): Float =
-        if (bound < 2f * margin) bound * .5f else coerceIn(margin, bound - margin)
-    val p = with(density) { Offset(tap.x.fit(frame.width, 49.dp.toPx()), tap.y.fit(frame.height, 34.dp.toPx())) }
+    // Clamp only the visible index, never CameraX's original metering point.
+    val margin = with(density) { 30.dp.toPx() }
+    val p = Offset(tap.x.fitInside(frame.width, margin), tap.y.fitInside(frame.height, margin))
+    val room = min(min(p.x, frame.width - p.x), min(p.y, frame.height - p.y))
+    val amplitude = (room / margin).coerceIn(1f, 1.25f)
     val pulse = remember { Animatable(1f) }
     var dim by remember { mutableStateOf(false) }
-    LaunchedEffect(tick) {
+    LaunchedEffect(tick, reduceMotion) {
         dim = false
-        if (!reduceMotion) {
-            pulse.snapTo(1.28f)
+        if (reduceMotion) pulse.snapTo(1f)
+        else {
+            pulse.snapTo(1.25f)
             pulse.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 600f))
         }
         delay(2600)
@@ -188,20 +248,27 @@ internal fun BoxScope.FocusOverlay(
     }
     Box(
         Modifier
-            .offset { IntOffset((p.x - boxPx / 2f).toInt(), (p.y - boxPx / 2f).toInt()) }
+            .align(AbsoluteAlignment.TopLeft)
+            .absoluteOffset { IntOffset((p.x - boxPx / 2f).roundToInt(), (p.y - boxPx / 2f).roundToInt()) }
             .size(56.dp)
-            .graphicsLayer { scaleX = pulse.value; scaleY = pulse.value; this.alpha = alpha }
-            .border(1.5.dp, tint, RoundedCornerShape(5.dp)),
+            .graphicsLayer {
+                scaleX = if (reduceMotion) 1f else min(amplitude, pulse.value)
+                scaleY = scaleX
+                this.alpha = alpha
+            }
+            .splitReticle(tint, locked),
     ) {
-        if (!locked) {
-            // The sun handle rides the exposure (MobileCameraView: offset = -ev / travel * 22).
+        if (!locked && frame.width >= 2f * boxPx) {
+            // The sun handle rides the actual film EV. Swing to the inside
+            // of the gate near its right edge, even in an RTL interface.
+            val left = p.x > frame.width - boxPx * 1.1f
             val travel = if (ev >= 0f) SpCameraDevelop.EV_MAX else -SpCameraDevelop.EV_MIN
             val offsetDp = (-(ev / travel) * 22f).dp
             SpCamGlyphIcon(
                 SpCamGlyph.SUN, SpStyle.accent,
                 Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset { with(density) { IntOffset(18.dp.roundToPx(), offsetDp.roundToPx()) } }
+                    .align(if (left) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
+                    .absoluteOffset { IntOffset(if (left) -18.dp.roundToPx() else 18.dp.roundToPx(), offsetDp.roundToPx()) }
                     .size(12.dp),
             )
         }
@@ -216,11 +283,8 @@ internal fun BoxScope.FocusOverlay(
     if (badge != null) {
         Row(
             Modifier
-                .offset {
-                    val dy = if (p.y < 64.dp.toPx()) boxPx * .58f else -boxPx * .5f - 29.dp.toPx()
-                    IntOffset((p.x - 70.dp.toPx()).coerceIn(0f, (frame.width - 144.dp.toPx()).coerceAtLeast(0f)).toInt(),
-                        (p.y + dy).coerceIn(0f, (frame.height - 26.dp.toPx()).coerceAtLeast(0f)).toInt())
-                }
+                .align(AbsoluteAlignment.TopLeft)
+                .focusLabel(p, frame, rotation)
                 .widthIn(max = 144.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }
                 .rotate(rotation)

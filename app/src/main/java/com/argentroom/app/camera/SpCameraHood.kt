@@ -45,7 +45,6 @@ import com.argentroom.app.silverphase.spClickable
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.sin
 
 internal val HOOD_RAIL = 11.dp
@@ -57,13 +56,7 @@ internal fun gateAspect(landscape: Boolean, square: Boolean): Float =
  * colour mask over the subject. Precompute the geometry and metal ramps only
  * when the available area or gate changes, never on each preview frame. */
 internal fun Modifier.foldHood(landscape: Boolean, square: Boolean): Modifier = drawWithCache {
-    val w = size.width
-    val h = size.height
-    val rim = HOOD_RAIL.toPx()
-    val a = gateAspect(landscape, square)
-    val fw = min((w - 2f * rim), (h - 2f * rim) * a).coerceAtLeast(0f)
-    val fh = fw / a
-    val gate = Rect((w - fw) * .5f, (h - fh) * .5f, (w + fw) * .5f, (h + fh) * .5f)
+    val gate = hoodGate(size, HOOD_RAIL.toPx(), landscape, square)
     val mouth = gate.inflate(4.dp.toPx())
     val lip = Rect(Offset.Zero, size).deflate(1.dp.toPx())
     val pts = listOf(lip.topLeft, lip.topRight, lip.bottomRight, lip.bottomLeft)
@@ -90,6 +83,22 @@ internal fun Modifier.foldHood(landscape: Boolean, square: Boolean): Modifier = 
             1f to SpStyle.ink, start = from, end = into,
         )
     }
+    // A narrow grazing key and a broad reflection from the left
+    // describe each fold. Vary them along the plate, not just through
+    // depth. Both live entirely outside the subject.
+    val faces = List(4) { i ->
+        val j = (i + 1) % 4
+        val strength = if (i == 0 || i == 3) 1f else .62f
+        val key = SpStyle.primary.copy(alpha = .115f * strength)
+        val fill = SpStyle.primary.copy(alpha = .046f * strength)
+        val dark = SpStyle.ink.copy(alpha = .49f)
+        val clear = SpStyle.ink.copy(alpha = 0f)
+        Brush.linearGradient(
+            0f to dark, .035f to clear, .12f to key, .31f to fill,
+            .48f to clear, .76f to dark, .945f to fill, 1f to dark,
+            start = if (i < 2) pts[i] else pts[j], end = if (i < 2) pts[j] else pts[i],
+        )
+    }
     val bright = SpStyle.primary.copy(alpha = .24f)
     val low = SpStyle.primary.copy(alpha = .045f)
     val chamfer = Brush.linearGradient(
@@ -99,15 +108,20 @@ internal fun Modifier.foldHood(landscape: Boolean, square: Boolean): Modifier = 
     val stroke = Stroke(line)
     val length = 11.dp.toPx()
     val etch = gate.inflate(2.dp.toPx())
+    val bevel = mouth.inflate(2.dp.toPx())
+    val seat = lip.deflate(1.75.dp.toPx())
     val mark = listOf(etch.topLeft, etch.topRight, etch.bottomRight, etch.bottomLeft)
     onDrawBehind {
         drawRect(SpStyle.ink)
-        if (fw < 2f || fh < 2f) return@onDrawBehind
+        if (gate.width < 2f || gate.height < 2f) return@onDrawBehind
         walls.forEachIndexed { i, (path, paint) ->
             drawPath(path, paint)
+            drawPath(path, faces[i])
             drawLine(SpStyle.ink.copy(alpha = .75f), pts[i], corners[i], line)
         }
+        drawRect(SpStyle.ink.copy(alpha = .70f), seat.topLeft, seat.size, style = stroke)
         drawRect(chamfer, lip.topLeft, lip.size, style = stroke)
+        drawRect(SpStyle.ink, bevel.topLeft, bevel.size, style = stroke)
         drawRect(chamfer, mouth.topLeft, mouth.size, style = stroke)
         mark.forEachIndexed { i, corner ->
             val color = if (i == 0) SpStyle.accent else SpStyle.primary.copy(alpha = .53f)

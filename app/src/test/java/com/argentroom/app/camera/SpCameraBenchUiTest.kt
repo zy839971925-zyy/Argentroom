@@ -98,7 +98,7 @@ class SpCameraBenchUiTest {
                             developed = if (printReady) photo else null,
                         )
                         CameraBench(
-                            index = shots.toLong(), square = square, reduce = true,
+                            index = shots.toLong(), square = square, reduce = true, filmEv = film,
                             modifier = Modifier.fillMaxSize().then(if (reviewing) Modifier.clearAndSetSemantics { } else Modifier),
                             back = {
                                 SpRoundGlass {

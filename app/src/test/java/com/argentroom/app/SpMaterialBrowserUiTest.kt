@@ -440,6 +440,13 @@ class SpMaterialBrowserUiTest {
         tile("lab_altitude_d").assertIsDisplayed()
             .assert(hasContentDescription(app.getString(R.string.lab_grade_c), substring = true))
             .assert(hasContentDescription(app.getString(R.string.sp_daylight), substring = true))
+        // This assertion deliberately precedes a tap or any scroll: a partly
+        // visible tile passes assertIsDisplayed() even with the grade cut off.
+        val first = tile("lab_altitude_d").fetchSemanticsNode()
+        assertTrue(
+            "First LAB card clipped at $name: ${first.boundsInRoot} vs ${first.size}",
+            first.boundsInRoot.height + 1f >= first.size.height,
+        )
         compose.runOnIdle {
             assertEquals(SpStage.DEVELOPMENT, cursor.value)
             assertEquals(false, materials.value)
