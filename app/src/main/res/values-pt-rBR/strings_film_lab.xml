@@ -65,4 +65,6 @@
     <string name="lab_filmic_inactive">Em pausa · requer saída sRGB com codificação.</string>
     <string name="lab_lc_recipe">Provia 100F · não oficial · sRGB de 8 bits</string>
     <string name="lab_remove_lc">Remover estilo Leica</string>
+    <string name="export_lc_applied">Estilo Leica · Processamento em sRGB de 8 bits</string>
+    <string name="export_lc_skipped">O estilo Leica não se aplica a esta saída. A predefinição é mantida.</string>
 </resources>

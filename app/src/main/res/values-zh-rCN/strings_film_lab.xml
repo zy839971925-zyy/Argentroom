@@ -61,4 +61,6 @@
     <string name="lab_filmic_inactive">已暂停 · 仅在输出为 sRGB 且开启编码时生效。</string>
     <string name="lab_lc_recipe">Provia 100F · 非官方仿色 · 8 位 sRGB</string>
     <string name="lab_remove_lc">移除徕卡仿色</string>
+    <string name="export_lc_applied">徕卡仿色 · 按 8 位 sRGB 处理色调</string>
+    <string name="export_lc_skipped">此输出不套用徕卡仿色，预设仍保留。</string>
 </resources>

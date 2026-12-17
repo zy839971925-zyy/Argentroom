@@ -63,4 +63,6 @@
     <string name="lab_filmic_inactive">일시 중지 · sRGB 출력과 인코딩이 필요합니다.</string>
     <string name="lab_lc_recipe">Provia 100F · 비공식 · 8비트 sRGB</string>
     <string name="lab_remove_lc">라이카 스타일 해제</string>
+    <string name="export_lc_applied">라이카풍 · 8비트 sRGB 색상 처리</string>
+    <string name="export_lc_skipped">이 출력에는 라이카풍 색상이 적용되지 않습니다. 프리셋은 유지됩니다.</string>
 </resources>

@@ -175,6 +175,7 @@ internal fun EditorExportSheetHost(
             colorSpace = state.outputColorSpace,
             onColorSpaceChange = { state.outputColorSpace = it },
             cctf = state.savingCctfEncoding,
+            filmicLc = state.filmicLc,
             onCctfChange = { state.savingCctfEncoding = it },
             keepGps = exportUi.keepGps,
             onKeepGpsChange = { exportVm.onAction(ExportAction.SetKeepGps(it)) },

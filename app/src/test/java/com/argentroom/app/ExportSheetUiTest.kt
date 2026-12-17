@@ -1,8 +1,14 @@
 package com.argentroom.app
 
 import com.argentroom.app.export.*
+import com.argentroom.app.look.LcPreset
+import com.argentroom.app.look.ParamsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
@@ -74,6 +80,88 @@ class ExportSheetUiTest {
         }
         compose.waitForIdle()
         return calls
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w360dp-h720dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun lcStatusTracksTheActualTransferAndNotTheContainerOrGradeRequestAlone() {
+        val state = ParamsState().apply {
+            filmProfile = LcPreset.BASE
+            scanFilm = true
+            outputColorSpace = ColorSpace.SRGB
+            savingCctfEncoding = true
+        }
+        val options = mutableStateOf(jpeg)
+        val count = mutableStateOf<Int?>(null)
+        compose.setContent {
+            MaterialTheme {
+                ExportSheet(
+                    options = options.value,
+                    onOptionsChange = { options.value = it },
+                    colorSpace = state.outputColorSpace,
+                    onColorSpaceChange = { state.outputColorSpace = it },
+                    cctf = state.savingCctfEncoding,
+                    onCctfChange = { state.savingCctfEncoding = it },
+                    keepGps = false,
+                    onKeepGpsChange = { error("GPS change") },
+                    onDismiss = { error("Unexpected dismissal") },
+                    onExport = { error("Unexpected save") },
+                    filmicLc = state.filmicLc,
+                    photoCount = count.value,
+                    inSheet = false,
+                )
+            }
+        }
+        val applied = compose.onNodeWithText(str(R.string.export_lc_applied))
+        val skipped = compose.onNodeWithText(str(R.string.export_lc_skipped))
+        fun space(from: Int, to: Int) {
+            compose.onNodeWithText(str(from)).performScrollTo().performClick()
+            compose.onNodeWithText(str(to)).performClick()
+        }
+        fun flipEncoding() {
+            compose.onNodeWithText(str(R.string.tool_export_cctf)).performScrollTo().performClick()
+        }
+        applied.assertDoesNotExist()
+        skipped.assertDoesNotExist()
+        val original = compose.runOnIdle { state.filmicLc = true; state.snapshot() }
+        applied.assertIsDisplayed()
+        skipped.assertDoesNotExist()
+        space(R.string.tool_color_space_srgb, R.string.tool_color_space_rec2020)
+        skipped.performScrollTo().assertIsDisplayed()
+        applied.assertDoesNotExist()
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val dir = java.io.File("build/reports/desk-proofs").apply { mkdirs() }
+            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+            dir.resolve("export-lc-skipped.png").outputStream().use {
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(true, LcPreset.selected(state))
+            assertEquals(ColorSpace.REC2020, state.outputColorSpace)
+        }
+        space(R.string.tool_color_space_rec2020, R.string.tool_color_space_srgb)
+        applied.performScrollTo().assertIsDisplayed()
+        flipEncoding()
+        skipped.performScrollTo().assertIsDisplayed()
+        flipEncoding()
+        for (format in listOf(ExportFormat.PNG16, ExportFormat.TIFF, ExportFormat.TIFF32F)) {
+            compose.runOnIdle { options.value = jpeg.copy(format = format) }
+            applied.performScrollTo().assertIsDisplayed()
+            skipped.assertDoesNotExist()
+        }
+        compose.runOnIdle { options.value = jpeg.copy(format = ExportFormat.SCENE_LINEAR_TIFF) }
+        skipped.performScrollTo().assertIsDisplayed()
+        applied.assertDoesNotExist()
+        compose.runOnIdle { options.value = jpeg }
+        applied.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(original, state.snapshot())
+            count.value = 2 // Library exports per-photo edits, not the editor's recipe
+        }
+        applied.assertDoesNotExist()
+        skipped.assertDoesNotExist()
     }
 
     @Test fun exportButtonExports() {

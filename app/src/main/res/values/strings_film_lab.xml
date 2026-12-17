@@ -63,4 +63,6 @@
     <string name="lab_filmic_inactive">Paused · needs sRGB with output encoding on.</string>
     <string name="lab_lc_recipe">Provia 100F · unofficial · 8-bit sRGB</string>
     <string name="lab_remove_lc">Remove Leica style</string>
+    <string name="export_lc_applied">Leica-style grade · 8-bit sRGB processing</string>
+    <string name="export_lc_skipped">Leica-style grade omitted for this output. Preset kept.</string>
 </resources>

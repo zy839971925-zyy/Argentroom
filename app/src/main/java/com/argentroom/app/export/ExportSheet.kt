@@ -66,7 +66,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -123,6 +125,8 @@ fun ExportSheet(
     /** False draws the same body on a plain surface: for previews and screenshot tests (#456). */
     inSheet: Boolean = true,
     globalFrame: FrameSpec? = null,
+    /** Grade request, not just the preset card: restored edits can use LC with other stocks. */
+    filmicLc: Boolean = false,
 ) {
     var savingPreset by remember { mutableStateOf(false) }
     var managingPresets by remember { mutableStateOf(false) }
@@ -191,6 +195,16 @@ fun ExportSheet(
                     stringResource(R.string.library_export_own_edits),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (filmicLc) {
+                // Scene-linear exports bypass the entire grade. Encoded sRGB still runs it
+                // in a 16/32-bit container; do not infer the grade from the file depth.
+                val usesLc = !isSceneLinear && FilmicLcStandard.supports(colorSpace, cctf)
+                Text(
+                    stringResource(if (usesLc) R.string.export_lc_applied else R.string.export_lc_skipped),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (usesLc) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             // --- Actions ---

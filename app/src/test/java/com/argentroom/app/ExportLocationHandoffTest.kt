@@ -20,7 +20,10 @@ import com.argentroom.app.editor.EditorExportPhase
 import com.argentroom.app.editor.EditorExportState
 import com.argentroom.app.export.*
 import com.argentroom.engine.ColorSpace
+import com.argentroom.engine.SimResult
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -109,6 +112,88 @@ class ExportLocationHandoffTest {
     }
 
     private fun digest(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+
+    // Exact scan values (float32) from the native engine, not an oracle for film accuracy.
+    // 96×64 direct Provia 100F, Fast; eight 12-px columns of linear ProPhoto RGB:
+    // (6,6,6) (36,36,36) (100,100,100) (70,39,18) (16,42,20) (20,35,52)
+    // (38,21,29) (60,53,22) / 100. halo_profile with auto, spatial effects, EDR,
+    // grain, unsharp, glare and scanner blur off; vary only encoded output space.
+    private fun transparency(space: ColorSpace): SimResult {
+        val colors = when (space) {
+            ColorSpace.SRGB -> floatArrayOf(
+                0.206700042f, 0.20394595f, 0.207076997f,
+                0.675793529f, 0.669472337f, 0.667510808f,
+                0.873456001f, 0.873146594f, 0.872798741f,
+                0.854354799f, 0.700733602f, 0.518378377f,
+                0.273741782f, 0.586888492f, 0.478118032f,
+                0.316235602f, 0.586539805f, 0.679938257f,
+                0.725883484f, 0.550202847f, 0.605133653f,
+                0.825722575f, 0.762197196f, 0.567348719f,
+            )
+            ColorSpace.REC2020 -> floatArrayOf(
+                0.143957019f, 0.142288402f, 0.144932479f,
+                0.637593031f, 0.633744001f, 0.63149929f,
+                0.858212113f, 0.857960284f, 0.857616901f,
+                0.772431791f, 0.678776801f, 0.498595476f,
+                0.364122003f, 0.526145458f, 0.435758084f,
+                0.39498359f, 0.52970618f, 0.631991386f,
+                0.633212268f, 0.520233154f, 0.560801864f,
+                0.772585869f, 0.738053322f, 0.550367057f,
+            )
+            else -> error("No captured strip for $space")
+        }
+        val data = ByteBuffer.allocateDirect(96 * 64 * 12).order(ByteOrder.nativeOrder())
+        val pixels = data.asFloatBuffer()
+        repeat(96 * 64) { pixels.put(colors, (it % 96 / 12) * 3, 3) }
+        return SimResult.fromExternalBuffer(data, 96, 64, space) {}
+    }
+
+    @Test fun lcIsVisibleInTheSrgbJpegButNotBakedIntoOtherSpaces() = runBlocking {
+        val rows = Rows(app, tmp.newFolder())
+        val options = ExportOptions(ExportFormat.JPEG, 95, ExportSize.FULL, 0, "proof")
+        suspend fun jpeg(space: ColorSpace, lc: Boolean): IntArray {
+            val output = options.outputDescriptor(space, true, 35)
+            val bitmap = transparency(space).use {
+                simResultToBitmapGradedForExport(
+                    it, requireNotNull(output.engineCctfEncoding), 0f, 0f, 0f,
+                    emptyList(), ProcessDispatchers.default, filmicLc = lc,
+                )
+            }
+            val uri = try {
+                saveToGallery(app, bitmap, output, displayName = "proof")
+            } finally {
+                bitmap.recycle()
+            }
+            val row = rows.media.getValue(uri)
+            assertFalse(row.pending)
+            assertEquals("image/jpeg", row.mime)
+            val info = BitmapFactory.Options()
+            val decoded = checkNotNull(BitmapFactory.decodeFile(row.file.path, info))
+            return try {
+                assertEquals(row.mime, info.outMimeType)
+                assertEquals(96, decoded.width)
+                assertEquals(64, decoded.height)
+                IntArray(96 * 64).also { decoded.getPixels(it, 0, 96, 0, 0, 96, 64) }
+            } finally {
+                decoded.recycle()
+            }
+        }
+        val plain = jpeg(ColorSpace.SRGB, false)
+        val lc = jpeg(ColorSpace.SRGB, true)
+        assertTrue(plain.indices.count { plain[it] != lc[it] } > plain.size / 2)
+        assertArrayEquals(jpeg(ColorSpace.REC2020, false), jpeg(ColorSpace.REC2020, true))
+        assertArrayEquals(lc, jpeg(ColorSpace.SRGB, true))
+        // Archive encoders read the float buffer directly. Same LC rule, no JPEG packing.
+        suspend fun samples(space: ColorSpace, lc: Boolean) = transparency(space).use {
+            val output = options.copy(format = ExportFormat.PNG16).outputDescriptor(space, true, 35)
+            it.withExportGrade(
+                requireNotNull(output.engineCctfEncoding), 0f, 0f, 0f,
+                emptyList(), ProcessDispatchers.default, filmicLc = lc,
+            ) { data -> ByteArray(data.remaining()).also { dst -> data.duplicate().get(dst) } }
+        }
+        assertFalse(samples(ColorSpace.SRGB, false).contentEquals(samples(ColorSpace.SRGB, true)))
+        assertArrayEquals(samples(ColorSpace.REC2020, false), samples(ColorSpace.REC2020, true))
+    }
 
     @Test fun editorOptOutThenFormatSwitchSharesOnlyNewBytes() = runHandoff(global = false)
     @Test fun globalOptOutRetiresAnOtherwiseReusableGpsFile() = runHandoff(global = true)
