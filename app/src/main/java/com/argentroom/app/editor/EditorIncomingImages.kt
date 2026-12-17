@@ -8,6 +8,7 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
+import com.argentroom.app.camera.SpCameraStorage
 import com.argentroom.app.source.*
 import com.argentroom.app.ui.*
 import android.content.Context
@@ -136,6 +137,9 @@ internal fun prepareIncomingImage(
 ): SharedSourceCopies.Imported {
     val metadata = readSourceMetadata(app.contentResolver, incoming)
     val needsCopy = isCurrent() && metadata.kind.isStill && !preferOriginal &&
+        // Camera development saves the sidecar under the retained original's exact URI.
+        // A byte-identical temporary copy would reopen under a different recipe key.
+        !SpCameraStorage.isRetainedOriginal(app, incoming) &&
         !AlbumImports.isCopy(app, incoming.toString()) &&
         !SharedSourceCopies.isCopy(app, incoming.toString()) &&
         !PhoneGallery.isReadable(app, incoming.toString()) &&
