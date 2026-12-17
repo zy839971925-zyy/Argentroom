@@ -23,6 +23,79 @@ userspace cannot load these libraries. Neither a debug build nor Build's
 test-signed, optimized ARM64 artifact is an in-place upgrade for the
 published app. Do not uninstall the production app as a workaround.
 
+## Offline ARM64 preflight before signing
+
+**仅检查下一版的未签名包。** 它不能安装，不证明已用正式证书签名，也不验证
+覆盖安装或手机速度。不要卸载现有版本。发布仍需走下方完整流程。
+
+Use a clean, credential-free checkout with JDK 21, Android SDK and cached
+Gradle dependencies. Run in a **new shell** from the repository root.
+This rebuilds the release variant without any signing material, not debug.
+It is safe to keep a production installation on your phone: the commands
+never contact it. A single worker prevents lint and R8 from competing
+for memory on small hosts; the same release tasks still have to pass.
+
+```sh
+set -eu
+test ! -e keystore.properties
+./gradlew --offline --max-workers=1 -Pspk.abis=arm64-v8a :app:assembleRelease
+```
+
+Inspect the exact output just built. Here `--optimized` selects the
+**test-only** ARM64 inventory check; it is not a release approval. The
+application ID and version must match Gradle. The native checks examine
+each library's architecture and page alignment. The DEX check looks for
+classes and members that JNI needs *after* R8 has run.
+
+```sh
+set -eu
+bt="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0"
+apk=app/build/outputs/apk/release/app-release-unsigned.apk
+test -s "$apk"
+test -s app/build/outputs/mapping/release/mapping.txt
+test -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+sha256sum "$apk"
+python3 tools/release/check_candidate.py --optimized --apk "$apk" --aapt "$bt/aapt2"
+"$bt/zipalign" -c -P 16 4 "$apk"
+python3 - "$apk" <<'PY'
+from pathlib import Path
+import struct, sys, zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as z:
+    names = z.namelist()
+    if len(names) != len(set(names)) or z.testzip() is not None:
+        sys.exit("Duplicate path or invalid CRC")
+    for name in sorted(n for n in names if n.endswith(".so")):
+        data = z.read(name)
+        if not (name.startswith("lib/arm64-v8a/") and
+                data[:6] == b"\x7fELF\x02\x01" and data[18:20] == b"\xb7\0"):
+            sys.exit("Expected ARM64 ELF: " + name)
+        start = struct.unpack_from("<Q", data, 32)[0]
+        size, count = struct.unpack_from("<HH", data, 54)
+        loads = [struct.unpack_from("<IIQQQQQQ", data, start + i * size)
+                 for i in range(count)]
+        loads = [p for p in loads if p[0] == 1]
+        if not loads or any(p[7] < 16384 or p[7] & (p[7] - 1) or
+                            (p[2] - p[3]) % p[7] for p in loads):
+            sys.exit("Unexpected PT_LOAD alignment: " + name)
+        print(name, min(p[7] for p in loads))
+    for module in ("app", "engine/spektra-core", "lib/libraw"):
+        root = Path(module, "src/main/assets")
+        sources = [p for p in root.rglob("*") if p.is_file()]
+        if not sources:
+            sys.exit("No assets in " + module)
+        for p in sources:
+            if z.read("assets/" + p.relative_to(root).as_posix()) != p.read_bytes():
+                sys.exit("Asset mismatch: " + str(p))
+        print(module, len(sources), "unchanged assets")
+PY
+bash tools/r8_check/check_release_dex.sh "$apk" "$bt"
+```
+
+Record the source revision, APK hash, logs, symbols and mapping together.
+Signing changes the bytes. Never reuse this hash, swap in this APK for
+the signed device gate, or use the test-only ABI switch for publication.
+
 ## Reproduce from the source root
 
 Use a configured Android build host matching the [release workflow](../.github/workflows/release.yml).
