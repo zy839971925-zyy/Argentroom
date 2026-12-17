@@ -152,9 +152,9 @@ fun MasksSection(
         // --- Shape (radial: position / size / feather) ---
         val comp = adj.mask.components.firstOrNull()
         val radial = comp?.shape as? MaskComponent.Radial
-        if (comp != null && radial != null) {
+        if (radial != null) {
             fun setShape(r: MaskComponent.Radial) =
-                set(adj.copy(mask = adj.mask.copy(components = listOf(comp.copy(shape = r)))))
+                set(adj.copy(mask = adj.mask.withPrimaryShape(r)))
             EnhancedSlider(stringResource(R.string.tool_masks_position_x), radial.cx, 0f..1f,
                 { setShape(radial.copy(cx = it)) }, step = 0.01f, decimals = 2, default = 0.5f)
             EnhancedSlider(stringResource(R.string.tool_masks_position_y), radial.cy, 0f..1f,
@@ -169,9 +169,9 @@ fun MasksSection(
 
         // --- Shape (gradient: the two endpoints the ramp runs between) ---
         val linear = comp?.shape as? MaskComponent.Linear
-        if (comp != null && linear != null) {
+        if (linear != null) {
             fun setShape(l: MaskComponent.Linear) =
-                set(adj.copy(mask = adj.mask.copy(components = listOf(comp.copy(shape = l)))))
+                set(adj.copy(mask = adj.mask.withPrimaryShape(l)))
             Text(
                 stringResource(R.string.tool_masks_gradient_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -190,10 +190,9 @@ fun MasksSection(
         }
 
         // --- Skin (AI): which skin, and how the selection edge sits ---
-        val skinComp = adj.mask.components.firstOrNull()
-        if (skinComp != null && skin != null) {
+        if (skin != null) {
             fun setSkin(v: MaskComponent.Semantic) =
-                set(adj.copy(mask = adj.mask.copy(components = listOf(skinComp.copy(shape = v)))))
+                set(adj.copy(mask = adj.mask.withPrimaryShape(v)))
             fun toggle(cls: SemanticClass, on: Boolean) {
                 val next = if (on) skin.classes + cls else skin.classes - cls
                 // At least one kind of skin stays selected; an empty mask would look broken.

@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.argentroom.app.masks.BlendMode
 import com.argentroom.app.masks.BoundSemantic
 import com.argentroom.app.masks.Mask
 import com.argentroom.app.masks.MaskComponent
@@ -101,10 +100,7 @@ fun MaskGeometryOverlay(
     val handleRef = remember { mutableStateOf(MaskGesture.Handle.NONE) }
 
     fun confirm() {
-        val comps = mask.components
-        val updated = if (comps.isEmpty()) listOf(Mask.Component(BlendMode.ADD, shape))
-        else comps.toMutableList().also { it[0] = it[0].copy(shape = shape) }
-        onConfirm(mask.copy(components = updated))
+        onConfirm(mask.withPrimaryShape(shape))
     }
 
     Box(
