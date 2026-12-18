@@ -1,0 +1,165 @@
+# TEMPORARY validation branch only. No production environments or signing secrets.
+name: Argentroom one live Picker touch and first-save rehearsal
+on:
+  push:
+    branches: ["validation/v140-gallery-picker-one-touch"]
+permissions:
+  contents: read
+jobs:
+  gallery:
+    name: Real Android gallery journey (temporary key)
+    if: github.repository == 'zy839971925-zyy/Argentroom'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      JOBS: "2"
+      SPK_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the reviewed app and probe tree
+        env:
+          EXPECTED_PARENT: bd22225ea798de4fac5c82dbe6075ddac6b2c7b0
+          EXPECTED_TREE: 2900a84406c6b3d80564e8e3a6e3d0d36b9a0566
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_PARENT"
+          test "$(git rev-parse HEAD^{tree})" != "$EXPECTED_TREE"
+          test "$(git rev-parse "$EXPECTED_PARENT^{tree}")" = "$EXPECTED_TREE"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/v140-gallery-preflight.yml"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Exercise the shared non-device gallery oracles and negative controls
+        run: python3 -m unittest -v tools.ci.tests.test_gallery_save_probe tools.ci.tests.test_gallery_guest_readiness
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Verify the same SDK and Gradle wrapper
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-37.0" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+          echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14' gradle/wrapper/gradle-wrapper.properties
+      - name: Build the actual minified ARM64 APK, and its instrumentation
+        run: |
+          set -euo pipefail
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github :app:assembleRelease :app:assembleReleaseAndroidTest --stacktrace
+      - name: Prepare disposable app, upgrade fixture and exact probe
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/gallery-rehearsal"
+          mkdir -m 700 -- "$d"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
+            https://github.com/zy839971925-zyy/Argentroom/releases/download/v1.3.9/Argentroom-v1.3.9.apk -o "$d/public-previous.apk"
+          printf 'f96c8dead63137bbe3d7675b63500a8c8a33654733e5c8366a737da946ebb3d1  %s\n' "$d/public-previous.apk" | sha256sum -c -
+          "$bt/apksigner" verify "$d/public-previous.apk"
+          keytool -genkeypair -keystore "$d/disposable.p12" -storepass test-only-gallery -keypass test-only-gallery -alias RehearsalOnly \
+            -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable Argentroom Gallery Test, O=CI"
+          temp_sign() {
+            "$bt/zipalign" -f -P 16 4 "$1" "$d/aligned-$2"
+            "$bt/apksigner" sign --ks "$d/disposable.p12" --ks-key-alias RehearsalOnly \
+              --ks-pass pass:test-only-gallery --key-pass pass:test-only-gallery --out "$d/$2" "$d/aligned-$2"
+            "$bt/apksigner" verify "$d/$2"
+          }
+          temp_sign "$d/public-previous.apk" old.apk
+          temp_sign app/build/outputs/apk/release/app-release-unsigned.apk app.apk
+          temp_sign app/build/outputs/apk/androidTest/release/app-release-androidTest.apk gate.apk
+          cert="$("$bt/apksigner" verify --print-certs "$d/app.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          [[ "$cert" =~ ^[0-9a-f]{64}$ && "$cert" != 9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4 ]]
+          python3 - "$d" "$cert" <<'PY'
+          from pathlib import Path
+          import sys
+          d, cert = Path(sys.argv[1]), sys.argv[2]
+          src = Path("tools/ci/gallery_save_probe.py").read_text()
+          official = 'CERT = "9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4"'
+          assert src.count(official) == 1
+          (d / "gallery_probe_temporary_key.py").write_text(
+              src.replace(official, 'CERT = "' + cert + '"', 1)
+                 .replace("official signed APK on disposable API 35 emulator, not a phone",
+                          "temporary-key diagnostic on disposable API 35 emulator, not a release or a phone"))
+          PY
+          cat > "$d/drive.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          d="$RUNNER_TEMP/gallery-rehearsal"
+          out="build/gallery-rehearsal"
+          mkdir -p "$out"
+          capture_immersive_state() {
+            local state
+            state="$(timeout 5 adb shell settings get secure immersive_mode_confirmations | tr -d '\r')" || state=unavailable
+            case "$state" in
+              confirmed|null|unavailable) ;;
+              *) state=other ;;
+            esac
+            printf '%s=%s\n' "$1" "$state" >> "$out/fullscreen-confirmation-state.txt"
+          }
+          retain_platform_signal() {
+            local mode="$1"
+            shift
+            if ! timeout 10 "$@" 2>/dev/null | python3 tools/ci/gallery_platform_signals.py "$mode" > "$out/platform-$mode.json"; then
+              printf '{"capture":"unavailable"}\n' > "$out/platform-$mode.json"
+            fi
+          }
+          fail() {
+            local result=$?
+            capture_immersive_state after
+            timeout 25 adb logcat -d -v threadtime -s Spektra:I | grep -F 'export-entry ' > "$out/save-entry-events.txt" || true
+            # Only fixed event shapes and allowlisted enum values, never arbitrary logs.
+            timeout 20 adb logcat -d -v threadtime -s Spektra:I | grep -E 'Spektra +: export-journey (format=(JPEG|PNG|ULTRA_HDR|TIFF|PNG16|TIFF32F|SCENE_LINEAR_TIFF) event=queued|phase=(SETUP|DECODE|EXIF|SIMULATE|GRADE|ENCODE|PUBLISH|FINALIZE)|step=(setup|gpuBefore|identity|encodedLookup|flight|payloadRead|decode|metadata|simulate|hdrTap|payloadStore|grade|encodePublish|afterCommit|cleanup|gpuAfter) elapsedMs=[0-9]+|event=worker_outcome status=(success published=(true|false)|cancelled|failure category=(security|io|memory|linkage|state|argument|other)) elapsedMs=[0-9]+)$' > "$out/export-worker-events.txt" || true
+            if [ "$result" -ne 0 ]; then
+              retain_platform_signal events adb logcat -d -b events -v threadtime -s am_anr:I am_crash:I am_kill:I am_proc_died:I am_proc_start:I am_process_start_timeout:I
+              retain_platform_signal input adb logcat -d -b system -b main -v threadtime -s WindowManager:I
+              retain_platform_signal exits adb shell dumpsys activity exit-info com.argentroom.app
+              # Index only; never dump DropBox entry bodies or system traces.
+              retain_platform_signal dropbox adb shell dumpsys dropbox
+              retain_platform_signal windows adb shell dumpsys window displays
+              retain_platform_signal native adb logcat -d -v threadtime -s nativebridge:I NativeBridge:I native_bridge:I ndk_translation:I libndk_translation:I
+              timeout 35 adb logcat -d -v threadtime | grep -E 'ActivityTaskManager.*(START u0|Displayed)|UiAutomation|FATAL EXCEPTION|JNI DETECTED ERROR|ANR in com\.argentroom\.app|ImmersiveModeConfirm' > "$out/limited-activity-log.txt" || true
+            fi
+          }
+          trap fail EXIT
+          test -n "$ANDROID_SERIAL"
+          python3 tools/ci/gallery_guest_readiness.py boot --serial "$ANDROID_SERIAL" \
+            --evidence "$out/boot-readiness.json" --repair-known-setup-anr
+          adb install --no-streaming --abi arm64-v8a "$d/old.apk"
+          adb shell am start -W -n com.argentroom.app/.MainActivity > "$out/old-start.txt"
+          grep -F 'Status: ok' "$out/old-start.txt"
+          python3 tools/ci/gallery_guest_readiness.py previous --serial "$ANDROID_SERIAL" \
+            --evidence "$out/previous-readiness.json"
+          adb install --no-streaming --abi arm64-v8a -r "$d/app.apk"
+          adb install --no-streaming -r "$d/gate.apk"
+          capture_immersive_state before
+          python3 "$d/gallery_probe_temporary_key.py" --apk "$d/app.apk" --gate-apk "$d/gate.apk" \
+            --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" --evidence "$out" --capture-synthetic-modal
+          SH
+      - name: Enable KVM as in the release gate
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          adb start-server
+      - name: Run the exact same black-box checks
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -camera-back none -feature -Vulkan
+          script: bash "$RUNNER_TEMP/gallery-rehearsal/drive.sh"
+      - name: Retain the synthetic probe record, never the test APK or key
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gallery-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/gallery-rehearsal/
+          if-no-files-found: warn
+          retention-days: 3
