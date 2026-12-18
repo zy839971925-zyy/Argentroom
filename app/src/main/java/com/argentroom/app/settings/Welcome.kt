@@ -41,6 +41,7 @@ import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpOptionRail
+import com.argentroom.app.silverphase.spControlId
 import com.argentroom.app.ui.Darkroom
 import com.argentroom.app.ui.Dropdown
 import com.argentroom.app.ui.StudioBarContrast
@@ -210,7 +211,10 @@ internal fun WelcomeFlow(
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 48.dp)) {
+                    TextButton(
+                        onClick = onFinish,
+                        modifier = Modifier.heightIn(min = 48.dp).spControlId("ar_welcome_dismiss"),
+                    ) {
                         Text(stringResource(if (lesson == Lesson.EXPORT) R.string.sp_done else R.string.screen_welcome_skip))
                     }
                 }

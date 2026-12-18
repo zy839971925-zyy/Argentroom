@@ -61,7 +61,7 @@ internal fun LibraryFabMenu(
         }
     }
     val colors = MaterialTheme.colorScheme
-    val label = Modifier.semantics { contentDescription = title }
+    val label = Modifier.spControlId("ar_library_add").semantics { contentDescription = title }
     if (LocalStudioChrome.current.glass) {
         val press = remember { MutableInteractionSource() }
         val angle = animateFloatAsState(
@@ -122,7 +122,9 @@ internal fun LibraryFabMenu(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 SourceGroup(stringResource(R.string.library_sources_one)) {
-                    SourceChoice(R.string.editor_open_photo, SpectraIcons.OpenPhoto) { take(onOpenPhoto) }
+                    SourceChoice(
+                        R.string.editor_open_photo, SpectraIcons.OpenPhoto, controlId = "ar_library_open_photo",
+                    ) { take(onOpenPhoto) }
                     SourceChoice(R.string.editor_source_open_raw, SpectraIcons.ImportRaw) { take(onOpenRaw) }
                 }
                 SourceGroup(stringResource(R.string.library_sources_many, stringResource(R.string.album_imported))) {
@@ -158,11 +160,13 @@ private fun SourceGroup(caption: String, choices: @Composable ColumnScope.() -> 
 }
 
 @Composable
-private fun SourceChoice(@StringRes text: Int, icon: ImageVector, action: () -> Unit) {
+private fun SourceChoice(
+    @StringRes text: Int, icon: ImageVector, controlId: String? = null, action: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val press = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId(controlId)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = action)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

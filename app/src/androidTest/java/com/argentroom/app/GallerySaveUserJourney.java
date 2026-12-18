@@ -12,11 +12,13 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -44,6 +46,8 @@ public final class GallerySaveUserJourney {
     private final String systemPicker;
     private final UiAutomation ui;
     private final List<String> steps = new ArrayList<>();
+    private final Set<String> knownSelectors = new LinkedHashSet<>();
+    private String nextAction = "start";
     private GallerySaveUserJourney(Instrumentation i, String systemPicker) {
         this.instrument = i;
         this.context = i.getTargetContext();
@@ -68,7 +72,8 @@ public final class GallerySaveUserJourney {
         final String locale = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
         check("en".equals(locale), "Use a disposable English API 35 guest: " + locale);
         final AccessibilityServiceInfo config = ui.getServiceInfo();
-        config.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        config.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
         ui.setServiceInfo(config);
         final Set<Long> before = published();
         check(before.isEmpty(), "Existing app-owned gallery outputs; use a clean test guest");
@@ -82,16 +87,25 @@ public final class GallerySaveUserJourney {
             final String openLabel = label("editor_open_photo"), addLabel = label("library_sources_add");
             final String skipLabel = label("screen_welcome_skip"), geometryLabel = label("sp_stage_geometry");
             final String rotationLabel = label("tool_crop_rotate"), confirmLabel = label("tool_export_action");
-            final Predicate<AccessibilityNodeInfo> open = n -> text(n).equals(openLabel);
-            final Predicate<AccessibilityNodeInfo> add = n -> desc(n).equals(addLabel);
+            final Predicate<AccessibilityNodeInfo> open = n -> appId(n, "ar_library_open_photo")
+                    || text(n).equals(openLabel);
+            final Predicate<AccessibilityNodeInfo> add = n -> appId(n, "ar_library_add")
+                    || desc(n).equals(addLabel);
+            final Predicate<AccessibilityNodeInfo> skip = n -> appId(n, "ar_welcome_dismiss")
+                    || text(n).equals(skipLabel);
+            knownSelectors.addAll(Arrays.asList(openLabel, addLabel, skipLabel, geometryLabel,
+                    rotationLabel, confirmLabel));
             final Set<String> phaseLabels = new LinkedHashSet<>();
             for (String stage : Arrays.asList("source", "decode", "metadata", "simulate", "grade",
                     "encode", "publish", "finalize")) phaseLabels.add(label("export_stage_" + stage));
             final long end = now() + UI_WAIT;
             boolean usedAdd = false, usedOpen = false, skippedGuide = false;
             while (now() < end && root(systemPicker) == null) {
-                if (!usedAdd && !skippedGuide && clickIfPresent(APP, n -> text(n).equals(skipLabel))) {
+                nextAction = !usedAdd ? "Library Add photos (dismiss optional guide if present)"
+                        : !usedOpen ? "Library Open photo" : "real OS Photo Picker";
+                if (!usedAdd && !skippedGuide && clickIfPresent(APP, skip)) {
                     skippedGuide = true;
+                    steps.add("optional welcome guide dismissed");
                 } else if (usedAdd && !usedOpen && clickIfPresent(APP, open)) {
                     usedOpen = true;
                     steps.add("single-photo action");
@@ -101,7 +115,9 @@ public final class GallerySaveUserJourney {
                 }
                 SystemClock.sleep(100);
             }
-            check(usedOpen && root(systemPicker) != null, "No real OS Photo Picker after single-photo action");
+            check(usedAdd, "No enabled Library Add photos action reached");
+            check(usedOpen, "No enabled Library Open photo action reached after Add");
+            check(root(systemPicker) != null, "No real OS Photo Picker after single-photo action");
             // The launcher wrapper requires zero indexed images initially and
             // exactly one externally owned image before starting this process.
             // Fail instead of choosing another thumbnail when any ambiguity exists.
@@ -117,7 +133,7 @@ public final class GallerySaveUserJourney {
                         || text(n).equals("Add (1)") || text(n).equals("Add 1"))) pickerDone = true;
                 SystemClock.sleep(75);
             }
-            awaitPresent(APP, n -> id(n).equals("ar_editor_export"), "returned editor", UI_WAIT);
+            awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT);
             awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT);
             // Composition has the same long semantic label in both workspaces.
             Predicate<AccessibilityNodeInfo> geometry = n -> desc(n).equals(geometryLabel);
@@ -126,13 +142,14 @@ public final class GallerySaveUserJourney {
             }
             tap(APP, n -> desc(n).equals(rotationLabel), "Rotate 90°", UI_WAIT);
             // Do NOT wait for the new preview or close/reopen the image.
-            tap(APP, n -> id(n).equals("ar_editor_export"), "first Save", 8_000L);
-            awaitPresent(APP, n -> id(n).equals("ar_export_sheet"), "visible export sheet", 8_000L);
-            tap(APP, n -> text(n).equals(confirmLabel) && !id(n).equals("ar_export_sheet"),
+            tap(APP, n -> appId(n, "ar_editor_export"), "first Save", 8_000L);
+            awaitPresent(APP, n -> appId(n, "ar_export_sheet"), "visible export sheet", 8_000L);
+            tap(APP, n -> text(n).equals(confirmLabel) && !appId(n, "ar_export_sheet"),
                     "single export confirmation", 8_000L);
 
             // It is a valid first-run path to deny notifications; never grant
             // broad photo, filesystem, location, or package-install access.
+            nextAction = "observed processing stage and one finished MediaStore save";
             final long deadline = now() + 180_000L;
             boolean dismissedNotifications = false;
             final Set<String> observed = new LinkedHashSet<>();
@@ -167,6 +184,9 @@ public final class GallerySaveUserJourney {
                     "GALLERY_SAVE_STAGES_OBSERVED: " + String.join(" | ", observed) + "\n" +
                     "GALLERY_SAVE_ROW: " + output.getLastPathSegment() + "\n" +
                     "GALLERY_SAVE_USER_JOURNEY: PASS\n";
+        } catch (Exception | AssertionError failure) {
+            // Capture before finishing the activity. Do not dump arbitrary UI text or screenshots.
+            throw new AssertionError("next=" + nextAction + "; " + windowSnapshot(), failure);
         } finally {
             instrument.runOnMainSync(() -> { if (a != null && !a.isFinishing()) a.finish(); });
         }
@@ -224,25 +244,85 @@ public final class GallerySaveUserJourney {
     private static long now() { return SystemClock.elapsedRealtime(); }
     private static void check(boolean b, String msg) { if (!b) throw new AssertionError(msg); }
 
+    private static boolean appId(AccessibilityNodeInfo n, String expected) {
+        String raw = id(n);
+        return raw.equals(expected) || raw.equals(APP + ":id/" + expected);
+    }
+
+    private static boolean inPackage(AccessibilityNodeInfo node, String pkg) {
+        return node != null && pkg.contentEquals(string(node.getPackageName()));
+    }
+
     private AccessibilityNodeInfo root(String pkg) {
-        AccessibilityNodeInfo n = ui.getRootInActiveWindow();
-        return n != null && pkg.contentEquals(string(n.getPackageName())) ? n : null;
+        // Android's active window can lag input focus through Compose Dialogs
+        // (onboarding/source/export) and the platform picker transition. Trust
+        // the focused application window before the active snapshot, but never
+        // look through a focused foreign app window for background controls.
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isFocused()) continue;
+            AccessibilityNodeInfo node = window.getRoot();
+            if (node != null) return inPackage(node, pkg) ? node : null;
+        }
+        AccessibilityNodeInfo node = ui.getRootInActiveWindow();
+        return inPackage(node, pkg) ? node : null;
+    }
+
+    private String windowSnapshot() {
+        try {
+            List<String> results = new ArrayList<>();
+            AccessibilityNodeInfo active = ui.getRootInActiveWindow();
+            results.add("activePkg=" + packageSummary(active));
+            for (AccessibilityWindowInfo window : ui.getWindows()) {
+                if (results.size() >= 12) break;
+                AccessibilityNodeInfo n = window.getRoot();
+                String type = window.getType() + "@" + window.getLayer()
+                        + (window.isFocused() ? "/focused" : "")
+                        + (window.isActive() ? "/active" : "");
+                List<AccessibilityNodeInfo> controls = new ArrayList<>();
+                if (inPackage(n, APP)) {
+                    walk(n, node -> id(node).matches("(?:" + APP.replace(".", "\\.") + ":id/)?ar_[a-z0-9_]{1,48}")
+                            || knownSelectors.contains(text(node)) || knownSelectors.contains(desc(node)), controls, 0, false);
+                }
+                List<String> details = new ArrayList<>();
+                for (AccessibilityNodeInfo node : controls) {
+                    if (details.size() >= 12) break;
+                    Rect rect = new Rect();
+                    node.getBoundsInScreen(rect);
+                    String key = knownSelectors.contains(text(node)) ? text(node)
+                            : knownSelectors.contains(desc(node)) ? desc(node) : id(node);
+                    details.add(key + (node.isClickable() ? "/click" : "/node")
+                            + (node.isVisibleToUser() ? "/visible" : "/hidden")
+                            + (node.isEnabled() ? "" : "/disabled") + " " + rect.toShortString());
+                }
+                results.add(type + "=" + packageSummary(n) + details);
+            }
+            return "windows=" + results;
+        } catch (RuntimeException unavailable) {
+            return "window diagnostics unavailable: " + unavailable.getClass().getSimpleName();
+        }
+    }
+
+    private static String packageSummary(AccessibilityNodeInfo node) {
+        if (node == null) return "none";
+        String pkg = string(node.getPackageName());
+        return pkg.matches("[A-Za-z0-9_.]{1,100}") ? pkg : "unknown";
     }
     private void walk(AccessibilityNodeInfo n, Predicate<AccessibilityNodeInfo> predicate,
-                      List<AccessibilityNodeInfo> result, int depth) {
-        if (n == null || depth > 65) return;
-        if (n.isEnabled() && n.isVisibleToUser() && predicate.test(n)) result.add(n);
-        for (int i=0; i<n.getChildCount(); i++) walk(n.getChild(i), predicate, result, depth+1);
+                      List<AccessibilityNodeInfo> result, int depth, boolean visibleOnly) {
+        if (n == null || depth > 65 || result.size() >= 128) return;
+        if ((!visibleOnly || (n.isEnabled() && n.isVisibleToUser())) && predicate.test(n)) result.add(n);
+        for (int i=0; i<n.getChildCount(); i++) walk(n.getChild(i), predicate, result, depth+1, visibleOnly);
     }
     private List<AccessibilityNodeInfo> find(String pkg, Predicate<AccessibilityNodeInfo> predicate) {
         ArrayList<AccessibilityNodeInfo> out = new ArrayList<>();
-        walk(root(pkg), predicate, out, 0);
+        walk(root(pkg), predicate, out, 0, true);
         return out;
     }
     private boolean present(String pkg, Predicate<AccessibilityNodeInfo> predicate) {
         return !find(pkg,predicate).isEmpty();
     }
     private void awaitPresent(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
+        nextAction = name;
         long end = now()+timeout;
         do {
             if (present(pkg,p)) return;
@@ -269,6 +349,7 @@ public final class GallerySaveUserJourney {
         return true;
     }
     private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
+        nextAction = name;
         final long end=now()+timeout;
         do {
             if (clickIfPresent(pkg,p)) { steps.add(name); return; }
