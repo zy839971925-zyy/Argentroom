@@ -203,6 +203,31 @@ class EditorTouchProbe {
         check(!compositionPanel(composition,mark("composition-heading",APP,WINDOW,true,true,false,
               74,300,297,347),viewport,APP)); // unrelated title outside the panel chrome
 
+        // Actual #50280607781 focused window 10; the capsule said
+        // selected=false and did not appear alongside the scroll node in the
+        // old tab lookup. The actual foreground panel geometry is complete.
+        int liveWindow = 10;
+        Mark live = mark("viewport",APP,liveWindow,true,true,false,0,0,1080,2400);
+        Mark liveHeader = mark(HEADING,APP,liveWindow,true,true,false,74,1329,297,1376);
+        Mark livePane = mark(PANEL,APP,liveWindow,true,true,false,32,1418,1049,2190);
+        Mark liveRotate = mark(ROTATE,APP,liveWindow,true,true,true,121,1744,394,1924);
+        Mark liveSave = mark(SAVE,APP,liveWindow,true,true,true,796,155,922,281);
+        check(compositionVisible(Arrays.asList(liveHeader,livePane,liveRotate),live,APP));
+        check(!compositionVisible(Arrays.asList(liveHeader,livePane),live,APP));
+        check(!compositionVisible(Arrays.asList(livePane,liveRotate),live,APP));
+        check(!compositionVisible(Arrays.asList(liveHeader,liveRotate),live,APP));
+        check(!compositionVisible(Arrays.asList(liveHeader,liveHeader,livePane,liveRotate),live,APP));
+        check(!compositionVisible(Arrays.asList(liveHeader,livePane,
+             mark(ROTATE,APP,13,true,true,true,121,1744,394,1924)),live,APP));
+        check(!compositionVisible(Arrays.asList(liveHeader,livePane,
+             mark(ROTATE,APP,liveWindow,true,false,true,121,1744,394,1924)),live,APP));
+        check(!compositionVisible(Arrays.asList(liveHeader,livePane,
+             mark(ROTATE,APP,liveWindow,true,true,true,121,2222,394,2369)),live,APP));
+        Proof liveRotation = match(Arrays.asList(livePane,liveRotate,liveSave),ROTATE,APP,live);
+        check(liveRotation != null && liveRotation.x() == 257 && liveRotation.y() == 1834);
+        Proof liveSaving = match(Arrays.asList(livePane,liveRotate,liveSave),SAVE,APP,live);
+        check(liveSaving != null && liveSaving.x() == 859 && liveSaving.y() == 218);
+
         check(report(ROTATE,rotate) == null); // viewport evidence missing
         check(report(ROTATE,mark(ROTATE,"private",WINDOW,true,true,true,121,1787,394,1967),composition) == null);
         check(report(ROTATE,mark(ROTATE,APP,12,true,true,true,121,1787,394,1967),composition) == null);

@@ -9,6 +9,7 @@ final class GalleryEditorTouch {
     static final String ROTATE = "ar_composition_rotate";
     static final String SAVE = "ar_editor_export";
     static final String PANEL = "ar_composition_scroll";
+    static final String HEADING = "composition-heading";
     private GalleryEditorTouch() {}
 
     static final class Proof {
@@ -50,6 +51,19 @@ final class GalleryEditorTouch {
         long gap = (long) scroller.top - heading.bottom;
         return cx >= 2L * scroller.left && cx < 2L * scroller.right && gap >= 0
                 && gap <= 3L * (heading.bottom - heading.top);
+    }
+
+    static boolean compositionVisible(List<GalleryExportSurface.Mark> marks,
+                                      GalleryExportSurface.Mark window, String app) {
+        Proof rotation = match(marks, ROTATE, app, window);
+        if (rotation == null) return false;
+        int headings = 0;
+        for (GalleryExportSurface.Mark mark : marks) {
+            if (HEADING.equals(mark.id) && compositionPanel(rotation.panel, mark, window, app)) {
+                headings++;
+            }
+        }
+        return headings == 1;
     }
 
     static Proof match(List<GalleryExportSurface.Mark> marks, String id, String app,

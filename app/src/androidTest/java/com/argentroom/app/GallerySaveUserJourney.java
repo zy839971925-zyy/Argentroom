@@ -78,6 +78,7 @@ public final class GallerySaveUserJourney {
     private String processingDiagnostics = "";
     private String pickerDiagnostics = "";
     private String editorTouchDiagnostics = "";
+    private String compositionDiagnostics = "";
     private final List<String> editorTouches = new ArrayList<>();
     private GallerySaveUserJourney(Instrumentation i, String systemPicker, boolean captureSyntheticModal) {
         this.instrument = i;
@@ -233,6 +234,7 @@ public final class GallerySaveUserJourney {
             steps.add("decoded completed app-owned MediaStore JPEG");
             return "GALLERY_SAVE: " + steps + "\n" +
                     "GALLERY_SAVE_PICKER_TOUCH:" + pickerDiagnostics + "\n" +
+                    "GALLERY_SAVE_COMPOSITION: " + compositionDiagnostics + "\n" +
                     "GALLERY_SAVE_EDITOR_TOUCHES: " + editorTouches + "\n" +
                     "GALLERY_SAVE_EXPORT_SURFACE: " + witnessedExportTopology + "\n" +
                     "GALLERY_SAVE_PIXELS: " + H + "x" + W + " TL,TR,BL,BR=" + Arrays.toString(y) + "\n" +
@@ -245,7 +247,8 @@ public final class GallerySaveUserJourney {
             throw new AssertionError("next=" + nextAction + "; " + exportTopology
                     + processingDiagnostics + (processingDiagnostics.isEmpty() ? ""
                         : " targetOwnedPendingExports=" + countPendingExports())
-                    + pickerDiagnostics + "; " + editorTouchDiagnostics + "; " + windowSnapshot() + incident, failure);
+                    + pickerDiagnostics + "; " + compositionDiagnostics + "; "
+                    + editorTouchDiagnostics + "; " + windowSnapshot() + incident, failure);
         } finally {
             instrument.runOnMainSync(() -> { if (a != null && !a.isFinishing()) a.finish(); });
         }
@@ -428,16 +431,12 @@ public final class GallerySaveUserJourney {
     }
 
     private static final class EditorTarget {
-        final AccessibilityNodeInfo node, root;
+        final AccessibilityNodeInfo node;
         final GalleryEditorTouch.Proof proof;
-        final GalleryExportSurface.Mark compositionPanel;
 
-        EditorTarget(AccessibilityNodeInfo node, AccessibilityNodeInfo root, GalleryEditorTouch.Proof proof,
-                     GalleryExportSurface.Mark compositionPanel) {
+        EditorTarget(AccessibilityNodeInfo node, GalleryEditorTouch.Proof proof) {
             this.node = node;
-            this.root = root;
             this.proof = proof;
-            this.compositionPanel = compositionPanel;
         }
 
         boolean unchanged(EditorTarget fresh) {
@@ -445,8 +444,7 @@ public final class GallerySaveUserJourney {
         }
     }
 
-    private EditorTarget editorTarget(String role) {
-        final List<AccessibilityWindowInfo> windows = ui.getWindows();
+    private AccessibilityWindowInfo foregroundEditorWindow(List<AccessibilityWindowInfo> windows) {
         noteFocusedSystemWindow(windows);
         AccessibilityWindowInfo top = null;
         for (AccessibilityWindowInfo window : windows) {
@@ -454,7 +452,13 @@ public final class GallerySaveUserJourney {
             if (top != null || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) return null;
             top = window;
         }
-        if (top == null || !top.isActive()) return null;
+        return top != null && top.isActive() ? top : null;
+    }
+
+    private EditorTarget editorTarget(String role) {
+        final List<AccessibilityWindowInfo> windows = ui.getWindows();
+        final AccessibilityWindowInfo top = foregroundEditorWindow(windows);
+        if (top == null) return null;
         final int window = top.getId();
         final AccessibilityNodeInfo editor = top.getRoot();
         if (!inPackage(editor, APP) || editor.getWindowId() != window) return null;
@@ -502,8 +506,7 @@ public final class GallerySaveUserJourney {
             }
         }
         final AccessibilityNodeInfo node = nodes.get(marks.indexOf(proof.button));
-        final int panel = GalleryExportSurface.unique(marks, GalleryEditorTouch.PANEL, window, APP);
-        return new EditorTarget(node, editor, proof, panel < 0 ? null : marks.get(panel));
+        return new EditorTarget(node, proof);
     }
 
     private static GalleryExportSurface.Mark mark(String role, String owner, int window,
@@ -513,22 +516,52 @@ public final class GallerySaveUserJourney {
                 r.left, r.top, r.right, r.bottom);
     }
 
-    private boolean compositionVisible(EditorTarget tab, String title) {
-        if (tab.compositionPanel == null) return false;
-        List<AccessibilityNodeInfo> titles = new ArrayList<>();
-        walk(tab.root, n -> n.isVisibleToUser() && !appId(n, GalleryEditorTouch.TAB)
-                && (text(n).equals(title) || (n.isHeading() && desc(n).equals(title))), titles, 0, false);
-        int witnesses = 0;
-        for (AccessibilityNodeInfo n : new LinkedHashSet<>(titles)) {
-            Rect bounds = new Rect();
-            n.getBoundsInScreen(bounds);
-            GalleryExportSurface.Mark heading = mark("composition-heading", string(n.getPackageName()),
-                    n.getWindowId(), n.isVisibleToUser(), n.isEnabled(), n.isClickable(), bounds);
-            if (GalleryEditorTouch.compositionPanel(tab.compositionPanel, heading, tab.proof.window, APP)) {
-                witnesses++;
+    private static String compositionRole(AccessibilityNodeInfo node, String title) {
+        if (appId(node, GalleryEditorTouch.PANEL)) return GalleryEditorTouch.PANEL;
+        if (appId(node, GalleryEditorTouch.ROTATE)) return GalleryEditorTouch.ROTATE;
+        return !appId(node, GalleryEditorTouch.TAB)
+                && (text(node).equals(title) || (node.isHeading() && desc(node).equals(title)))
+                ? GalleryEditorTouch.HEADING : "";
+    }
+
+    private boolean compositionVisible(String title, int requestedWindow) {
+        compositionDiagnostics = "composition live snapshot unavailable";
+        if (!ui.clearCache()) return false;
+        final AccessibilityWindowInfo front = foregroundEditorWindow(ui.getWindows());
+        if (front == null || (requestedWindow >= 0 && front.getId() != requestedWindow)) return false;
+        final int window = front.getId();
+        final AccessibilityNodeInfo root = front.getRoot(0);
+        if (!inPackage(root, APP) || root.getWindowId() != window) return false;
+        final Rect bounds = new Rect();
+        front.getBoundsInScreen(bounds);
+        final List<AccessibilityNodeInfo> found = new ArrayList<>();
+        // Read the actual foreground window independently of the capsule tab.
+        // Compose can expose these roles as siblings or in virtual subtrees.
+        walk(root, n -> !compositionRole(n, title).isEmpty(), found, 0, false);
+        final List<GalleryExportSurface.Mark> marks = new ArrayList<>();
+        final List<String> trace = new ArrayList<>();
+        for (AccessibilityNodeInfo n : new LinkedHashSet<>(found)) {
+            final Rect rect = new Rect();
+            n.getBoundsInScreen(rect);
+            final String role = compositionRole(n, title), owner = string(n.getPackageName());
+            marks.add(mark(role, owner, n.getWindowId(), n.isVisibleToUser(), n.isEnabled(), n.isClickable(), rect));
+            if (trace.size() < 8) {
+                trace.add(role + "@" + n.getWindowId()
+                        + (owner.isEmpty() ? "/virtual" : APP.equals(owner) ? "/app" : "/foreign")
+                        + (n.isVisibleToUser() ? "/visible" : "/hidden")
+                        + (n.isEnabled() ? "/enabled" : "/disabled")
+                        + (n.isClickable() ? "/clickable " : "/node ") + rect.toShortString());
             }
         }
-        return witnesses == 1;
+        compositionDiagnostics = "composition live window=" + window + " requestedWindow="
+                + requestedWindow + " observed=" + trace;
+        final boolean visible = GalleryEditorTouch.compositionVisible(marks,
+                mark("viewport", APP, window, true, true, false, bounds), APP);
+        if (!visible) return false;
+        final AccessibilityNodeInfo active = ui.getRootInActiveWindow();
+        final boolean stillActive = inPackage(active, APP) && active.getWindowId() == window;
+        compositionDiagnostics += " activeMatches=" + stillActive;
+        return stillActive;
     }
 
     private void openComposition(String geometryLabel, long timeout) {
@@ -538,32 +571,32 @@ public final class GallerySaveUserJourney {
         int requestWindow = -1;
         do {
             acknowledgeImmersiveHelpIfPresent();
-            EditorTarget tab = editorTarget(GalleryEditorTouch.TAB);
-            if (tab != null) {
-                editorTouchDiagnostics += " selected=" + tab.node.isSelected()
-                        + " requested=" + issued + " hasCompositionViewport=" + (tab.compositionPanel != null);
-                if ((!issued || tab.proof.window.window == requestWindow) && compositionVisible(tab, geometryLabel)) {
-                    steps.add("visible Composition panel");
-                    return;
-                }
-                if (!issued && tab.node.refresh()) {
+            if (compositionVisible(geometryLabel, requestWindow)) {
+                steps.add("visible Composition panel");
+                return;
+            }
+            if (!issued) {
+                EditorTarget tab = editorTarget(GalleryEditorTouch.TAB);
+                if (tab != null && tab.node.refresh()) {
                     EditorTarget fresh = editorTarget(GalleryEditorTouch.TAB);
                     if (tab.unchanged(fresh)) {
-                        // The fixed capsule deliberately treats a stationary
-                        // long press differently from a tap. Two synchronous
-                        // DOWN/UP injections can create a long press on a busy
-                        // emulator. Use the app's real Android accessibility
-                        // action here, then verify what the user can see.
-                        if (compositionVisible(fresh, geometryLabel)) {
+                        // Use the real capsule accessibility action once.
+                        // A stationary long press intentionally has a separate gesture.
+                        if (compositionVisible(geometryLabel, fresh.proof.window.window)) {
                             steps.add("visible Composition panel");
                             return;
                         }
-                        check(fresh.node.performAction(AccessibilityNodeInfo.ACTION_CLICK),
-                                "The visible Composition control refused its one accessibility click");
-                        requestWindow = fresh.proof.window.window;
-                        issued = true;
-                        nextAction = "Composition heading and scroll panel after the tab action";
-                        end = now() + 8_000L;
+                        // Reacquire the tab after the independent scan cleared
+                        // A11y caches, and require it still lives in that window.
+                        final EditorTarget target = editorTarget(GalleryEditorTouch.TAB);
+                        if (fresh.unchanged(target)) {
+                            check(target.node.performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                                    "The visible Composition control refused its one accessibility click");
+                            requestWindow = target.proof.window.window;
+                            issued = true;
+                            nextAction = "Composition heading, scroll panel and Rotate after the tab action";
+                            end = now() + 8_000L;
+                        }
                     }
                 }
             }
