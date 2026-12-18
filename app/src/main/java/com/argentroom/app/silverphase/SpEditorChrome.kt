@@ -655,8 +655,13 @@ internal fun SpPhoneEditorBody(
                                     },
                                 ) { st ->
                                     Column(
-                                        Modifier.fillMaxSize().spControlId(if (st == SpStage.FILM) "ar_film_panel" else null)
-                                            .spIndexedScroll().padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
+                                        Modifier.fillMaxSize().spControlId(
+                                            when (st) {
+                                                SpStage.GEOMETRY -> "ar_composition_scroll"
+                                                SpStage.FILM -> "ar_film_panel"
+                                                else -> null
+                                            },
+                                        ).spIndexedScroll().padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
                                     ) {
                                         // Android stage bodies must not fall back to black on dark glass.
                                         CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides SpStyle.primary) {

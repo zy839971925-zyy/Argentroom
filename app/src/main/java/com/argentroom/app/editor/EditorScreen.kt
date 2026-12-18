@@ -363,6 +363,13 @@ internal fun EditorScreen(
         val pending = cropDraftRef.value?.takeIf { it.touched }?.commit()
         if (!session.commitFraming(pending, turnClockwise)) return
         cropDraftRef.value = null
+        if (turnClockwise) {
+            // The old decode can complete before Compose sees the new rotation.
+            // Retire its publication immediately; a new revision comes even if
+            // four quick turns coalesce to the previous orientation.
+            publicationGate.invalidate()
+            previewTick++
+        }
         if (exportVm.current.done) exportVm.onAction(ExportAction.DismissResult)
     }
     fun closeCrop() {
@@ -1373,7 +1380,12 @@ internal fun EditorScreen(
     val spCropUi by rememberUpdatedState<@Composable ColumnScope.() -> Unit> {
         CropPanelContent(
             draft = cropDraft,
-            onRotate = { commitCropDraft(turnClockwise = true) },
+            canRotate = sourceUri != null && sourceRenderAllowed && recipeReady && !exportInFlight,
+            onRotate = {
+                if (sourceUriState.value != null && !sourceState.value.authorizationRequired &&
+                    recipeReadyState.value && !exportVm.current.inFlight
+                ) commitCropDraft(turnClockwise = true)
+            },
         )
     }
     // 拍摄: the scene-latitude measurement (SpLatitude.kt), recomputed only while the 拍摄 panel

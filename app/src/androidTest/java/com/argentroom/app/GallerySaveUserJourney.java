@@ -138,16 +138,18 @@ public final class GallerySaveUserJourney {
             awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT, true);
             awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT, true);
             // Composition has the same long semantic label in both workspaces.
-            Predicate<AccessibilityNodeInfo> geometry = n -> desc(n).equals(geometryLabel);
+            Predicate<AccessibilityNodeInfo> geometry = n -> appId(n, "ar_composition_tab")
+                    || desc(n).equals(geometryLabel);
             if (!present(APP, n -> geometry.test(n) && n.isSelected())) {
                 tapEditor(geometry, "Composition tab", UI_WAIT);
             }
-            tapEditor(n -> desc(n).equals(rotationLabel), "Rotate 90°", UI_WAIT);
+            tap(APP, n -> appId(n, "ar_composition_rotate") || desc(n).equals(rotationLabel),
+                    "Rotate 90°", UI_WAIT, true, "ar_composition_scroll");
             // Do NOT wait for the new preview or close/reopen the image.
             tapEditor(n -> appId(n, "ar_editor_export"), "first Save", 8_000L);
             awaitPresent(APP, n -> appId(n, "ar_export_sheet"), "visible export sheet", 8_000L, false);
-            tap(APP, n -> text(n).equals(confirmLabel) && !appId(n, "ar_export_sheet"),
-                    "single export confirmation", 8_000L);
+            tap(APP, n -> appId(n, "ar_export_confirm"),
+                    "single export confirmation", 8_000L, false, "ar_export_options_scroll");
 
             // It is a valid first-run path to deny notifications; never grant
             // broad photo, filesystem, location, or package-install access.
@@ -422,20 +424,44 @@ public final class GallerySaveUserJourney {
         return true;
     }
     private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
-        tap(pkg, p, name, timeout, false);
+        tap(pkg, p, name, timeout, false, null);
     }
     private void tapEditor(Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
-        tap(APP, p, name, timeout, true);
+        tap(APP, p, name, timeout, true, null);
     }
     private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout,
-                     boolean editorJustOpened) {
+                     boolean editorJustOpened, String scrollId) {
         nextAction = name;
         final long end=now()+timeout;
+        long nextScroll = now() + 250L; // Let the phone panel finish its first layout.
+        int scrolls = 0;
         do {
             if (editorJustOpened) acknowledgeImmersiveHelpIfPresent();
             if (clickIfPresent(pkg,p)) { steps.add(name); return; }
+            if (scrollId != null && scrolls < 4 && now() >= nextScroll) {
+                if (scrollNamedPanel(pkg, scrollId)) {
+                    steps.add("scrolled " + scrollId);
+                    scrolls++;
+                }
+                nextScroll = now() + 350L;
+            }
             SystemClock.sleep(65);
         } while (now()<end);
         throw new AssertionError("No unique enabled action: "+name);
+    }
+    private boolean scrollNamedPanel(String pkg, String scrollId) {
+        // This is the real user-visible, focused scroller (including its
+        // Compose accessibility range). Never split a swipe by coordinates or
+        // click a hidden crop button. A nested horizontal ratio rail is not it.
+        List<AccessibilityNodeInfo> lanes = find(pkg, n -> appId(n, scrollId) && n.isScrollable());
+        check(lanes.size() <= 1, "More than one visible scroller with " + scrollId);
+        if (lanes.isEmpty()) return false;
+        AccessibilityNodeInfo lane = lanes.get(0);
+        for (AccessibilityNodeInfo.AccessibilityAction down : Arrays.asList(
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN,
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)) {
+            if (lane.getActionList().contains(down)) return lane.performAction(down.getId());
+        }
+        return false;
     }
 }

@@ -162,6 +162,7 @@ fun ExportSheet(
                 // viewport is sized without the inset and the field stays underneath.
                 // ModalBottomSheet already handles the navigation-bar inset itself.
                 .imePadding()
+                .spControlId("ar_export_options_scroll")
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -227,7 +228,7 @@ fun ExportSheet(
                 Button(
                     onClick = onExport,
                     enabled = !isSceneLinear,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                 ) {
                     Icon(SpectraIcons.Export, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -239,7 +240,7 @@ fun ExportSheet(
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Button(
                         onClick = onExport,
-                        modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
                     ) {
                         Icon(SpectraIcons.Export, contentDescription = null, modifier = Modifier.size(20.dp))
