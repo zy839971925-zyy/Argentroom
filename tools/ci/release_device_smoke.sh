@@ -4,7 +4,6 @@
 set -euo pipefail
 
 mkdir -p build/device-smoke
-adb logcat -c
 
 # On any failure, retain the whole device log and process/memory state. The
 # instrumentation stream alone cannot explain a provider-side death: release run
@@ -23,6 +22,13 @@ retain_failure_evidence() {
   fi
 }
 trap retain_failure_evidence EXIT
+
+# Do not install over a boot-time System UI/Launcher error. ADB transport
+# readiness is not foreground readiness. The gate is deliberately read-only,
+# including on this disposable guest: never close or hide a system/target ANR.
+serial="${ANDROID_SERIAL:?expected the Android emulator runner serial}"
+python3 tools/ci/gallery_guest_readiness.py boot --serial "$serial" \
+  --evidence build/device-smoke/boot-readiness.json
 
 # Run the *shipping* ARM64 code, not a rebuilt x86 APK. An x86 guest may
 # advertise ARM64 via the Android native bridge; do not infer it from the host.
@@ -54,6 +60,8 @@ adb install --no-streaming --abi arm64-v8a build/upgrade/previous.apk
 verify_installed 33
 adb shell am start -W -n "$package/.MainActivity" > build/device-smoke/previous-start.txt
 grep -Fq 'Status: ok' build/device-smoke/previous-start.txt
+python3 tools/ci/gallery_guest_readiness.py previous --serial "$serial" \
+  --evidence build/device-smoke/previous-readiness.json
 device_identity > build/device-smoke/previous-install-id.txt
 adb install --no-streaming --abi arm64-v8a -r signed/app-release.apk
 verify_installed 34

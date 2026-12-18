@@ -19,7 +19,9 @@ else:
 
 SETUP = "com.google.android.googlesdksetup"
 SETUP_ANR = "Application Not Responding: " + SETUP
-HOME = "com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity"
+HOME_PACKAGE = "com.google.android.apps.nexuslauncher"
+HOME = HOME_PACKAGE + "/" + HOME_PACKAGE + ".NexusLauncherActivity"
+HOME_ANR = "Application Not Responding: " + HOME_PACKAGE
 PREVIOUS = APP + "/" + APP + ".MainActivity"
 HOLD = 2.0
 MAX_ANR_AGE = 60
@@ -55,6 +57,10 @@ class Focus:
     def tag(self):
         if self.title == SETUP_ANR:
             return "sdk-setup-anr"
+        if self.title == HOME_ANR:
+            # Attribution by window title for diagnostics only; never a
+            # basis for taking any action against Launcher.
+            return "launcher-anr-window-title"
         if self.has_activity(HOME):
             return "launcher"
         if self.has_activity(PREVIOUS):
