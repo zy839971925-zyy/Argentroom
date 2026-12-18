@@ -54,7 +54,8 @@ class SaveProbeHostTests(unittest.TestCase):
 
     def test_result_requires_one_complete_real_user_journey_and_independent_pixel_evidence(self):
         path = ("optional welcome guide dismissed, Library: Add photos, single-photo action, "
-                "unique system-picker thumbnail, Android full-screen help acknowledged (android/lesson IDs), "
+                "unique system-picker thumbnail, system picker used one touch on the verified thumbnail, "
+                "Android full-screen help acknowledged (android/lesson IDs), "
                 "editor focus stabilized after Android full-screen help, visible Composition panel, Rotate 90°, "
                 "first Save, new export sheet with render controls, "
                 "opened export file format menu, selected JPEG in the export form, "
@@ -96,6 +97,9 @@ class SaveProbeHostTests(unittest.TestCase):
             good + "\nGALLERY_SAVE_EDITOR_TOUCHES: [ar_composition_rotate, ar_editor_export]",
             good.replace("Library: Add photos, ", ""),
             good.replace("unique system-picker thumbnail, ", ""),
+            good.replace("system picker used one touch on the verified thumbnail, ", ""),
+            good.replace("system picker used one touch on the verified thumbnail, ",
+                         "system picker used one touch on the verified thumbnail, system picker used one touch on the verified thumbnail, "),
             good.replace("768x1280", "1280x768"),
             good.replace("[153, 32, 222, 88]", "[89, 223, 32, 157]"),
             good.replace("[153, 32, 222, 88]", "[153, 32, 422, 88]"),
@@ -354,6 +358,42 @@ class TouchProbe {
         Proof snapshot = shot(15,true,false,false,true,mutable,CLICK,WINDOW);
         mutable[0] = 300;
         check(original.unchanged(snapshot,true)); // rect copied, not shared
+
+        // Verified #50268765354 grid cell: screen-left zero is valid, not the
+        // source of the rejection. The older transient frame must not anchor
+        // the identity or the geometry of the eventual live window.
+        int[] actual = {0,640,354,994};
+        Proof real = shot(13,true,false,false,true,actual,actual,WINDOW);
+        check(real.available() && real.x() == 177 && real.y() == 817);
+        OneTouch one = new OneTouch();
+        check(one.observe(10,original,false) == Decision.FIRST_SAMPLE);
+        check(one.observe(100,real,false) == Decision.CHANGED);
+        check(one.observe(180,real,true) == Decision.HOLDING);
+        check(one.observe(220,real,true) == Decision.TAP);
+        // A refused dispatch, stale or changed nodes, an overlay, then a
+        // perfectly valid cell can never earn this run a second TAP.
+        check(one.observe(700,null,false) == Decision.ALREADY_ATTEMPTED);
+        check(one.observe(900,real,true) == Decision.ALREADY_ATTEMPTED);
+        for (Proof interrupt : new Proof[] {null,
+                shot(13,true,false,false,false,actual,actual,WINDOW),
+                shot(13,true,true,false,true,actual,actual,WINDOW),
+                shot(13,true,false,true,true,actual,actual,WINDOW),
+                shot(13,false,false,false,true,actual,actual,WINDOW)}) {
+            OneTouch interrupted = new OneTouch();
+            check(interrupted.observe(0,real,false) == Decision.FIRST_SAMPLE);
+            check(interrupted.observe(110,interrupt,true) == Decision.NO_TARGET);
+            check(interrupted.observe(120,real,true) == Decision.FIRST_SAMPLE);
+            check(interrupted.observe(239,real,true) == Decision.HOLDING);
+            check(interrupted.observe(240,real,true) == Decision.TAP);
+        }
+        // Geometry and native node identity must agree between freshly
+        // obtained samples, even when a different node is in the same place.
+        OneTouch changed = new OneTouch();
+        check(changed.observe(0,real,false) == Decision.FIRST_SAMPLE);
+        check(changed.observe(200,real,false) == Decision.CHANGED);
+        check(changed.observe(219,original,true) == Decision.CHANGED);
+        check(changed.observe(338,original,true) == Decision.HOLDING);
+        check(changed.observe(339,original,true) == Decision.TAP);
     }
 }
 """)

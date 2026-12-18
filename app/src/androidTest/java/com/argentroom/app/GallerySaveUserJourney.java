@@ -232,6 +232,7 @@ public final class GallerySaveUserJourney {
             check(published().equals(after), "More than one published output");
             steps.add("decoded completed app-owned MediaStore JPEG");
             return "GALLERY_SAVE: " + steps + "\n" +
+                    "GALLERY_SAVE_PICKER_TOUCH:" + pickerDiagnostics + "\n" +
                     "GALLERY_SAVE_EDITOR_TOUCHES: " + editorTouches + "\n" +
                     "GALLERY_SAVE_EXPORT_SURFACE: " + witnessedExportTopology + "\n" +
                     "GALLERY_SAVE_PIXELS: " + H + "x" + W + " TL,TR,BL,BR=" + Arrays.toString(y) + "\n" +
@@ -270,72 +271,93 @@ public final class GallerySaveUserJourney {
             this.thumbnail = thumbnail;
             this.proof = proof;
         }
-        boolean unchanged(PickerTarget fresh) {
-            return fresh != null && proof.unchanged(fresh.proof,
-                    owner.equals(fresh.owner) && thumbnail.equals(fresh.thumbnail)
-                    && id(owner).equals(id(fresh.owner)) && id(thumbnail).equals(id(fresh.thumbnail))
-                    && desc(thumbnail).equals(desc(fresh.thumbnail)));
+        boolean hasSameNodes(PickerTarget other) {
+            return other != null && owner.equals(other.owner) && thumbnail.equals(other.thumbnail)
+                    && id(owner).equals(id(other.owner)) && id(thumbnail).equals(id(other.thumbnail))
+                    && desc(thumbnail).equals(desc(other.thumbnail));
         }
     }
 
-    private PickerTarget focusedPickerTarget(boolean revalidate) {
-        List<AccessibilityWindowInfo> windows = ui.getWindows();
-        for (AccessibilityWindowInfo window : windows) {
-            if (!window.isFocused() || !window.isActive()
-                    || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION
-                    || window.getDisplayId() != Display.DEFAULT_DISPLAY) continue;
-            AccessibilityNodeInfo picker = window.getRoot();
-            if (!inPackage(picker, systemPicker)) return null;
-            List<AccessibilityNodeInfo> hits = inVisibleTree(picker, n ->
-                    n.getWindowId() == window.getId() && inPackage(n, systemPicker) && pickerThumbnail(n));
-            Map<AccessibilityNodeInfo, AccessibilityNodeInfo> actions = new LinkedHashMap<>();
-            for (AccessibilityNodeInfo hit : hits) {
-                for (AccessibilityNodeInfo a = hit; a != null; a = a.getParent()) {
-                    if (a.getWindowId() != window.getId() || !inPackage(a, systemPicker)) break;
-                    if (a.isEnabled() && a.isVisibleToUser() && a.isClickable()) {
-                        AccessibilityNodeInfo existing = actions.get(a);
-                        if (existing == null || (!id(existing).endsWith(":id/icon_thumbnail")
-                                && id(hit).endsWith(":id/icon_thumbnail"))) actions.put(a, hit);
-                        break;
-                    }
-                }
-            }
-            check(actions.size() <= 1, "More than one system picker thumbnail action");
-            if (actions.isEmpty()) return null;
-            Map.Entry<AccessibilityNodeInfo, AccessibilityNodeInfo> action = actions.entrySet().iterator().next();
-            AccessibilityNodeInfo owner = action.getKey(), thumb = action.getValue();
-            // For the fallback confirm the nodes still exist in the live
-            // picker hierarchy rather than accepting an accessibility cache hit.
-            if (revalidate && (!owner.refresh() || !thumb.refresh()
-                    || !owner.isEnabled() || !owner.isVisibleToUser() || !owner.isClickable()
-                    || !thumb.isEnabled() || !thumb.isVisibleToUser() || !pickerThumbnail(thumb)
-                    || !inPackage(owner, systemPicker) || !inPackage(thumb, systemPicker))) return null;
-            Rect thumbnailBounds = new Rect(), ownerBounds = new Rect(), viewport = new Rect();
-            thumb.getBoundsInScreen(thumbnailBounds);
-            owner.getBoundsInScreen(ownerBounds);
-            window.getBoundsInScreen(viewport);
-            boolean obscured = false;
-            for (AccessibilityWindowInfo above : windows) {
-                if (above.getId() == window.getId() || above.getDisplayId() != window.getDisplayId()) continue;
-                if (above.isFocused()) { obscured = true; break; }
-                if (above.getLayer() <= window.getLayer()) continue;
-                Region region = new Region();
-                above.getRegionInScreen(region);
-                if (region.contains(thumbnailBounds.centerX(), thumbnailBounds.centerY())) {
-                    obscured = true; break;
-                }
-            }
-            boolean selected = owner.isSelected() || owner.isChecked() || thumb.isSelected() || thumb.isChecked();
-            boolean confirm = !inVisibleTree(picker, n -> n.getWindowId() == window.getId()
-                    && inPackage(n, systemPicker) && pickerConfirmation(n)).isEmpty();
-            GalleryPickerTouch.Proof proof = new GalleryPickerTouch.Proof(window.getId(), true,
-                    selected, confirm, !obscured, packed(thumbnailBounds), packed(ownerBounds), packed(viewport));
-            pickerDiagnostics = "; picker window=" + window.getId() + " thumbnail=" + thumbnailBounds.toShortString()
-                    + " owner=" + ownerBounds.toShortString() + " selected=" + selected + " confirm=" + confirm
-                    + " obscured=" + obscured;
-            return new PickerTarget(owner, thumb, proof);
-        }
+    private PickerTarget noPickerTarget(String reason) {
+        pickerDiagnostics = "; picker state=" + reason;
         return null;
+    }
+
+    private PickerTarget focusedPickerTarget() {
+        // Reacquire the native window and nodes, not cached objects collected
+        // before the OS picker open animation and RecyclerView layout finish.
+        if (!ui.clearCache()) return noPickerTarget("cache-not-cleared");
+        final List<AccessibilityWindowInfo> windows = ui.getWindows();
+        noteFocusedSystemWindow(windows);
+        AccessibilityWindowInfo front = null;
+        for (AccessibilityWindowInfo window : windows) {
+            if (!window.isFocused() || window.getDisplayId() != Display.DEFAULT_DISPLAY) continue;
+            if (front != null) return noPickerTarget("multiple-focused-windows");
+            front = window;
+        }
+        if (front == null) return noPickerTarget("no-focused-window");
+        if (!front.isActive() || front.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
+            return noPickerTarget("focused-window-not-active-picker-app");
+        }
+        final int pickerWindow = front.getId();
+        final AccessibilityNodeInfo picker = front.getRoot(0);
+        if (!inPackage(picker, systemPicker) || picker.getWindowId() != pickerWindow) {
+            return noPickerTarget("front-window-not-resolved-picker");
+        }
+
+        List<AccessibilityNodeInfo> hits = inVisibleTree(picker, n ->
+                n.getWindowId() == pickerWindow && inPackage(n, systemPicker) && pickerThumbnail(n));
+        Map<AccessibilityNodeInfo, AccessibilityNodeInfo> actions = new LinkedHashMap<>();
+        for (AccessibilityNodeInfo hit : hits) {
+            for (AccessibilityNodeInfo a = hit; a != null; a = a.getParent()) {
+                if (a.getWindowId() != pickerWindow || !inPackage(a, systemPicker)) break;
+                if (a.isEnabled() && a.isVisibleToUser() && a.isClickable()) {
+                    AccessibilityNodeInfo existing = actions.get(a);
+                    if (existing == null || (!id(existing).endsWith(":id/icon_thumbnail")
+                            && id(hit).endsWith(":id/icon_thumbnail"))) actions.put(a, hit);
+                    break;
+                }
+            }
+        }
+        pickerDiagnostics = "; picker window=" + pickerWindow + " visibleMatches=" + hits.size()
+                + " actionableOwners=" + actions.size();
+        check(actions.size() <= 1, "More than one system picker thumbnail action");
+        if (actions.isEmpty()) return null;
+
+        Map.Entry<AccessibilityNodeInfo, AccessibilityNodeInfo> action = actions.entrySet().iterator().next();
+        AccessibilityNodeInfo owner = action.getKey(), thumb = action.getValue();
+        Rect thumbnailBounds = new Rect(), ownerBounds = new Rect(), viewport = new Rect();
+        thumb.getBoundsInScreen(thumbnailBounds);
+        owner.getBoundsInScreen(ownerBounds);
+        front.getBoundsInScreen(viewport);
+        final int x = thumbnailBounds.centerX(), y = thumbnailBounds.centerY();
+        final Region ownRegion = new Region();
+        front.getRegionInScreen(ownRegion);
+        final boolean ownsPoint = ownRegion.contains(x, y);
+        boolean obscured = false;
+        for (AccessibilityWindowInfo above : windows) {
+            if (above.getId() == pickerWindow || above.getDisplayId() != front.getDisplayId()) continue;
+            if (above.isFocused()) { obscured = true; break; }
+            if (above.getLayer() <= front.getLayer()) continue;
+            Region region = new Region();
+            above.getRegionInScreen(region);
+            if (region.contains(x, y)) { obscured = true; break; }
+        }
+
+        final AccessibilityNodeInfo active = ui.getRootInActiveWindow(0);
+        final boolean stillActive = inPackage(active, systemPicker) && active.getWindowId() == pickerWindow;
+        boolean selected = owner.isSelected() || owner.isChecked() || thumb.isSelected() || thumb.isChecked();
+        boolean confirm = !inVisibleTree(picker, n -> n.getWindowId() == pickerWindow
+                && inPackage(n, systemPicker) && pickerConfirmation(n)).isEmpty();
+        GalleryPickerTouch.Proof proof = new GalleryPickerTouch.Proof(pickerWindow, true,
+                selected, confirm, ownsPoint && !obscured && stillActive,
+                packed(thumbnailBounds), packed(ownerBounds), packed(viewport));
+        pickerDiagnostics += " thumbnail=" + thumbnailBounds.toShortString()
+                + " owner=" + ownerBounds.toShortString() + " viewport=" + viewport.toShortString()
+                + " thumbnailIsOwner=" + owner.equals(thumb)
+                + " ownsPoint=" + ownsPoint + " activeMatches=" + stillActive
+                + " selected=" + selected + " confirm=" + confirm + " obscured=" + obscured;
+        return new PickerTarget(owner, thumb, proof);
     }
 
     private static int[] packed(Rect r) {
@@ -344,69 +366,55 @@ public final class GallerySaveUserJourney {
 
     private void chooseUniquePickerThumbnail() {
         nextAction = "unique system-picker thumbnail";
-        long deadline = now() + UI_WAIT;
-        PickerTarget target = null;
+        final GalleryPickerTouch.OneTouch gate = new GalleryPickerTouch.OneTouch();
+        final long started = now(), deadline = started + UI_WAIT;
+        PickerTarget previous = null;
+        int count = 0;
         do {
-            target = focusedPickerTarget(false);
-            if (target != null && target.proof.available()) break;
-            SystemClock.sleep(65);
+            final PickerTarget live = focusedPickerTarget();
+            final boolean sameNodes = live != null && live.hasSameNodes(previous);
+            final GalleryPickerTouch.Decision decision = gate.observe(now(), live == null ? null : live.proof, sameNodes);
+            pickerDiagnostics += " sample=" + (++count) + " stable=" + decision
+                    + " readyMs=" + (now() - started) + " sameNodes=" + sameNodes;
+            if (decision == GalleryPickerTouch.Decision.TAP) {
+                // There is no preceding semantic click. Returned-editor,
+                // rotated JPEG and source checks must still prove the result.
+                check(pickerTouch(live.proof.x(), live.proof.y()),
+                        "Picker input rejected its only ordinary touch; not retrying");
+                steps.add(nextAction);
+                steps.add("system picker used one touch on the verified thumbnail");
+                return;
+            }
+            previous = live;
+            SystemClock.sleep(75);
         } while (now() < deadline);
-        check(target != null && target.proof.available(), "No safe unique system-picker thumbnail");
-        final PickerTarget first = target;
-        boolean hasClick = first.owner.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
-        if (hasClick && first.owner.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            steps.add(nextAction);
-            return;
-        }
-        // False can reflect a stale View during Picker layout or a missing
-        // action. Never issue a second semantic click. Before one real touch,
-        // require fresh, unchanged node identities and screen bounds twice.
-        // If Android already selected it, continue without sending anything.
-        final long grace = now() + 700L;
-        PickerTarget fresh = null;
-        do {
-            fresh = focusedPickerTarget(true);
-            if (pickerAlreadyResponded(first, fresh)) return;
-            if (now() < grace) SystemClock.sleep(70);
-        } while (now() < grace);
-        SystemClock.sleep(100);
-        final PickerTarget last = focusedPickerTarget(true);
-        if (pickerAlreadyResponded(first, last)) return;
-        check(first.unchanged(fresh) && first.unchanged(last),
-                "Picker accessibility click not accepted; no safe stable bounds for normal touch");
-        check(ordinaryTouch(last.proof.x(), last.proof.y()), "Picker input rejected the only ordinary touch; not retrying");
-        steps.add(nextAction);
-        steps.add("system picker used one touch on the verified thumbnail");
+        throw new AssertionError("No stable, visible, unselected target in the live OS Photo Picker");
     }
 
-    private boolean pickerAlreadyResponded(PickerTarget first, PickerTarget snapshot) {
-        String transition = "";
-        if (snapshot == null && present(APP, n -> appId(n, "ar_editor_export"))) {
-            transition = "system picker returned after declined accessibility click";
-        } else if (snapshot != null && snapshot.proof.window == first.proof.window
-                && (snapshot.proof.selected
-                    || (!first.proof.confirmationPresent && snapshot.proof.confirmationPresent))) {
-            transition = "system picker selection appeared after declined accessibility click";
-        }
-        if (transition.isEmpty()) return false;
-        steps.add(nextAction);
-        steps.add(transition);
-        return true;
+    private boolean pickerTouch(int x, int y) {
+        final long downTime = SystemClock.uptimeMillis();
+        if (!injectMotion(x, y, downTime, MotionEvent.ACTION_DOWN, false)) return false;
+        // Don't block on the recipient finishing DOWN processing before
+        // sending UP, which could turn the intended tap into a long press.
+        SystemClock.sleep(50L);
+        if (injectMotion(x, y, downTime, MotionEvent.ACTION_UP, false)) return true;
+        injectMotion(x, y, downTime, MotionEvent.ACTION_CANCEL, false);
+        return false;
     }
 
     private boolean ordinaryTouch(int x, int y) {
         final long downTime = SystemClock.uptimeMillis();
-        if (!injectMotion(x, y, downTime, MotionEvent.ACTION_DOWN)) return false;
-        if (injectMotion(x, y, downTime, MotionEvent.ACTION_UP)) return true;
-        injectMotion(x, y, downTime, MotionEvent.ACTION_CANCEL);
+        if (!injectMotion(x, y, downTime, MotionEvent.ACTION_DOWN, true)) return false;
+        if (injectMotion(x, y, downTime, MotionEvent.ACTION_UP, true)) return true;
+        injectMotion(x, y, downTime, MotionEvent.ACTION_CANCEL, true);
         return false;
     }
 
-    private boolean injectMotion(int x, int y, long downTime, int action) {
+    private boolean injectMotion(int x, int y, long downTime, int action, boolean sync) {
         MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0);
         try {
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            return ui.injectInputEvent(event, true);
+            return ui.injectInputEvent(event, sync);
         } finally {
             event.recycle();
         }

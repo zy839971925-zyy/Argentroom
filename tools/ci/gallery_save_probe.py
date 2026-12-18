@@ -88,7 +88,8 @@ def check_result(transcript):
     require(len(steps) == 1, "Missing or ambiguous real user-journey attestation")
     steps = steps[0].split(", ")
     required = ("Library: Add photos", "single-photo action", "unique system-picker thumbnail",
-                "visible Composition panel", "Rotate 90°", "first Save", "new export sheet with render controls",
+                "system picker used one touch on the verified thumbnail", "visible Composition panel",
+                "Rotate 90°", "first Save", "new export sheet with render controls",
                 "opened export file format menu", "selected JPEG in the export form",
                 "verified JPEG on the original export sheet", "single export confirmation",
                 "decoded completed app-owned MediaStore JPEG")
