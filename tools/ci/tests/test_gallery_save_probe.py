@@ -90,5 +90,54 @@ class Probe {
                 r = subprocess.run(["java","-cp",t,"com.argentroom.app.Probe",*map(str,numbers)],capture_output=True)
                 with self.subTest(numbers=numbers): self.assertEqual(r.returncode==0,expected)
 
+    @unittest.skipUnless(shutil.which("java"), "JDK needed for the shared overlay policy")
+    def test_only_focused_active_known_android_fullscreen_help_is_eligible(self):
+        src = (Path(__file__).resolve().parents[3] /
+               "app/src/androidTest/java/com/argentroom/app/GalleryImmersiveHelp.java")
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t)/"OverlayProbe.java"
+            f.write_text("""package com.argentroom.app;
+class OverlayProbe {
+  private static void check(boolean condition) {
+    if (!condition) throw new AssertionError("unexpected full-screen-overlay policy");
+  }
+  public static void main(String[] args) {
+    String title = GalleryImmersiveHelp.TITLE;
+    for (String pkg : new String[]{"android", "com.android.systemui"}) {
+      check(GalleryImmersiveHelp.matchesWindow(title, pkg, true, true, true));
+      check(GalleryImmersiveHelp.matchesWindow("", pkg, true, true, true));
+      for (String other : new String[]{"Application Not Responding: com.argentroom.app",
+              "Application Error: com.argentroom.app", "Permission dialog", title+" (other)"}) {
+        check(!GalleryImmersiveHelp.matchesWindow(other, pkg, true, true, true));
+      }
+      for (int mask=0; mask<7; ++mask) {
+        check(!GalleryImmersiveHelp.matchesWindow(title, pkg, (mask&4)!=0, (mask&2)!=0, (mask&1)!=0));
+      }
+      check("lesson-ok".equals(GalleryImmersiveHelp.controlTag(pkg, pkg+":id/ok")));
+      check("lesson-description".equals(GalleryImmersiveHelp.controlTag(pkg, pkg+":id/immersive_cling_description")));
+      check("lesson-title".equals(GalleryImmersiveHelp.controlTag(pkg, pkg+":id/immersive_cling_title")));
+      check(GalleryImmersiveHelp.controlTag(pkg, "com.argentroom.app:id/ok").isEmpty());
+      check(GalleryImmersiveHelp.controlTag(pkg, pkg+":id/permission_allow_button").isEmpty());
+      check(GalleryImmersiveHelp.controlTag(pkg, "android:id/button1").isEmpty());
+    }
+    check(GalleryImmersiveHelp.matchesControls(1, 1, 1));
+    for (int titles=0; titles<3; titles++) for (int descriptions=0; descriptions<3; descriptions++) {
+      for (int buttons=0; buttons<3; buttons++) {
+        if (titles==1 && descriptions==1 && buttons==1) continue;
+        check(!GalleryImmersiveHelp.matchesControls(titles, descriptions, buttons));
+      }
+    }
+    check(!GalleryImmersiveHelp.matchesWindow(title, "com.argentroom.app", true, true, true));
+    check(!GalleryImmersiveHelp.matchesWindow(title, "com.google.android.permissioncontroller", true, true, true));
+    check("other-title".equals(GalleryImmersiveHelp.titleTag("private text")));
+    check("ApplicationNotResponding".equals(GalleryImmersiveHelp.titleTag("Application Not Responding: private text")));
+    check("ApplicationError".equals(GalleryImmersiveHelp.titleTag("Application Error: private text")));
+  }
+}
+""")
+            compiler = ["java","-m","jdk.compiler/com.sun.tools.javac.Main"]
+            subprocess.run(compiler+["-d",t,str(src),str(f)], check=True, capture_output=True)
+            subprocess.run(["java","-cp",t,"com.argentroom.app.OverlayProbe"], check=True, capture_output=True)
+
 
 if __name__=="__main__": unittest.main()

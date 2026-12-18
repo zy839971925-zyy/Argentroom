@@ -47,6 +47,7 @@ public final class GallerySaveUserJourney {
     private final UiAutomation ui;
     private final List<String> steps = new ArrayList<>();
     private final Set<String> knownSelectors = new LinkedHashSet<>();
+    private boolean acknowledgedImmersiveHelp;
     private String nextAction = "start";
     private GallerySaveUserJourney(Instrumentation i, String systemPicker) {
         this.instrument = i;
@@ -129,21 +130,22 @@ public final class GallerySaveUserJourney {
             long pickedUntil = now() + UI_WAIT;
             boolean pickerDone = false;
             while (root(APP) == null && now() < pickedUntil) {
+                acknowledgeImmersiveHelpIfPresent();
                 if (!pickerDone && clickIfPresent(systemPicker, n -> text(n).equals("Done")
                         || text(n).equals("Add (1)") || text(n).equals("Add 1"))) pickerDone = true;
                 SystemClock.sleep(75);
             }
-            awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT);
-            awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT);
+            awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT, true);
+            awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT, true);
             // Composition has the same long semantic label in both workspaces.
             Predicate<AccessibilityNodeInfo> geometry = n -> desc(n).equals(geometryLabel);
             if (!present(APP, n -> geometry.test(n) && n.isSelected())) {
-                tap(APP, geometry, "Composition tab", UI_WAIT);
+                tapEditor(geometry, "Composition tab", UI_WAIT);
             }
-            tap(APP, n -> desc(n).equals(rotationLabel), "Rotate 90°", UI_WAIT);
+            tapEditor(n -> desc(n).equals(rotationLabel), "Rotate 90°", UI_WAIT);
             // Do NOT wait for the new preview or close/reopen the image.
-            tap(APP, n -> appId(n, "ar_editor_export"), "first Save", 8_000L);
-            awaitPresent(APP, n -> appId(n, "ar_export_sheet"), "visible export sheet", 8_000L);
+            tapEditor(n -> appId(n, "ar_editor_export"), "first Save", 8_000L);
+            awaitPresent(APP, n -> appId(n, "ar_export_sheet"), "visible export sheet", 8_000L, false);
             tap(APP, n -> text(n).equals(confirmLabel) && !appId(n, "ar_export_sheet"),
                     "single export confirmation", 8_000L);
 
@@ -254,17 +256,65 @@ public final class GallerySaveUserJourney {
     }
 
     private AccessibilityNodeInfo root(String pkg) {
-        // Android's active window can lag input focus through Compose Dialogs
-        // (onboarding/source/export) and the platform picker transition. Trust
-        // the focused application window before the active snapshot, but never
-        // look through a focused foreign app window for background controls.
-        for (AccessibilityWindowInfo window : ui.getWindows()) {
+        // Do not route through an actual focused system window. When focus
+        // belongs to the app or picker, the active snapshot can lag between
+        // the Activity and a Compose Dialog on the same app.
+        List<AccessibilityWindowInfo> windows = ui.getWindows();
+        for (AccessibilityWindowInfo window : windows) {
+            if (window.getType() != AccessibilityWindowInfo.TYPE_SYSTEM || !window.isFocused()) continue;
+            AccessibilityNodeInfo node = window.getRoot();
+            return inPackage(node, pkg) ? node : null;
+        }
+        for (AccessibilityWindowInfo window : windows) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isFocused()) continue;
             AccessibilityNodeInfo node = window.getRoot();
             if (node != null) return inPackage(node, pkg) ? node : null;
         }
         AccessibilityNodeInfo node = ui.getRootInActiveWindow();
         return inPackage(node, pkg) ? node : null;
+    }
+
+    private void acknowledgeImmersiveHelpIfPresent() {
+        if (acknowledgedImmersiveHelp) return;
+        // The editor enters immersive mode on a clean guest. Treat the OS's
+        // first-run "Viewing full screen" lesson like a user, not by changing
+        // settings or clicking the background app. Never dismiss unknown
+        // system UI, ANR, security or permission dialogs here.
+        List<AccessibilityNodeInfo> confirmations = new ArrayList<>();
+        String evidence = "";
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.getType() != AccessibilityWindowInfo.TYPE_SYSTEM
+                    || !window.isFocused() || !window.isActive()) continue;
+            AccessibilityNodeInfo node = window.getRoot();
+            String pkg = node == null ? "" : string(node.getPackageName());
+            String title = string(window.getTitle());
+            if (!GalleryImmersiveHelp.matchesWindow(title, pkg,
+                    window.getType() == AccessibilityWindowInfo.TYPE_SYSTEM,
+                    window.isFocused(), window.isActive())) continue;
+            List<AccessibilityNodeInfo> controls = new ArrayList<>();
+            walk(node, n -> inPackage(n, pkg) && !GalleryImmersiveHelp.controlTag(pkg, id(n)).isEmpty(),
+                    controls, 0, true);
+            int lessonTitle = 0, lessonDescription = 0;
+            List<AccessibilityNodeInfo> buttons = new ArrayList<>();
+            for (AccessibilityNodeInfo control : controls) {
+                switch (GalleryImmersiveHelp.controlTag(pkg, id(control))) {
+                    case "lesson-title": ++lessonTitle; break;
+                    case "lesson-description": ++lessonDescription; break;
+                    case "lesson-ok":
+                        if (control.isClickable()) buttons.add(control);
+                        break;
+                }
+            }
+            if (!GalleryImmersiveHelp.matchesControls(lessonTitle, lessonDescription, buttons.size())) continue;
+            confirmations.add(buttons.get(0));
+            evidence = pkg + (title.isEmpty() ? "/lesson IDs" : "/window title + lesson IDs");
+        }
+        check(confirmations.size() <= 1, "Ambiguous Android full-screen help confirmation");
+        if (confirmations.isEmpty()) return;
+        check(confirmations.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                "Visible Android full-screen help refused; not retrying the tap");
+        acknowledgedImmersiveHelp = true;
+        steps.add("Android full-screen help acknowledged (" + evidence + ")");
     }
 
     private String windowSnapshot() {
@@ -275,13 +325,23 @@ public final class GallerySaveUserJourney {
             for (AccessibilityWindowInfo window : ui.getWindows()) {
                 if (results.size() >= 12) break;
                 AccessibilityNodeInfo n = window.getRoot();
-                String type = window.getType() + "@" + window.getLayer()
+                Rect bounds = new Rect();
+                window.getBoundsInScreen(bounds);
+                String type = windowType(window.getType()) + "@" + window.getLayer()
                         + (window.isFocused() ? "/focused" : "")
-                        + (window.isActive() ? "/active" : "");
+                        + (window.isActive() ? "/active" : "")
+                        + "/" + GalleryImmersiveHelp.titleTag(string(window.getTitle()))
+                        + " " + bounds.toShortString();
                 List<AccessibilityNodeInfo> controls = new ArrayList<>();
                 if (inPackage(n, APP)) {
                     walk(n, node -> id(node).matches("(?:" + APP.replace(".", "\\.") + ":id/)?ar_[a-z0-9_]{1,48}")
                             || knownSelectors.contains(text(node)) || knownSelectors.contains(desc(node)), controls, 0, false);
+                } else if (window.getType() == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                    String pkg = packageSummary(n);
+                    if (GalleryImmersiveHelp.trustedOwner(pkg)) {
+                        walk(n, node -> inPackage(node, pkg)
+                                && !GalleryImmersiveHelp.controlTag(pkg, id(node)).isEmpty(), controls, 0, false);
+                    }
                 }
                 List<String> details = new ArrayList<>();
                 for (AccessibilityNodeInfo node : controls) {
@@ -299,6 +359,17 @@ public final class GallerySaveUserJourney {
             return "windows=" + results;
         } catch (RuntimeException unavailable) {
             return "window diagnostics unavailable: " + unavailable.getClass().getSimpleName();
+        }
+    }
+
+    private static String windowType(int type) {
+        switch (type) {
+            case AccessibilityWindowInfo.TYPE_APPLICATION: return "app";
+            case AccessibilityWindowInfo.TYPE_SYSTEM: return "system";
+            case AccessibilityWindowInfo.TYPE_INPUT_METHOD: return "ime";
+            case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY: return "accessibility";
+            case AccessibilityWindowInfo.TYPE_MAGNIFICATION_OVERLAY: return "magnification";
+            default: return "type" + type;
         }
     }
 
@@ -321,10 +392,12 @@ public final class GallerySaveUserJourney {
     private boolean present(String pkg, Predicate<AccessibilityNodeInfo> predicate) {
         return !find(pkg,predicate).isEmpty();
     }
-    private void awaitPresent(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
+    private void awaitPresent(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout,
+                              boolean editorJustOpened) {
         nextAction = name;
         long end = now()+timeout;
         do {
+            if (editorJustOpened) acknowledgeImmersiveHelpIfPresent();
             if (present(pkg,p)) return;
             SystemClock.sleep(65);
         } while (now() < end);
@@ -349,9 +422,17 @@ public final class GallerySaveUserJourney {
         return true;
     }
     private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
+        tap(pkg, p, name, timeout, false);
+    }
+    private void tapEditor(Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
+        tap(APP, p, name, timeout, true);
+    }
+    private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout,
+                     boolean editorJustOpened) {
         nextAction = name;
         final long end=now()+timeout;
         do {
+            if (editorJustOpened) acknowledgeImmersiveHelpIfPresent();
             if (clickIfPresent(pkg,p)) { steps.add(name); return; }
             SystemClock.sleep(65);
         } while (now()<end);
