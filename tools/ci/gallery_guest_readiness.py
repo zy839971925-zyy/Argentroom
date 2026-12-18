@@ -104,6 +104,27 @@ class Hold:
         return self.count >= 3 and now - self.since >= HOLD
 
 
+class GuestAwaiting(ValueError):
+    """A read is not mature yet. The code is fixed evidence, never raw output."""
+
+
+class GuestRefused(ValueError):
+    """Positive evidence contradicts the disposable guest contract."""
+
+
+def check_read(code, callback, *args):
+    try:
+        return callback(*args)
+    except (ValueError, subprocess.TimeoutExpired):
+        raise GuestAwaiting(code) from None
+
+
+def nonempty(value, reason):
+    if not value:
+        raise GuestAwaiting(reason)
+    return value
+
+
 class Device:
     def __init__(self, serial, deadline, monotonic=time.monotonic):
         self.serial = serial
@@ -127,7 +148,12 @@ class Device:
         return self.shell("getprop", key)
 
     def target_packages(self):
-        packages = self.shell("pm", "list", "packages", "--user", "0", APP).splitlines()
+        # A settled PM includes the Android framework package. Do not infer
+        # that the guest has no app from a failed/empty PackageManager service.
+        packages = self.shell("pm", "list", "packages", "--user", "0").splitlines()
+        if ("package:android" not in packages
+                or any(not re.fullmatch(r"package:[A-Za-z0-9_.]+", item) for item in packages)):
+            raise ValueError("PackageManager has no verifiable package list")
         return {item for item in packages if item in ("package:" + APP, "package:" + GATE)}
 
     def blank_gallery(self):
@@ -138,29 +164,69 @@ class Device:
         # only used for the ANR's actual system-owned WindowState record.
         return parse_focus(self.shell("dumpsys", "window", "displays"))
 
+    def check_provisioned(self):
+        for code, read, args in (
+            ("guest-boot-incomplete", self.property, ("sys.boot_completed",)),
+            ("device-not-provisioned", self.shell, ("settings", "get", "global", "device_provisioned")),
+            ("primary-user-setup-incomplete", self.shell,
+             ("settings", "--user", "0", "get", "secure", "user_setup_complete")),
+        ):
+            if check_read(code, read, *args) != "1":
+                raise GuestAwaiting(code)
+
     def provisioned(self):
-        return (self.property("sys.boot_completed") == "1"
-                and self.shell("settings", "get", "global", "device_provisioned") == "1"
-                and self.shell("settings", "--user", "0", "get", "secure", "user_setup_complete") == "1")
+        try:
+            self.check_provisioned()
+            return True
+        except GuestAwaiting:
+            return False
 
     def checked_platform(self, phase):
-        validate_guest(self.serial, self.property("ro.boot.qemu") or self.property("ro.kernel.qemu"),
-                       self.property("ro.build.version.sdk"))
-        require(self.property("ro.product.name").startswith("sdk_gphone")
-                and self.property("ro.hardware") in ("ranchu", "goldfish"),
-                "Guest is not the validated stock Google emulator")
-        require("arm64-v8a" in self.property("ro.product.cpu.abilist").split(","),
-                "Guest cannot execute the actual release ARM64 payload")
-        require(self.shell("am", "get-current-user") == "0", "Guest is not the disposable primary user")
-        require(self.blank_gallery(), "Expected an empty gallery before the fixture is seeded")
-        installed = self.target_packages()
+        qemu = check_read("emulator-properties-unavailable", self.property, "ro.boot.qemu")
+        if not qemu:
+            qemu = check_read("emulator-properties-unavailable", self.property, "ro.kernel.qemu")
+        sdk = check_read("sdk-property-unavailable", self.property, "ro.build.version.sdk")
+        try:
+            validate_guest(self.serial, nonempty(qemu, "emulator-properties-unavailable"),
+                           nonempty(sdk, "sdk-property-unavailable"))
+        except GuestAwaiting:
+            raise
+        except ValueError:
+            raise GuestRefused("not-api35-emulator") from None
+        name = nonempty(check_read("product-property-unavailable", self.property, "ro.product.name"),
+                        "product-property-unavailable")
+        hardware = nonempty(check_read("hardware-property-unavailable", self.property, "ro.hardware"),
+                            "hardware-property-unavailable")
+        if not name.startswith("sdk_gphone") or hardware not in ("ranchu", "goldfish"):
+            raise GuestRefused("not-stock-google-emulator")
+        abis = nonempty(check_read("abi-property-unavailable", self.property, "ro.product.cpu.abilist"),
+                        "abi-property-unavailable")
+        if "arm64-v8a" not in abis.split(","):
+            raise GuestRefused("arm64-unavailable")
+
+        # The runner's sys.boot_completed is not evidence that the initial
+        # user and its provider services are ready to be queried yet.
+        self.check_provisioned()
+        user = check_read("current-user-unavailable", self.shell, "am", "get-current-user")
+        if not re.fullmatch(r"[0-9]+", user):
+            raise GuestAwaiting("current-user-unavailable")
+        if user != "0":
+            raise GuestRefused("not-primary-user")
+        if not check_read("gallery-index-unavailable", self.blank_gallery):
+            raise GuestRefused("gallery-not-empty")
+        installed = check_read("package-index-unavailable", self.target_packages)
         if phase == "boot":
-            require(not installed, "No boot remediation after an Argentroom install")
+            if installed:
+                raise GuestRefused("app-or-gate-already-installed")
         else:
-            require(installed == {"package:" + APP}, "Previous phase expected only the app installed")
-            package = self.shell("dumpsys", "package", APP)
-            require(re.findall(r"(?m)^\s*versionCode=(\d+)(?:\s|$)", package) == ["33"],
-                    "Previous activity is not the actual v1.3.9 predecessor")
+            if installed != {"package:" + APP}:
+                raise GuestRefused("unexpected-predecessor-package-state")
+            package = check_read("predecessor-manifest-unavailable", self.shell, "dumpsys", "package", APP)
+            versions = re.findall(r"(?m)^\s*versionCode=(\d+)(?:\s|$)", package)
+            if not versions:
+                raise GuestAwaiting("predecessor-manifest-unavailable")
+            if versions != ["33"]:
+                raise GuestRefused("predecessor-version-mismatch")
 
     def setup_diagnosis(self, focus):
         """No write; use independent live WMS, PM, PID and event-buffer observations."""
@@ -184,8 +250,24 @@ def may_stop_sdk_setup(phase, opted_in, attempted, ready_guest, focus, refreshed
             and diagnosis["matchingRecentLivePidEventAgeMs"] is not None)
 
 
+def await_checked_platform(device, phase, report, pause):
+    # Read-only recovery never extends the existing startup deadline.
+    while device.monotonic() < device.deadline:
+        try:
+            device.checked_platform(phase)
+            report["platformValidated"] = True
+            return
+        except GuestAwaiting as not_ready:
+            code = str(not_ready)
+            report["lastUnreadyPrecondition"] = code
+            counts = report.setdefault("transientPreconditions", {})
+            counts[code] = counts.get(code, 0) + 1
+        pause(min(0.65, max(0, device.deadline - device.monotonic())))
+    raise TimeoutError("The guest platform preconditions did not stabilize")
+
+
 def await_foreground(device, phase, opted_in, report, pause=time.sleep, record_attempt=lambda: None):
-    device.checked_platform(phase)
+    await_checked_platform(device, phase, report, pause)
     expected = HOME if phase == "boot" else PREVIOUS
     hold = Hold()
     attempted = False
@@ -265,6 +347,10 @@ def main():
     try:
         await_foreground(Device(args.serial, start + (BOOT_WAIT if args.phase == "boot" else PREVIOUS_WAIT)),
                          args.phase, args.repair_known_setup_anr, report, record_attempt=record)
+    except GuestRefused as error:
+        report["failureCategory"] = "unsafe-guest-precondition"
+        report["refusedPrecondition"] = str(error)
+        result = 1
     except (ValueError, TimeoutError, subprocess.SubprocessError, OSError) as error:
         # Do not surface the raw ADB dump or content of unknown dialogs.
         report["failureCategory"] = ("deadline-or-transport" if isinstance(error, (TimeoutError, subprocess.SubprocessError))

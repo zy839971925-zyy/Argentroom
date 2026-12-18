@@ -170,6 +170,84 @@ class GuestReadinessTests(unittest.TestCase):
         self.assertFalse(hold.observe(10, replace(HOME, token="bead"), g.HOME))
         self.assertTrue(hold.observe(11.1, replace(HOME, token="bead"), g.HOME))
 
+    def test_starting_services_may_recover_without_acting_and_only_within_current_deadline(self):
+        guest = FakeDevice([HOME])
+        scripted = iter(("primary-user-setup-incomplete", "gallery-index-unavailable",
+                         "gallery-index-unavailable", None))
+        def platform(phase):
+            self.assertEqual(phase,"boot")
+            code = next(scripted)
+            if code:
+                raise g.GuestAwaiting(code)
+        guest.checked_platform = platform
+        report = {}
+        g.await_foreground(guest, "boot", True, report, pause=guest.pause)
+        self.assertEqual(report["result"], "READY")
+        self.assertTrue(report["platformValidated"])
+        self.assertEqual(report["lastUnreadyPrecondition"], "gallery-index-unavailable")
+        self.assertEqual(report["transientPreconditions"],
+                         {"primary-user-setup-incomplete": 1, "gallery-index-unavailable": 2})
+        self.assertEqual(guest.commands, [])
+
+        broken = FakeDevice([SETUP])
+        def unavailable(_phase):
+            raise g.GuestAwaiting("package-index-unavailable")
+        broken.checked_platform = unavailable
+        broken_report = {}
+        with self.assertRaises(TimeoutError):
+            g.await_foreground(broken, "boot", True, broken_report, pause=broken.pause)
+        self.assertEqual(broken.time, broken.deadline)
+        self.assertNotIn("platformValidated", broken_report)
+        self.assertEqual(broken.commands, [])
+
+    def test_positive_nonblank_wrong_user_or_wrong_predecessor_refuses_without_retry(self):
+        for code in ("not-primary-user", "gallery-not-empty", "app-or-gate-already-installed",
+                     "predecessor-version-mismatch"):
+            guest = FakeDevice([SETUP])
+            def unsafe(_phase):
+                raise g.GuestRefused(code)
+            guest.checked_platform = unsafe
+            report = {}
+            with self.subTest(code=code), self.assertRaises(g.GuestRefused):
+                g.await_foreground(guest, "boot", True, report, pause=guest.pause)
+            self.assertEqual(guest.time, 0)
+            self.assertEqual(guest.commands, [])
+            self.assertEqual(report, {})
+
+    def test_primary_user_must_finish_setup_before_media_provider_or_pm_are_read(self):
+        device = g.Device("emulator-5554", 7, monotonic=lambda:0)
+        properties = {"ro.boot.qemu":"1", "ro.build.version.sdk":"35",
+                      "ro.product.name":"sdk_gphone64_x86_64", "ro.hardware":"ranchu",
+                      "ro.product.cpu.abilist":"x86_64,arm64-v8a", "sys.boot_completed":"1"}
+        responses = {
+            ("settings", "get", "global", "device_provisioned"): "1",
+            ("settings", "--user", "0", "get", "secure", "user_setup_complete"): "0",
+            ("am", "get-current-user"): "0",
+            ("content", "query", "--uri", g.TABLE, "--projection", "_id"): "boot is not ready: data not retained",
+            ("pm", "list", "packages", "--user", "0"): "",
+        }
+        with patch.object(device, "property", side_effect=properties.__getitem__), patch.object(
+                device, "shell", side_effect=lambda *args: responses[args]) as calls:
+            with self.assertRaisesRegex(g.GuestAwaiting, "^primary-user-setup-incomplete$"):
+                device.checked_platform("boot")
+            self.assertTrue(all(call.args[0] == "settings" for call in calls.call_args_list))
+            responses[("settings", "--user", "0", "get", "secure", "user_setup_complete")] = "1"
+            with self.assertRaisesRegex(g.GuestAwaiting, "^gallery-index-unavailable$"):
+                device.checked_platform("boot")
+            media = ("content", "query", "--uri", g.TABLE, "--projection", "_id")
+            pm = ("pm", "list", "packages", "--user", "0")
+            responses[media] = "Row: 0 _id=5"
+            with self.assertRaisesRegex(g.GuestRefused, "^gallery-not-empty$"):
+                device.checked_platform("boot")
+            responses[media] = "No result found."
+            with self.assertRaisesRegex(g.GuestAwaiting, "^package-index-unavailable$"):
+                device.checked_platform("boot")
+            responses[pm] = "package:android\npackage:com.android.systemui"
+            device.checked_platform("boot")
+            responses[pm] += "\npackage:" + g.GATE
+            with self.assertRaisesRegex(g.GuestRefused, "^app-or-gate-already-installed$"):
+                device.checked_platform("boot")
+
     def test_device_adapter_does_not_select_a_personal_serial(self):
         with patch.object(g.subprocess, "run") as calls, patch.object(
                 g.argparse.ArgumentParser, "parse_args") as args:
