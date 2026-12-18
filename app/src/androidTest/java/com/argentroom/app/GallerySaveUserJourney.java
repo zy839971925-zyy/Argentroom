@@ -344,7 +344,7 @@ public final class GallerySaveUserJourney {
             if (region.contains(x, y)) { obscured = true; break; }
         }
 
-        final AccessibilityNodeInfo active = ui.getRootInActiveWindow(0);
+        final AccessibilityNodeInfo active = ui.getRootInActiveWindow();
         final boolean stillActive = inPackage(active, systemPicker) && active.getWindowId() == pickerWindow;
         boolean selected = owner.isSelected() || owner.isChecked() || thumb.isSelected() || thumb.isChecked();
         boolean confirm = !inVisibleTree(picker, n -> n.getWindowId() == pickerWindow
