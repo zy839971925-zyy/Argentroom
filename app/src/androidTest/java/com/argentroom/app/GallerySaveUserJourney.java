@@ -573,7 +573,8 @@ public final class GallerySaveUserJourney {
                         window == witnessedWindow);
                 final boolean summaryInPanel = summaryNode >= 0 && match.panel >= 0
                         && marks.get(summaryNode).within(marks.get(match.panel));
-                final boolean saysJpeg = summaryInPanel && reportsFormat(nodes.get(summaryNode), jpeg);
+                final boolean saysJpeg = summaryInPanel && (reportsFormat(nodes.get(summaryNode), jpeg)
+                        || (pickedJpeg && hasContainedLabel(editor, marks.get(summaryNode), n -> reportsFormat(n, jpeg))));
                 final boolean saysPng = summaryInPanel && reportsFormat(nodes.get(summaryNode), png);
                 exportTopology = "exportSurface window=" + window + " format="
                         + (saysJpeg ? "JPEG" : saysPng ? "PNG" : summaryInPanel ? "other" : "hidden") + " " + trace;
@@ -599,13 +600,18 @@ public final class GallerySaveUserJourney {
                 } else if (openedFormat && !pickedJpeg && window != witnessedWindow) {
                     int choice = GalleryExportSurface.jpegOption(marks, window, APP);
                     if (choice >= 0) {
-                        check((text(nodes.get(choice)).equals(jpeg) || desc(nodes.get(choice)).equals(jpeg)),
-                                "JPEG menu item had no expected accessible label");
-                        check(nodes.get(choice).performAction(AccessibilityNodeInfo.ACTION_CLICK),
-                                "Visible JPEG choice refused; not retrying the tap");
-                        pickedJpeg = true;
-                        steps.add("selected JPEG in the export form");
-                        nextAction = "verified JPEG on the original export sheet";
+                        // In the real popup, the tagged, clickable row and
+                        // its visible Text node are distinct accessibility nodes.
+                        if (hasContainedLabel(editor, marks.get(choice),
+                                n -> text(n).equals(jpeg) || desc(n).equals(jpeg))) {
+                            check(nodes.get(choice).performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                                    "Visible JPEG choice refused; not retrying the tap");
+                            pickedJpeg = true;
+                            steps.add("selected JPEG in the export form");
+                            nextAction = "verified JPEG on the original export sheet";
+                        } else {
+                            exportTopology += " awaiting unique exact JPEG label inside item";
+                        }
                     }
                 } else if (pickedJpeg && window == witnessedWindow && match.panel >= 0) {
                     if (saysJpeg && !verifiedJpeg) {
@@ -629,6 +635,20 @@ public final class GallerySaveUserJourney {
             SystemClock.sleep(65);
         } while (now() < expiration);
         throw new AssertionError("Did not see " + nextAction + " (scroll down=" + down + ", up=" + up + ")");
+    }
+
+    private boolean hasContainedLabel(AccessibilityNodeInfo surface, GalleryExportSurface.Mark control,
+                                      Predicate<AccessibilityNodeInfo> predicate) {
+        List<AccessibilityNodeInfo> found = new ArrayList<>();
+        walk(surface, n -> n.isVisibleToUser() && predicate.test(n), found, 0, false);
+        List<GalleryExportSurface.Mark> labels = new ArrayList<>();
+        for (AccessibilityNodeInfo node : new LinkedHashSet<>(found)) {
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            labels.add(mark("visible-label", string(node.getPackageName()), node.getWindowId(),
+                    node.isVisibleToUser(), node.isEnabled(), node.isClickable(), bounds));
+        }
+        return GalleryExportSurface.hasUniqueContainedLabel(labels, control, APP);
     }
 
     private static boolean reportsFormat(AccessibilityNodeInfo node, String label) {

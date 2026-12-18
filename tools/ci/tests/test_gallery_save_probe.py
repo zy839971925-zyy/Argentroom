@@ -369,6 +369,19 @@ class SurfaceProbe {
     expect(jpegOption(Arrays.asList(alter(choice, APP, 11, true, false, true)), 11, APP) == -1);
     expect(jpegOption(Arrays.asList(alter(choice, APP, 11, false, true, true)), 11, APP) == -1);
     expect(jpegOption(Arrays.asList(choice, alter(tags.get(0), APP, 11, true, true, false)), 11, APP) == -1);
+    // Real focused popup 17 from rehearsal 50255424557: row has no direct AX text.
+    Mark popupItem = new Mark(JPEG, APP, 17, true, true, true, 85,735,995,861);
+    Mark actualLabel = new Mark("visible-label", APP, 17, true, true, false, 117,772,207,825);
+    Mark otherItemLabel = new Mark("visible-label", APP, 17, true, true, false, 117,890,207,940);
+    Mark halfOutside = new Mark("visible-label", APP, 17, true, true, false, 117,832,207,862);
+    expect(hasUniqueContainedLabel(Arrays.asList(actualLabel), popupItem, APP));
+    expect(hasUniqueContainedLabel(Arrays.asList(alter(actualLabel, "", 17, true, true, false)), popupItem, APP));
+    expect(!hasUniqueContainedLabel(Arrays.asList(actualLabel, otherItemLabel), popupItem, APP));
+    expect(!hasUniqueContainedLabel(Arrays.asList(otherItemLabel), popupItem, APP));
+    expect(!hasUniqueContainedLabel(Arrays.asList(halfOutside), popupItem, APP));
+    expect(!hasUniqueContainedLabel(Arrays.asList(alter(actualLabel, APP, 16, true, true, false)), popupItem, APP));
+    expect(!hasUniqueContainedLabel(Arrays.asList(alter(actualLabel, "foreign", 17, true, true, false)), popupItem, APP));
+    expect(!hasUniqueContainedLabel(Arrays.asList(alter(actualLabel, APP, 17, false, true, false)), popupItem, APP));
     expect(reportsFormat("JPEG · Maximum available resolution · sRGB", "JPEG"));
     expect(!reportsFormat("JPEG Ultra HDR · sRGB", "JPEG"));
     expect(!reportsFormat("PNG (8-bit) · JPEG", "JPEG"));

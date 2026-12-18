@@ -90,6 +90,19 @@ final class GalleryExportSurface {
         return item >= 0 && actionable(nodes.get(item)) ? item : -1;
     }
 
+    static boolean hasUniqueContainedLabel(List<Mark> labels, Mark control, String app) {
+        int matched = 0;
+        for (Mark label : labels) {
+            if (!label.visible || !sameWindow(control.window, label.window, label.owner, app)
+                    || label.left >= label.right || label.top >= label.bottom) continue;
+            // Reject a same-window duplicate or a label escaping the item;
+            // neither a neighbouring menu row nor the inactive sheet can label it.
+            if (++matched != 1 || label.left < control.left || label.top < control.top
+                    || label.right > control.right || label.bottom > control.bottom) return false;
+        }
+        return matched == 1;
+    }
+
     private static boolean actionable(Mark mark) {
         return mark.enabled && mark.clickable && mark.right > mark.left && mark.bottom > mark.top;
     }
