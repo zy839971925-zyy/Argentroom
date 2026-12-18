@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import os
 import pathlib
+import subprocess
+import sys
+import tempfile
+import textwrap
 import re
 import unittest
 
@@ -771,6 +777,24 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         ):
             self.assertIn(marker, protected)
 
+    def test_release_guest_readiness_is_read_only_and_precedes_both_real_installs(self) -> None:
+        """A blocked launcher is never hidden or misreported as an app regression."""
+        script = RELEASE_DEVICE_SMOKE
+        boot = script.index("gallery_guest_readiness.py boot")
+        install_old = script.index('adb install --no-streaming --abi arm64-v8a build/upgrade/previous.apk')
+        start_old = script.index('adb shell am start -W -n "$package/.MainActivity"')
+        previous = script.index('gallery_guest_readiness.py previous')
+        install_update = script.index('adb install --no-streaming --abi arm64-v8a -r signed/app-release.apk')
+        gallery = script.index('python3 tools/ci/gallery_save_probe.py')
+        self.assertEqual(sorted((boot,install_old,start_old,previous,install_update,gallery)),
+                         [boot,install_old,start_old,previous,install_update,gallery])
+        self.assertLess(script.index("trap retain_failure_evidence EXIT"),boot)
+        self.assertNotIn("--repair-known-setup-anr",script)
+        self.assertNotIn("adb logcat -c",script)
+        self.assertIn("cmp build/device-smoke/previous-install-id.txt build/device-smoke/current-install-id.txt",script)
+        self.assertIn("build/device-smoke/*-readiness.json",
+                      step_block(job_block("sign-candidate"),"Retain exact-candidate device evidence"))
+
     def test_libraw_qualification_cannot_be_reused_across_run_attempts(self) -> None:
         qualifier = job_block("qualify-libraw")
         candidate = job_block("build-release-candidate")
@@ -865,7 +889,11 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             'workflow_run.get("head_sha") != os.environ["RELEASE_SHA"]',
             download,
         )
-        self.assertIn("${{ github.run_id }}-${{ github.run_attempt }}", download)
+        self.assertIn("${{ github.run_id }}-${{ needs.build-release-candidate.outputs.producer_attempt }}", download)
+        self.assertIn('producer_attempt: ${{ steps.candidate-upload-receipt.outputs.producer_attempt }}', candidate)
+        self.assertIn('CANDIDATE_PRODUCER_ATTEMPT: ${{ needs.build-release-candidate.outputs.producer_attempt }}', protected)
+        self.assertIn('CANDIDATE_PRODUCER_ATTEMPT > GITHUB_RUN_ATTEMPT', protected)
+        self.assertIn('printf \'run_attempt=%s\\n\' "$CANDIDATE_PRODUCER_ATTEMPT"', protected)
         self.assertNotIn("actions/download-artifact", protected)
         identity = step_block(protected, "Validate exact candidate artifact identity")
         self.assertIn("CANDIDATE_ARTIFACT_DIGEST", identity)
@@ -882,6 +910,71 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             "installed_base_apk_sha256=%s",
         ):
             self.assertIn(binding, provenance)
+
+    def test_upload_producer_attempt_survives_failed_job_rerun_not_stale_archive(self) -> None:
+        candidate, signer, publisher = (job_block(j) for j in ("build-release-candidate", "sign-candidate", "publish"))
+        sign_validate = step_block(signer, "Validate exact candidate artifact identity")
+        safe_sign = sign_validate.split("        run: |\n", 1)[1]
+        safe_publish = step_block(publisher, "Check publication receipt and run identity")
+        # The real pre-curl shell block is runnable without credentials/network.
+        safe_publish_shell = safe_publish.split("        run: |\n", 1)[1].split("          curl ", 1)[0]
+        safe_publish_shell = safe_publish_shell.replace("          bash tools/release/check_tag_state.sh\n", "")
+        main = "18020e6413b00ddf9ea7f66769c9176bcd0d1509"
+        version, run, artifact_id, content_hash = "v1.3.10", "50294635007", "17231973753", "b" * 64
+        env = dict(os.environ, GITHUB_RUN_ID=run, GITHUB_SHA=main, GITHUB_RUN_ATTEMPT="2",
+                   CANDIDATE_ARTIFACT_ID=artifact_id, CANDIDATE_ARTIFACT_DIGEST=content_hash,
+                   ARTIFACT_ID=artifact_id, ARTIFACT_DIGEST=content_hash, RELEASE_SHA=main, VERSION=version,
+                   CANDIDATE_PRODUCER_ATTEMPT="1", SIGNED_PRODUCER_ATTEMPT="1", EXPECTED_WORKFLOW_SHA=main,
+                   EXPECTED_ARTIFACT_NAME=f"release-candidate-{version}-{main}-{run}-1")
+        with tempfile.TemporaryDirectory() as t:
+            d = pathlib.Path(t)
+            digest = "sha256:" + content_hash
+            for job, step, upload in (
+                (candidate, "Record the successful candidate upload attempt", "candidate-upload"),
+                (signer, "Record the successful signed upload attempt", "public-upload"),
+            ):
+                receipt = step_block(job, step)
+                self.assertIn(f"steps.{upload}.outputs.artifact-id", receipt)
+                self.assertIn(f"steps.{upload}.outputs.artifact-digest", receipt)
+                output = d / "receipt"
+                p = subprocess.run(["bash", "-c", textwrap.dedent(receipt.split("        run: |\n",1)[1])],
+                                   capture_output=True, env=dict(env, UPLOADED_ID=artifact_id,
+                                   UPLOADED_DIGEST=digest, GITHUB_RUN_ATTEMPT="1", GITHUB_OUTPUT=str(output)))
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(output.read_text(), "producer_attempt=1\n")
+                output.unlink()
+
+            for slug, block in (("CANDIDATE_PRODUCER_ATTEMPT",safe_sign),
+                                ("SIGNED_PRODUCER_ATTEMPT",safe_publish_shell)):
+                for producer, attempts in (("1","2"), ("2","2"), ("3","2"), ("01","2"),
+                                           ("","2"), ("1+1","2"), ("1","0")):
+                    with self.subTest(slug=slug, producer=producer, attempts=attempts):
+                        cp = subprocess.run(["bash","-c",textwrap.dedent(block)], capture_output=True,
+                                            env=dict(env, GITHUB_RUN_ATTEMPT=attempts, **{slug:producer}))
+                        self.assertEqual(cp.returncode == 0, (producer,attempts) in (("1","2"),("2","2")))
+
+            build = d / "build"
+            build.mkdir()
+            download = step_block(signer, "Download and verify candidate archive by exact artifact ID and digest")
+            for step, selector, file in (
+                (download, "release-candidate", build / "candidate-artifact.json"),
+                (safe_publish, "public", d / "publication.json"),
+            ):
+                snippet = textwrap.dedent(step.split("<<'PY'\n",1)[1].split("          PY",1)[0])
+                base = {"id":int(artifact_id), "name":f"{selector}-{version}-{main}-{run}-1",
+                        "expired":False, "digest":digest, "workflow_run":{"id":int(run),"head_sha":main}}
+                for changes, valid in (({},True), ({"name":base["name"][:-1]+"2"},False),
+                                       ({"id":int(artifact_id)+1},False), ({"digest":"sha256:"+"a"*64},False),
+                                       ({"expired":True},False),
+                                       ({"workflow_run":{"id":int(run)+1,"head_sha":main}},False),
+                                       ({"workflow_run":{"id":int(run),"head_sha":"0"*40}},False)):
+                    file.write_text(json.dumps(base | changes),encoding="utf-8")
+                    args = [sys.executable,"-",str(file)]
+                    cp = subprocess.run(args,input=snippet,text=True,capture_output=True,cwd=d,env=env)
+                    with self.subTest(selector=selector,changes=changes):
+                        self.assertEqual(cp.returncode == 0, valid, cp.stderr)
+        self.assertIn("SIGNED_PRODUCER_ATTEMPT: ${{ needs.sign-candidate.outputs.producer_attempt }}", publisher)
+        self.assertIn("digest-mismatch: error", publisher)
 
     def test_candidate_and_release_retain_full_provenance(self) -> None:
         required_candidate_files = (
@@ -944,13 +1037,10 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("--marker-dir build/release-gates", create)
         self.assertIn("gate_attestation.py verify", verify)
         for block in (create, verify):
-            for binding in (
-                '--version "$VERSION"',
-                '--source-sha "$RELEASE_SHA"',
-                '--run-id "$GITHUB_RUN_ID"',
-                '--run-attempt "$GITHUB_RUN_ATTEMPT"',
-            ):
+            for binding in ('--version "$VERSION"', '--source-sha "$RELEASE_SHA"', '--run-id "$GITHUB_RUN_ID"'):
                 self.assertIn(binding, block)
+        self.assertIn('--run-attempt "$GITHUB_RUN_ATTEMPT"', create)
+        self.assertIn('--run-attempt "$CANDIDATE_PRODUCER_ATTEMPT"', verify)
 
     def test_secret_scope_cleans_key_and_protected_job_never_builds(self) -> None:
         protected = job_block("sign-candidate")

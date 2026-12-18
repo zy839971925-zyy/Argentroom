@@ -21,7 +21,11 @@ need review together with the [source checks](../../tools/ci/source_checks.sh).
   ASan+UBSan plus six TSan inventory is checked by the release contract tests. The Android JNI
   bridge is exercised separately by the emulator, not by a host-only test.
 - An upload receipt includes the source commit, workflow run, attempt, artifact ID and digest.
-  Re-run **all** jobs after a failed release. A partial re-run must not reuse older receipts.
+  If the unsigned build itself must run again, re-run **all** jobs so both qualifications are
+  produced in that attempt. If only signing/device smoke or publication failed, re-run the failed
+  jobs in the same workflow: consumers still require their successful dependency's exact upload
+  receipt (same run, commit, artifact ID and hash), with its actual producing attempt. An artifact
+  from a different run or commit is never reusable.
 - The signing job never runs Gradle. It checks the production certificate, aligns the candidate
   and verifies the exact installed base APK against the signed artifact. The API 35 guest must advertise ARM64 and actually install/run the ARM64 build over the pinned previous official APK. A native-bridge run is a compatibility check, not a measurement of ARM64 phone performance.
 - Public Release assets are limited to the app APK, LibRaw source/relink bundle, two SPDX

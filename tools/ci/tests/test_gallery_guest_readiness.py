@@ -160,6 +160,23 @@ class GuestReadinessTests(unittest.TestCase):
                 self.assertEqual(len(guest.commands), desired_stops)
                 self.assertNotIn("result",report)
 
+    def test_launcher_anr_is_reported_but_never_dismissed_or_treated_as_ready(self):
+        # Official run #18 saw this WMS title before the target app installed.
+        focus = g.parse_focus("mTopFocusedDisplayId=0\n"
+                              "mCurrentFocus=Window{60ccdba u0 " + g.HOME_ANR + "}\n"
+                              f"mFocusedApp=ActivityRecord{{4430f3d u0 {g.HOME} t7}}")
+        self.assertEqual(focus.tag(), "launcher-anr-window-title")
+        self.assertFalse(focus.has_activity(g.HOME))
+        for opt_in in (False, True):
+            with self.subTest(opt_in=opt_in):
+                guest = FakeDevice([focus])
+                report = {}
+                with self.assertRaises(TimeoutError):
+                    g.await_foreground(guest,"boot",opt_in,report,pause=guest.pause)
+                self.assertEqual(guest.commands, [])
+                self.assertEqual(report["lastFocus"], "launcher-anr-window-title")
+                self.assertNotIn("result", report)
+
     def test_hold_resets_when_the_dialog_returns_or_token_changes(self):
         hold=g.Hold()
         self.assertFalse(hold.observe(5, HOME, g.HOME))

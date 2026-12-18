@@ -169,6 +169,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.candidate-upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.candidate-upload.outputs.artifact-digest }}
+      producer_attempt: ${{ steps.candidate-upload-receipt.outputs.producer_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -497,13 +498,27 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Record the successful candidate upload attempt
+        id: candidate-upload-receipt
+        env:
+          UPLOADED_ID: ${{ steps.candidate-upload.outputs.artifact-id }}
+          UPLOADED_DIGEST: ${{ steps.candidate-upload.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$UPLOADED_ID" =~ ^[1-9][0-9]*$ && "$UPLOADED_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          printf 'producer_attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   sign-candidate:
     name: Sign and qualify the exact candidate
     if: (inputs.publish || inputs.sign_only) && github.ref == 'refs/heads/main'
     outputs:
       artifact_id: ${{ steps.public-upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.public-upload.outputs.artifact-digest }}
+      producer_attempt: ${{ steps.public-upload-receipt.outputs.producer_attempt }}
     needs: [resolve-release, qualify-libraw, qualify-native-safety, build-release-candidate]
+    env:
+      CANDIDATE_PRODUCER_ATTEMPT: ${{ needs.build-release-candidate.outputs.producer_attempt }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release-signing
@@ -549,13 +564,21 @@ jobs:
             echo "::error::Candidate upload did not return one SHA-256 artifact digest"
             exit 1
           fi
+          # A failed-job rerun retains outputs of a successful dependency in
+          # this same immutable run. The producer's attempt is not ours.
+          if [[ ! "$CANDIDATE_PRODUCER_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ||
+                ! "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]] ||
+             (( CANDIDATE_PRODUCER_ATTEMPT > GITHUB_RUN_ATTEMPT )); then
+            echo "::error::Missing, invalid, or future candidate producer attempt"
+            exit 1
+          fi
 
       - name: Download and verify candidate archive by exact artifact ID and digest
         env:
           ACTIONS_TOKEN: ${{ github.token }}
           CANDIDATE_ARTIFACT_ID: ${{ needs.build-release-candidate.outputs.artifact_id }}
           CANDIDATE_ARTIFACT_DIGEST: ${{ needs.build-release-candidate.outputs.artifact_digest }}
-          EXPECTED_ARTIFACT_NAME: release-candidate-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          EXPECTED_ARTIFACT_NAME: release-candidate-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.sha }}-${{ github.run_id }}-${{ needs.build-release-candidate.outputs.producer_attempt }}
           EXPECTED_WORKFLOW_SHA: ${{ github.sha }}
           RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
         run: |
@@ -648,7 +671,7 @@ jobs:
             printf 'update_channel=github\n'
             printf 'release_sha=%s\n' "$RELEASE_SHA"
             printf 'run_id=%s\n' "$GITHUB_RUN_ID"
-            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'run_attempt=%s\n' "$CANDIDATE_PRODUCER_ATTEMPT"
           } > build/expected-candidate-metadata.txt
           cmp build/expected-candidate-metadata.txt candidate/CANDIDATE_METADATA.txt
 
@@ -656,7 +679,7 @@ jobs:
             --version "$VERSION" \
             --source-sha "$RELEASE_SHA" \
             --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --run-attempt "$CANDIDATE_PRODUCER_ATTEMPT" \
             --unsigned-apk candidate/app-release-unsigned.apk \
             --instrumentation-apk candidate/app-release-gate-androidTest.apk \
             --engine-instrumentation-apk candidate/engine-boundary-debug-androidTest.apk \
@@ -950,6 +973,7 @@ jobs:
           path: |
             build/device-smoke/*.txt
             build/device-smoke/*.sha256
+            build/device-smoke/*-readiness.json
             build/device-smoke/gallery-save/*.txt
             build/device-smoke/gallery-save/*.json
           if-no-files-found: warn
@@ -1026,6 +1050,7 @@ jobs:
             printf 'source_date_epoch=%s\n' "$SOURCE_DATE_EPOCH"
             printf 'run_id=%s\n' "$GITHUB_RUN_ID"
             printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'candidate_producer_attempt=%s\n' "$CANDIDATE_PRODUCER_ATTEMPT"
             printf 'candidate_artifact_id=%s\n' "$CANDIDATE_ARTIFACT_ID"
             printf 'candidate_artifact_digest=%s\n' "$CANDIDATE_ARTIFACT_DIGEST"
             printf 'unsigned_apk_sha256=%s\n' "$UNSIGNED_SHA"
@@ -1103,6 +1128,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Record the successful signed upload attempt
+        id: public-upload-receipt
+        env:
+          UPLOADED_ID: ${{ steps.public-upload.outputs.artifact-id }}
+          UPLOADED_DIGEST: ${{ steps.public-upload.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$UPLOADED_ID" =~ ^[1-9][0-9]*$ && "$UPLOADED_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          printf 'producer_attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   publish:
     name: Publish verified assets to an immutable Release
     if: inputs.publish && github.ref == 'refs/heads/main'
@@ -1118,6 +1154,7 @@ jobs:
       RELEASE_SHA: ${{ needs.resolve-release.outputs.sha }}
       ARTIFACT_ID: ${{ needs.sign-candidate.outputs.artifact_id }}
       ARTIFACT_DIGEST: ${{ needs.sign-candidate.outputs.artifact_digest }}
+      SIGNED_PRODUCER_ATTEMPT: ${{ needs.sign-candidate.outputs.producer_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1130,6 +1167,12 @@ jobs:
           set -euo pipefail
           bash tools/release/check_tag_state.sh
           [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          if [[ ! "$SIGNED_PRODUCER_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ||
+                ! "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]] ||
+             (( SIGNED_PRODUCER_ATTEMPT > GITHUB_RUN_ATTEMPT )); then
+            echo "::error::Missing, invalid, or future signed producer attempt"
+            exit 1
+          fi
           curl --fail --silent --show-error --retry 3 \
             -H "Authorization: Bearer $ACTIONS_TOKEN" -H "Accept: application/vnd.github+json" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" \
@@ -1139,7 +1182,7 @@ jobs:
           from pathlib import Path
           meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           env = os.environ
-          name = "public-{VERSION}-{GITHUB_SHA}-{GITHUB_RUN_ID}-{GITHUB_RUN_ATTEMPT}".format_map(env)
+          name = "public-{VERSION}-{GITHUB_SHA}-{GITHUB_RUN_ID}-{SIGNED_PRODUCER_ATTEMPT}".format_map(env)
           if (meta.get("name") != name or meta.get("expired") is not False
                   or str(meta.get("id")) != env["ARTIFACT_ID"]
                   or meta.get("digest") != "sha256:" + env["ARTIFACT_DIGEST"].removeprefix("sha256:")
