@@ -138,6 +138,8 @@ fun ExportSheet(
     /** Grade request, not just the preset card: restored edits can use LC with other stocks. */
     filmicLc: Boolean = false,
     defaultFastRender: Boolean = true,
+    /** The photo and settings remain inspectable before its engine can write. */
+    confirmUnavailableText: String? = null,
 ) {
     var frameOpen by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -222,12 +224,17 @@ fun ExportSheet(
                     onChange = { onOptionsChange(options.copy(renderMode = it)) },
                 )
             }
+            if (confirmUnavailableText != null) Text(
+                confirmUnavailableText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             // The first viewport owns the route and action. The remaining file
             // settings scroll together, including on narrow or large-text displays.
             if (manyPhotos) {
                 Button(
                     onClick = onExport,
-                    enabled = !isSceneLinear,
+                    enabled = !isSceneLinear && confirmUnavailableText == null,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                 ) {
                     Icon(SpectraIcons.Export, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -240,6 +247,7 @@ fun ExportSheet(
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Button(
                         onClick = onExport,
+                        enabled = confirmUnavailableText == null,
                         modifier = Modifier.weight(1f).heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
                     ) {
@@ -485,7 +493,10 @@ fun ExportSheet(
                         }
                     }
                 }
-                if (!isSceneLinear && !manyPhotos) {
+                // These edits live in the photo recipe, which is still being
+                // initialized until the renderer is ready. File/route choices
+                // already belong to the export form and stay editable.
+                if (!isSceneLinear && !manyPhotos && confirmUnavailableText == null) {
                     HorizontalDivider()
 
                     // --- Colour ---

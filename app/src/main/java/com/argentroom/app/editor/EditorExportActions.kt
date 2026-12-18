@@ -88,6 +88,22 @@ internal fun rememberExportTap(
     return remember(owner, busy) { { tap: ExportTap -> submit(tap) } }
 }
 
+/** Reviewing output options needs a live photo binding, but does not start rendering. */
+@StringRes
+internal fun editorExportOptionsBlock(
+    identity: ExportSourceIdentity,
+    uri: String?,
+    sourceAllowed: Boolean,
+    inFlight: Boolean,
+): Int? = when {
+    !sourceAllowed || identity.authorizationRequired ||
+        identity.uri != uri || !ExportSourceIdentityAuthority.isCurrentBinding(identity) ->
+        R.string.editor_status_source_access_required
+    inFlight -> R.string.editor_status_export_running
+    else -> null
+}
+
+/** Used at the actual output/Share boundary, including after a system permission callback. */
 @StringRes
 internal fun editorExportBlock(
     identity: ExportSourceIdentity,
@@ -95,13 +111,13 @@ internal fun editorExportBlock(
     sourceAllowed: Boolean,
     engineReady: Boolean,
     inFlight: Boolean,
-): Int? = when {
-    !sourceAllowed || identity.authorizationRequired ||
-        identity.uri != uri || !ExportSourceIdentityAuthority.isCurrentBinding(identity) ->
-        R.string.editor_status_source_access_required
-    !engineReady -> R.string.editor_status_initializing
-    inFlight -> R.string.editor_status_export_running
-    else -> null
+): Int? {
+    val entry = editorExportOptionsBlock(identity, uri, sourceAllowed, inFlight)
+    return when {
+        entry == R.string.editor_status_source_access_required -> entry
+        !engineReady -> R.string.editor_status_initializing
+        else -> entry
+    }
 }
 
 internal fun requestEditorExportSheet(
@@ -189,10 +205,18 @@ internal fun rememberEditorExportActions(
         exportSourceIdentity, sourceUri?.toString(), sourceRenderAllowed,
         engine != null, exportVm.current.inFlight,
     )
-    fun openExportSheetIfAllowed() = requestEditorExportSheet(
-        exportVm, AppSettings.from(ctx).exportKeepGps,
-        exportPresetVm.uiState.value.lastUsedPreset, exportBlock(), ::announce,
-    )
+    fun openExportSheetIfAllowed() {
+        val blocked = editorExportOptionsBlock(
+            exportSourceIdentity, sourceUri?.toString(), sourceRenderAllowed, exportVm.current.inFlight,
+        )
+        requestEditorExportSheet(
+            exportVm, AppSettings.from(ctx).exportKeepGps,
+            exportPresetVm.uiState.value.lastUsedPreset, blocked, ::announce,
+        )
+        Diag.i("export-entry options open=${exportVm.current.sheetOpen} " +
+            "authorized=${blocked != R.string.editor_status_source_access_required} " +
+            "engineReady=${engine != null} previewBusy=$previewBusy")
+    }
     // The pill's Share half: send the file just saved if nothing changed since, otherwise
     // export with the last-used choices (no sheet) and share the result when it lands.
     fun shareExportIfAllowed() {
@@ -218,7 +242,10 @@ internal fun rememberEditorExportActions(
     val submit = rememberExportTap(
         owner = exportSourceIdentity,
         busy = previewBusyState,
-        onSourceUnavailable = { announce(R.string.editor_status_source_access_required) },
+        onSourceUnavailable = {
+            Diag.i("export-entry rejected stale or unauthorized source")
+            announce(R.string.editor_status_source_access_required)
+        },
         awaitCancel = { tap ->
             snackbarHost.showSnackbar(
                 message = ctx.getString(
@@ -263,7 +290,10 @@ internal fun rememberEditorExportActions(
 
     return EditorExportActions(
         launchEditorExport = { launchEditorExport(it) },
-        requestExport = { submit(ExportTap.SAVE) },
+        requestExport = {
+            Diag.i("export-entry save pressed")
+            submit(ExportTap.SAVE)
+        },
         requestShare = { submit(ExportTap.SHARE) },
     )
 }

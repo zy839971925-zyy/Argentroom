@@ -5,6 +5,7 @@
 package com.argentroom.app.editor
 
 import com.argentroom.app.R
+import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.*
 import com.argentroom.app.export.*
 import com.argentroom.app.look.*
@@ -22,6 +23,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.State
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argentroom.engine.SpektraEngine
@@ -131,6 +133,8 @@ internal fun EditorExportSheetHost(
     engine: SpektraEngine?,
     sourceUri: Uri?,
     sourceKind: SourceKind,
+    confirmBlock: Int?,
+    readConfirmBlock: () -> Int?,
     legacyStoragePermission: ManagedActivityResultLauncher<String, Boolean>,
     batchPicker: ManagedActivityResultLauncher<Array<String>, List<Uri>>,
     pairPicker: ManagedActivityResultLauncher<Array<String>, Uri?>,
@@ -166,6 +170,10 @@ internal fun EditorExportSheetHost(
         if (exportVm.current.sheetOpen) {
             requestMediaLocationIfMissing()
         }
+    }
+
+    LaunchedEffect(exportUi.sheetOpen, embedded) {
+        if (exportUi.sheetOpen) Diag.i("export-entry options surface composed embedded=$embedded")
     }
 
     // --- Lightroom-style export options sheet ---
@@ -230,7 +238,22 @@ internal fun EditorExportSheetHost(
             } else {
                 null
             },
-            onExport = { exportAskingNotificationsOnce { launchEditorExport(exportPresets) } },
+            onExport = {
+                // An enabled node can age by one frame, or the native engine
+                // can change while Android asks about notifications. Check
+                // both boundaries without retrying/redirecting the user's tap.
+                fun submitIfReady(launch: () -> Unit) {
+                    val blocked = readConfirmBlock()
+                    if (blocked == null && exportVm.current.sheetOpen) launch()
+                    else if (blocked != null) setStatus(ctx.getString(blocked))
+                }
+                submitIfReady {
+                    exportAskingNotificationsOnce {
+                        submitIfReady { launchEditorExport(exportPresets) }
+                    }
+                }
+            },
+            confirmUnavailableText = confirmBlock?.let { stringResource(it) },
             inSheet = !embedded,
         )
     }
