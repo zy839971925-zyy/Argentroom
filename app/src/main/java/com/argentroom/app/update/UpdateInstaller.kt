@@ -20,6 +20,7 @@ package com.argentroom.app.update
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
+import android.app.Activity
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -41,6 +42,23 @@ import kotlinx.coroutines.withContext
 internal object UpdateInstaller {
     private const val ACTION_STATUS = "com.argentroom.app.action.UPDATE_INSTALL_STATUS"
     private const val PLAY_STORE = "com.android.vending"
+
+    // Do not ask a broadcast receiver to bring an installer window to the foreground.
+    // Android restricts background launches. A visible, resumed update dialog consumes
+    // this one-shot, system-supplied confirmation instead, and never starts one for an
+    // old session/process or merely because an update was discovered.
+    private val approvals = InstallApprovalQueue<Intent>()
+    val confirmations get() = approvals.pending
+    private const val EXPECTED_SESSION = "com.argentroom.app.UPDATE_SESSION"
+
+    @SuppressLint("UnsafeIntentLaunch")
+    fun presentConfirmation(activity: Activity, approval: InstallApproval<Intent>) {
+        approvals.take(approval)?.let { systemConfirmation ->
+            runCatching { activity.startActivity(systemConfirmation) }.onFailure {
+                report(InstallEvent.Failed(PackageInstaller.STATUS_FAILURE, it.message))
+            }
+        }
+    }
 
     private val _events = MutableStateFlow<InstallEvent?>(null)
     /** Latest unconsumed installer outcome; the consumer resets it with [consumeEvent]. */
@@ -67,10 +85,14 @@ internal object UpdateInstaller {
             pm.getInstallerPackageName(context.packageName)
         }
         installer == PLAY_STORE
-    }.getOrDefault(false)
+    }.getOrDefault(true) // Cannot establish installer origin: never assume direct distribution.
+
+    fun installedSigners(context: Context): Set<String> =
+        currentSigners(packageInfo(context.packageManager, context.packageName))
 
     suspend fun verify(context: Context, apk: File, tag: String, io: CoroutineDispatcher): VerifyFailure? =
         withContext(io) {
+            if (!UpdateDistribution.enabled(context)) return@withContext VerifyFailure.WRONG_SIGNER
             val pm = context.packageManager
             val installed = runCatching { packageInfo(pm, context.packageName) }.getOrNull()
                 ?: return@withContext VerifyFailure.UNREADABLE
@@ -89,22 +111,33 @@ internal object UpdateInstaller {
                     )
                 },
             )
-            if (result != null) Diag.w("update verify failed: $result")
-            result
+            val failure = result ?: if (archive == null ||
+                currentSigners(archive) != setOf(UpdateDistribution.OFFICIAL_CERT)) VerifyFailure.WRONG_SIGNER
+                else if (!UpdateDistribution.compatible(apk, Build.SUPPORTED_ABIS)) VerifyFailure.WRONG_ABI
+                else null
+            if (failure != null) Diag.w("update verify failed: $failure")
+            failure
         }
 
     /** Stream [apk] into a PackageInstaller session and commit it. False on any failure. */
     suspend fun install(context: Context, apk: File, io: CoroutineDispatcher): Boolean = withContext(io) {
+        if (!UpdateDistribution.enabled(context)) return@withContext false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)) return@withContext false
         val installer = context.packageManager.packageInstaller
         var sessionId = -1
         runCatching {
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             params.setAppPackageName(context.packageName)
             params.setSize(apk.length())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 params.setInstallReason(PackageManager.INSTALL_REASON_USER)
             }
             sessionId = installer.createSession(params)
+            approvals.begin(sessionId)
             installer.openSession(sessionId).use { session ->
                 session.openWrite("base.apk", 0, apk.length()).use { out ->
                     apk.inputStream().use { it.copyTo(out, 64 * 1024) }
@@ -113,6 +146,7 @@ internal object UpdateInstaller {
                 val status = Intent(context, UpdateInstallReceiver::class.java)
                     .setAction(ACTION_STATUS)
                     .setPackage(context.packageName)
+                    .putExtra(EXPECTED_SESSION, sessionId)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     // The installer fills in EXTRA_STATUS / EXTRA_INTENT, so this must be mutable;
                     // it is explicit (component + package) so nobody else can redirect it.
@@ -123,16 +157,20 @@ internal object UpdateInstaller {
             true
         }.getOrElse { error ->
             Diag.w("update install session failed: ${error.message}")
-            if (sessionId != -1) runCatching { installer.abandonSession(sessionId) }
+            if (sessionId != -1) {
+                approvals.end(sessionId)
+                runCatching { installer.abandonSession(sessionId) }
+            }
             false
         }
     }
 
     // EXTRA_INTENT is the system installer's confirmation activity; the receiver that hands it
     // to us is not exported, so no other app can choose what is launched here.
-    @SuppressLint("UnsafeIntentLaunch")
-    internal fun onStatus(context: Context, intent: Intent) {
+    internal fun onStatus(intent: Intent) {
         if (intent.action != ACTION_STATUS) return
+        val sessionId = intent.getIntExtra(EXPECTED_SESSION, -1)
+        if (sessionId < 0 || !approvals.isCurrent(sessionId)) return
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -142,18 +180,19 @@ internal object UpdateInstaller {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 if (confirm == null) {
+                    approvals.end(sessionId)
                     report(InstallEvent.Failed(status, null))
                     return
                 }
-                runCatching {
-                    // This receiver is not exported, so only the system installer (through the
-                    // PendingIntent above) can deliver EXTRA_INTENT here.
-                    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.onFailure { report(InstallEvent.Failed(status, it.message)) }
+                approvals.offer(sessionId, confirm)
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit // The process is replaced; nothing to show.
-            PackageInstaller.STATUS_FAILURE_ABORTED -> report(InstallEvent.Cancelled)
+            PackageInstaller.STATUS_SUCCESS -> approvals.end(sessionId) // Process is replaced.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                approvals.end(sessionId)
+                report(InstallEvent.Cancelled)
+            }
             else -> {
+                approvals.end(sessionId)
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Diag.w("update install failed status=$status message=$message")
                 report(InstallEvent.Failed(status, message))
@@ -206,6 +245,6 @@ internal object UpdateInstaller {
 /** Receives PackageInstaller session status. Not exported: only our PendingIntent reaches it. */
 class UpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        UpdateInstaller.onStatus(context, intent)
+        UpdateInstaller.onStatus(intent)
     }
 }

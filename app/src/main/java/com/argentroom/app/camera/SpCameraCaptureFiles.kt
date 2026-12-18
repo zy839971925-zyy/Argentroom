@@ -96,6 +96,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             if (source.length() <= 0L) throw IOException("camera original missing")
             original(takeDng).also { move(source, it) }
         }
+        SpCaptureShotExif.retain(directory, destination, jpeg)
         discard()
         return destination
     }

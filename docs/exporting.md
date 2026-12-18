@@ -5,9 +5,11 @@ Open **Export**, choose a format and confirm the size. A gallery save writes a n
 the editor exports first and opens the system share sheet after the save. Closing the share
 sheet does not delete that gallery copy.
 
-A preview may still be developing when you tap **Export** or **Share**. Only your last tap
-waits, and only for this photo. If a waiting message appears, **Cancel** withdraws that tap
-without interrupting the preview. Once the export itself starts, use **Cancel export**.
+**Export** opens the settings sheet even while the preview is busy. Tap **Export** there to
+start a save. **Share** may still wait for a preview; **Cancel** withdraws the queued share
+without interrupting that preview. Once a save starts, use **Cancel export**. The percentage
+remains an estimate. The text next to it only changes when the exporter reports a new stage;
+a cache hit can skip earlier stages.
 
 A preset loaded after the sheet appears cannot overwrite the settings on screen. Automatically
 reusing a preset cannot switch location metadata back on. To include a location, select the
@@ -75,10 +77,12 @@ example, choosing 4096 pixels for a 6000-pixel photo does not ask the engine to 
 4096. On a fresh render the final resize follows the film simulation. A crop may allow
 processing only part of the input; a cached result may skip rendering entirely.
 
-Fast is the default render route. **Settings → Export → Exact export** uses a slower reference
-route for exports; the interactive preview stays on Fast. Changing format or reducing the output
-size can save encoding work but may not reduce the full simulation cost. An export from a cached
-result and a fresh render are different measurements.
+Fast is the default render route. Choose **Fast** or **Exact** on the export sheet, or use
+**Follow export settings** to return to the global preference under **Settings → Export**. Exact
+uses a slower reference route; the interactive preview still uses Fast. Scene-linear input has no
+film rendering and does not offer this choice. Changing format or reducing the output size can save
+encoding work but may not reduce the full simulation cost. A cached export and a fresh render are
+different measurements.
 
 Large images can be processed in overlapping bands. Available memory, file format, active effects
 and the device's thermal state all matter. Leave sufficient space for the output and working files.
@@ -97,7 +101,7 @@ Start with the longest bar. The large number stops at save, not at the end of cl
 | :--- | :--- |
 | Setup, lookup or decode | Compare with a local copy of the same file. A cloud provider may need to fetch it. |
 | Wait for prior work | Let the preview settle before exporting. Note whether an earlier render was reused. |
-| Film rendering | Check whether **Exact export** is on. For comparison, use the default Fast route with the same look and full resolution. |
+| Film rendering | Check the route on the export sheet. For comparison, use **Fast** with the same look and full resolution. |
 | Colour, HDR or finishing | Keep the film fixed. Compare the optional finishing settings one at a time. |
 | Encode and save | Check free storage. For a sharing copy, compare an ordinary JPEG. Keep the original and any archival export. |
 

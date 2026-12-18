@@ -84,13 +84,17 @@ def expected_payload(
     unsigned_apk: pathlib.Path,
     instrumentation_apk: pathlib.Path,
     engine_instrumentation_apk: pathlib.Path,
+    update_channel: str = "offline",
 ) -> bytes:
     _validate_identity(version, source_sha, run_id, run_attempt)
     _regular_file(unsigned_apk, "unsigned APK")
     _regular_file(instrumentation_apk, "instrumentation APK")
     _regular_file(engine_instrumentation_apk, "engine boundary instrumentation APK")
+    if update_channel not in ("github", "offline"):
+        raise GateError("invalid update channel")
     lines = [
-        "schema=argentroom-release-gates-v1",
+        "schema=argentroom-release-gates-v2",
+        f"update_channel={update_channel}",
         f"version={version}",
         f"release_sha={source_sha}",
         f"run_id={run_id}",
@@ -126,6 +130,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("create", "verify"))
     parser.add_argument("--version", required=True)
+    parser.add_argument("--update-channel", choices=("github", "offline"), default="offline")
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--run-attempt", required=True)
@@ -148,6 +153,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise GateError("verify does not accept --marker-dir")
         payload = expected_payload(
             version=arguments.version,
+            update_channel=arguments.update_channel,
             source_sha=arguments.source_sha,
             run_id=arguments.run_id,
             run_attempt=arguments.run_attempt,

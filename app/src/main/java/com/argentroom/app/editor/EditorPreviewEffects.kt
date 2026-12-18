@@ -198,13 +198,17 @@ internal fun EditorPreviewEffects(
     // to the full-resolution result instead of a separate coarse pass.
     // Keyed on engine for the same reason as the draft effect above: without it a cold
     // start that composes before the native engine is ready never renders at all.
+    val lastPublishedTone = remember(state, sourceUri) { arrayOf(state.toneStops()) }
     LaunchedEffect(previewTick, sourceRenderAllowed, engine) {
+        val tone = state.toneStops()
         runFinalPreviewPass(
             dispatchers,
             ctx = ctx,
             state = state,
             sourceRenderAllowed = sourceRenderAllowed,
             previewRevision = previewRevision,
+            settleDelayMs = toneSettleDelay(tone != lastPublishedTone[0], interacting.value),
+            publishedTone = { lastPublishedTone[0] = tone },
             publicationGate = publicationGate,
             gradeCache = gradeCache,
             zoomPrewarmEligible = zoomPrewarmEligible,
@@ -229,12 +233,15 @@ internal fun EditorPreviewEffects(
     // bake a 33³ .cube of the current look and keep it + the linear proxy for the GPU
     // path. The proxy decode is a cache hit (the main effect already loaded it), so this
     // adds only the LUT bake. Cancelled/replaced cleanly when previewTick advances.
-    LaunchedEffect(previewTick, gpuEnabled, sourceRenderAllowed) {
+    LaunchedEffect(previewTick, gpuEnabled, sourceRenderAllowed, engine, interacting.value) {
+        if (interacting.value && gpuEnabled && sourceRenderAllowed) return@LaunchedEffect
         runGpuPreviewFeed(
             dispatchers,
             state = state,
             sourceRenderAllowed = sourceRenderAllowed,
             gpuEnabled = gpuEnabled,
+            revision = previewRevision,
+            ready = { screen.gpuReadyRevision.longValue = it },
             loadSourceCachedForPreview = loadSourceCachedForPreview,
             engineState = engineState,
             gpuGainState = gpuGainState,

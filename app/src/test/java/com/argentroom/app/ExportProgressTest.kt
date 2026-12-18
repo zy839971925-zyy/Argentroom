@@ -14,7 +14,9 @@ class ExportProgressTest {
     @Test
     fun weightsCoverTheWholeExport() {
         assertEquals(1.0, ExportStage.entries.sumOf { it.weight.toDouble() }, 1e-4)
-        assertTrue(ExportStage.entries.all { it.weight > 0f })
+        assertTrue(ExportStage.entries.filterNot { it == ExportStage.FINALIZE }.all { it.weight > 0f })
+        // A confirmation/cleanup label is not additional measured work.
+        assertEquals(0f, ExportStage.FINALIZE.weight, 0f)
     }
 
     @Test

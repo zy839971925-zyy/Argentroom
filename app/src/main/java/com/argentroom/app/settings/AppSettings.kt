@@ -489,5 +489,5 @@ internal fun SpektraParams.forAppExport(fastNoise: Boolean, fastRender: Boolean)
 )
 
 /** [forAppExport] with both runtime choices read from [settings]. */
-internal fun SpektraParams.forAppExport(settings: AppSettings): SpektraParams =
-    forAppExport(settings.fastExportNoise, settings.fastRender)
+internal fun SpektraParams.forAppExport(settings: AppSettings, mode: ExportRenderMode = ExportRenderMode.DEFAULT): SpektraParams =
+    forAppExport(settings.fastExportNoise, mode.fast(settings.fastRender))

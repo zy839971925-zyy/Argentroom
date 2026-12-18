@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Offline controls for the verifier; these tests never claim an Android run."""
+from pathlib import Path
+import binascii
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+import zlib
+from unittest.mock import patch
+
+from tools.ci import gallery_save_probe as p
+
+
+class SaveProbeHostTests(unittest.TestCase):
+    def test_chart_has_no_orientation_tag_and_unambiguous_corner_ranks(self):
+        image = p.fixture()
+        self.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
+        chunks = []
+        o = 8
+        while o < len(image):
+            n, = struct.unpack(">I", image[o:o+4]); tag = image[o+4:o+8]
+            data = image[o+8:o+8+n]
+            self.assertEqual(binascii.crc32(tag+data)&0xffffffff,
+                             struct.unpack(">I", image[o+8+n:o+12+n])[0])
+            chunks.append((tag,data)); o += 12+n
+        self.assertEqual([t for t,_ in chunks], [b"IHDR",b"IDAT",b"IEND"])
+        self.assertEqual(struct.unpack(">IIBBBBB", chunks[0][1]), (1280,768,8,2,0,0,0))
+        pix = zlib.decompress(chunks[1][1])
+        stride = p.W*3+1
+        self.assertEqual(len(pix), stride*p.H)
+        self.assertEqual(set(pix[::stride]), {0})
+        for i, shade in enumerate((32,89,157,223)):
+            x = p.W*(1+2*(i%2))//4; y = p.H*(1+2*(i//2))//4
+            self.assertEqual(pix[y*stride+1+3*x:y*stride+1+3*x+3], bytes([shade])*3)
+        self.assertEqual(p.fixture(), image)
+
+    def test_only_blank_emulator35(self):
+        p.validate_guest("emulator-5554","1","35")
+        for values in [("adbbbc","1","35"),("emulator-5554","0","35"),
+                       ("emulator-5554","1","36"),("emulator-abc","1","35")]:
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                p.validate_guest(*values)
+
+    def test_real_rows_are_unambiguous(self):
+        self.assertEqual(p.only_rows("No result found.\n"), [])
+        self.assertEqual(p.only_rows("Row: 0 _id=7\r\nRow: 1 _id=12"), ["7","12"])
+        for bad in ["", "Error while accessing provider", "Result: null", "Row: 0 _id=10, x=1",
+                    "Row: 0 _id=7\nRow: 1 _id=7", "No result found.\nException: error"]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError): p.only_rows(bad)
+
+    def test_result_is_not_successful_from_shell_exit_or_release_smoke_marker_alone(self):
+        good = "INSTRUMENTATION_RESULT: stream=GALLERY_SAVE: []\nGALLERY_SAVE_ROW: 4\nGALLERY_SAVE_USER_JOURNEY: PASS\nINSTRUMENTATION_CODE: -1"
+        self.assertEqual(p.check_result(good), "4")
+        for bad in [good.replace("-1","0"),good.replace("GALLERY_SAVE_USER_JOURNEY","RELEASE_CANDIDATE_INSTRUMENTATION"),
+                    good.replace("GALLERY_SAVE_ROW: 4",""),good+"\nSOMETHING: FAIL",
+                    good+"\nGALLERY_SAVE_ROW: 32", good+"\nINSTRUMENTATION_FAILED: more"]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError): p.check_result(bad)
+
+    def test_no_unofficial_or_additional_signer(self):
+        line = f"Signer #1 certificate SHA-256 digest: {p.CERT}\n".encode()
+        for received in [line.replace(p.CERT.encode(),b'0'*64),line+line.replace(b'#1',b'#2'),b""]:
+            with patch.object(p,"call",return_value=received), self.assertRaises(ValueError):
+                p.official("app.apk","apksigner")
+        with patch.object(p,"call",return_value=line):
+            p.official("app.apk","apksigner")
+
+    @unittest.skipUnless(shutil.which("java"), "JDK needed for real shared pixel predicate")
+    def test_same_java_witness_rejects_unedited_mirror_counterrotation_flat_wrong_size(self):
+        repo = Path(__file__).resolve().parents[3]
+        src = repo/"app/src/androidTest/java/com/argentroom/app/GalleryFrameProof.java"
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t)/"Probe.java"
+            f.write_text("""package com.argentroom.app;
+class Probe {
+  public static void main(String[] args) {
+    if (args.length==2) GalleryFrameProof.dimensions(Integer.parseInt(args[0]),Integer.parseInt(args[1]));
+    else GalleryFrameProof.quadrants(java.util.Arrays.stream(args).mapToInt(Integer::parseInt).toArray());
+  }
+}
+""")
+            compiler = ["java","-m","jdk.compiler/com.sun.tools.javac.Main"]
+            subprocess.run(compiler+["-d",t,str(src),str(f)], check=True, capture_output=True)
+            for numbers, expected in [([p.H,p.W],True),([p.W,p.H],False),([1280,1280],False),
+                    ([153,32,222,88],True),([162,48,224,105],True),
+                    ([32,89,157,223],False),([89,223,32,157],False),([89,32,223,157],False),
+                    ([88,88,88,88],False),([90,89,91,89],False)]:
+                r = subprocess.run(["java","-cp",t,"com.argentroom.app.Probe",*map(str,numbers)],capture_output=True)
+                with self.subTest(numbers=numbers): self.assertEqual(r.returncode==0,expected)
+
+
+if __name__=="__main__": unittest.main()

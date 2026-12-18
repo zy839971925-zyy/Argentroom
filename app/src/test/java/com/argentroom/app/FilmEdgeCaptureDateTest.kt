@@ -4,6 +4,9 @@ import com.argentroom.app.export.*
 import com.argentroom.app.look.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import com.argentroom.app.silverphase.separateCaptureDataAvailable
 import org.junit.Test
 
 class FilmEdgeCaptureDateTest {
@@ -23,6 +26,16 @@ class FilmEdgeCaptureDateTest {
         val edge = com.argentroom.engine.FilmEdgeParams(dateActive = true)
         assertEquals("'26 11 5", capture.resolve(edge, "x").renderDateText)
         assertEquals("11 5 '26", capture.resolve(edge.copy(dateOrder = "us"), "x").renderDateText)
+    }
+
+    @Test fun theSeparateDataLineNeedsAnActualSupportedRebateAndADateStyle() {
+        val edge = com.argentroom.engine.FilmEdgeParams(active = true, dateActive = true)
+        assertTrue(separateCaptureDataAvailable(edge))
+        assertTrue(separateCaptureDataAvailable(edge.copy(format = "120_6x9", dateStyle = "dots")))
+        assertFalse(separateCaptureDataAvailable(edge.copy(active = false)))
+        assertFalse(separateCaptureDataAvailable(edge.copy(dateActive = false)))
+        assertFalse(separateCaptureDataAvailable(edge.copy(dateStyle = "data")))
+        assertFalse(separateCaptureDataAvailable(edge.copy(format = "135_xpan")))
     }
 
     @Test fun defaultExportNameCarriesTheNewBrand() {

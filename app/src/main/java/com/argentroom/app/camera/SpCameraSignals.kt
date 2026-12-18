@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
 import com.argentroom.app.export.ExportRuntimeState
 import com.argentroom.app.export.ExportWorkRuntime
+import com.argentroom.app.export.exportStageLabel
+import com.argentroom.app.export.rememberExportPercentFormat
+import com.argentroom.app.export.runningExportLabel
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.spChromeSurface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -142,10 +145,13 @@ internal fun CameraStatus(
         drive.busy && percent != null -> stringResource(R.string.camera_drive_processing, percent)
         drive.busy -> stringResource(R.string.camera_drive_exposing)
         pending >= CAMERA_QUEUE_LIMIT -> stringResource(R.string.camera_drive_queue_full)
+        active != null -> {
+            val stage = stringResource(exportStageLabel(active.exportId))
+            if (progress == null) stage else stringResource(
+                R.string.export_stage_percent, stage, rememberExportPercentFormat().runningExportLabel(progress),
+            )
+        }
         pending > 1 -> stringResource(R.string.camera_drive_queue_count, pending)
-        active != null && progress != null ->
-            stringResource(R.string.spcam_developing_progress, (progress * 100).toInt()) + " · " + active.filmName
-        active != null -> stringResource(R.string.spcam_developing) + " " + active.filmName
         pending > 0 -> stringResource(R.string.spcam_developing)
         reviewHint -> stringResource(R.string.camera_drive_inspect_hint)
         hints -> stringResource(R.string.camera_drive_camera_hint)

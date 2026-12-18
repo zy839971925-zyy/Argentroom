@@ -82,6 +82,15 @@ class GateAttestationTest(unittest.TestCase):
         for gate in GATES:
             self.assertIn(f"gate.{gate}=PASS\n".encode(), payload)
 
+    def test_channel_is_bound_to_the_immutable_attestation(self) -> None:
+        result = self._run("create", "--marker-dir", str(self.markers), "--update-channel", "github")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(b"update_channel=github\n", self.attestation.read_bytes())
+        self.assertEqual(0, self._run("verify", "--update-channel", "github").returncode)
+        self.assertNotEqual(0, self._run("verify").returncode)
+        self.assertEqual(0, self._create().returncode)
+        self.assertNotEqual(0, self._run("verify", "--update-channel", "github").returncode)
+
     def test_native_safety_qualification_is_part_of_the_fixed_inventory(self) -> None:
         result = self._create()
         self.assertEqual(0, result.returncode, result.stderr)

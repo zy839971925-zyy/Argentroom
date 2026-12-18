@@ -366,6 +366,7 @@ internal fun AppRoot(
     val quickHelp = remember { QuickHelpState() }
     val backStack = key(navigationProcessKey) { rememberNavBackStack(EditorRoute, LibraryRoute) }
     val currentRoute = backStack.lastOrNull() ?: LibraryRoute
+    val updatesHome = currentRoute == LibraryRoute
     var galleryLaunch by remember { mutableIntStateOf(0) }
     val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     val screen = currentRoute.screen
@@ -795,6 +796,10 @@ internal fun AppRoot(
             QuickHelpSheet(quickHelp, onOpenGuide = { push(HowToRoute) })
         }
         if (screen == Screen.EDITOR) QuickHelpPulse(quickHelp)
+        if (updatesHome && !showSetup && !showGuide && updateUi.notice != null && updateUi.offer == null) {
+            UpdateLibraryNotice(updateUi.notice, onUpdateAction,
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(12.dp))
+        }
     }
     }
 }
@@ -916,7 +921,11 @@ internal fun AppContent(host: AppHost, settings: AppSettings) {
         ThemeMode.DARK -> true
     }
     val updateUi by updateVm.uiState.collectAsStateWithLifecycle()
-    // Argentroom C06: no launch-time update check -- the app makes no network requests.
+    if (updateUi.enabled) {
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+            updateVm.onAction(UpdateAction.AutoCheck)
+        }
+    }
     val reduceMotion by rememberSpReduceMotion()
     StudioFeedback(
         systemMotionOff = reduceMotion,

@@ -260,9 +260,13 @@ private suspend fun exportPair(
     val srcExif = withContext(io) { readSourceExif(app, first.uri, keepGps = keepGps) }
     val owned = ArrayList<Bitmap>(4)
     try {
-        val a = renderFrame(app, engine, first, descriptor).also { owned += it }
+        // Snapshot once: both halves belong to the same export, even if Settings changes mid-render.
+        val settings = AppSettings.from(app)
+        val fastNoise = settings.fastExportNoise
+        val fastRender = options.renderMode.fast(settings.fastRender)
+        val a = renderFrame(app, engine, first, descriptor, fastNoise, fastRender).also { owned += it }
         currentCoroutineContext().ensureActive()
-        val b = renderFrame(app, engine, second, descriptor).also { owned += it }
+        val b = renderFrame(app, engine, second, descriptor, fastNoise, fastRender).also { owned += it }
         currentCoroutineContext().ensureActive()
         val layout = HalfFramePairGeometry.layout(a.width, a.height, b.width, b.height)
         val pair = composePair(a, b, layout).also { owned += it }
@@ -275,11 +279,17 @@ private suspend fun exportPair(
             ParamsState().also { Presets.decode(second.params, it) }.filmEdge.active
         val border = options.resolveFrameDefault(AppSettings.from(app).exportFrameSpec)
             .effectiveFrame(engineFilmEdge = hasFilmEdge)
-        val frameCaption = FrameCaptions.text(
-            border.look,
+        val firstCaption = FrameCaptions.text(
+            border.captionLook,
             srcExif.tags,
             StockCatalog.displayName(app, firstState.filmProfile),
         )
+        // A proof that claims to describe both exposures must not present one photo's
+        // settings as the other's. Keep the white footer, but only print a shared caption.
+        val frameCaption = if (border.style == FilmBorder.CAMERA_PROOF && firstCaption != null) {
+            val secondCaption = withContext(io) { FrameCaptions.shotInfo(readSourceExif(app, second.uri).tags) }
+            firstCaption.takeIf { it == secondCaption }
+        } else firstCaption
         val photoEdge = options.targetLongEdge()?.let { edge ->
             FilmBorderGeometry.photoLongEdgeFor(border, pair.width, pair.height, edge, frameCaption)
         }
@@ -328,13 +338,15 @@ private suspend fun renderFrame(
     engine: SpektraEngine,
     source: HalfFrameSource,
     descriptor: OutputDescriptor,
+    fastNoise: Boolean,
+    fastRender: Boolean,
 ): Bitmap {
     val io = ProcessDispatchers.io
     val state = ParamsState().also { Presets.decode(source.params, it) }
     if (state.filmEdge.spatial) {
         state.filmEdgeCapture = withContext(io) { FilmEdgeCapture.read(app, source.uri) }
     }
-    val renderParams = state.toParams().forAppExport(AppSettings.from(app))
+    val renderParams = state.toParams().forAppExport(fastNoise, fastRender)
     val params = if (descriptor.engineColorSpace == null) renderParams
         else descriptor.applyTo(renderParams)
     val cctf = descriptor.engineCctfEncoding ?: false

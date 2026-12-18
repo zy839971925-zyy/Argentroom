@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.launch
 
 internal data class ExportPhaseSnapshot(
@@ -172,57 +173,66 @@ internal object ExportWorkRuntime {
      */
     val progress: StateFlow<Float> = mutableProgress.asStateFlow()
 
+    private val mutableStage = MutableStateFlow<ActiveExportStage?>(null)
+    val activeStage: StateFlow<ActiveExportStage?> = mutableStage.asStateFlow()
+
+    // A synchronous writer may be called both by this runtime and by a benchmark or
+    // recovery code. The coroutine context propagates ownership through IO dispatches;
+    // unrelated publishers must never write into whichever export happens to be active.
+    private val reportingRun = ThreadLocal<Long>()
     private val progressModel = ExportProgressModel()
     private var engineTicker: Job? = null
     private var engineSerialAtSimulate = 0L
 
-    /** Records that the running export has entered [stage]. Ignored when nothing runs. */
+    /** Records entry into real work, independently of the estimated progress meter. */
     fun reportStage(stage: ExportStage) {
-        // 1.0.1: the event log gets each export stage with the process memory at that moment,
-        // so a kill during an export shows which stage it reached and how much it held.
-        runCatching { DiagLog.memory("export ${stage.name}") }
+        val runId = reportingRun.get() ?: return
         synchronized(lock) {
-            if (mutableState.value !is ExportRuntimeState.Running) return
-            progressModel.stage(stage, System.currentTimeMillis())
+            val current = activeExportStageFor(runId, mutableStage.value) ?: return
+            if (current.cancellationRequested || current.stage == stage) return
+            mutableStage.value = current.copy(stage = stage)
+            progressModel.stage(stage, android.os.SystemClock.elapsedRealtime())
             mutableProgress.value = maxOf(mutableProgress.value, progressModel.value)
-            if (stage == ExportStage.SIMULATE) {
-                // Readings from an earlier render (it ends at 1.0) are ignored until the
-                // engine starts this one, which bumps the serial.
-                engineSerialAtSimulate = engineProgressSerial()
-                startEngineTicker()
-            } else if (stage == ExportStage.ENCODE) {
-                startEngineTicker()
-            } else {
-                stopEngineTicker()
+            when (stage) {
+                ExportStage.SIMULATE -> {
+                    // Ignore readings from a previous render until the new serial arrives.
+                    engineSerialAtSimulate = engineProgressSerial()
+                    startEngineTicker(sampleEngine = true)
+                }
+                ExportStage.ENCODE -> startEngineTicker(sampleEngine = false)
+                else -> stopEngineTicker()
             }
         }
+        runCatching { DiagLog.memory("export ${stage.name}") }
     }
 
-    /**
-     * C05: a batch (the Library's, the editor's selection, a camera shot) is on photo [index]
-     * of [total]; its stages then fill that photo's share of the bar.
-     */
+    /** This report begins one actual batch item, including a same-item RAW-to-JPEG retry. */
     fun reportBatchPhoto(index: Int, total: Int) {
+        val runId = reportingRun.get() ?: return
         synchronized(lock) {
-            if (mutableState.value !is ExportRuntimeState.Running) return
+            val current = activeExportStageFor(runId, mutableStage.value) ?: return
+            if (current.cancellationRequested) return
             stopEngineTicker()
-            progressModel.photo(index, total)
+            progressModel.photo(index, total, retry = true)
+            mutableStage.value = current.copy(stage = null)
             mutableProgress.value = maxOf(mutableProgress.value, progressModel.value)
         }
     }
 
-    private fun startEngineTicker() {
+    private fun startEngineTicker(sampleEngine: Boolean) {
         engineTicker?.cancel()
         engineTicker = scope.launch {
             while (true) {
                 delay(ENGINE_POLL_MS)
                 synchronized(lock) {
                     if (mutableState.value !is ExportRuntimeState.Running) return@launch
-                    val now = System.currentTimeMillis()
-                    val fresh = engineProgressSerial() != engineSerialAtSimulate
-                    val fraction = if (fresh) engineProgress() else 0f
-                    progressModel.engine(fraction, now)
-                    progressModel.encodeTick(now)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (sampleEngine) {
+                        val fresh = engineProgressSerial() != engineSerialAtSimulate
+                        progressModel.engine(if (fresh) engineProgress() else 0f, now)
+                    } else {
+                        progressModel.encodeTick(now)
+                    }
                     mutableProgress.value = maxOf(mutableProgress.value, progressModel.value)
                 }
             }
@@ -316,12 +326,13 @@ internal object ExportWorkRuntime {
         stopEngineTicker()
         progressModel.reset()
         mutableProgress.value = 0f
+        mutableStage.value = ActiveExportStage(runId)
         sessionExportTiming.begin(singlePhoto = trace != null)
         mutableState.value = ExportRuntimeState.Running(runId, format, sourceIdentity)
         ExportForegroundService.start(appContext, runId, startedAtMillis)
         // Publish before dispatch, not after launch returns: a very short run can finish first.
         val first = batch?.bind(runId)?.also(BatchExportTracker::publish)
-        val job = scope.launch {
+        val job = scope.launch(reportingRun.asContextElement(runId)) {
             var prepared = false
             val outcome = try {
                 work(first) {
@@ -391,7 +402,13 @@ internal object ExportWorkRuntime {
             if (current !is ExportRuntimeState.Running || current.runId != runId) {
                 return false
             }
-            activeJob
+            activeJob?.also {
+                val snapshot = activeExportStageFor(runId, mutableStage.value)
+                if (snapshot != null) {
+                    mutableStage.value = snapshot.copy(cancellationRequested = true)
+                    stopEngineTicker()
+                }
+            }
         } ?: return false
         job.cancel(CancellationException("export cancelled by user"))
         return true
@@ -426,6 +443,7 @@ internal object ExportWorkRuntime {
             sessionExportTiming.complete(outcome, reading, seal)
             BatchExportTracker.settleIfPending(runId, outcome)
             mutableState.value = ExportRuntimeState.Finished(runId, outcome, sourceIdentity)
+            mutableStage.value = null
             terminalExpiryJob?.cancel()
             terminalExpiryJob = scope.launch {
                 delay(TERMINAL_RETENTION_MS)

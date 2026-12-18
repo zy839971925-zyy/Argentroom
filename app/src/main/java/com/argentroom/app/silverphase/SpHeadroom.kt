@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.Role
 import com.argentroom.app.R
 import com.argentroom.app.look.CineStillHalo
 import com.argentroom.app.look.HeadroomDraft
+import com.argentroom.app.look.OperationalParamLimits
+import com.argentroom.app.look.SILVERPHASE_HEADROOM_EV
 
 @get:StringRes
 internal val HeadroomDraft.label: Int get() = when (this) {
@@ -18,7 +20,24 @@ internal val HeadroomDraft.label: Int get() = when (this) {
     HeadroomDraft.STOCK -> R.string.sp_800t_ev_default
 }
 
-/** This is a shortcut for the existing 0–8 EV ruler, not a preset or a mode switch. */
+/** Same live value for all workspaces. Tick spacing is visual/tactile, not quantization. */
+@Composable
+internal fun SpHeadroomRuler(
+    halo: CineStillHalo, enabled: Boolean, onInteraction: (Boolean) -> Unit,
+    onChange: (Float) -> Unit,
+) {
+    val bounds = OperationalParamLimits.HALATION_HEADROOM_EV
+    SpRulerRow(
+        title = stringResource(R.string.sp_highlight_headroom_ev), value = halo.headroomEv.toDouble(),
+        lo = bounds.start.toDouble(), hi = bounds.endInclusive.toDouble(),
+        defaultValue = SILVERPHASE_HEADROOM_EV.toDouble(), onValue = { onChange(it.toFloat()) },
+        onReset = { onChange(SILVERPHASE_HEADROOM_EV) }, onInteraction = onInteraction,
+        fractionDigits = 3, step = .2, continuous = true, enabled = enabled && halo.canAdjustHeadroom,
+        help = R.string.sp_help_headroom, controlId = "ar_800t_headroom_ruler",
+    )
+}
+
+/** Optional comparison stops; not a preset, quantizer or mode switch. */
 @Composable
 internal fun SpHeadroomShortcuts(halo: CineStillHalo, enabled: Boolean, onChange: (Float) -> Unit) {
     SpOptionRail(

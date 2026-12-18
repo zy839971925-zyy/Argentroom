@@ -11,6 +11,9 @@ import kotlin.math.pow
 /** ToolRulerScale.swift. */
 internal object SpRulerScale {
     const val SPACING_DP = 12f
+    // -100..100 over ~480dp of travel, not 2,400dp. Separate gesture gain from
+    // numeric/accessibility precision; the physical recipe and its zero are unchanged.
+    const val CAMERA_TONE_DRAG_STEP = 5.0
 
     fun step(lo: Double, hi: Double): Double {
         val raw = maxOf(0.0001, (hi - lo) / 40.0)
@@ -20,6 +23,7 @@ internal object SpRulerScale {
 
     fun quantized(v: Double, lo: Double, hi: Double, resolution: Double): Double {
         val bounded = v.coerceIn(lo, hi)
+        if (resolution == 0.0) return bounded // continuous drag; engraved marks are not detents
         val rounded = (bounded / resolution).roundToLong() * resolution
         return rounded.coerceIn(lo, hi)
     }

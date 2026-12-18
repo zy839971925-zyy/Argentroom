@@ -32,11 +32,13 @@ class ExportPresetsTest {
     }
 
     @Test fun presetsRoundTripSortedWithEveryChoice() {
-        repo().save(ExportPreset("Print", print, keepGps = true))
+        val exactPrint = print.copy(renderMode = ExportRenderMode.EXACT)
+        repo().save(ExportPreset("Print", exactPrint, keepGps = true))
         repo().save(ExportPreset("instagram", insta, keepGps = false))
         val doc = repo().read()
         assertEquals(listOf("instagram", "Print"), doc.presets.map { it.name })
         assertEquals(insta, doc.presets[0].options)
+        assertEquals(exactPrint, doc.presets[1].options)
         assertTrue(doc.presets[1].keepGps)
         assertEquals("instagram", doc.lastUsed)
     }
@@ -55,6 +57,7 @@ class ExportPresetsTest {
         assertTrue(p.matches(insta, false))
         assertFalse(p.matches(insta, true))
         assertFalse(p.matches(insta.copy(sharpen = OutputSharpen.HIGH), false))
+        assertFalse(p.matches(insta.copy(renderMode = ExportRenderMode.FAST), false))
     }
 
     @Test fun markUsedAndDeleteKeepLastUsedConsistent() {
@@ -84,6 +87,14 @@ class ExportPresetsTest {
         val text = root.toString()
         file.writeText(text)
         assertEquals(listOf("ok"), repo().read().presets.map { it.name })
+    }
+
+    @Test fun anUnknownFutureModeFollowsTheApplicationDefault() {
+        val json = org.json.JSONObject(ExportPresetCodec.encode(
+            ExportPresetDocument(listOf(ExportPreset("Future", insta, false))),
+        ))
+        json.getJSONArray("presets").getJSONObject(0).put("renderMode", "FUTURE")
+        assertEquals(insta, ExportPresetCodec.decode(json.toString()).presets.single().options)
     }
 
     @Test fun aDamagedDocumentIsSetAsideAndReadsEmpty() {

@@ -15,6 +15,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.annotation.StringRes
+import com.argentroom.app.source.ShotExif
+import com.argentroom.app.export.withSourceShotExif
 import androidx.exifinterface.media.ExifInterface
 import java.util.Locale
 import kotlin.math.abs
@@ -64,15 +66,15 @@ internal object PhotoInfoFormat {
         hasLocation: Boolean,
     ): PhotoInfo {
         val v = LinkedHashMap<PhotoInfoField, String>()
-        camera(tag(ExifInterface.TAG_MAKE), tag(ExifInterface.TAG_MODEL))?.let { v[PhotoInfoField.CAMERA] = it }
+        ShotExif.cameraText(tag)?.let { v[PhotoInfoField.CAMERA] = it }
         lens(tag(ExifInterface.TAG_LENS_MAKE), tag(ExifInterface.TAG_LENS_MODEL))?.let { v[PhotoInfoField.LENS] = it }
         focal(
-            rational(tag(ExifInterface.TAG_FOCAL_LENGTH)),
-            tag(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)?.toIntOrNull(),
-        )?.let { v[PhotoInfoField.FOCAL_LENGTH] = it }
-        aperture(rational(tag(ExifInterface.TAG_F_NUMBER)))?.let { v[PhotoInfoField.APERTURE] = it }
-        shutter(rational(tag(ExifInterface.TAG_EXPOSURE_TIME)))?.let { v[PhotoInfoField.SHUTTER] = it }
-        iso(tag(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY))?.let { v[PhotoInfoField.ISO] = it }
+            ShotExif.focalLength(tag), ShotExif.equivalentFocal(tag),
+        ).let { it ?: ShotExif.equivalentFocal(tag)?.let { eq -> "$eq mm eq." } }
+            ?.let { v[PhotoInfoField.FOCAL_LENGTH] = it }
+        aperture(ShotExif.fNumber(tag))?.let { v[PhotoInfoField.APERTURE] = it }
+        shutter(ShotExif.shutterSeconds(tag))?.let { v[PhotoInfoField.SHUTTER] = it }
+        iso(ShotExif.sensitivity(tag))?.let { v[PhotoInfoField.ISO] = it }
         bias(rational(tag(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)))?.let { v[PhotoInfoField.EXPOSURE_BIAS] = it }
         taken(tag(ExifInterface.TAG_DATETIME_ORIGINAL) ?: tag(ExifInterface.TAG_DATETIME))
             ?.let { v[PhotoInfoField.TAKEN] = it }
@@ -190,8 +192,9 @@ internal fun readPhotoInfo(
     val exif = runCatching { resolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
     val exifWidth = exif?.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)?.takeIf { it > 0 }
     val exifHeight = exif?.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)?.takeIf { it > 0 }
+    val shotExif = withSourceShotExif(context, uri, exif?.let(ShotExif::read).orEmpty())
     return PhotoInfoFormat.build(
-        tag = { t -> exif?.getAttribute(t) },
+        tag = { t -> if (t in ShotExif.tagSet) shotExif[t] else exif?.getAttribute(t) },
         fileName = name,
         sizeBytes = size,
         width = decodedWidth ?: exifWidth,

@@ -59,8 +59,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -258,20 +260,24 @@ internal fun SpRulerRow(
     enabled: Boolean = true,
     @androidx.annotation.StringRes help: Int? = null,
     controlId: String? = null,
+    dragStep: Double? = null,
+    continuous: Boolean = false,
 ) {
     var helpOpen by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Double?>(null) }
     var entering by remember(enabled, title) { mutableStateOf(false) }
-    val resolution = 10.0.pow(-fractionDigits)
+    val displayResolution = 10.0.pow(-fractionDigits)
+    val resolution = if (continuous) 0.0 else displayResolution
     val shown = preview ?: value
     val entryLabel = stringResource(R.string.sp_enter_value, title)
+    val resetLabel = if (continuous) stringResource(R.string.widget_value_pill_reset_default, title) else ""
     // One formatting pass for the sighted and spoken value, not one per animation frame.
     val display = remember(shown, fractionDigits) { formatFixed(shown, fractionDigits) }
     // Draw a short mark on changed settings. It opens out during a drag or
     // numeric edit, then contracts on release and clears on a reset. Only
     // the focus state animates: the readout and the underlying value never lag.
     val reduce = LocalSpReduceMotion.current
-    val markTarget = SpControlFeedback.mark(shown, defaultValue, resolution, preview != null || entering, enabled)
+    val markTarget = SpControlFeedback.mark(shown, defaultValue, displayResolution, preview != null || entering, enabled)
     val mark = animateFloatAsState(
         markTarget, if (reduce) SpMotion.snap() else SpMotion.easeOut(160), label = "rulerEditMark",
     )
@@ -310,7 +316,7 @@ internal fun SpRulerRow(
             }
         }
         SpTickRuler(
-            value = value, lo = rLo, hi = rHi, anchor = defaultValue, resolution = resolution, step = step,
+            value = value, lo = rLo, hi = rHi, anchor = defaultValue, resolution = resolution, step = dragStep ?: step,
             enabled = enabled,
             onPreview = { preview = it; onValue(it) },
             onDragging = { dragging -> if (!dragging) preview = null; onInteraction(dragging) },
@@ -320,11 +326,18 @@ internal fun SpRulerRow(
                 .semantics {
                     contentDescription = title
                     stateDescription = display
-                    // steps = tick count, so TalkBack's adjust gesture moves one ruler tick at a time.
+                    // Discrete rulers follow their marks; continuous ranges keep TalkBack's analog semantics.
                     val tick = step ?: SpRulerScale.step(rLo, rHi)
-                    val steps = (((rHi - rLo) / tick).roundToInt() - 1).coerceIn(0, 1000)
+                    val steps = if (continuous) 0 else (((rHi - rLo) / tick).roundToInt() - 1).coerceIn(0, 1000)
                     progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), rLo.toFloat()..rHi.toFloat(), steps)
                     if (enabled) {
+                        if (continuous && shown != defaultValue) {
+                            customActions = listOf(CustomAccessibilityAction(resetLabel) {
+                                preview = null
+                                onReset()
+                                true
+                            })
+                        }
                         setProgress { target ->
                             if (!target.isFinite()) return@setProgress false
                             onInteraction(true)
@@ -339,7 +352,8 @@ internal fun SpRulerRow(
     }
     if (entering) {
         var entry by rememberSaveable(title, stateSaver = TextFieldValue.Saver) {
-            mutableStateOf(selectedNumber(display))
+            // Don't silently round a continuous value just by opening and accepting the field.
+            mutableStateOf(selectedNumber(if (continuous) value.toFloat().toString().toBigDecimal().toPlainString() else display))
         }
         val typed = SpRulerScale.parseEntry(entry.text, entryLo, entryHi)
         val commit: () -> Unit = {

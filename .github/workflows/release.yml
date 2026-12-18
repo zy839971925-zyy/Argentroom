@@ -259,7 +259,7 @@ jobs:
       - name: Run release JVM tests and lint
         run: |
           set -euo pipefail
-          ./gradlew -Pspk.abis=arm64-v8a \
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github \
             :app:testReleaseUnitTest \
             :lib:libraw:testReleaseUnitTest \
             :engine:spektra-core:testReleaseUnitTest \
@@ -276,21 +276,21 @@ jobs:
           set -euo pipefail
           test ! -e keystore.properties
           test ! -e argentroom-release.jks
-          ./gradlew -Pspk.abis=arm64-v8a :app:assembleRelease --stacktrace
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github :app:assembleRelease --stacktrace
           APK=app/build/outputs/apk/release/app-release-unsigned.apk
           test -f "$APK"
           if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK" >/dev/null 2>&1; then
             echo "::error::Non-secret build job unexpectedly produced a signed APK"
             exit 1
           fi
-          python3 tools/release/check_candidate.py --tag "$VERSION" --apk "$APK" \
+          python3 tools/release/check_candidate.py --tag "$VERSION" --update-channel github --apk "$APK" \
             --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2"
           printf 'PASS\n' > build/release-gates/unsigned-release-assembly
 
       - name: Assemble exact-candidate instrumentation APK
         run: |
           set -euo pipefail
-          ./gradlew -Pspk.abis=arm64-v8a \
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github \
             :app:assembleReleaseAndroidTest \
             :engine:spektra-core:assembleDebugAndroidTest \
             --stacktrace
@@ -320,11 +320,11 @@ jobs:
       - name: Capture locked release runtime classpath
         run: |
           set -euo pipefail
-          ./gradlew -Pspk.abis=arm64-v8a :app:writeReleaseRuntimeClasspath
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github :app:writeReleaseRuntimeClasspath
           test -s build/release-runtime-classpath.txt
           cp build/release-runtime-classpath.txt build/release-runtime-classpath.first.txt
           rm build/release-runtime-classpath.txt
-          ./gradlew -Pspk.abis=arm64-v8a :app:writeReleaseRuntimeClasspath
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github :app:writeReleaseRuntimeClasspath
           cmp build/release-runtime-classpath.first.txt build/release-runtime-classpath.txt
 
       - name: Verify R8 and 16 KiB candidate invariants
@@ -462,7 +462,7 @@ jobs:
 
           printf 'PASS\n' > build/release-gates/libraw-qualification
           printf 'PASS\n' > build/release-gates/native-safety-sanitizers
-          python3 tools/release/gate_attestation.py create \
+          python3 tools/release/gate_attestation.py create --update-channel github \
             --version "$VERSION" \
             --source-sha "$RELEASE_SHA" \
             --run-id "$GITHUB_RUN_ID" \
@@ -473,8 +473,9 @@ jobs:
             --marker-dir build/release-gates \
             --attestation "$CANDIDATE/RELEASE_GATE_ATTESTATION.txt"
           {
-            printf 'schema=argentroom-release-candidate-v1\n'
+            printf 'schema=argentroom-release-candidate-v2\n'
             printf 'version=%s\n' "$VERSION"
+            printf 'update_channel=github\n'
             printf 'release_sha=%s\n' "$RELEASE_SHA"
             printf 'run_id=%s\n' "$GITHUB_RUN_ID"
             printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
@@ -642,15 +643,16 @@ jobs:
           )
 
           {
-            printf 'schema=argentroom-release-candidate-v1\n'
+            printf 'schema=argentroom-release-candidate-v2\n'
             printf 'version=%s\n' "$VERSION"
+            printf 'update_channel=github\n'
             printf 'release_sha=%s\n' "$RELEASE_SHA"
             printf 'run_id=%s\n' "$GITHUB_RUN_ID"
             printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
           } > build/expected-candidate-metadata.txt
           cmp build/expected-candidate-metadata.txt candidate/CANDIDATE_METADATA.txt
 
-          python3 tools/release/gate_attestation.py verify \
+          python3 tools/release/gate_attestation.py verify --update-channel github \
             --version "$VERSION" \
             --source-sha "$RELEASE_SHA" \
             --run-id "$GITHUB_RUN_ID" \
@@ -665,7 +667,7 @@ jobs:
             echo "::error::Transferred production candidate must remain unsigned"
             exit 1
           fi
-          python3 tools/release/check_candidate.py --tag "$VERSION" --apk candidate/app-release-unsigned.apk \
+          python3 tools/release/check_candidate.py --tag "$VERSION" --update-channel github --apk candidate/app-release-unsigned.apk \
             --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2"
 
           LOCK_ROOT="$(mktemp -d)"
@@ -874,7 +876,7 @@ jobs:
             done
           done
 
-          python3 tools/release/check_candidate.py --tag "$VERSION" --apk "$APK" --aapt "$BT/aapt2"
+          python3 tools/release/check_candidate.py --tag "$VERSION" --update-channel github --apk "$APK" --aapt "$BT/aapt2"
 
       - name: Verify the previous official APK for the in-place upgrade
         run: |
@@ -948,6 +950,8 @@ jobs:
           path: |
             build/device-smoke/*.txt
             build/device-smoke/*.sha256
+            build/device-smoke/gallery-save/*.txt
+            build/device-smoke/gallery-save/*.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -959,6 +963,8 @@ jobs:
           VERSION: ${{ needs.resolve-release.outputs.version }}
         run: |
           set -euo pipefail
+          test -s build/device-smoke/gallery-save/gallery-save-report.json
+          grep -Fx 'GALLERY_SAVE_USER_JOURNEY: PASS' build/device-smoke/gallery-save/gallery-save-instrumentation.txt
           test -f build/device-smoke/api35-device-smoke.txt
           grep -Fx PASS build/device-smoke/api35-device-smoke.txt
           test -f build/device-smoke/engine-boundary-instrumentation-api35.txt
@@ -998,11 +1004,24 @@ jobs:
           SIGNED_SHA="$(sha256sum signed/app-release.apk | cut -d' ' -f1)"
           SIGNED_TEST_SHA="$(sha256sum signed/app-release-gate-androidTest.apk | cut -d' ' -f1)"
           INSTALLED_SHA="$(sha256sum build/device-smoke/installed-base.apk | cut -d' ' -f1)"
+          cp build/device-smoke/gallery-save/gallery-save-report.json "out/Argentroom-$VERSION-gallery-save.json"
+          cp build/device-smoke/gallery-save/gallery-save-instrumentation.txt "out/Argentroom-$VERSION-gallery-save.txt"
+          GALLERY_PROOF_SHA="$(sha256sum "out/Argentroom-$VERSION-gallery-save.json" | cut -d' ' -f1)"
+          python3 - "$INSTALLED_SHA" "$SIGNED_TEST_SHA" <<'PY'
+          import json, sys
+          from pathlib import Path
+          p = json.loads(Path("build/device-smoke/gallery-save/gallery-save-report.json").read_bytes())
+          if p["result"] != "PASS" or not p["observedStageLabels"] or p["installedSha256"] != {
+              "com.argentroom.app": sys.argv[1], "com.argentroom.app.test": sys.argv[2]
+          }:
+              raise SystemExit("Gallery UI proof does not belong to both installed signed artifacts")
+          PY
           ENGINE_BOUNDARY_APK_SHA="$(sha256sum candidate/engine-boundary-debug-androidTest.apk | cut -d' ' -f1)"
           ENGINE_BOUNDARY_EVIDENCE_SHA="$(sha256sum build/device-smoke/engine-boundary-instrumentation.txt | cut -d' ' -f1)"
           {
-            printf 'schema=argentroom-release-provenance-v1\n'
+            printf 'schema=argentroom-release-provenance-v2\n'
             printf 'version=%s\n' "$VERSION"
+            printf 'update_channel=github\n'
             printf 'release_sha=%s\n' "$RELEASE_SHA"
             printf 'source_date_epoch=%s\n' "$SOURCE_DATE_EPOCH"
             printf 'run_id=%s\n' "$GITHUB_RUN_ID"
@@ -1012,6 +1031,7 @@ jobs:
             printf 'unsigned_apk_sha256=%s\n' "$UNSIGNED_SHA"
             printf 'signed_apk_sha256=%s\n' "$SIGNED_SHA"
             printf 'installed_base_apk_sha256=%s\n' "$INSTALLED_SHA"
+            printf 'gallery_save_evidence_sha256=%s\n' "$GALLERY_PROOF_SHA"
             printf 'signed_instrumentation_apk_sha256=%s\n' "$SIGNED_TEST_SHA"
             printf 'engine_boundary_instrumentation_apk_sha256=%s\n' \
               "$ENGINE_BOUNDARY_APK_SHA"
@@ -1055,7 +1075,7 @@ jobs:
               | LC_ALL=C sort | xargs sha256sum > SHA256SUMS.txt
             sha256sum -c SHA256SUMS.txt
           )
-          python3 tools/release/check_candidate.py --tag "$VERSION" --public-dir publish \
+          python3 tools/release/check_candidate.py --tag "$VERSION" --update-channel github --public-dir publish \
             --apk "publish/$NAME" --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2"
           sha256sum "publish/$NAME" >> "$GITHUB_STEP_SUMMARY"
 
@@ -1148,7 +1168,7 @@ jobs:
           APK="publish/Argentroom-$VERSION.apk"
           "$BT/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/signers.txt"
           CERT="$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signers.txt")"
-          python3 tools/release/check_candidate.py --tag "$VERSION" --certificate "$CERT" \
+          python3 tools/release/check_candidate.py --tag "$VERSION" --update-channel github --certificate "$CERT" \
             --public-dir publish --aapt "$BT/aapt2" --apk "$APK"
           python3 tools/compliance/libraw_bundle.py verify --repo-root . \
             --bundle "publish/Argentroom-$VERSION-libraw-source-relink.zip" --require-resolved

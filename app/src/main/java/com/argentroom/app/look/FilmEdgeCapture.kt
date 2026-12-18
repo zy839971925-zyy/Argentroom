@@ -6,6 +6,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.camera.SpCameraStorage
+import com.argentroom.app.export.withSourceShotExif
+import com.argentroom.app.source.ShotExif
 import com.argentroom.engine.FilmEdgeParams
 import java.util.Locale
 import kotlin.math.abs
@@ -34,9 +36,11 @@ internal data class FilmEdgeCapture(
 
     companion object {
         fun read(ctx: Context, uri: Uri): FilmEdgeCapture {
-            var meta = runCatching {
-                ctx.contentResolver.openInputStream(uri)?.use { fromExif(ExifInterface(it)) }
-            }.getOrNull() ?: FilmEdgeCapture()
+            val exif = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it) }
+            }.getOrNull()
+            val tags = withSourceShotExif(ctx, uri, exif?.let(ShotExif::read).orEmpty())
+            var meta = fromExif(exif, tags)
             if (meta.year == null || SpCameraStorage.isDng(ctx, uri)) {
                 val shutter = SpCameraStorage.shutterDate(ctx, uri)
                 exifDate(shutter)?.let { (y, m, d) ->
@@ -70,34 +74,36 @@ internal data class FilmEdgeCapture(
             return copy(year = y, month = m, day = d, legacyDate = legacyDate ?: DateStampText.of(cal))
         }
 
-        internal fun fromExif(exif: ExifInterface): FilmEdgeCapture {
+        internal fun fromExif(
+            exif: ExifInterface?, tags: Map<String, String> = exif?.let(ShotExif::read).orEmpty(),
+        ): FilmEdgeCapture {
             // DateTimeOriginal first (Silverphase reads only it); a file that lacks it but
             // carries DateTimeDigitized or DateTime still has a real shooting date.
             val stamp = listOf(
                 ExifInterface.TAG_DATETIME_ORIGINAL,
                 ExifInterface.TAG_DATETIME_DIGITIZED,
                 ExifInterface.TAG_DATETIME,
-            ).firstNotNullOfOrNull { tag -> exif.getAttribute(tag)?.takeIf { exifDate(it) != null } }
+            ).firstNotNullOfOrNull { tag -> exif?.getAttribute(tag)?.takeIf { exifDate(it) != null } }
             val date = exifDate(stamp)
             fun number(tag: String): Double? =
-                exif.getAttributeDouble(tag, Double.NaN).takeIf(Double::isFinite)
+                exif?.getAttributeDouble(tag, Double.NaN)?.takeIf(Double::isFinite)
             fun one(v: Double): String = String.format(Locale.ROOT, "%.1f", v).removeSuffix(".0")
 
-            val aperture = number(ExifInterface.TAG_F_NUMBER)?.takeIf { it in 0.1..256.0 } ?: 0.0
+            val aperture = ShotExif.fNumber(tags::get) ?: 0.0
             val parts = mutableListOf<String>()
-            number(ExifInterface.TAG_EXPOSURE_TIME)?.takeIf { it in 0.0000001..1_000_000.0 }?.let {
+            ShotExif.shutterSeconds(tags::get)?.takeIf { it >= 0.0000001 }?.let {
                 parts += if (it >= 1.0) one(it) + "s" else "1/" + (1 / it).roundToInt()
             }
             if (aperture > 0) parts += "F" + one(aperture)
-            val mode = exif.getAttributeInt(ExifInterface.TAG_EXPOSURE_PROGRAM, 0)
+            ShotExif.sensitivity(tags::get)?.substringBefore(',')?.trim()?.let { parts += "ISO$it" }
+            val mode = exif?.getAttributeInt(ExifInterface.TAG_EXPOSURE_PROGRAM, 0)
             val programs = mapOf(1 to "M", 2 to "P", 3 to "A", 4 to "S")
             programs[mode]?.let { parts += it }
             number(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)?.takeIf { abs(it) in 0.05..99.0 }?.let {
                 parts += String.format(Locale.ROOT, "%+.1f", it)
             }
-            number(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)?.takeIf { it in 1.0..4000.0 }?.let {
-                parts += "${it.roundToInt()}mm"
-            }
+            ShotExif.equivalentFocal(tags::get)?.let { parts += "${it}eq" }
+                ?: ShotExif.focalLength(tags::get)?.let { parts += "${one(it)}mm" }
             while (parts.joinToString(" ").length > 22) parts.removeAt(parts.lastIndex)
             return FilmEdgeCapture(date?.get(0), date?.get(1) ?: 0, date?.get(2) ?: 0,
                 parts.joinToString(" "), aperture.toFloat(),

@@ -34,6 +34,9 @@ enum class FilmBorder(@StringRes val labelRes: Int) {
     /** Even paper-white margin, like a darkroom print or a gallery mat. */
     PRINT_WHITE(R.string.tool_export_border_print),
 
+    /** Digital white footer with same-shot camera and exposure information. Not print stock. */
+    CAMERA_PROOF(R.string.tool_export_border_camera_proof),
+
     /** Thin black edge, like a print made through a filed-out negative carrier. */
     FILED_BLACK(R.string.tool_export_border_filed),
 
@@ -240,6 +243,13 @@ data class FrameLook(
 
 /** A complete frame: a style plus its look. */
 data class FrameSpec(val style: FilmBorder, val look: FrameLook = FrameLook()) {
+    /** The white metadata proof is self-contained, including in saved export defaults.
+     * It doesn't overwrite a custom caption or color the user set for their other frames. */
+    internal val captionLook: FrameLook
+        get() = if (style == FilmBorder.CAMERA_PROOF) look.copy(
+            caption = CaptionKind.SHOT_INFO, captionText = "", captionFont = CaptionFont.SANS,
+        ) else look
+
     /** True when nothing is added around the photo. */
     val isNone: Boolean
         get() = style == FilmBorder.NONE && look.aspect == FrameAspect.ORIGINAL && !look.hasCaption
@@ -286,6 +296,7 @@ data class BorderText(
     val color: Int? = null,
     /** Widest the run may be drawn, in pixels; the renderer shrinks it to fit. 0 = no limit. */
     val maxWidth: Int = 0,
+    val bold: Boolean = false,
 )
 
 /** A point in output pixels. */
@@ -320,6 +331,7 @@ data class BorderLayout(
     val frameColor: Int = background,
     val rules: List<BorderRect> = emptyList(),
     val inkOutline: List<BorderPoint> = emptyList(),
+    val ruleColor: Int? = null,
 )
 
 object FilmBorderGeometry {
@@ -434,6 +446,7 @@ object FilmBorderGeometry {
 
     /** The style's own frame colour. */
     fun styleColor(style: FilmBorder): Int = when (style) {
+        FilmBorder.CAMERA_PROOF -> 0xFFFFFFFF.toInt()
         FilmBorder.FILED_BLACK -> FILED_BLACK
         FilmBorder.STRIP_135, FilmBorder.ROLL_120, FilmBorder.HALF_FRAME -> REBATE
         else -> PAPER_WHITE
@@ -475,6 +488,7 @@ object FilmBorderGeometry {
         val number = look.frameNumber ?: frameNumber
         val framed = when (style) {
             FilmBorder.NONE -> margin(width, height, 0, 0, 0, frameColor)
+            FilmBorder.CAMERA_PROOF -> cameraProof(width, height, caption, frameColor)
             FilmBorder.PRINT_WHITE, FilmBorder.FILED_BLACK -> {
                 val m = marginPx(width, height, fraction)
                 margin(width, height, m, m, m, frameColor)
@@ -490,12 +504,14 @@ object FilmBorderGeometry {
             FilmBorder.HALF_FRAME -> strip(width, height, number, StripKind.HALF, look)
         }
         val text = caption?.let(FrameLook::cleanCaption)?.takeIf { it.isNotEmpty() }
-        val base = if (text != null && !style.isStrip && look.hasCaption) {
+        val base = if (style != FilmBorder.CAMERA_PROOF && text != null && !style.isStrip && look.hasCaption) {
             withCaption(framed, text, look.captionFont, instant = style == FilmBorder.INSTANT)
         } else framed
         // Aspect padding: the strip keeps its film base, the padding takes the chosen colour
         // (or paper white when the colour is the style's own and the style is a dark strip).
-        val padColor = if (look.color == FrameColor.FROM_PHOTO) {
+        val padColor = if (style == FilmBorder.CAMERA_PROOF) {
+            frameColor
+        } else if (look.color == FrameColor.FROM_PHOTO) {
             PHOTO_TONE
         } else {
             look.color.argb ?: if (style.isStrip || style == FilmBorder.NONE) PAPER_WHITE else frameColor
@@ -582,6 +598,50 @@ object FilmBorderGeometry {
             texts = emptyList(),
             textColor = color,
         )
+
+    /** Independent Argentroom proof mark: white floor, burgundy hairline, typographic
+     * camera model and exposure. No dots resembling a maker's logo, no invented labels.
+     * A fixed-proportion footer preserves framing while metadata loads or is missing. */
+    private fun cameraProof(w: Int, h: Int, caption: String?, paper: Int): BorderLayout {
+        val short = min(w, h)
+        val thin = max(1, (short * .009f).roundToInt())
+        val bottom = max(1, (short * .160f).roundToInt())
+        val base = margin(w, h, thin, thin, bottom, paper)
+        val floor = base.image.bottom
+        if (short < 60) return base
+        val parts = caption.orEmpty().split(FrameCaptions.SEPARATOR)
+        val first = parts.firstOrNull()?.takeIf { it.isNotBlank() }
+        // FrameCaptions always emits camera first, followed by these well-defined units.
+        val model = first?.takeUnless {
+            it.startsWith("f/") || it.startsWith("ISO ") || it.matches(Regex("[0-9.]+ mm(?: eq\\.)?")) ||
+                it.matches(Regex("[0-9./]+ s"))
+        }
+        val parameters = parts.drop(if (model == null) 0 else 1)
+            .joinToString(FrameCaptions.SEPARATOR).takeIf(String::isNotBlank)
+        if (model == null && parameters == null) return base
+        val inset = max(3, (short * .038f).roundToInt())
+        val stroke = max(1, (short * .002f).roundToInt())
+        val typeScale = min(w, (short * 1.5f).roundToInt())
+        val head = max(3, (typeScale * .027f).roundToInt())
+        val meta = max(3, (typeScale * .021f).roundToInt())
+        val x = base.image.left + inset
+        val detailBaseline = floor + (bottom * (if (model == null) .64f else .82f)).roundToInt()
+        return base.copy(
+            ruleColor = 0xFF973B30.toInt(),
+            rules = listOf(BorderRect(x, floor + (bottom * .20f).roundToInt(),
+                x + max(4, (short * .055f).roundToInt()), floor + (bottom * .20f).roundToInt() + stroke)),
+            texts = listOfNotNull(
+                model?.let {
+                    BorderText(x, floor + (bottom * (if (parameters == null) .64f else .52f)).roundToInt(),
+                        head, it, false, CaptionFont.SANS, color = 0xFF1E1D1B.toInt(), maxWidth = w - 2 * inset, bold = true)
+                },
+                parameters?.let {
+                    BorderText(x, detailBaseline, meta, it, false, CaptionFont.SANS,
+                        color = 0xFF53504B.toInt(), maxWidth = w - 2 * inset)
+                },
+            ),
+        )
+    }
 
     private fun mat(w: Int, h: Int, m: Int, color: Int): BorderLayout {
         val base = margin(w, h, m, m, m, color)

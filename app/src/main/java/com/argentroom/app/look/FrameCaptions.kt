@@ -8,6 +8,7 @@
 package com.argentroom.app.look
 
 import com.argentroom.app.library.*
+import com.argentroom.app.source.ShotExif
 import androidx.exifinterface.media.ExifInterface
 
 internal object FrameCaptions {
@@ -27,19 +28,25 @@ internal object FrameCaptions {
             CaptionKind.FILM_STOCK -> stock
             CaptionKind.CUSTOM -> look.captionText
         }
+        // Shot fields are sanitized individually. Keep exposure values intact when a
+        // long camera name would hit the custom-caption storage limit. Old frame geometry
+        // still applies its original cap; the new white proof has separately measured rows.
+        if (look.caption == CaptionKind.SHOT_INFO) return raw
         return raw?.let(FrameLook::cleanCaption)?.takeIf { it.isNotEmpty() }
     }
 
     /** "X-T5 · 35 mm · f/2.8 · 1/250 s · ISO 400", leaving out whatever is missing. */
     fun shotInfo(tags: Map<String, String>): String? {
+        val get = tags::get
         val parts = listOfNotNull(
-            PhotoInfoFormat.camera(tags[ExifInterface.TAG_MAKE], tags[ExifInterface.TAG_MODEL]),
-            PhotoInfoFormat.focal(PhotoInfoFormat.rational(tags[ExifInterface.TAG_FOCAL_LENGTH]), null),
-            PhotoInfoFormat.aperture(PhotoInfoFormat.rational(tags[ExifInterface.TAG_F_NUMBER])),
-            PhotoInfoFormat.shutter(PhotoInfoFormat.rational(tags[ExifInterface.TAG_EXPOSURE_TIME])),
-            PhotoInfoFormat.iso(
-                tags[ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY] ?: tags[ExifInterface.TAG_ISO_SPEED_RATINGS],
-            ),
+            // Reserve the separator for the renderer even for arbitrary source metadata.
+            ShotExif.cameraText(get)?.replace(SEPARATOR, " ")?.let(FrameLook::cleanCaption)?.take(32)
+                ?.let(FrameLook::cleanCaption),
+            PhotoInfoFormat.focal(ShotExif.focalLength(get), null)
+                ?: ShotExif.equivalentFocal(get)?.let { "$it mm eq." },
+            PhotoInfoFormat.aperture(ShotExif.fNumber(get)),
+            PhotoInfoFormat.shutter(ShotExif.shutterSeconds(get)),
+            PhotoInfoFormat.iso(ShotExif.sensitivity(get)),
         )
         return parts.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)
     }

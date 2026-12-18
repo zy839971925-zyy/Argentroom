@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Explicit GitHub direct distribution ONLY. Never include this overlay in a Play build. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" tools:node="replace"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="replace"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="replace"/>
+    <application>
+        <meta-data android:name="com.argentroom.app.GITHUB_UPDATES" android:value="true"/>
+    </application>
+</manifest>

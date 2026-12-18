@@ -9,6 +9,8 @@
  */
 package com.argentroom.app.export
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.spControlId
 import com.argentroom.app.silverphase.rememberSpHaptics
 import androidx.compose.foundation.selection.toggleable
@@ -23,6 +25,7 @@ import com.argentroom.app.ui.*
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
@@ -65,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -130,7 +135,9 @@ fun ExportSheet(
     globalFrame: FrameSpec? = null,
     /** Grade request, not just the preset card: restored edits can use LC with other stocks. */
     filmicLc: Boolean = false,
+    defaultFastRender: Boolean = true,
 ) {
+    var advanced by rememberSaveable { mutableStateOf(false) }
     var savingPreset by remember { mutableStateOf(false) }
     var managingPresets by remember { mutableStateOf(false) }
     // Dropdown's `display` is a plain (non-composable) lambda, so stringResource cannot go inside
@@ -171,7 +178,7 @@ fun ExportSheet(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(56.dp)
                             .clip(RoundedCornerShape(12.dp)),
                     )
                 }
@@ -204,27 +211,15 @@ fun ExportSheet(
                     )
                 }
             }
-            if (manyPhotos) {
-                Text(
-                    stringResource(R.string.library_export_own_edits),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (filmicLc) {
-                // Scene-linear exports bypass the entire grade. Encoded sRGB still runs it
-                // in a 16/32-bit container; do not infer the grade from the file depth.
-                val usesLc = !isSceneLinear && FilmicLcStandard.supports(colorSpace, cctf)
-                Text(
-                    stringResource(if (usesLc) R.string.export_lc_applied else R.string.export_lc_skipped),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (usesLc) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            if (!isSceneLinear) {
+                ExportRouteControl(
+                    mode = options.renderMode,
+                    defaultFast = defaultFastRender,
+                    onChange = { onOptionsChange(options.copy(renderMode = it)) },
                 )
             }
-            // --- Actions ---
-            // The sheet's one action comes first, under the summary: with the remembered
-            // settings, export is open sheet -> Export. Swipe down or tap outside to cancel
-            // (M3 modal bottom sheet), so there is no Cancel button competing with it.
+            // The first viewport owns the route and action. The remaining file
+            // settings scroll together, including on narrow or large-text displays.
             if (manyPhotos) {
                 Button(
                     onClick = onExport,
@@ -289,6 +284,23 @@ fun ExportSheet(
                 }
             }
 
+            if (manyPhotos) {
+                Text(
+                    stringResource(R.string.library_export_own_edits),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (filmicLc) {
+                // Scene-linear exports bypass the entire grade. Encoded sRGB still runs it
+                // in a 16/32-bit container; do not infer the grade from the file depth.
+                val usesLc = !isSceneLinear && FilmicLcStandard.supports(colorSpace, cctf)
+                Text(
+                    stringResource(if (usesLc) R.string.export_lc_applied else R.string.export_lc_skipped),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (usesLc) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             HorizontalDivider()
 
             // --- Saved presets: one tap sets every choice below ---
@@ -389,107 +401,113 @@ fun ExportSheet(
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // Output sharpening: applied after the resize, so it belongs with Dimensions and
-                // hides with it for the high-bit-depth formats that never get it. Four options:
-                // a single-select connected row, not a dropdown (M3: menus are for long lists).
-                Text(
-                    stringResource(R.string.tool_export_sharpen),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                // At large text sizes four segments cannot hold "Standard" on a phone (#456: cut
-                // to "Stan" at 2x), so the group becomes two connected rows of two.
-                val choices = OutputSharpen.entries
-                val perRow = if (LocalDensity.current.fontScale >= 1.5f) 2 else choices.size
-                Column(
-                    Modifier.fillMaxWidth().semantics { selectableGroup() },
-                    verticalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
-                ) {
-                    choices.chunked(perRow).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
-                        ) {
-                            row.forEachIndexed { index, choice ->
-                                ConnectedToggle(
-                                    label = stringResource(choice.labelRes),
-                                    selected = options.sharpen == choice,
-                                    shape = connectedShape(index, row.size),
-                                    onClick = { onOptionsChange(options.copy(sharpen = choice)) },
-                                    modifier = Modifier.weight(1f),
-                                )
+            }
+
+            HorizontalDivider()
+
+            ExportAdvancedControl(advanced) { advanced = !advanced }
+            if (advanced) {
+                if (!options.format.isHighBitDepth()) {
+                    // Output sharpening is applied after resize and unavailable for full-depth
+                    // output. Four options:
+                    // a single-select connected row, not a dropdown (M3: menus are for long lists).
+                    Text(
+                        stringResource(R.string.tool_export_sharpen),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    // At large text sizes four segments cannot hold "Standard" on a phone (#456: cut
+                    // to "Stan" at 2x), so the group becomes two connected rows of two.
+                    val choices = OutputSharpen.entries
+                    val perRow = if (LocalDensity.current.fontScale >= 1.5f) 2 else choices.size
+                    Column(
+                        Modifier.fillMaxWidth().semantics { selectableGroup() },
+                        verticalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
+                    ) {
+                        choices.chunked(perRow).forEach { row ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
+                            ) {
+                                row.forEachIndexed { index, choice ->
+                                    ConnectedToggle(
+                                        label = stringResource(choice.labelRes),
+                                        selected = options.sharpen == choice,
+                                        shape = connectedShape(index, row.size),
+                                        onClick = { onOptionsChange(options.copy(sharpen = choice)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         }
                     }
+                    HorizontalDivider()
                 }
-            }
+                // --- Film border (around the photo; Bitmap formats only) ---
+                FilmBorderSection(
+                    options = options,
+                    onOptionsChange = onOptionsChange,
+                    previewBitmap = previewBitmap,
+                    caption = frameCaption,
+                    librarySelection = manyPhotos,
+                    engineFilmEdge = engineFilmEdge,
+                    globalFrame = globalFrame,
+                )
 
-            HorizontalDivider()
+                if (!isSceneLinear && !manyPhotos) {
+                    HorizontalDivider()
 
-            // --- Film border (around the photo; Bitmap formats only) ---
-            FilmBorderSection(
-                options = options,
-                onOptionsChange = onOptionsChange,
-                previewBitmap = previewBitmap,
-                caption = frameCaption,
-                librarySelection = manyPhotos,
-                engineFilmEdge = engineFilmEdge,
-                globalFrame = globalFrame,
-            )
+                    // --- Colour ---
+                    Dropdown(
+                        label = stringResource(R.string.tool_export_color_space),
+                        selected = colorSpace,
+                        options = ColorSpace.entries.toList(),
+                        display = { resources.getString(it.labelRes()) },
+                        onSelect = onColorSpaceChange,
+                    )
+                    SwitchRow(
+                        label = stringResource(R.string.tool_export_cctf),
+                        checked = cctf,
+                        onCheckedChange = onCctfChange,
+                        tooltip = stringResource(R.string.tool_export_cctf_help),
+                    )
+                    // Soft proof: what the preview, rendered in this space, says about the file.
+                    ExportProofSection(
+                        previewBitmap = previewBitmap,
+                        colorSpace = colorSpace,
+                        cctf = cctf,
+                        spaceName = resources.getString(colorSpace.labelRes()),
+                        format = options.format,
+                        sharpened = options.effectiveSharpen() != OutputSharpen.NONE,
+                    )
+                }
 
-            if (!isSceneLinear && !manyPhotos) {
                 HorizontalDivider()
 
-                // --- Colour ---
-                Dropdown(
-                    label = stringResource(R.string.tool_export_color_space),
-                    selected = colorSpace,
-                    options = ColorSpace.entries.toList(),
-                    display = { resources.getString(it.labelRes()) },
-                    onSelect = onColorSpaceChange,
+                // --- Naming + metadata ---
+                OutlinedTextField(
+                    value = options.customName,
+                    onValueChange = { onOptionsChange(options.copy(customName = it)) },
+                    label = {
+                        // One line: a wrapped label overlaps the outline at large text (#456).
+                        Text(
+                            stringResource(R.string.tool_export_file_name),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    placeholder = { Text(stringResource(R.string.tool_export_file_name_placeholder)) },
+                    supportingText = { Text(stringResource(R.string.tool_export_file_name_tokens)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                SwitchRow(
-                    label = stringResource(R.string.tool_export_cctf),
-                    checked = cctf,
-                    onCheckedChange = onCctfChange,
-                    tooltip = stringResource(R.string.tool_export_cctf_help),
-                )
-                // Soft proof: what the preview, rendered in this space, says about the file.
-                ExportProofSection(
-                    previewBitmap = previewBitmap,
-                    colorSpace = colorSpace,
-                    cctf = cctf,
-                    spaceName = resources.getString(colorSpace.labelRes()),
-                    format = options.format,
-                    sharpened = options.effectiveSharpen() != OutputSharpen.NONE,
-                )
-            }
-
-            HorizontalDivider()
-
-            // --- Naming + metadata ---
-            OutlinedTextField(
-                value = options.customName,
-                onValueChange = { onOptionsChange(options.copy(customName = it)) },
-                label = {
-                    // One line: a wrapped label overlaps the outline at large text (#456).
-                    Text(
-                        stringResource(R.string.tool_export_file_name),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (!isSceneLinear) {
+                    SwitchRow(
+                        label = stringResource(R.string.tool_export_include_gps),
+                        checked = keepGps,
+                        onCheckedChange = onKeepGpsChange,
+                        tooltip = stringResource(R.string.tool_export_include_gps_help),
                     )
-                },
-                placeholder = { Text(stringResource(R.string.tool_export_file_name_placeholder)) },
-                supportingText = { Text(stringResource(R.string.tool_export_file_name_tokens)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (!isSceneLinear) {
-                SwitchRow(
-                    label = stringResource(R.string.tool_export_include_gps),
-                    checked = keepGps,
-                    onCheckedChange = onKeepGpsChange,
-                    tooltip = stringResource(R.string.tool_export_include_gps_help),
-                )
+                }
             }
 
             if (savingPreset) {
@@ -563,6 +581,96 @@ fun ExportSheet(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             )
+        }
+    }
+}
+
+/** An output-only route: the live view and global Settings are never written here. */
+@Composable
+private fun ExportRouteControl(
+    mode: ExportRenderMode,
+    defaultFast: Boolean,
+    onChange: (ExportRenderMode) -> Unit,
+) {
+    val isFast = mode.fast(defaultFast)
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                stringResource(R.string.export_route_title),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            Row(
+                Modifier.fillMaxWidth().semantics { selectableGroup() },
+                horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
+            ) {
+                ConnectedToggle(
+                    label = stringResource(R.string.export_route_fast),
+                    selected = isFast,
+                    shape = connectedShape(0, 2),
+                    onClick = { onChange(ExportRenderMode.FAST) },
+                    modifier = Modifier.weight(1f).spControlId("ar_export_route_fast"),
+                )
+                ConnectedToggle(
+                    label = stringResource(R.string.export_route_exact),
+                    selected = !isFast,
+                    shape = connectedShape(1, 2),
+                    onClick = { onChange(ExportRenderMode.EXACT) },
+                    modifier = Modifier.weight(1f).spControlId("ar_export_route_exact"),
+                )
+            }
+            Text(
+                stringResource(if (isFast) R.string.export_route_fast_note else R.string.export_route_exact_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (mode != ExportRenderMode.DEFAULT) {
+                TextButton(
+                    onClick = { onChange(ExportRenderMode.DEFAULT) },
+                    modifier = Modifier.spControlId("ar_export_route_follow_settings"),
+                ) { Text(stringResource(R.string.export_route_reset)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportAdvancedControl(expanded: Boolean, onToggle: () -> Unit) {
+    val angle by animateFloatAsState(
+        if (expanded) 180f else 0f,
+        if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(),
+        label = "exportAdvancedChevron",
+    )
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId("ar_export_advanced"),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(if (expanded) R.string.widget_advanced_hide else R.string.widget_advanced_show),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (!expanded) Text(
+                    stringResource(R.string.export_details_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(SpectraIcons.ChevronDown, contentDescription = null, modifier = Modifier.rotate(angle))
         }
     }
 }

@@ -73,7 +73,7 @@ internal object FilmBorderRenderer {
         if (layout.rules.isNotEmpty()) {
             val rulePaint = Paint().apply {
                 // A keyline reads as a pencil line, not a stripe: dark or light at partial strength.
-                color = FilmBorderGeometry.contrastOn(frame) and 0x00FFFFFF or (0x99 shl 24)
+                color = layout.ruleColor ?: (FilmBorderGeometry.contrastOn(frame) and 0x00FFFFFF or (0x99 shl 24))
             }
             for (r in layout.rules) {
                 canvas.drawRect(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat(), rulePaint)
@@ -95,6 +95,7 @@ internal object FilmBorderRenderer {
             val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             for (t in layout.texts) {
                 textPaint.typeface = t.font?.let(::captionFace) ?: edgeFace
+                textPaint.isFakeBoldText = t.bold
                 textPaint.letterSpacing = if (t.font == null) FilmBorderGeometry.TEXT_LETTER_SPACING_EM else FilmBorderGeometry.CAPTION_TRACKING_EM
                 textPaint.color = when (val c = t.color ?: layout.textColor) {
                     FilmBorderGeometry.INK_ON_FRAME -> FilmBorderGeometry.contrastOn(frame)

@@ -1,225 +1,157 @@
-/*
- * Argentroom for Android — update flow state machine. GPLv3.
- * Runs UpdateController against a fake backend on an unconfined scope, so every
- * launched step completes before onAction returns.
- */
+/* Argentroom — direct-update state machine tests, GPL-3.0-only. */
 package com.argentroom.app
 
-import com.argentroom.app.editor.*
 import com.argentroom.app.update.*
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class UpdateControllerTest {
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-
     @After fun tearDown() = scope.cancel()
-
-    private val apk = ApkAsset(
-        name = "Argentroom-v0.12.0.apk",
-        downloadUrl = AppUpdater.apkDownloadUrl("v0.12.0"),
-        sizeBytes = 100,
-        sha256 = null,
-    )
-    private val newer = UpdateInfo(
-        latestTag = "v0.12.0",
-        currentVersion = "0.11.0",
-        releaseUrl = "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v0.12.0",
-        isNewer = true,
-        notes = "## Highlights",
-        apk = apk,
-    )
-
-    private class Prefs : UpdatePrefs {
-        override var autoCheck = true
-        override var lastAutoCheckMillis = 0L
-        override var skippedTag: String? = null
-    }
-
-    private class Backend(var latest: UpdateInfo?) : UpdateBackend {
-        var selfUpdate = true
-        var downloadOk = true
-        var verifyResult: VerifyFailure? = null
-        var installOk = true
-        val fetches = mutableListOf<String>()
-        val installed = mutableListOf<File>()
-        val opened = mutableListOf<UpdateInfo>()
-        var clears = 0
-        val events = MutableStateFlow<InstallEvent?>(null)
-
-        override fun currentVersion() = "0.11.0"
-        override fun canSelfUpdate() = selfUpdate
-        override suspend fun fetchLatest(currentVersion: String): UpdateInfo? {
-            fetches += currentVersion
-            return latest
-        }
-        override suspend fun download(tag: String, asset: ApkAsset, onProgress: (Long) -> Unit): DownloadResult {
-            onProgress(50); onProgress(asset.sizeBytes)
-            return if (downloadOk) DownloadResult.Ok(File("/tmp/${asset.name}")) else DownloadResult.Failed
-        }
-        override suspend fun verify(apk: File, tag: String) = verifyResult
-        override suspend fun install(apk: File): Boolean {
-            installed += apk
-            return installOk
-        }
-        override fun openRelease(info: UpdateInfo) { opened += info }
-        override fun clearDownloads() { clears++ }
-        override val installEvents: StateFlow<InstallEvent?> = events
-        override fun consumeInstallEvent() { events.value = null }
-    }
-
+    private val tag = "v1.3.11"
+    private val asset = ApkAsset(AppUpdater.apkName(tag), AppUpdater.apkDownloadUrl(tag), 100, "a".repeat(64))
+    private val info = UpdateInfo(tag, "1.3.10", "https://github.com/zy839971925-zyy/Argentroom/releases/tag/$tag", true, "Notes", asset)
+    private val file = File("private-verified.apk")
     private var now = 1_000_000_000L
-    private fun controller(backend: Backend, prefs: UpdatePrefs = Prefs()) =
-        UpdateController(scope, backend, prefs, clock = { now })
-
-    @Test
-    fun theDerivativeNeverAutoChecksTheUpstreamFeedButAManualCheckPrompts() {
-        // Argentroom shares the upstream package id but not its release feed (C02):
-        // AutoCheck is a no-op, a manual check still fetches and offers.
-        assertTrue(ARGENTROOM_DERIVATIVE)
-        val backend = Backend(newer)
-        val prefs = Prefs()
-        val c = controller(backend, prefs)
-        c.onAction(UpdateAction.AutoCheck)
-        assertEquals(0, backend.fetches.size)
-        assertNull(c.state.value.offer)
-        assertEquals(0L, prefs.lastAutoCheckMillis)
-        c.onAction(UpdateAction.CheckNow)
-        assertEquals(1, backend.fetches.size)
-        val offer = c.state.value.offer
-        assertNotNull(offer)
-        assertEquals("## Highlights", offer!!.info.notes)
-        assertTrue(offer.canInstallInApp)
-        assertEquals(UpdateStatus.AVAILABLE, c.state.value.status)
+    private val prefs = object : UpdatePrefs {
+        override var autoCheck = false; override var autoDownload = false
+        override var lastAutoCheckMillis = 0L; override var lastAttemptMillis = 0L
+        override var skippedTag: String? = null; override var prepared: PreparedRelease? = null
     }
-
-    @Test
-    fun autoCheckPolicyRunsAtMostDailyAndNotWhenSwitchedOff() {
-        val t = 1_000_000_000L
-        val day = UpdateCheckPolicy.AUTO_INTERVAL_MS
-        assertTrue(UpdateCheckPolicy.autoCheckDue(true, t, 0L))
-        assertFalse(UpdateCheckPolicy.autoCheckDue(true, t + day - 1, t))
-        assertTrue(UpdateCheckPolicy.autoCheckDue(true, t + day, t))
-        assertFalse(UpdateCheckPolicy.autoCheckDue(false, t + day, t))
-        assertTrue(UpdateCheckPolicy.autoCheckDue(true, t - 1, t)) // clock went backwards
-    }
-
-    @Test
-    fun aSkippedVersionIsNotAutoPromptedButAManualCheckStillShowsIt() {
-        val prefs = Prefs()
-        val c = controller(Backend(newer), prefs)
-        c.onAction(UpdateAction.CheckNow)
-        c.onAction(UpdateAction.SkipVersion)
-        assertEquals("v0.12.0", prefs.skippedTag)
-        assertNull(c.state.value.offer)
-
-        now += UpdateCheckPolicy.AUTO_INTERVAL_MS
-        c.onAction(UpdateAction.AutoCheck)
-        assertNull(c.state.value.offer)
-        assertEquals(UpdateStatus.AVAILABLE, c.state.value.status)
-        c.onAction(UpdateAction.ShowOffer)
-        assertNotNull(c.state.value.offer)
-        c.onAction(UpdateAction.Later)
-        c.onAction(UpdateAction.CheckNow)
-        assertNotNull(c.state.value.offer)
-    }
-
-    @Test
-    fun upToDateAndFailedChecksNeverOpenTheDialog() {
-        val backend = Backend(newer.copy(latestTag = "v0.11.0", isNewer = false))
-        val c = controller(backend)
-        c.onAction(UpdateAction.CheckNow)
-        assertEquals(UpdateStatus.UP_TO_DATE, c.state.value.status)
-        assertNull(c.state.value.offer)
-        backend.latest = null
-        c.onAction(UpdateAction.CheckNow)
-        assertEquals(UpdateStatus.FAILED, c.state.value.status)
-        assertNull(c.state.value.offer)
-    }
-
-    @Test
-    fun updateDownloadsVerifiesThenHandsToTheInstaller() {
-        val backend = Backend(newer)
-        val c = controller(backend)
-        c.onAction(UpdateAction.CheckNow)
-        c.onAction(UpdateAction.Install)
-        assertEquals(UpdateStage.Installing, c.state.value.offer!!.stage)
-        assertEquals(listOf(File("/tmp/Argentroom-v0.12.0.apk")), backend.installed)
-
-        // The user backs out of the system confirmation: back to the offer.
-        backend.events.value = InstallEvent.Cancelled
-        assertEquals(UpdateStage.Offer, c.state.value.offer!!.stage)
-        assertNull(backend.events.value)
-        // The installer reports a failure.
-        c.onAction(UpdateAction.Install)
-        backend.events.value = InstallEvent.Failed(1, "nope")
-        assertEquals(UpdateStage.Failed(UpdateProblem.INSTALL_FAILED), c.state.value.offer!!.stage)
-    }
-
-    @Test
-    fun aWrongSignerNeverReachesTheInstaller() {
-        val backend = Backend(newer).apply { verifyResult = VerifyFailure.WRONG_SIGNER }
-        val c = controller(backend)
-        assertEquals("a new host clears stale downloads", 1, backend.clears)
-        c.onAction(UpdateAction.CheckNow)
-        c.onAction(UpdateAction.Install)
-        assertEquals(UpdateStage.Failed(UpdateProblem.SIGNER_MISMATCH), c.state.value.offer!!.stage)
-        assertTrue(backend.installed.isEmpty())
-        assertTrue("the rejected APK is deleted", backend.clears > 1)
-
-        backend.verifyResult = VerifyFailure.NOT_NEWER
-        c.onAction(UpdateAction.Install)
-        assertEquals(UpdateStage.Failed(UpdateProblem.VERIFY_FAILED), c.state.value.offer!!.stage)
-        assertTrue(backend.installed.isEmpty())
-
-        c.onAction(UpdateAction.OpenReleasePage)
-        assertEquals(listOf(newer), backend.opened)
-        assertNull(c.state.value.offer)
-    }
-
-    @Test
-    fun aFailedDownloadCanBeRetried() {
-        val backend = Backend(newer).apply { downloadOk = false }
-        val c = controller(backend)
-        c.onAction(UpdateAction.CheckNow)
-        c.onAction(UpdateAction.Install)
-        assertEquals(UpdateStage.Failed(UpdateProblem.DOWNLOAD_FAILED), c.state.value.offer!!.stage)
-        backend.downloadOk = true
-        c.onAction(UpdateAction.Install)
-        assertEquals(UpdateStage.Installing, c.state.value.offer!!.stage)
-    }
-
-    @Test
-    fun noApkOrAPlayInstallLinksOutInsteadOfInstalling() {
-        val noApk = Backend(newer.copy(apk = null))
-        controller(noApk).apply {
-            onAction(UpdateAction.CheckNow)
-            assertFalse(state.value.offer!!.canInstallInApp)
-            onAction(UpdateAction.Install)
-            assertEquals(UpdateStage.Offer, state.value.offer!!.stage)
-            assertTrue(noApk.installed.isEmpty())
+    private inner class Fake : UpdateBackend {
+        var enabled = true; var latest: UpdateInfo? = info; var permission = true
+        var verifyFail: VerifyFailure? = null; var hasCache = false; var online = true
+        var unmeteredOK = true; var installOK = true; var settingsOK = true
+        var downloads = 0; var fetches = 0; var installs = 0; var clears = 0; var verifies = 0
+        var opened = 0; var settings = 0; val policies = mutableListOf<Boolean>()
+        var wait: CompletableDeferred<Unit>? = null; var waitCheck: CompletableDeferred<Unit>? = null
+        var oldProgress: ((Long)->Unit)? = null
+        override fun currentVersion() = "1.3.10"
+        override fun canSelfUpdate() = enabled
+        override suspend fun fetchLatest(currentVersion: String): UpdateInfo? {
+            fetches++; waitCheck?.await(); return latest.takeIf { online }
         }
-        val play = Backend(newer).apply { selfUpdate = false }
-        controller(play).apply {
-            onAction(UpdateAction.AutoCheck)
-            assertTrue("Play installs are never auto-checked", play.fetches.isEmpty())
-            onAction(UpdateAction.CheckNow)
-            assertFalse(state.value.offer!!.canInstallInApp)
-            onAction(UpdateAction.Install)
-            assertTrue(play.installed.isEmpty())
+        override suspend fun cached(tag: String, asset: ApkAsset) = file.takeIf { hasCache }
+        override suspend fun download(tag: String, asset: ApkAsset, unmetered: Boolean,
+            onProgress: (Long)->Unit): DownloadResult {
+            policies += unmetered; downloads++; oldProgress = onProgress
+            if (!online || (unmetered && !unmeteredOK)) return DownloadResult.Failed
+            wait?.await(); onProgress(50); hasCache = true
+            return DownloadResult.Ok(file)
         }
+        override suspend fun verify(apk: File, tag: String): VerifyFailure? { verifies++; return verifyFail }
+        override fun canRequestInstall() = permission
+        override fun openInstallSettings(): Boolean { settings++; return settingsOK }
+        override suspend fun install(apk: File): Boolean { installs++; return installOK }
+        override fun openRelease(info: UpdateInfo) { opened++ }
+        override suspend fun clearDownloads() { clears++; hasCache = false }
+        override val installEvents = MutableStateFlow<InstallEvent?>(null)
+        override fun consumeInstallEvent() { installEvents.value = null }
+    }
+    private fun create(b: Fake) = UpdateController(scope, b, prefs) { now }
+    @Test fun defaultNeverContactsGitHubAndManualCheckDoesNotChangeConsent() {
+        val b=Fake(); val c=create(b); c.onAction(UpdateAction.AutoCheck)
+        assertEquals(0,b.fetches); c.onAction(UpdateAction.CheckNow)
+        assertEquals(1,b.fetches); assertEquals(tag,c.state.value.offer!!.info.latestTag)
+        assertFalse(c.state.value.autoCheck); assertFalse(c.state.value.autoDownload)
+        assertEquals(0,b.downloads)
+    }
+    @Test fun onResumeChecksAtMostDailyAndNeverPutsAModalOverTheEditor() {
+        val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
+        assertNull(c.state.value.offer); assertEquals(tag,c.state.value.notice)
+        c.onAction(UpdateAction.NoticeShown); assertNull(c.state.value.notice)
+        c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.fetches)
+        now += UpdateCheckPolicy.AUTO_INTERVAL_MS-1; c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.fetches)
+        now++; c.onAction(UpdateAction.AutoCheck); assertEquals(2,b.fetches)
+        now-=2*UpdateCheckPolicy.AUTO_INTERVAL_MS; c.onAction(UpdateAction.AutoCheck); assertEquals(3,b.fetches)
+    }
+    @Test fun skippedTagStaysQuietButManualCheckCanReopenTheRelease() {
+        val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
+        c.onAction(UpdateAction.ShowOffer); c.onAction(UpdateAction.SkipVersion)
+        now+=UpdateCheckPolicy.AUTO_INTERVAL_MS; c.onAction(UpdateAction.AutoCheck)
+        assertNull(c.state.value.notice); assertNull(c.state.value.offer)
+        c.onAction(UpdateAction.SetAutoDownload(true)); assertEquals(0,b.downloads)
+        c.onAction(UpdateAction.CheckNow); assertNotNull(c.state.value.offer)
+    }
+    @Test fun offlineAndPlayChannelsRejectEvenForgedUiActions() {
+        val b=Fake().apply { enabled=false }; val c=create(b)
+        listOf(UpdateAction.CheckNow,UpdateAction.SetAutoCheck(true),UpdateAction.SetAutoDownload(true),
+            UpdateAction.ShowOffer,UpdateAction.Install,UpdateAction.OpenInstallSettings).forEach(c::onAction)
+        assertEquals(0,b.fetches+b.downloads+b.installs+b.settings); assertFalse(prefs.autoCheck)
+    }
+    @Test fun networkFailureIsQuietInAutoModeAndCanBeManuallyRetriedWithoutWaiting() {
+        val b=Fake().apply{online=false}; val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
+        assertEquals(UpdateStatus.IDLE,c.state.value.status); assertNull(c.state.value.notice)
+        c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.fetches)
+        now+=UpdateCheckPolicy.RETRY_MS; c.onAction(UpdateAction.AutoCheck); assertEquals(2,b.fetches)
+        c.onAction(UpdateAction.CheckNow); assertEquals(UpdateStatus.FAILED,c.state.value.status)
+        b.online=true; c.onAction(UpdateAction.CheckNow); assertNotNull(c.state.value.offer)
+    }
+    @Test fun optInDownloadsOnceOnUnmeteredButNeverStartsInstallationOrPermissionUi() {
+        val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
+        c.onAction(UpdateAction.SetAutoDownload(true))
+        assertEquals(listOf(true),b.policies); assertTrue(c.state.value.ready)
+        assertEquals(0,b.installs+b.settings); assertNull(c.state.value.offer)
+        c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.downloads)
+        c.onAction(UpdateAction.ShowOffer); assertEquals(UpdateStage.Ready,c.state.value.offer!!.stage)
+        c.onAction(UpdateAction.Install); assertEquals(1,b.installs); assertEquals(2,b.verifies)
+        c.onAction(UpdateAction.Install); assertEquals(1,b.installs)
+    }
+    @Test fun missingInstallPermissionNoRepeatedPromptAndNoImplicitInstallOnReturn() {
+        val b=Fake().apply { permission=false }; val c=create(b)
+        c.onAction(UpdateAction.CheckNow); c.onAction(UpdateAction.Install)
+        assertEquals(UpdateStage.NeedsPermission,c.state.value.offer!!.stage); assertEquals(0,b.settings+b.installs)
+        c.onAction(UpdateAction.OpenInstallSettings); assertEquals(1,b.settings)
+        c.onAction(UpdateAction.AutoCheck); assertEquals(UpdateStage.NeedsPermission,c.state.value.offer!!.stage)
+        assertEquals(1,b.settings); b.permission=true
+        c.onAction(UpdateAction.AutoCheck); assertEquals(UpdateStage.Ready,c.state.value.offer!!.stage)
+        assertEquals(0,b.installs); c.onAction(UpdateAction.Install)
+        assertEquals(1,b.installs); assertEquals(1,b.downloads)
+        b.installEvents.value=InstallEvent.Cancelled; assertEquals(UpdateStage.Ready,c.state.value.offer!!.stage)
+    }
+    @Test fun rejectsInvalidArchiveBeforeAnyPermissionOrInstallerAndDeletesPrivateCache() {
+        for (reason in VerifyFailure.entries) {
+            val b=Fake().apply { verifyFail=reason }; val c=create(b); c.onAction(UpdateAction.CheckNow)
+            c.onAction(UpdateAction.Install); assertEquals(0,b.installs+b.settings)
+            assertNull(prefs.prepared); assertFalse(b.hasCache)
+            val f=c.state.value.offer!!.stage as UpdateStage.Failed
+            assertEquals(if(reason==VerifyFailure.WRONG_SIGNER) UpdateProblem.SIGNER_MISMATCH else UpdateProblem.VERIFY_FAILED,f.problem)
+        }
+    }
+    @Test fun cacheAfterRestartIsReusableOfflineAndSignatureRecheckedAtInstallBoundary() {
+        val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.SetAutoDownload(true))
+        b.online=false; val anew=create(b); anew.onAction(UpdateAction.AutoCheck)
+        assertTrue(anew.state.value.ready); anew.onAction(UpdateAction.ShowOffer); anew.onAction(UpdateAction.Install)
+        assertEquals(1,b.installs); assertEquals(1,b.downloads); assertEquals(2,b.verifies)
+    }
+    @Test fun changedNetworkDoesNotFallBackToMeteredUnlessUserExplicitlyChoosesToDownload() {
+        val b=Fake().apply { unmeteredOK=false }; val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
+        c.onAction(UpdateAction.SetAutoDownload(true)); assertEquals(listOf(true),b.policies)
+        assertFalse(c.state.value.ready); assertEquals(0,b.installs)
+        c.onAction(UpdateAction.ShowOffer); c.onAction(UpdateAction.Install)
+        assertEquals(listOf(true,false),b.policies); assertEquals(1,b.installs)
+    }
+    @Test fun optOutCancelsAutoTransferAndIgnoresLateProgressNoDuplicateJobs() {
+        val b=Fake().apply { wait=CompletableDeferred() }; val c=create(b)
+        c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.SetAutoDownload(true))
+        c.onAction(UpdateAction.AutoCheck); val late=b.oldProgress!!; assertEquals(1,b.downloads)
+        c.onAction(UpdateAction.SetAutoCheck(false)); assertFalse(c.state.value.autoDownload)
+        b.wait!!.complete(Unit); late(99); assertNull(prefs.prepared); assertEquals(0,b.verifies+b.installs)
+    }
+    @Test fun missingDigestFallsBackToReleasePageWithoutInstalling() {
+        val b=Fake().apply { latest=info.copy(apk=null) }; val c=create(b)
+        c.onAction(UpdateAction.CheckNow); assertFalse(c.state.value.offer!!.canInstallInApp)
+        c.onAction(UpdateAction.Install); assertEquals(0,b.downloads)
+        c.onAction(UpdateAction.OpenReleasePage); assertEquals(1,b.opened); assertNull(c.state.value.offer)
+    }
+    @Test fun disablingACheckBeforeItCompletesSuppressesAStaleOffer() {
+        val b=Fake().apply { waitCheck=CompletableDeferred() }; val c=create(b)
+        c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.CheckNow); assertEquals(1,b.fetches)
+        c.onAction(UpdateAction.SetAutoCheck(false)); b.waitCheck!!.complete(Unit)
+        assertEquals(UpdateStatus.IDLE,c.state.value.status); assertNull(c.state.value.offer); assertNull(c.state.value.notice)
     }
 }

@@ -156,6 +156,8 @@ object AppUpdater {
     }
 
     /** The canonical APK name the release workflow uploads for [tag]. */
+    internal fun validTag(tag: String) = tag.length <= MAX_TAG_CHARS && STABLE_TAG.matches(tag)
+
     internal fun apkName(tag: String): String = "Argentroom-$tag.apk"
 
     /** The only URL an APK download may start from (redirects are UpdateDownloader's). */
@@ -184,10 +186,12 @@ object AppUpdater {
         if (asset.opt("state") != "uploaded") return null
         val url = asset.opt("browser_download_url") as? String ?: return null
         if (url != apkDownloadUrl(tag)) return null
-        val size = (asset.opt("size") as? Number)?.toLong() ?: return null
+        val rawSize = asset.opt("size")
+        if (rawSize !is Int && rawSize !is Long) return null
+        val size = (rawSize as Number).toLong()
         if (size <= 0L || size > MAX_APK_BYTES) return null
         val sha256 = (asset.opt("digest") as? String)
-            ?.let { SHA256_DIGEST.matchEntire(it)?.groupValues?.get(1) }
+            ?.let { SHA256_DIGEST.matchEntire(it)?.groupValues?.get(1) } ?: return null
         return ApkAsset(name = name, downloadUrl = url, sizeBytes = size, sha256 = sha256)
     }
 
@@ -267,6 +271,7 @@ object AppUpdater {
         if (parts.size !in 1..3 || parts.any { it.isEmpty() || it.any { c -> !c.isDigit() } }) {
             return null
         }
-        return IntArray(3) { index -> parts.getOrNull(index)?.toIntOrNull() ?: 0 }
+        val parsed = parts.map { it.toIntOrNull() ?: return null }
+        return IntArray(3) { parsed.getOrElse(it) { 0 } }
     }
 }

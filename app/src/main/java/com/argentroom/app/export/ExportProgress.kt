@@ -4,7 +4,8 @@
  */
 package com.argentroom.app.export
 
-import com.argentroom.app.editor.*
+import androidx.annotation.StringRes
+import com.argentroom.app.R
 
 /**
  * The export's known stages, in order, each weighted by its share of a measured RELEASE
@@ -17,19 +18,38 @@ import com.argentroom.app.editor.*
  * where the bar used to sit at ~11% and look frozen -- fills in as the engine works
  * ([ExportProgressModel]). The bar never moves backwards.
  */
-internal enum class ExportStage(val weight: Float) {
-    SETUP(0.01f),
-    DECODE(0.09f),
-    EXIF(0.005f),
-    SIMULATE(0.855f),
-    GRADE(0.005f),
-    ENCODE(0.035f),
+internal enum class ExportStage(val weight: Float, @StringRes val label: Int) {
+    SETUP(0.01f, R.string.export_stage_source),
+    DECODE(0.09f, R.string.export_stage_decode),
+    EXIF(0.005f, R.string.export_stage_metadata),
+    SIMULATE(0.855f, R.string.export_stage_simulate),
+    GRADE(0.005f, R.string.export_stage_grade),
+    ENCODE(0.034f, R.string.export_stage_encode),
+    PUBLISH(0.001f, R.string.export_stage_publish),
+    FINALIZE(0f, R.string.export_stage_finalize),
     ;
 
     /** Fraction of the whole export done when this stage begins. */
     val startFraction: Float
-        get() = entries.takeWhile { it != this }.sumOf { it.weight.toDouble() }.toFloat()
+        get() = entries.takeWhile { it != this }.sumOf { it.weight.toDouble() }.toFloat().coerceAtMost(0.999f)
 }
+
+/** A real event for one runtime generation. A missing stage means no stage was observed. */
+internal data class ActiveExportStage(
+    val runId: Long,
+    val stage: ExportStage? = null,
+    val cancellationRequested: Boolean = false,
+) {
+    @StringRes
+    fun label(modernGallery: Boolean): Int = when {
+        cancellationRequested -> R.string.export_stage_cancelling
+        stage == ExportStage.PUBLISH && !modernGallery -> R.string.export_stage_publish_legacy
+        else -> stage?.label ?: R.string.export_stage_unknown
+    }
+}
+
+internal fun activeExportStageFor(runId: Long?, snapshot: ActiveExportStage?): ActiveExportStage? =
+    snapshot?.takeIf { runId != null && it.runId == runId }
 
 /** Monotonic merge: a late or repeated stage report can never pull progress back. */
 internal fun mergeExportProgress(current: Float, stage: ExportStage): Float =
@@ -63,10 +83,10 @@ internal class ExportProgressModel {
     }
 
     /** A batch moves to photo [index] (0-based) of [total]. */
-    fun photo(index: Int, total: Int) {
+    fun photo(index: Int, total: Int, retry: Boolean = false) {
         val t = total.coerceAtLeast(1)
         val i = index.coerceIn(0, t - 1)
-        if (t == this.total && i == this.index && stage != null) return
+        if (!retry && t == this.total && i == this.index && stage != null) return
         this.total = t
         this.index = i
         stage = null

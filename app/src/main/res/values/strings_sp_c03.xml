@@ -24,7 +24,7 @@
     <string name="sp_filter_w25">No. 25 · Red</string>
     <string name="sp_filter_w47">No. 47 · Blue</string>
     <string name="sp_filter_w58">No. 58 · Green</string>
-    <string name="sp_help_camera_tone">Shapes the scene before it reaches the film: highlights and shadows lift or hold back their region, whites and blacks move the ends. Applied to the light, so the film still rolls it off.</string>
+    <string name="sp_help_camera_tone">Lift or hold back the bright or dark parts before film exposure. Mid-grey stays anchored; deep blacks and clipped whites may barely move. For the endpoints use Whites or Blacks. Tap the number for one-unit precision.</string>
     <string name="sp_help_colour_filter">A Kodak Wratten filter on the lens, changing how each colour exposes the film. The filter factor is compensated.</string>
     <!-- Silverphase wave 2: anti-halation presets, metering intents, Digital Intermediate. -->
     <string name="sp_halation_high">High</string>

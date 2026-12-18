@@ -5,6 +5,29 @@ verification steps, **not** a signed APK, a completed Actions run or a phone tim
 The source review used standalone host compilers, linked resources, JUnit and
 Robolectric. It did not accept SDK licenses or run a physical handset.
 
+## Export stage feedback
+
+The stage beside the editor progress bar and in the camera, Library and background
+notification is a job-owned event, not a phase inferred from elapsed time or the
+percentage. Progress remains a separate estimate; where a route has not reported
+a stage, show an indeterminate state instead of guessing. Cancellation records only
+a request; it cannot undo an already committed file.
+
+| Route | Expected evidence |
+| --- | --- |
+| Fresh JPEG/PNG/TIFF | Decode, metadata if gathered, film simulation, output adjustments, encoding, destination write/readback verification, finalization. A fast job may skip *displaying* brief stages. |
+| Valid encoded cache hit | Source checks, destination write/readback verification and finalization. Never claims film simulation or re-encoding. |
+| Valid floating-point render reuse | No new film simulation. HDR output may still reopen the source for its scene highlight tap. |
+| Scene-linear TIFF | Decode and encode, without film simulation or grading. |
+| Batch / camera | Only stages reported for the current file and job. A RAW-to-JPEG fallback can re-enter decode without ever borrowing another job's stage. |
+| Android 7–9 | Names verification of the gallery file, not MediaStore publication; the latter applies on Android 10 and newer. |
+
+To verify on an Android device, import a large JPEG, adjust an exposure value and
+export twice with the same settings. Watch the foreground progress and notification.
+Compare a run that used the encoded cache, a camera capture, and a cancel while the
+provider is still working. Do not treat 99% or the finalization label as proof that a
+photo appeared in the gallery. Success remains tied to the confirmed stored result.
+
 ## Daily ARM64 iteration
 
 For a phone-focused development loop, limit the native payload, not the API

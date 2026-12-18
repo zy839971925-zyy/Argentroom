@@ -166,8 +166,8 @@ class AppUpdaterTest {
             ),
         )!!
         assertEquals("Argentroom-v0.9.1.apk", withTestApk.apk!!.name)
-        // A malformed digest is ignored, not trusted.
-        assertNull(response(body = withExtras(assets = listOf(apkAsset(digest = "md5:abc"))))!!.apk!!.sha256)
+        // Missing or malformed digests permit a release page, not an APK download.
+        assertNull(response(body = withExtras(assets = listOf(apkAsset(digest = "md5:abc"))))!!.apk)
     }
 
     @Test

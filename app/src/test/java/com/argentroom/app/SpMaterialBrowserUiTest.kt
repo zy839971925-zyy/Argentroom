@@ -139,6 +139,123 @@ class SpMaterialBrowserUiTest {
         }
     }
 
+    /** A real 120dp finger travel, not a synthetic SetProgress(100), must change
+     * the acquired film parameters enough to be perceptible on a neutral staircase.
+     * The companion native fixture measures the actual draft/settle/export pixels. */
+    private fun toneDragJourney(simple: Boolean) {
+        screen {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                if (simple) SpSimpleLight(host)
+                else SpProcessControls(SpStage.CAMERA, host, remember { SpUiKeys() })
+            }
+        }
+        for (res in listOf(R.string.sp_highlights, R.string.sp_shadows)) {
+            val dial = compose.onNode(hasContentDescription(app.getString(res)) and
+                SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress))
+            dial.performScrollTo().assertIsDisplayed()
+            dial.performTouchInput {
+                val start = center + androidx.compose.ui.geometry.Offset(60f, 0f)
+                down(start)
+                for (i in 1..10) { advanceEventTime(15); moveTo(start - androidx.compose.ui.geometry.Offset(i * 12f, 0f)) }
+                up()
+            }
+            compose.waitForIdle()
+            fun reading(): Float = host.state.toParams().camera.let {
+                if (res == R.string.sp_highlights) it.toneHighlights else it.toneShadows
+            }
+            assertTrue("120dp ${app.getString(res)} → ${reading()}", reading() in 36f..52f)
+            val steps = dial.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps
+            assertEquals(199, steps)
+            dial.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(1f) }
+            compose.waitForIdle()
+            assertEquals(1f, reading(), 0f)
+        }
+    }
+
+    @Test fun simpleToneRulersRespondToRealThumbTravelAndKeepSingleUnitPrecision() = toneDragJourney(true)
+    @Test fun proToneRulersRespondToRealThumbTravelAndKeepSingleUnitPrecision() = toneDragJourney(false)
+
+    @Test fun catalogueNotesCoverAllStockAndPaperIdsAndSeparateProcessingVariants() {
+        val catalogue = SpCatalog.all(app)
+        assertTrue(catalogue.size >= 138)
+        val notes = catalogue.map { checkNotNull(StockFieldNotes.lookup(app, it.id)) { it.id } }
+        assertEquals(catalogue.size, notes.map { it.en }.distinct().size)
+        assertEquals(catalogue.size, notes.map { it.zh }.distinct().size)
+        assertTrue(notes.all { it.url.startsWith("https://") && it.citation.isNotBlank() && it.en != it.zh })
+        assertTrue(notes.map { it.url }.distinct().size > 75)
+        assertEquals("process", StockFieldNotes.lookup(app, "kodak_portra_800_push2")?.basis)
+        assertEquals("variant", StockFieldNotes.lookup(app, "kodak_ektachrome_e100_2")?.basis)
+        assertEquals("lab", StockFieldNotes.lookup(app, "lab_blue_hour")?.basis)
+        assertNull(StockFieldNotes.lookup(app, "not-a-stock"))
+        assertNull(StockFieldNotes.lookup(app, LcPreset.CARD))
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+    fun tappingUnselectedEditorNotesNeverAppliesFilmAndDoesNotOpenTheNetwork() {
+        val opened = mutableListOf<String>()
+        val c200 = checkNotNull(StockFieldNotes.lookup(app, "fujifilm_c200"))
+        val original = host.state.snapshot()
+        screen {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides object : androidx.compose.ui.platform.UriHandler {
+                override fun openUri(uri: String) { opened.add(uri) }
+            }) { SpMaterialList(host, false, memory, true) }
+        }
+        val grid = compose.onNode(hasTestTag("materials.vertical-list") or hasTestTag("materials.contact-sheet"))
+        grid.performScrollToNode(hasTestTag("material.fujifilm_c200"))
+        val info = compose.onNodeWithTag("stock.note.fujifilm_c200")
+        info.performScrollTo().assertIsDisplayed()
+        val r = info.fetchSemanticsNode().touchBoundsInRoot
+        assertTrue(r.width >= 47.5f && r.height >= 47.5f)
+        info.performTouchInput { click(center) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(c200.zh).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(c200.zh).assertIsDisplayed()
+        compose.onNodeWithText(c200.citation).assertExists()
+        compose.onNodeWithText(c200.en).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(opened.isEmpty())
+            assertTrue(host.picks.isEmpty() && memory.recent.isEmpty() && memory.favorites.isEmpty())
+            assertEquals(original, host.state.snapshot())
+        }
+        label(R.string.stock_note_open).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf(c200.url), opened) }
+        label(R.string.stock_note_close).performClick()
+        compose.onNodeWithTag("stock.note.dialog").assertDoesNotExist()
+        tile("fujifilm_c200").assertIsNotSelected()
+    }
+
+    @Test fun cameraBiographyIsIndependentOfTheShutterRecipeAndDismisses() {
+        val picked = mutableListOf<String>()
+        val items = listOf("cinestill_800t","fujifilm_c200").map { checkNotNull(SpCatalog.stock(app, it)) }
+        val note = checkNotNull(StockFieldNotes.lookup(app, items[1].id))
+        screen {
+            com.argentroom.app.camera.FilmStrip(items, items[0].id, onPick = { picked.add(it.id) })
+        }
+        val info = compose.onNodeWithTag("stock.note.fujifilm_c200")
+        info.performScrollTo().assertIsDisplayed().performTouchInput { click(center) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(note.en).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(note.en).assertIsDisplayed()
+        compose.runOnIdle { assertTrue(picked.isEmpty()) }
+        label(R.string.stock_note_close).performClick()
+        compose.onNodeWithContentDescription(items[0].name).assertIsSelected()
+        compose.onNodeWithContentDescription(items[1].name).performClick()
+        compose.runOnIdle { assertEquals(listOf(items[1].id), picked) }
+    }
+
+    @Test fun paperInfoIsAvailableEvenWhenItCannotBeApplied() {
+        host.state.filmProfile = "fujifilm_provia_100f"
+        screen { SpMaterialList(host, true, memory, true) }
+        val id = "kodak_2383"
+        val grid = compose.onNode(hasTestTag("materials.vertical-list") or hasTestTag("materials.contact-sheet"))
+        grid.performScrollToNode(hasTestTag("material.$id"))
+        tile(id).assertIsNotEnabled()
+        compose.onNodeWithTag("stock.note.$id").performScrollTo().performClick()
+        val note = checkNotNull(StockFieldNotes.lookup(app, id))
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(note.en).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(note.en).assertIsDisplayed()
+        compose.runOnIdle { assertTrue(host.picks.isEmpty()) }
+    }
+
     private fun inspect(stage: SpStage) {
         screen {
             val ui = remember { SpUiKeys() }
@@ -707,46 +824,24 @@ class SpMaterialBrowserUiTest {
         paper.assertDoesNotExist()
     }
 
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun onePresetInLabReplacesTheStockAndNeverSticksToTheNextStock() {
+    @Test fun labKeepsNativeStocksButNeverCreatesAnLcRecipe() {
         val s = host.state
-        s.outputColorSpace = ColorSpace.SRGB
-        s.savingCctfEncoding = true
         s.exposureCompensationEv = .45f
-        s.digitalIntermediate = true
         screen { SpMaterialList(host, false, memory, true) }
         compose.onNodeWithTag("materials.lab").performClick()
-        val lc = tile(LcPreset.CARD)
-        lc.assertIsDisplayed().assertIsNotSelected()
-            .assert(hasContentDescription(app.getString(R.string.lab_lc_recipe), substring = true))
-        compose.onNodeWithTag("favorite." + LcPreset.CARD).performClick()
-        compose.runOnIdle { assertTrue(host.picks.isEmpty()) }
-        lc.performClick().assertIsSelected()
-        inspectDesk("lc", "picker")
+        tile(LcPreset.CARD).assertDoesNotExist()
+        tile("lab_altitude_d").performClick().assertIsSelected()
         compose.runOnIdle {
-            assertEquals(listOf(LcPreset.BASE), host.picks)
-            assertTrue(LcPreset.selected(s))
-            assertEquals(.45f, s.exposureCompensationEv, 0f)
-            assertFalse(s.digitalIntermediate)
-            assertEquals(LcPreset.CARD, memory.recent.first())
-            assertTrue(LcPreset.CARD in memory.favorites)
-            val saved = Presets.toJsonString(s)
-            assertFalse(saved.contains(LcPreset.CARD))
-            val restored = ParamsState()
-            Presets.decode(org.json.JSONObject(saved), restored)
-            assertTrue(LcPreset.selected(restored))
-        }
-        tile("lab_altitude_d").performClick()
-        compose.runOnIdle {
+            assertEquals(listOf("lab_altitude_d"), host.picks)
             assertFalse(s.filmicLc)
-            assertEquals("lab_altitude_d", s.filmProfile)
+            assertEquals(.45f, s.exposureCompensationEv, 0f)
         }
     }
 
-    @Test fun presetIsSearchableDisabledInWideGamutAndDoesNotAppearAmongPapers() {
+    @Test fun priorLcSearchAndFavoriteCannotCreateNewPresetInEitherCatalog() {
         val s = host.state
         s.outputColorSpace = ColorSpace.REC2020
+        memory.toggleFavorite(LcPreset.CARD)
         val before = s.snapshot()
         val paper = mutableStateOf(false)
         screen { SpMaterialList(host, paper.value, memory, true) }
@@ -754,7 +849,7 @@ class SpMaterialBrowserUiTest {
         val field = compose.onNode(hasSetTextAction())
         for (query in listOf("LC", "Leica", "徕卡仿色", "徕卡仿色预设", "实验室LC")) {
             field.performTextReplacement(query)
-            tile(LcPreset.CARD).assertIsDisplayed().assertIsNotEnabled()
+            tile(LcPreset.CARD).assertDoesNotExist()
         }
         compose.runOnIdle {
             assertEquals(before, s.snapshot())

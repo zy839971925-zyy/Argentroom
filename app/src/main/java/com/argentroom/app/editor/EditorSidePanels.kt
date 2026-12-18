@@ -427,7 +427,7 @@ internal fun SourcePanel(
  * editor stays usable.
  */
 @Composable
-internal fun ExportMask(onCancel: () -> Unit, photo: Bitmap? = null) {
+internal fun ExportMask(runId: Long, onCancel: () -> Unit, photo: Bitmap? = null) {
     // This overlay swallows every pointer event, so Back is the only system gesture that
     // can reach anything while it is up. Without a handler of its own it would fall
     // through to the editor root, where Back leaves the app -- so a stray Back during a
@@ -467,15 +467,14 @@ internal fun ExportMask(onCancel: () -> Unit, photo: Bitmap? = null) {
         ) {
             // The export's progress as a filling pill, the same one the Export button showed
             // (no spinning circle, user 2026-11-08).
-            ExportProgressPill(onDarkroom = darkroom)
-            Button(onClick = onCancel) { Text(stringResource(R.string.editor_export_cancel)) }
-            Text(
-                stringResource(R.string.editor_export_rendering),
+            ExportProgressPill(onDarkroom = darkroom, showUnavailable = true)
+            ExportStageSignal(
+                runId = runId,
                 color = if (darkroom) SpektraBrand.onDarkroom else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
+            Button(onClick = onCancel) { Text(stringResource(R.string.editor_export_cancel)) }
         }
     }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_stage_unknown">Waiting for a stage update</string>
+    <string name="export_stage_source">Preparing source and render inputs</string>
+    <string name="export_stage_decode">Decoding source pixels</string>
+    <string name="export_stage_metadata">Reading source metadata</string>
+    <string name="export_stage_simulate">Rendering film simulation</string>
+    <string name="export_stage_grade">Applying color and output adjustments</string>
+    <string name="export_stage_encode">Encoding the output file</string>
+    <string name="export_stage_publish">Writing and verifying in MediaStore</string>
+    <string name="export_stage_publish_legacy">Writing and verifying the gallery file</string>
+    <string name="export_stage_finalize">Finalizing the export result</string>
+    <string name="export_stage_cancelling">Cancellation requested</string>
+    <string name="export_estimate_unavailable">Progress not yet available</string>
+    <string name="export_stage_percent">%1$s · %2$s</string>
+</resources>

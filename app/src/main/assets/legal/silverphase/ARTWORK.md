@@ -1,3 +1,18 @@
+# Argentroom film packaging study illustrations
+
+The illustrations under `assets/silverphase/package-studies/` are new,
+original Argentroom artwork, drawn using publicly visible packaging as a
+research reference. No scans or source photographs are bundled. Manufacturer
+and product names are descriptive, and neither the artists nor the project
+grant rights in trademarks or imply manufacturer approval. Archaeologically
+uncertain covers are presented as family studies; Film Lab and the unofficial
+Leica-style preset are not retail packages. The source generator and
+project-controlled graphics are provided under GPL-3.0-only, without claiming
+rights in third-party packaging. See `docs/FILM_PACKAGE_ART.md` and
+`tools/artwork/package_studies.json` in the source distribution.
+
+---
+
 # Silverphase artwork in this Android build
 
 The material/workflow covers under `assets/silverphase/covers/` (34 files) are Silverphase

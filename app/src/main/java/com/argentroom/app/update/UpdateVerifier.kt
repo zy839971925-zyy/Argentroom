@@ -21,7 +21,7 @@ internal data class ArchiveFacts(
     val signers: Set<String>,
 )
 
-internal enum class VerifyFailure { UNREADABLE, WRONG_PACKAGE, NOT_NEWER, WRONG_VERSION, WRONG_SIGNER }
+internal enum class VerifyFailure { UNREADABLE, WRONG_PACKAGE, NOT_NEWER, WRONG_VERSION, WRONG_SIGNER, WRONG_ABI }
 
 internal object UpdateVerifier {
     /** Null when the archive may be handed to the installer; otherwise the first failure. */

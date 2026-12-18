@@ -214,6 +214,7 @@ internal class LibraryExportFlow(
     )
     var keepGps by mutableStateOf(AppSettings.from(context).exportKeepGps)
     val globalFrame: FrameSpec get() = AppSettings.from(context).exportFrameSpec
+    val defaultFastRender: Boolean get() = AppSettings.from(context).fastRender
 
     /** Open the sheet for [frames]; [onStarted] runs once their export has started. */
     fun request(frames: List<LibraryEntry>, onStarted: () -> Unit) {
@@ -226,6 +227,7 @@ internal class LibraryExportFlow(
             askStoragePermission()
             return
         }
+        options = options.copy(renderMode = ExportRenderMode.DEFAULT)
         pending = frames to onStarted
     }
 
@@ -233,6 +235,7 @@ internal class LibraryExportFlow(
         val waiting = waitingForPermission ?: return
         waitingForPermission = null
         if (granted) {
+            options = options.copy(renderMode = ExportRenderMode.DEFAULT)
             pending = waiting
         } else {
             show(context.getString(R.string.editor_toast_storage_permission))
@@ -283,6 +286,7 @@ internal fun LibraryExportSheet(flow: LibraryExportFlow) {
     val count = libraryExportFrames(frames).size.coerceAtLeast(1)
     ExportSheet(
         options = flow.options,
+        defaultFastRender = flow.defaultFastRender,
         onOptionsChange = { flow.options = it },
         // Each photo's own colour space is part of its edit; the sheet hides this section.
         colorSpace = ColorSpace.SRGB,
@@ -333,12 +337,18 @@ private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+                Column(Modifier.weight(1f)) {
                     Text(
                         if (p.finished) libraryExportResult(p) else stringResource(R.string.library_export_progress, p.position, p.total),
                         style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     if (!p.finished) {
+                        ExportStageSignal(
+                            runId = p.runId,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         p.current?.let { name ->
                             Text(
                                 name,

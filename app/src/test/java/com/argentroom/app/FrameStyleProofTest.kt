@@ -54,7 +54,7 @@ class FrameStyleProofTest {
         }
     }
 
-    @Test fun selectedFrameIsRestoredAndAllNineArePaintedFromTheSample() {
+    @Test fun selectedFrameIsRestoredAndAllTenArePaintedFromTheSample() {
         val changes = mutableListOf<FilmBorder>()
         var spec by mutableStateOf(FrameSpec(FilmBorder.ROUGH_FILED))
         compose.setContent {
@@ -77,7 +77,7 @@ class FrameStyleProofTest {
         compose.runOnIdle { assertTrue(changes.isEmpty()) }
         compose.onNodeWithText(res.getString(R.string.settings_frame_sample)).assertIsDisplayed()
         val styles = FilmBorder.entries.toList()
-        assertEquals(9, styles.size)
+        assertEquals(10, styles.size)
         for ((index, style) in styles.withIndex()) {
             row.performScrollToIndex(index)
             val choice = tile(style)
@@ -96,10 +96,10 @@ class FrameStyleProofTest {
                 }
                 colors.size > 96
             }
-            if (style == FilmBorder.STRIP_135 && System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            if ((style == FilmBorder.STRIP_135 || style == FilmBorder.CAMERA_PROOF) && System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
                 val dir = File("build/reports/desk-proofs").apply { mkdirs() }
                 val picture = compose.onRoot().captureToImage().asAndroidBitmap()
-                dir.resolve("frame-contact.png").outputStream().use {
+                dir.resolve("frame-contact-${style.name}.png").outputStream().use {
                     check(picture.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
             }

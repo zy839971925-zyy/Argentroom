@@ -8,6 +8,10 @@
  */
 package com.argentroom.app.update
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
@@ -15,11 +19,12 @@ import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 /** SharedPreferences-backed [UpdatePrefs]; its own file, never in the backup allowlist. */
 internal class SharedUpdatePrefs(private val prefs: SharedPreferences) : UpdatePrefs {
     override var autoCheck: Boolean
-        get() = prefs.getBoolean(KEY_AUTO, true)
+        get() = prefs.getBoolean(KEY_AUTO, false)
         set(v) { prefs.edit().putBoolean(KEY_AUTO, v).apply() }
     override var lastAutoCheckMillis: Long
         get() = prefs.getLong(KEY_LAST, 0L)
@@ -28,6 +33,22 @@ internal class SharedUpdatePrefs(private val prefs: SharedPreferences) : UpdateP
         get() = prefs.getString(KEY_SKIPPED, null)
         set(v) { prefs.edit().putString(KEY_SKIPPED, v).apply() }
 
+    override var autoDownload: Boolean
+        get() = prefs.getBoolean("github_unmetered_opt_in_v2", false)
+        set(v) { prefs.edit().putBoolean("github_unmetered_opt_in_v2", v).apply() }
+    override var lastAttemptMillis: Long
+        get() = prefs.getLong("github_last_attempt_v2", 0)
+        set(v) { prefs.edit().putLong("github_last_attempt_v2", v).apply() }
+    override var prepared: PreparedRelease?
+        get() {
+            val raw = prefs.getString("github_verified_asset_v2", null) ?: return null
+            val parts = raw.takeIf { it.length <= 140 }?.split('|') ?: return null
+            if (parts.size != 3) return null
+            return PreparedRelease(parts[0], parts[1].toLongOrNull() ?: return null, parts[2])
+        }
+        set(v) { prefs.edit().putString("github_verified_asset_v2",
+            v?.let { "${it.tag}|${it.size}|${it.sha}" }).apply() }
+
     companion object {
         const val FILE = "updater_state_v1"
 
@@ -35,7 +56,7 @@ internal class SharedUpdatePrefs(private val prefs: SharedPreferences) : UpdateP
         fun create(context: Context): SharedUpdatePrefs =
             SharedUpdatePrefs(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
 
-        private const val KEY_AUTO = "auto_check"
+        private const val KEY_AUTO = "github_auto_check_opt_in_v2"
         private const val KEY_LAST = "last_auto_check_ms"
         private const val KEY_SKIPPED = "skipped_tag"
     }
@@ -53,13 +74,33 @@ internal class AndroidUpdateBackend(
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull()
 
-    override fun canSelfUpdate(): Boolean = !UpdateInstaller.installedFromPlay(app)
+    private val channelEnabled by lazy { UpdateDistribution.enabled(app) }
+    override fun canSelfUpdate(): Boolean = channelEnabled
+
+    override fun canRequestInstall(): Boolean = channelEnabled && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+        runCatching { app.packageManager.canRequestPackageInstalls() }.getOrDefault(false))
+
+    override fun openInstallSettings(): Boolean {
+        if (!channelEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return runCatching {
+            app.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.fromParts("package", app.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }.getOrDefault(false)
+    }
+
+    override suspend fun cached(tag: String, asset: ApkAsset) = downloader.cached(tag, asset)
 
     override suspend fun fetchLatest(currentVersion: String): UpdateInfo? =
-        AppUpdater.checkForUpdate(app, io)
+        if (channelEnabled) AppUpdater.checkForUpdate(app, io) else null
 
-    override suspend fun download(tag: String, asset: ApkAsset, onProgress: (Long) -> Unit) =
-        downloader.download(tag, asset, onProgress)
+    override suspend fun download(tag: String, asset: ApkAsset, unmetered: Boolean,
+        onProgress: (Long) -> Unit): DownloadResult = withContext(io) {
+        if (!channelEnabled) return@withContext DownloadResult.Failed
+        if (!unmetered) return@withContext downloader.download(tag, asset, onProgress = onProgress)
+        val route = UnmeteredUpdateRoute.acquire(app) ?: return@withContext DownloadResult.Failed
+        route.use { downloader.download(tag, asset, it::open, it::available, onProgress) }
+    }
 
     override suspend fun verify(apk: File, tag: String) = UpdateInstaller.verify(app, apk, tag, io)
 
@@ -67,7 +108,7 @@ internal class AndroidUpdateBackend(
 
     override fun openRelease(info: UpdateInfo) = AppUpdater.openRelease(app, info)
 
-    override fun clearDownloads() = downloader.clear()
+    override suspend fun clearDownloads() = withContext(io) { downloader.clear() }
 
     override val installEvents: StateFlow<InstallEvent?> = UpdateInstaller.events
 

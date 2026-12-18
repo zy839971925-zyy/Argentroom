@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""First-save regression, on an empty disposable API 35 emulator only. No installs or libraries."""
+# SPDX-License-Identifier: GPL-3.0-only
+from __future__ import annotations
+
+import argparse
+import binascii
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import struct
+import subprocess
+import tempfile
+import time
+import zlib
+
+APP = "com.argentroom.app"
+GATE = APP + ".test"
+CERT = "9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4"
+TABLE = "content://media/external_primary/images/media"
+W, H = 1280, 768
+SHADES = (32, 89, 157, 223)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def fixture():
+    """Asymmetric, orientation-free RGB test chart. Android does the final JPEG decode."""
+    def chunk(tag, payload):
+        return (struct.pack(">I", len(payload)) + tag + payload
+                + struct.pack(">I", binascii.crc32(tag + payload) & 0xffffffff))
+    halves = [bytes([v]) * (3 * W // 2) for v in SHADES]
+    rows = b"".join((b"\x00" + halves[2 * side] + halves[2 * side + 1]) * (H // 2)
+                    for side in range(2))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def call(argv, timeout=30):
+    return subprocess.run(argv, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout).stdout
+
+
+def validate_guest(serial, qemu, sdk):
+    require(re.fullmatch(r"emulator-[0-9]+", serial) and qemu.strip() == "1" and sdk.strip() == "35",
+            "Refusing personal devices: use a clean, directly connected API 35 Android Emulator")
+
+
+def only_rows(output):
+    """Fail closed on query/transport errors, alternate user/profile, unexpected columns or null cursor."""
+    if output.strip() == "No result found.":
+        return []
+    result = []
+    for line in output.strip().splitlines():
+        m = re.fullmatch(r"Row:\s*[0-9]+\s+_id=([0-9]+)", line.strip())
+        require(m is not None and m[1] not in result, "Invalid or duplicate MediaStore row: " + line[:100])
+        result.append(m[1])
+    require(result, "MediaStore returned no verifiable response")
+    return result
+
+
+def official(path, apksigner):
+    certs = call([str(apksigner), "verify", "--print-certs", str(path)], 90).decode().splitlines()
+    signers = [line.partition(": ")[2].lower() for line in certs
+               if re.match(r"^Signer #[0-9]+ certificate SHA-256 digest: ", line)]
+    require(signers == [CERT], "Not an officially signed Argentroom artifact")
+
+
+def check_result(transcript):
+    require(re.search(r"(?m)^GALLERY_SAVE_USER_JOURNEY: PASS\s*$", transcript) is not None and
+            re.search(r"(?m)^INSTRUMENTATION_CODE: -1\s*$", transcript) is not None and
+            ": FAIL" not in transcript and "INSTRUMENTATION_FAILED" not in transcript,
+            "No verified gallery journey; see instrumentation transcript")
+    rows = re.findall(r"(?m)^GALLERY_SAVE_ROW: (\d+)\s*$", transcript)
+    require(len(rows) == 1, "Missing or ambiguous verified result ID")
+    return rows[0]
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--apk", type=Path, required=True)
+    p.add_argument("--gate-apk", type=Path, required=True)
+    p.add_argument("--apksigner", type=Path, required=True)
+    p.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
+    p.add_argument("--evidence", type=Path, required=True)
+    args = p.parse_args()
+    serial = args.serial or call(["adb", "get-serialno"]).decode().strip()
+    require(re.fullmatch(r"emulator-[0-9]+", serial), "Not a directly connected emulator")
+    def adb(*xs, timeout=30):
+        return call(["adb", "-s", serial, *map(str, xs)], timeout)
+    def shell(*xs, timeout=30):
+        return adb("shell", shlex.join(list(map(str, xs))), timeout=timeout).decode().strip()
+    def rows(where=None):
+        extra = ("--where", where) if where else ()
+        return only_rows(shell("content", "query", "--uri", TABLE, "--projection", "_id", *extra))
+    validate_guest(serial, shell("getprop", "ro.boot.qemu") or shell("getprop", "ro.kernel.qemu"),
+                   shell("getprop", "ro.build.version.sdk"))
+    require(not rows(), "Nonempty public image collection: refusing to select, inspect or delete unrelated images")
+    props = shell("dumpsys", "package", APP)
+    require(re.search(r"(?m)^\s*primaryCpuAbi=arm64-v8a\s*$", props), "App not running as ARM64")
+    picker_resolution = shell("cmd", "package", "resolve-activity", "--brief", "-a",
+                              "android.provider.action.PICK_IMAGES", "-t", "image/*")
+    picker = picker_resolution.splitlines()[-1].split("/")[0]
+    require(re.fullmatch(r"[A-Za-z][\w.]*", picker) and picker not in (APP, "android") and
+            "package:" + picker in shell("pm", "list", "packages", "-s", picker).splitlines(),
+            "No unique system photo-picker package on the test guest")
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    marker = args.evidence / "gallery-save-report.json"
+    transcript = args.evidence / "gallery-save-instrumentation.txt"
+    require(not marker.exists() and not transcript.exists(), "Use a fresh evidence directory for each run")
+
+    with tempfile.TemporaryDirectory(prefix="argentroom-gallery-") as t:
+        tmp = Path(t)
+        hashes = {}
+        for package, candidate in ((APP, args.apk), (GATE, args.gate_apk)):
+            official(candidate, args.apksigner)
+            paths = shell("pm", "path", package).splitlines()
+            require(len(paths) == 1 and paths[0].startswith("package:/") and paths[0].endswith("/base.apk"),
+                    "Expected one installed base APK for " + package)
+            pulled = tmp / (package + ".apk")
+            adb("pull", paths[0][8:], pulled, timeout=120)
+            hashes[package] = digest(pulled)
+            require(hashes[package] == digest(candidate), package + ": installed bytes differ from candidate")
+
+        name = "ArgentroomGalleryQA-" + secrets.token_hex(8) + ".png"
+        path = "/sdcard/Pictures/" + name
+        where = "_display_name='" + name + "' AND relative_path='Pictures/'"
+        chart = tmp / name
+        chart.write_bytes(fixture())
+        adb("push", chart, path)
+        shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + path)
+        end = time.monotonic() + 45
+        while not rows(where) and time.monotonic() < end:
+            time.sleep(.4)
+        source_ids = rows(where)
+        require(len(source_ids) == 1 and rows() == source_ids, "Did not find exactly the one seeded test image")
+        source_id = source_ids[0]
+        # ADB/MediaScanner, not the app under test, supplies the public original.
+        require(not rows("_id=" + source_id + " AND owner_package_name='" + APP + "'"),
+                "The test original must not be owned by Argentroom")
+        raw = shell("am", "instrument", "-w", "-r", "-e", "gallery_save_picker_package", picker,
+                    GATE + "/" + APP + ".ReleaseCandidateSmokeInstrumentation", timeout=430)
+        transcript.write_text(raw + "\n", encoding="utf-8")
+        restored_id = check_result(raw)
+        require(restored_id != source_id and rows(where) == [source_id] and
+                set(rows()) == {source_id, restored_id}, "Fixture replaced or duplicate public output")
+        stage_line = re.search(r"(?m)^GALLERY_SAVE_STAGES_OBSERVED: (.+)$", raw)
+        require(stage_line is not None, "No actual on-screen phase evidence")
+        original_again = adb("exec-out", "cat", path)
+        require(original_again == chart.read_bytes(), "Editing changed the original bytes")
+        evidence = {
+            "result": "PASS", "scope": "official signed APK on disposable API 35 emulator, not a phone",
+            "systemPickerPackage": picker, "arm64NativeBridge": shell("getprop", "ro.dalvik.vm.native.bridge"),
+            "installedSha256": hashes, "signingCertSha256": CERT, "sourceSha256Unchanged": digest(chart),
+            "sourceWidth": W, "sourceHeight": H, "resultWidth": H, "resultHeight": W,
+            "observedStageLabels": stage_line[1].split(" | "),
+            "pubRowCountBefore": 1, "pubRowCountAfter": 2,
+        }
+        marker.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(json.dumps(evidence, ensure_ascii=False))
+        # No rm, pm clear or content delete: caller discards the disposable AVD.
+        # The default signed gates remain independent and must still run.
+
+
+if __name__ == "__main__":
+    main()

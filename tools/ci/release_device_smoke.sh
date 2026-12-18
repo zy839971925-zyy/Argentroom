@@ -62,6 +62,14 @@ cmp build/device-smoke/previous-install-id.txt build/device-smoke/current-instal
 adb install --no-streaming -r signed/app-release-gate-androidTest.apk
 adb install --no-streaming -r candidate/engine-boundary-debug-androidTest.apk
 
+# First save must go through the real system chooser on a pristine gallery.
+# The probe does not reinstall/clear the app or grant media/installer permissions.
+# It independently pulls and compares BOTH installed, officially signed APKs.
+python3 tools/ci/gallery_save_probe.py \
+  --apk signed/app-release.apk --gate-apk signed/app-release-gate-androidTest.apk \
+  --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
+  --evidence build/device-smoke/gallery-save
+
 set +e
 adb shell am instrument -w -r \
   com.argentroom.engine.test/com.argentroom.engine.EngineBoundaryInstrumentation \

@@ -93,7 +93,7 @@
     <string name="update_try_again">重试</string>
     <string name="update_open_release_page">打开发布页面</string>
     <string name="update_downloading">正在下载… %1$d%%</string>
-    <string name="update_verifying">正在确认下载的是正版 Spektrafilm 发布包…</string>
+    <string name="update_verifying">正在确认下载的是正版 Argentroom 发布包…</string>
     <string name="update_installing">请在 Android 安装程序中确认更新。</string>
     <string name="update_failed_download">下载未完成。请检查网络连接后重试。</string>
     <string name="update_failed_signer">此应用副本使用的签名密钥与正式版不同（例如调试版或自行构建的版本），因此 Android 无法直接更新。请改从 GitHub 页面安装正式版。</string>

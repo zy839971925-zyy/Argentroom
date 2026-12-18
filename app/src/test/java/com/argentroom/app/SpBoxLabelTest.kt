@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.argentroom.app.silverphase.*
 import com.argentroom.app.ui.SpektraTheme
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -46,9 +47,18 @@ class SpBoxLabelTest {
         val bundled = all.map { it.coverAsset }.filter { it.startsWith("silverphase/covers/") }
         assertEquals(34, bundled.size)
         assertEquals(32, bundled.distinct().size) // two Portra pushes intentionally share one
-        for (file in bundled.distinct()) {
+        val packageAssets = all.map { it.coverAsset }.filterNot { it in bundled }.map(::spCoverBitmapAsset)
+        val independentLook = spCoverBitmapAsset(LC_ART)
+        val actual = app.assets.list("silverphase/package-studies").orEmpty().toSet()
+        assertEquals(104, packageAssets.distinct().size)
+        assertEquals(105, actual.size)
+        assertEquals((packageAssets + independentLook).map { it.substringAfterLast('/') }.toSet(), actual)
+        assertNotEquals(spCoverBitmapAsset("silverphase/covers/fujifilm_provia_100f.webp"), independentLook)
+        for (file in (bundled + packageAssets + independentLook).distinct()) {
             val image = app.assets.open(file).use { BitmapFactory.decodeStream(it) }
             assertNotNull(file, image)
+            assertEquals(file, 384, image?.width)
+            if (file in packageAssets || file == independentLook) assertEquals(file, 216, image?.height)
             image?.recycle()
         }
     }
@@ -59,6 +69,14 @@ class SpBoxLabelTest {
     private fun sheet(w: Int, h: Int, name: String) {
         val cards = SpCatalog.all(app).filterNot { it.coverAsset.startsWith("silverphase/covers/") }
         assertEquals(104, cards.size)
+        // Fill the same constrained runtime decode cache used by both screen entry points.
+        // The two proof chip sizes exercise native clipping and sampling, not fallback glyphs.
+        runBlocking {
+            cards.forEach { s ->
+                val path = spCoverBitmapAsset(s.coverAsset)
+                assertNotNull(path, SpCovers.load(app, path, w))
+            }
+        }
         val pitch = w + 4
         val stride = h + 4
         compose.setContent {
@@ -71,6 +89,7 @@ class SpBoxLabelTest {
                                     SpCover(
                                         s.coverAsset, if (s.isPaper) SpGlyph.PHOTO else SpGlyph.FILM,
                                         Modifier.padding(2.dp).size(w.dp, h.dp),
+                                        reqWidth = w.dp,
                                     )
                                 }
                             }

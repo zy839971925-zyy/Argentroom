@@ -101,7 +101,7 @@ internal fun rememberFramedPreview(preview: Bitmap?, spec: FrameSpec, edge: Int,
     // proof while the next render is queued. Keep continuity for same-photo width drags.
     var framed by remember(
         preview, edge, spec.style,
-        if (spec.look.caption == CaptionKind.CUSTOM) CaptionKind.CUSTOM else caption,
+        if (spec.captionLook.caption == CaptionKind.CUSTOM) CaptionKind.CUSTOM else caption,
     ) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(preview, spec, edge, caption) {
         framed = withContext(dispatchers.default) {
@@ -203,7 +203,7 @@ internal fun FrameControls(
                 },
             )
         }
-        if (style.takesColor || spec.look.aspect != FrameAspect.ORIGINAL) {
+        if (style != FilmBorder.CAMERA_PROOF && (style.takesColor || spec.look.aspect != FrameAspect.ORIGINAL)) {
             FrameHeading(stringResource(R.string.frame_color))
             if (!style.takesColor) FrameNote(stringResource(R.string.frame_strip_color_note))
             FrameColorRow(spec.look.color, onSelect = { onChange(spec.copy(look = spec.look.copy(color = it))) })
@@ -216,10 +216,13 @@ internal fun FrameControls(
             onSelect = { onChange(spec.copy(look = spec.look.copy(aspect = aspects[it]))) },
         )
         FrameNote(stringResource(R.string.frame_aspect_note))
-        if (style.isStrip) {
-            EdgeMarkingControls(spec, onChange)
-        } else {
-            CaptionControls(spec, onChange, caption, captionKnown)
+        when {
+            style == FilmBorder.CAMERA_PROOF -> {
+                FrameNote(stringResource(R.string.frame_camera_proof_note))
+                if (captionKnown && caption == null) FrameNote(stringResource(R.string.frame_caption_missing))
+            }
+            style.isStrip -> EdgeMarkingControls(spec, onChange)
+            else -> CaptionControls(spec, onChange, caption, captionKnown)
         }
     }
 }

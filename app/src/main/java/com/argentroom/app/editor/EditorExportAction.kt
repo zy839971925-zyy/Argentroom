@@ -170,7 +170,7 @@ internal fun startEditorExport(
         Diag.i("export start format=${exportFmt.name} contract=${outputDescriptor.existingExportClass.id}")
         setStatus(ctx.getString(R.string.editor_status_rendering_full))
         val exportContext = ctx.applicationContext
-        val renderParams = state.toParams().forAppExport(AppSettings.from(ctx))
+        val renderParams = state.toParams().forAppExport(AppSettings.from(ctx), exportOptions.renderMode)
         val exportParams = if (outputDescriptor.engineColorSpace == null) renderParams
             else outputDescriptor.applyTo(renderParams)
         // 1.0.1: the look as the engine receives it, so a report can tell a missing effect
@@ -254,7 +254,7 @@ internal fun startEditorExport(
                     val tDecode0 = trace.elapsedMs()
                     phSetup = tDecode0
                     trace.enter(Step.IDENTITY)
-                    ExportWorkRuntime.reportStage(ExportStage.DECODE)
+                    ExportWorkRuntime.reportStage(ExportStage.SETUP)
 
                     // #179: a complete-key hit publishes the exact bytes a
                     // previous export produced, skipping decode, engine,
@@ -279,7 +279,10 @@ internal fun startEditorExport(
                         ExportCacheKey.Source(sha, bytes, EXPORT_MAX_EDGE_PX, exportDecodeIdentity)
                     }
                     val exportContract = ExportCaches.contractVersionOf(exportContext)
-                    exportCacheKey = exportSource?.takeIf { outputDescriptor.canReuseEncodedArtifact }?.let { source ->
+                    exportCacheKey = exportSource?.takeIf {
+                        outputDescriptor.canReuseEncodedArtifact &&
+                            !usesExternalShotExif(exportContext, exportSourceUri, outputDescriptor, exportFrame)
+                    }?.let { source ->
                         fun artifactKey(params: com.argentroom.engine.SpektraParams) = ExportCacheKey.compute(
                             source,
                             params,
@@ -359,6 +362,7 @@ internal fun startEditorExport(
                         else -> EditorExportTrace.Route.RENDER
                     }
                     val image = if (restored != null) null else {
+                        ExportWorkRuntime.reportStage(ExportStage.DECODE)
                         trace.enter(Step.DECODE)
                         decodeSourceRequest(
                             exportDecodeRequest,
@@ -416,7 +420,7 @@ internal fun startEditorExport(
                                 tags
                             }
                             phExif = trace.elapsedMs() - tExif0
-                            exif to FrameCaptions.text(exportFrame.look, exif.tags, frameStock)
+                            exif to FrameCaptions.text(exportFrame.captionLook, exif.tags, frameStock)
                         } catch (failure: Throwable) {
                             // Cancellation at the dispatcher return happens before either
                             // simulate's input-finally or the result owner takes over.
@@ -429,7 +433,7 @@ internal fun startEditorExport(
                         // timing now covers that whole boundary; this Kotlin phase
                         // additionally includes the input close below and dispatch
                         // bookkeeping, so a small positive gap remains expected.
-                        ExportWorkRuntime.reportStage(ExportStage.SIMULATE)
+                        if (restored == null) ExportWorkRuntime.reportStage(ExportStage.SIMULATE)
                         val tSim0 = trace.elapsedMs()
                         // Ultra HDR: the scene's highlight light, sampled while the
                         // decode is still open (SceneHighlightTap). Null otherwise.

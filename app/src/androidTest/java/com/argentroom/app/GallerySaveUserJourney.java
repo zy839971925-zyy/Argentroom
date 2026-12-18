@@ -1,0 +1,279 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+package com.argentroom.app;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * Black-box UI journey for the exact, minified signed APK. No call into app
+ * internals, fake picker result, mocked MediaStore, permission elevation,
+ * preview wait after the edit, or repeated tap of either export button.
+ * Invoke using tools/ci/gallery_save_probe.py on a disposable API 35 emulator.
+ */
+public final class GallerySaveUserJourney {
+    private static final String APP = "com.argentroom.app";
+    private static final int W = GalleryFrameProof.W, H = GalleryFrameProof.H;
+    private static final long UI_WAIT = 45_000L;
+    private static final Uri IMAGES =
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+    private final Instrumentation instrument;
+    private final Context context;
+    private final String systemPicker;
+    private final UiAutomation ui;
+    private final List<String> steps = new ArrayList<>();
+    private GallerySaveUserJourney(Instrumentation i, String systemPicker) {
+        this.instrument = i;
+        this.context = i.getTargetContext();
+        this.ui = i.getUiAutomation();
+        this.systemPicker = systemPicker;
+    }
+
+    static String run(Instrumentation i, String picker) throws Exception {
+        check(Build.VERSION.SDK_INT == 35 && APP.equals(i.getTargetContext().getPackageName()),
+                "This probe is for the exact API 35 release guest only");
+        check(picker != null && !picker.equals(APP) && picker.matches("[A-Za-z][A-Za-z0-9_.]+"),
+                "Missing resolved system Photo Picker");
+        GallerySaveUserJourney p = new GallerySaveUserJourney(i, picker);
+        try {
+            return p.journey();
+        } catch (Exception | AssertionError failure) {
+            throw new AssertionError("gallery save stopped after: " + p.steps, failure);
+        }
+    }
+
+    private String journey() throws Exception {
+        final String locale = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        check("en".equals(locale), "Use a disposable English API 35 guest: " + locale);
+        final AccessibilityServiceInfo config = ui.getServiceInfo();
+        config.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        ui.setServiceInfo(config);
+        final Set<Long> before = published();
+        check(before.isEmpty(), "Existing app-owned gallery outputs; use a clean test guest");
+        final Intent launch = context.getPackageManager().getLaunchIntentForPackage(APP);
+        check(launch != null, "No app launcher");
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        final Activity a = instrument.startActivitySync(launch);
+        try {
+            // Use Library → Add photos → Open photo, not a mock or an injected
+            // Intent carrying a content URI. Only the optional welcome guide is skipped.
+            final String openLabel = label("editor_open_photo"), addLabel = label("library_sources_add");
+            final String skipLabel = label("screen_welcome_skip"), geometryLabel = label("sp_stage_geometry");
+            final String rotationLabel = label("tool_crop_rotate"), confirmLabel = label("tool_export_action");
+            final Predicate<AccessibilityNodeInfo> open = n -> text(n).equals(openLabel);
+            final Predicate<AccessibilityNodeInfo> add = n -> desc(n).equals(addLabel);
+            final Set<String> phaseLabels = new LinkedHashSet<>();
+            for (String stage : Arrays.asList("source", "decode", "metadata", "simulate", "grade",
+                    "encode", "publish", "finalize")) phaseLabels.add(label("export_stage_" + stage));
+            final long end = now() + UI_WAIT;
+            boolean usedAdd = false, usedOpen = false, skippedGuide = false;
+            while (now() < end && root(systemPicker) == null) {
+                if (!usedAdd && !skippedGuide && clickIfPresent(APP, n -> text(n).equals(skipLabel))) {
+                    skippedGuide = true;
+                } else if (usedAdd && !usedOpen && clickIfPresent(APP, open)) {
+                    usedOpen = true;
+                    steps.add("single-photo action");
+                } else if (!usedOpen && !usedAdd && clickIfPresent(APP, add)) {
+                    usedAdd = true;
+                    steps.add("Library: Add photos");
+                }
+                SystemClock.sleep(100);
+            }
+            check(usedOpen && root(systemPicker) != null, "No real OS Photo Picker after single-photo action");
+            // The launcher wrapper requires zero indexed images initially and
+            // exactly one externally owned image before starting this process.
+            // Fail instead of choosing another thumbnail when any ambiguity exists.
+            tap(systemPicker, n -> id(n).endsWith(":id/icon_thumbnail") ||
+                    "Media".equals(desc(n)) || desc(n).startsWith("Photo taken on ") ||
+                    desc(n).startsWith("Photo taken at "), "unique system-picker thumbnail", UI_WAIT);
+            // Newer picker builds sometimes request a single explicit Done.
+            // Only the real picker, after selecting the sole synthetic asset, may be confirmed.
+            long pickedUntil = now() + UI_WAIT;
+            boolean pickerDone = false;
+            while (root(APP) == null && now() < pickedUntil) {
+                if (!pickerDone && clickIfPresent(systemPicker, n -> text(n).equals("Done")
+                        || text(n).equals("Add (1)") || text(n).equals("Add 1"))) pickerDone = true;
+                SystemClock.sleep(75);
+            }
+            awaitPresent(APP, n -> id(n).equals("ar_editor_export"), "returned editor", UI_WAIT);
+            awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT);
+            // Composition has the same long semantic label in both workspaces.
+            Predicate<AccessibilityNodeInfo> geometry = n -> desc(n).equals(geometryLabel);
+            if (!present(APP, n -> geometry.test(n) && n.isSelected())) {
+                tap(APP, geometry, "Composition tab", UI_WAIT);
+            }
+            tap(APP, n -> desc(n).equals(rotationLabel), "Rotate 90°", UI_WAIT);
+            // Do NOT wait for the new preview or close/reopen the image.
+            tap(APP, n -> id(n).equals("ar_editor_export"), "first Save", 8_000L);
+            awaitPresent(APP, n -> id(n).equals("ar_export_sheet"), "visible export sheet", 8_000L);
+            tap(APP, n -> text(n).equals(confirmLabel) && !id(n).equals("ar_export_sheet"),
+                    "single export confirmation", 8_000L);
+
+            // It is a valid first-run path to deny notifications; never grant
+            // broad photo, filesystem, location, or package-install access.
+            final long deadline = now() + 180_000L;
+            boolean dismissedNotifications = false;
+            final Set<String> observed = new LinkedHashSet<>();
+            Set<Long> after = new LinkedHashSet<>();
+            while (now() < deadline) {
+                if (!dismissedNotifications) {
+                    AccessibilityNodeInfo active = ui.getRootInActiveWindow();
+                    String pkg = active == null ? "" : string(active.getPackageName());
+                    if ((pkg.equals("com.android.permissioncontroller") ||
+                            pkg.equals("com.google.android.permissioncontroller")) &&
+                        present(pkg, n -> text(n).toLowerCase(Locale.ROOT).contains("notification"))) {
+                        dismissedNotifications = clickIfPresent(pkg, n -> id(n).endsWith(":id/permission_deny_button"));
+                    }
+                }
+                // A quick/cached stage can legitimately pass between snapshots.
+                // Only record technical labels that actually reached the screen.
+                for (AccessibilityNodeInfo n : find(APP, node -> phaseLabels.contains(text(node))))
+                    observed.add(text(n));
+                after = published();
+                after.removeAll(before);
+                if (!after.isEmpty()) break;
+                SystemClock.sleep(120);
+            }
+            check(after.size() == 1, "Expected one newly published app-owned JPEG; got " + after.size());
+            Uri output = ContentUris.withAppendedId(IMAGES, after.iterator().next());
+            int[] y = inspectOutput(output);
+            check(!observed.isEmpty(), "Save completed but no technical stage was witnessed on screen");
+            check(published().equals(after), "More than one published output");
+            steps.add("app-owned completed MediaStore JPEG, read and decoded");
+            return "GALLERY_SAVE: " + steps + "\n" +
+                    "GALLERY_SAVE_PIXELS: " + H + "x" + W + " TL,TR,BL,BR=" + Arrays.toString(y) + "\n" +
+                    "GALLERY_SAVE_STAGES_OBSERVED: " + String.join(" | ", observed) + "\n" +
+                    "GALLERY_SAVE_ROW: " + output.getLastPathSegment() + "\n" +
+                    "GALLERY_SAVE_USER_JOURNEY: PASS\n";
+        } finally {
+            instrument.runOnMainSync(() -> { if (a != null && !a.isFinishing()) a.finish(); });
+        }
+    }
+
+    private Set<Long> published() {
+        final ContentResolver resolver = context.getContentResolver();
+        final Set<Long> rows = new LinkedHashSet<>();
+        // Excludes the shell-owned input, temporary pending rows, and other apps.
+        try (Cursor c = resolver.query(IMAGES, new String[]{"_id"},
+                "owner_package_name=? AND is_pending=0 AND relative_path IN (?,?) AND mime_type=?",
+                new String[]{APP,"Pictures/Argentroom/","Pictures/Argentroom","image/jpeg"}, null)) {
+            check(c != null, "MediaProvider did not return a cursor");
+            while (c.moveToNext()) rows.add(c.getLong(0));
+        }
+        return rows;
+    }
+
+    private int[] inspectOutput(Uri output) throws Exception {
+        Bitmap bmp;
+        try (InputStream in = context.getContentResolver().openInputStream(output)) {
+            bmp = BitmapFactory.decodeStream(in);
+        }
+        check(bmp != null, "Published row did not decode");
+        try {
+            GalleryFrameProof.dimensions(bmp.getWidth(), bmp.getHeight());
+            int[] means = new int[4];
+            for (int i=0; i<4; i++) {
+                int cx = bmp.getWidth() * ((i % 2)*2 + 1) / 4;
+                int cy = bmp.getHeight() * ((i / 2)*2 + 1) / 4;
+                long sum = 0;
+                for (int y=cy-4; y<=cy+4; y++) for (int x=cx-4; x<=cx+4; x++) {
+                    int argb = bmp.getPixel(x,y);
+                    sum += (54*((argb >> 16)&255) + 183*((argb >> 8)&255) + 19*(argb&255)) >> 8;
+                }
+                means[i] = (int)(sum/81);
+            }
+            // Source TL,TR,BL,BR = 32,89,157,223. Clockwise rotation must not
+            // merely swap the dimensions or rotate counter-clockwise. Local means
+            // tolerate grain, tone mapping and JPEG noise rather than comparing bytes.
+            GalleryFrameProof.quadrants(means);
+            return means;
+        } finally { bmp.recycle(); }
+    }
+
+    private String label(String key) {
+        int r = context.getResources().getIdentifier(key, "string", APP);
+        check(r != 0, "Missing release label " + key);
+        return context.getString(r);
+    }
+    private static String string(CharSequence s) { return s == null ? "" : s.toString(); }
+    private static String text(AccessibilityNodeInfo n) { return string(n.getText()); }
+    private static String desc(AccessibilityNodeInfo n) { return string(n.getContentDescription()); }
+    private static String id(AccessibilityNodeInfo n) { return string(n.getViewIdResourceName()); }
+    private static long now() { return SystemClock.elapsedRealtime(); }
+    private static void check(boolean b, String msg) { if (!b) throw new AssertionError(msg); }
+
+    private AccessibilityNodeInfo root(String pkg) {
+        AccessibilityNodeInfo n = ui.getRootInActiveWindow();
+        return n != null && pkg.contentEquals(string(n.getPackageName())) ? n : null;
+    }
+    private void walk(AccessibilityNodeInfo n, Predicate<AccessibilityNodeInfo> predicate,
+                      List<AccessibilityNodeInfo> result, int depth) {
+        if (n == null || depth > 65) return;
+        if (n.isEnabled() && n.isVisibleToUser() && predicate.test(n)) result.add(n);
+        for (int i=0; i<n.getChildCount(); i++) walk(n.getChild(i), predicate, result, depth+1);
+    }
+    private List<AccessibilityNodeInfo> find(String pkg, Predicate<AccessibilityNodeInfo> predicate) {
+        ArrayList<AccessibilityNodeInfo> out = new ArrayList<>();
+        walk(root(pkg), predicate, out, 0);
+        return out;
+    }
+    private boolean present(String pkg, Predicate<AccessibilityNodeInfo> predicate) {
+        return !find(pkg,predicate).isEmpty();
+    }
+    private void awaitPresent(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
+        long end = now()+timeout;
+        do {
+            if (present(pkg,p)) return;
+            SystemClock.sleep(65);
+        } while (now() < end);
+        throw new AssertionError("Did not see " + name);
+    }
+    private boolean clickIfPresent(String pkg, Predicate<AccessibilityNodeInfo> p) {
+        // Compose merges text into a clickable button; API 35's legacy Picker
+        // leaves the thumbnail on a child. Deduplicate by its clickable owner.
+        Set<AccessibilityNodeInfo> buttons = new LinkedHashSet<>();
+        for (AccessibilityNodeInfo hit : find(pkg,p)) {
+            for (AccessibilityNodeInfo a=hit; a != null; a=a.getParent()) {
+                if (!pkg.contentEquals(string(a.getPackageName()))) break;
+                if (a.isEnabled() && a.isVisibleToUser() && a.isClickable()) {
+                    buttons.add(a); break;
+                }
+            }
+        }
+        check(buttons.size() <= 1, "Selector matched " + buttons.size() + " distinct actions in " + pkg);
+        if (buttons.isEmpty()) return false;
+        check(buttons.iterator().next().performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                "Visible user action refused; not retrying the tap");
+        return true;
+    }
+    private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
+        final long end=now()+timeout;
+        do {
+            if (clickIfPresent(pkg,p)) { steps.add(name); return; }
+            SystemClock.sleep(65);
+        } while (now()<end);
+        throw new AssertionError("No unique enabled action: "+name);
+    }
+}
