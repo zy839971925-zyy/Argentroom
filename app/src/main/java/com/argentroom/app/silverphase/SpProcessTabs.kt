@@ -307,6 +307,7 @@ internal fun SpProcessTabs(
                     }
                     Box(
                         target.fillMaxHeight()
+                            .spControlId(if (s == SpStage.GEOMETRY) "ar_composition_tab" else null)
                             .spOriginOf({ onSegmentOrigin(s, it) }, radiusPx = with(density) { 24.dp.toPx() })
                             .then(if (focused) Modifier.background(SpStyle.well, RoundedCornerShape(24.dp)) else Modifier),
                         contentAlignment = Alignment.Center,

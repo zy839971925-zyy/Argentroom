@@ -138,6 +138,8 @@ fun ExportSheet(
     /** Grade request, not just the preset card: restored edits can use LC with other stocks. */
     filmicLc: Boolean = false,
     defaultFastRender: Boolean = true,
+    /** The photo and settings remain inspectable before its engine can write. */
+    confirmUnavailableText: String? = null,
 ) {
     var frameOpen by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -162,6 +164,7 @@ fun ExportSheet(
                 // viewport is sized without the inset and the field stays underneath.
                 // ModalBottomSheet already handles the navigation-bar inset itself.
                 .imePadding()
+                .spControlId("ar_export_options_scroll")
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -221,13 +224,18 @@ fun ExportSheet(
                     onChange = { onOptionsChange(options.copy(renderMode = it)) },
                 )
             }
+            if (confirmUnavailableText != null) Text(
+                confirmUnavailableText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             // The first viewport owns the route and action. The remaining file
             // settings scroll together, including on narrow or large-text displays.
             if (manyPhotos) {
                 Button(
                     onClick = onExport,
-                    enabled = !isSceneLinear,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    enabled = !isSceneLinear && confirmUnavailableText == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                 ) {
                     Icon(SpectraIcons.Export, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -239,7 +247,8 @@ fun ExportSheet(
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Button(
                         onClick = onExport,
-                        modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                        enabled = confirmUnavailableText == null,
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
                     ) {
                         Icon(SpectraIcons.Export, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -325,6 +334,11 @@ fun ExportSheet(
                 options = ExportFormat.entries.filter { !manyPhotos || it != ExportFormat.SCENE_LINEAR_TIFF },
                 display = { resources.getString(it.labelRes()) },
                 onSelect = { onOptionsChange(options.copy(format = it)) },
+                anchorModifier = Modifier.spControlId("ar_export_format"),
+                itemModifier = {
+                    if (it == ExportFormat.JPEG) Modifier.spControlId("ar_export_format_jpeg")
+                    else Modifier
+                },
             )
             if (options.format == ExportFormat.JPEG || options.format == ExportFormat.ULTRA_HDR) {
                 IntSlider(
@@ -484,7 +498,10 @@ fun ExportSheet(
                         }
                     }
                 }
-                if (!isSceneLinear && !manyPhotos) {
+                // These edits live in the photo recipe, which is still being
+                // initialized until the renderer is ready. File/route choices
+                // already belong to the export form and stay editable.
+                if (!isSceneLinear && !manyPhotos && confirmUnavailableText == null) {
                     HorizontalDivider()
 
                     // --- Colour ---

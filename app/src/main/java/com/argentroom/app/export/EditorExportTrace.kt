@@ -4,7 +4,12 @@ package com.argentroom.app.export
 import com.argentroom.app.export.ExportReading.Part
 
 /** Mutated sequentially by one export, including across its awaited dispatcher hops. */
-internal class EditorExportTrace(private val monotonicMs: () -> Long) {
+internal class EditorExportTrace(
+    private val diagnostic: (String) -> Unit,
+    private val monotonicMs: () -> Long,
+) {
+    constructor(monotonicMs: () -> Long) : this({}, monotonicMs)
+
     enum class Step(val label: String) {
         SETUP("setup"), GPU_BEFORE("gpuBefore"), IDENTITY("identity"),
         ENCODED_LOOKUP("encodedLookup"), FLIGHT("flight"), PAYLOAD_READ("payloadRead"),
@@ -41,8 +46,37 @@ internal class EditorExportTrace(private val monotonicMs: () -> Long) {
     fun enter(next: Step) {
         val now = elapsedMs()
         times[active.ordinal] += now - last
+        val changed = active != next
         active = next
         last = now
+        if (changed) record("step=${next.label} elapsedMs=$now")
+    }
+
+    /** Allowlisted events only. No source title, row, URI, or exception text. */
+    fun queued(format: ExportFormat) = record("format=${format.name} event=queued")
+
+    fun completed(outcome: ExportTerminalOutcome) {
+        val event = when (outcome) {
+            is ExportTerminalOutcome.Success -> "status=success published=${outcome.publishedUri != null}"
+            is ExportTerminalOutcome.Cancelled -> "status=cancelled"
+            is ExportTerminalOutcome.Failure -> {
+                val category = when (outcome.cause) {
+                    is SecurityException -> "security"
+                    is java.io.IOException -> "io"
+                    is OutOfMemoryError -> "memory"
+                    is LinkageError -> "linkage"
+                    is IllegalStateException -> "state"
+                    is IllegalArgumentException -> "argument"
+                    else -> "other"
+                }
+                "status=failure category=$category"
+            }
+        }
+        record("event=worker_outcome $event elapsedMs=${elapsedMs()}")
+    }
+
+    private fun record(event: String) {
+        runCatching { diagnostic("export-journey $event") }
     }
 
     /** Time at the irreversible Gallery commit, not at a later dispatcher return. */

@@ -101,6 +101,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import com.argentroom.app.silverphase.rememberSpHaptics
+import com.argentroom.app.silverphase.spControlId
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selectableGroup
@@ -487,56 +488,60 @@ internal fun CropCanvas(
 
 /**
  * The Crop tab's panel body: the straighten ruler, the ratios as an M3 connected button group,
- * and Rotate / Orientation / Reset. Theme colours throughout (it sits on the editor's own panel,
- * not on the dark canvas). A null [draft] means the crop-free preview is still rendering.
+ * and Rotate / Orientation / Reset. Rectangle adjustments wait for a crop-free preview.
+ * A quarter turn is a command on the retained photo/recipe, not on that preview bitmap.
  */
 @Composable
 internal fun ColumnScope.CropPanelContent(
     draft: CropDraft?,
+    canRotate: Boolean = draft != null,
     onRotate: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     if (draft == null) {
-        Box(Modifier.fillMaxWidth().height(CROP_PANEL_LOADING_HEIGHT), contentAlignment = Alignment.Center) {
-            SpectraLoadingIndicator()
-        }
-        return
-    }
-    StraightenRuler(
-        degrees = draft.straighten,
-        onChange = draft::straightenTo,
-        tint = colors.onSurfaceVariant,
-        needle = colors.primary,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp),
-    )
+        val loading = stringResource(R.string.editor_loading)
+        Box(
+            Modifier.fillMaxWidth().height(CROP_PANEL_LOADING_HEIGHT)
+                .spControlId("ar_composition_preview_pending").semantics { contentDescription = loading },
+            contentAlignment = Alignment.Center,
+        ) { SpectraLoadingIndicator() }
+    } else {
+        StraightenRuler(
+            degrees = draft.straighten,
+            onChange = draft::straightenTo,
+            tint = colors.onSurfaceVariant,
+            needle = colors.primary,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp),
+        )
 
-    // --- aspect ratio: M3 connected button group (single select), theme colours ---
-    val aspectGroupDesc = stringResource(R.string.tool_crop_aspect_group)
-    val pulse = rememberSpHaptics()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .semantics { contentDescription = aspectGroupDesc; selectableGroup() },
-        horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
-    ) {
-        val entries = CropAspect.entries
-        entries.forEachIndexed { i, a ->
-            val label = when (a) {
-                CropAspect.FREE -> stringResource(R.string.tool_crop_aspect_free)
-                CropAspect.ORIGINAL -> stringResource(R.string.tool_crop_aspect_original)
-                else -> a.label(draft.portrait)
+        // --- aspect ratio: M3 connected button group (single select), theme colours ---
+        val aspectGroupDesc = stringResource(R.string.tool_crop_aspect_group)
+        val pulse = rememberSpHaptics()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { contentDescription = aspectGroupDesc; selectableGroup() },
+            horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
+        ) {
+            val entries = CropAspect.entries
+            entries.forEachIndexed { i, a ->
+                val label = when (a) {
+                    CropAspect.FREE -> stringResource(R.string.tool_crop_aspect_free)
+                    CropAspect.ORIGINAL -> stringResource(R.string.tool_crop_aspect_original)
+                    else -> a.label(draft.portrait)
+                }
+                ConnectedToggle(
+                    label = label,
+                    selected = draft.aspect == a,
+                    shape = connectedShape(i, entries.size),
+                    onClick = {
+                        if (draft.aspect != a) pulse.select()
+                        draft.pickAspect(a)
+                    },
+                )
             }
-            ConnectedToggle(
-                label = label,
-                selected = draft.aspect == a,
-                shape = connectedShape(i, entries.size),
-                onClick = {
-                    if (draft.aspect != a) pulse.select()
-                    draft.pickAspect(a)
-                },
-            )
         }
     }
 
@@ -559,30 +564,33 @@ internal fun ColumnScope.CropPanelContent(
             CropToolButton(
                 modifier = slot, stacked = stacked,
                 label = stringResource(R.string.editor_history_rotate),
+                controlId = "ar_composition_rotate",
+                enabled = canRotate,
                 description = stringResource(R.string.tool_crop_rotate),
                 icon = SpectraIcons.Rotate,
                 onClick = onRotate,
             )
             // Orientation flips every fixed ratio (4:5 <-> 5:4), so it only does something for a
             // non-square fixed ratio. It stays in place, disabled, so the row never reflows.
-            val orientable = draft.aspect.isFixed && draft.aspect != CropAspect.SQUARE
+            val portrait = draft?.portrait == true
+            val orientable = draft != null && draft.aspect.isFixed && draft.aspect != CropAspect.SQUARE
             CropToolButton(
                 modifier = slot, stacked = stacked,
                 label = stringResource(
-                    if (draft.portrait) R.string.tool_crop_orient_portrait else R.string.tool_crop_orient_landscape,
+                    if (portrait) R.string.tool_crop_orient_portrait else R.string.tool_crop_orient_landscape,
                 ),
                 description = stringResource(
                     when {
-                        !orientable -> if (draft.portrait) R.string.tool_crop_portrait else R.string.tool_crop_landscape
-                        draft.portrait -> R.string.crop_step_landscape
+                        !orientable -> if (portrait) R.string.tool_crop_portrait else R.string.tool_crop_landscape
+                        portrait -> R.string.crop_step_landscape
                         else -> R.string.crop_step_portrait
                     },
                 ),
                 enabled = orientable,
-                onClick = { draft.pickAspect(draft.aspect, !draft.portrait) },
+                onClick = { draft?.let { it.pickAspect(it.aspect, !portrait) } },
             ) { tint ->
                 // A small frame drawn tall or wide: the orientation the ratios are in.
-                Canvas(Modifier.size(if (draft.portrait) 14.dp else 20.dp, if (draft.portrait) 20.dp else 14.dp)) {
+                Canvas(Modifier.size(if (portrait) 14.dp else 20.dp, if (portrait) 20.dp else 14.dp)) {
                     drawRoundRect(
                         color = tint,
                         cornerRadius = CornerRadius(2.dp.toPx()),
@@ -595,8 +603,8 @@ internal fun ColumnScope.CropPanelContent(
                 label = stringResource(R.string.editor_reset_short),
                 description = stringResource(R.string.tool_crop_reset),
                 icon = SpectraIcons.Reset,
-                enabled = !draft.isReset,
-                onClick = draft::reset,
+                enabled = draft?.isReset == false,
+                onClick = { draft?.reset() },
             )
         }
         if (stacked) {
@@ -608,7 +616,7 @@ internal fun ColumnScope.CropPanelContent(
 }
 
 /** Height the panel keeps while the crop-free preview renders, so it does not jump on arrival. */
-private val CROP_PANEL_LOADING_HEIGHT = 168.dp
+private val CROP_PANEL_LOADING_HEIGHT = 116.dp
 
 /** One labelled tonal icon button in the crop panel's bottom row. */
 @Composable
@@ -620,6 +628,7 @@ private fun CropToolButton(
     onClick: () -> Unit,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    controlId: String? = null,
     glyph: (@Composable (tint: Color) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -630,6 +639,7 @@ private fun CropToolButton(
         TextTooltip(description) {
             val target = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                 .clickable(enabled = enabled, role = Role.Button) { pulse.select(); onClick() }
+                .spControlId(controlId)
                 .semantics { contentDescription = description }
                 .padding(vertical = 4.dp)
             val disc: @Composable () -> Unit = {

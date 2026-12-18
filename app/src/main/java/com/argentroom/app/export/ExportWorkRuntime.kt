@@ -183,11 +183,12 @@ internal object ExportWorkRuntime {
     private val progressModel = ExportProgressModel()
     private var engineTicker: Job? = null
     private var engineSerialAtSimulate = 0L
+    private var editorDiagnosticRun: Long? = null
 
     /** Records entry into real work, independently of the estimated progress meter. */
     fun reportStage(stage: ExportStage) {
         val runId = reportingRun.get() ?: return
-        synchronized(lock) {
+        val reportEditorStage = synchronized(lock) {
             val current = activeExportStageFor(runId, mutableStage.value) ?: return
             if (current.cancellationRequested || current.stage == stage) return
             mutableStage.value = current.copy(stage = stage)
@@ -202,7 +203,9 @@ internal object ExportWorkRuntime {
                 ExportStage.ENCODE -> startEngineTicker(sampleEngine = false)
                 else -> stopEngineTicker()
             }
+            runId == editorDiagnosticRun
         }
+        if (reportEditorStage) runCatching { Diag.i("export-journey phase=${stage.name}") }
         runCatching { DiagLog.memory("export ${stage.name}") }
     }
 
@@ -329,6 +332,8 @@ internal object ExportWorkRuntime {
         mutableStage.value = ActiveExportStage(runId)
         sessionExportTiming.begin(singlePhoto = trace != null)
         mutableState.value = ExportRuntimeState.Running(runId, format, sourceIdentity)
+        editorDiagnosticRun = runId.takeIf { trace != null }
+        trace?.queued(format)
         ExportForegroundService.start(appContext, runId, startedAtMillis)
         // Publish before dispatch, not after launch returns: a very short run can finish first.
         val first = batch?.bind(runId)?.also(BatchExportTracker::publish)
@@ -359,6 +364,7 @@ internal object ExportWorkRuntime {
                     cause = failure,
                 )
             }
+            trace?.completed(outcome)
             // Before publishing, so a follow-up export the UI starts on the terminal
             // transition already sees the budget without this one's GPU buffers (#269).
             if (prepared) {
@@ -436,6 +442,7 @@ internal object ExportWorkRuntime {
         synchronized(lock) {
             val current = mutableState.value
             if (current !is ExportRuntimeState.Running || current.runId != runId) return
+            editorDiagnosticRun = null
             stopEngineTicker()
             if (outcome is ExportTerminalOutcome.Success) mutableProgress.value = 1f
             // Same generation check as the terminal outcome. This also handles a

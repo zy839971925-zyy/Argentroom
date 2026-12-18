@@ -363,6 +363,13 @@ internal fun EditorScreen(
         val pending = cropDraftRef.value?.takeIf { it.touched }?.commit()
         if (!session.commitFraming(pending, turnClockwise)) return
         cropDraftRef.value = null
+        if (turnClockwise) {
+            // The old decode can complete before Compose sees the new rotation.
+            // Retire its publication immediately; a new revision comes even if
+            // four quick turns coalesce to the previous orientation.
+            publicationGate.invalidate()
+            previewTick++
+        }
         if (exportVm.current.done) exportVm.onAction(ExportAction.DismissResult)
     }
     fun closeCrop() {
@@ -657,6 +664,9 @@ internal fun EditorScreen(
     )
 
     fun resetEditorCursorForSourceChange() {
+        // The pending export options belong to the photo we were editing.
+        // Do not leave its confirmation armed on the newly adopted photo.
+        exportVm.onAction(ExportAction.CloseSheet)
         editHistory.clear()
         committedSnapshot = null
         restoring = true
@@ -731,7 +741,6 @@ internal fun EditorScreen(
     // Narrow editor panels share the phone toolbar anchors, set by the editor body.
     var spNarrow by remember { mutableStateOf(false) }
     var spMenuAnchor by remember { mutableStateOf<com.argentroom.app.silverphase.SpOrigin?>(null) }
-    var spExportAnchor by remember { mutableStateOf<com.argentroom.app.silverphase.SpOrigin?>(null) }
     if (!spNarrow) {
         photoInfo?.let { info -> PhotoInfoSheet(info, onDismiss = { photoInfo = null }) }
         historySheet?.let { (timeline, current) ->
@@ -1373,7 +1382,12 @@ internal fun EditorScreen(
     val spCropUi by rememberUpdatedState<@Composable ColumnScope.() -> Unit> {
         CropPanelContent(
             draft = cropDraft,
-            onRotate = { commitCropDraft(turnClockwise = true) },
+            canRotate = sourceUri != null && sourceRenderAllowed && recipeReady && !exportInFlight,
+            onRotate = {
+                if (sourceUriState.value != null && !sourceState.value.authorizationRequired &&
+                    recipeReadyState.value && !exportVm.current.inFlight
+                ) commitCropDraft(turnClockwise = true)
+            },
         )
     }
     // 拍摄: the scene-latitude measurement (SpLatitude.kt), recomputed only while the 拍摄 panel
@@ -1622,11 +1636,10 @@ internal fun EditorScreen(
                 )
                 onOpenLibrary()
             },
-            exportVisible = engine != null && sourceRenderAllowed,
+            exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
             exportEnabled = !exportInFlight,
             onExport = { closeCrop(); requestExport() },
             onMenuOrigin = { spMenuAnchor = it },
-            onExportOrigin = { spExportAnchor = it },
             menuItems = {
                 listOf(
                     com.argentroom.app.silverphase.SpMenuItem(ctx.getString(workspace.action), workspace.enabled) {
@@ -1888,7 +1901,7 @@ internal fun EditorScreen(
                 wide = wide,
                 // Hidden, not disabled, when there is nothing to export; a render in flight
                 // only defers the tap (see openExportSheetIfAllowed).
-                exportVisible = engine != null && sourceRenderAllowed,
+                exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
                 exporting = exportInFlight,
                 onExport = { closeCrop(); requestExport() },
                 exportSaved = exportDone,
@@ -1913,7 +1926,7 @@ internal fun EditorScreen(
                 interacting = interacting,
                 sliderReadout = sliderReadout,
                 panelBackProgress = panelBackProgress,
-                exportVisible = engine != null && sourceRenderAllowed,
+                exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
                 exportInFlight = exportInFlight,
                 onExport = { closeCrop(); requestExport() },
                 onShare = { closeCrop(); requestShare() },
@@ -1971,6 +1984,10 @@ internal fun EditorScreen(
             // composable below reads [exportUiState] itself), so opening the sheet or editing an
             // option recomposes that section and not the whole editor (#270).
             val exportPanel: @Composable (Boolean) -> Unit = { embedded ->
+                val confirmBlock = editorExportBlock(
+                    exportSourceIdentity, sourceUri?.toString(), sourceRenderAllowed,
+                    engine != null, exportVm.current.inFlight || exportRuntimeState is ExportRuntimeState.Running,
+                )
                 EditorExportSheetHost(
                     exportUiState = exportUiState,
                     exportVm = exportVm,
@@ -1981,6 +1998,14 @@ internal fun EditorScreen(
                     engine = engine,
                     sourceUri = sourceUri,
                     sourceKind = sourceKind,
+                    confirmBlock = confirmBlock,
+                    readConfirmBlock = {
+                        editorExportBlock(
+                            exportSourceIdentity, sourceUriState.value?.toString(),
+                            !sourceState.value.authorizationRequired, engineState.value != null,
+                            exportVm.current.inFlight || ExportWorkRuntime.state.value is ExportRuntimeState.Running,
+                        )
+                    },
                     legacyStoragePermission = legacyStoragePermission,
                     batchPicker = batchPicker,
                     pairPicker = pairPicker,
@@ -2012,11 +2037,12 @@ internal fun EditorScreen(
                         }
                     }
                 }
-                val exportShown = exportUiState.value.sheetOpen
-                com.argentroom.app.silverphase.SpPhoneModal(
-                    exportShown, spExportAnchor, spReduceMotion,
-                    { exportVm.onAction(ExportAction.CloseSheet) },
-                ) { exportPanel(true) }
+                if (exportUiState.value.sheetOpen) {
+                    com.argentroom.app.silverphase.SpPhoneExportDialog(
+                        reduceMotion = spReduceMotion,
+                        onDismiss = { exportVm.onAction(ExportAction.CloseSheet) },
+                    ) { exportPanel(true) }
+                }
             } else {
                 exportPanel(false)
             }

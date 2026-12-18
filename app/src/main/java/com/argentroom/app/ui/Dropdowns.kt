@@ -40,6 +40,22 @@ fun <T> Dropdown(
     display: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+) = Dropdown(
+    label, selected, options, display, onSelect, modifier,
+    anchorModifier = Modifier, itemModifier = { Modifier },
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> Dropdown(
+    label: String,
+    selected: T,
+    options: List<T>,
+    display: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    anchorModifier: Modifier,
+    itemModifier: (T) -> Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
@@ -53,13 +69,14 @@ fun <T> Dropdown(
             readOnly = true,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            modifier = anchorModifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { opt ->
                 DropdownMenuItem(
                     text = { Text(display(opt)) },
                     onClick = { onSelect(opt); expanded = false },
+                    modifier = itemModifier(opt),
                 )
             }
         }
