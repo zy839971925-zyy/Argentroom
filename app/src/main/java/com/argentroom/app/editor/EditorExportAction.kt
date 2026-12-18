@@ -77,7 +77,7 @@ internal fun startEditorExport(
         engine != null, ExportWorkRuntime.state.value is ExportRuntimeState.Running,
     )?.let { reject(it); return }
     val e = requireNotNull(engine) // established by the shared gate above
-    val trace = EditorExportTrace { SystemClock.elapsedRealtime() }
+    val trace = EditorExportTrace(Diag::i) { SystemClock.elapsedRealtime() }
     val chosenOptions = exportVm.current.options
     val exportOptions = chosenOptions.resolveFrameDefault(AppSettings.from(ctx).exportFrameSpec)
     val exportKeepGps = exportVm.current.keepGps

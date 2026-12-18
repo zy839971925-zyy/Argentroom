@@ -3,6 +3,9 @@ package com.argentroom.app
 
 import com.argentroom.app.export.EditorExportTrace
 import com.argentroom.app.export.EditorExportTrace.Step
+import com.argentroom.app.export.ExportFormat
+import com.argentroom.app.export.ExportTerminalOutcome
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -39,6 +42,26 @@ class EditorExportTraceTest {
         assertEquals(commit.toString(), parts["toGallery"])
         assertEquals((now - 8000L).toString(), parts["total"])
         assertEquals(now - 8000L, Step.entries.sumOf { parts.getValue(it.label).toLong() })
+    }
+
+    @Test
+    fun liveFailureTraceRecordsOnlyActualStepsAndFixedCategories() {
+        var now = 12L
+        val lines = mutableListOf<String>()
+        val trace = EditorExportTrace({ lines.add(it) }) { now }
+        trace.queued(ExportFormat.JPEG)
+        now += 8; trace.enter(Step.IDENTITY)
+        now += 5; trace.enter(Step.FLIGHT)
+        now += 100
+        trace.completed(ExportTerminalOutcome.Failure(
+            ExportFormat.JPEG, 0L, 113L, IOException("content://do-not-log/a.jpg"),
+        ))
+        assertEquals(listOf(
+            "export-journey format=JPEG event=queued",
+            "export-journey step=identity elapsedMs=8",
+            "export-journey step=flight elapsedMs=13",
+            "export-journey event=worker_outcome status=failure category=io elapsedMs=113",
+        ), lines)
     }
 
     @Test

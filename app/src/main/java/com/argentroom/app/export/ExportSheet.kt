@@ -334,6 +334,11 @@ fun ExportSheet(
                 options = ExportFormat.entries.filter { !manyPhotos || it != ExportFormat.SCENE_LINEAR_TIFF },
                 display = { resources.getString(it.labelRes()) },
                 onSelect = { onOptionsChange(options.copy(format = it)) },
+                anchorModifier = Modifier.spControlId("ar_export_format"),
+                itemModifier = {
+                    if (it == ExportFormat.JPEG) Modifier.spControlId("ar_export_format_jpeg")
+                    else Modifier
+                },
             )
             if (options.format == ExportFormat.JPEG || options.format == ExportFormat.ULTRA_HDR) {
                 IntSlider(

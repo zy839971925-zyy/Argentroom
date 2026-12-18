@@ -55,7 +55,8 @@ class SaveProbeHostTests(unittest.TestCase):
         path = ("optional welcome guide dismissed, Library: Add photos, single-photo action, "
                 "unique system-picker thumbnail, Android full-screen help acknowledged (android/lesson IDs), "
                 "Composition tab, Rotate 90°, first Save, new export sheet with render controls, "
-                "scrolled ar_export_options_scroll, single export confirmation, "
+                "opened export file format menu, selected JPEG in the export form, "
+                "verified JPEG on the original export sheet, single export confirmation, "
                 "decoded completed app-owned MediaStore JPEG")
         good = (f"INSTRUMENTATION_RESULT: stream=GALLERY_SAVE: [{path}]\n"
                 "GALLERY_SAVE_PIXELS: 768x1280 TL,TR,BL,BR=[153, 32, 222, 88]\n"
@@ -68,6 +69,12 @@ class SaveProbeHostTests(unittest.TestCase):
             good.replace("GALLERY_SAVE_USER_JOURNEY", "RELEASE_CANDIDATE_INSTRUMENTATION"),
             good.replace("first Save, ", ""), good.replace("first Save", "first Save, first Save"),
             good.replace("new export sheet with render controls, ", ""),
+            good.replace("opened export file format menu, ", ""),
+            good.replace("selected JPEG in the export form, ", ""),
+            good.replace("verified JPEG on the original export sheet, ", ""),
+            good.replace("selected JPEG in the export form", "selected PNG in the export form"),
+            good.replace("selected JPEG in the export form, verified JPEG on the original export sheet",
+                         "verified JPEG on the original export sheet, selected JPEG in the export form"),
             good.replace("single export confirmation", "single export confirmation, single export confirmation"),
             good.replace("Rotate 90°, first Save", "first Save, Rotate 90°"),
             good.replace("Library: Add photos, ", ""),
@@ -83,6 +90,25 @@ class SaveProbeHostTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 p.check_result(bad)
+
+    def test_failure_counts_distinguish_wrong_format_without_disclosing_row_ids(self):
+        calls = []
+        def rows(where):
+            calls.append(where)
+            if "image/jpeg" in where:
+                return []
+            if "image/png" in where or "owner_package_name" in where:
+                return ["321"]
+            raise ValueError("provider message with a path or name")
+        self.assertEqual(p.read_gallery_diagnostics(rows, "123"), {
+            "new_public_images": "unavailable",
+            "new_app_owned": 1,
+            "new_app_owned_export_jpeg": 0,
+            "new_app_owned_export_png": 1,
+        })
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(all("_id<>123 AND is_pending=0" in sql for sql in calls))
+        self.assertTrue(all("relative_path" in sql for sql in calls if "mime_type" in sql))
 
     def test_no_unofficial_or_additional_signer(self):
         line = f"Signer #1 certificate SHA-256 digest: {p.CERT}\n".encode()
@@ -224,6 +250,22 @@ class SurfaceProbe {
     expect(check(tags, false).confirm == -1 && check(tags, true).confirm == 3);
     tags.remove(0);  // cannot use a prior witness with no live options panel
     expect(check(tags, true).confirm == -1);
+    tags = fixture();
+    tags.add(new Mark(FORMAT, APP, 7, true, true, true, 85,1600,995,1715));
+    expect(formatAnchor(tags, 7, APP, 0) == 5);
+    tags.set(5, new Mark(FORMAT, APP, 7, true, true, true, 85,2300,995,2500));
+    expect(formatAnchor(tags, 7, APP, 0) == -1); // clipped centre is outside the form
+    Mark choice = new Mark(JPEG, APP, 11, true, true, true, 85,1715,995,1794);
+    expect(jpegOption(Arrays.asList(choice), 11, APP) == 0);
+    expect(jpegOption(Arrays.asList(choice), 7, APP) == -1);
+    expect(jpegOption(Arrays.asList(alter(choice, "foreign", 11, true, true, true)), 11, APP) == -1);
+    expect(jpegOption(Arrays.asList(alter(choice, APP, 11, true, false, true)), 11, APP) == -1);
+    expect(jpegOption(Arrays.asList(alter(choice, APP, 11, false, true, true)), 11, APP) == -1);
+    expect(jpegOption(Arrays.asList(choice, alter(tags.get(0), APP, 11, true, true, false)), 11, APP) == -1);
+    expect(reportsFormat("JPEG · Maximum available resolution · sRGB", "JPEG"));
+    expect(!reportsFormat("JPEG Ultra HDR · sRGB", "JPEG"));
+    expect(!reportsFormat("PNG (8-bit) · JPEG", "JPEG"));
+    expect(!reportsFormat("waiting         ", "  "));
     tags = fixture();
     tags.add(button);
     try { check(tags, false); throw new IllegalStateException("duplicate visible confirm accepted"); }

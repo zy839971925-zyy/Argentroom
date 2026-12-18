@@ -135,6 +135,39 @@ class PhoneExportDialogUiTest {
         compose.runOnIdle { assertEquals(1, confirmed) }
     }
 
+    @Test fun realFormatDropdownChangesPngToJpegBeforeSingleConfirm() {
+        val context = RuntimeEnvironment.getApplication()
+        var show by mutableStateOf(true)
+        var sent: List<ExportFormat> = emptyList()
+        var options by mutableStateOf(ExportOptions(ExportFormat.PNG, 95, ExportSize.FULL, 2048, ""))
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                Box(Modifier.fillMaxSize())
+                if (show) SpPhoneExportDialog(reduceMotion = true, onDismiss = { show = false }) {
+                    ExportSheet(
+                        options, { options = it }, ColorSpace.SRGB, {}, false, {}, false, {},
+                        onDismiss = { show = false },
+                        onExport = { sent = sent + options.format; show = false },
+                        inSheet = false,
+                    )
+                }
+            }
+        }
+        val summary = compose.onNodeWithTag("ar_export_size_summary")
+        val initial = context.getString(R.string.tool_export_format_png)
+        val jpeg = context.getString(R.string.tool_export_format_jpeg)
+        summary.assertTextContains(initial, substring = true)
+        compose.onNodeWithTag("ar_export_format", useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("ar_export_format_jpeg").assertIsDisplayed()
+            .assertTextEquals(jpeg).performTouchInput { click() }
+        compose.runOnIdle { assertEquals(ExportFormat.JPEG, options.format); assertTrue(sent.isEmpty()) }
+        summary.performScrollTo().assertTextContains(jpeg, substring = true)
+        compose.onNodeWithTag("ar_export_confirm").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(ExportFormat.JPEG), sent) }
+        compose.onNodeWithTag("ar_export_dialog_surface").assertDoesNotExist()
+    }
+
     private fun writeProof(name: String, bitmap: Bitmap) {
         val dir = System.getenv("ARGENTROOM_DIALOG_PROOF_DIR") ?: return
         File(dir, name).outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }

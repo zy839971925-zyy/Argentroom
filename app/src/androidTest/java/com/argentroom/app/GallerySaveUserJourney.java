@@ -15,11 +15,13 @@ import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import java.io.BufferedInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,6 +55,7 @@ public final class GallerySaveUserJourney {
     private String nextAction = "start";
     private String exportTopology = "export surface not sampled";
     private String witnessedExportTopology = "";
+    private String processingDiagnostics = "";
     private GallerySaveUserJourney(Instrumentation i, String systemPicker) {
         this.instrument = i;
         this.context = i.getTargetContext();
@@ -159,6 +162,7 @@ public final class GallerySaveUserJourney {
             nextAction = "observed processing stage and one finished MediaStore save";
             final long deadline = now() + 180_000L;
             boolean dismissedNotifications = false;
+            final long processingStarted = now();
             final Set<String> observed = new LinkedHashSet<>();
             Set<Long> after = new LinkedHashSet<>();
             long firstPublishedAt = 0L;
@@ -178,6 +182,9 @@ public final class GallerySaveUserJourney {
                 observeRenderedStages(phaseLabels, observed);
                 after = published();
                 after.removeAll(before);
+                processingDiagnostics = "; processingMs=" + (now() - processingStarted)
+                        + " notificationsDenied=" + dismissedNotifications
+                        + " visibleStages=" + observed + " matchingRows=" + after.size();
                 check(after.size() <= 1, "More than one published output");
                 if (!after.isEmpty()) {
                     Long row = after.iterator().next();
@@ -209,6 +216,8 @@ public final class GallerySaveUserJourney {
         } catch (Exception | AssertionError failure) {
             // Capture before finishing the activity. Do not dump arbitrary UI text or screenshots.
             throw new AssertionError("next=" + nextAction + "; " + exportTopology
+                    + processingDiagnostics + (processingDiagnostics.isEmpty() ? ""
+                        : " targetOwnedPendingExports=" + countPendingExports())
                     + "; " + windowSnapshot(), failure);
         } finally {
             instrument.runOnMainSync(() -> { if (a != null && !a.isFinishing()) a.finish(); });
@@ -265,12 +274,16 @@ public final class GallerySaveUserJourney {
     }
 
     private void confirmFreshExportOptions() {
+        final String jpeg = label("tool_export_format_jpeg");
+        final String png = label("tool_export_format_png");
+        knownSelectors.add(jpeg);
+        knownSelectors.add(label("tool_export_format"));
         nextAction = "new export sheet with render controls";
-        final long expiration = now() + 8_000L;
+        long expiration = now() + 8_000L;
         int witnessedWindow = -1;
-        boolean recordedSignature = false;
+        boolean openedFormat = false, pickedJpeg = false, verifiedJpeg = false;
         long nextScroll = now() + 250L;
-        int scrolls = 0;
+        int down = 0, up = 0;
         do {
             AccessibilityNodeInfo editor = focusedEditorForExport();
             if (editor != null) {
@@ -286,46 +299,80 @@ public final class GallerySaveUserJourney {
                     marks.add(new GalleryExportSurface.Mark(role, owner, node.getWindowId(),
                             node.isVisibleToUser(), node.isEnabled(), node.isClickable(),
                             bounds.left, bounds.top, bounds.right, bounds.bottom));
-                    if (trace.size() < 10) {
+                    if (trace.size() < 12) {
                         trace.add(role + "@" + node.getWindowId()
                                 + (owner.isEmpty() ? "/virtual" : APP.equals(owner) ? "/app" : "/foreign")
                                 + (node.isEnabled() ? "" : "/disabled")
                                 + (node.isClickable() ? "/click " : "/node ") + bounds.toShortString());
                     }
                 }
-                exportTopology = "exportSurface window=" + window + " " + trace;
+                final int summaryNode = GalleryExportSurface.unique(
+                        marks, GalleryExportSurface.SIZE, window, APP);
                 GalleryExportSurface.Match match = GalleryExportSurface.match(marks, window, APP,
                         window == witnessedWindow);
-                if (match.panel < 0) witnessedWindow = -1;
-                if (match.signature) {
+                final boolean summaryInPanel = summaryNode >= 0 && match.panel >= 0
+                        && marks.get(summaryNode).within(marks.get(match.panel));
+                final boolean saysJpeg = summaryInPanel && reportsFormat(nodes.get(summaryNode), jpeg);
+                final boolean saysPng = summaryInPanel && reportsFormat(nodes.get(summaryNode), png);
+                exportTopology = "exportSurface window=" + window + " format="
+                        + (saysJpeg ? "JPEG" : saysPng ? "PNG" : summaryInPanel ? "other" : "hidden") + " " + trace;
+                if (witnessedWindow < 0 && match.signature) {
                     witnessedWindow = window;
+                    steps.add(nextAction);
                     witnessedExportTopology = exportTopology;
-                    if (!recordedSignature) {
-                        recordedSignature = true;
-                        steps.add(nextAction);
+                    nextAction = "export file format menu";
+                    expiration = now() + 16_000L;
+                }
+                if (window == witnessedWindow && match.panel >= 0 && !openedFormat) {
+                    int format = GalleryExportSurface.formatAnchor(marks, window, APP, match.panel);
+                    if (format >= 0) {
+                        check(nodes.get(format).performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                                "Visible file format menu refused; not retrying the tap");
+                        openedFormat = true;
+                        steps.add("opened export file format menu");
+                        nextAction = "JPEG in the app-owned export format menu";
+                    } else if (now() >= nextScroll && down < 5 && scrollNamedPanel(APP, OPTIONS)) {
+                        ++down;
+                        nextScroll = now() + 350L;
+                    }
+                } else if (openedFormat && !pickedJpeg && window != witnessedWindow) {
+                    int choice = GalleryExportSurface.jpegOption(marks, window, APP);
+                    if (choice >= 0) {
+                        check((text(nodes.get(choice)).equals(jpeg) || desc(nodes.get(choice)).equals(jpeg)),
+                                "JPEG menu item had no expected accessible label");
+                        check(nodes.get(choice).performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                                "Visible JPEG choice refused; not retrying the tap");
+                        pickedJpeg = true;
+                        steps.add("selected JPEG in the export form");
+                        nextAction = "verified JPEG on the original export sheet";
+                    }
+                } else if (pickedJpeg && window == witnessedWindow && match.panel >= 0) {
+                    if (saysJpeg && !verifiedJpeg) {
+                        verifiedJpeg = true;
+                        steps.add("verified JPEG on the original export sheet");
+                        witnessedExportTopology = exportTopology;
                         nextAction = "single export confirmation";
                     }
-                }
-                if (match.confirm >= 0) {
-                    check(nodes.get(match.confirm).performAction(AccessibilityNodeInfo.ACTION_CLICK),
-                            "Visible export confirmation refused; not retrying the tap");
-                    steps.add("single export confirmation");
-                    steps.add("verified export form in focused Android window " + window);
-                    return;
-                }
-                if (match.panel >= 0 && witnessedWindow == window && scrolls < 4 && now() >= nextScroll) {
-                    if (scrollNamedPanel(APP, OPTIONS)) {
-                        steps.add("scrolled " + OPTIONS);
-                        scrolls++;
+                    if (verifiedJpeg && match.confirm >= 0 && saysJpeg) {
+                        check(nodes.get(match.confirm).performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                                "Visible export confirmation refused; not retrying the tap");
+                        steps.add("single export confirmation");
+                        steps.add("verified export form in focused Android window " + window);
+                        return;
+                    } else if (now() >= nextScroll && up < 5 && scrollNamedPanel(APP, OPTIONS, false)) {
+                        ++up;
+                        nextScroll = now() + 350L;
                     }
-                    nextScroll = now() + 350L;
                 }
-            } else {
-                witnessedWindow = -1;
             }
             SystemClock.sleep(65);
         } while (now() < expiration);
-        throw new AssertionError("Did not see " + nextAction);
+        throw new AssertionError("Did not see " + nextAction + " (scroll down=" + down + ", up=" + up + ")");
+    }
+
+    private static boolean reportsFormat(AccessibilityNodeInfo node, String label) {
+        return GalleryExportSurface.reportsFormat(text(node), label)
+                || GalleryExportSurface.reportsFormat(desc(node), label);
     }
 
     private void observeRenderedStages(Set<String> expected, Set<String> observed) {
@@ -354,10 +401,32 @@ public final class GallerySaveUserJourney {
         return rows;
     }
 
+    private String countPendingExports() {
+        // Diagnostic only, using the same target context/UID. Pending rows
+        // never count as successful and no row names or IDs are retained.
+        Bundle args = new Bundle();
+        args.putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY);
+        args.putString(ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "owner_package_name=? AND is_pending=1 AND relative_path IN (?,?)");
+        args.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                new String[]{APP, "Pictures/Argentroom/", "Pictures/Argentroom"});
+        try (Cursor cursor = context.getContentResolver().query(IMAGES, new String[]{"_id"}, args, null)) {
+            return cursor == null ? "unavailable" : Integer.toString(cursor.getCount());
+        } catch (RuntimeException deniedOrUnavailable) {
+            return "unavailable";
+        }
+    }
+
     private int[] inspectOutput(Uri output) throws Exception {
         Bitmap bmp;
         try (InputStream in = context.getContentResolver().openInputStream(output)) {
-            bmp = BitmapFactory.decodeStream(in);
+            check(in != null, "Published row returned no stream");
+            BufferedInputStream encoded = new BufferedInputStream(in);
+            encoded.mark(3);
+            check(encoded.read() == 0xff && encoded.read() == 0xd8 && encoded.read() == 0xff,
+                    "Published bytes did not have a JPEG signature");
+            encoded.reset();
+            bmp = BitmapFactory.decodeStream(encoded);
         }
         check(bmp != null, "Published row did not decode");
         try {
@@ -606,6 +675,10 @@ public final class GallerySaveUserJourney {
         throw new AssertionError("No unique enabled action: "+name);
     }
     private boolean scrollNamedPanel(String pkg, String scrollId) {
+        return scrollNamedPanel(pkg, scrollId, true);
+    }
+
+    private boolean scrollNamedPanel(String pkg, String scrollId, boolean forward) {
         // This is the real user-visible, focused scroller (including its
         // Compose accessibility range). Never split a swipe by coordinates or
         // click a hidden crop button. A nested horizontal ratio rail is not it.
@@ -613,10 +686,12 @@ public final class GallerySaveUserJourney {
         check(lanes.size() <= 1, "More than one visible scroller with " + scrollId);
         if (lanes.isEmpty()) return false;
         AccessibilityNodeInfo lane = lanes.get(0);
-        for (AccessibilityNodeInfo.AccessibilityAction down : Arrays.asList(
+        for (AccessibilityNodeInfo.AccessibilityAction action : forward ? Arrays.asList(
                 AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN,
-                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)) {
-            if (lane.getActionList().contains(down)) return lane.performAction(down.getId());
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD) : Arrays.asList(
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP,
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)) {
+            if (lane.getActionList().contains(action)) return lane.performAction(action.getId());
         }
         return false;
     }

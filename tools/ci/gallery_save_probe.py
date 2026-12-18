@@ -88,7 +88,9 @@ def check_result(transcript):
     steps = steps[0].split(", ")
     required = ("Library: Add photos", "single-photo action", "unique system-picker thumbnail",
                 "Rotate 90°", "first Save", "new export sheet with render controls",
-                "single export confirmation", "decoded completed app-owned MediaStore JPEG")
+                "opened export file format menu", "selected JPEG in the export form",
+                "verified JPEG on the original export sheet", "single export confirmation",
+                "decoded completed app-owned MediaStore JPEG")
     recorded_required = [step for step in steps if step in required]
     require(recorded_required == list(required) and steps[-1] == required[-1],
             "Missing, repeated or out-of-order actual gallery actions")
@@ -105,6 +107,28 @@ def check_result(transcript):
     return rows[0]
 
 
+def read_gallery_diagnostics(rows, source_id):
+    # This is read-only and called on the disposable guest iff the real journey
+    # failed. Never include display names, paths, row IDs, or command stderr in
+    # the artifact, and never turn diagnostic counts into a pass.
+    owner = f"owner_package_name='{APP}'"
+    destination = "relative_path IN ('Pictures/Argentroom/', 'Pictures/Argentroom')"
+    post_import = f"_id<>{source_id} AND is_pending=0"
+    queries = {
+        "new_public_images": post_import,
+        "new_app_owned": f"{post_import} AND {owner}",
+        "new_app_owned_export_jpeg": f"{post_import} AND {owner} AND {destination} AND mime_type='image/jpeg'",
+        "new_app_owned_export_png": f"{post_import} AND {owner} AND {destination} AND mime_type='image/png'",
+    }
+    result = {}
+    for key, predicate in queries.items():
+        try:
+            result[key] = len(rows(predicate))
+        except (ValueError, subprocess.SubprocessError, OSError):
+            result[key] = "unavailable"
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apk", type=Path, required=True)
@@ -119,9 +143,10 @@ def main():
         return call(["adb", "-s", serial, *map(str, xs)], timeout)
     def shell(*xs, timeout=30):
         return adb("shell", shlex.join(list(map(str, xs))), timeout=timeout).decode().strip()
-    def rows(where=None):
+    def rows(where=None, timeout=30):
         extra = ("--where", where) if where else ()
-        return only_rows(shell("content", "query", "--uri", TABLE, "--projection", "_id", *extra))
+        return only_rows(shell("content", "query", "--uri", TABLE, "--projection", "_id", *extra,
+                               timeout=timeout))
     validate_guest(serial, shell("getprop", "ro.boot.qemu") or shell("getprop", "ro.kernel.qemu"),
                    shell("getprop", "ro.build.version.sdk"))
     require(not rows(), "Nonempty public image collection: refusing to select, inspect or delete unrelated images")
@@ -170,7 +195,13 @@ def main():
         raw = shell("am", "instrument", "-w", "-r", "-e", "gallery_save_picker_package", picker,
                     GATE + "/" + APP + ".ReleaseCandidateSmokeInstrumentation", timeout=430)
         transcript.write_text(raw + "\n", encoding="utf-8")
-        restored_id = check_result(raw)
+        try:
+            restored_id = check_result(raw)
+        except ValueError:
+            summary = read_gallery_diagnostics(lambda predicate: rows(predicate, timeout=6), source_id)
+            (args.evidence / "gallery-counts-on-failure.json").write_text(
+                json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+            raise
         require(restored_id != source_id and rows(where) == [source_id] and
                 set(rows()) == {source_id, restored_id}, "Fixture replaced or duplicate public output")
         stage_line = re.search(r"(?m)^GALLERY_SAVE_STAGES_OBSERVED: (.+)$", raw)

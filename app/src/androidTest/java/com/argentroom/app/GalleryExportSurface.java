@@ -12,7 +12,10 @@ final class GalleryExportSurface {
     static final String FAST = "ar_export_route_fast";
     static final String EXACT = "ar_export_route_exact";
     static final String CONFIRM = "ar_export_confirm";
-    static final List<String> ROLES = Collections.unmodifiableList(Arrays.asList(OPTIONS, SIZE, FAST, EXACT, CONFIRM));
+    static final String FORMAT = "ar_export_format";
+    static final String JPEG = "ar_export_format_jpeg";
+    static final List<String> ROLES = Collections.unmodifiableList(
+            Arrays.asList(OPTIONS, SIZE, FAST, EXACT, CONFIRM, FORMAT, JPEG));
     private static final List<String> SIGNATURE = Arrays.asList(SIZE, FAST, EXACT);
 
     static final class Mark {
@@ -56,7 +59,11 @@ final class GalleryExportSurface {
         return window >= 0 && nodeWindow == window && (owner.isEmpty() || owner.equals(app));
     }
 
-    private static int unique(List<Mark> nodes, String role, int window, String app) {
+    static boolean reportsFormat(String summary, String label) {
+        return !label.isBlank() && (summary.equals(label) || summary.startsWith(label + " · "));
+    }
+
+    static int unique(List<Mark> nodes, String role, int window, String app) {
         int found = -1;
         for (int i = 0; i < nodes.size(); ++i) {
             Mark mark = nodes.get(i);
@@ -66,6 +73,25 @@ final class GalleryExportSurface {
             }
         }
         return found;
+    }
+
+    static int formatAnchor(List<Mark> nodes, int window, String app, int viewport) {
+        if (viewport < 0) return -1;
+        int anchor = unique(nodes, FORMAT, window, app);
+        return anchor >= 0 && actionable(nodes.get(anchor)) && nodes.get(anchor).within(nodes.get(viewport))
+                ? anchor : -1;
+    }
+
+    static int jpegOption(List<Mark> nodes, int window, String app) {
+        // The popup's focus can transfer to a separate application window. It
+        // cannot be reused as proof of an export form or a confirmation button.
+        if (unique(nodes, OPTIONS, window, app) >= 0) return -1;
+        int item = unique(nodes, JPEG, window, app);
+        return item >= 0 && actionable(nodes.get(item)) ? item : -1;
+    }
+
+    private static boolean actionable(Mark mark) {
+        return mark.enabled && mark.clickable && mark.right > mark.left && mark.bottom > mark.top;
     }
 
     static Match match(List<Mark> nodes, int window, String app, boolean alreadyWitnessed) {
