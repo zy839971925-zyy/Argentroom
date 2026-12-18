@@ -6,5 +6,5 @@
     <string name="export_route_fast_note">Optimized film pipeline. Preview and global settings stay unchanged.</string>
     <string name="export_route_exact_note">Reference film pipeline. Usually takes longer; preview stays unchanged.</string>
     <string name="export_route_reset">Follow export settings</string>
-    <string name="export_details_note">Sharpening, frame, color, filename and metadata</string>
+    <string name="export_details_note">Sharpening, color, filename and metadata</string>
 </resources>

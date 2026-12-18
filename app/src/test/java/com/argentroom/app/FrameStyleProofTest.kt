@@ -143,6 +143,11 @@ class FrameStyleProofTest {
         }
         val label = res.getString(R.string.export_use_global_frame)
         val toggle = compose.onNodeWithText(label)
+        val frame = compose.onNodeWithTag("ar_export_frame")
+        toggle.assertDoesNotExist()
+        frame.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(res.getString(R.string.widget_advanced_hide)).assertDoesNotExist()
+        frame.performClick()
         toggle.performScrollTo().assertIsOn()
         compose.onNodeWithText(res.getString(R.string.settings_frame_sample)).assertDoesNotExist()
         val cd = res.getString(R.string.tool_export_border_preview_cd, res.getString(global.style.labelRes))
@@ -177,6 +182,9 @@ class FrameStyleProofTest {
         }
         val toggle = compose.onNodeWithText(res.getString(R.string.export_use_global_frame))
         val sample = compose.onNodeWithText(res.getString(R.string.settings_frame_sample))
+        val frame = compose.onNodeWithTag("ar_export_frame")
+        sample.assertDoesNotExist()
+        frame.performScrollTo().assertIsDisplayed().performClick()
         sample.performScrollTo().assertIsDisplayed()
         toggle.performScrollTo().assertIsOn().performClick()
         toggle.assertIsOff()
@@ -185,8 +193,11 @@ class FrameStyleProofTest {
             assertEquals(global, options.frameSpec)
             options = options.copy(format = ExportFormat.PNG16)
         }
+        frame.assertDoesNotExist()
         toggle.assertDoesNotExist()
         sample.assertDoesNotExist()
+        compose.onNodeWithText(res.getString(R.string.tool_export_border_high_bit_note))
+            .performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(FrameSpec.NONE, options.effectiveFrame())
             assertEquals(global, options.frameSpec)

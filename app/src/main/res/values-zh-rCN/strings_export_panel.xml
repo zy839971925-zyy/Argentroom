@@ -6,5 +6,5 @@
     <string name="export_route_fast_note">使用优化渲染流程，不改变预览或全局设置。</string>
     <string name="export_route_exact_note">使用参考渲染流程，通常耗时更长，不改变预览。</string>
     <string name="export_route_reset">跟随导出设置</string>
-    <string name="export_details_note">输出锐化、相框、色彩、文件名和元数据</string>
+    <string name="export_details_note">输出锐化、色彩、文件名和元数据</string>
 </resources>
