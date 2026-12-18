@@ -175,9 +175,7 @@ public final class GallerySaveUserJourney {
             awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT, true);
             awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT, true);
             awaitEditorAfterImmersiveHelp();
-            // Wait for the real Editor controls on the foreground Activity,
-            // then exercise the pointer path a user takes, not a semantic callback.
-            touchEditor(GalleryEditorTouch.TAB, "Composition tab", UI_WAIT);
+            openComposition(geometryLabel, UI_WAIT);
             touchEditor(GalleryEditorTouch.ROTATE, "Rotate 90°", UI_WAIT);
             // Do NOT wait for the new preview or close/reopen the image.
             touchEditor(GalleryEditorTouch.SAVE, "first Save", 8_000L);
@@ -422,12 +420,16 @@ public final class GallerySaveUserJourney {
     }
 
     private static final class EditorTarget {
-        final AccessibilityNodeInfo node;
+        final AccessibilityNodeInfo node, root;
         final GalleryEditorTouch.Proof proof;
+        final GalleryExportSurface.Mark compositionPanel;
 
-        EditorTarget(AccessibilityNodeInfo node, GalleryEditorTouch.Proof proof) {
+        EditorTarget(AccessibilityNodeInfo node, AccessibilityNodeInfo root, GalleryEditorTouch.Proof proof,
+                     GalleryExportSurface.Mark compositionPanel) {
             this.node = node;
+            this.root = root;
             this.proof = proof;
+            this.compositionPanel = compositionPanel;
         }
 
         boolean unchanged(EditorTarget fresh) {
@@ -492,7 +494,8 @@ public final class GallerySaveUserJourney {
             }
         }
         final AccessibilityNodeInfo node = nodes.get(marks.indexOf(proof.button));
-        return new EditorTarget(node, proof);
+        final int panel = GalleryExportSurface.unique(marks, GalleryEditorTouch.PANEL, window, APP);
+        return new EditorTarget(node, editor, proof, panel < 0 ? null : marks.get(panel));
     }
 
     private static GalleryExportSurface.Mark mark(String role, String owner, int window,
@@ -500,6 +503,65 @@ public final class GallerySaveUserJourney {
                                                    Rect r) {
         return new GalleryExportSurface.Mark(role, owner, window, visible, enabled, clickable,
                 r.left, r.top, r.right, r.bottom);
+    }
+
+    private boolean compositionVisible(EditorTarget tab, String title) {
+        if (tab.compositionPanel == null) return false;
+        List<AccessibilityNodeInfo> titles = new ArrayList<>();
+        walk(tab.root, n -> n.isVisibleToUser() && !appId(n, GalleryEditorTouch.TAB)
+                && (text(n).equals(title) || (n.isHeading() && desc(n).equals(title))), titles, 0, false);
+        int witnesses = 0;
+        for (AccessibilityNodeInfo n : new LinkedHashSet<>(titles)) {
+            Rect bounds = new Rect();
+            n.getBoundsInScreen(bounds);
+            GalleryExportSurface.Mark heading = mark("composition-heading", string(n.getPackageName()),
+                    n.getWindowId(), n.isVisibleToUser(), n.isEnabled(), n.isClickable(), bounds);
+            if (GalleryEditorTouch.compositionPanel(tab.compositionPanel, heading, tab.proof.window, APP)) {
+                witnesses++;
+            }
+        }
+        return witnesses == 1;
+    }
+
+    private void openComposition(String geometryLabel, long timeout) {
+        nextAction = "open the visible Composition panel";
+        long end = now() + timeout;
+        boolean issued = false;
+        int requestWindow = -1;
+        do {
+            acknowledgeImmersiveHelpIfPresent();
+            EditorTarget tab = editorTarget(GalleryEditorTouch.TAB);
+            if (tab != null) {
+                editorTouchDiagnostics += " selected=" + tab.node.isSelected()
+                        + " requested=" + issued + " hasCompositionViewport=" + (tab.compositionPanel != null);
+                if ((!issued || tab.proof.window.window == requestWindow) && compositionVisible(tab, geometryLabel)) {
+                    steps.add("visible Composition panel");
+                    return;
+                }
+                if (!issued && tab.node.refresh()) {
+                    EditorTarget fresh = editorTarget(GalleryEditorTouch.TAB);
+                    if (tab.unchanged(fresh)) {
+                        // The fixed capsule deliberately treats a stationary
+                        // long press differently from a tap. Two synchronous
+                        // DOWN/UP injections can create a long press on a busy
+                        // emulator. Use the app's real Android accessibility
+                        // action here, then verify what the user can see.
+                        if (compositionVisible(fresh, geometryLabel)) {
+                            steps.add("visible Composition panel");
+                            return;
+                        }
+                        check(fresh.node.performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                                "The visible Composition control refused its one accessibility click");
+                        requestWindow = fresh.proof.window.window;
+                        issued = true;
+                        nextAction = "Composition heading and scroll panel after the tab action";
+                        end = now() + 8_000L;
+                    }
+                }
+            }
+            SystemClock.sleep(65);
+        } while (now() < end);
+        throw new AssertionError("No real visible Composition panel; tab action accepted=" + issued);
     }
 
     private void touchEditor(String role, String step, long timeout) {
@@ -516,12 +578,10 @@ public final class GallerySaveUserJourney {
                 // after waiting for the ongoing preview to finish.
                 final EditorTarget verified = snapshot.node.refresh() ? editorTarget(role) : null;
                 if (snapshot.unchanged(verified)) {
-                    if (!(GalleryEditorTouch.TAB.equals(role) && verified.node.isSelected())) {
-                        check(ordinaryTouch(verified.proof.x(), verified.proof.y()),
-                                "Visible " + step + " did not accept its only physical tap");
-                        editorTouches.add(role);
-                        steps.add(step);
-                    }
+                    check(ordinaryTouch(verified.proof.x(), verified.proof.y()),
+                            "Visible " + step + " did not accept its only physical tap");
+                    editorTouches.add(role);
+                    steps.add(step);
                     return;
                 }
             } else if (GalleryEditorTouch.ROTATE.equals(role) && now() >= nextScroll && scrolls < 4

@@ -107,7 +107,15 @@ class GalleryEditorSemanticsUiTest {
         }
         val tab = compose.onNodeWithTag("ar_composition_tab")
         if (compact) tab.performScrollTo()
+        if (simple) {
+            // The wide capsule's stationary long press is a gesture, not a
+            // tap. An accepted pointer sequence must not be used as proof a
+            // panel opened; the explicit accessibility click is independent.
+            tab.assertIsDisplayed().performTouchInput { longClick() }
+            compose.onNodeWithTag("ar_composition_scroll").assertDoesNotExist()
+        }
         tab.assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithTag("ar_composition_scroll").assertIsDisplayed()
         val rotate = compose.onNodeWithTag("ar_composition_rotate")
         compose.onNodeWithTag("ar_composition_preview_pending").assertExists()
         if (compact) rotate.performScrollTo()

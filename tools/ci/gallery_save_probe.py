@@ -88,7 +88,7 @@ def check_result(transcript):
     require(len(steps) == 1, "Missing or ambiguous real user-journey attestation")
     steps = steps[0].split(", ")
     required = ("Library: Add photos", "single-photo action", "unique system-picker thumbnail",
-                "Rotate 90°", "first Save", "new export sheet with render controls",
+                "visible Composition panel", "Rotate 90°", "first Save", "new export sheet with render controls",
                 "opened export file format menu", "selected JPEG in the export form",
                 "verified JPEG on the original export sheet", "single export confirmation",
                 "decoded completed app-owned MediaStore JPEG")
@@ -97,12 +97,11 @@ def check_result(transcript):
             "Missing, repeated or out-of-order actual gallery actions")
     lesson = [i for i, step in enumerate(steps) if step.startswith("Android full-screen help acknowledged (")]
     stable = [i for i, step in enumerate(steps) if step == "editor focus stabilized after Android full-screen help"]
-    before_edit = steps.index("Composition tab") if "Composition tab" in steps else steps.index("Rotate 90°")
+    before_edit = steps.index("visible Composition panel")
     require((not lesson and not stable) or (len(lesson) == len(stable) == 1 and lesson[0] < stable[0] < before_edit),
             "Missing or misplaced editor focus stability after the Android full-screen lesson")
     touches = re.findall(r"(?m)^GALLERY_SAVE_EDITOR_TOUCHES: \[([^\r\n]*)\][ \t]*$", transcript)
-    require(touches in (["ar_composition_rotate, ar_editor_export"],
-                        ["ar_composition_tab, ar_composition_rotate, ar_editor_export"]),
+    require(touches == ["ar_composition_rotate, ar_editor_export"],
             "Missing, repeated, or out-of-order physical editor taps")
     pixels = re.findall(rf"(?m)^GALLERY_SAVE_PIXELS: {H}x{W} TL,TR,BL,BR=\[(\d{{1,3}}), (\d{{1,3}}), (\d{{1,3}}), (\d{{1,3}})\][ \t]*$",
                         transcript)

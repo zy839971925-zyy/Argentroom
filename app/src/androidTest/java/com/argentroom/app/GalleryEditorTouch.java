@@ -3,7 +3,7 @@ package com.argentroom.app;
 
 import java.util.List;
 
-/** Eligibility for physical taps on the three explicit editor controls. No default coordinates. */
+/** Eligibility for the explicit editor controls and a real Composition panel. No default coordinates. */
 final class GalleryEditorTouch {
     static final String TAB = "ar_composition_tab";
     static final String ROTATE = "ar_composition_rotate";
@@ -34,6 +34,22 @@ final class GalleryEditorTouch {
         return a == null ? b == null : b != null
                 && a.id.equals(b.id) && a.window == b.window
                 && a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+    }
+
+    static boolean compositionPanel(GalleryExportSurface.Mark scroller, GalleryExportSurface.Mark heading,
+                                    GalleryExportSurface.Mark window, String app) {
+        if (scroller == null || heading == null || !PANEL.equals(scroller.id) || !heading.visible
+                || !scroller.visible || heading.clickable || !heading.within(window) || !scroller.within(window)
+                || !GalleryExportSurface.sameWindow(window.window, heading.window, heading.owner, app)
+                || !GalleryExportSurface.sameWindow(window.window, scroller.window, scroller.owner, app)) {
+            return false;
+        }
+        // The translated heading is in the panel's fixed chrome just above
+        // its tagged scroll content; the tab label below the pane is not it.
+        long cx = (long) heading.left + heading.right;
+        long gap = (long) scroller.top - heading.bottom;
+        return cx >= 2L * scroller.left && cx < 2L * scroller.right && gap >= 0
+                && gap <= 3L * (heading.bottom - heading.top);
     }
 
     static Proof match(List<GalleryExportSurface.Mark> marks, String id, String app,

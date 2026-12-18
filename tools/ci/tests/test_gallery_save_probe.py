@@ -55,26 +55,31 @@ class SaveProbeHostTests(unittest.TestCase):
     def test_result_requires_one_complete_real_user_journey_and_independent_pixel_evidence(self):
         path = ("optional welcome guide dismissed, Library: Add photos, single-photo action, "
                 "unique system-picker thumbnail, Android full-screen help acknowledged (android/lesson IDs), "
-                "editor focus stabilized after Android full-screen help, Composition tab, Rotate 90°, "
+                "editor focus stabilized after Android full-screen help, visible Composition panel, Rotate 90°, "
                 "first Save, new export sheet with render controls, "
                 "opened export file format menu, selected JPEG in the export form, "
                 "verified JPEG on the original export sheet, single export confirmation, "
                 "decoded completed app-owned MediaStore JPEG")
         good = (f"INSTRUMENTATION_RESULT: stream=GALLERY_SAVE: [{path}]\n"
-                "GALLERY_SAVE_EDITOR_TOUCHES: [ar_composition_tab, ar_composition_rotate, ar_editor_export]\n"
+                "GALLERY_SAVE_EDITOR_TOUCHES: [ar_composition_rotate, ar_editor_export]\n"
                 "GALLERY_SAVE_PIXELS: 768x1280 TL,TR,BL,BR=[153, 32, 222, 88]\n"
                 "GALLERY_SAVE_STAGES_OBSERVED: Render | Encode JPEG\nGALLERY_SAVE_ROW: 4\n"
                 "GALLERY_SAVE_USER_JOURNEY: PASS\nINSTRUMENTATION_CODE: -1")
         self.assertEqual(p.check_result(good), "4")
         self.assertEqual(p.check_result(good.replace("INSTRUMENTATION_RESULT: stream=", "")), "4")
-        self.assertEqual(p.check_result(good.replace("ar_composition_tab, ", "")), "4")
+        self.assertEqual(p.check_result(good.replace(
+            "Android full-screen help acknowledged (android/lesson IDs), ", "").replace(
+            "editor focus stabilized after Android full-screen help, ", "")), "4")
         for bad in (
             good.replace("INSTRUMENTATION_CODE: -1", "INSTRUMENTATION_CODE: 0"),
             good.replace("GALLERY_SAVE_USER_JOURNEY", "RELEASE_CANDIDATE_INSTRUMENTATION"),
             good.replace("first Save, ", ""), good.replace("first Save", "first Save, first Save"),
             good.replace("editor focus stabilized after Android full-screen help, ", ""),
-            good.replace("editor focus stabilized after Android full-screen help, Composition tab",
-                         "Composition tab, editor focus stabilized after Android full-screen help"),
+            good.replace("editor focus stabilized after Android full-screen help, visible Composition panel",
+                         "visible Composition panel, editor focus stabilized after Android full-screen help"),
+            good.replace("visible Composition panel, ", ""),
+            good.replace("visible Composition panel", "Composition tab action accepted"),
+            good.replace("[ar_composition_rotate", "[ar_composition_tab, ar_composition_rotate"),
             good.replace("new export sheet with render controls, ", ""),
             good.replace("opened export file format menu, ", ""),
             good.replace("selected JPEG in the export form, ", ""),
@@ -183,6 +188,17 @@ class EditorTouchProbe {
         check(expected.unchanged(report(ROTATE,rotate,composition),true));
         check(!expected.unchanged(report(ROTATE,rotate,composition),false));
         check(report(SAVE,save).y() == 218 && report(TAB,tab).y() == 2295);
+        Mark heading = mark("composition-heading",APP,WINDOW,true,true,false,74,1329,297,1376);
+        check(compositionPanel(composition,heading,viewport,APP));
+        check(!compositionPanel(null,heading,viewport,APP));
+        check(!compositionPanel(composition,tab,viewport,APP)); // text from the control itself is not the panel
+        check(!compositionPanel(composition,mark("composition-heading",APP,13,true,true,false,
+              74,1329,297,1376),viewport,APP)); // different window
+        check(!compositionPanel(composition,mark("composition-heading",APP,WINDOW,false,true,false,
+              74,1329,297,1376),viewport,APP)); // hidden content
+        check(!compositionPanel(composition,mark("composition-heading",APP,WINDOW,true,true,false,
+              74,300,297,347),viewport,APP)); // unrelated title outside the panel chrome
+
         check(report(ROTATE,rotate) == null); // viewport evidence missing
         check(report(ROTATE,mark(ROTATE,"private",WINDOW,true,true,true,121,1787,394,1967),composition) == null);
         check(report(ROTATE,mark(ROTATE,APP,12,true,true,true,121,1787,394,1967),composition) == null);
