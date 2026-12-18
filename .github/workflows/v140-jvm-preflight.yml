@@ -1,0 +1,59 @@
+# Temporary verification branch only; do not merge this workflow into main.
+name: Argentroom v1.3.10 JVM and lint preflight
+on:
+  push:
+    branches: ["validation/v140-frame-locale"]
+permissions:
+  contents: read
+jobs:
+  release-jvm:
+    if: github.repository == 'zy839971925-zyy/Argentroom'
+    name: Exact release JVM tests and lint, no signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      JOBS: "2"
+      SPK_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the reviewed app tree
+        env:
+          CANDIDATE: 475751d6cc8859dec457aacda320896c3802a737
+          CANDIDATE_TREE: 874eae4a021adaee9c240e3c517a0d1513f38bb6
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+          test "$(git rev-parse "$CANDIDATE^{tree}")" = "$CANDIDATE_TREE"
+          test "$(git diff --name-only "$CANDIDATE" HEAD)" = ".github/workflows/v140-jvm-preflight.yml"
+          echo "Validating app tree $CANDIDATE_TREE from $CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Install the release tools
+        run: sdkmanager --install "platforms;android-37.0" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+      - name: Verify the same Gradle wrapper
+        run: |
+          set -euo pipefail
+          echo "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar" \
+            | sha256sum -c -
+          grep -Fx "distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14" gradle/wrapper/gradle-wrapper.properties
+      - name: Run the official release JVM and lint commands
+        run: |
+          set -euo pipefail
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github \
+            :app:testReleaseUnitTest \
+            :lib:libraw:testReleaseUnitTest \
+            :engine:spektra-core:testReleaseUnitTest \
+            :lib:pngwriter:testReleaseUnitTest \
+            :lib:tiffwriter:testReleaseUnitTest \
+            :app:lintRelease \
+            --stacktrace
+          echo "JVM tests and lint succeeded. No APK was signed or published." >> "$GITHUB_STEP_SUMMARY"
