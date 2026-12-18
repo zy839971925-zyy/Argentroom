@@ -15,6 +15,7 @@ PROCESS_INDEX = {
 SCOPES = {
     "com.argentroom.app": "target",
     "com.android.systemui": "system-ui",
+    "com.google.android.googlesdksetup": "sdk-setup",
     "system_server": "system-server",
 }
 SIGNALS = {
@@ -27,6 +28,7 @@ SIGNALS = {
     "Application Not Responding: com.argentroom.app": "target-anr",
     "Application Error: com.android.systemui": "system-ui-error",
     "Application Not Responding: com.android.systemui": "system-ui-anr",
+    "Application Not Responding: com.google.android.googlesdksetup": "sdk-setup-anr",
     "com.argentroom.app/com.argentroom.app.MainActivity": "target-main",
     "com.argentroom.app/.MainActivity": "target-main",
 }
