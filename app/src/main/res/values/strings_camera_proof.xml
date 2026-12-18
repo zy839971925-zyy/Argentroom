@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_export_border_camera_proof">Camera data print</string>
+    <string name="frame_camera_proof_note">White footer with the camera and exposure data from this shot. It does not change your film or colors.</string>
+    <string name="frame_edge_capture_data_requires_rebate">To print a separate data line, enable the film edge and date exposure, choose a non-panoramic format and use the LCD or dot date style.</string>
+    <string name="frame_edge_capture_data_missing">This photo has no readable shooting settings. No data line will be printed.</string>
+</resources>

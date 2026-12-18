@@ -14,6 +14,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.camera.SpCameraStorage
+import com.argentroom.app.camera.SpCaptureShotExif
 
 /**
  * Comprehensive list of standard ExifInterface TAG_* attributes copied verbatim from the
@@ -167,12 +168,24 @@ internal fun readExportSourceExif(
         OutputEncoder.ANDROID_BITMAP_PNG, OutputEncoder.ANDROID_BITMAP_JPEG -> true
         OutputEncoder.NATIVE_PNG16, OutputEncoder.NATIVE_TIFF_UINT16, OutputEncoder.NATIVE_TIFF_FLOAT32 -> false
     }
-    val captionUsesTags = when (effectiveFrame.look.caption) {
+    val captionUsesTags = when (effectiveFrame.captionLook.caption) {
         CaptionKind.DATE, CaptionKind.SHOT_INFO -> true
         CaptionKind.NONE, CaptionKind.CUSTOM, CaptionKind.FILM_STOCK -> false
     }
     if (!descriptor.metadata.copySourceExif && !(paintsFrame && captionUsesTags)) return SourceExif(emptyMap())
     return readSourceExif(ctx, sourceUri, keepGps)
+}
+
+/** A content digest attests to the selected pixels, not the grants to a provider's
+ * alternate URI or the continuing presence of a private RAW metadata sidecar. Never
+ * replay already-encoded files with stale EXIF in these cases. The float render cache
+ * has a different contract and remains available. */
+internal fun usesExternalShotExif(
+    ctx: Context, uri: Uri?, descriptor: OutputDescriptor, frame: FrameSpec,
+): Boolean {
+    if (uri == null || !(descriptor.metadata.copySourceExif || frame.captionLook.caption == CaptionKind.SHOT_INFO))
+        return false
+    return SpCameraStorage.isDng(ctx, uri) || SharedSourceCopies.isCopy(ctx, uri.toString())
 }
 
 /**
@@ -202,7 +215,7 @@ fun readSourceExif(ctx: Context, sourceUri: Uri?, keepGps: Boolean = false): Sou
         } ?: SourceExif(emptyMap())
     fun readFrom(uri: Uri): SourceExif =
         runCatching { readFromOrThrow(uri) }.getOrDefault(SourceExif(emptyMap()))
-    val source = if (!keepGps) readFrom(sourceUri) else {
+    val rawSource = if (!keepGps) readFrom(sourceUri) else {
         // A shared photo's working copy (#508) was read through a location-redacted stream; its
         // original, while still granted, is where the GPS lives.
         val metadataUri = SharedSourceCopies.originOf(sourceUri) ?: sourceUri
@@ -211,6 +224,7 @@ fun readSourceExif(ctx: Context, sourceUri: Uri?, keepGps: Boolean = false): Sou
             runCatching { readFromOrThrow(originalUri) }.getOrElse { readFrom(sourceUri) }
         }
     }
+    val source = SourceExif(withSourceShotExif(ctx, sourceUri, rawSource.tags))
     val shutter = SpCameraStorage.shutterDate(ctx, sourceUri) ?: return source
     val dateTags = listOf(ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED, ExifInterface.TAG_DATETIME)
     // Older CameraX DNGs can contain the first shot's DateTime. A retained RAW original has
@@ -225,6 +239,20 @@ fun readSourceExif(ctx: Context, sourceUri: Uri?, keepGps: Boolean = false): Sou
         ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_DIGITIZED,
     ))
     return SourceExif(tags)
+}
+
+/** Read only this original's shot parameters when its current representation lacks them.
+ * The exact original behind a shared content URI is known only while its grant lives.
+ * A private copy normally already contains all non-location EXIF, so don't reopen the
+ * provider unless there are missing fields and we actually have that original URI. */
+internal fun withSourceShotExif(ctx: Context, uri: Uri, tags: Map<String, String>): Map<String, String> {
+    val camera = SpCaptureShotExif.resolve(ctx, uri, tags)
+    val origin = SharedSourceCopies.originOf(uri)?.takeUnless { it == uri } ?: return camera
+    if (ShotExif.complete(camera)) return camera
+    val original = runCatching { ctx.contentResolver.openInputStream(origin)?.use {
+        ShotExif.read(ExifInterface(it))
+    } }.getOrNull().orEmpty()
+    return ShotExif.fill(camera, original)
 }
 
 /**

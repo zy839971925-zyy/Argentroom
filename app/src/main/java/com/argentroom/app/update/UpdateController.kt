@@ -1,29 +1,10 @@
 /*
- * Argentroom for Android — update check + "What's new" state machine. GPLv3.
- * Film modeling powered by spektrafilm.
- *
- * One state holder for the whole update flow, used by the launch-time auto check and by
- * Settings' "Check for updates":
- *
- *   check -> newer release? -> "What's new" dialog (release notes)
- *         -> Update: download -> verify (UpdateVerifier) -> system install confirmation
- *         -> Later / Skip this version / Open release page
- *
- * The auto check runs at most once a day, never re-prompts for a version the user chose
- * to skip, and can be switched off in Settings. A copy installed by Google Play is never
- * auto-checked or self-updated (Play policy); a manual check there only links to the
- * release page.
- *
- * [UpdateController] holds the logic against two small seams ([UpdateBackend],
- * [UpdatePrefs]) so it runs on the plain JVM in tests; [UpdateViewModel] owns one for
- * the activity.
+ * Argentroom — optional, direct-GitHub release updates. GPL-3.0-only.
+ * State transitions run on the activity's main scope; network, APK verification and cache
+ * I/O stay off it. No automatic transition can reach the installer or source-permission UI.
  */
 package com.argentroom.app.update
 
-import com.argentroom.app.editor.*
-import com.argentroom.app.library.*
-import com.argentroom.app.look.*
-import com.argentroom.app.render.*
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -35,246 +16,288 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class UpdateStatus { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, FAILED }
-
 internal enum class UpdateProblem { DOWNLOAD_FAILED, SIGNER_MISMATCH, VERIFY_FAILED, INSTALL_FAILED }
-
 internal sealed interface UpdateStage {
     data object Offer : UpdateStage
-    /** [fraction] in 0..1. */
     data class Downloading(val fraction: Float) : UpdateStage
     data object Verifying : UpdateStage
-    /** Handed to the system installer; waiting for the user to confirm there. */
+    data object Ready : UpdateStage
+    data object NeedsPermission : UpdateStage
     data object Installing : UpdateStage
     data class Failed(val problem: UpdateProblem) : UpdateStage
 }
 
 internal data class UpdateOffer(
-    val info: UpdateInfo,
-    val stage: UpdateStage = UpdateStage.Offer,
-    /** False when the release has no APK, or Play installed this copy: link out instead. */
-    val canInstallInApp: Boolean,
+    val info: UpdateInfo, val stage: UpdateStage = UpdateStage.Offer, val canInstallInApp: Boolean,
 )
 
 internal data class UpdateUiState(
-    val autoCheck: Boolean = true,
-    val status: UpdateStatus = UpdateStatus.IDLE,
-    val currentVersion: String? = null,
-    val latestTag: String? = null,
-    /** Non-null while the "What's new" dialog is showing. */
-    val offer: UpdateOffer? = null,
+    val enabled: Boolean = false, val autoCheck: Boolean = false, val autoDownload: Boolean = false,
+    val status: UpdateStatus = UpdateStatus.IDLE, val currentVersion: String? = null,
+    val latestTag: String? = null, val offer: UpdateOffer? = null,
+    val notice: String? = null, val ready: Boolean = false,
 )
 
 internal sealed interface UpdateAction {
-    /** Launch-time check; a no-op unless enabled and due. */
     data object AutoCheck : UpdateAction
-    /** Settings button; always checks and always shows a newer release. */
     data object CheckNow : UpdateAction
     data class SetAutoCheck(val enabled: Boolean) : UpdateAction
-    /** Re-open the dialog for a release already found (Settings status row). */
+    data class SetAutoDownload(val enabled: Boolean) : UpdateAction
     data object ShowOffer : UpdateAction
+    data object NoticeShown : UpdateAction
     data object Install : UpdateAction
+    data object OpenInstallSettings : UpdateAction
     data object OpenReleasePage : UpdateAction
     data object Later : UpdateAction
     data object SkipVersion : UpdateAction
 }
 
+/** Small non-sensitive resume record, never a path, URL or executable instruction. */
+internal data class PreparedRelease(val tag: String, val size: Long, val sha: String) {
+    fun info(current: String): UpdateInfo? {
+        if (!AppUpdater.validTag(tag) || !AppUpdater.isNewer(current, tag)) return null
+        val asset = ApkAsset(AppUpdater.apkName(tag), AppUpdater.apkDownloadUrl(tag), size, sha)
+        if (!UpdateDownloadPolicy.isAllowedStart(asset, tag)) return null
+        return UpdateInfo(tag, current, com.argentroom.app.settings.Links.RELEASES + "/tag/" + tag,
+            true, apk = asset)
+    }
+}
+
 internal interface UpdatePrefs {
     var autoCheck: Boolean
+    var autoDownload: Boolean
     var lastAutoCheckMillis: Long
+    var lastAttemptMillis: Long
     var skippedTag: String?
+    var prepared: PreparedRelease?
 }
 
 internal interface UpdateBackend {
     fun currentVersion(): String?
-    /** False for a Play-installed copy. */
     fun canSelfUpdate(): Boolean
     suspend fun fetchLatest(currentVersion: String): UpdateInfo?
-    suspend fun download(tag: String, asset: ApkAsset, onProgress: (Long) -> Unit): DownloadResult
+    suspend fun cached(tag: String, asset: ApkAsset): File?
+    suspend fun download(tag: String, asset: ApkAsset, unmetered: Boolean, onProgress: (Long) -> Unit): DownloadResult
     suspend fun verify(apk: File, tag: String): VerifyFailure?
+    fun canRequestInstall(): Boolean
+    fun openInstallSettings(): Boolean
     suspend fun install(apk: File): Boolean
     fun openRelease(info: UpdateInfo)
-    fun clearDownloads()
+    suspend fun clearDownloads()
     val installEvents: StateFlow<InstallEvent?>
     fun consumeInstallEvent()
 }
 
 internal object UpdateCheckPolicy {
     const val AUTO_INTERVAL_MS = 24L * 60 * 60 * 1000
-
-    /** Due when enabled and a day has passed (or the clock went backwards). */
+    const val RETRY_MS = 30L * 60 * 1000
+    fun due(now: Long, last: Long, interval: Long) =
+        last <= 0L || now < last || now - last >= interval
     fun autoCheckDue(enabled: Boolean, nowMillis: Long, lastMillis: Long): Boolean =
-        enabled && (lastMillis <= 0L || nowMillis < lastMillis || nowMillis - lastMillis >= AUTO_INTERVAL_MS)
-
-    /** An automatic check prompts only for a newer release the user has not skipped. */
-    fun autoPrompts(info: UpdateInfo, skippedTag: String?): Boolean =
-        info.isNewer && info.latestTag != skippedTag
+        enabled && due(nowMillis, lastMillis, AUTO_INTERVAL_MS)
 }
 
 internal class UpdateController(
-    private val scope: CoroutineScope,
-    private val backend: UpdateBackend,
-    private val prefs: UpdatePrefs,
+    private val scope: CoroutineScope, private val backend: UpdateBackend, private val prefs: UpdatePrefs,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private val _state = MutableStateFlow(
-        UpdateUiState(autoCheck = prefs.autoCheck, currentVersion = backend.currentVersion()),
-    )
-    val state: StateFlow<UpdateUiState> = _state.asStateFlow()
-
-    private var checkJob: Job? = null
-    private var installJob: Job? = null
-    /** Last newer release found, so Settings can re-open the dialog without a new request. */
+    private val _state = MutableStateFlow(UpdateUiState(enabled = backend.canSelfUpdate(),
+        currentVersion = backend.currentVersion(), autoCheck = prefs.autoCheck, autoDownload = prefs.autoDownload))
+    val state = _state.asStateFlow()
     private var latest: UpdateInfo? = null
+    private var stage: UpdateStage = UpdateStage.Offer
+    private var checkJob: Job? = null
+    private var transfer: Job? = null
+    private var automaticTransfer = false
+    private var automaticCheck = false
+    private var restoreAttempted = false
+    @Volatile private var epoch = 0L
+    private var cleanup: Job? = null
+    private var lastPrepareAttempt = 0L
 
     init {
-        // A new controller means a new activity host: no download is in flight, so anything
-        // left in the download directory (an installed update, an abandoned one) is garbage.
-        backend.clearDownloads()
         scope.launch {
-            backend.installEvents.filterNotNull().collect { event ->
+            backend.installEvents.filterNotNull().collect {
                 backend.consumeInstallEvent()
-                setStage(
-                    when (event) {
-                        InstallEvent.Cancelled -> UpdateStage.Offer
-                        is InstallEvent.Failed -> UpdateStage.Failed(UpdateProblem.INSTALL_FAILED)
-                    },
-                )
+                if (stage == UpdateStage.Installing) setStage(if (it == InstallEvent.Cancelled) UpdateStage.Ready
+                    else UpdateStage.Failed(UpdateProblem.INSTALL_FAILED))
             }
         }
     }
 
     fun onAction(action: UpdateAction) {
+        if (!_state.value.enabled) return
         when (action) {
-            UpdateAction.AutoCheck -> autoCheck()
+            UpdateAction.AutoCheck -> {
+                if (stage == UpdateStage.NeedsPermission && backend.canRequestInstall()) setStage(UpdateStage.Ready)
+                check(manual = false)
+            }
             UpdateAction.CheckNow -> check(manual = true)
             is UpdateAction.SetAutoCheck -> {
                 prefs.autoCheck = action.enabled
-                _state.update { it.copy(autoCheck = action.enabled) }
+                if (!action.enabled) {
+                    prefs.autoDownload = false
+                    if (automaticCheck) { checkJob?.cancel(); checkJob = null }
+                    if (automaticTransfer) stopTransfer()
+                    _state.update { it.copy(notice = null, status = if (it.status == UpdateStatus.CHECKING)
+                        (if (latest == null) UpdateStatus.IDLE else UpdateStatus.AVAILABLE) else it.status) }
+                }
+                syncPrefs()
+                if (action.enabled) check(manual = false)
             }
-            UpdateAction.ShowOffer -> latest?.let { showOffer(it) }
-            UpdateAction.Install -> install()
-            UpdateAction.OpenReleasePage -> {
-                _state.value.offer?.info?.let(backend::openRelease)
-                dismiss()
+            is UpdateAction.SetAutoDownload -> {
+                prefs.autoDownload = action.enabled && prefs.autoCheck
+                if (automaticTransfer && !prefs.autoDownload) stopTransfer()
+                syncPrefs()
+                if (prefs.autoDownload) maybePrepare(force = true)
             }
-            UpdateAction.Later -> dismiss()
-            UpdateAction.SkipVersion -> {
-                _state.value.offer?.info?.let { prefs.skippedTag = it.latestTag }
-                dismiss()
+            UpdateAction.ShowOffer -> latest?.let { info ->
+                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, info.apk != null)) }
             }
+            UpdateAction.NoticeShown -> _state.update { it.copy(notice = null) }
+            UpdateAction.Install -> if (_state.value.offer != null && stage != UpdateStage.Installing) transfer(user = true)
+            UpdateAction.OpenInstallSettings -> if (_state.value.offer != null && stage == UpdateStage.NeedsPermission) {
+                if (backend.canRequestInstall()) setStage(UpdateStage.Ready)
+                else if (!backend.openInstallSettings()) setStage(UpdateStage.Failed(UpdateProblem.INSTALL_FAILED))
+            }
+            UpdateAction.OpenReleasePage -> { _state.value.offer?.info?.let(backend::openRelease); dismiss(false) }
+            UpdateAction.Later -> dismiss(false)
+            UpdateAction.SkipVersion -> dismiss(true)
         }
     }
 
-    private fun autoCheck() {
-        if (checkJob?.isActive == true || _state.value.offer != null) return
-        // Play updates its own installs; the app must not nag a Play user toward GitHub.
-        if (!backend.canSelfUpdate()) return
-        // Argentroom is an unofficial derivative under the same package id: the upstream
-        // Argentroom release feed is not this app's, so it never checks on its own (a manual
-        // check from Settings still works and the user decides).
-        if (ARGENTROOM_DERIVATIVE) return
-        val now = clock()
-        if (!UpdateCheckPolicy.autoCheckDue(prefs.autoCheck, now, prefs.lastAutoCheckMillis)) return
-        prefs.lastAutoCheckMillis = now
-        check(manual = false)
+    private fun syncPrefs() {
+        _state.update { it.copy(autoCheck = prefs.autoCheck, autoDownload = prefs.autoDownload) }
+    }
+    private fun clearFiles() {
+        prefs.prepared = null
+        val previous = cleanup
+        cleanup = scope.launch { previous?.join(); backend.clearDownloads() }
     }
 
     private fun check(manual: Boolean) {
-        if (checkJob?.isActive == true || installJob?.isActive == true) return
-        val current = backend.currentVersion()
-        if (current == null) {
-            _state.update { it.copy(status = UpdateStatus.FAILED) }
-            return
-        }
-        _state.update { it.copy(status = UpdateStatus.CHECKING) }
+        if (checkJob?.isActive == true || transfer?.isActive == true || stage == UpdateStage.Installing) return
+        val current = _state.value.currentVersion ?: return
+        val now = clock()
+        val shouldFetch = manual || (_state.value.offer == null && prefs.autoCheck &&
+            UpdateCheckPolicy.autoCheckDue(true, now, prefs.lastAutoCheckMillis) &&
+            UpdateCheckPolicy.due(now, prefs.lastAttemptMillis, UpdateCheckPolicy.RETRY_MS))
+        if (!shouldFetch && restoreAttempted) { maybePrepare(); return }
+        automaticCheck = !manual
         checkJob = scope.launch {
+            cleanup?.join()
+            if (!restoreAttempted) {
+                restoreAttempted = true
+                val saved = prefs.prepared
+                val info = saved?.info(current)
+                // Restore from app-private storage only. Never fetch bytes merely to rebuild UI.
+                if (info != null && info.latestTag != prefs.skippedTag && info.apk != null &&
+                    backend.cached(info.latestTag, info.apk) != null) {
+                    remember(info)
+                    setStage(UpdateStage.Ready)
+                    if (prefs.autoCheck) _state.update { it.copy(notice = info.latestTag) }
+                } else if (saved != null) { clearFiles(); cleanup?.join() }
+            }
+            if (!shouldFetch) { maybePrepare(); return@launch }
+            if (!manual) prefs.lastAttemptMillis = now
+            _state.update { it.copy(status = UpdateStatus.CHECKING) }
             val info = backend.fetchLatest(current)
-            when {
-                info == null -> _state.update { it.copy(status = UpdateStatus.FAILED) }
-                !info.isNewer -> {
-                    latest = null
-                    _state.update {
-                        it.copy(status = UpdateStatus.UP_TO_DATE, latestTag = info.latestTag)
-                    }
-                }
-                else -> {
-                    latest = info
-                    _state.update {
-                        it.copy(status = UpdateStatus.AVAILABLE, latestTag = info.latestTag)
-                    }
-                    if (manual || UpdateCheckPolicy.autoPrompts(info, prefs.skippedTag)) showOffer(info)
-                }
+            if (info == null) {
+                _state.update { it.copy(status = if (latest != null) UpdateStatus.AVAILABLE
+                    else if (manual) UpdateStatus.FAILED else UpdateStatus.IDLE) }
+                if (manual && latest != null) onAction(UpdateAction.ShowOffer)
+                return@launch
+            }
+            prefs.lastAutoCheckMillis = now
+            if (!info.isNewer) {
+                latest = null; setStage(UpdateStage.Offer); clearFiles()
+                _state.update { it.copy(status = UpdateStatus.UP_TO_DATE, offer = null,
+                    latestTag = info.latestTag, notice = null) }
+                return@launch
+            }
+            if (latest?.latestTag != info.latestTag || latest?.apk != info.apk) {
+                setStage(UpdateStage.Offer)
+                if (prefs.prepared != null) { clearFiles(); cleanup?.join() }
+            }
+            remember(info)
+            if (manual) onAction(UpdateAction.ShowOffer)
+            else if (info.latestTag != prefs.skippedTag) {
+                _state.update { it.copy(notice = info.latestTag) }; maybePrepare()
             }
         }
     }
-
-    private fun showOffer(info: UpdateInfo) {
-        if (_state.value.offer != null) return
-        _state.update {
-            it.copy(
-                offer = UpdateOffer(
-                    info = info,
-                    canInstallInApp = info.apk != null && backend.canSelfUpdate(),
-                ),
-            )
-        }
+    private fun remember(info: UpdateInfo) {
+        latest = info
+        _state.update { it.copy(status = UpdateStatus.AVAILABLE, latestTag = info.latestTag,
+            offer = it.offer?.let { UpdateOffer(info, stage, info.apk != null) }) }
     }
-
-    private fun install() {
-        val offer = _state.value.offer ?: return
-        val asset = offer.info.apk
-        if (!offer.canInstallInApp || asset == null || installJob?.isActive == true) return
-        if (offer.stage is UpdateStage.Installing) return
-        val tag = offer.info.latestTag
-        setStage(UpdateStage.Downloading(0f))
-        installJob = scope.launch {
-            val download = backend.download(tag, asset) { done ->
-                val fraction = (done.toDouble() / asset.sizeBytes).toFloat().coerceIn(0f, 1f)
-                val stage = _state.value.offer?.stage
-                // Throttle to whole percents so a 21 MB download is ~100 state updates.
-                if (stage is UpdateStage.Downloading && (fraction * 100).toInt() != (stage.fraction * 100).toInt()) {
-                    setStage(UpdateStage.Downloading(fraction))
-                }
-            }
-            val file = (download as? DownloadResult.Ok)?.file
+    private fun maybePrepare(force: Boolean = false) {
+        if (!prefs.autoCheck || !prefs.autoDownload || latest?.latestTag == prefs.skippedTag ||
+            stage != UpdateStage.Offer || _state.value.offer != null) return
+        val now = clock()
+        if (!force && !UpdateCheckPolicy.due(now, lastPrepareAttempt, UpdateCheckPolicy.RETRY_MS)) return
+        if (latest?.apk == null) return
+        lastPrepareAttempt = now
+        transfer(user = false)
+    }
+    private fun transfer(user: Boolean) {
+        val info = latest ?: return
+        val asset = info.apk ?: return
+        if (!UpdateDownloadPolicy.isAllowedStart(asset, info.latestTag)) return
+        if (transfer?.isActive == true || stage == UpdateStage.Installing) return
+        automaticTransfer = !user
+        val ticket = ++epoch
+        setStage(UpdateStage.Verifying)
+        transfer = scope.launch {
+            cleanup?.join()
+            var file = backend.cached(info.latestTag, asset)
             if (file == null) {
-                setStage(UpdateStage.Failed(UpdateProblem.DOWNLOAD_FAILED))
+                setStage(UpdateStage.Downloading(0f))
+                val result = backend.download(info.latestTag, asset, unmetered = !user) { bytes ->
+                    // Runs on I/O; snapshots are atomic and old/cancelled callbacks cannot alter a new job.
+                    val fraction = (bytes.toDouble() / asset.sizeBytes).toFloat().coerceIn(0f, 1f)
+                    _state.update { ui -> val old = ui.offer
+                        if (ticket == epoch && old?.stage is UpdateStage.Downloading &&
+                            (old.stage.fraction * 100).toInt() != (fraction * 100).toInt())
+                            ui.copy(offer = old.copy(stage = UpdateStage.Downloading(fraction))) else ui }
+                }
+                file = (result as? DownloadResult.Ok)?.file
+            }
+            if (ticket != epoch) return@launch
+            if (file == null) {
+                setStage(if (user) UpdateStage.Failed(UpdateProblem.DOWNLOAD_FAILED) else UpdateStage.Offer)
                 return@launch
             }
             setStage(UpdateStage.Verifying)
-            when (backend.verify(file, tag)) {
-                null -> Unit
-                VerifyFailure.WRONG_SIGNER -> {
-                    backend.clearDownloads()
-                    setStage(UpdateStage.Failed(UpdateProblem.SIGNER_MISMATCH))
-                    return@launch
-                }
-                else -> {
-                    backend.clearDownloads()
-                    setStage(UpdateStage.Failed(UpdateProblem.VERIFY_FAILED))
-                    return@launch
-                }
+            val failure = backend.verify(file, info.latestTag)
+            if (ticket != epoch) return@launch
+            if (failure != null) {
+                clearFiles()
+                setStage(UpdateStage.Failed(if (failure == VerifyFailure.WRONG_SIGNER) UpdateProblem.SIGNER_MISMATCH
+                    else UpdateProblem.VERIFY_FAILED)); return@launch
             }
+            prefs.prepared = PreparedRelease(info.latestTag, asset.sizeBytes, requireNotNull(asset.sha256))
+            if (!user) { setStage(UpdateStage.Ready); return@launch }
+            if (!backend.canRequestInstall()) { setStage(UpdateStage.NeedsPermission); return@launch }
             setStage(UpdateStage.Installing)
-            if (!backend.install(file)) setStage(UpdateStage.Failed(UpdateProblem.INSTALL_FAILED))
+            if (!backend.install(file)) setStage(if (!backend.canRequestInstall()) UpdateStage.NeedsPermission
+                else UpdateStage.Failed(UpdateProblem.INSTALL_FAILED))
         }
     }
-
-    private fun dismiss() {
-        installJob?.cancel()
-        installJob = null
-        // A download in flight is cancelled; whatever was written is removed. An APK already
-        // handed to the installer stays readable until the session copied it (it already has).
-        backend.clearDownloads()
-        _state.update { it.copy(offer = null) }
+    private fun setStage(value: UpdateStage) {
+        stage = value
+        _state.update { it.copy(ready = value == UpdateStage.Ready,
+            offer = it.offer?.copy(stage = value)) }
     }
-
-    private fun setStage(stage: UpdateStage) {
-        _state.update { state -> state.copy(offer = state.offer?.copy(stage = stage)) }
+    private fun stopTransfer() {
+        val incomplete = transfer?.isActive == true && prefs.prepared == null
+        epoch++; transfer?.cancel(); transfer = null; automaticTransfer = false
+        if (incomplete) clearFiles()
+        setStage(if (prefs.prepared == null) UpdateStage.Offer else UpdateStage.Ready)
+    }
+    private fun dismiss(skip: Boolean) {
+        if (skip) { prefs.skippedTag = latest?.latestTag; stopTransfer(); clearFiles(); setStage(UpdateStage.Offer) }
+        else if (stage != UpdateStage.Installing && transfer?.isActive == true) stopTransfer()
+        _state.update { it.copy(notice = null, offer = null) }
     }
 }
-
-
-
-/** Unofficial derivative build (Argentroom): no automatic upstream update offers. */
-internal const val ARGENTROOM_DERIVATIVE = true

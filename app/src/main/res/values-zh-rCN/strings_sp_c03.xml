@@ -23,7 +23,7 @@
     <string name="sp_filter_w25">25号 · 红</string>
     <string name="sp_filter_w47">47号 · 蓝</string>
     <string name="sp_filter_w58">58号 · 绿</string>
-    <string name="sp_help_camera_tone">在光线到达胶片之前塑形：高光、阴影调整各自区域，白色、黑色色阶移动两端。作用在曝光上，仍由胶片自然过渡。</string>
+    <string name="sp_help_camera_tone">高光、阴影在胶片曝光前调整亮部或暗部，中灰保持不动。死黑、过曝的纯白可能变化很小；要移动两端，请用「白色」「黑色」色阶。点数值可精确到 1。</string>
     <string name="sp_help_colour_filter">镜头前的柯达 Wratten 滤镜，改变各颜色对胶片的曝光；滤镜系数已自动补偿。</string>
     <!-- Silverphase 第二批：抗光晕预设、测光意图、数字中间片。 -->
     <string name="sp_halation_high">高</string>

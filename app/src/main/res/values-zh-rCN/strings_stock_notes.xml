@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stock_note_action">了解%1$s</string>
+    <string name="stock_note_heading">材料手记</string>
+    <string name="stock_note_origin">历史材料 · 本品为数码模拟</string>
+    <string name="stock_note_family">系列史料 · 未单独核实此具体版本</string>
+    <string name="stock_note_process">曝光与冲洗研究 · 并非另一款乳剂</string>
+    <string name="stock_note_variant">目录变体 · 并非独立上市的产品</string>
+    <string name="stock_note_lab">Film Lab 实验 · 非厂方认证的复刻</string>
+    <string name="stock_note_source">资料出处</string>
+    <string name="stock_note_open">在浏览器中查看资料</string>
+    <string name="stock_note_unavailable">此材料暂无可核实的历史资料。</string>
+    <string name="stock_note_loading">正在打开离线材料手记…</string>
+    <string name="stock_note_close">关闭</string>
+    <string name="stock_note_cannot_open">没有可用浏览器，可复制下方的资料地址。</string>
+</resources>

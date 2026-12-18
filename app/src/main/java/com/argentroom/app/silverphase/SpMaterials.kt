@@ -205,25 +205,14 @@ internal object SpCovers {
 
 @Composable
 internal fun SpCover(asset: String?, fallback: SpGlyph, modifier: Modifier, reqWidth: androidx.compose.ui.unit.Dp = 112.dp) {
-    if (asset == LC_ART) {
-        SpLcArtwork(modifier)
-        return
-    }
-    if (asset != null && asset.startsWith(BOX_ART)) {
-        SpBoxArtwork(asset.removePrefix(BOX_ART), modifier)
-        return
-    }
-    if (asset != null && asset.startsWith(LAB_ART)) {
-        SpLabArtwork(asset.removePrefix(LAB_ART), modifier)
-        return
-    }
+    val bitmapAsset = asset?.let(::spCoverBitmapAsset)
     val ctx = LocalContext.current.applicationContext
     val reqPx = with(androidx.compose.ui.platform.LocalDensity.current) { reqWidth.roundToPx() }
-    val request = asset?.let { spCoverKey(it, reqPx) }
+    val request = bitmapAsset?.let { spCoverKey(it, reqPx) }
     val bitmap = rememberSpLoadedValue(
         request,
-        cached = { asset?.let { SpCovers.cached(it, reqPx) } },
-        load = { asset?.let { SpCovers.load(ctx, it, reqPx) } },
+        cached = { bitmapAsset?.let { SpCovers.cached(it, reqPx) } },
+        load = { bitmapAsset?.let { SpCovers.load(ctx, it, reqPx) } },
     )
     Box(modifier.background(SpStyle.well), contentAlignment = Alignment.Center) {
         if (bitmap == null) SpGlyphIcon(fallback, SpStyle.primary, Modifier.size(SpDesign.glyphSize))

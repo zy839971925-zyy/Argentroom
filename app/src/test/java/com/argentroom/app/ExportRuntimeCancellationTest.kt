@@ -238,7 +238,11 @@ class ExportRuntimeCancellationTest {
                     kotlinx.coroutines.yield()
                 }
             }
+            // This path reuses a cached JPEG, so it goes straight into the real
+            // gallery transaction. It must not imply that encoding is happening.
+            assertEquals(ActiveExportStage(run, ExportStage.PUBLISH), runtime.activeStage.value)
             assertTrue(runtime.cancel(run))
+            assertEquals(ActiveExportStage(run, ExportStage.PUBLISH, cancellationRequested = true), runtime.activeStage.value)
             // The Job is now !isActive. Its in-flight provider still owns the generation.
             assertNull(runtime.launch(app, format, System.currentTimeMillis()) {
                 error("a replacement must not start during cleanup")
@@ -250,6 +254,7 @@ class ExportRuntimeCancellationTest {
         }
         withTimeout(10_000) { runtime.state.first { it is ExportRuntimeState.Finished } }
         val outcome = runtime.claimFinished(run)
+        assertNull(runtime.activeStage.value)
         assertNull(runtime.claimFinished(run))
         assertFalse(runtime.cancel(run))
         assertTrue(SharedPreferencesPendingExportJournal(app).tokens().isEmpty())

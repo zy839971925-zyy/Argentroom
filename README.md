@@ -22,7 +22,7 @@ Choose a film before taking the picture. The camera keeps the negative and a pri
 editable recipe; the finished JPEG is for viewing or sharing. Reopen the camera shot
 to change the film or undo an edit without applying yesterday's look twice. Opening a
 recognised print from the gallery lets you **Edit original** instead of starting over.
-[How it works, including RAW and JPEG](docs/CAMERA_DRIVE.md) · [1.3.10 save fix](docs/releases/v1.3.10.md)
+[How it works, including RAW and JPEG](docs/CAMERA_DRIVE.md) · [1.3.10 release notes](docs/releases/v1.3.10.md)
 
 ## One frame, three ways
 
@@ -140,8 +140,9 @@ permissions and open one picture with the system picker. The sample screens abov
   below the photo, **Preview detail** shows the same area before and after at 2× or 4×.
 - **Keep the edit.** Export a fresh JPEG for sharing or a high-bit-depth PNG or TIFF for further
   work. Use a recipe to repeat a look. A LUT carries colour, not the spatial grain or glow.
-- **Stay offline.** Photos are processed locally. The Android manifest removes network and package
-  installation permissions. You choose when to share a result or a diagnostic report.
+- **Stay offline.** Editing and exports process photos locally. From 1.3.10 the official GitHub
+  APK can check for updates and prepare a verified download; automatic checks and pre-download
+  are optional, and installation requires Android confirmation. Other builds remain offline.
 
 [Editing](docs/editing.md) · [Export formats](docs/exporting.md) · [Troubleshooting](docs/faq.md)
 
@@ -151,7 +152,8 @@ permissions and open one picture with the system picker. The sample screens abov
    on your Android device. Choose the **APK** under **Assets**, not the source ZIP or a CI artifact.
 2. From 1.3.9, use an **ARM64 (arm64-v8a)** Android 7.0 (API 24) or newer system. There is no x86_64 build in this release.
    Use the system installer. If asked, allow installation from that source only for this install.
-3. Choose a style, review or skip permissions, then open one photo. To update, download the next official APK from the same page.
+3. Choose a style, review or skip permissions, then open one photo. Install 1.3.10 over 1.3.9
+   from the Release page once; future official updates can also be checked in Settings.
 
 An official update needs both a matching signing certificate and a higher version code. A test build
 may use the same application ID with a different key. **Back up your work before switching builds**:

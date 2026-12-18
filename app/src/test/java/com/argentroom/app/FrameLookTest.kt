@@ -213,6 +213,10 @@ class FrameLookTest {
             val l = FilmBorderGeometry.layout(spec, w, h, 3, caption = "Kodak trip, 2026")!!
             val tag = "$style $w x $h"
             val caption = l.texts.filter { it.centered }
+            if (style == FilmBorder.CAMERA_PROOF) {
+                assertTrue(tag, caption.isEmpty()) // The dedicated proof is left-aligned.
+                continue
+            }
             if (style.isStrip) {
                 assertTrue(tag, caption.isEmpty())
                 assertEquals(tag, plain, l)

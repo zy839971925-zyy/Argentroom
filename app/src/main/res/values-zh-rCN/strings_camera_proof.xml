@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_export_border_camera_proof">拍摄参数相纸</string>
+    <string name="frame_camera_proof_note">白底只印这张照片的相机和曝光参数，不改变胶片或色彩。</string>
+    <string name="frame_edge_capture_data_requires_rebate">另印参数需要开启胶片边缘和日期曝光，使用非全景画幅，并选择液晶或点阵日期样式。</string>
+    <string name="frame_edge_capture_data_missing">这张照片没有可读取的拍摄参数，不会打印参数行。</string>
+</resources>

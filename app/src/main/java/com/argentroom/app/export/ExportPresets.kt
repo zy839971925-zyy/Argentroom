@@ -69,6 +69,7 @@ internal object ExportPresetCodec {
                     .put("sharpen", p.options.sharpen.name)
                     .put("border", p.options.border.name)
                     .put("frame", p.options.frame.toJson())
+                    .apply { if (p.options.renderMode != ExportRenderMode.DEFAULT) put("renderMode", p.options.renderMode.name) }
                     .apply { if (p.options.useGlobalFrame) put("useGlobalFrame", true) }
                     .put("keepGps", p.keepGps),
             )
@@ -103,6 +104,7 @@ internal object ExportPresetCodec {
                         border = FilmBorder.valueOf(o.optString("border", FilmBorder.NONE.name)),
                         frame = FrameLook.fromJson(o.optJSONObject("frame")),
                         useGlobalFrame = o.optBoolean("useGlobalFrame"),
+                        renderMode = ExportRenderMode.read(o.optString("renderMode")),
                     ),
                     keepGps = o.optBoolean("keepGps", false),
                 )

@@ -202,6 +202,18 @@ class SettingsScreenUiTest {
         assertEquals(1, calls.diagnostics)
     }
 
+    @Test fun directBuildShowsExplicitConsentManualCheckAndPreparedUpdateAtTopOfSettings() {
+        val calls = show(update = UpdateUiState(enabled = true, autoCheck = true, autoDownload = false,
+            status = UpdateStatus.AVAILABLE, currentVersion = "1.3.10", latestTag = "v1.3.11", ready = true))
+        compose.onNodeWithText(str(R.string.github_update_heading)).assertIsDisplayed()
+        click(R.string.screen_settings_check_updates)
+        click(R.string.screen_settings_update_view)
+        click(R.string.github_update_auto_download)
+        click(R.string.screen_settings_auto_update)
+        assertEquals(listOf(UpdateAction.CheckNow, UpdateAction.ShowOffer, UpdateAction.SetAutoDownload(true),
+            UpdateAction.SetAutoCheck(false)), calls.updates)
+    }
+
     @Test fun offlineSettingsDoNotOfferNetworkChecks() {
         val calls = show()
         compose.onNodeWithText(str(R.string.screen_settings_check_updates)).assertDoesNotExist()

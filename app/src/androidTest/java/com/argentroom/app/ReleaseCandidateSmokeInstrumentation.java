@@ -84,6 +84,15 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
     public void onStart() {
         final Bundle results = new Bundle();
         try {
+            // Deliberately distinct from the default candidate smoke: this may
+            // never satisfy or replace its success marker. Uses only production UI.
+            if (arguments.containsKey("gallery_save_picker_package")) {
+                require(arguments.size() == 1, "Gallery journey cannot be mixed with other modes");
+                results.putString("stream", GallerySaveUserJourney.run(
+                        this, arguments.getString("gallery_save_picker_package")));
+                finish(Activity.RESULT_OK, results);
+                return;
+            }
             final String phase = arguments.getString(ARG_TICKET170_PHASE, "");
             final String ticket139Phase = arguments.getString(ARG_TICKET139_PHASE, "");
             require(phase.isEmpty() || ticket139Phase.isEmpty(),

@@ -23,7 +23,7 @@ class UpdateDownloadPolicyTest {
         name = AppUpdater.apkName(tag),
         downloadUrl = AppUpdater.apkDownloadUrl(tag),
         sizeBytes = 10,
-        sha256 = null,
+        sha256 = UpdateVerifier.sha256Hex(ByteArray(10) { it.toByte() }),
     )
 
     @Test
@@ -117,4 +117,45 @@ class UpdateDownloadPolicyTest {
         dir.deleteRecursively()
         Unit
     }
+    @Test fun verifiedBytesAreReusedAfterRestartButCorruptBytesAreNeverReturned() = kotlinx.coroutines.runBlocking {
+        val dir=java.nio.file.Files.createTempDirectory("release-cache").toFile()
+        try {
+            val bytes=ByteArray(10){it.toByte()}; var requests=0
+            fun loader() = UpdateDownloader(dir,kotlinx.coroutines.Dispatchers.IO) { uri ->
+                requests++
+                object : java.net.HttpURLConnection(uri.toURL()) {
+                    override fun connect() {}; override fun disconnect() {}; override fun usingProxy()=false
+                    override fun getResponseCode()=200; override fun getContentLengthLong()=bytes.size.toLong()
+                    override fun getInputStream(): InputStream=ByteArrayInputStream(bytes)
+                }
+            }
+            val first=loader().download(tag,asset){} as DownloadResult.Ok
+            assertEquals(1,requests); assertEquals(first.file,loader().cached(tag,asset))
+            assertEquals(first,loader().download(tag,asset){}); assertEquals(1,requests)
+            first.file.writeBytes(ByteArray(10){ 127 }); assertNull(loader().cached(tag,asset))
+            val replaced=loader().download(tag,asset){} as DownloadResult.Ok
+            assertEquals(2,requests); assertTrue(bytes.contentEquals(replaced.file.readBytes()))
+            val other=asset.copy(sha256="b".repeat(64))
+            assertEquals(DownloadResult.Failed,loader().download(tag,other){})
+        } finally { dir.deleteRecursively() }
+        Unit
+    }
+
+    @Test fun aTransferLosingItsUnmeteredRoutePublishesNoApk() = kotlinx.coroutines.runBlocking {
+        val dir=java.nio.file.Files.createTempDirectory("metered-cancel").toFile()
+        try {
+            val downloader=UpdateDownloader(dir,kotlinx.coroutines.Dispatchers.IO)
+            var permit=true
+            val result=downloader.download(tag,asset,connectionFor={uri ->
+                object : java.net.HttpURLConnection(uri.toURL()) {
+                    override fun connect() {}; override fun disconnect() {}; override fun usingProxy()=false
+                    override fun getResponseCode()=200; override fun getContentLengthLong()=10L
+                    override fun getInputStream(): InputStream=ByteArrayInputStream(ByteArray(10){it.toByte()})
+                }
+            },allowed={permit}) { permit=false }
+            assertEquals(DownloadResult.Failed,result); assertTrue(dir.list().orEmpty().isEmpty())
+        } finally { dir.deleteRecursively() }
+        Unit
+    }
+
 }

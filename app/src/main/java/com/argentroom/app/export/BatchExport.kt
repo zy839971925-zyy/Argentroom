@@ -263,7 +263,7 @@ internal suspend fun runBatchExport(
     check(progress.total == total && !progress.pair)
     val settings = AppSettings.from(context)
     val fastNoise = settings.fastExportNoise
-    val fastRender = settings.fastRender
+    val fastRender = options.renderMode.fast(settings.fastRender)
     val resolvedOptions = options.resolveFrameDefault(settings.exportFrameSpec)
     var done = 0
     var failed = 0
@@ -404,6 +404,7 @@ private suspend fun exportBatchPhoto(
         rawChromaNoise = state.rawChromaNoise,
         straightenDegrees = state.straightenDegrees,
     )
+    ExportWorkRuntime.reportStage(ExportStage.EXIF)
     val (srcExif, frameNumber) = withContext(io) {
         val scope = this
         val exif = readExportSourceExif(app, source.metadataUri, descriptor, border, keepGps)
@@ -412,7 +413,7 @@ private suspend fun exportBatchPhoto(
             SourceDigests.of(app, source.uri) { !scope.isActive }?.first
         }
     }
-    val frameCaption = FrameCaptions.text(border.look, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))
+    val frameCaption = FrameCaptions.text(border.captionLook, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))
     ExportWorkRuntime.reportStage(ExportStage.DECODE)
     val image = try {
         decodeSourceRequest(request, EXPORT_MAX_EDGE_PX, io).image
@@ -420,7 +421,6 @@ private suspend fun exportBatchPhoto(
         if (failure !is CancellationException) onDecodeFailure?.invoke(failure)
         throw failure
     }
-    ExportWorkRuntime.reportStage(ExportStage.EXIF)
     var sceneTap: SceneLuma? = null
     // Skin masks are bound to skin found on this photo, before the render, while the decode
     // is still open. A shared look carries only those (intent, unlike shape masks); an own

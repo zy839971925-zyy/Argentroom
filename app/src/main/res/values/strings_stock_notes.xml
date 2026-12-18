@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stock_note_action">About %1$s</string>
+    <string name="stock_note_heading">Material notes</string>
+    <string name="stock_note_origin">Historical stock · digital interpretation</string>
+    <string name="stock_note_family">Family history · exact variant not independently verified</string>
+    <string name="stock_note_process">Exposure &amp; processing study · not a separate emulsion</string>
+    <string name="stock_note_variant">Catalogue variant · not a separate retail release</string>
+    <string name="stock_note_lab">Film Lab study · not a factory-certified reproduction</string>
+    <string name="stock_note_source">Source</string>
+    <string name="stock_note_open">Open source in browser</string>
+    <string name="stock_note_unavailable">No documented history is available for this material.</string>
+    <string name="stock_note_loading">Opening the offline catalogue…</string>
+    <string name="stock_note_close">Close</string>
+    <string name="stock_note_cannot_open">A browser is not available. The source address is selectable below.</string>
+</resources>

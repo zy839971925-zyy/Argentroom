@@ -46,7 +46,9 @@ internal object UpdateDownloadPolicy {
 
     /** The first hop: only the canonical asset URL for this exact asset. */
     fun isAllowedStart(asset: ApkAsset, tag: String): Boolean =
-        asset.name == AppUpdater.apkName(tag) && asset.downloadUrl == AppUpdater.apkDownloadUrl(tag)
+        AppUpdater.validTag(tag) && asset.sizeBytes in 1..AppUpdater.MAX_APK_BYTES &&
+            asset.sha256?.matches(Regex("[0-9a-f]{64}")) == true &&
+            asset.name == AppUpdater.apkName(tag) && asset.downloadUrl == AppUpdater.apkDownloadUrl(tag)
 
     /**
      * A redirect target. HTTPS, default port, no user-info or fragment, one of GitHub's
@@ -115,30 +117,52 @@ internal class UpdateDownloader(
 ) {
     private val attemptCounter = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
 
-    /** Remove every partial or finished download. Safe to call at any time. */
-    fun clear() {
-        directory.listFiles()?.forEach { it.delete() }
+    // Each reader owns its .part file. Old jobs must not remove a newer job's published APK.
+    private fun readyFile(tag: String, asset: ApkAsset) = File(directory, "$tag-${asset.sha256}.apk")
+
+    fun clear() { directory.listFiles()?.forEach { it.delete() } }
+
+    suspend fun cached(tag: String, asset: ApkAsset): File? = withContext(io) {
+        if (!UpdateDownloadPolicy.isAllowedStart(asset, tag)) return@withContext null
+        val target = readyFile(tag, asset)
+        if (!target.isFile || target.length() != asset.sizeBytes) return@withContext null
+        val ctx = coroutineContext
+        val digest = runCatching {
+            target.inputStream().use { input ->
+                val sink = object : OutputStream() {
+                    override fun write(b: Int) = Unit
+                    override fun write(b: ByteArray, off: Int, len: Int) = Unit
+                }
+                UpdateDownloadPolicy.copyExact(input, sink, asset.sizeBytes, keepGoing = { ctx.isActive })
+            }
+        }.getOrNull()
+        target.takeIf { digest != null && digest == asset.sha256 }
     }
 
     suspend fun download(
-        tag: String,
-        asset: ApkAsset,
+        tag: String, asset: ApkAsset,
+        connectionFor: (URI) -> HttpURLConnection = open,
+        allowed: () -> Boolean = { true },
         onProgress: (Long) -> Unit,
     ): DownloadResult = withContext(io) {
-        if (!UpdateDownloadPolicy.isAllowedStart(asset, tag)) return@withContext DownloadResult.Failed
-        clear()
-        if (!directory.isDirectory && !directory.mkdirs()) return@withContext DownloadResult.Failed
-        // Unique per attempt: a cancelled attempt whose blocking read has not returned yet
-        // must not overwrite, or later delete, the files of the attempt that replaced it.
+        if (!UpdateDownloadPolicy.isAllowedStart(asset, tag) || !allowed()) return@withContext DownloadResult.Failed
+        cached(tag, asset)?.let { return@withContext DownloadResult.Ok(it) }
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) return@withContext DownloadResult.Failed
+        val target = readyFile(tag, asset)
+        // Retain one reusable package; never touch another live writer's partial. Old crash
+        // debris is collected after a day, including when Android cleared the process.
+        val cutoff = System.currentTimeMillis() - 24L * 3600 * 1000
+        directory.listFiles()?.filter { it != target && (!it.name.endsWith(".part") || it.lastModified() < cutoff) }
+            ?.forEach { it.delete() }
         val attempt = attemptCounter.incrementAndGet()
         val partial = File(directory, "$attempt-${asset.name}.part")
-        val target = File(directory, "$attempt-${asset.name}")
         val context = coroutineContext
         val ok = runCatching {
             var uri = URI(asset.downloadUrl)
             // One initial request plus at most MAX_REDIRECTS redirected ones.
             repeat(UpdateDownloadPolicy.MAX_REDIRECTS + 1) {
-                val connection = open(uri)
+                if (!context.isActive || !allowed()) return@runCatching false
+                val connection = connectionFor(uri)
                 try {
                     UpdateDownloadPolicy.configure(connection)
                     when (val code = connection.responseCode) {
@@ -151,16 +175,16 @@ internal class UpdateDownloader(
                                         input = body,
                                         output = out,
                                         expectedSize = asset.sizeBytes,
-                                        keepGoing = { context.isActive },
+                                        keepGoing = { context.isActive && allowed() },
                                         onProgress = onProgress,
                                     )
                                 }
                             } ?: return@runCatching false
-                            if (asset.sha256 != null && asset.sha256 != sha) {
+                            if (asset.sha256 != sha) {
                                 Diag.w("update download digest mismatch for ${asset.name}")
                                 return@runCatching false
                             }
-                            return@runCatching partial.renameTo(target)
+                            return@runCatching context.isActive && allowed() && partial.renameTo(target)
                         }
                         HttpURLConnection.HTTP_MOVED_PERM,
                         HttpURLConnection.HTTP_MOVED_TEMP,
@@ -183,7 +207,6 @@ internal class UpdateDownloader(
         }.getOrDefault(false)
         if (ok) DownloadResult.Ok(target) else {
             partial.delete()
-            target.delete()
             DownloadResult.Failed
         }
     }

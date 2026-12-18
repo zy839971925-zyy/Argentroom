@@ -110,6 +110,23 @@ class BackupSecurityConfigTest {
     }
 
     @Test
+    fun directUpdateOverlayAddsOnlyTheThreeUpdatePermissionsAndChannelMarker() {
+        val direct = xml("app/src/githubRelease/AndroidManifest.xml").documentElement
+        val android = "http://schemas.android.com/apk/res/android"
+        val tools = "http://schemas.android.com/tools"
+        val declarations = elements(direct, "uses-permission")
+        assertEquals(UpdateDistribution.permissions, declarations.map { it.getAttributeNS(android, "name") }.toSet())
+        assertTrue(declarations.all { it.getAttributeNS(tools, "node") == "replace" })
+        val app = elements(direct, "application").single()
+        assertEquals(listOf("meta-data"), (0 until app.childNodes.length).mapNotNull { app.childNodes.item(it) as? Element }.map { it.tagName })
+        val marker = elements(app, "meta-data").single()
+        assertEquals(UpdateDistribution.MARKER, marker.getAttributeNS(android, "name"))
+        assertEquals("true", marker.getAttributeNS(android, "value"))
+        val base = xml("app/src/main/AndroidManifest.xml").documentElement
+        assertTrue(elements(base,"meta-data").none { it.getAttributeNS(android,"name")==UpdateDistribution.MARKER })
+    }
+
+    @Test
     fun crossPlatformTransferStaysDisabledUntilARealPlatformIdentityExists() {
         val manifest = xml("app/src/main/AndroidManifest.xml")
         val application = elements(manifest.documentElement, "application").single()

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,6 +47,17 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) {
     val stage = offer.stage
+    if (stage == UpdateStage.Installing) {
+        val activity = androidx.activity.compose.LocalActivity.current
+        val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.LaunchedEffect(activity, owner) {
+            if (activity != null) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                UpdateInstaller.confirmations.collect { pending ->
+                    if (pending != null) UpdateInstaller.presentConfirmation(activity, pending)
+                }
+            }
+        }
+    }
     val busy = stage is UpdateStage.Downloading || stage is UpdateStage.Verifying
     AlertDialog(
         // While bytes are moving, an outside tap must not silently cancel the download.
@@ -64,6 +76,11 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                offer.info.apk?.let { asset ->
+                    Text(stringResource(R.string.github_update_size,
+                        android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, asset.sizeBytes)),
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 ReleaseNotesView(
                     offer.info.notes,
                     Modifier.heightIn(max = 360.dp).fillMaxWidth(),
@@ -75,7 +92,14 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
             when {
                 stage is UpdateStage.Downloading || stage is UpdateStage.Verifying -> Unit
                 stage is UpdateStage.Installing -> Unit
-                stage is UpdateStage.Failed && stage.problem == UpdateProblem.DOWNLOAD_FAILED ->
+                stage == UpdateStage.NeedsPermission -> Button(onClick = { onAction(UpdateAction.OpenInstallSettings) }) {
+                    Text(stringResource(R.string.github_update_source_settings))
+                }
+                stage == UpdateStage.Ready -> Button(onClick = { onAction(UpdateAction.Install) }) {
+                    Text(stringResource(R.string.github_update_install))
+                }
+                stage is UpdateStage.Failed && (stage.problem == UpdateProblem.DOWNLOAD_FAILED ||
+                    stage.problem == UpdateProblem.INSTALL_FAILED) ->
                     Button(onClick = { onAction(UpdateAction.Install) }) {
                         Text(stringResource(R.string.update_try_again))
                     }
@@ -90,7 +114,12 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!busy && stage !is UpdateStage.Installing) {
+                if (stage == UpdateStage.NeedsPermission ||
+                    stage is UpdateStage.Failed && stage.problem == UpdateProblem.INSTALL_FAILED) {
+                    TextButton(onClick = { onAction(UpdateAction.OpenReleasePage) }) {
+                        Text(stringResource(R.string.update_open_release_page))
+                    }
+                } else if (!busy && stage !is UpdateStage.Installing) {
                     TextButton(onClick = { onAction(UpdateAction.SkipVersion) }) {
                         Text(stringResource(R.string.update_skip_version))
                     }
@@ -108,6 +137,8 @@ private fun StageLine(stage: UpdateStage) {
     val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     when (stage) {
         UpdateStage.Offer -> Unit
+        UpdateStage.Ready -> Text(stringResource(R.string.github_update_ready), modifier = live)
+        UpdateStage.NeedsPermission -> Text(stringResource(R.string.github_update_allow_source_note), modifier = live)
         is UpdateStage.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             LinearProgressIndicator(progress = { stage.fraction }, modifier = Modifier.fillMaxWidth())
             Text(
@@ -179,3 +210,23 @@ private fun annotated(spans: List<NoteSpan>, codeBackground: androidx.compose.ui
             withStyle(style) { append(span.text) }
         }
     }
+
+/** Non-modal, action-only notice on the Library; never interrupts a shoot or an edit. */
+@Composable
+internal fun UpdateLibraryNotice(tag: String, onAction: (UpdateAction) -> Unit, modifier: Modifier) {
+    val a11y = androidx.compose.ui.platform.LocalAccessibilityManager.current
+    androidx.compose.runtime.LaunchedEffect(tag) {
+        val timeout = a11y?.calculateRecommendedTimeoutMillis(8_000, containsText = true, containsControls = true) ?: 8_000
+        kotlinx.coroutines.delay(timeout)
+        onAction(UpdateAction.NoticeShown)
+    }
+    androidx.compose.material3.Snackbar(
+        modifier = modifier,
+        action = { TextButton(onClick = { onAction(UpdateAction.ShowOffer) }) {
+            Text(stringResource(R.string.screen_settings_update_view))
+        } },
+        dismissAction = { TextButton(onClick = { onAction(UpdateAction.NoticeShown) }) {
+            Text(stringResource(R.string.update_later))
+        } },
+    ) { Text(stringResource(R.string.screen_settings_update_available_tag, tag)) }
+}

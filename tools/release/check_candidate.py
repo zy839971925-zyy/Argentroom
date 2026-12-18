@@ -64,7 +64,23 @@ def check_certificate(value: str) -> None:
             "Certificate does not match Argentroom's published signing identity")
 
 
-def check_badging(badging: str, version: Version) -> None:
+UPDATE_PERMISSIONS = frozenset({
+    "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
+})
+# Published 1.3.9 ARM64 permission inventory. The official GitHub overlay
+# may add only UPDATE_PERMISSIONS; the base SDK-capped storage grants stay capped.
+BASE_PERMISSIONS = frozenset({
+    *(f"android.permission.{permission}" for permission in (
+        "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC", "FOREGROUND_SERVICE_MEDIA_PROCESSING",
+        "POST_NOTIFICATIONS", "WRITE_EXTERNAL_STORAGE", "ACCESS_MEDIA_LOCATION", "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VISUAL_USER_SELECTED", "READ_EXTERNAL_STORAGE", "CAMERA")),
+    APPLICATION_ID + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+})
+UPDATE_MARKER = APPLICATION_ID + ".GITHUB_UPDATES"
+
+
+def check_badging(badging: str, version: Version, update_channel: str = "offline") -> None:
     lines = badging.splitlines()
     packages = [line for line in lines if line.startswith("package: ")]
     require(len(packages) == 1, "Missing or ambiguous Android package")
@@ -74,13 +90,78 @@ def check_badging(badging: str, version: Version) -> None:
                 f"Unexpected APK {key}")
     require(not any(s.startswith(("application-debuggable", "application-testOnly")) for s in lines),
             "Debuggable or test-only application")
-    declared = {permission for line in lines if line.startswith("uses-permission")
+    require(update_channel in ("offline", "github"), "Unknown update channel")
+    permissions = [line for line in lines if line.startswith("uses-permission")]
+    declared = {permission for line in permissions
                 for permission in re.findall(r"\bname='([^']+)'", line)}
-    offline = {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
-               "android.permission.REQUEST_INSTALL_PACKAGES"}
-    require(declared.isdisjoint(offline), "Release must preserve the offline permission contract")
+    if update_channel == "offline":
+        require(declared.isdisjoint(UPDATE_PERMISSIONS), "Release must preserve the offline permission contract")
+    else:
+        # Require actual plain, unconditional uses-permission declarations;
+        # duplicated, sdk-23-only, capped or differently typed grants are not equivalent.
+        allowed = declared <= BASE_PERMISSIONS | UPDATE_PERMISSIONS
+        require(allowed and UPDATE_PERMISSIONS <= declared,
+                "GitHub update permissions differ from the approved original-plus-three set")
+        for name in UPDATE_PERMISSIONS:
+            matching = [line for line in permissions if f"name='{name}'" in line]
+            require(matching == [f"uses-permission: name='{name}'"],
+                    "Missing, duplicated or qualified GitHub update permission: " + name)
+        for name, maximum in (("WRITE_EXTERNAL_STORAGE", 28), ("READ_EXTERNAL_STORAGE", 32)):
+            full = "android.permission." + name
+            if full in declared:
+                require([s for s in permissions if f"name='{full}'" in s]
+                        == [f"uses-permission: name='{full}' maxSdkVersion='{maximum}'"],
+                        "GitHub updates must not widen legacy storage: " + name)
     require(any(s in ("sdkVersion:'24'", "minSdkVersion:'24'") for s in lines)
             and "targetSdkVersion:'36'" in lines, "Unexpected min or target SDK")
+
+
+def check_shipping_permission_inventory(badging: str) -> None:
+    """Unlike the link-only overlay fixture, complete app APKs include AndroidX's
+    package-scoped signature permission. Detect lost base functionality as well as extra access."""
+    declared = {n for line in badging.splitlines() if line.startswith("uses-permission")
+                for n in re.findall(r"\bname='([^']+)'", line)}
+    require(declared == BASE_PERMISSIONS | UPDATE_PERMISSIONS,
+            "Official app permission inventory must equal published 1.3.9 plus three update permissions")
+
+
+def check_channel_marker(xmltree: str, update_channel: str) -> None:
+    """Inspect AndroidManifest.xml INSIDE the candidate. aapt2 badging flattens
+    app/service meta-data; a marker in a service is not ApplicationInfo.metaData."""
+    require(update_channel in ("offline", "github"), "Unknown update channel")
+    nodes: list[tuple[tuple[str, ...], dict[str, str]]] = []
+    stack: list[tuple[int, str]] = []
+    current: dict[str, str] | None = None
+    elements = re.compile(r"^( *)E: ([^ (]+)(?: \(line=[0-9]+\))?\s*$")
+    attributes = re.compile(r"^ *A: http://schemas.android.com/apk/res/android:([A-Za-z0-9_]+)"
+                            r"\(0x[0-9a-fA-F]+\)=(.*)$")
+    for line in xmltree.splitlines():
+        elem = elements.fullmatch(line)
+        if elem:
+            depth = len(elem[1])
+            while stack and stack[-1][0] >= depth:
+                stack.pop()
+            stack.append((depth, elem[2]))
+            current = {}
+            nodes.append((tuple(n for _, n in stack), current))
+            continue
+        attr = attributes.fullmatch(line)
+        if attr and current is not None:
+            require(attr[1] not in current, "Duplicate binary manifest attribute: " + attr[1])
+            # Values are compiled AAPT2 values; in particular, string "true"
+            # and a resource reference are NOT an android:boolean true.
+            current[attr[1]] = attr[2].partition(" (Raw: ")[0]
+    require(sum(path == ("manifest",) for path, _ in nodes) == 1 and
+            sum(path == ("manifest", "application") for path, _ in nodes) == 1,
+            "No unambiguous compiled manifest/application")
+    markers = [(path, a) for path, a in nodes if path[-1] == "meta-data"
+               and a.get("name") == f'"{UPDATE_MARKER}"']
+    if update_channel == "offline":
+        require(not markers, "Offline build contains the GitHub update marker")
+    else:
+        require(len(markers) == 1 and markers[0][0] == ("manifest", "application", "meta-data") and
+                markers[0][1].get("value") == "true" and "resource" not in markers[0][1],
+                "GitHub update marker must be a unique application-level literal boolean true")
 
 
 def check_native(archive: zipfile.ZipFile, abis: dict[str, int]) -> None:
@@ -116,11 +197,16 @@ def check_legal(archive: zipfile.ZipFile, root: Path) -> None:
             require(archive.read(name) == path.read_bytes(), f"Mismatched legal notice: {name}")
 
 
-def check_apk(path: Path, aapt: Path, version: Version, abis: dict[str, int]) -> None:
+def check_apk(path: Path, aapt: Path, version: Version, abis: dict[str, int],
+              update_channel: str = "offline") -> None:
     require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= APK_LIMIT,
             "Missing or oversized APK")
     badging = subprocess.check_output([aapt, "dump", "badging", path], text=True)
-    check_badging(badging, version)
+    check_badging(badging, version, update_channel)
+    if update_channel == "github":
+        check_shipping_permission_inventory(badging)
+    manifest = subprocess.check_output([aapt, "dump", "xmltree", path, "--file", "AndroidManifest.xml"], text=True)
+    check_channel_marker(manifest, update_channel)
     with zipfile.ZipFile(path) as archive:
         check_native(archive, abis)
         check_legal(archive, ROOT)
@@ -156,6 +242,8 @@ def main() -> int:
     parser.add_argument("--aapt", type=Path)
     parser.add_argument("--apk", type=Path)
     parser.add_argument("--optimized", action="store_true", help="Test-only ARM64 APK")
+    parser.add_argument("--update-channel", choices=("offline", "github"), default="offline",
+                        help="Explicit expected distribution; local checks default to no networking or installer")
     parser.add_argument("--certificate")
     parser.add_argument("--public-dir", type=Path)
     args = parser.parse_args()
@@ -163,14 +251,17 @@ def main() -> int:
         version = read_version((ROOT / "app/build.gradle.kts").read_text(encoding="utf-8"), args.tag)
         if args.certificate is not None:
             check_certificate(args.certificate)
+        require(args.update_channel == "offline" or not args.optimized,
+                "Optimized test builds must preserve the offline channel")
         if args.public_dir is not None:
+            require(args.update_channel == "github", "Public Github asset verification requires its explicit distribution")
             require(not args.optimized, "Test builds must never be published")
             check_distribution(args.public_dir, version.tag)
             require(args.apk == args.public_dir / f"Argentroom-{version.tag}.apk",
                     "Publication must verify the canonical APK in the asset set")
         if args.apk is not None:
             require(args.aapt is not None, "Provide Android aapt2 with --apk")
-            check_apk(args.apk, args.aapt, version, TEST_ABIS if args.optimized else RELEASE_ABIS)
+            check_apk(args.apk, args.aapt, version, TEST_ABIS if args.optimized else RELEASE_ABIS, args.update_channel)
     except (ValueError, KeyError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
         print(f"Argentroom candidate: {exc}", file=sys.stderr)
         return 1

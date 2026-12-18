@@ -432,6 +432,10 @@ class SpCameraBenchUiTest {
         val grip = memo.assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
         assertTrue(grip.width >= 48f && grip.height >= 48f)
         memo.assertTextContains("Quartz 25")
+        val quartzAsset = spCoverBitmapAsset(LAB_ART + "lab_quartz_25")
+        // Previously the procedural cover painted synchronously. The package bitmap now
+        // follows the same off-main decode as the inherited film covers; no test preload.
+        compose.waitUntil(timeoutMillis = 5_000) { SpCovers.cached(quartzAsset, 96) != null }
         fun quartzInWindow(): Boolean {
             val pixels = memo.captureToImage().asAndroidBitmap()
             var turquoise = 0

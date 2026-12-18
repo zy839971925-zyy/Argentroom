@@ -25,6 +25,16 @@ enum class ExportSize(@StringRes val labelRes: Int, val longEdge: Int?) {
     CUSTOM(R.string.tool_export_size_custom, null),
 }
 
+/** A file-scoped override. Old exports and new sheets follow the global preference.
+ * This is the film engine's render route, not JPEG compression or grain quality. */
+enum class ExportRenderMode {
+    DEFAULT, FAST, EXACT;
+    fun fast(defaultFast: Boolean): Boolean = when (this) { DEFAULT -> defaultFast; FAST -> true; EXACT -> false }
+    companion object {
+        fun read(value: String?): ExportRenderMode = entries.firstOrNull { it.name == value } ?: DEFAULT
+    }
+}
+
 /** The user's choices in the export sheet. Pure data; the UI binds to it and the pipeline reads it. */
 data class ExportOptions(
     val format: ExportFormat,
@@ -39,6 +49,7 @@ data class ExportOptions(
     /** Width, colour and aspect of the [border] frame (the Frame tab). */
     val frame: FrameLook = FrameLook(),
     val useGlobalFrame: Boolean = false,
+    val renderMode: ExportRenderMode = ExportRenderMode.DEFAULT,
 ) {
     /**
      * The border this export actually gets. 16-bit and scene-linear formats write the engine's

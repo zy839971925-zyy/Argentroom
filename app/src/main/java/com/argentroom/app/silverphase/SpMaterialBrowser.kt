@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
 import com.argentroom.app.look.ContactFrames
 import com.argentroom.app.look.LiveContact
-import com.argentroom.app.look.LcPreset
 import com.argentroom.app.look.SilverPrint
 import com.argentroom.app.look.StockCatalog
 import com.argentroom.app.look.StockEntry
@@ -77,6 +76,8 @@ internal fun SpMaterialList(
     contact: LiveContact? = null,
 ) {
     val ctx = LocalContext.current
+    var noteId by rememberSaveable(paper) { mutableStateOf<String?>(null) }
+    noteId?.let { id -> SpCatalog.stock(ctx, id)?.let { StockNoteDialog(it) { noteId = null } } }
     var query by rememberSaveable(paper) { mutableStateOf("") }
     var searching by rememberSaveable(paper) { mutableStateOf(false) }
     var filter by rememberSaveable(paper) { mutableStateOf(SpMaterialFilter.ALL) }
@@ -94,15 +95,6 @@ internal fun SpMaterialList(
             )
         }
     }
-    // A preset is not a physical stock: never list it in speed, polarity or
-    // illuminant filters, and never invent a vendor or spectral-accuracy grade.
-    val lc = remember(catalog, paper) {
-        if (paper || catalog.none { it.key == LcPreset.BASE && it.stock?.isPositive == true }) null
-        else BrowserItem(
-            LcPreset.CARD, spS(R.string.camera_drive_lc), spS(R.string.lab_lc_recipe), LC_ART, SpGlyph.FILM,
-        )
-    }
-    val lcAllowed = lc != null && LcPreset.supported(host.state)
     val filters = remember(paper, catalog) {
         if (paper) listOf(
             SpMaterialFilter.ALL, SpMaterialFilter.EXPERIMENTAL, SpMaterialFilter.MONOCHROME,
@@ -113,7 +105,7 @@ internal fun SpMaterialList(
     val favorites = if (filter == SpMaterialFilter.FAVORITES) memory.favorites.toList() else emptyList()
     val recent = if (filter == SpMaterialFilter.RECENT) memory.recent.toList() else emptyList()
     val offerDI = paper && host.digitalIntermediateAvailable
-    val items = remember(catalog, words, filter, favorites, recent, offerDI, lc) {
+    val items = remember(catalog, words, filter, favorites, recent, offerDI) {
         val matches = catalog.filter {
             filter.includes(checkNotNull(it.stock), favorites, recent, it.entry?.balance) &&
                 checkNotNull(it.search).matches(words)
@@ -128,23 +120,10 @@ internal fun SpMaterialList(
                     DI, spS(R.string.sp_digital_intermediate), "Cineon Log", DI_ART, SpGlyph.FILM_STACK,
                 ))
             }
-            val showPreset = lc != null && when (filter) {
-                SpMaterialFilter.ALL, SpMaterialFilter.EXPERIMENTAL -> true
-                SpMaterialFilter.FAVORITES -> lc.key in favorites
-                SpMaterialFilter.RECENT -> lc.key in recent
-                else -> false
-            }
-            val results = if (showPreset && lcMatches(lc.title, words)) {
-                matches.toMutableList().apply {
-                    // First contact row in Lab, after all native profiles in All.
-                    add(if (filter == SpMaterialFilter.EXPERIMENTAL) minOf(1, size) else size, lc)
-                }
-            } else matches
-            addAll(if (filter == SpMaterialFilter.RECENT) results.sortedBy { recent.indexOf(it.key) } else results)
+            addAll(if (filter == SpMaterialFilter.RECENT) matches.sortedBy { recent.indexOf(it.key) } else matches)
         }
     }
     val current = when {
-        !paper && LcPreset.selected(host.state) -> LcPreset.CARD
         // An older combination must not mark a plain emulsion selected:
         // tapping that very emulsion is how to remove the old display grade.
         !paper && host.state.filmicLc -> ""
@@ -159,10 +138,9 @@ internal fun SpMaterialList(
     var photo by remember(paper, contact?.uri, slide) { mutableStateOf(false) }
     val proofs = if (photo && contact != null && !slide) {
         if (!enabled) ContactFrames(unavailable = true) else {
-            val eligible = remember(items, paper, slide, host.filmId, lcAllowed) {
+            val eligible = remember(items, paper, slide, host.filmId) {
                 items.mapNotNullTo(mutableSetOf()) { item ->
-                    if (item.key == LcPreset.CARD && lcAllowed) item.key
-                    else item.stock?.id?.takeIf { !paper || (!slide && SilverPrint.canPair(host.filmId, it)) }
+                    item.stock?.id?.takeIf { !paper || (!slide && SilverPrint.canPair(host.filmId, it)) }
                 }
             }
             contactProofs(contact, current, eligible, grid)
@@ -267,9 +245,8 @@ internal fun SpMaterialList(
                     val stock = item.stock
                     val compatible = !paper || stock == null || SilverPrint.canPair(host.filmId, stock.id)
                     val active = current == item.key
-                    val preset = item.key == LcPreset.CARD
-                    val savedItem = stock != null || preset
-                    val allowed = enabled && compatible && !(slide && stock != null) && (!preset || lcAllowed)
+                    val savedItem = stock != null
+                    val allowed = enabled && compatible && !(slide && stock != null)
                     val motion = if (reduce) Modifier else Modifier.animateItem(
                         fadeInSpec = SpMotion.easeOut(160),
                         placementSpec = SpMotion.smooth028(IntOffset.VisibilityThreshold),
@@ -279,28 +256,18 @@ internal fun SpMaterialList(
                         item = item, sheet = sheet, stacked = stacked, artWidth = artWidth,
                         photo = if (allowed) proofs?.images?.get(item.key) else null,
                         detail = when {
-                            preset && !lcAllowed -> spS(R.string.lab_filmic_inactive)
                             !compatible -> spS(R.string.sp_bw_paper_only)
                             else -> item.detail
                         },
                         active = active, favorite = savedItem && item.key in memory.favorites,
                         enabled = allowed, modifier = motion.spListEntrance(index, openedAt, reduce),
+                        onInfo = if (stock != null) ({ noteId = stock.id }) else null,
                         onFavorite = if (savedItem) ({ memory.toggleFavorite(item.key) }) else null,
                         onPick = {
                             if (allowed && !active) {
                                 when (item.key) {
                                     DIRECT -> host.setPaper(null)
                                     DI -> host.setDigitalIntermediate()
-                                    LcPreset.CARD -> {
-                                        val base = SpCatalog.stock(ctx, LcPreset.BASE)
-                                        if (base?.isPositive == true && LcPreset.supported(host.state)) {
-                                            host.setFilm(base)
-                                            host.state.scanFilm = true
-                                            host.state.digitalIntermediate = false
-                                            host.state.filmicLc = true
-                                            memory.touch(item.key)
-                                        }
-                                    }
                                     else -> {
                                         val picked = checkNotNull(stock)
                                         if (paper) host.setPaper(picked) else {
@@ -457,6 +424,7 @@ private fun MaterialTile(
     enabled: Boolean,
     modifier: Modifier,
     onFavorite: (() -> Unit)?,
+    onInfo: (() -> Unit)?,
     onPick: () -> Unit,
 ) {
     val press = remember { MutableInteractionSource() }
@@ -515,13 +483,31 @@ private fun MaterialTile(
             Text(grade, style = SpDesign.help, color = SpStyle.accent)
             Text(medium.joinToString(" · "), style = SpDesign.help, color = SpStyle.secondary)
         } else {
-            val line = if (sheet && enabled && item.key == LcPreset.CARD)
-                metadata.replaceFirst(" · ", "\n") else metadata
-            Text(line, style = SpDesign.help.copy(lineBreak = LineBreak.Heading), color = SpStyle.secondary)
+            Text(metadata, style = SpDesign.help.copy(lineBreak = LineBreak.Heading), color = SpStyle.secondary)
         }
     }
 
-    Box(modifier.fillMaxWidth().spPressFeedback(press, enabled, .98f).spBrowserSelectionAnimated(active)) {
+    Column(modifier.fillMaxWidth().spPressFeedback(press, enabled, .98f).spBrowserSelectionAnimated(active)) {
+      // Grid actions sit below the artwork; in a list the rail sits beside the metadata.
+      // No badge covers the printed label. The horizontal grid footer shares space with the star.
+        val star: @Composable () -> Unit = {
+            if (onFavorite != null) {
+                val label = spS(R.string.sp_item_desc, action, item.title)
+                Box(
+                    Modifier.size(SpDesign.hitSize).testTag("favorite." + item.key)
+                        .semantics { contentDescription = label; toggleableState = ToggleableState(favorite) }
+                        .spPressable(enabled = enabled, onClick = onFavorite),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SpGlyphIcon(
+                        if (favorite) SpGlyph.STAR_FILL else SpGlyph.STAR,
+                        if (!enabled) SpStyle.muted else if (favorite) SpStyle.accent else SpStyle.secondary,
+                        Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+      Box(Modifier.fillMaxWidth().then(if (onInfo != null && !sheet) Modifier.heightIn(min = SpDesign.hitSize * 2) else Modifier)) {
         Column(
             target.padding(8.dp).clearAndSetSemantics {},
             verticalArrangement = Arrangement.spacedBy(if (sheet) 7.dp else 4.dp),
@@ -531,7 +517,7 @@ private fun MaterialTile(
                     cover()
                     Column(
                         Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                            .padding(start = 2.dp, end = if (onFavorite != null) 39.dp else 2.dp),
+                            .padding(start = 2.dp, end = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                     ) {
                         title()
@@ -543,7 +529,7 @@ private fun MaterialTile(
                         Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(end = if (onFavorite != null) 42.dp else 0.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) { title() }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(end = if (onInfo != null) 42.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         cover()
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { details() }
                     }
@@ -560,27 +546,20 @@ private fun MaterialTile(
                 }
             }
         }
-        // Independent 48dp sibling, not a nested clickable: the star never applies a look.
-        if (onFavorite != null) {
-            val label = spS(R.string.sp_item_desc, action, item.title)
-            Box(
-                Modifier.align(when {
-                    sheet -> Alignment.BottomEnd
-                    stacked -> Alignment.TopEnd
-                    else -> Alignment.CenterEnd
-                })
-                    .size(SpDesign.hitSize).testTag("favorite." + item.key)
-                    .semantics { contentDescription = label; toggleableState = ToggleableState(favorite) }
-                    .spPressable(enabled = enabled, onClick = onFavorite),
-                contentAlignment = Alignment.Center,
-            ) {
-                SpGlyphIcon(
-                    if (favorite) SpGlyph.STAR_FILL else SpGlyph.STAR,
-                    if (!enabled) SpStyle.muted else if (favorite) SpStyle.accent else SpStyle.secondary,
-                    Modifier.size(18.dp),
-                )
+        if (!sheet) {
+            Column(Modifier.align(Alignment.CenterEnd), horizontalAlignment = Alignment.CenterHorizontally) {
+                star()
+                if (stock != null && onInfo != null) StockNoteButton(stock, onClick = onInfo)
             }
         }
+      }
+      if (sheet && (onInfo != null || onFavorite != null)) {
+          Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+              horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+              if (stock != null && onInfo != null) StockNoteButton(stock, onClick = onInfo) else Spacer(Modifier.size(SpDesign.hitSize))
+              star()
+          }
+      }
     }
 }
 
@@ -591,12 +570,4 @@ private fun SelectedMark(active: Boolean, modifier: Modifier) {
             SpGlyphIcon(SpGlyph.CHECK, SpStyle.ink, Modifier.size(11.dp))
         }
     }
-}
-
-private fun lcMatches(title: String, words: List<String>): Boolean {
-    if (words.isEmpty()) return true
-    val fields = SpStockSearch.tokens(title) + listOf(
-        "leica", "lcstandard", "filmic", "徕卡仿色", "film", "lab", "filmlab", "实验室", "preset", "预设",
-    )
-    return words.all { word -> word.isNotEmpty() && fields.any { word in it } }
 }

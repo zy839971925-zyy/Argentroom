@@ -686,6 +686,7 @@ internal object EditorSessionDocumentCodec {
         put("sharpen", options.sharpen.name)
         if (!options.frame.isDefault) put("frame", options.frame.toJson())
         if (options.useGlobalFrame) put("useGlobalFrame", true)
+        if (options.renderMode != ExportRenderMode.DEFAULT) put("renderMode", options.renderMode.name)
     }
 
     private fun presetToJson(preset: EditorPresetState) = JSONObject().apply {
@@ -725,6 +726,7 @@ internal object EditorSessionDocumentCodec {
         },
         // Optional: absent before the Frame tab, and whenever the look is the default.
         frame = FrameLook.fromJson(value.optJSONObject("frame")),
+        renderMode = ExportRenderMode.read(value.optString("renderMode")),
         useGlobalFrame = value.optBoolean("useGlobalFrame"),
     )
 

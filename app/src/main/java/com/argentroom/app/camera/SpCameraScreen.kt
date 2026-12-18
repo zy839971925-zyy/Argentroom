@@ -262,7 +262,6 @@ private fun SpCameraContent(
     var showLevel by remember { mutableStateOf(prefs.level) }
     var square by remember { mutableStateOf(prefs.square) }
     // Deliberately not a global or saved preference. New sessions start clean.
-    var filmicLc by remember(films) { mutableStateOf(false) }
     var metering by remember { mutableStateOf(prefs.metering) }
     var wantFront by remember { mutableStateOf(prefs.front) }
     var prefersRaw by remember { mutableStateOf(prefs.prefersRaw) }
@@ -422,7 +421,6 @@ private fun SpCameraContent(
     val latest = shots.lastOrNull()
     val active = shots.firstOrNull { it.phase == SpShotPhase.DEVELOPING }
     val developing = shots.count { it.phase.inProgress }
-    val exportProgress = cameraProgress(active)
     val drive by SpCameraIntake.state.collectAsStateWithLifecycle()
     val feedback = remember { CameraFeedback() }
     val chooseSave = rememberCameraSaveChoice()
@@ -499,7 +497,7 @@ private fun SpCameraContent(
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
         if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
-        val recipe = cameraSelection(filmId, metering, exposureEv, square, filmicLc)
+        val recipe = cameraSelection(filmId, metering, exposureEv, square, preset = false)
         val accepted = SpCameraIntake.take(
             app, capture, recipe, useFront, lens.atUnityZoom(),
             appOnly = destination == CameraSaveChoice.APP_ONLY,
@@ -657,7 +655,7 @@ private fun SpCameraContent(
             },
             status = {
                 CameraStatus(
-                    drive, developing, active, exportProgress, lens?.exposure, exposureEv, draggingEv, hints,
+                    drive, developing, active, cameraProgress(active), lens?.exposure, exposureEv, draggingEv, hints,
                     reviewHint = reviewHint,
                     onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
                         { lens.setExposure(0) }
@@ -727,24 +725,10 @@ private fun SpCameraContent(
                     exit = if (reduceMotion) fadeOut(tween(0)) else shrinkVertically(SpMotion.smooth028()) + fadeOut(SpMotion.smooth028()),
                 ) {
                     FilmStrip(
-                        films, filmId, filmicLc, adjustable,
+                        films, filmId, enabled = adjustable,
                         favorites = book.favorites, recent = recentRolls,
-                        onLook = {
-                            if (adjustable) {
-                                if (AppSettings.from(app).defaultOutputColorSpace != com.argentroom.engine.ColorSpace.SRGB) {
-                                    feedback.say(R.string.camera_drive_lc_srgb)
-                                } else {
-                                    // Session only: never overwrite the last plain stock.
-                                    filmicLc = true
-                                    prefs.loaded(LcPreset.CARD)
-                                    feedback.say(R.string.camera_drive_lc_on)
-                                    studioTouch.select()
-                                }
-                            }
-                        },
                     ) { stock ->
                         if (adjustable) {
-                            filmicLc = false
                             filmId = stock.id
                             prefs.loaded(stock.id)
                             studioTouch.select()
@@ -755,7 +739,7 @@ private fun SpCameraContent(
             latest = {
                 LatestShot(
                     shot = latest, hasPrevious = previousOriginal != null,
-                    waiting = developing, progress = exportProgress.takeIf { active?.id == latest?.id },
+                    waiting = developing, progress = cameraProgress(active?.takeIf { it.id == latest?.id }),
                     rotation = controlRotation, reduceMotion = reduceMotion,
                     modifier = Modifier.onGloballyPositioned { thumb = it.boundsInRoot() },
                     onInspect = if (proof != null && !reviewing) {
@@ -777,7 +761,7 @@ private fun SpCameraContent(
             film = {
                 FilmButton(
                     stock = film,
-                    open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation, filmicLc = filmicLc,
+                    open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation,
                 ) {
                     // Do not reorder an open shelf out from under a finger.
                     if (!filmsOpen) recentRolls = prefs.recentLoads

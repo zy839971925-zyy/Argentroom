@@ -52,6 +52,7 @@ internal fun EditorExportResult(
         // still targets only the displayed id, even before the next recomposition.
         key(runningId) {
             ExportMask(
+                runId = runningId,
                 photo = preview,
                 onCancel = {
                     if (ExportWorkRuntime.cancel(runningId)) {
@@ -177,7 +178,8 @@ internal fun EditorExportSheetHost(
         val matchingPreset = exportPresets.presets.firstOrNull {
             it.matches(exportUi.options, exportUi.keepGps)
         }?.name
-        val globalFrame = AppSettings.from(ctx).exportFrameSpec
+        val settings = AppSettings.from(ctx)
+        val globalFrame = settings.exportFrameSpec
         ExportSheet(
             presetNames = exportPresets.presets.map { it.name },
             selectedPreset = matchingPreset,
@@ -205,7 +207,8 @@ internal fun EditorExportSheetHost(
             previewBitmap = preview,
             engineFilmEdge = state.filmEdge.active,
             globalFrame = globalFrame,
-            frameCaption = rememberFrameCaption(exportUi.options.resolveFrameDefault(globalFrame).frame, sourceUri, state.filmProfile),
+            defaultFastRender = settings.fastRender,
+            frameCaption = rememberFrameCaption(exportUi.options.resolveFrameDefault(globalFrame).frameSpec.captionLook, sourceUri, state.filmProfile),
             onBatchExport = if (engine != null && batchSupports(exportUi.options)) {
                 {
                     exportAskingNotificationsOnce {

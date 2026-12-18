@@ -22,6 +22,14 @@ import com.argentroom.app.R
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+/** The unique shooting-data line is printed between frames or on the film
+ * margin. Keep this in step with the native date back's supported formats;
+ * this is not an EXIF failure when there is nowhere for the line to be drawn. */
+internal fun separateCaptureDataAvailable(edge: com.argentroom.engine.FilmEdgeParams): Boolean =
+    edge.active && edge.dateActive && edge.dateStyle != "data" && edge.format in setOf(
+        "135", "135_half", "120_645", "120_6x6", "120_6x7", "120_6x8", "120_6x9",
+    )
+
 @Composable
 internal fun SpFilmEdgeControls(state: ParamsState, enabled: Boolean, onInteraction: (Boolean) -> Unit) {
     val edge = state.filmEdge
@@ -99,8 +107,14 @@ internal fun SpFilmEdgeControls(state: ParamsState, enabled: Boolean, onInteract
     choices(R.string.sp_edge_date_order, edge.dateOrder,
         "japan" to R.string.sp_edge_date_japan, "us" to R.string.sp_edge_date_us,
     ) { state.filmEdge = edge.copy(dateOrder = it) }
-    SpFlag(spS(R.string.sp_edge_date_with_data), edge.dateWithData, enabled) {
+    val separateDataAvailable = separateCaptureDataAvailable(edge)
+    SpFlag(spS(R.string.sp_edge_date_with_data), edge.dateWithData, enabled && separateDataAvailable) {
         state.filmEdge = edge.copy(dateWithData = it)
+    }
+    if (!separateDataAvailable) {
+        SpHelp(spS(R.string.frame_edge_capture_data_requires_rebate))
+    } else if (edge.dateWithData && state.filmEdgeCapture.data.isBlank()) {
+        SpHelp(spS(R.string.frame_edge_capture_data_missing))
     }
     choices(R.string.sp_edge_date_placement, edge.datePlacement,
         "frame" to R.string.sp_edge_date_frame, "rebate" to R.string.sp_film_edge,

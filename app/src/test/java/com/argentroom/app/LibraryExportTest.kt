@@ -84,15 +84,16 @@ class LibraryExportTest {
     }
 
     @Test
-    fun `the sheet's last choices come back after a restart, without the file name`() {
+    fun `the sheet's last choices come back without the file name or route override`() {
         val chosen = ExportOptions(
             ExportFormat.JPEG, 80, ExportSize.MEDIUM, 2048, "trip",
             border = FilmBorder.INSTANT, sharpen = OutputSharpen.values().last(),
             frame = FrameLook(0.04f, FrameColor.FROM_PHOTO, FrameAspect.SQUARE),
+            renderMode = ExportRenderMode.EXACT,
         )
         val fallback = libraryExportDefaults(ExportFormat.ULTRA_HDR, 95, FilmBorder.NONE)
         val back = decodeLibraryExportOptions(encodeLibraryExportOptions(chosen), fallback)
-        assertEquals(chosen.copy(customName = ""), back)
+        assertEquals(chosen.copy(customName = "", renderMode = ExportRenderMode.DEFAULT), back)
     }
 
     @Test

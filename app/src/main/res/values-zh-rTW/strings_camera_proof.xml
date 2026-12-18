@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_export_border_camera_proof">拍攝參數相紙</string>
+    <string name="frame_camera_proof_note">白底只印這張照片的相機和曝光參數，不改變底片或色彩。</string>
+    <string name="frame_edge_capture_data_requires_rebate">另印參數需要開啟底片邊緣和日期曝光，使用非全景畫幅，並選擇液晶或點陣日期樣式。</string>
+    <string name="frame_edge_capture_data_missing">這張照片沒有可讀取的拍攝參數，不會印出參數行。</string>
+</resources>

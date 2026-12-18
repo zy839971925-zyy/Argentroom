@@ -88,6 +88,8 @@ import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.StockNoteButton
+import com.argentroom.app.silverphase.StockNoteDialog
 import com.argentroom.app.silverphase.SpStock
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.LocalSpReduceMotion
@@ -637,6 +639,8 @@ private fun FilmBank(
     onLook: (() -> Unit)?, onPick: (SpStock) -> Unit,
 ) {
     val state = rememberLazyListState()
+    var noteId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    noteId?.let { id -> films.firstOrNull { it.id == id }?.let { StockNoteDialog(it) { noteId = null } } }
     val rows = remember(films, lcIndex) {
         buildList<SpStock?> {
             addAll(films)
@@ -661,11 +665,11 @@ private fun FilmBank(
             val caption = if (stock == null) "Provia 100F · LC"
                 else stock.speedLabel ?: if (stock.isExperimental) "Film Lab" else ""
             val note = if (stock == null) stringResource(R.string.lab_lc_recipe) else caption
-            Column(
+            Row(Modifier.spBrowserSelectionAnimated(selected), verticalAlignment = Alignment.CenterVertically) {
+              Column(
                 Modifier
                     .width(104.dp)
                     .heightIn(min = SpDesign.cardHeight)
-                    .spBrowserSelectionAnimated(selected)
                     .spPressable(enabled = enabled, role = Role.RadioButton) {
                         if (!selected) {
                             if (stock == null) onLook?.invoke() else onPick(stock)
@@ -693,6 +697,8 @@ private fun FilmBank(
                     maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
+              }
+              if (stock != null) StockNoteButton(stock) { noteId = stock.id }
             }
         }
     }

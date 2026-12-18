@@ -26,6 +26,15 @@ int integer(const char* s, int lo, int hi) {
     return static_cast<int>(x);
 }
 
+float headroom_ev(const char* s) {
+    char* tail{};
+    const float value = std::strtof(s, &tail);
+    if (tail == s || *tail || !std::isfinite(value) ||
+        (value != -1.f && (value < 0.f || value > 8.f)))
+        throw std::runtime_error("Headroom must be -1 (off) or within 0 to 8 EV");
+    return value;
+}
+
 std::string stock(const std::string& s) {
     if (s.empty() || s.size() > 80 ||
         s.find_first_not_of("abcdefghijklmnopqrstuvwxyz_0123456789") != std::string::npos)
@@ -45,7 +54,7 @@ int main(int argc, char** argv) try {
     if (size_t(w) * h > (32u << 20)) throw std::runtime_error("Frame too large");
     const auto film = stock(argv[4]), paper = stock(argv[5]);
     const std::string route = argv[6];
-    const int halo = integer(argv[7], -1, 8);
+    const float halo = headroom_ev(argv[7]);
     const bool boost = integer(argv[8], 0, 1);
     const bool preview = route == "preview";
     if (!preview && route != "fast" && route != "exact") throw std::runtime_error("Invalid route");
@@ -72,7 +81,7 @@ int main(int argc, char** argv) try {
     p.grain_active = p.glare_active = p.print_glare_active = 0;
     p.halation_active = halo >= 0;
     p.halation_halation_amount = integer(argv[13], 0, 400) / 100.f;
-    p.halation_headroom_ev = std::max(halo, 0);
+    p.halation_headroom_ev = std::max(halo, 0.f);
     p.halation_boost_ev = boost ? .6f : 0.f;
     p.halation_boost_range = .35f;
     p.halation_protect_ev = 3.5f;

@@ -2,8 +2,12 @@
 
 ## Argentroom v1.3.10 (versionCode 34)
 
-- Fixed a silent Save tap while the editor was rendering its preview. Export options open immediately in the Simple and Pro editors.
-- If an export cannot start because the original is no longer available or another export is running, the editor explains it without reporting a save. Recipes and camera originals are unchanged.
+- Fixed a silent Save tap after editing a gallery photo and restored immediate access to export options.
+- Select Fast or Exact in the reorganized export sheet; the stage label follows real worker events alongside the unchanged numeric progress.
+- Add flat film label art, sourced film notes, and white shooting-data paper. Preserve the original 34 cards and legacy LC recipes.
+- Add continuous 800T headroom adjustment from 0 to 8 EV; keep the 4 EV default and the existing film profiles.
+- Make Highlights and Shadows adjustments easier to see and prevent stale display LUTs from covering edited previews.
+- Enable opt-in checked updates in the official GitHub APK; Android always confirms installation. Keep editing offline and support in-place upgrade from 1.3.9.
 - [Release notes / 中文说明](docs/releases/v1.3.10.md)
 
 ## Argentroom v1.3.9 (versionCode 33)

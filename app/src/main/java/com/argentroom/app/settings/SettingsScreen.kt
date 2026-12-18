@@ -121,6 +121,41 @@ internal fun SettingsScreen(
             .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
     ) {
+        // The direct channel's first Settings group is visible even while networking is off.
+        if (updateUi.enabled) SettingsGroup(
+            stringResource(R.string.github_update_heading),
+            buildList<@Composable () -> Unit> {
+                    add {
+                        val detail = when (updateUi.status) {
+                            UpdateStatus.IDLE -> updateUi.currentVersion?.let { stringResource(R.string.update_dialog_current, it) }
+                            UpdateStatus.CHECKING -> stringResource(R.string.screen_settings_checking)
+                            UpdateStatus.UP_TO_DATE -> stringResource(R.string.screen_settings_up_to_date, updateUi.currentVersion.orEmpty())
+                            UpdateStatus.FAILED -> stringResource(R.string.screen_settings_update_check_failed)
+                            UpdateStatus.AVAILABLE -> stringResource(if (updateUi.ready) R.string.github_update_ready_tag
+                                else R.string.screen_settings_update_available_tag, updateUi.latestTag.orEmpty())
+                        }
+                        NavRow(title = stringResource(R.string.screen_settings_check_updates),
+                            supporting = detail, supportingLive = true, icon = MaterialSymbols.SystemUpdate,
+                            enabled = updateUi.status != UpdateStatus.CHECKING,
+                            onClick = { onUpdateAction(UpdateAction.CheckNow) })
+                    }
+                    if (updateUi.status == UpdateStatus.AVAILABLE) add {
+                        NavRow(title = stringResource(R.string.screen_settings_update_view),
+                            icon = MaterialSymbols.Info, onClick = { onUpdateAction(UpdateAction.ShowOffer) })
+                    }
+                    add {
+                        SettingToggleRow(title = stringResource(R.string.screen_settings_auto_update),
+                            note = stringResource(R.string.github_update_privacy), icon = MaterialSymbols.SystemUpdate,
+                            checked = updateUi.autoCheck, onCheckedChange = { onUpdateAction(UpdateAction.SetAutoCheck(it)) })
+                    }
+                    if (updateUi.autoCheck) add {
+                        SettingToggleRow(title = stringResource(R.string.github_update_auto_download),
+                            note = stringResource(R.string.github_update_auto_download_note), icon = MaterialSymbols.Download,
+                            checked = updateUi.autoDownload, onCheckedChange = { onUpdateAction(UpdateAction.SetAutoDownload(it)) })
+                    }
+            },
+        )
+
         // --- Appearance ---
         Text(
             stringResource(R.string.studio_style),
@@ -457,7 +492,6 @@ internal fun SettingsScreen(
         SettingsGroup(
             stringResource(R.string.screen_settings_diagnostics_logs),
             buildList<@Composable () -> Unit> {
-                // Argentroom C06: update check / auto-update rows removed (offline runtime).
                 add {
                     NavRow(
                         title = stringResource(R.string.settings_diag_row),

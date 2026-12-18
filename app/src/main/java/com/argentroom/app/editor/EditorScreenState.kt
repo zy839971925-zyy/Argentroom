@@ -90,6 +90,9 @@ internal class EditorScreenState {
     // proxy and a baked 3D LUT of the current look, GPU-sampled by PreviewRegion.
     val gpuProxyLeaseState: MutableState<DecodedSourceCache.Lease?> = mutableStateOf(null)
     val gpuLutState: MutableState<CubeLut?> = mutableStateOf(null)
+    // Ownership of the baked cube, proxy and metered gain. A previous recipe/source
+    // must never cover a freshly rendered draft while its replacement cube is baking.
+    val gpuReadyRevision = mutableLongStateOf(0L)
     // Auto-exposure gain (2^ev) for the GPU path: the LUT is baked AE-off at unity
     // gain, so the shader multiplies this in before the lookup (see LutGpuPreview).
     val gpuGainState: MutableFloatState = mutableFloatStateOf(1f)
@@ -147,6 +150,7 @@ internal class EditorScreenState {
         gpuProxyLeaseState.value?.close()
         gpuProxyLeaseState.value = null
         gpuLutState.value = null
+        gpuReadyRevision.longValue = 0L
         gpuGainState.floatValue = 1f
 
         zoom.retireSource()

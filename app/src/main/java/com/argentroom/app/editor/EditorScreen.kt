@@ -328,7 +328,8 @@ internal fun EditorScreen(
     // The optional view-only GLES cube has no post-engine grading. Use the
     // existing graded bitmap for this look, not an unstyled cube. Vulkan
     // film processing and export paths remain independent.
-    val gpuEnabled = settings.gpuPreview && !state.filmEdge.spatial && !state.filmicLc
+    val cubeSupportsGrade = remember(state) { derivedStateOf { state.cubeCanShowActiveGrade() } }
+    val gpuEnabled = settings.gpuPreview && cubeSupportsGrade.value
     val gpuProxyLeaseState = screen.gpuProxyLeaseState
     var gpuProxyLease by gpuProxyLeaseState
     val gpuProxy = gpuProxyLease?.image
@@ -1172,7 +1173,7 @@ internal fun EditorScreen(
     val photoDateStamp = state.filmEdgeCapture.legacyDate
     // Worded only while the Frame tab is open; the export words its own from the same facts.
     val frameCaption = if (activeCategory == Category.FRAME) {
-        rememberFrameCaption(exportOptions.frame, sourceUri, state.filmProfile)
+        rememberFrameCaption(exportOptions.frameSpec.captionLook, sourceUri, state.filmProfile)
     } else null
     // RAW cleanup acts inside the RAW decode, so it is only offered for a RAW.
     val isRawSource = sourceKind == SourceKind.RAW
@@ -1282,7 +1283,7 @@ internal fun EditorScreen(
             compareMode = comparison.split,
             showHistogram = viewerUi.histogram,
             showClipping = viewerUi.showClipping,
-            gpuEnabled = gpuEnabled,
+            gpuEnabled = gpuEnabled && gpuProofMatches(previewRevision, screen.gpuReadyRevision.longValue, interacting.value),
             gpuProxy = gpuProxy,
             gpuLut = gpuLut,
             gpuGain = gpuGain,

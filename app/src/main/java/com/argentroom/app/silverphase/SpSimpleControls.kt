@@ -28,14 +28,14 @@ private fun SimpleDial(
     host: SpEditorHost,
     @StringRes title: Int, @StringRes help: Int, value: Float,
     lo: Double = -100.0, hi: Double = 100.0, reset: Double = 0.0,
-    step: Double = 1.0, digits: Int = 0,
+    step: Double = 1.0, digits: Int = 0, dragStep: Double? = null,
     onValue: (Float) -> Unit,
 ) {
     SpRulerRow(
         spS(title), value.toDouble(), lo, hi, reset,
         onValue = { onValue(it.toFloat()) }, onReset = { onValue(reset.toFloat()) },
         onInteraction = host::interaction, fractionDigits = digits, step = step,
-        enabled = host.enabled, help = help,
+        enabled = host.enabled, help = help, dragStep = dragStep,
     )
 }
 
@@ -58,10 +58,10 @@ internal fun SpSimpleLight(
         if (print && s.printExposureCompensation) R.string.light_linked else R.string.sp_help_exposure_comp,
         s.exposureCompensationEv, -4.0, 4.0, step = 1.0 / 3, digits = 2) { s.exposureCompensationEv = it }
     SpBracketPhoto(host, proof)
-    SimpleDial(host, R.string.sp_highlights, R.string.sp_help_camera_tone, s.cameraToneHighlights) {
+    SimpleDial(host, R.string.sp_highlights, R.string.sp_help_camera_tone, s.cameraToneHighlights, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) {
         s.cameraToneHighlights = it
     }
-    SimpleDial(host, R.string.sp_shadows, R.string.sp_help_camera_tone, s.cameraToneShadows) {
+    SimpleDial(host, R.string.sp_shadows, R.string.sp_help_camera_tone, s.cameraToneShadows, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) {
         s.cameraToneShadows = it
     }
     SimpleDial(host, R.string.sp_grade_contrast, R.string.sp_help_grade_contrast, s.contrast) {
@@ -141,6 +141,9 @@ internal fun SpSimpleTexture(
         s.halationActive = it
     }
     if (halo?.followsStock == true) SpHeadroomShortcuts(halo, en) { s.halationHeadroomEv = it }
+    if (halo?.followsStock == true) {
+        SpHeadroomRuler(halo, en, host::interaction) { s.halationHeadroomEv = it }
+    }
     if (halo?.canAdjustHeadroom == true) {
         proof?.invoke(SpPhotoProof.HEADROOM)?.let { photo ->
             SpHeadroomPhoto(halo, photo, en) { s.halationHeadroomEv = it }

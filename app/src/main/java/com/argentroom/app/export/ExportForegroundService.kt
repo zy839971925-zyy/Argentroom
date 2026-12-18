@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -258,34 +259,36 @@ class ExportForegroundService : Service() {
     }
 
     /**
-     * #466: re-posts the ongoing notification with the export fraction (stage-weighted, and
-     * since C05 engine-driven inside the render), throttled to whole percents.
-     * Without the notification permission (API 33+) the update is skipped; the service stays
-     * foreground either way.
+     * Technical stage updates bypass the one-second throttle for estimated percentages.
+     * Neither the percentage nor the timer is evidence that a new stage has begun.
      */
     private fun ensureProgressObserver() {
         if (progressObserver?.isActive == true) return
         progressObserver = scope.launch {
+            var lastStage: ActiveExportStage? = null
             var lastPercent = -1
             var lastPostMs = 0L
-            ExportWorkRuntime.progress.collect { fraction ->
-                if (fraction <= 0f || ExportWorkRuntime.state.value !is ExportRuntimeState.Running) return@collect
-                // C05: the engine now reports inside the render (several readings a second);
-                // repost only on a new whole percent, at most once a second.
-                val percent = (fraction * 100f).toInt()
+            ExportWorkRuntime.activeStage.combine(ExportWorkRuntime.progress) { stage, fraction ->
+                stage to activeExportFraction(fraction)
+            }.collect { (snapshot, fraction) ->
+                val stage = activeExportStageFor(notifiedRunId, snapshot) ?: return@collect
+                val runtime = ExportWorkRuntime.state.value as? ExportRuntimeState.Running ?: return@collect
+                // Combine can briefly hold an older stage or percentage at a run boundary.
+                if (stage.runId != runtime.runId || stage != ExportWorkRuntime.activeStage.value) return@collect
+                val percent = (fraction * PROGRESS_MAX).toInt()
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (percent == lastPercent || now - lastPostMs < 1_000L) return@collect
-                lastPercent = percent
-                lastPostMs = now
+                val stageChanged = stage != lastStage
+                if (!stageChanged && (percent == lastPercent || now - lastPostMs < 1_000L)) return@collect
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this@ExportForegroundService, Manifest.permission.POST_NOTIFICATIONS) !=
                     PackageManager.PERMISSION_GRANTED
-                ) {
-                    return@collect
-                }
+                ) return@collect
                 try {
                     NotificationManagerCompat.from(this@ExportForegroundService)
-                        .notify(NOTIFICATION_ID, buildNotification(notifiedRunId, notifiedStartedAt, fraction))
+                        .notify(NOTIFICATION_ID, buildNotification(stage.runId, notifiedStartedAt, fraction, stage))
+                    lastStage = stage
+                    lastPercent = percent
+                    lastPostMs = now
                 } catch (t: Throwable) {
                     Diag.w("export progress notification update failed: ${t.message}")
                 }
@@ -293,22 +296,26 @@ class ExportForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(runId: Long, startedAtMillis: Long, fraction: Float = 0f): Notification {
+    private fun buildNotification(
+        runId: Long,
+        startedAtMillis: Long,
+        fraction: Float = 0f,
+        stage: ActiveExportStage? = activeExportStageFor(runId, ExportWorkRuntime.activeStage.value),
+    ): Notification {
         ensureChannel(this)
+        val label = getString(stage?.label(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            ?: R.string.export_stage_unknown)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.tool_export_notification_text))
+            .setContentText(label)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(label))
             .setSmallIcon(R.drawable.ic_stat_argentroom)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            // Determinate once a stage has been reported (#466, ExportProgress.kt): the
-            // fraction is the summed weight of the stages already started, so it never
-            // claims work inside a stage. Indeterminate before that, and for exports that
-            // report no stages (batch, half-frame pair). The chronometer shows elapsed time.
             .apply {
-                if (fraction > 0f) {
-                    setProgress(PROGRESS_MAX, (fraction * PROGRESS_MAX).toInt().coerceIn(0, PROGRESS_MAX), false)
+                if (fraction > 0f && stage?.stage != null && !stage.cancellationRequested) {
+                    setProgress(PROGRESS_MAX, (activeExportFraction(fraction) * PROGRESS_MAX).toInt(), false)
                 } else {
                     setProgress(0, 0, true)
                 }

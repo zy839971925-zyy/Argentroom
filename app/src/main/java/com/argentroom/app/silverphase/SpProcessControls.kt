@@ -94,12 +94,12 @@ internal fun ColumnScope.SpProcessControls(
     fun num(
         title: String, value: Double, lo: Double, hi: Double, default: Double, step: Double? = null,
         digits: Int = 2, enabled: Boolean = true, entryLo: Double = lo, entryHi: Double = hi,
-        help: Int? = null, controlId: String? = null,
+        help: Int? = null, controlId: String? = null, dragStep: Double? = null,
         set: (Double) -> Unit,
     ) = SpRulerRow(
         title, value, lo, hi, default, onValue = set, onReset = { set(default) }, onInteraction = host::interaction,
         fractionDigits = digits, step = step, enabled = en && enabled, entryLo = entryLo, entryHi = entryHi, help = help,
-        controlId = controlId,
+        controlId = controlId, dragStep = dragStep,
     )
 
     when (stage) {
@@ -129,10 +129,10 @@ internal fun ColumnScope.SpProcessControls(
             SpBracketPhoto(host, proof)
             SpSectionTitle(spS(R.string.sp_tone))
             // C03: camera tone, ported from Silverphase spk_camera_tone (engine filming stage).
-            num(spS(R.string.sp_highlights), s.cameraToneHighlights.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone) { s.cameraToneHighlights = it.toFloat() }
-            num(spS(R.string.sp_shadows), s.cameraToneShadows.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone) { s.cameraToneShadows = it.toFloat() }
-            num(spS(R.string.sp_whites), s.cameraToneWhites.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone) { s.cameraToneWhites = it.toFloat() }
-            num(spS(R.string.sp_blacks), s.cameraToneBlacks.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone) { s.cameraToneBlacks = it.toFloat() }
+            num(spS(R.string.sp_highlights), s.cameraToneHighlights.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) { s.cameraToneHighlights = it.toFloat() }
+            num(spS(R.string.sp_shadows), s.cameraToneShadows.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) { s.cameraToneShadows = it.toFloat() }
+            num(spS(R.string.sp_whites), s.cameraToneWhites.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) { s.cameraToneWhites = it.toFloat() }
+            num(spS(R.string.sp_blacks), s.cameraToneBlacks.toDouble(), -100.0, 100.0, 0.0, step = 1.0, digits = 0, help = R.string.sp_help_camera_tone, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) { s.cameraToneBlacks = it.toFloat() }
             SpSectionTitle(spS(R.string.sp_white_balance))
             if (host.isRaw) {
                 val preset = when (s.rawWhiteBalance) {
@@ -263,11 +263,7 @@ internal fun ColumnScope.SpProcessControls(
                             }
                             num(spS(R.string.sp_halation_strength), s.halHalationAmount.toDouble(), 0.0, 4.0, 1.0, step = 0.1, enabled = halOn, help = R.string.sp_help_halation_strength) { s.halHalationAmount = it.toFloat() }
                             if (halo != null) {
-                                num(
-                                    spS(R.string.sp_highlight_headroom_ev), halo.headroomEv.toDouble(), 0.0, 8.0,
-                                    SILVERPHASE_HEADROOM_EV.toDouble(), step = 0.1,
-                                    enabled = halo.canAdjustHeadroom, help = R.string.sp_help_headroom,
-                                ) { s.halationHeadroomEv = it.toFloat() }
+                                SpHeadroomRuler(halo, en, host::interaction) { s.halationHeadroomEv = it }
                                 SpHelp(spS(halo.guidance()))
                                 if (halo.canAdjustHeadroom) {
                                     proof?.invoke(SpPhotoProof.HEADROOM)?.let { photo ->

@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -134,6 +135,7 @@ class ExportSheetUiTest {
         val original = compose.runOnIdle { state.filmicLc = true; state.snapshot() }
         applied.assertIsDisplayed()
         skipped.assertDoesNotExist()
+        compose.onNodeWithTag("ar_export_advanced").performScrollTo().performClick()
         space(R.string.tool_color_space_srgb, R.string.tool_color_space_rec2020)
         skipped.performScrollTo().assertIsDisplayed()
         applied.assertDoesNotExist()
@@ -281,6 +283,7 @@ class ExportSheetUiTest {
 
     @Test fun gpsRowToggles() {
         val calls = show(keepGps = false)
+        compose.onNodeWithTag("ar_export_advanced").performScrollTo().performClick()
         val row = compose.onNodeWithText(str(R.string.tool_export_include_gps), useUnmergedTree = false)
         row.performScrollTo().assertIsOff().performClick()
         compose.waitForIdle()
@@ -289,8 +292,58 @@ class ExportSheetUiTest {
 
     @Test fun sceneLinearHidesGpsAndColour() {
         show(options = jpeg.copy(format = ExportFormat.SCENE_LINEAR_TIFF))
+        compose.onNodeWithTag("ar_export_advanced").performScrollTo().performClick()
+        compose.onNodeWithTag("ar_export_route_fast").assertDoesNotExist()
+        compose.onNodeWithTag("ar_export_route_exact").assertDoesNotExist()
         compose.onNodeWithText(str(R.string.tool_export_include_gps)).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.tool_export_color_space)).assertDoesNotExist()
         compose.onNode(exportButton()).performScrollTo()
+    }
+
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun routeIsVisibleOnFirstScreenAndOnlyChangesExportChoices() {
+        val options = mutableStateOf(jpeg.copy(customName = "album", jpegQuality = 94))
+        val output = mutableListOf<ExportOptions>()
+        val count = mutableStateOf<Int?>(null)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    ExportSheet(
+                        options = options.value,
+                        onOptionsChange = { options.value = it },
+                        colorSpace = ColorSpace.SRGB, onColorSpaceChange = { error("Changed look") },
+                        cctf = false, onCctfChange = { error("Changed transfer") },
+                        keepGps = false, onKeepGpsChange = { error("Changed GPS") },
+                        onDismiss = { error("Unexpected dismissal") },
+                        onExport = { output.add(options.value) },
+                        photoCount = count.value,
+                        inSheet = false,
+                        defaultFastRender = false,
+                    )
+                }
+            }
+        }
+        val fast = compose.onNodeWithTag("ar_export_route_fast")
+        val exact = compose.onNodeWithTag("ar_export_route_exact")
+        val reset = compose.onNodeWithTag("ar_export_route_follow_settings")
+        fast.assertIsDisplayed()
+        exact.assertIsDisplayed().assertIsSelected()
+        reset.assertDoesNotExist()
+        val initial = compose.runOnIdle { options.value }
+        fast.performClick().assertIsSelected()
+        compose.onNode(exportButton()).performScrollTo().performClick()
+        assertEquals(initial.copy(renderMode = ExportRenderMode.FAST), output.single())
+        reset.performScrollTo().performClick()
+        exact.assertIsSelected()
+        assertEquals(initial, compose.runOnIdle { options.value })
+
+        compose.runOnIdle { options.value = options.value.copy(format = ExportFormat.SCENE_LINEAR_TIFF) }
+        fast.assertDoesNotExist()
+        exact.assertDoesNotExist()
+        compose.runOnIdle { options.value = initial; count.value = 3 }
+        exact.performScrollTo().performClick()
+        compose.onNode(exportButton()).performScrollTo().performClick()
+        assertEquals(initial.copy(renderMode = ExportRenderMode.EXACT), output.last())
     }
 }

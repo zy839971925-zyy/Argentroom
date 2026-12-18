@@ -188,6 +188,8 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
     state: ParamsState,
     sourceRenderAllowed: Boolean,
     previewRevision: Long,
+    settleDelayMs: Long,
+    publishedTone: () -> Unit,
     publicationGate: RenderPublicationGate,
     gradeCache: GradeCache,
     zoomPrewarmEligible: Boolean,
@@ -220,7 +222,7 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
     // ~1s, so waiting a bit longer for the user to pause means fewer renders that start
     // then get cancelled mid-flight on the next edit ("coroutine scope left the
     // composition" in the logcat) — wasted all-core CPU that drains battery.
-    delay(500)
+    delay(settleDelayMs)
     val publicationTicket = publicationGate.begin(
         previewRevision,
         RenderPublicationPriority.SETTLE,
@@ -392,6 +394,7 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
             submission.before.markSettled(previewRevision)
             beforePreview = submission.before
             preview = after
+            publishedTone()
             // The Crop tab draws on this frame only when it was rendered without the crop.
             cropFreePreviewState.value = if (!cacheKey.engineParams.io.crop) {
                 CropSurface(after, cacheKey.decode)
@@ -434,6 +437,8 @@ internal suspend fun CoroutineScope.runGpuPreviewFeed(
     state: ParamsState,
     sourceRenderAllowed: Boolean,
     gpuEnabled: Boolean,
+    revision: Long,
+    ready: (Long) -> Unit,
     loadSourceCachedForPreview: suspend (Int) -> DecodedSourceCache.Lease,
     engineState: State<SpektraEngine?>,
     gpuGainState: MutableFloatState,
@@ -445,6 +450,7 @@ internal suspend fun CoroutineScope.runGpuPreviewFeed(
     var gpuLut by gpuLutState
     var gpuProxyLease by gpuProxyLeaseState
     if (!gpuEnabled || !sourceRenderAllowed) {
+        ready(0L)
         gpuLut = null
         gpuProxyLease?.close()
         gpuProxyLease = null
@@ -510,6 +516,7 @@ internal suspend fun CoroutineScope.runGpuPreviewFeed(
             gpuProxyLease = lease
             previous?.close()
             gpuLut = lut; gpuGain = gain
+            ready(revision)
             SimResult.reportOutcome(lutRenderId, AppRenderOutcome.CONSUMED)
             Diag.i("gpu lut baked ${lut.size}^3 gain=%.3f — fit preview runs on GPU".format(gain))
         } else {

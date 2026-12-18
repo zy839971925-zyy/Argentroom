@@ -30,6 +30,12 @@ need review together with the [source checks](../../tools/ci/source_checks.sh).
   be readable: generate evidence from synthetic data only. The `public-...` artifact is the exact public asset set for CLI publication; do not use the separate
   internal `signed-release-...` artifact for a Release.
 
+### GitHub direct-release channel
+
+Only this workflow chooses `-Pspk.updateChannel=github`. Local/default, debug and optimized builds stay offline. The APK checks at assembly, transfer, after signing, staging and public-release verification all re-read the **binary AndroidManifest.xml**. The app must have the unique application-level GitHub update boolean and only the original approved permissions plus INTERNET, ACCESS_NETWORK_STATE and REQUEST_INSTALL_PACKAGES. The candidate receipts bind this channel to the APK digest; the publisher must not substitute an offline or test build. The app cannot silently install an update.
+
+After upgrading, the private evidence set also records the [real Photo Picker → first Save test](../../tools/ci/GALLERY_SAVE_PROBE.md). This is the exact signed APK on an emulator, not physical hardware. Failure to produce the edited, uniquely decoded gallery output or to witness a genuine technical phase blocks this release.
+
 ## Source and changes
 
 The candidate, attestation and Android smoke steps adapt

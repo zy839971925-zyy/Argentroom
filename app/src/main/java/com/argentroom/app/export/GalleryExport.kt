@@ -533,17 +533,16 @@ private fun publishStagedToGallery(
     mime: String,
     isCancelled: () -> Boolean = { false },
     onCommitted: (Uri?) -> Unit = {},
-): Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-    publishStagedImage(
-        ctx,
-        artifact,
-        name,
-        mime,
-        isCancelled,
-        onPublished = onCommitted,
-    )
-} else {
-    publishLegacyArtifact(ctx, artifact, name, mime, isCancelled, onCommitted)
+): Uri {
+    // The container already exists here. Cache hits enter directly; they do not encode.
+    ExportWorkRuntime.reportStage(ExportStage.PUBLISH)
+    val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        publishStagedImage(ctx, artifact, name, mime, isCancelled, onPublished = onCommitted)
+    } else {
+        publishLegacyArtifact(ctx, artifact, name, mime, isCancelled, onCommitted)
+    }
+    ExportWorkRuntime.reportStage(ExportStage.FINALIZE)
+    return result
 }
 
 /** API 24–28: sibling `.part` + fsync + digest + non-overwriting rename. */

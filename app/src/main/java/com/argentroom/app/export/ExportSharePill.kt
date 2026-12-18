@@ -298,9 +298,11 @@ internal fun ExportProgressPill(
     onDarkroom: Boolean,
     modifier: Modifier = Modifier,
     fractions: StateFlow<Float> = ExportWorkRuntime.progress,
+    showUnavailable: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fraction = activeExportFraction(fractions.collectAsStateWithLifecycle().value)
+    val unknown = showUnavailable && fraction == 0f
     val shown by animateFloatAsState(
         fraction,
         if (LocalSpReduceMotion.current) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -317,11 +319,14 @@ internal fun ExportProgressPill(
             .clip(CircleShape)
             .background(track)
             .drawBehind { drawProgressFill(shown, fill) }
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) },
+            .semantics {
+                progressBarRangeInfo = if (unknown) ProgressBarRangeInfo.Indeterminate
+                    else ProgressBarRangeInfo(fraction, 0f..1f)
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            percent.runningExportLabel(fraction),
+            if (unknown) stringResource(R.string.export_estimate_unavailable) else percent.runningExportLabel(fraction),
             color = text,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 24.dp),

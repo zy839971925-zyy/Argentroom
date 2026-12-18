@@ -18,9 +18,11 @@ still need full-resolution exports.
 
 ## Does the app upload photos?
 
-No. Runtime network permissions are removed. There is no account or cloud editor. Even the
-skin-segmentation model ships inside the app. A system picker can still show cloud files from
-a separate provider, and an app you choose for sharing has its own privacy policy.
+No. Editing, exports and the bundled skin-segmentation model work on your device without an
+account or cloud editor. The official GitHub APK can query release metadata and fetch a verified
+update, but it does not send photos or edits. See [Software updates](DIRECT_UPDATES.md) for
+the network and installation controls. A system picker can still show cloud files from a
+separate provider, and an app you choose for sharing has its own privacy policy.
 
 Diagnostics are prepared locally. Review reports before sending them, particularly when reporting
 a bug publicly. Do not share personal photos, device identifiers, precise location or private file paths.

@@ -47,6 +47,14 @@ android {
     // own ELF segments are 16 KB-aligned.
     buildToolsVersion = "36.0.0"
 
+    // The offline/default manifest strips all update-related permissions, including ones
+    // merged by dependencies. Only the explicitly selected direct-release APK gets them.
+    val updateChannel = providers.gradleProperty("spk.updateChannel").orElse("offline").get()
+    require(updateChannel in setOf("offline", "github")) { "Unknown spk.updateChannel" }
+    if (updateChannel == "github") {
+        sourceSets.getByName("release").manifest.srcFile("src/githubRelease/AndroidManifest.xml")
+    }
+
     defaultConfig {
         applicationId = "com.argentroom.app"
         minSdk = 24
