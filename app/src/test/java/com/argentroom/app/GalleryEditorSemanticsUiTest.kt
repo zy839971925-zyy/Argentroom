@@ -119,6 +119,8 @@ class GalleryEditorSemanticsUiTest {
             assertEquals(SourceRotation.CW90, session.rotation.value)
             busy = false
         }
+        compose.onNodeWithTag("ar_export_options_scroll").assertDoesNotExist()
+        compose.onNodeWithTag("ar_export_confirm").assertDoesNotExist()
         if (simple) {
             // Follow the exact first-action journey: no pause for a refreshed preview.
             compose.onNodeWithTag("ar_editor_export").assertHasClickAction().performClick()
@@ -127,8 +129,14 @@ class GalleryEditorSemanticsUiTest {
             compose.runOnIdle { assertEquals(180, session.rotation.value.degrees) }
             compose.onNodeWithTag("ar_editor_export").assertHasClickAction().performClick()
         }
-        compose.onNodeWithTag("ar_export_sheet").assertIsDisplayed()
-        val confirm = compose.onNodeWithTag("ar_export_confirm").assertHasClickAction()
+        // Prove the actual controls sit under the same newly opened options
+        // viewport, without relying on a heading's exported resource identity.
+        val insideFreshOptions = hasAnyAncestor(hasTestTag("ar_export_options_scroll"))
+        compose.onNodeWithTag("ar_export_options_scroll").assertIsDisplayed()
+        for (id in listOf("ar_export_size_summary", "ar_export_route_fast", "ar_export_route_exact")) {
+            compose.onNode(hasTestTag(id) and insideFreshOptions).assertExists()
+        }
+        val confirm = compose.onNode(hasTestTag("ar_export_confirm") and insideFreshOptions).assertHasClickAction()
         if (compact) confirm.performScrollTo()
         confirm.assertIsDisplayed().performClick()
         compose.runOnIdle {

@@ -51,13 +51,38 @@ class SaveProbeHostTests(unittest.TestCase):
                     "Row: 0 _id=7\nRow: 1 _id=7", "No result found.\nException: error"]:
             with self.subTest(bad=bad), self.assertRaises(ValueError): p.only_rows(bad)
 
-    def test_result_is_not_successful_from_shell_exit_or_release_smoke_marker_alone(self):
-        good = "INSTRUMENTATION_RESULT: stream=GALLERY_SAVE: []\nGALLERY_SAVE_ROW: 4\nGALLERY_SAVE_USER_JOURNEY: PASS\nINSTRUMENTATION_CODE: -1"
+    def test_result_requires_one_complete_real_user_journey_and_independent_pixel_evidence(self):
+        path = ("optional welcome guide dismissed, Library: Add photos, single-photo action, "
+                "unique system-picker thumbnail, Android full-screen help acknowledged (android/lesson IDs), "
+                "Composition tab, Rotate 90°, first Save, new export sheet with render controls, "
+                "scrolled ar_export_options_scroll, single export confirmation, "
+                "decoded completed app-owned MediaStore JPEG")
+        good = (f"INSTRUMENTATION_RESULT: stream=GALLERY_SAVE: [{path}]\n"
+                "GALLERY_SAVE_PIXELS: 768x1280 TL,TR,BL,BR=[153, 32, 222, 88]\n"
+                "GALLERY_SAVE_STAGES_OBSERVED: Render | Encode JPEG\nGALLERY_SAVE_ROW: 4\n"
+                "GALLERY_SAVE_USER_JOURNEY: PASS\nINSTRUMENTATION_CODE: -1")
         self.assertEqual(p.check_result(good), "4")
-        for bad in [good.replace("-1","0"),good.replace("GALLERY_SAVE_USER_JOURNEY","RELEASE_CANDIDATE_INSTRUMENTATION"),
-                    good.replace("GALLERY_SAVE_ROW: 4",""),good+"\nSOMETHING: FAIL",
-                    good+"\nGALLERY_SAVE_ROW: 32", good+"\nINSTRUMENTATION_FAILED: more"]:
-            with self.subTest(bad=bad), self.assertRaises(ValueError): p.check_result(bad)
+        self.assertEqual(p.check_result(good.replace("INSTRUMENTATION_RESULT: stream=", "")), "4")
+        for bad in (
+            good.replace("INSTRUMENTATION_CODE: -1", "INSTRUMENTATION_CODE: 0"),
+            good.replace("GALLERY_SAVE_USER_JOURNEY", "RELEASE_CANDIDATE_INSTRUMENTATION"),
+            good.replace("first Save, ", ""), good.replace("first Save", "first Save, first Save"),
+            good.replace("new export sheet with render controls, ", ""),
+            good.replace("single export confirmation", "single export confirmation, single export confirmation"),
+            good.replace("Rotate 90°, first Save", "first Save, Rotate 90°"),
+            good.replace("Library: Add photos, ", ""),
+            good.replace("unique system-picker thumbnail, ", ""),
+            good.replace("768x1280", "1280x768"),
+            good.replace("[153, 32, 222, 88]", "[89, 223, 32, 157]"),
+            good.replace("[153, 32, 222, 88]", "[153, 32, 422, 88]"),
+            good.replace("GALLERY_SAVE_STAGES_OBSERVED: Render | Encode JPEG\n", ""),
+            good.replace("GALLERY_SAVE_ROW: 4", ""),
+            good + "\nSOMETHING: FAIL", good + "\nGALLERY_SAVE_ROW: 32",
+            good + "\nINSTRUMENTATION_CODE: 0", good + "\nGALLERY_SAVE_USER_JOURNEY: PASS",
+            good + "\nINSTRUMENTATION_FAILED: more",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                p.check_result(bad)
 
     def test_no_unofficial_or_additional_signer(self):
         line = f"Signer #1 certificate SHA-256 digest: {p.CERT}\n".encode()

@@ -78,11 +78,29 @@ def official(path, apksigner):
 
 
 def check_result(transcript):
-    require(re.search(r"(?m)^GALLERY_SAVE_USER_JOURNEY: PASS\s*$", transcript) is not None and
-            re.search(r"(?m)^INSTRUMENTATION_CODE: -1\s*$", transcript) is not None and
+    require(len(re.findall(r"(?m)^GALLERY_SAVE_USER_JOURNEY: PASS[ \t]*$", transcript)) == 1 and
+            re.findall(r"(?m)^INSTRUMENTATION_CODE: (-?\d+)[ \t]*$", transcript) == ["-1"] and
             ": FAIL" not in transcript and "INSTRUMENTATION_FAILED" not in transcript,
             "No verified gallery journey; see instrumentation transcript")
-    rows = re.findall(r"(?m)^GALLERY_SAVE_ROW: (\d+)\s*$", transcript)
+    steps = re.findall(r"(?m)^(?:INSTRUMENTATION_RESULT: stream=)?GALLERY_SAVE: \[([^\r\n]+)\][ \t]*$",
+                       transcript)
+    require(len(steps) == 1, "Missing or ambiguous real user-journey attestation")
+    steps = steps[0].split(", ")
+    required = ("Library: Add photos", "single-photo action", "unique system-picker thumbnail",
+                "Rotate 90°", "first Save", "new export sheet with render controls",
+                "single export confirmation", "decoded completed app-owned MediaStore JPEG")
+    recorded_required = [step for step in steps if step in required]
+    require(recorded_required == list(required) and steps[-1] == required[-1],
+            "Missing, repeated or out-of-order actual gallery actions")
+    pixels = re.findall(rf"(?m)^GALLERY_SAVE_PIXELS: {H}x{W} TL,TR,BL,BR=\[(\d{{1,3}}), (\d{{1,3}}), (\d{{1,3}}), (\d{{1,3}})\][ \t]*$",
+                        transcript)
+    require(len(pixels) == 1, "Missing or ambiguous baked clockwise JPEG pixel evidence")
+    tl, tr, bl, br = map(int, pixels[0])
+    require(max(tl, tr, bl, br) <= 255 and tr + 3 < br and br + 3 < tl and tl + 3 < bl,
+            "Unexpected quadrant luminances in the exported JPEG")
+    stages = re.findall(r"(?m)^GALLERY_SAVE_STAGES_OBSERVED: (\S[^\r\n]*)$", transcript)
+    require(len(stages) == 1, "Missing or ambiguous on-screen export stage witness")
+    rows = re.findall(r"(?m)^GALLERY_SAVE_ROW: ([0-9]+)[ \t]*$", transcript)
     require(len(rows) == 1, "Missing or ambiguous verified result ID")
     return rows[0]
 
