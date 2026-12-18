@@ -59,11 +59,13 @@ class SaveProbeHostTests(unittest.TestCase):
                 "verified JPEG on the original export sheet, single export confirmation, "
                 "decoded completed app-owned MediaStore JPEG")
         good = (f"INSTRUMENTATION_RESULT: stream=GALLERY_SAVE: [{path}]\n"
+                "GALLERY_SAVE_EDITOR_TOUCHES: [ar_composition_tab, ar_composition_rotate, ar_editor_export]\n"
                 "GALLERY_SAVE_PIXELS: 768x1280 TL,TR,BL,BR=[153, 32, 222, 88]\n"
                 "GALLERY_SAVE_STAGES_OBSERVED: Render | Encode JPEG\nGALLERY_SAVE_ROW: 4\n"
                 "GALLERY_SAVE_USER_JOURNEY: PASS\nINSTRUMENTATION_CODE: -1")
         self.assertEqual(p.check_result(good), "4")
         self.assertEqual(p.check_result(good.replace("INSTRUMENTATION_RESULT: stream=", "")), "4")
+        self.assertEqual(p.check_result(good.replace("ar_composition_tab, ", "")), "4")
         for bad in (
             good.replace("INSTRUMENTATION_CODE: -1", "INSTRUMENTATION_CODE: 0"),
             good.replace("GALLERY_SAVE_USER_JOURNEY", "RELEASE_CANDIDATE_INSTRUMENTATION"),
@@ -77,6 +79,11 @@ class SaveProbeHostTests(unittest.TestCase):
                          "verified JPEG on the original export sheet, selected JPEG in the export form"),
             good.replace("single export confirmation", "single export confirmation, single export confirmation"),
             good.replace("Rotate 90°, first Save", "first Save, Rotate 90°"),
+            good.replace("GALLERY_SAVE_EDITOR_TOUCHES", "unrelated marker"),
+            good.replace("ar_composition_rotate, ar_editor_export", "ar_editor_export, ar_composition_rotate"),
+            good.replace("ar_editor_export]", "ar_editor_export, ar_editor_export]"),
+            good.replace("ar_composition_rotate, ", ""),
+            good + "\nGALLERY_SAVE_EDITOR_TOUCHES: [ar_composition_rotate, ar_editor_export]",
             good.replace("Library: Add photos, ", ""),
             good.replace("unique system-picker thumbnail, ", ""),
             good.replace("768x1280", "1280x768"),
@@ -140,6 +147,60 @@ class Probe {
                     ([88,88,88,88],False),([90,89,91,89],False)]:
                 r = subprocess.run(["java","-cp",t,"com.argentroom.app.Probe",*map(str,numbers)],capture_output=True)
                 with self.subTest(numbers=numbers): self.assertEqual(r.returncode==0,expected)
+
+    @unittest.skipUnless(shutil.which("java"), "JDK needed for the exact foreground editor hit test")
+    def test_editor_touches_require_exact_live_controls_and_compile_geometry_from_actual_frame(self):
+        src = Path(__file__).resolve().parents[3] / "app/src/androidTest/java/com/argentroom/app"
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t)/"EditorTouchProbe.java"
+            f.write_text("""package com.argentroom.app;
+import java.util.Arrays;
+import static com.argentroom.app.GalleryEditorTouch.*;
+import com.argentroom.app.GalleryExportSurface.Mark;
+class EditorTouchProbe {
+    private static final String APP = "com.argentroom.app";
+    private static final int WINDOW = 14;
+    private static final Mark viewport = mark("viewport",APP,WINDOW,true,true,false,0,0,1080,2400);
+    private static final Mark composition = mark(PANEL,"",WINDOW,true,true,false,32,1418,1049,2190);
+    // From 50249622127 attempt 2; semantics were visible, enabled and clickable.
+    private static final Mark rotate = mark(ROTATE,"",WINDOW,true,true,true,121,1787,394,1967);
+    private static final Mark save = mark(SAVE,APP,WINDOW,true,true,true,796,155,922,281);
+    private static final Mark tab = mark(TAB,APP,WINDOW,true,true,true,794,2222,1048,2369);
+    private static Mark mark(String id, String owner, int w, boolean v, boolean e, boolean c,
+                             int l, int t, int r, int b) { return new Mark(id,owner,w,v,e,c,l,t,r,b); }
+    private static Proof report(String id, Mark... marks) {
+        return match(Arrays.asList(marks), id, APP, viewport);
+    }
+    private static void check(boolean value) { if (!value) throw new AssertionError("editor hit proof"); }
+    public static void main(String... args) {
+        Proof expected = report(ROTATE,rotate,composition,save,tab);
+        check(expected != null && expected.x() == 257 && expected.y() == 1877);
+        check(expected.unchanged(report(ROTATE,rotate,composition),true));
+        check(!expected.unchanged(report(ROTATE,rotate,composition),false));
+        check(report(SAVE,save).y() == 218 && report(TAB,tab).y() == 2295);
+        check(report(ROTATE,rotate) == null); // viewport evidence missing
+        check(report(ROTATE,mark(ROTATE,"private",WINDOW,true,true,true,121,1787,394,1967),composition) == null);
+        check(report(ROTATE,mark(ROTATE,APP,12,true,true,true,121,1787,394,1967),composition) == null);
+        check(report(ROTATE,mark(ROTATE,"",WINDOW,true,false,true,121,1787,394,1967),composition) == null);
+        check(report(ROTATE,mark(ROTATE,"",WINDOW,false,true,true,121,1787,394,1967),composition) == null);
+        check(report(ROTATE,mark(ROTATE,"",WINDOW,true,true,false,121,1787,394,1967),composition) == null);
+        check(report(ROTATE,mark(ROTATE,"",WINDOW,true,true,true,121,2180,394,2270),composition) == null);
+        check(report(ROTATE,mark("Rotate 90°",APP,WINDOW,true,true,true,121,1787,394,1967),composition) == null);
+        check(!expected.unchanged(report(ROTATE,
+             mark(ROTATE,APP,WINDOW,true,true,true,121,1790,394,1967),composition),true));
+        check(!expected.unchanged(report(ROTATE,rotate,
+             mark(PANEL,APP,WINDOW,true,true,false,32,1420,1049,2190)),true));
+        check(match(Arrays.asList(rotate,composition), ROTATE, APP,
+              mark("viewport","foreign",WINDOW,true,true,false,0,0,1080,2400)) == null);
+        try { report(ROTATE,rotate,rotate,composition); throw new IllegalStateException("duplicate accepted"); }
+        catch (AssertionError expectedDuplicate) {}
+    }
+}
+""")
+            compiler = ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
+            subprocess.run(compiler+["-d", t, str(src/"GalleryExportSurface.java"),
+                                     str(src/"GalleryEditorTouch.java"), str(f)], check=True, capture_output=True)
+            subprocess.run(["java", "-cp", t, "com.argentroom.app.EditorTouchProbe"], check=True, capture_output=True)
 
     @unittest.skipUnless(shutil.which("java"), "JDK needed for the shared Picker touch policy")
     def test_photo_picker_touch_needs_two_unobstructed_immutable_unselected_snapshots(self):

@@ -94,6 +94,10 @@ def check_result(transcript):
     recorded_required = [step for step in steps if step in required]
     require(recorded_required == list(required) and steps[-1] == required[-1],
             "Missing, repeated or out-of-order actual gallery actions")
+    touches = re.findall(r"(?m)^GALLERY_SAVE_EDITOR_TOUCHES: \[([^\r\n]*)\][ \t]*$", transcript)
+    require(touches in (["ar_composition_rotate, ar_editor_export"],
+                        ["ar_composition_tab, ar_composition_rotate, ar_editor_export"]),
+            "Missing, repeated, or out-of-order physical editor taps")
     pixels = re.findall(rf"(?m)^GALLERY_SAVE_PIXELS: {H}x{W} TL,TR,BL,BR=\[(\d{{1,3}}), (\d{{1,3}}), (\d{{1,3}}), (\d{{1,3}})\][ \t]*$",
                         transcript)
     require(len(pixels) == 1, "Missing or ambiguous baked clockwise JPEG pixel evidence")

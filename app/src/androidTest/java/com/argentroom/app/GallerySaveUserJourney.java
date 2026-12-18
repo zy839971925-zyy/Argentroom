@@ -63,6 +63,8 @@ public final class GallerySaveUserJourney {
     private String witnessedExportTopology = "";
     private String processingDiagnostics = "";
     private String pickerDiagnostics = "";
+    private String editorTouchDiagnostics = "";
+    private final List<String> editorTouches = new ArrayList<>();
     private GallerySaveUserJourney(Instrumentation i, String systemPicker) {
         this.instrument = i;
         this.context = i.getTargetContext();
@@ -151,16 +153,12 @@ public final class GallerySaveUserJourney {
             }
             awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT, true);
             awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT, true);
-            // Composition has the same long semantic label in both workspaces.
-            Predicate<AccessibilityNodeInfo> geometry = n -> appId(n, "ar_composition_tab")
-                    || desc(n).equals(geometryLabel);
-            if (!present(APP, n -> geometry.test(n) && n.isSelected())) {
-                tapEditor(geometry, "Composition tab", UI_WAIT);
-            }
-            tap(APP, n -> appId(n, "ar_composition_rotate") || desc(n).equals(rotationLabel),
-                    "Rotate 90°", UI_WAIT, true, "ar_composition_scroll");
+            // Wait for the real Editor controls on the foreground Activity,
+            // then exercise the pointer path a user takes, not a semantic callback.
+            touchEditor(GalleryEditorTouch.TAB, "Composition tab", UI_WAIT);
+            touchEditor(GalleryEditorTouch.ROTATE, "Rotate 90°", UI_WAIT);
             // Do NOT wait for the new preview or close/reopen the image.
-            tapFirstSave();
+            touchEditor(GalleryEditorTouch.SAVE, "first Save", 8_000L);
             confirmFreshExportOptions();
 
             // It is a valid first-run path to deny notifications; never grant
@@ -214,6 +212,7 @@ public final class GallerySaveUserJourney {
             check(published().equals(after), "More than one published output");
             steps.add("decoded completed app-owned MediaStore JPEG");
             return "GALLERY_SAVE: " + steps + "\n" +
+                    "GALLERY_SAVE_EDITOR_TOUCHES: " + editorTouches + "\n" +
                     "GALLERY_SAVE_EXPORT_SURFACE: " + witnessedExportTopology + "\n" +
                     "GALLERY_SAVE_PIXELS: " + H + "x" + W + " TL,TR,BL,BR=" + Arrays.toString(y) + "\n" +
                     "GALLERY_SAVE_STAGES_OBSERVED: " + String.join(" | ", observed) + "\n" +
@@ -224,7 +223,7 @@ public final class GallerySaveUserJourney {
             throw new AssertionError("next=" + nextAction + "; " + exportTopology
                     + processingDiagnostics + (processingDiagnostics.isEmpty() ? ""
                         : " targetOwnedPendingExports=" + countPendingExports())
-                    + pickerDiagnostics + "; " + windowSnapshot(), failure);
+                    + pickerDiagnostics + "; " + editorTouchDiagnostics + "; " + windowSnapshot(), failure);
         } finally {
             instrument.runOnMainSync(() -> { if (a != null && !a.isFinishing()) a.finish(); });
         }
@@ -354,7 +353,7 @@ public final class GallerySaveUserJourney {
         if (pickerAlreadyResponded(first, last)) return;
         check(first.unchanged(fresh) && first.unchanged(last),
                 "Picker accessibility click not accepted; no safe stable bounds for normal touch");
-        check(pickerTouch(last.proof), "Picker input rejected the only ordinary touch; not retrying");
+        check(ordinaryTouch(last.proof.x(), last.proof.y()), "Picker input rejected the only ordinary touch; not retrying");
         steps.add(nextAction);
         steps.add("system picker used one touch on the verified thumbnail");
     }
@@ -374,17 +373,16 @@ public final class GallerySaveUserJourney {
         return true;
     }
 
-    private boolean pickerTouch(GalleryPickerTouch.Proof proof) {
+    private boolean ordinaryTouch(int x, int y) {
         final long downTime = SystemClock.uptimeMillis();
-        if (!injectPickerMotion(proof, downTime, MotionEvent.ACTION_DOWN)) return false;
-        if (injectPickerMotion(proof, downTime, MotionEvent.ACTION_UP)) return true;
-        injectPickerMotion(proof, downTime, MotionEvent.ACTION_CANCEL);
+        if (!injectMotion(x, y, downTime, MotionEvent.ACTION_DOWN)) return false;
+        if (injectMotion(x, y, downTime, MotionEvent.ACTION_UP)) return true;
+        injectMotion(x, y, downTime, MotionEvent.ACTION_CANCEL);
         return false;
     }
 
-    private boolean injectPickerMotion(GalleryPickerTouch.Proof proof, long downTime, int action) {
-        MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(),
-                action, proof.x(), proof.y(), 0);
+    private boolean injectMotion(int x, int y, long downTime, int action) {
+        MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0);
         try {
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             return ui.injectInputEvent(event, true);
@@ -400,23 +398,117 @@ public final class GallerySaveUserJourney {
         return found;
     }
 
-    private void tapFirstSave() {
-        nextAction = "first Save";
-        final long expiration = now() + 8_000L;
+    private static final class EditorTarget {
+        final AccessibilityNodeInfo node;
+        final GalleryEditorTouch.Proof proof;
+
+        EditorTarget(AccessibilityNodeInfo node, GalleryEditorTouch.Proof proof) {
+            this.node = node;
+            this.proof = proof;
+        }
+
+        boolean unchanged(EditorTarget fresh) {
+            return fresh != null && proof.unchanged(fresh.proof, node.equals(fresh.node));
+        }
+    }
+
+    private EditorTarget editorTarget(String role) {
+        final List<AccessibilityWindowInfo> windows = ui.getWindows();
+        AccessibilityWindowInfo top = null;
+        for (AccessibilityWindowInfo window : windows) {
+            if (window.getDisplayId() != Display.DEFAULT_DISPLAY || !window.isFocused()) continue;
+            if (top != null || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) return null;
+            top = window;
+        }
+        if (top == null || !top.isActive()) return null;
+        final int window = top.getId();
+        final AccessibilityNodeInfo editor = top.getRoot();
+        if (!inPackage(editor, APP) || editor.getWindowId() != window) return null;
+        final Rect viewport = new Rect();
+        top.getBoundsInScreen(viewport);
+
+        if (GalleryEditorTouch.SAVE.equals(role)) {
+            check(exportNodes(editor).stream().noneMatch(n -> appId(n, OPTIONS) || appId(n, CONFIRM)),
+                    "Export options already open before first Save");
+        }
+        final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        // Walk even if a virtual ancestor reports detached/hidden. Test the
+        // actual ID node's own visibility, window and hit region. A translated
+        // label or a clickable ancestor without the role cannot become a tap.
+        walk(editor, n -> appId(n, role) || appId(n, GalleryEditorTouch.PANEL), nodes, 0, false);
+        final List<GalleryExportSurface.Mark> marks = new ArrayList<>();
+        final List<String> trace = new ArrayList<>();
+        for (AccessibilityNodeInfo node : nodes) {
+            final String nodeRole = appId(node, role) ? role : GalleryEditorTouch.PANEL;
+            final String owner = string(node.getPackageName());
+            final Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            marks.add(mark(nodeRole, owner, node.getWindowId(), node.isVisibleToUser(),
+                    node.isEnabled(), node.isClickable(), bounds));
+            if (trace.size() < 8) {
+                trace.add(nodeRole + "@" + node.getWindowId()
+                        + (owner.isEmpty() ? "/virtual" : APP.equals(owner) ? "/app" : "/foreign")
+                        + (node.isVisibleToUser() ? "/visible" : "/hidden")
+                        + (node.isEnabled() ? "/enabled" : "/disabled")
+                        + (node.isClickable() ? "/clickable " : "/node ") + bounds.toShortString());
+            }
+        }
+        editorTouchDiagnostics = "editorTouch " + role + " focusedWindow=" + window + " candidates=" + trace;
+        final GalleryEditorTouch.Proof proof = GalleryEditorTouch.match(marks, role, APP,
+                mark("viewport", APP, window, true, true, false, viewport));
+        if (proof == null) return null;
+        for (AccessibilityWindowInfo above : windows) {
+            if (above.getDisplayId() != Display.DEFAULT_DISPLAY || above.getId() == window
+                    || above.getLayer() <= top.getLayer()) continue;
+            final Region covered = new Region();
+            above.getRegionInScreen(covered);
+            if (covered.contains(proof.x(), proof.y())) {
+                editorTouchDiagnostics += " coveredAtCenter=true";
+                return null;
+            }
+        }
+        final AccessibilityNodeInfo node = nodes.get(marks.indexOf(proof.button));
+        return new EditorTarget(node, proof);
+    }
+
+    private static GalleryExportSurface.Mark mark(String role, String owner, int window,
+                                                   boolean visible, boolean enabled, boolean clickable,
+                                                   Rect r) {
+        return new GalleryExportSurface.Mark(role, owner, window, visible, enabled, clickable,
+                r.left, r.top, r.right, r.bottom);
+    }
+
+    private void touchEditor(String role, String step, long timeout) {
+        nextAction = step;
+        final long deadline = now() + timeout;
+        long nextScroll = now() + 350L;
+        int scrolls = 0;
         do {
             acknowledgeImmersiveHelpIfPresent();
-            AccessibilityNodeInfo editor = root(APP);
-            if (editor != null) {
-                check(exportNodes(editor).stream().noneMatch(n -> appId(n, OPTIONS) || appId(n, CONFIRM)),
-                        "Export options already open before first Save");
-                if (clickIfPresent(APP, n -> appId(n, "ar_editor_export"), editor)) {
-                    steps.add("first Save");
+            final EditorTarget snapshot = editorTarget(role);
+            if (snapshot != null) {
+                // Invalidate cached A11y data on the exact target. A second
+                // complete front-window snapshot must agree immediately, not
+                // after waiting for the ongoing preview to finish.
+                final EditorTarget verified = snapshot.node.refresh() ? editorTarget(role) : null;
+                if (snapshot.unchanged(verified)) {
+                    if (!(GalleryEditorTouch.TAB.equals(role) && verified.node.isSelected())) {
+                        check(ordinaryTouch(verified.proof.x(), verified.proof.y()),
+                                "Visible " + step + " did not accept its only physical tap");
+                        editorTouches.add(role);
+                        steps.add(step);
+                    }
                     return;
                 }
+            } else if (GalleryEditorTouch.ROTATE.equals(role) && now() >= nextScroll && scrolls < 4
+                    && scrollNamedPanel(APP, GalleryEditorTouch.PANEL)) {
+                steps.add("scrolled " + GalleryEditorTouch.PANEL);
+                scrolls++;
+                nextScroll = now() + 350L;
             }
             SystemClock.sleep(65);
-        } while (now() < expiration);
-        throw new AssertionError("No unique enabled first Save in the editor");
+        } while (now() < deadline);
+        throw new AssertionError("No stable, visible on-screen target for " + step);
     }
 
     private String exportRole(AccessibilityNodeInfo node) {
@@ -816,32 +908,6 @@ public final class GallerySaveUserJourney {
         check(buttons.iterator().next().performAction(AccessibilityNodeInfo.ACTION_CLICK),
                 "Visible user action refused; not retrying the tap");
         return true;
-    }
-    private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
-        tap(pkg, p, name, timeout, false, null);
-    }
-    private void tapEditor(Predicate<AccessibilityNodeInfo> p, String name, long timeout) {
-        tap(APP, p, name, timeout, true, null);
-    }
-    private void tap(String pkg, Predicate<AccessibilityNodeInfo> p, String name, long timeout,
-                     boolean editorJustOpened, String scrollId) {
-        nextAction = name;
-        final long end=now()+timeout;
-        long nextScroll = now() + 250L; // Let the phone panel finish its first layout.
-        int scrolls = 0;
-        do {
-            if (editorJustOpened) acknowledgeImmersiveHelpIfPresent();
-            if (clickIfPresent(pkg,p)) { steps.add(name); return; }
-            if (scrollId != null && scrolls < 4 && now() >= nextScroll) {
-                if (scrollNamedPanel(pkg, scrollId)) {
-                    steps.add("scrolled " + scrollId);
-                    scrolls++;
-                }
-                nextScroll = now() + 350L;
-            }
-            SystemClock.sleep(65);
-        } while (now()<end);
-        throw new AssertionError("No unique enabled action: "+name);
     }
     private boolean scrollNamedPanel(String pkg, String scrollId) {
         return scrollNamedPanel(pkg, scrollId, true);
