@@ -141,6 +141,52 @@ class Probe {
                 r = subprocess.run(["java","-cp",t,"com.argentroom.app.Probe",*map(str,numbers)],capture_output=True)
                 with self.subTest(numbers=numbers): self.assertEqual(r.returncode==0,expected)
 
+    @unittest.skipUnless(shutil.which("java"), "JDK needed for the shared Picker touch policy")
+    def test_photo_picker_touch_needs_two_unobstructed_immutable_unselected_snapshots(self):
+        src = (Path(__file__).resolve().parents[3] /
+               "app/src/androidTest/java/com/argentroom/app/GalleryPickerTouch.java")
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t)/"TouchProbe.java"
+            f.write_text("""package com.argentroom.app;
+import static com.argentroom.app.GalleryPickerTouch.*;
+class TouchProbe {
+    private static final int[] THUMB = {4,1645,351,1992}, CLICK = {2,1640,353,2000},
+        WINDOW = {0,0,1080,2400};
+    private static void check(boolean result) { if (!result) throw new AssertionError("touch policy"); }
+    private static Proof shot(int w, boolean sole, boolean selected, boolean confirming, boolean clear,
+                              int[] thumb, int[] owner, int[] frame) {
+        return new Proof(w, sole, selected, confirming, clear, thumb, owner, frame);
+    }
+    public static void main(String[] argv) {
+        Proof original = shot(15,true,false,false,true,THUMB,CLICK,WINDOW);
+        Proof confirmed = shot(15,true,false,true,true,THUMB,CLICK,WINDOW);
+        check(original.available() && confirmed.available());
+        check(original.x() == 177 && original.y() == 1818);
+        check(original.unchanged(shot(15,true,false,false,true,THUMB,CLICK,WINDOW),true));
+        check(!original.unchanged(original,false)); // stale accessible object / different row
+        check(!original.unchanged(null,true));
+        check(!original.unchanged(confirmed,true));
+        check(!original.unchanged(shot(16,true,false,false,true,THUMB,CLICK,WINDOW),true));
+        check(!original.unchanged(shot(15,false,false,false,true,THUMB,CLICK,WINDOW),true));
+        check(!original.unchanged(shot(15,true,true,false,true,THUMB,CLICK,WINDOW),true));
+        check(!original.unchanged(shot(15,true,false,false,false,THUMB,CLICK,WINDOW),true));
+        check(!original.unchanged(shot(15,true,false,false,true,
+             new int[]{4,1646,351,1993},CLICK,WINDOW),true));
+        check(!original.unchanged(shot(15,true,false,false,true,THUMB,CLICK,
+             new int[]{0,0,1080,2350}),true));
+        check(!shot(15,true,false,false,true,THUMB,new int[]{180,0,400,2400},WINDOW).available());
+        check(!shot(15,true,false,false,true,new int[]{4,4,8,8},CLICK,WINDOW).available());
+        int[] mutable = THUMB.clone();
+        Proof snapshot = shot(15,true,false,false,true,mutable,CLICK,WINDOW);
+        mutable[0] = 300;
+        check(original.unchanged(snapshot,true)); // rect copied, not shared
+    }
+}
+""")
+            compiler = ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
+            subprocess.run(compiler+["-d", t, str(src), str(f)], check=True, capture_output=True)
+            subprocess.run(["java", "-cp", t, "com.argentroom.app.TouchProbe"], check=True, capture_output=True)
+
     @unittest.skipUnless(shutil.which("java"), "JDK needed for the shared overlay policy")
     def test_only_focused_active_known_android_fullscreen_help_is_eligible(self):
         src = (Path(__file__).resolve().parents[3] /
