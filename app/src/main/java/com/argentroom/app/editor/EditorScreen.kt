@@ -741,7 +741,6 @@ internal fun EditorScreen(
     // Narrow editor panels share the phone toolbar anchors, set by the editor body.
     var spNarrow by remember { mutableStateOf(false) }
     var spMenuAnchor by remember { mutableStateOf<com.argentroom.app.silverphase.SpOrigin?>(null) }
-    var spExportAnchor by remember { mutableStateOf<com.argentroom.app.silverphase.SpOrigin?>(null) }
     if (!spNarrow) {
         photoInfo?.let { info -> PhotoInfoSheet(info, onDismiss = { photoInfo = null }) }
         historySheet?.let { (timeline, current) ->
@@ -1641,7 +1640,6 @@ internal fun EditorScreen(
             exportEnabled = !exportInFlight,
             onExport = { closeCrop(); requestExport() },
             onMenuOrigin = { spMenuAnchor = it },
-            onExportOrigin = { spExportAnchor = it },
             menuItems = {
                 listOf(
                     com.argentroom.app.silverphase.SpMenuItem(ctx.getString(workspace.action), workspace.enabled) {
@@ -2039,11 +2037,12 @@ internal fun EditorScreen(
                         }
                     }
                 }
-                val exportShown = exportUiState.value.sheetOpen
-                com.argentroom.app.silverphase.SpPhoneModal(
-                    exportShown, spExportAnchor, spReduceMotion,
-                    { exportVm.onAction(ExportAction.CloseSheet) },
-                ) { exportPanel(true) }
+                if (exportUiState.value.sheetOpen) {
+                    com.argentroom.app.silverphase.SpPhoneExportDialog(
+                        reduceMotion = spReduceMotion,
+                        onDismiss = { exportVm.onAction(ExportAction.CloseSheet) },
+                    ) { exportPanel(true) }
+                }
             } else {
                 exportPanel(false)
             }

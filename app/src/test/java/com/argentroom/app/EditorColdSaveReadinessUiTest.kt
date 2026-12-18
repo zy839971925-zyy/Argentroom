@@ -44,7 +44,6 @@ class EditorColdSaveReadinessUiTest {
         compose.setContent {
             SpektraTheme(dark = true, dynamicColor = false) {
                 val ui by vm.uiState.collectAsStateWithLifecycle()
-                var origin by remember { mutableStateOf<SpOrigin?>(null) }
                 val tap = rememberExportTap(owner, previewBusy, { false }) {
                     assertEquals(ExportTap.SAVE, it)
                     val blocked = editorExportOptionsBlock(owner, source, true, vm.current.inFlight)
@@ -55,13 +54,13 @@ class EditorColdSaveReadinessUiTest {
                         SpEditorTopBar(
                             {}, exportVisible = true, exportEnabled = !ui.inFlight,
                             onExport = { tap(ExportTap.SAVE) }, onMenu = {},
-                            onMenuOrigin = {}, onExportOrigin = { origin = it },
+                            onMenuOrigin = {}, onExportOrigin = {},
                         )
                         CropPanelContent(draft = null, canRotate = !ui.inFlight) {
                             session.commitFraming(null, turnClockwise = true)
                         }
                     }
-                    SpPhoneModal(ui.sheetOpen, origin, true, { vm.onAction(ExportAction.CloseSheet) }) {
+                    if (ui.sheetOpen) SpPhoneExportDialog(true, { vm.onAction(ExportAction.CloseSheet) }) {
                         val confirmBlock = editorExportBlock(owner, source, true, engineReady, ui.inFlight)
                         ExportSheet(
                             ui.options, {}, ColorSpace.SRGB, {}, false, {}, false, {},

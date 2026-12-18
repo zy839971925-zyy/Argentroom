@@ -95,10 +95,13 @@ class GalleryEditorSemanticsUiTest {
                             status = { Box {} }, toolsContent = {}, canvas = { Box {} },
                         ),
                     )
-                    if (sheet) ExportSheet(
-                        options, { options = it }, ColorSpace.SRGB, {}, false, {}, false, {},
-                        onDismiss = { sheet = false }, onExport = { confirms++; sheet = false },
-                    )
+                    if (sheet) SpPhoneExportDialog(true, { sheet = false }) {
+                        ExportSheet(
+                            options, { options = it }, ColorSpace.SRGB, {}, false, {}, false, {},
+                            onDismiss = { sheet = false }, onExport = { confirms++; sheet = false },
+                            inSheet = false,
+                        )
+                    }
                 }
             }
         }
