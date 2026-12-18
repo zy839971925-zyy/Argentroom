@@ -59,6 +59,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.ColumnScope
@@ -712,7 +714,16 @@ private fun ExportDisclosure(
 @Composable
 private fun ExportSheetFrame(inSheet: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     if (inSheet) {
-        ModalBottomSheet(onDismissRequest = onDismiss, content = content)
+        // In a short window (or with large text), a half-height stop can put
+        // focus in the scroller while clipping the control outside the modal.
+        // Give the form the viewport before scrolling. Keep the normal
+        // partial stop on roomier displays, and dismissal in both.
+        val needsRoom = localConfigurationHeightDp() < 760 || LocalDensity.current.fontScale >= 1.5f
+        val sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = if (needsRoom) setOf(SheetValue.Hidden, SheetValue.Expanded) else SheetValue.entries.toSet(),
+        )
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, content = content)
     } else {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Column(content = content) }
     }
