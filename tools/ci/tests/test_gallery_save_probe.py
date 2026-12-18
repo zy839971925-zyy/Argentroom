@@ -12,6 +12,7 @@ import zlib
 from unittest.mock import patch
 
 from tools.ci import gallery_save_probe as p
+from tools.ci.gallery_platform_signals import filter_evidence
 
 
 class SaveProbeHostTests(unittest.TestCase):
@@ -54,7 +55,8 @@ class SaveProbeHostTests(unittest.TestCase):
     def test_result_requires_one_complete_real_user_journey_and_independent_pixel_evidence(self):
         path = ("optional welcome guide dismissed, Library: Add photos, single-photo action, "
                 "unique system-picker thumbnail, Android full-screen help acknowledged (android/lesson IDs), "
-                "Composition tab, Rotate 90°, first Save, new export sheet with render controls, "
+                "editor focus stabilized after Android full-screen help, Composition tab, Rotate 90°, "
+                "first Save, new export sheet with render controls, "
                 "opened export file format menu, selected JPEG in the export form, "
                 "verified JPEG on the original export sheet, single export confirmation, "
                 "decoded completed app-owned MediaStore JPEG")
@@ -70,6 +72,9 @@ class SaveProbeHostTests(unittest.TestCase):
             good.replace("INSTRUMENTATION_CODE: -1", "INSTRUMENTATION_CODE: 0"),
             good.replace("GALLERY_SAVE_USER_JOURNEY", "RELEASE_CANDIDATE_INSTRUMENTATION"),
             good.replace("first Save, ", ""), good.replace("first Save", "first Save, first Save"),
+            good.replace("editor focus stabilized after Android full-screen help, ", ""),
+            good.replace("editor focus stabilized after Android full-screen help, Composition tab",
+                         "Composition tab, editor focus stabilized after Android full-screen help"),
             good.replace("new export sheet with render controls, ", ""),
             good.replace("opened export file format menu, ", ""),
             good.replace("selected JPEG in the export form, ", ""),
@@ -202,6 +207,98 @@ class EditorTouchProbe {
                                      str(src/"GalleryEditorTouch.java"), str(f)], check=True, capture_output=True)
             subprocess.run(["java", "-cp", t, "com.argentroom.app.EditorTouchProbe"], check=True, capture_output=True)
 
+    def test_android_boot_evidence_reduces_to_fixed_tags_times_pids_and_reasons(self):
+        def line(tag, fields):
+            return f"12-18 07:47:31.257   565   585 I {tag}: [{fields}]"
+        events = filter_evidence("events", [
+            line("am_proc_start", "0,3857,10209,com.argentroom.app,activity,content://private/test.png"),
+            line("am_anr", "0,3857,com.argentroom.app,818850372,filename.txt is private"),
+            line("am_crash", "0,3857,other.private,0,Exception,secret"),
+            line("am_kill", "10,3857,com.argentroom.app,0,work-profile"),
+            line("am_proc_died", "0,912,com.android.systemui,925,17"),
+        ])
+        self.assertEqual([(e["event"], e["scope"], e["pid"]) for e in events], [
+            ("am_proc_start", "target", 3857), ("am_anr", "target", 3857),
+            ("am_proc_died", "system-ui", 912),
+        ])
+        self.assertEqual(filter_evidence("windows", [
+            "mCurrentFocus=Window{a45b u0 Application Not Responding: com.argentroom.app}",
+            "Window #3 Window{deaf u0 secret document title}:",
+        ]), [{"surface": "focus", "signal": "target-anr"},
+             {"surface": "listed", "signal": "unclassified"}])
+        self.assertEqual(filter_evidence("dropbox", [
+            "2026-12-18 07:47:31 data_app_anr (text, 10989 bytes)",
+            "2026-12-18 07:50:00 private_other (text, secret)",
+        ]), [{"time": "2026-12-18 07:47:31", "tag": "data_app_anr", "scope": "guest-unattributed"}])
+        self.assertEqual(filter_evidence("exits", [
+            "ApplicationExitInfo #0: pid=3857 realUid=10209 process=com.argentroom.app "
+            "reason=6 (ANR) subreason=0 (UNKNOWN) status=0 description=private",
+            "ApplicationExitInfo #1: pid=3999 process=other.package reason=6 (ANR) status=0",
+        ]), [{"pid": 3857, "reason": 6, "status": 0, "scope": "target"}])
+        self.assertEqual(filter_evidence("input", [
+            "12-18 08:49:13.822 556 675 I WindowManager: ANR in Window{5753203 u0 ImmersiveModeConfirmation}. "
+            "Reason:Input dispatching timed out (private part hidden; Waited 5001ms for FocusEvent(hasFocus=true)).",
+            "12-18 08:49:13.832 556 675 I WindowManager: ANR in Window{5753203 u0 owner.private}. Waited 1700ms",
+        ]), [{"time": "12-18 08:49:13.822", "systemPid": 556, "event": "window-input-anr",
+              "surface": "immersive-lesson", "timeoutMs": 5001},
+             {"time": "12-18 08:49:13.832", "systemPid": 556, "event": "window-input-anr",
+              "surface": "unclassified", "timeoutMs": 1700}])
+        self.assertEqual(filter_evidence("native", [
+            "12-18 07:47:31.257 3857 3857 W NativeBridge: Unsupported ABI at /private/path",
+        ]), [{"time": "12-18 07:47:31.257", "pid": 3857,
+              "event": "native-bridge", "category": "unsupported"}])
+
+    def test_modal_capture_is_explicit_bounded_and_removed_from_transcript(self):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(
+                ">I", binascii.crc32(kind + data) & 0xFFFFFFFF)
+
+        def png(w, h):
+            return (b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress((b"\0" * (w + 1)) * h))
+                    + chunk(b"IEND", b""))
+
+        def line(data):
+            return "INSTRUMENTATION_STATUS: gallery_failure_modal_png=" + p.base64.b64encode(data).decode()
+
+        image = png(280, 160)
+        captured = line(image)
+        self.assertEqual(p.filter_modal_capture("last\n" + captured + "\nend", True), ("last\nend", image))
+        self.assertEqual(p.filter_modal_capture(captured, False), ("", None))
+        self.assertEqual(p.filter_modal_capture(captured + "\n" + captured, True), ("", None))
+        self.assertEqual(p.filter_modal_capture(line(png(1080, 2400)), True), ("", None))
+        self.assertEqual(p.filter_modal_capture(line(image[:-4]), True), ("", None))
+        self.assertEqual(p.filter_modal_capture(line(image) + "?", True), ("", None))
+
+    @unittest.skipUnless(shutil.which("java"), "JDK needed for the fixed Android diagnostic labels")
+    def test_android_dialog_classifier_never_repeats_arbitrary_ui_strings(self):
+        src = (Path(__file__).resolve().parents[3] /
+               "app/src/androidTest/java/com/argentroom/app/GalleryStartupDiagnostics.java")
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t)/"SignalProbe.java"
+            f.write_text("""package com.argentroom.app;
+class SignalProbe {
+    static void expect(String expected, String actual) {
+        if (!expected.equals(actual)) throw new AssertionError(expected + " != " + actual);
+    }
+    public static void main(String... args) {
+        expect("abi-warning-window", GalleryStartupDiagnostics.title("DeprecatedAbiDialog"));
+        expect("target-anr-window", GalleryStartupDiagnostics.title("Application Not Responding: com.argentroom.app"));
+        expect("other-title", GalleryStartupDiagnostics.title("Application Not Responding: private.app"));
+        expect("other-title", GalleryStartupDiagnostics.title("file://private/photo.jpg"));
+        expect("wait-action", GalleryStartupDiagnostics.resource("android:id/aerr_wait"));
+        expect("", GalleryStartupDiagnostics.resource("private.auth:id/button1"));
+        expect("", GalleryStartupDiagnostics.textSignal("Ask for PIN secret"));
+        expect("target-anr-text", GalleryStartupDiagnostics.textSignal("Argentroom isn’t responding"));
+        expect("other-class", GalleryStartupDiagnostics.viewClass("private.auth.Widget"));
+    }
+}
+""")
+            compiler = ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
+            subprocess.run(compiler+["-d", t, str(src), str(f)], check=True, capture_output=True)
+            subprocess.run(["java", "-cp", t, "com.argentroom.app.SignalProbe"], check=True, capture_output=True)
+
     @unittest.skipUnless(shutil.which("java"), "JDK needed for the shared Picker touch policy")
     def test_photo_picker_touch_needs_two_unobstructed_immutable_unselected_snapshots(self):
         src = (Path(__file__).resolve().parents[3] /
@@ -279,6 +376,15 @@ class OverlayProbe {
       check(GalleryImmersiveHelp.controlTag(pkg, "android:id/button1").isEmpty());
     }
     check(GalleryImmersiveHelp.matchesControls(1, 1, 1));
+    GalleryImmersiveHelp.Settle focus = new GalleryImmersiveHelp.Settle();
+    check(!focus.observe(10, 10, true));  // a still-present lesson never starts the interval
+    check(!focus.observe(2000, 10, true));
+    check(!focus.observe(2100, 10, false));
+    check(!focus.observe(3000, -1, false));  // an unexpected focused system dialog interrupts the hold
+    check(!focus.observe(3300, 10, false));
+    check(!focus.observe(4500, 11, false)); // a different app window also resets it
+    check(!focus.observe(5749, 11, false));
+    check(focus.observe(5750, 11, false));
     for (int titles=0; titles<3; titles++) for (int descriptions=0; descriptions<3; descriptions++) {
       for (int buttons=0; buttons<3; buttons++) {
         if (titles==1 && descriptions==1 && buttons==1) continue;

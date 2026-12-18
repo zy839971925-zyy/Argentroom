@@ -3,6 +3,8 @@ package com.argentroom.app;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.ContentResolver;
@@ -17,8 +19,12 @@ import android.graphics.Region;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -26,6 +32,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,6 +42,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 /**
@@ -54,10 +63,15 @@ public final class GallerySaveUserJourney {
     private final Instrumentation instrument;
     private final Context context;
     private final String systemPicker;
+    private final boolean captureSyntheticModal;
+    private boolean sentModalCapture;
     private final UiAutomation ui;
     private final List<String> steps = new ArrayList<>();
     private final Set<String> knownSelectors = new LinkedHashSet<>();
     private boolean acknowledgedImmersiveHelp;
+    private int immersiveHelpWindow = -1;
+    private long activityLaunchTick;
+    private final Map<Integer, String> systemIncidents = new LinkedHashMap<>();
     private String nextAction = "start";
     private String exportTopology = "export surface not sampled";
     private String witnessedExportTopology = "";
@@ -65,19 +79,22 @@ public final class GallerySaveUserJourney {
     private String pickerDiagnostics = "";
     private String editorTouchDiagnostics = "";
     private final List<String> editorTouches = new ArrayList<>();
-    private GallerySaveUserJourney(Instrumentation i, String systemPicker) {
+    private GallerySaveUserJourney(Instrumentation i, String systemPicker, boolean captureSyntheticModal) {
         this.instrument = i;
         this.context = i.getTargetContext();
         this.ui = i.getUiAutomation();
         this.systemPicker = systemPicker;
+        this.captureSyntheticModal = captureSyntheticModal;
     }
 
-    static String run(Instrumentation i, String picker) throws Exception {
+    static String run(Instrumentation i, String picker, boolean captureSyntheticModal) throws Exception {
         check(Build.VERSION.SDK_INT == 35 && APP.equals(i.getTargetContext().getPackageName()),
                 "This probe is for the exact API 35 release guest only");
         check(picker != null && !picker.equals(APP) && picker.matches("[A-Za-z][A-Za-z0-9_.]+"),
                 "Missing resolved system Photo Picker");
-        GallerySaveUserJourney p = new GallerySaveUserJourney(i, picker);
+        boolean captureHere = captureSyntheticModal && Build.PRODUCT.startsWith("sdk_gphone")
+                && ("ranchu".equals(Build.HARDWARE) || "goldfish".equals(Build.HARDWARE));
+        GallerySaveUserJourney p = new GallerySaveUserJourney(i, picker, captureHere);
         try {
             return p.journey();
         } catch (Exception | AssertionError failure) {
@@ -97,7 +114,11 @@ public final class GallerySaveUserJourney {
         final Intent launch = context.getPackageManager().getLaunchIntentForPackage(APP);
         check(launch != null, "No app launcher");
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        final long startupWall = System.currentTimeMillis();
+        final long startupClock = now();
+        activityLaunchTick = startupClock;
         final Activity a = instrument.startActivitySync(launch);
+        final long activitySyncMs = now() - startupClock;
         try {
             // Use Library → Add photos → Open photo, not a mock or an injected
             // Intent carrying a content URI. Only the optional welcome guide is skipped.
@@ -153,6 +174,7 @@ public final class GallerySaveUserJourney {
             }
             awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT, true);
             awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT, true);
+            awaitEditorAfterImmersiveHelp();
             // Wait for the real Editor controls on the foreground Activity,
             // then exercise the pointer path a user takes, not a semantic callback.
             touchEditor(GalleryEditorTouch.TAB, "Composition tab", UI_WAIT);
@@ -220,10 +242,11 @@ public final class GallerySaveUserJourney {
                     "GALLERY_SAVE_USER_JOURNEY: PASS\n";
         } catch (Exception | AssertionError failure) {
             // Capture before finishing the activity. Do not dump arbitrary UI text or screenshots.
+            final String incident = failureSnapshot(a, startupWall, activitySyncMs);
             throw new AssertionError("next=" + nextAction + "; " + exportTopology
                     + processingDiagnostics + (processingDiagnostics.isEmpty() ? ""
                         : " targetOwnedPendingExports=" + countPendingExports())
-                    + pickerDiagnostics + "; " + editorTouchDiagnostics + "; " + windowSnapshot(), failure);
+                    + pickerDiagnostics + "; " + editorTouchDiagnostics + "; " + windowSnapshot() + incident, failure);
         } finally {
             instrument.runOnMainSync(() -> { if (a != null && !a.isFinishing()) a.finish(); });
         }
@@ -414,6 +437,7 @@ public final class GallerySaveUserJourney {
 
     private EditorTarget editorTarget(String role) {
         final List<AccessibilityWindowInfo> windows = ui.getWindows();
+        noteFocusedSystemWindow(windows);
         AccessibilityWindowInfo top = null;
         for (AccessibilityWindowInfo window : windows) {
             if (window.getDisplayId() != Display.DEFAULT_DISPLAY || !window.isFocused()) continue;
@@ -757,6 +781,7 @@ public final class GallerySaveUserJourney {
         // belongs to the app or picker, the active snapshot can lag between
         // the Activity and a Compose Dialog on the same app.
         List<AccessibilityWindowInfo> windows = ui.getWindows();
+        noteFocusedSystemWindow(windows);
         for (AccessibilityWindowInfo window : windows) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_SYSTEM || !window.isFocused()) continue;
             AccessibilityNodeInfo node = window.getRoot();
@@ -811,7 +836,178 @@ public final class GallerySaveUserJourney {
         check(confirmations.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK),
                 "Visible Android full-screen help refused; not retrying the tap");
         acknowledgedImmersiveHelp = true;
+        immersiveHelpWindow = confirmations.get(0).getWindowId();
         steps.add("Android full-screen help acknowledged (" + evidence + ")");
+    }
+
+    private void awaitEditorAfterImmersiveHelp() {
+        if (immersiveHelpWindow < 0) return;
+        nextAction = "settled editor after Android full-screen help";
+        final GalleryImmersiveHelp.Settle gate = new GalleryImmersiveHelp.Settle();
+        final long deadline = now() + 8_000L;
+        do {
+            final List<AccessibilityWindowInfo> windows = ui.getWindows();
+            noteFocusedSystemWindow(windows);
+            int foreground = -1;
+            boolean lessonStillPresent = false;
+            int focusedCount = 0;
+            for (AccessibilityWindowInfo w : windows) {
+                if (w.getDisplayId() != Display.DEFAULT_DISPLAY) continue;
+                lessonStillPresent |= w.getId() == immersiveHelpWindow;
+                if (!w.isFocused()) continue;
+                ++focusedCount;
+                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && w.isActive()
+                        && inPackage(w.getRoot(), APP)) foreground = w.getId();
+            }
+            if (gate.observe(now(), focusedCount == 1 ? foreground : -1, lessonStillPresent)) {
+                steps.add("editor focus stabilized after Android full-screen help");
+                return;
+            }
+            SystemClock.sleep(75);
+        } while (now() < deadline);
+        throw new AssertionError("Android full-screen lesson or another window still interrupted editor focus");
+    }
+
+    private String failureSnapshot(Activity activity, long launchWallMs, long activitySyncMs) {
+        // Any failed stage, while the obstruction can still be present. Nothing
+        // here accepts or dismisses a system surface.
+        try { noteFocusedSystemWindow(ui.getWindows()); } catch (RuntimeException ignored) { }
+        return "; failureEvidence={pid=" + Process.myPid() + " sdk=" + Build.VERSION.SDK_INT
+                + " targetSdk=" + context.getApplicationInfo().targetSdkVersion
+                + " activitySyncMs=" + activitySyncMs + " systemIncidents=" + systemIncidents.values()
+                + " " + focusedSystemSignals() + " " + activityFlags(activity)
+                + " " + targetExitSignals(launchWallMs) + "}";
+    }
+
+    private void noteFocusedSystemWindow(List<AccessibilityWindowInfo> windows) {
+        if (activityLaunchTick == 0 || systemIncidents.size() >= 8) return;
+        try {
+            for (AccessibilityWindowInfo window : windows) {
+                if (!window.isFocused() || window.getType() != AccessibilityWindowInfo.TYPE_SYSTEM
+                        || window.getDisplayId() != Display.DEFAULT_DISPLAY
+                        || systemIncidents.containsKey(window.getId())) continue;
+                Rect bounds = new Rect();
+                window.getBoundsInScreen(bounds);
+                final String attribution = systemWindowSignal(window);
+                systemIncidents.put(window.getId(), "step=" + nextAction + " atMs=" + (now() - activityLaunchTick)
+                        + " rect=" + bounds.toShortString() + " " + attribution);
+                if (captureSyntheticModal && !sentModalCapture
+                        && !attribution.contains("immersive-lesson-window")
+                        && !attribution.contains("lesson-title")
+                        && GalleryImmersiveHelp.trustedOwner(packageSummary(window.getRoot()))) {
+                    captureSyntheticDialog(window, bounds);
+                }
+            }
+        } catch (RuntimeException ignored) { /* Evidence cannot change an action or give it authority. */ }
+    }
+
+    private void captureSyntheticDialog(AccessibilityWindowInfo window, Rect bounds) {
+        // This is an opt-in rehearsal on a blank emulator with one synthetic image.
+        // Never retain a screenshot of the whole screen, status bar, or other windows.
+        if (!window.isActive() || bounds.width() < 120 || bounds.height() < 100
+                || bounds.width() > 1120 || bounds.height() > 850) return;
+        sentModalCapture = true; // only one attempt, no repeated screenshots
+        Bitmap screen = ui.takeScreenshot();
+        if (screen == null) return;
+        try {
+            if (bounds.left < 16 || bounds.top < screen.getHeight() / 6
+                    || bounds.right > screen.getWidth() - 16 || bounds.bottom > 5 * screen.getHeight() / 6
+                    || !stillFocusedSystemWindow(window.getId(), bounds)) return;
+            Bitmap crop = Bitmap.createBitmap(screen, bounds.left, bounds.top, bounds.width(), bounds.height());
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                if (crop.compress(Bitmap.CompressFormat.PNG, 100, out) && out.size() <= 96 * 1024) {
+                    Bundle evidence = new Bundle();
+                    evidence.putString("gallery_failure_modal_png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                    instrument.sendStatus(0, evidence);
+                }
+            } finally { if (crop != screen) crop.recycle(); }
+        } finally { screen.recycle(); }
+    }
+
+    private boolean stillFocusedSystemWindow(int id, Rect expected) {
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.getId() != id || !window.isFocused() || !window.isActive()
+                    || window.getType() != AccessibilityWindowInfo.TYPE_SYSTEM
+                    || window.getDisplayId() != Display.DEFAULT_DISPLAY
+                    || !GalleryImmersiveHelp.trustedOwner(packageSummary(window.getRoot()))) continue;
+            Rect now = new Rect();
+            window.getBoundsInScreen(now);
+            return expected.equals(now);
+        }
+        return false;
+    }
+
+    private String focusedSystemSignals() {
+        try {
+            final List<String> signals = new ArrayList<>();
+            for (AccessibilityWindowInfo window : ui.getWindows()) {
+                if (!window.isFocused() || window.getType() != AccessibilityWindowInfo.TYPE_SYSTEM
+                        || window.getDisplayId() != Display.DEFAULT_DISPLAY) continue;
+                signals.add(systemWindowSignal(window));
+                if (signals.size() >= 4) break;
+            }
+            return "focusedSystem=" + signals;
+        } catch (RuntimeException unavailable) {
+            return "focusedSystem=unavailable";
+        }
+    }
+
+    private String systemWindowSignal(AccessibilityWindowInfo window) {
+        AccessibilityNodeInfo system = window.getRoot();
+        final String owner = packageSummary(system);
+        if (!GalleryImmersiveHelp.trustedOwner(owner)) return "unattributed-system-window";
+        final Set<String> recognized = new LinkedHashSet<>();
+        final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        walk(system, n -> inPackage(n, owner) && n.isVisibleToUser()
+                && n.getWindowId() == window.getId()
+                && (!GalleryStartupDiagnostics.resource(id(n)).isEmpty()
+                    || !GalleryStartupDiagnostics.textSignal(text(n)).isEmpty()
+                    || !GalleryStartupDiagnostics.textSignal(desc(n)).isEmpty()), nodes, 0, false);
+        for (AccessibilityNodeInfo node : nodes) {
+            if (recognized.size() >= 16) break;
+            String role = GalleryStartupDiagnostics.resource(id(node));
+            String label = GalleryStartupDiagnostics.textSignal(text(node));
+            if (label.isEmpty()) label = GalleryStartupDiagnostics.textSignal(desc(node));
+            recognized.add((role.isEmpty() ? "text-only" : role) + ":"
+                    + GalleryStartupDiagnostics.viewClass(string(node.getClassName()))
+                    + (label.isEmpty() ? "" : ":" + label));
+        }
+        return owner + "@" + window.getId() + "/"
+                + GalleryStartupDiagnostics.title(string(window.getTitle())) + "/"
+                + GalleryStartupDiagnostics.viewClass(string(system.getClassName())) + recognized;
+    }
+
+    private static String activityFlags(Activity activity) {
+        // A wedged UI thread must not make the diagnostic call wait forever.
+        FutureTask<String> query = new FutureTask<>(() -> "activity=responsive"
+                + "/activeFocus=" + activity.hasWindowFocus() + "/finishing=" + activity.isFinishing()
+                + "/destroyed=" + activity.isDestroyed()
+                + "/decorShown=" + activity.getWindow().getDecorView().isShown());
+        try {
+            if (new Handler(Looper.getMainLooper()).post(query)) return query.get(650, TimeUnit.MILLISECONDS);
+        } catch (Exception unavailable) {
+            query.cancel(false);
+        }
+        return "activity=flags-unavailable";
+    }
+
+    private String targetExitSignals(long launchWallMs) {
+        try {
+            ActivityManager am = context.getSystemService(ActivityManager.class);
+            if (am == null) return "targetExits=unavailable";
+            List<String> exits = new ArrayList<>();
+            for (ApplicationExitInfo entry : am.getHistoricalProcessExitReasons(APP, 0, 5)) {
+                // Numeric public OS fields only. Never attach a description, process
+                // name/subprocess suffix, trace, tombstone, or user state.
+                exits.add("pid=" + entry.getPid() + "/reason=" + entry.getReason() + "/status=" + entry.getStatus()
+                        + "/importance=" + entry.getImportance() + "/exitVsLaunchMs="
+                        + (entry.getTimestamp() - launchWallMs));
+            }
+            return "targetExits=" + exits;
+        } catch (RuntimeException unavailable) {
+            return "targetExits=unavailable";
+        }
     }
 
     private String windowSnapshot() {

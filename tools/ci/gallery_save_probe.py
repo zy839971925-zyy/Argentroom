@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import binascii
 import hashlib
 import json
@@ -94,6 +95,11 @@ def check_result(transcript):
     recorded_required = [step for step in steps if step in required]
     require(recorded_required == list(required) and steps[-1] == required[-1],
             "Missing, repeated or out-of-order actual gallery actions")
+    lesson = [i for i, step in enumerate(steps) if step.startswith("Android full-screen help acknowledged (")]
+    stable = [i for i, step in enumerate(steps) if step == "editor focus stabilized after Android full-screen help"]
+    before_edit = steps.index("Composition tab") if "Composition tab" in steps else steps.index("Rotate 90°")
+    require((not lesson and not stable) or (len(lesson) == len(stable) == 1 and lesson[0] < stable[0] < before_edit),
+            "Missing or misplaced editor focus stability after the Android full-screen lesson")
     touches = re.findall(r"(?m)^GALLERY_SAVE_EDITOR_TOUCHES: \[([^\r\n]*)\][ \t]*$", transcript)
     require(touches in (["ar_composition_rotate, ar_editor_export"],
                         ["ar_composition_tab, ar_composition_rotate, ar_editor_export"]),
@@ -133,6 +139,33 @@ def read_gallery_diagnostics(rows, source_id):
     return result
 
 
+def filter_modal_capture(raw, allowed):
+    tag = "INSTRUMENTATION_STATUS: gallery_failure_modal_png="
+    payloads, lines = [], []
+    for line in raw.splitlines():
+        if line.startswith(tag):
+            payloads.append(line.removeprefix(tag))
+        else:
+            lines.append(line)
+    cleaned = "\n".join(lines)
+    # Never retain the raw encoding, and never accept an image unless this is
+    # the explicit synthetic-emulator observation run.
+    if not allowed or len(payloads) != 1 or len(payloads[0]) > 131072:
+        return cleaned, None
+    try:
+        png = base64.b64decode(payloads[0], validate=True)
+    except ValueError:
+        return cleaned, None
+    if (len(png) < 46 or len(png) > 96 * 1024
+            or not png.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+            or not png.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")):
+        return cleaned, None
+    w, h = struct.unpack(">II", png[16:24])
+    if not (120 <= w <= 1120 and 100 <= h <= 850):
+        return cleaned, None
+    return cleaned, png
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apk", type=Path, required=True)
@@ -140,6 +173,8 @@ def main():
     p.add_argument("--apksigner", type=Path, required=True)
     p.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     p.add_argument("--evidence", type=Path, required=True)
+    p.add_argument("--capture-synthetic-modal", action="store_true",
+                   help="only for a blank disposable diagnostic guest; save a bounded system-dialog crop on failure")
     args = p.parse_args()
     serial = args.serial or call(["adb", "get-serialno"]).decode().strip()
     require(re.fullmatch(r"emulator-[0-9]+", serial), "Not a directly connected emulator")
@@ -196,12 +231,16 @@ def main():
         # ADB/MediaScanner, not the app under test, supplies the public original.
         require(not rows("_id=" + source_id + " AND owner_package_name='" + APP + "'"),
                 "The test original must not be owned by Argentroom")
+        capture_args = ("-e", "gallery_capture_synthetic_modal", "true") if args.capture_synthetic_modal else ()
         raw = shell("am", "instrument", "-w", "-r", "-e", "gallery_save_picker_package", picker,
-                    GATE + "/" + APP + ".ReleaseCandidateSmokeInstrumentation", timeout=430)
+                    *capture_args, GATE + "/" + APP + ".ReleaseCandidateSmokeInstrumentation", timeout=430)
+        raw, modal = filter_modal_capture(raw, args.capture_synthetic_modal)
         transcript.write_text(raw + "\n", encoding="utf-8")
         try:
             restored_id = check_result(raw)
         except ValueError:
+            if modal is not None:
+                (args.evidence / "synthetic-blocking-system-dialog.png").write_bytes(modal)
             summary = read_gallery_diagnostics(lambda predicate: rows(predicate, timeout=6), source_id)
             (args.evidence / "gallery-counts-on-failure.json").write_text(
                 json.dumps(summary, indent=2) + "\n", encoding="utf-8")

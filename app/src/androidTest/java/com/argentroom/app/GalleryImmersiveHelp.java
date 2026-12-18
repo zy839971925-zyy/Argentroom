@@ -27,6 +27,25 @@ final class GalleryImmersiveHelp {
     static boolean matchesControls(int lessonTitle, int lessonDescription, int clickableOk) {
         return lessonTitle == 1 && lessonDescription == 1 && clickableOk == 1;
     }
+    /** Input preparation only. A system focus change restarts the interval, never bypasses it. */
+    static final class Settle {
+        static final long HOLD_MS = 1_250L;
+        private int editorWindow = -1;
+        private long since;
+        boolean observe(long monotonicMs, int activeFocusedApp, boolean lessonStillPresent) {
+            if (activeFocusedApp < 0 || lessonStillPresent) {
+                editorWindow = -1;
+                return false;
+            }
+            if (editorWindow != activeFocusedApp) {
+                editorWindow = activeFocusedApp;
+                since = monotonicMs;
+                return false;
+            }
+            return monotonicMs - since >= HOLD_MS;
+        }
+    }
+
     static String titleTag(String title) {
         if (TITLE.equals(title)) return TITLE;
         if (title.startsWith("Application Not Responding: ")) return "ApplicationNotResponding";

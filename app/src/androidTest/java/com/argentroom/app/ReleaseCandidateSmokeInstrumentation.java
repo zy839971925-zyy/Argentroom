@@ -87,9 +87,10 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
             // Deliberately distinct from the default candidate smoke: this may
             // never satisfy or replace its success marker. Uses only production UI.
             if (arguments.containsKey("gallery_save_picker_package")) {
-                require(arguments.size() == 1, "Gallery journey cannot be mixed with other modes");
+                final boolean capture = "true".equals(arguments.getString("gallery_capture_synthetic_modal"));
+                require(arguments.size() == (capture ? 2 : 1), "Gallery journey cannot be mixed with other modes");
                 results.putString("stream", GallerySaveUserJourney.run(
-                        this, arguments.getString("gallery_save_picker_package")));
+                        this, arguments.getString("gallery_save_picker_package"), capture));
                 finish(Activity.RESULT_OK, results);
                 return;
             }
