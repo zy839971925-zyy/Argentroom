@@ -137,6 +137,7 @@ fun ExportSheet(
     filmicLc: Boolean = false,
     defaultFastRender: Boolean = true,
 ) {
+    var frameOpen by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var savingPreset by remember { mutableStateOf(false) }
     var managingPresets by remember { mutableStateOf(false) }
@@ -405,7 +406,47 @@ fun ExportSheet(
 
             HorizontalDivider()
 
-            ExportAdvancedControl(advanced) { advanced = !advanced }
+            // Frame is a primary output choice. Keep it discoverable regardless
+            // of Advanced and draw its photo/sample only while the controls are open.
+            val frameUnavailableNote = when {
+                options.format.isHighBitDepth() || isSceneLinear -> R.string.tool_export_border_high_bit_note
+                engineFilmEdge -> R.string.frame_rebate_note
+                else -> null
+            }
+            if (frameUnavailableNote != null) {
+                Text(
+                    stringResource(frameUnavailableNote),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                val currentFrame = globalFrame?.let(options::resolveFrameDefault) ?: options
+                ExportDisclosure(
+                    label = stringResource(R.string.tool_export_border_heading),
+                    summary = stringResource(currentFrame.frameSpec.style.labelRes),
+                    expanded = frameOpen,
+                    controlId = "ar_export_frame",
+                    onToggle = { frameOpen = !frameOpen },
+                )
+                if (frameOpen) {
+                    FilmBorderSection(
+                        options = options,
+                        onOptionsChange = onOptionsChange,
+                        previewBitmap = previewBitmap,
+                        caption = frameCaption,
+                        librarySelection = manyPhotos,
+                        globalFrame = globalFrame,
+                    )
+                }
+            }
+
+            ExportDisclosure(
+                label = stringResource(if (advanced) R.string.widget_advanced_hide else R.string.widget_advanced_show),
+                summary = if (advanced) null else stringResource(R.string.export_details_note),
+                expanded = advanced,
+                controlId = "ar_export_advanced",
+                onToggle = { advanced = !advanced },
+            )
             if (advanced) {
                 if (!options.format.isHighBitDepth()) {
                     // Output sharpening is applied after resize and unavailable for full-depth
@@ -440,19 +481,7 @@ fun ExportSheet(
                             }
                         }
                     }
-                    HorizontalDivider()
                 }
-                // --- Film border (around the photo; Bitmap formats only) ---
-                FilmBorderSection(
-                    options = options,
-                    onOptionsChange = onOptionsChange,
-                    previewBitmap = previewBitmap,
-                    caption = frameCaption,
-                    librarySelection = manyPhotos,
-                    engineFilmEdge = engineFilmEdge,
-                    globalFrame = globalFrame,
-                )
-
                 if (!isSceneLinear && !manyPhotos) {
                     HorizontalDivider()
 
@@ -642,17 +671,23 @@ private fun ExportRouteControl(
 }
 
 @Composable
-private fun ExportAdvancedControl(expanded: Boolean, onToggle: () -> Unit) {
+private fun ExportDisclosure(
+    label: String,
+    summary: String?,
+    expanded: Boolean,
+    controlId: String,
+    onToggle: () -> Unit,
+) {
     val angle by animateFloatAsState(
         if (expanded) 180f else 0f,
         if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(),
-        label = "exportAdvancedChevron",
+        label = "exportDisclosureChevron",
     )
     Surface(
         onClick = onToggle,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId("ar_export_advanced"),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId(controlId),
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -660,12 +695,9 @@ private fun ExportAdvancedControl(expanded: Boolean, onToggle: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(if (expanded) R.string.widget_advanced_hide else R.string.widget_advanced_show),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                if (!expanded) Text(
-                    stringResource(R.string.export_details_note),
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                if (summary != null) Text(
+                    summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -693,30 +725,8 @@ private fun FilmBorderSection(
     previewBitmap: Bitmap?,
     caption: String?,
     librarySelection: Boolean,
-    engineFilmEdge: Boolean = false,
     globalFrame: FrameSpec? = null,
 ) {
-    Text(
-        stringResource(R.string.tool_export_border_heading),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.semantics { heading() },
-    )
-    if (options.format.isHighBitDepth() || options.format == ExportFormat.SCENE_LINEAR_TIFF) {
-        Text(
-            stringResource(R.string.tool_export_border_high_bit_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
-    if (engineFilmEdge) {
-        Text(
-            stringResource(R.string.frame_rebate_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
     if (globalFrame != null) {
         val resolved = options.resolveFrameDefault(globalFrame)
         val inheritLabel = stringResource(R.string.export_use_global_frame)
