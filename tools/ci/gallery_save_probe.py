@@ -98,8 +98,12 @@ def check_result(transcript):
             "Missing, repeated or out-of-order actual gallery actions")
     lesson = [i for i, step in enumerate(steps) if step.startswith("Android full-screen help acknowledged (")]
     stable = [i for i, step in enumerate(steps) if step == "editor focus stabilized after Android full-screen help"]
-    before_edit = steps.index("visible Composition panel")
-    require((not lesson and not stable) or (len(lesson) == len(stable) == 1 and lesson[0] < stable[0] < before_edit),
+    picker_touch = steps.index("system picker used one touch on the verified thumbnail")
+    before_edit = steps.index("Rotate 90°")
+    require((not lesson and not stable) or (len(lesson) == len(stable) == 1
+            and re.fullmatch(r"Android full-screen help acknowledged \((?:android|com\.android\.systemui)"
+                             r"/(?:lesson IDs|window title \+ lesson IDs)\)", steps[lesson[0]])
+            and picker_touch < lesson[0] < stable[0] < before_edit),
             "Missing or misplaced editor focus stability after the Android full-screen lesson")
     touches = re.findall(r"(?m)^GALLERY_SAVE_EDITOR_TOUCHES: \[([^\r\n]*)\][ \t]*$", transcript)
     require(touches == ["ar_composition_rotate, ar_editor_export"],

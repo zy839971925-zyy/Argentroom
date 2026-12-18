@@ -71,13 +71,35 @@ class SaveProbeHostTests(unittest.TestCase):
         self.assertEqual(p.check_result(good.replace(
             "Android full-screen help acknowledged (android/lesson IDs), ", "").replace(
             "editor focus stabilized after Android full-screen help, ", "")), "4")
+        late = good.replace(
+            "Android full-screen help acknowledged (android/lesson IDs), "
+            "editor focus stabilized after Android full-screen help, visible Composition panel, ",
+            "visible Composition panel, Android full-screen help acknowledged (android/lesson IDs), "
+            "editor focus stabilized after Android full-screen help, ")
+        self.assertEqual(p.check_result(late), "4")  # observation, then late lesson, then real Rotate
+        self.assertEqual(p.check_result(late.replace(
+            "android/lesson IDs", "com.android.systemui/window title + lesson IDs")), "4")
+        self.assertEqual(p.check_result(good.replace(
+            "editor focus stabilized after Android full-screen help, visible Composition panel",
+            "visible Composition panel, editor focus stabilized after Android full-screen help")), "4")
         for bad in (
             good.replace("INSTRUMENTATION_CODE: -1", "INSTRUMENTATION_CODE: 0"),
             good.replace("GALLERY_SAVE_USER_JOURNEY", "RELEASE_CANDIDATE_INSTRUMENTATION"),
             good.replace("first Save, ", ""), good.replace("first Save", "first Save, first Save"),
             good.replace("editor focus stabilized after Android full-screen help, ", ""),
-            good.replace("editor focus stabilized after Android full-screen help, visible Composition panel",
-                         "visible Composition panel, editor focus stabilized after Android full-screen help"),
+            late.replace("editor focus stabilized after Android full-screen help, Rotate 90°",
+                         "Rotate 90°, editor focus stabilized after Android full-screen help"),
+            late.replace("Android full-screen help acknowledged (android/lesson IDs)",
+                         "Android full-screen help acknowledged (android/terminal IDs)"),
+            late.replace("Android full-screen help acknowledged (android/lesson IDs)",
+                         "Android full-screen help acknowledged (com.android.settings/lesson IDs)"),
+            late.replace("editor focus stabilized after Android full-screen help, ",
+                         "editor focus stabilized after Android full-screen help, "
+                         "editor focus stabilized after Android full-screen help, "),
+            good.replace("system picker used one touch on the verified thumbnail, "
+                         "Android full-screen help acknowledged (android/lesson IDs), ",
+                         "Android full-screen help acknowledged (android/lesson IDs), "
+                         "system picker used one touch on the verified thumbnail, "),
             good.replace("visible Composition panel, ", ""),
             good.replace("visible Composition panel", "Composition tab action accepted"),
             good.replace("[ar_composition_rotate", "[ar_composition_tab, ar_composition_rotate"),

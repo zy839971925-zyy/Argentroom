@@ -69,6 +69,7 @@ public final class GallerySaveUserJourney {
     private final List<String> steps = new ArrayList<>();
     private final Set<String> knownSelectors = new LinkedHashSet<>();
     private boolean acknowledgedImmersiveHelp;
+    private boolean settledImmersiveHelp;
     private int immersiveHelpWindow = -1;
     private long activityLaunchTick;
     private final Map<Integer, String> systemIncidents = new LinkedHashMap<>();
@@ -180,7 +181,7 @@ public final class GallerySaveUserJourney {
             }
             awaitPresent(APP, n -> appId(n, "ar_editor_export"), "returned editor", UI_WAIT, true);
             awaitPresent(APP, n -> text(n).contains(W + " × " + H), "fixture source dimensions", UI_WAIT, true);
-            awaitEditorAfterImmersiveHelp();
+            prepareEditorAfterImmersiveHelp();
             openComposition(geometryLabel, UI_WAIT);
             touchEditor(GalleryEditorTouch.ROTATE, "Rotate 90°", UI_WAIT);
             // Do NOT wait for the new preview or close/reopen the image.
@@ -586,7 +587,9 @@ public final class GallerySaveUserJourney {
         boolean issued = false;
         int requestWindow = -1;
         do {
-            acknowledgeImmersiveHelpIfPresent();
+            // The system lesson may appear after the first editor snapshot.
+            // Settle as soon as the actual window is acknowledged.
+            prepareEditorAfterImmersiveHelp();
             if (compositionVisible(geometryLabel, requestWindow)) {
                 steps.add("visible Composition panel");
                 return;
@@ -627,7 +630,9 @@ public final class GallerySaveUserJourney {
         long nextScroll = now() + 350L;
         int scrolls = 0;
         do {
-            acknowledgeImmersiveHelpIfPresent();
+            // A lesson can also arrive after the read-only pane witness. Wait
+            // before editing, never between a real Rotate and the first Save.
+            if (GalleryEditorTouch.ROTATE.equals(role)) prepareEditorAfterImmersiveHelp();
             final EditorTarget snapshot = editorTarget(role);
             if (snapshot != null) {
                 // Invalidate cached A11y data on the exact target. A second
@@ -1014,8 +1019,10 @@ public final class GallerySaveUserJourney {
         steps.add("Android full-screen help acknowledged (" + evidence + ")");
     }
 
-    private void awaitEditorAfterImmersiveHelp() {
-        if (immersiveHelpWindow < 0) return;
+    private void prepareEditorAfterImmersiveHelp() {
+        acknowledgeImmersiveHelpIfPresent();
+        if (immersiveHelpWindow < 0 || settledImmersiveHelp) return;
+        final String previousAction = nextAction;
         nextAction = "settled editor after Android full-screen help";
         final GalleryImmersiveHelp.Settle gate = new GalleryImmersiveHelp.Settle();
         final long deadline = now() + 8_000L;
@@ -1034,7 +1041,9 @@ public final class GallerySaveUserJourney {
                         && inPackage(w.getRoot(), APP)) foreground = w.getId();
             }
             if (gate.observe(now(), focusedCount == 1 ? foreground : -1, lessonStillPresent)) {
+                settledImmersiveHelp = true;
                 steps.add("editor focus stabilized after Android full-screen help");
+                nextAction = previousAction;
                 return;
             }
             SystemClock.sleep(75);
