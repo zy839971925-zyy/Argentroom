@@ -164,5 +164,76 @@ class OverlayProbe {
             subprocess.run(compiler+["-d",t,str(src),str(f)], check=True, capture_output=True)
             subprocess.run(["java","-cp",t,"com.argentroom.app.OverlayProbe"], check=True, capture_output=True)
 
+    @unittest.skipUnless(shutil.which("java"), "JDK needed for the shared visible export surface policy")
+    def test_same_window_flat_export_roles_and_bounds_from_the_actual_rehearsal(self):
+        src = (Path(__file__).resolve().parents[3] /
+               "app/src/androidTest/java/com/argentroom/app/GalleryExportSurface.java")
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t)/"SurfaceProbe.java"
+            f.write_text("""package com.argentroom.app;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import static com.argentroom.app.GalleryExportSurface.*;
+class SurfaceProbe {
+  static final String APP = "com.argentroom.app";
+  static Mark tag(String id, int l, int t, int r, int b) {
+    return new Mark(id, APP, 7, true, true, CONFIRM.equals(id), l, t, r, b);
+  }
+  static List<Mark> fixture() {
+    // Observed Pixel 6 frame, rehearsal 50233699726. No parent relation is assumed.
+    return new ArrayList<>(Arrays.asList(
+        tag(OPTIONS, 32,815,1049,2369), tag(SIZE, 85,899,996,952),
+        tag(FAST, 117,1068,538,1194), tag(EXACT, 543,1068,964,1194),
+        tag(CONFIRM, 85,1352,839,1499)));
+  }
+  static Mark alter(Mark a, String owner, int w, boolean visible, boolean enabled, boolean clickable) {
+    return new Mark(a.id, owner, w, visible, enabled, clickable, a.left, a.top, a.right, a.bottom);
+  }
+  static Match check(List<Mark> tags, boolean previously) {
+    return match(tags, 7, APP, previously);
+  }
+  static void expect(boolean v) { if (!v) throw new AssertionError("export surface proof mismatch"); }
+  public static void main(String[] args) {
+    List<Mark> tags = fixture();
+    expect(check(tags, false).signature && check(tags, false).confirm == 4);
+    Mark button = tags.get(4);
+    tags.set(4, alter(button, "", 7, true, true, true));
+    expect(check(tags, false).confirm == 4); // optional package string on trusted virtual node
+    tags.set(4, alter(button, APP, 8, true, true, true));
+    expect(check(tags, false).confirm == -1); // real other window, never a valid target
+    tags.set(4, alter(button, "foreign.package", 7, true, true, true));
+    expect(check(tags, false).confirm == -1);
+    tags.set(4, alter(button, APP, 7, false, true, true));
+    expect(check(tags, false).confirm == -1);
+    tags.set(4, alter(button, APP, 7, true, false, true));
+    expect(check(tags, false).confirm == -1);
+    tags.set(4, alter(button, APP, 7, true, true, false));
+    expect(check(tags, false).confirm == -1);
+    tags.set(4, tag(CONFIRM, 796,155,922,281)); // toolbar, even if mislabeled
+    expect(check(tags, false).confirm == -1);
+    tags.set(4, tag(CONFIRM, 85,750,839,836)); // sliver grazes panel
+    expect(check(tags, false).confirm == -1);
+    tags.set(4, tag(CONFIRM, 85,1352,85,1499)); // zero width
+    expect(check(tags, false).confirm == -1);
+    tags.set(4, button);
+    tags.set(2, tag(FAST, 117,710,538,810)); // off-panel passive label
+    expect(!check(tags, false).signature && check(tags, false).confirm == -1);
+    tags = fixture();
+    tags.remove(1);  // summary scrolls out after witnessing initial valid controls
+    expect(check(tags, false).confirm == -1 && check(tags, true).confirm == 3);
+    tags.remove(0);  // cannot use a prior witness with no live options panel
+    expect(check(tags, true).confirm == -1);
+    tags = fixture();
+    tags.add(button);
+    try { check(tags, false); throw new IllegalStateException("duplicate visible confirm accepted"); }
+    catch (AssertionError expected) {}
+  }
+}
+""")
+            compiler = ["java","-m","jdk.compiler/com.sun.tools.javac.Main"]
+            subprocess.run(compiler+["-d",t,str(src),str(f)], check=True, capture_output=True)
+            subprocess.run(["java","-cp",t,"com.argentroom.app.SurfaceProbe"], check=True, capture_output=True)
+
 
 if __name__=="__main__": unittest.main()

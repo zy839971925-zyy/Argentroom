@@ -39,8 +39,8 @@ public final class GallerySaveUserJourney {
     private static final String APP = "com.argentroom.app";
     private static final int W = GalleryFrameProof.W, H = GalleryFrameProof.H;
     private static final long UI_WAIT = 45_000L;
-    private static final String OPTIONS = "ar_export_options_scroll";
-    private static final String CONFIRM = "ar_export_confirm";
+    private static final String OPTIONS = GalleryExportSurface.OPTIONS;
+    private static final String CONFIRM = GalleryExportSurface.CONFIRM;
     private static final Uri IMAGES =
             MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
     private final Instrumentation instrument;
@@ -51,6 +51,8 @@ public final class GallerySaveUserJourney {
     private final Set<String> knownSelectors = new LinkedHashSet<>();
     private boolean acknowledgedImmersiveHelp;
     private String nextAction = "start";
+    private String exportTopology = "export surface not sampled";
+    private String witnessedExportTopology = "";
     private GallerySaveUserJourney(Instrumentation i, String systemPicker) {
         this.instrument = i;
         this.context = i.getTargetContext();
@@ -173,8 +175,7 @@ public final class GallerySaveUserJourney {
                 }
                 // A quick/cached stage can legitimately pass between snapshots.
                 // Only record technical labels that actually reached the screen.
-                for (AccessibilityNodeInfo n : find(APP, node -> phaseLabels.contains(text(node))))
-                    observed.add(text(n));
+                observeRenderedStages(phaseLabels, observed);
                 after = published();
                 after.removeAll(before);
                 check(after.size() <= 1, "More than one published output");
@@ -200,13 +201,15 @@ public final class GallerySaveUserJourney {
             check(published().equals(after), "More than one published output");
             steps.add("decoded completed app-owned MediaStore JPEG");
             return "GALLERY_SAVE: " + steps + "\n" +
+                    "GALLERY_SAVE_EXPORT_SURFACE: " + witnessedExportTopology + "\n" +
                     "GALLERY_SAVE_PIXELS: " + H + "x" + W + " TL,TR,BL,BR=" + Arrays.toString(y) + "\n" +
                     "GALLERY_SAVE_STAGES_OBSERVED: " + String.join(" | ", observed) + "\n" +
                     "GALLERY_SAVE_ROW: " + output.getLastPathSegment() + "\n" +
                     "GALLERY_SAVE_USER_JOURNEY: PASS\n";
         } catch (Exception | AssertionError failure) {
             // Capture before finishing the activity. Do not dump arbitrary UI text or screenshots.
-            throw new AssertionError("next=" + nextAction + "; " + windowSnapshot(), failure);
+            throw new AssertionError("next=" + nextAction + "; " + exportTopology
+                    + "; " + windowSnapshot(), failure);
         } finally {
             instrument.runOnMainSync(() -> { if (a != null && !a.isFinishing()) a.finish(); });
         }
@@ -219,17 +222,6 @@ public final class GallerySaveUserJourney {
         return found;
     }
 
-    private boolean clickExactButton(AccessibilityNodeInfo scope, String resource, String action) {
-        List<AccessibilityNodeInfo> buttons = inVisibleTree(scope,
-                n -> inPackage(n, APP) && appId(n, resource) && n.isClickable());
-        check(buttons.size() <= 1, "More than one enabled " + action);
-        if (buttons.isEmpty()) return false;
-        check(buttons.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK),
-                "Visible " + action + " refused; not retrying the tap");
-        steps.add(action);
-        return true;
-    }
-
     private void tapFirstSave() {
         nextAction = "first Save";
         final long expiration = now() + 8_000L;
@@ -237,7 +229,7 @@ public final class GallerySaveUserJourney {
             acknowledgeImmersiveHelpIfPresent();
             AccessibilityNodeInfo editor = root(APP);
             if (editor != null) {
-                check(inVisibleTree(editor, n -> appId(n, OPTIONS) || appId(n, CONFIRM)).isEmpty(),
+                check(exportNodes(editor).stream().noneMatch(n -> appId(n, OPTIONS) || appId(n, CONFIRM)),
                         "Export options already open before first Save");
                 if (clickIfPresent(APP, n -> appId(n, "ar_editor_export"), editor)) {
                     steps.add("first Save");
@@ -249,48 +241,104 @@ public final class GallerySaveUserJourney {
         throw new AssertionError("No unique enabled first Save in the editor");
     }
 
+    private String exportRole(AccessibilityNodeInfo node) {
+        for (String role : GalleryExportSurface.ROLES) if (appId(node, role)) return role;
+        return "";
+    }
+
+    private List<AccessibilityNodeInfo> exportNodes(AccessibilityNodeInfo editor) {
+        // Disabled passive labels are still visible proof. Compose may expose
+        // these IDs as virtual siblings rather than children of the scroller.
+        List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        walk(editor, n -> n.isVisibleToUser() && !exportRole(n).isEmpty(), nodes, 0, false);
+        return nodes;
+    }
+
+    private AccessibilityNodeInfo focusedEditorForExport() {
+        AccessibilityNodeInfo editor = root(APP);
+        if (editor == null) return null;
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.isFocused() && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+                    && window.getId() == editor.getWindowId()) return editor;
+        }
+        return null;
+    }
+
     private void confirmFreshExportOptions() {
         nextAction = "new export sheet with render controls";
         final long expiration = now() + 8_000L;
-        boolean verified = false;
+        int witnessedWindow = -1;
+        boolean recordedSignature = false;
         long nextScroll = now() + 250L;
         int scrolls = 0;
         do {
-            // The inline morph and real bottom sheet have the same controls,
-            // but a heading's resource id is not reliable in Android's tree.
-            List<AccessibilityNodeInfo> panels = find(APP, n -> appId(n, OPTIONS));
-            check(panels.size() <= 1, "More than one visible export options panel");
-            if (!panels.isEmpty()) {
-                AccessibilityNodeInfo panel = panels.get(0);
-                if (!verified) {
-                    verified = hasExactlyOne(panel, "ar_export_size_summary")
-                            && hasExactlyOne(panel, "ar_export_route_fast")
-                            && hasExactlyOne(panel, "ar_export_route_exact");
-                    if (verified) {
+            AccessibilityNodeInfo editor = focusedEditorForExport();
+            if (editor != null) {
+                int window = editor.getWindowId();
+                List<AccessibilityNodeInfo> nodes = exportNodes(editor);
+                List<GalleryExportSurface.Mark> marks = new ArrayList<>();
+                List<String> trace = new ArrayList<>();
+                for (AccessibilityNodeInfo node : nodes) {
+                    Rect bounds = new Rect();
+                    node.getBoundsInScreen(bounds);
+                    String role = exportRole(node);
+                    String owner = string(node.getPackageName());
+                    marks.add(new GalleryExportSurface.Mark(role, owner, node.getWindowId(),
+                            node.isVisibleToUser(), node.isEnabled(), node.isClickable(),
+                            bounds.left, bounds.top, bounds.right, bounds.bottom));
+                    if (trace.size() < 10) {
+                        trace.add(role + "@" + node.getWindowId()
+                                + (owner.isEmpty() ? "/virtual" : APP.equals(owner) ? "/app" : "/foreign")
+                                + (node.isEnabled() ? "" : "/disabled")
+                                + (node.isClickable() ? "/click " : "/node ") + bounds.toShortString());
+                    }
+                }
+                exportTopology = "exportSurface window=" + window + " " + trace;
+                GalleryExportSurface.Match match = GalleryExportSurface.match(marks, window, APP,
+                        window == witnessedWindow);
+                if (match.panel < 0) witnessedWindow = -1;
+                if (match.signature) {
+                    witnessedWindow = window;
+                    witnessedExportTopology = exportTopology;
+                    if (!recordedSignature) {
+                        recordedSignature = true;
                         steps.add(nextAction);
                         nextAction = "single export confirmation";
                     }
                 }
-                if (verified) {
-                    // Search only the verified panel, not the toolbar Export
-                    // or any similarly labeled control behind this surface.
-                    if (clickExactButton(panel, CONFIRM, nextAction)) return;
-                    if (scrolls < 4 && now() >= nextScroll) {
-                        if (scrollNamedPanel(APP, OPTIONS)) {
-                            steps.add("scrolled " + OPTIONS);
-                            scrolls++;
-                        }
-                        nextScroll = now() + 350L;
-                    }
+                if (match.confirm >= 0) {
+                    check(nodes.get(match.confirm).performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                            "Visible export confirmation refused; not retrying the tap");
+                    steps.add("single export confirmation");
+                    steps.add("verified export form in focused Android window " + window);
+                    return;
                 }
+                if (match.panel >= 0 && witnessedWindow == window && scrolls < 4 && now() >= nextScroll) {
+                    if (scrollNamedPanel(APP, OPTIONS)) {
+                        steps.add("scrolled " + OPTIONS);
+                        scrolls++;
+                    }
+                    nextScroll = now() + 350L;
+                }
+            } else {
+                witnessedWindow = -1;
             }
             SystemClock.sleep(65);
         } while (now() < expiration);
         throw new AssertionError("Did not see " + nextAction);
     }
 
-    private boolean hasExactlyOne(AccessibilityNodeInfo scope, String resource) {
-        return inVisibleTree(scope, n -> inPackage(n, APP) && appId(n, resource)).size() == 1;
+    private void observeRenderedStages(Set<String> expected, Set<String> observed) {
+        AccessibilityNodeInfo app = root(APP);
+        if (app == null) return;
+        List<AccessibilityNodeInfo> labels = new ArrayList<>();
+        walk(app, n -> n.isVisibleToUser()
+                && GalleryExportSurface.sameWindow(app.getWindowId(), n.getWindowId(),
+                        string(n.getPackageName()), APP)
+                && (expected.contains(text(n)) || expected.contains(desc(n))), labels, 0, false);
+        for (AccessibilityNodeInfo label : labels) {
+            observed.add(expected.contains(text(label)) ? text(label) : desc(label));
+        }
     }
 
     private Set<Long> published() {
