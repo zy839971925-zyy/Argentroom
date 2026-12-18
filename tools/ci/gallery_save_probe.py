@@ -117,6 +117,51 @@ def check_result(transcript):
     return rows[0]
 
 
+def read_jpeg_witness(transcript):
+    parts = re.findall(
+        rf"(?m)^INSTRUMENTATION_STATUS: gallery_output_verified=row=([0-9]+) JPEG {H}x{W} "
+        r"TL,TR,BL,BR=\[(\d{1,3}), (\d{1,3}), (\d{1,3}), (\d{1,3})\][ \t]*$", transcript)
+    if len(parts) != 1:
+        return None
+    row, *values = parts[0]
+    tl, tr, bl, br = map(int, values)
+    if not (max(tl, tr, bl, br) <= 255 and tr + 3 < br and br + 3 < tl and tl + 3 < bl):
+        return None
+    return row, [tl, tr, bl, br]
+
+
+def durable_diagnostics(transcript, rows, original_bytes, expected, source_where, source_id):
+    # Test-only synthetic artifact. This cannot replace a failed UI gate or
+    # produce a gallery-save-report.json PASS marker.
+    durable = {"scope": "diagnostic-only; gallery acceptance did not pass",
+               "syntheticJpegValidated": False, "sourceRowRetained": None,
+               "sourceBytesUnchanged": None, "onlyFixtureAndVerifiedJpeg": None}
+    try:
+        durable["sourceRowRetained"] = rows(source_where) == [source_id]
+    except (ValueError, subprocess.SubprocessError, OSError):
+        pass
+    try:
+        durable["sourceBytesUnchanged"] = original_bytes() == expected
+        if durable["sourceBytesUnchanged"]:
+            durable["sourceSha256Unchanged"] = hashlib.sha256(expected).hexdigest()
+    except (ValueError, subprocess.SubprocessError, OSError):
+        pass
+    witness = read_jpeg_witness(transcript)
+    if witness is not None and witness[0] != source_id:
+        row, quadrants = witness
+        try:
+            owned = rows(f"_id={row} AND owner_package_name='{APP}' AND is_pending=0 AND "
+                         "relative_path IN ('Pictures/Argentroom/', 'Pictures/Argentroom') AND mime_type='image/jpeg'")
+            durable["syntheticJpegValidated"] = owned == [row]
+            durable["onlyFixtureAndVerifiedJpeg"] = set(rows(None)) == {source_id, row}
+            if durable["syntheticJpegValidated"]:
+                durable.update({"jpegMagic": "ffd8ff", "width": H, "height": W,
+                                "clockwiseQuadrantLuma": quadrants})
+        except (ValueError, subprocess.SubprocessError, OSError):
+            pass
+    return durable
+
+
 def read_gallery_diagnostics(rows, source_id):
     # This is read-only and called on the disposable guest iff the real journey
     # failed. Never include display names, paths, row IDs, or command stderr in
@@ -244,6 +289,11 @@ def main():
             summary = read_gallery_diagnostics(lambda predicate: rows(predicate, timeout=6), source_id)
             (args.evidence / "gallery-counts-on-failure.json").write_text(
                 json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+            durable = durable_diagnostics(raw, lambda predicate: rows(predicate, timeout=6),
+                                          lambda: adb("exec-out", "cat", path, timeout=8),
+                                          chart.read_bytes(), where, source_id)
+            (args.evidence / "gallery-durable-output-on-failure.json").write_text(
+                json.dumps(durable, indent=2) + "\n", encoding="utf-8")
             raise
         require(restored_id != source_id and rows(where) == [source_id] and
                 set(rows()) == {source_id, restored_id}, "Fixture replaced or duplicate public output")

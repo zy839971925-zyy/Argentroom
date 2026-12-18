@@ -76,6 +76,9 @@ public final class GallerySaveUserJourney {
     private String exportTopology = "export surface not sampled";
     private String witnessedExportTopology = "";
     private String processingDiagnostics = "";
+    private final Map<String, Integer> stageObservations = new LinkedHashMap<>();
+    private final List<String> stageTransitions = new ArrayList<>();
+    private String priorStageObservation = "";
     private String pickerDiagnostics = "";
     private String editorTouchDiagnostics = "";
     private String compositionDiagnostics = "";
@@ -137,7 +140,9 @@ public final class GallerySaveUserJourney {
             final Set<String> phaseLabels = new LinkedHashSet<>();
             for (String stage : Arrays.asList("source", "decode", "metadata", "simulate", "grade",
                     "encode", "publish", "finalize")) phaseLabels.add(label("export_stage_" + stage));
+            final String stagePlaceholder = label("export_stage_unknown");
             knownSelectors.addAll(phaseLabels);
+            knownSelectors.add(stagePlaceholder);
             final long end = now() + UI_WAIT;
             boolean usedAdd = false, usedOpen = false, skippedGuide = false;
             while (now() < end && root(systemPicker) == null) {
@@ -188,6 +193,7 @@ public final class GallerySaveUserJourney {
             final long deadline = now() + 180_000L;
             boolean dismissedNotifications = false;
             final long processingStarted = now();
+            long nextStageSample = processingStarted;
             final Set<String> observed = new LinkedHashSet<>();
             Set<Long> after = new LinkedHashSet<>();
             long firstPublishedAt = 0L;
@@ -204,12 +210,16 @@ public final class GallerySaveUserJourney {
                 }
                 // A quick/cached stage can legitimately pass between snapshots.
                 // Only record technical labels that actually reached the screen.
-                observeRenderedStages(phaseLabels, observed);
+                if (now() >= nextStageSample) {
+                    observeRenderedStages(phaseLabels, stagePlaceholder, observed);
+                    nextStageSample = now() + 150L;
+                }
                 after = published();
                 after.removeAll(before);
                 processingDiagnostics = "; processingMs=" + (now() - processingStarted)
                         + " notificationsDenied=" + dismissedNotifications
-                        + " visibleStages=" + observed + " matchingRows=" + after.size();
+                        + " visibleStages=" + observed + " stageSamples=" + stageObservations
+                        + " stageTransitions=" + stageTransitions + " matchingRows=" + after.size();
                 check(after.size() <= 1, "More than one published output");
                 if (!after.isEmpty()) {
                     Long row = after.iterator().next();
@@ -229,9 +239,15 @@ public final class GallerySaveUserJourney {
                     "Expected one stable, newly published app-owned JPEG; got " + after.size());
             Uri output = ContentUris.withAppendedId(IMAGES, after.iterator().next());
             int[] y = inspectOutput(output);
-            check(!observed.isEmpty(), "Save completed but no technical stage was witnessed on screen");
             check(published().equals(after), "More than one published output");
             steps.add("decoded completed app-owned MediaStore JPEG");
+            // Keep the independent synthetic JPEG proof even if the separate
+            // presentation gate below is red. This status is not a test pass.
+            final Bundle durable = new Bundle();
+            durable.putString("gallery_output_verified", "row=" + output.getLastPathSegment()
+                    + " JPEG " + H + "x" + W + " TL,TR,BL,BR=" + Arrays.toString(y));
+            instrument.sendStatus(0, durable);
+            check(!observed.isEmpty(), "Save completed but no technical stage was witnessed on screen");
             return "GALLERY_SAVE: " + steps + "\n" +
                     "GALLERY_SAVE_PICKER_TOUCH:" + pickerDiagnostics + "\n" +
                     "GALLERY_SAVE_COMPOSITION: " + compositionDiagnostics + "\n" +
@@ -781,17 +797,74 @@ public final class GallerySaveUserJourney {
                 || GalleryExportSurface.reportsFormat(desc(node), label);
     }
 
-    private void observeRenderedStages(Set<String> expected, Set<String> observed) {
-        AccessibilityNodeInfo app = root(APP);
-        if (app == null) return;
-        List<AccessibilityNodeInfo> labels = new ArrayList<>();
-        walk(app, n -> n.isVisibleToUser()
-                && GalleryExportSurface.sameWindow(app.getWindowId(), n.getWindowId(),
-                        string(n.getPackageName()), APP)
-                && (expected.contains(text(n)) || expected.contains(desc(n))), labels, 0, false);
-        for (AccessibilityNodeInfo label : labels) {
-            observed.add(expected.contains(text(label)) ? text(label) : desc(label));
+    private void stageObservation(String classification) {
+        stageObservations.merge(classification, 1, Integer::sum);
+        if (!classification.equals(priorStageObservation) && stageTransitions.size() < 12) {
+            stageTransitions.add(System.currentTimeMillis() + ":" + classification);
         }
+        priorStageObservation = classification;
+    }
+
+    private void observeRenderedStages(Set<String> expected, String placeholder, Set<String> observed) {
+        // Snapshot the live editor, not a retained tree from the JPEG menu or
+        // the permission activity. No native/worker breadcrumb is a UI witness.
+        if (!ui.clearCache()) { stageObservation("cache-unavailable"); return; }
+        final List<AccessibilityWindowInfo> windows = ui.getWindows();
+        final AccessibilityWindowInfo front = foregroundEditorWindow(windows);
+        if (front == null) { stageObservation("no-focused-app-window"); return; }
+        final int window = front.getId();
+        final AccessibilityNodeInfo app = front.getRoot(0);
+        if (!inPackage(app, APP) || app.getWindowId() != window) {
+            stageObservation("foreground-not-editor");
+            return;
+        }
+        final Region region = new Region();
+        front.getRegionInScreen(region);
+        final List<AccessibilityNodeInfo> labels = new ArrayList<>();
+        walk(app, n -> GalleryExportSurface.sameWindow(window, n.getWindowId(),
+                        string(n.getPackageName()), APP)
+                        && (appId(n, "ar_export_real_stage")
+                        || expected.contains(text(n).trim()) || expected.contains(desc(n).trim())
+                        || placeholder.equals(text(n).trim()) || placeholder.equals(desc(n).trim())),
+                labels, 0, false);
+
+        final AccessibilityNodeInfo active = ui.getRootInActiveWindow();
+        if (!inPackage(active, APP) || active.getWindowId() != window) {
+            stageObservation("active-window-changed");
+            return;
+        }
+
+        boolean tagged = false, taggedVisible = false, placeholderVisible = false, rendered = false;
+        for (AccessibilityNodeInfo node : labels) {
+            final boolean isTag = appId(node, "ar_export_real_stage");
+            tagged |= isTag;
+            final Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            if (!node.isVisibleToUser() || bounds.isEmpty() || !region.contains(bounds.centerX(), bounds.centerY())) {
+                continue;
+            }
+            boolean obscured = false;
+            for (AccessibilityWindowInfo other : windows) {
+                if (other.getId() == window || other.getDisplayId() != Display.DEFAULT_DISPLAY
+                        || other.getLayer() <= front.getLayer()) continue;
+                final Region covered = new Region();
+                other.getRegionInScreen(covered);
+                if (covered.contains(bounds.centerX(), bounds.centerY())) { obscured = true; break; }
+            }
+            if (obscured) continue;
+            taggedVisible |= isTag;
+            final String visibleText = text(node).trim(), visibleDescription = desc(node).trim();
+            placeholderVisible |= placeholder.equals(visibleText) || placeholder.equals(visibleDescription);
+            final String phase = expected.contains(visibleText) ? visibleText : visibleDescription;
+            if (expected.contains(phase)) {
+                rendered = true;
+                observed.add(phase);
+            }
+        }
+        stageObservation(rendered ? (taggedVisible ? "live-stage-tagged" : "live-stage-text")
+                : placeholderVisible ? "live-stage-placeholder"
+                : taggedVisible ? "visible-tag-no-recognized-label"
+                : tagged ? "stage-tag-clipped-or-obscured" : "no-stage-node");
     }
 
     private Set<Long> published() {

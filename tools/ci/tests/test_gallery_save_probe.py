@@ -112,6 +112,42 @@ class SaveProbeHostTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 p.check_result(bad)
 
+    def test_verified_synthetic_jpeg_and_original_are_durable_but_never_pass_without_stage(self):
+        from hashlib import sha256
+        raw = ("INSTRUMENTATION_STATUS: gallery_output_verified=row=24 JPEG 768x1280 "
+               "TL,TR,BL,BR=[153, 32, 222, 88]\n"
+               "RELEASE_CANDIDATE_INSTRUMENTATION: FAIL\nINSTRUMENTATION_CODE: 0")
+        source = b"independent original"
+        def rows(clause):
+            if clause == "test-fixture":
+                return ["7"]
+            if clause is None:
+                return ["7", "24"]
+            self.assertIn("_id=24", clause)
+            self.assertIn("owner_package_name='com.argentroom.app'", clause)
+            self.assertIn("is_pending=0", clause)
+            self.assertIn("mime_type='image/jpeg'", clause)
+            return ["24"]
+        report = p.durable_diagnostics(raw, rows, lambda: source, source, "test-fixture", "7")
+        self.assertEqual(report["scope"], "diagnostic-only; gallery acceptance did not pass")
+        self.assertTrue(report["syntheticJpegValidated"])
+        self.assertEqual(report["clockwiseQuadrantLuma"], [153, 32, 222, 88])
+        self.assertTrue(report["onlyFixtureAndVerifiedJpeg"])
+        self.assertTrue(report["sourceRowRetained"])
+        self.assertTrue(report["sourceBytesUnchanged"])
+        self.assertEqual(report["sourceSha256Unchanged"], sha256(source).hexdigest())
+        self.assertNotIn("result", report)
+        with self.assertRaises(ValueError):
+            p.check_result(raw)
+        for bad in (raw.replace("768x1280", "1280x768"), raw + "\n" + raw,
+                    raw.replace("[153, 32, 222, 88]", "[32, 89, 157, 223]"),
+                    raw.replace("row=24", "row=7")):
+            broken = p.durable_diagnostics(bad, rows, lambda: b"changed", source, "test-fixture", "7")
+            self.assertFalse(broken["syntheticJpegValidated"])
+            self.assertFalse(broken["sourceBytesUnchanged"])
+            self.assertNotIn("clockwiseQuadrantLuma", broken)
+            self.assertNotIn("sourceSha256Unchanged", broken)
+
     def test_failure_counts_distinguish_wrong_format_without_disclosing_row_ids(self):
         calls = []
         def rows(where):
