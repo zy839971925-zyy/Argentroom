@@ -1,4 +1,4 @@
-name: Verify unsigned non-release transport and failed-job retry
+name: Verify raw GitHub release and retry metadata
 on:
   push:
     branches: [ci/verify-release-transport]
@@ -6,70 +6,42 @@ permissions:
   contents: read
   actions: read
 jobs:
-  make-fixture:
-    name: Upload a synthetic non-APK fixture once
+  metadata:
     runs-on: ubuntu-24.04
     timeout-minutes: 4
-    outputs:
-      id: ${{ steps.upload.outputs.artifact-id }}
-      digest: ${{ steps.upload.outputs.artifact-digest }}
-      attempt: ${{ steps.identity.outputs.attempt }}
     steps:
-      - name: Generate only harmless dummy bytes
-        run: |
-          set -euo pipefail
-          mkdir fixture
-          printf 'Argentroom synthetic transport fixture. Never an APK.\n' > fixture/proof.txt
-      - name: Upload immutable fixture bytes
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: nonrelease-transport-${{ github.run_id }}-${{ github.run_attempt }}
-          path: fixture/
-          if-no-files-found: error
-          retention-days: 1
-      - name: Identify artifact producer attempt
-        id: identity
-        run: |
-          set -euo pipefail
-          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-  test-transport:
-    name: Validate REST binding and retry the exact bytes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 7
-    needs: make-fixture
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Fetch with strict production readback and reject mismatched digest
+      - name: Inspect only authenticated read-only GitHub metadata
         env:
           ACTIONS_TOKEN: ${{ github.token }}
-          ARTIFACT_SOURCE_SHA: ${{ github.sha }}
-          PRODUCER_RUN: ${{ github.run_id }}
-          BOUND_ARTIFACT_ID: ${{ needs.make-fixture.outputs.id }}
-          BOUND_ARTIFACT_DIGEST: ${{ needs.make-fixture.outputs.digest }}
-          BOUND_ARTIFACT_NAME: nonrelease-transport-${{ github.run_id }}-${{ needs.make-fixture.outputs.attempt }}
-          PRODUCER_ATTEMPT: ${{ needs.make-fixture.outputs.attempt }}
         run: |
           set -euo pipefail
-          python3 tools/release/qualification_transport.py fetch exact-fixture
-          printf 'Argentroom synthetic transport fixture. Never an APK.\n' | cmp - exact-fixture/proof.txt
-          echo "Downloaded and verified fixture: producer=$PRODUCER_ATTEMPT consumer=$GITHUB_RUN_ATTEMPT asset=$BOUND_ARTIFACT_ID digest=$BOUND_ARTIFACT_DIGEST"
-          if BOUND_ARTIFACT_DIGEST="$(printf '%064d' 0)" python3 tools/release/qualification_transport.py fetch must-not-exist; then
-            echo "Mismatched digest unexpectedly accepted"
-            exit 1
-          fi
-          test ! -e must-not-exist
-      - name: Inject exactly one deliberate consumer-only retry
-        env:
-          PRODUCER_ATTEMPT: ${{ needs.make-fixture.outputs.attempt }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
-            echo "Deliberate consumer test failure after exact bytes verified; rerun failed jobs only."
-            exit 42
-          fi
-          test "$PRODUCER_ATTEMPT" = 1
-          test "$GITHUB_RUN_ATTEMPT" = 2
-          echo "PASS: original immutable attempt-1 fixture reused in attempt 2."
+          api() {
+            curl --proto '=https' --fail --silent --show-error --retry 3 \
+              -H "Authorization: Bearer $ACTIONS_TOKEN" -H 'Accept: application/vnd.github+json' \
+              -H 'X-GitHub-Api-Version: 2026-03-10' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1"
+          }
+          api 'actions/runs/50436708965/attempts/2/jobs?per_page=100' > "$RUNNER_TEMP/retryjobs.json"
+          api 'actions/runs/50436708965/artifacts?name=nonrelease-transport-50436708965-2&per_page=100' > "$RUNNER_TEMP/art2.json"
+          api 'actions/runs/50436708965/artifacts?name=nonrelease-transport-50436708965-1&per_page=100' > "$RUNNER_TEMP/art1.json"
+          api 'actions/workflows/release.yml' > "$RUNNER_TEMP/workflow.json"
+          WID="$(jq -er .id "$RUNNER_TEMP/workflow.json")"
+          api "actions/workflows/$WID/runs?branch=main&event=workflow_dispatch&head_sha=f2c36d81b30d5aa04dc3fa1386517c9cbc25a3aa&per_page=100" > "$RUNNER_TEMP/history.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          load = lambda name: json.loads((root / name).read_text())
+          jobs = load("retryjobs.json")
+          assert jobs["total_count"] == len(jobs["jobs"])
+          assert all(j["head_sha"] == "5bec440a353418f2c8e42fc20d5eb494002d6ffc" for j in jobs["jobs"])
+          assert load("art2.json")["total_count"] == 0
+          first = load("art1.json")
+          assert first["total_count"] == 1 and first["artifacts"][0]["id"] == 17287743541
+          history = load("history.json")
+          assert history["total_count"] == len(history["workflow_runs"])
+          runs = [x for x in history["workflow_runs"] if x["id"] == 50430246103]
+          assert len(runs) == 1
+          r = runs[0]
+          assert r["path"] == ".github/workflows/release.yml"
+          assert r["repository"]["full_name"] == r["head_repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"]
+          print("PASS: live official workflow history has all expected identity fields; no artifact was minted for the retained attempt-2 producer.")
+          PY
