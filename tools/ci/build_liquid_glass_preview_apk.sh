@@ -39,7 +39,8 @@ done
 test -n "$r"
 
 javac --release 17 -cp "$PLATFORM:$kotlin_classes:$r" -d "$tmp/classes" \
-    app/src/draftPreviewTest/java/com/argentroom/app/*.java
+    app/src/draftPreviewTest/java/com/argentroom/app/*.java \
+    app/src/androidTest/java/com/argentroom/app/Gallery*.java
 jar cf "$tmp/classes.jar" -C "$tmp/classes" .
 "$TOOLS/d8" --min-api 35 --lib "$PLATFORM" --classpath "$kotlin_classes" --classpath "$r" \
     --output "$tmp/dex" "$tmp/classes.jar"

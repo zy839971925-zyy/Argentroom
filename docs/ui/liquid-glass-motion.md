@@ -93,7 +93,10 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   qualify a real camera or physical phone. The preview runner is packaged
   separately by `tools/ci/build_liquid_glass_preview_apk.sh`, using the app's
   locked Debug build, the platform SDK, and the disposable Android debug
-  certificate. No release instrumentation or lock changes are needed.
+  certificate. A second mode reuses the existing Android system-picker,
+  rotate, first Save and single JPEG export journey in the same disposable
+  emulator with Liquid Glass selected, and compares the original bytes
+  again. No release instrumentation or lock changes are needed.
 * Before publication, check the table above on a physical Android device in
   both visual styles. Minimum matrix: portrait and landscape camera, gallery
   first import, edit/rotate and first Save at the user's chosen resolution,

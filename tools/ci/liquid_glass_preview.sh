@@ -27,3 +27,7 @@ test "$STATUS" -eq 0
 grep -Fq 'LIQUID_GLASS_PREVIEW: PASS' "$OUT/android-instrumentation.txt"
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "$OUT/android-instrumentation.txt"
 for sample in before scroll drag; do test -s "$OUT/gallery-$sample.png"; done
+# The optical test needed broad access to make a scroller; the single-image
+# import regression deliberately uses only the genuine Android picker.
+adb shell pm revoke "$APP" android.permission.READ_MEDIA_IMAGES
+python3 tools/ci/liquid_glass_picker_probe.py --evidence "$OUT"
