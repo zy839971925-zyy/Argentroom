@@ -128,3 +128,47 @@ showed a retained successful producer row in attempt 2 even though the output
 was from attempt 1; the production lookup now checks both the successful job
 and actual immutable artifact for each historical attempt. It never treats a
 retained job record alone as a new artifact. A [read-only Actions metadata check](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50436900619) confirmed the real attempt and official-workflow API fields.
+
+## Experimental per-gate reuse: LibRaw only
+
+A separately reviewed pilot adds optional **`libraw_prepared_run_id`** to the
+prepare invocation. It accepts a cold proof only from the official `Release`
+workflow, manual dispatch on the official repository's `main`, with the
+producer commit an ancestor of the current reviewed checkout, the expected
+job successful, and an immutable unexpired artifact of that actual run and
+attempt. Fork/PR artifacts, unrelated workflows, missing, expired or
+mismatched evidence are never accepted. A hit does **not** mint a replacement
+reusable proof or extend its original seven-day retention. A miss executes
+the complete gate. If the isolated execution is unavailable, the exact-commit
+original gate still runs and emits no reusable proof.
+
+This gate cannot accidentally observe the rest of a checkout: the helper
+projects raw, regular Git blobs (no checkout filters, symlinks, untracked
+files, or git history) into a read-only container mount. It includes the
+complete LibRaw module, exact notice/license copies, distribution-route
+assertions in the app and docs, and workflow and gate/helper implementation
+bytes. The upstream archive is pinned by full SHA-256, validated again inside
+the gate, and mounted read-only. The Linux/x64 Docker Official Image manifest
+is pinned by digest, not a tag; network access is disabled inside the
+container. GitHub runner image revision, kernel, Docker client/server
+identity and host CPU feature identity are all input key components.
+The existing audit, double independent deterministic bundle/SpDX comparison
+and exact repository/source/relink verification remain required. The APK
+job still generates and checks its own exact candidate's compliance materials
+and app SPDX.
+
+| Gate | Required input boundary beyond its implementation | Reuse policy |
+|---|---|---|
+| LibRaw reproducibility | Projected legal/source/relink Git blobs; authenticated official upstream archive; pinned isolated runtime; host profile | Experimental cross-SHA only when all inputs and trusted cold proof match. |
+| CPU O2 and Shipping | Native source/include closure, golden/fixture/assets, complete compile flags/macro/env set, compiler/linker/libc/libstdc++/math and runner CPU | Exact commit; no content-pinned host/toolchain closure yet. |
+| Vulkan O2 and Shipping | CPU closure plus headers/loader/ICD/LLVM driver and layer manifests/binaries, SPIR-V compiler, validation, software GPU policy and thread knobs | Exact commit; installed Mesa/Khronos apt packages are not an approved immutable platform. |
+| Sanitizer | All native/JNI/writer sources & fixtures; compiler, sanitizer runtimes/options, libc, OS and kernel policy | Exact commit; sanitizer/runtime closure not pinned. |
+| App JVM/lint, Gradle classpaths, APK, compliance manifests | Full Gradle project graph/lockfiles/plugins/toolchains/SDK/NDK, remote artifact bytes, resources, ABI flags and outputs | Exact commit; locks plus URL/version do not independently authenticate all Maven binaries. |
+| Protected APK signature, 16-KiB/R8/legal/cover upgrade | Exact unsigned/signed byte digests, protected original signer, previous production APK and emulator image/device conditions | Same immutable candidate/retry only; no generic cross-SHA reuse. |
+
+The experimental optimization is intentionally narrow: skipping this very
+short gate on a trusted hit is evidence for the design, not the main source
+of release speed. In particular, no opt-in seam sharding is enabled by this
+pilot. Local exhaustive A/B showed promising CPU and Vulkan O2 speedups with
+the same measured gate outputs; equivalent hosted evidence for each
+affected variant is still needed before promoting the sharded route.

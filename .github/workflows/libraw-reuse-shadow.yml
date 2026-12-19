@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Disposable diagnostic only; remove before merging any pilot.
+name: LibRaw qualification reuse shadow (no signing)
+on:
+  push:
+    branches: [ci/release-libraw-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the original full LibRaw gate inside the pinned isolated runtime
+        id: proof
+        run: python3 tools/release/libraw_qualification.py "$RUNNER_TEMP/libraw-shadow"
+      - name: Compare actual projected inputs across real Git source changes
+        env:
+          GIT_AUTHOR_NAME: Argentraoom shadow
+          GIT_AUTHOR_EMAIL: shadow@example.invalid
+          GIT_COMMITTER_NAME: Argentraoom shadow
+          GIT_COMMITTER_EMAIL: shadow@example.invalid
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, sys, tempfile
+          sys.path.insert(0, "tools/release")
+          import libraw_qualification as q
+          from qualification_transport import EvidenceError
+          old=os.environ["GITHUB_SHA"]
+          receipt=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "libraw-shadow/receipt.json").read_text())
+          def git(*args, data=None, env=None):
+              return subprocess.check_output(["git", *args], input=data, env=env).decode().strip()
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d)
+              env={**os.environ, "GIT_INDEX_FILE": str(root / "index")}
+              git("read-tree", old, env=env)
+              def source(path, data):
+                  blob=git("hash-object", "-w", "--stdin", data=data)
+                  git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
+                  tree=git("write-tree", env=env)
+                  return git("commit-tree", tree, "-p", old, "-m", "Synthetic local proof input only")
+              def deny(inputs, label):
+                  try:
+                      q.require_receipt(receipt, os.environ["GITHUB_RUN_ID"], "1", old, inputs)
+                  except EvidenceError:
+                      print(f"MISS: {label}")
+                  else:
+                      raise AssertionError(f"accepted {label}")
+              runtime=q.runtime_identity()
+              unrelated=source("docs/example-shadow-unrelated.txt", b"not part of the projected gate\n")
+              assert unrelated != old
+              eligible=q.snapshot(pathlib.Path.cwd(), unrelated, root / "positive")
+              key=q.input_identity(eligible, runtime)
+              q.require_receipt(receipt, os.environ["GITHUB_RUN_ID"], "1", old, key)
+              print("SHADOW_CONTENT_HIT: a different real commit has byte-identical projected LibRaw inputs")
+              changed=source("docs/LICENSING.md", (pathlib.Path("docs/LICENSING.md").read_bytes()+b"\n<!-- shadow mutation -->\n"))
+              deny(q.input_identity(q.snapshot(pathlib.Path.cwd(), changed, root / "changed"), runtime), "actual selected legal file changed")
+              deny(q.input_identity(eligible, {**runtime, "kernel_release": "different"}), "runner kernel changed")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload
+        with:
+          name: libraw-shadow-cold-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/libraw-shadow/receipt.json
+          if-no-files-found: error
+          retention-days: 2
+  inspect:
+    needs: cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check real immutable receipt, expiry, and production trust separation
+        env:
+          ACTIONS_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.cold.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.cold.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          import json, os, pathlib, sys, tempfile
+          sys.path.insert(0, "tools/release")
+          import libraw_qualification as q
+          from qualification_transport import EvidenceError
+          e=os.environ
+          repo=e["GITHUB_REPOSITORY"]; run=e["GITHUB_RUN_ID"]
+          attempt=e["GITHUB_RUN_ATTEMPT"]; source=e["GITHUB_SHA"]
+          aid=e["ARTIFACT_ID"]; d=q.transport.digest(e["ARTIFACT_DIGEST"])
+          base=f"/repos/{repo}/actions"
+          with tempfile.TemporaryDirectory() as t:
+              p=pathlib.Path(t)
+              meta=q.transport.json_api(f"{base}/artifacts/{aid}",p/"m")
+              q.transport.read_artifact(meta,run,source,aid,f"libraw-shadow-cold-{run}-{attempt}",d)
+              now=datetime.now(timezone.utc)
+              q.require_unexpired(meta,now)
+              try:
+                  q.require_unexpired(meta,now+timedelta(days=8))
+              except EvidenceError:
+                  print("MISS: real artifact metadata after its expiry, not just an expired Boolean")
+              else:
+                  raise AssertionError("expired metadata accepted")
+              archive=p/"proof.zip"
+              q.transport.api(f"{base}/artifacts/{aid}/zip",archive)
+              assert q.blob_hash(archive)==d
+              q.transport.exact_extract(archive,p/"proof")
+              receipt=json.loads((p/"proof/receipt.json").read_bytes())
+              q.require_receipt(receipt,run,attempt,source,receipt["input_sha256"])
+              actual=q.transport.json_api(f"{base}/runs/{run}",p/"m")
+              try:
+                  q.transport.matching_prepared_run(actual,run,source,actual["workflow_id"])
+              except EvidenceError:
+                  print("MISS: actual push/feature/non-Release producer is not production evidence")
+              else:
+                  raise AssertionError("shadow proof recognized as production")
+              print(f"PUBLIC_SHADOW_INTEGRITY_PASS: {aid} {d}")
+          PY
