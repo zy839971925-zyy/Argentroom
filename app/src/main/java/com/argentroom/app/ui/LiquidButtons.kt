@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -86,5 +87,27 @@ internal fun StudioButton(
                 Row(Modifier.padding(contentPadding), verticalAlignment = Alignment.CenterVertically, content = content)
             }
         }
+    }
+}
+
+/** Status, links and dialog actions stay subordinate to the primary glass surface. */
+@Composable
+internal fun StudioQuietButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (!LocalStudioChrome.current.glass) {
+        TextButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+    } else {
+        StudioButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            primary = false,
+            contentPadding = ButtonDefaults.TextButtonContentPadding,
+            content = content,
+        )
     }
 }

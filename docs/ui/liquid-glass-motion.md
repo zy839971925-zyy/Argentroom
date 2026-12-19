@@ -72,7 +72,11 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   reduced motion, and opaque vertical fallback. Its editor case uses
   SpEditorTopBar's actual Save and overflow targets, checks pixels during a
   real press, checks unchanged nonoverlapping bounds, and dispatches the
-  overflow through its accessibility action.
+  overflow through its accessibility action. The real Library tabs are also
+  checked at 200% font scale in RTL with motion and transparency reduced.
+* Secondary actions in quick help, the guide, legal notices, slideshow and
+  the magnifier take the same Glass action skin while keeping their existing
+  Material buttons, labels and callbacks.
 * EditorColdSaveReadinessUiTest runs the actual editor-to-export-sheet entry
   in each style: Save is immediate, confirmation waits for preview, and only
   one export command is dispatched.
@@ -86,7 +90,9 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   48dp actions, no FAB overlap, page selection only on release, an actual
   accessibility click, and removal of the optically captured dock in
   photo-selection mode. PNGs contain only synthetic frames; this does not
-  qualify a real camera or physical phone.
+  qualify a real camera or physical phone. The preview runner is declared
+  through an explicit Gradle init script under `tools/ci`, isolated from the
+  release instrumentation and signing configurations.
 * Before publication, check the table above on a physical Android device in
   both visual styles. Minimum matrix: portrait and landscape camera, gallery
   first import, edit/rotate and first Save at the user's chosen resolution,

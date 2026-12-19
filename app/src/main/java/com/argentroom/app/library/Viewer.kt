@@ -43,7 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.argentroom.app.ui.StudioQuietButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -771,7 +771,7 @@ fun MagnifierOverlay(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            TextButton(onClick = onClose) {
+            StudioQuietButton(onClick = onClose) {
                 Text(stringResource(R.string.tool_close), color = SpektraBrand.onCanvas)
             }
         }

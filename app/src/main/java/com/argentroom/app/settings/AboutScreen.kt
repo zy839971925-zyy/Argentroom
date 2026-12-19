@@ -34,7 +34,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.argentroom.app.ui.StudioIconAction
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.FilterChip
@@ -355,7 +355,7 @@ private fun OpenSourceNoticesDialog(onDismiss: () -> Unit) {
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) {
+                        StudioIconAction(onClick = onDismiss) {
                             Icon(SpectraIcons.Cancel, contentDescription = stringResource(R.string.screen_close))
                         }
                     },

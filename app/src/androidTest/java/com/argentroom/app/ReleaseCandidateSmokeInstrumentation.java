@@ -94,13 +94,6 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
                 finish(Activity.RESULT_OK, results);
                 return;
             }
-            if (arguments.containsKey("liquid_glass_preview")) {
-                require(arguments.size() == 1 && "true".equals(arguments.getString("liquid_glass_preview")),
-                        "Liquid Glass preview must be run by itself");
-                results.putString("stream", LiquidGlassPreviewJourney.run(this));
-                finish(Activity.RESULT_OK, results);
-                return;
-            }
             final String phase = arguments.getString(ARG_TICKET170_PHASE, "");
             final String ticket139Phase = arguments.getString(ARG_TICKET139_PHASE, "");
             require(phase.isEmpty() || ticket139Phase.isEmpty(),

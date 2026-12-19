@@ -39,7 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.IconButton
+import com.argentroom.app.ui.StudioIconAction
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -93,7 +93,7 @@ fun HowToUseScreen(onBack: (() -> Unit)?) {
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        StudioIconAction(onClick = onBack) {
                             Icon(SpectraIcons.Back, contentDescription = stringResource(R.string.screen_back))
                         }
                     },

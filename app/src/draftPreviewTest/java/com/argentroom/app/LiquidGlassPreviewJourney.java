@@ -82,6 +82,7 @@ final class LiquidGlassPreviewJourney {
             final String folder = context.getString(R.string.library_tab_folder);
             await(n -> label(n).startsWith(FIXTURE), "real gallery grid");
             await(n -> n.isSelected() && gallery.equals(label(n)), "initial selected Gallery");
+            await(n -> id(n, "ar_library_bottom_dock"), "floating dock identity");
             final Rect a = bounds(await(n -> n.isClickable() && gallery.equals(label(n)), "Gallery hit target"));
             final Rect b = bounds(await(n -> n.isClickable() && albums.equals(label(n)), "Albums hit target"));
             final Rect c = bounds(await(n -> n.isClickable() && folder.equals(label(n)), "Folder hit target"));

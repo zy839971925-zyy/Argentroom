@@ -40,7 +40,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.argentroom.app.ui.StudioIconAction
+import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -215,7 +216,7 @@ internal fun LibrarySlideshow(frames: List<LibraryEntry>, start: Int = 0, onClos
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(onClick = onClose) {
+                StudioIconAction(onClick = onClose) {
                     Icon(SpectraIcons.Cancel, contentDescription = stringResource(R.string.screen_close), tint = SpektraBrand.onCanvas)
                 }
                 Text(
@@ -230,12 +231,17 @@ internal fun LibrarySlideshow(frames: List<LibraryEntry>, start: Int = 0, onClos
                     color = SpektraBrand.onCanvas,
                     style = MaterialTheme.typography.labelLarge,
                 )
-                FilledTonalIconButton(onClick = { playing = !playing }) {
+                val playIcon: @Composable () -> Unit = {
                     Icon(
                         if (playing) SpectraIcons.Pause else SpectraIcons.Play,
                         contentDescription = stringResource(if (playing) R.string.slideshow_pause else R.string.slideshow_play),
                         modifier = Modifier.size(24.dp),
                     )
+                }
+                if (LocalStudioChrome.current.glass) {
+                    StudioIconAction(onClick = { playing = !playing }, content = playIcon)
+                } else {
+                    FilledTonalIconButton(onClick = { playing = !playing }, content = playIcon)
                 }
             }
         }

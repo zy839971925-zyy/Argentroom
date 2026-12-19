@@ -10,13 +10,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.argentroom.app.library.LibraryTab
+import com.argentroom.app.library.LibraryTabs
 import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.silverphase.SpEditorTopBar
 import com.argentroom.app.silverphase.SpText
@@ -146,6 +152,42 @@ class LiquidToolbarUiTest {
         assertEquals(rest, pixel())
         menu.performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(listOf("save", "menu"), clicks) }
+    }
+
+    @Test fun libraryDockAtTwoHundredPercentRtlKeepsTabsReachableWithoutMovingTheirTargets() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        val galleryLabel = resources.getString(R.string.library_tab_gallery)
+        val albumsLabel = resources.getString(R.string.library_tab_albums)
+        val folderLabel = resources.getString(R.string.library_tab_folder)
+        val selected = mutableStateOf(LibraryTab.GALLERY)
+        var pixels48 = 0f
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false, studioStyle = StudioStyle.GLASS) {
+                val density = LocalDensity.current.density
+                pixels48 = 48f * density
+                CompositionLocalProvider(
+                    LocalStudioChrome provides StudioChrome(StudioStyle.GLASS, opaque = true),
+                    LocalSpReduceMotion provides true,
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalDensity provides Density(density, 2f),
+                ) {
+                    LibraryTabs(tab = selected.value, onTab = { selected.value = it }, floatingDock = true)
+                }
+            }
+        }
+        val gallery = compose.onNodeWithText(galleryLabel).assertIsSelected().assertHasClickAction()
+        val albums = compose.onNodeWithText(albumsLabel).assertHasClickAction()
+        val folder = compose.onNodeWithText(folderLabel).assertHasClickAction()
+        val g = gallery.fetchSemanticsNode().boundsInRoot
+        val a = albums.fetchSemanticsNode().boundsInRoot
+        assertTrue("The first page belongs on the right in RTL", g.center.x > a.center.x)
+        assertTrue(g.height + 1f >= pixels48)
+        assertFalse(g.overlaps(a))
+        // Large labels are allowed to scroll; activating a label always uses its own tab action.
+        folder.performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        folder.assertIsSelected()
+        gallery.assertIsNotSelected()
+        compose.runOnIdle { assertEquals(LibraryTab.FOLDER, selected.value) }
     }
 
     @Test fun reducedMotionKeepsOpaqueVerticalGeometryStillWhileActionsWork() {

@@ -32,7 +32,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.argentroom.app.ui.StudioQuietButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -181,7 +181,7 @@ fun QuickHelpSheet(state: QuickHelpState, onOpenGuide: () -> Unit) {
                     },
                     trailingContent = if (shown != null) {
                         {
-                            TextButton(onClick = { closeThen { state.showMe(shown) } }) {
+                            StudioQuietButton(onClick = { closeThen { state.showMe(shown) } }) {
                                 Text(stringResource(R.string.help_show_me))
                             }
                         }
@@ -191,7 +191,7 @@ fun QuickHelpSheet(state: QuickHelpState, onOpenGuide: () -> Unit) {
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
             }
-            TextButton(
+            StudioQuietButton(
                 onClick = { closeThen { state.sheetOpen = false; onOpenGuide() } },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             ) { Text(stringResource(R.string.help_full_guide)) }

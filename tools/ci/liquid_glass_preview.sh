@@ -12,8 +12,8 @@ adb shell settings put global animator_duration_scale 1.0
 adb shell settings put global transition_animation_scale 1.0
 adb shell settings put system font_scale 1.0
 set +e
-adb shell am instrument -w -r -e liquid_glass_preview true \
-  "$APP.test/$APP.ReleaseCandidateSmokeInstrumentation" | tee "$OUT/android-instrumentation.txt"
+adb shell am instrument -w -r \
+  "$APP.test/$APP.DraftLiquidGlassInstrumentation" | tee "$OUT/android-instrumentation.txt"
 STATUS=${PIPESTATUS[0]}
 set -e
 for sample in before scroll drag; do
@@ -22,7 +22,7 @@ for sample in before scroll drag; do
     adb exec-out run-as "$APP" cat "$path" > "$OUT/gallery-$sample.png"
   fi
 done
-adb logcat -d -t 250 -s AndroidRuntime OpenGLRenderer RenderThread > "$OUT/render-log.txt" || true
+adb logcat -d -t 250 -s AndroidRuntime OpenGLRenderer RenderThread LiquidGlassPreview > "$OUT/render-log.txt" || true
 test "$STATUS" -eq 0
 grep -Fq 'LIQUID_GLASS_PREVIEW: PASS' "$OUT/android-instrumentation.txt"
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "$OUT/android-instrumentation.txt"

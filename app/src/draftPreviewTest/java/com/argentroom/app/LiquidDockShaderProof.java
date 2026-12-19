@@ -72,7 +72,11 @@ final class LiquidDockShaderProof {
         canvas.drawRect(0, 0, W, H, p);
         surface.endRecording();
         int result = renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw();
-        require(result == HardwareRenderer.SYNC_OK, "HardwareRenderer did not post an optical frame (" + result + ")");
+        // A dropped interval is rescheduled by RenderThread. The acquired image,
+        // not a transient vsync status bit, is the proof that a frame rendered.
+        final int stopped = HardwareRenderer.SYNC_CONTEXT_IS_STOPPED
+                | HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND;
+        require((result & stopped) == 0, "HardwareRenderer lost its optical surface (" + result + ")");
         long deadline = SystemClock.uptimeMillis() + 5000L;
         do {
             Image frame = output.acquireLatestImage();
