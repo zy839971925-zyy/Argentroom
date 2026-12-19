@@ -107,10 +107,12 @@ class SettingsScreenUiTest {
         assertEquals(listOf(SettingsAction.SetColourIntent(ColourIntent.BALANCED)), calls.settings)
     }
 
-    @Test fun newInstallOffersGlassAndLetsYouRestoreTheShutter() {
+    @Test fun newInstallUsesMaterialAndHidesGlassControls() {
         val calls = show()
-        compose.onNodeWithText(str(R.string.studio_glass)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.studio_opaque)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.studio_glass)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.studio_material)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.screen_settings_theme)).performScrollTo().assertIsDisplayed()
         click(R.string.export_darkroom_animation)
         assertEquals(listOf(SettingsAction.SetDarkroomAnimation(false)), calls.settings)
     }
@@ -133,11 +135,11 @@ class SettingsScreenUiTest {
         }
     }
 
-    @Test fun glassPreferenceShowsOpacityToggleAndKeepsPermissionReview() {
+    @Test fun legacyGlassPreferenceStillHidesStyleControlsAndKeepsPermissionReview() {
         val calls = show(base.copy(studioStyle = StudioStyle.GLASS))
         compose.onNodeWithText(str(R.string.screen_settings_theme)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.studio_glass)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.studio_opaque)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.studio_glass)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
         click(R.string.studio_access)
         assertEquals(1, calls.access)
         assertTrue(calls.settings.isEmpty())
@@ -145,7 +147,8 @@ class SettingsScreenUiTest {
 
     @Test fun materialHidesOpacityToggleAndKeepsSystemPalette() {
         val calls = show(base.copy(studioStyle = StudioStyle.MATERIAL))
-        compose.onNodeWithText(str(R.string.studio_material)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.studio_glass)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.studio_material)).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
         click(R.string.screen_settings_dynamic_color)
         assertEquals(listOf(SettingsAction.SetDynamicColor(true)), calls.settings)

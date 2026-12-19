@@ -319,7 +319,7 @@ internal fun spektraDarkScheme(): ColorScheme = darkColorScheme(
 internal fun SpektraTheme(
     dark: Boolean,
     dynamicColor: Boolean,
-    studioStyle: StudioStyle = StudioStyle.GLASS,
+    studioStyle: StudioStyle = StudioStyle.MATERIAL,
     reduceTransparency: Boolean = false,
     content: @Composable () -> Unit,
 ) {

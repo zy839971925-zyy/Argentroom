@@ -111,7 +111,7 @@ class IntroLookTest {
         text(R.string.sp_state_original).performClick().assertIsSelected()
         compose.waitForIdle()
         assertFalse(film.sameAs(label("frame").captureToImage().asAndroidBitmap()))
-        compose.onNodeWithText("800T").performClick().assertIsSelected()
+        compose.onNodeWithText("Velvia 50").performClick().assertIsSelected()
         text(R.string.lab_proof_show).performClick().assertIsSelected()
         val wipe = compose.onNodeWithContentDescription(res.getString(R.string.tool_viewer_compare_desc))
         wipe.assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.39f)) }

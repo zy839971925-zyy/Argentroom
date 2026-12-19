@@ -163,11 +163,11 @@ internal fun LiquidToolbar(
                 return p.swell(own + .42f * (l + r), unit).shifted((r - l) * 2.2f * unit, 0f)
             }
             onDrawBehind {
-                bodies.rewind()
-                bridge.rewind()
                 var previous: Pill? = null
                 var previousPress = 0f
                 var bridged = false
+                var overlapped = false
+                val drawnPills = ArrayList<Pill>(panes.size)
                 for (i in panes.indices) {
                     val press = lift(panes[i])
                     val pill = body(i)
@@ -175,45 +175,70 @@ internal fun LiquidToolbar(
                         previous = null
                         continue
                     }
-                    val actual = if (vertical) pill.transposed() else pill
-                    val cap = RoundRect(Rect(actual.left, actual.top, actual.right, actual.bottom), CornerRadius(actual.radius))
+                    drawnPills.add(pill)
                     val before = previous
-                    if (before != null && before.right > pill.left) {
-                        // A same-path union with an empty path cannot reliably remove
-                        // the internal stroke at an overlap. Combine the new contour.
-                        piece.rewind()
-                        piece.addRoundRect(cap)
-                        if (nextOutline.op(bodies, piece, PathOperation.Union)) {
-                            bodies.rewind()
-                            bodies.addPath(nextOutline)
-                        } else bodies.addRoundRect(cap)
-                    } else bodies.addRoundRect(cap)
-                    if (before != null) LiquidFusionGeometry.neck(before, pill, previousPress, press, unit)?.let {
-                        bridge.addNeck(it, vertical)
-                        bridged = true
+                    if (before != null) {
+                        if (before.right > pill.left) overlapped = true
+                        if (LiquidFusionGeometry.neck(before, pill, previousPress, press, unit) != null) {
+                            bridged = true
+                        }
                     }
                     previous = pill
                     previousPress = press
                 }
-                // Union before stroking: the fused ink/shine never draws divider lines in a neck.
-                val outline = if (bridged && merged.op(bodies, bridge, PathOperation.Union)) merged else bodies
-                drawPath(outline, fill)
-                if (chrome.glass && opaque) drawPath(outline, palette.outline, style = border)
-                else if (chrome.glass) {
-                    drawPath(outline, palette.sheen)
-                    // Anchor each reflection to a button, then use a single continuous
-                    // edge while the bodies are joined. Never stroke internal seams.
-                    if (bridged) drawPath(outline, palette.edge, style = border)
-                    else for (i in panes.indices) {
-                        val shape = body(i)
-                        if (!shape.usable()) continue
+                if (!bridged && !overlapped) {
+                    // Fast path for resting toolbars: zero Path allocations, unions, or path stroking.
+                    for (i in drawnPills.indices) {
+                        val shape = drawnPills[i]
                         val pill = if (vertical) shape.transposed() else shape
                         val top = Offset(pill.left, pill.top)
-                        val bottom = Offset(pill.right, pill.bottom)
-                        drawRoundRect(
-                            palette.rim(top, bottom), top, Size(pill.right - pill.left, pill.height),
-                            CornerRadius(pill.radius), style = border,
-                        )
+                        val sz = Size(pill.right - pill.left, pill.height)
+                        val corner = CornerRadius(pill.radius)
+                        drawRoundRect(fill, top, sz, corner)
+                        if (chrome.glass && opaque) {
+                            drawRoundRect(palette.outline, top, sz, corner, style = border)
+                        } else if (chrome.glass) {
+                            drawRoundRect(palette.sheen, top, sz, corner)
+                            drawRoundRect(palette.rim(top, Offset(pill.right, pill.bottom)), top, sz, corner, style = border)
+                        }
+                    }
+                } else {
+                    bodies.rewind()
+                    bridge.rewind()
+                    previous = null
+                    previousPress = 0f
+                    var mergedBridged = false
+                    for (i in panes.indices) {
+                        val press = lift(panes[i])
+                        val pill = body(i)
+                        if (!pill.usable()) {
+                            previous = null
+                            continue
+                        }
+                        val actual = if (vertical) pill.transposed() else pill
+                        val cap = RoundRect(Rect(actual.left, actual.top, actual.right, actual.bottom), CornerRadius(actual.radius))
+                        val before = previous
+                        if (before != null && before.right > pill.left) {
+                            piece.rewind()
+                            piece.addRoundRect(cap)
+                            if (nextOutline.op(bodies, piece, PathOperation.Union)) {
+                                bodies.rewind()
+                                bodies.addPath(nextOutline)
+                            } else bodies.addRoundRect(cap)
+                        } else bodies.addRoundRect(cap)
+                        if (before != null) LiquidFusionGeometry.neck(before, pill, previousPress, press, unit)?.let {
+                            bridge.addNeck(it, vertical)
+                            mergedBridged = true
+                        }
+                        previous = pill
+                        previousPress = press
+                    }
+                    val outline = if (mergedBridged && merged.op(bodies, bridge, PathOperation.Union)) merged else bodies
+                    drawPath(outline, fill)
+                    if (chrome.glass && opaque) drawPath(outline, palette.outline, style = border)
+                    else if (chrome.glass) {
+                        drawPath(outline, palette.sheen)
+                        drawPath(outline, palette.edge, style = border)
                     }
                 }
                 for (i in panes.indices) {
@@ -269,14 +294,9 @@ internal fun Modifier.liquidControl(
     val chrome = LocalStudioChrome.current
     val rest = LocalSpReduceMotion.current
     val field = LocalLiquidField.current
+    // Fast-path Material controls outside a LiquidToolbar with zero Animatable/coroutine allocation.
+    if (!chrome.glass && field == null) return this
     val lift = rememberLiquidLift(interaction, enabled, rest)
-    if (!chrome.glass && field == null) {
-        if (rest) return this
-        return graphicsLayer {
-            scaleX = 1f + .035f * lift.value
-            scaleY = 1f - .058f * lift.value
-        }
-    }
     val focused = interaction.collectIsFocusedAsState()
     val highlight = if (selected == null) null else animateFloatAsState(
         if (selected) 1f else 0f,

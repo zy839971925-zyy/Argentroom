@@ -61,7 +61,7 @@ internal fun SampleFrameControls(spec: FrameSpec, onChange: ((FrameSpec) -> Unit
         }
     }
     // The sample has no metadata. Never invent shooting or location data.
-    val caption = FrameCaptions.text(spec.captionLook, emptyMap(), "CineStill 800T")
+    val caption = FrameCaptions.text(spec.captionLook, emptyMap(), "Fujifilm Velvia 50")
     val framed = rememberFramedPreview(plate, spec, 272, caption)
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,

@@ -14,7 +14,7 @@ class SettingsViewModelTest {
     /** In-memory store that clamps like AppSettings does. */
     private class FakeStore : SettingsStore {
         override var darkroomAnimation = true
-        override var studioStyle = StudioStyle.GLASS
+        override var studioStyle = StudioStyle.MATERIAL
         override var reduceTransparency = false
         override var reduceMotion = false
         override var hapticsEnabled = true

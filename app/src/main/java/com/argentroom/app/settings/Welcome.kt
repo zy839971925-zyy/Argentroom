@@ -156,7 +156,7 @@ private fun FirstLightControls(
         )
         when (lesson) {
             Lesson.FILM -> SpOptionRail(
-                options = listOf(false to stringResource(R.string.sp_state_original), true to "800T"),
+                options = listOf(false to stringResource(R.string.sp_state_original), true to "Velvia 50"),
                 current = selected, onSelect = onFilm,
                 modifier = Modifier.fillMaxWidth().testTag("first_light.stock"),
             )

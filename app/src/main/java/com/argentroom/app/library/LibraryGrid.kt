@@ -367,6 +367,8 @@ internal fun LibraryGrid(
     }
 }
 
+private val CELL_SHAPE = RoundedCornerShape(CELL_CORNER)
+
 /**
  * A sticky day header: Today, Yesterday, or the date (with the year only when it is not this
  * year), and how many frames the day holds. Opaque, so rows scroll under it cleanly.
@@ -381,14 +383,14 @@ private fun LibraryDayHeader(
     val ctx = LocalContext.current
     val zone = remember { java.util.TimeZone.getDefault() }
     val today = remember { localEpochDay(System.currentTimeMillis(), zone) }
+    val firstMs = section.entries.firstOrNull()?.modifiedMs ?: 0L
     val label = when {
         section.undated || section.epochDay == null -> stringResource(R.string.library_day_undated)
         section.epochDay == today -> stringResource(R.string.library_day_today)
         section.epochDay == today - 1 -> stringResource(R.string.library_day_yesterday)
-        else -> {
-            val ms = section.entries.first().modifiedMs
+        else -> remember(ctx, section.epochDay, firstMs, zone) {
             val thisYear = java.util.Calendar.getInstance(zone).get(java.util.Calendar.YEAR)
-            val year = java.util.Calendar.getInstance(zone).apply { timeInMillis = ms }.get(java.util.Calendar.YEAR)
+            val year = java.util.Calendar.getInstance(zone).apply { timeInMillis = firstMs }.get(java.util.Calendar.YEAR)
             var flags = android.text.format.DateUtils.FORMAT_SHOW_DATE or
                 android.text.format.DateUtils.FORMAT_SHOW_WEEKDAY or
                 android.text.format.DateUtils.FORMAT_ABBREV_ALL
@@ -397,7 +399,7 @@ private fun LibraryDayHeader(
             } else {
                 android.text.format.DateUtils.FORMAT_SHOW_YEAR
             }
-            android.text.format.DateUtils.formatDateTime(ctx, ms, flags)
+            android.text.format.DateUtils.formatDateTime(ctx, firstMs, flags)
         }
     }
     val count = section.entries.size
@@ -442,19 +444,26 @@ private fun LibraryCell(
     }
     val selectLabel = stringResource(R.string.library_select_action)
     val thumb = rememberLibraryThumbnail(entry.browseFrame())
+    val image = remember(thumb) { thumb?.asImageBitmap() }
     val reduceMotion = LocalSpReduceMotion.current
     val press = remember { MutableInteractionSource() }
     val studioTouch = rememberSpHaptics()
-    // The kit's photo grid: rounded tiles; a selected tile shrinks inside its cell and takes
-    // a filled check, every tile shows an empty check circle while selecting.
-    val spatial = if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(0.25.dp)
-    val inset by animateDpAsState(if (selected) 10.dp else 0.dp, spatial, label = "cellInset")
-    val corner by animateDpAsState(if (selected) 16.dp else CELL_CORNER, spatial, label = "cellCorner")
-    val shape = RoundedCornerShape(corner)
+    // Fast-path resting cells without allocating per-cell animation states when not selecting.
+    val inset: androidx.compose.ui.unit.Dp
+    val shape: RoundedCornerShape
+    if (selecting || selected) {
+        val spatial = if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(0.25.dp)
+        inset = animateDpAsState(if (selected) 10.dp else 0.dp, spatial, label = "cellInset").value
+        val corner = animateDpAsState(if (selected) 16.dp else CELL_CORNER, spatial, label = "cellCorner").value
+        shape = RoundedCornerShape(corner)
+    } else {
+        inset = 0.dp
+        shape = CELL_SHAPE
+    }
     Box(
         modifier
             .spPressFeedback(press)
-            .clip(RoundedCornerShape(CELL_CORNER))
+            .clip(CELL_SHAPE)
             .combinedClickable(
                 interactionSource = press, indication = null,
                 onClick = { if (selecting) studioTouch.select(); onClick() },
@@ -480,9 +489,9 @@ private fun LibraryCell(
             )
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
-        thumb?.let {
+        image?.let {
             Image(
-                bitmap = it.asImageBitmap(),
+                bitmap = it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

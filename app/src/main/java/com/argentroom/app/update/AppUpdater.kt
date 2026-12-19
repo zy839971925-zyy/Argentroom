@@ -55,8 +55,8 @@ object AppUpdater {
     internal const val MAX_NOTES_CHARS = 20_000
 
     private const val MAX_TAG_CHARS = 32
-    private const val CONNECT_TIMEOUT_MS = 5_000
-    private const val READ_TIMEOUT_MS = 5_000
+    private const val CONNECT_TIMEOUT_MS = 12_000
+    private const val READ_TIMEOUT_MS = 12_000
     private const val API_HOST = "api.github.com"
     private const val BROWSER_HOST = "github.com"
     private const val REPOSITORY_PATH = "/" + com.argentroom.app.settings.Links.REPOSITORY
@@ -64,6 +64,9 @@ object AppUpdater {
     private val HTML_COMMENT = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
     private const val LATEST_API =
         "https://api.github.com/repos/" + com.argentroom.app.settings.Links.REPOSITORY + "/releases/latest"
+    private const val LATEST_WEB =
+        "https://github.com/" + com.argentroom.app.settings.Links.REPOSITORY + "/releases/latest"
+    private const val RELEASE_TAG_PREFIX = "$REPOSITORY_PATH/releases/tag/"
     private val STABLE_TAG = Regex(
         """v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)""",
     )
@@ -81,8 +84,63 @@ object AppUpdater {
     }
 
     private fun fetchLatest(currentVersion: String): UpdateInfo? {
+        // Retry once for transient network hiccups or 5xx responses, then fall back to the
+        // canonical GitHub web /releases/latest redirect (avoids unauthenticated 60/hr IP limits).
+        repeat(2) { attempt ->
+            val (result, retryable) = fetchLatestApi(currentVersion)
+            if (result != null) return result
+            if (!retryable) return fetchLatestWebRedirect(currentVersion)
+            if (attempt == 0) runCatching { Thread.sleep(300) }
+        }
+        return fetchLatestWebRedirect(currentVersion)
+    }
+
+    private fun fetchLatestApi(currentVersion: String): Pair<UpdateInfo?, Boolean> {
         val endpoint = runCatching { URI(LATEST_API) }.getOrNull()
             ?.takeIf(::isAllowedApiEndpoint)
+            ?: return null to false
+        return try {
+            val connection = URL(endpoint.toASCIIString()).openConnection() as? HttpURLConnection
+                ?: return null to false
+            try {
+                connection.apply {
+                    instanceFollowRedirects = false
+                    useCaches = false
+                    doOutput = false
+                    requestMethod = "GET"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    setRequestProperty("User-Agent", "Argentroom-Android")
+                }
+                val statusCode = connection.responseCode
+                if (statusCode != HttpURLConnection.HTTP_OK) {
+                    val retryable = statusCode >= 500 || statusCode == 408
+                    return null to retryable
+                }
+                val parsed = connection.inputStream.use { body ->
+                    evaluateResponse(
+                        currentVersion = currentVersion,
+                        statusCode = statusCode,
+                        contentType = connection.contentType,
+                        declaredLength = connection.contentLengthLong,
+                        body = body,
+                    )
+                }
+                parsed to false
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) {
+            null to true
+        }
+    }
+
+    private fun fetchLatestWebRedirect(currentVersion: String): UpdateInfo? {
+        val endpoint = runCatching { URI(LATEST_WEB) }.getOrNull()
+            ?.takeIf(::isAllowedWebLatestEndpoint)
             ?: return null
         return try {
             val connection = URL(endpoint.toASCIIString()).openConnection() as? HttpURLConnection
@@ -95,26 +153,48 @@ object AppUpdater {
                     requestMethod = "GET"
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
-                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("Cache-Control", "no-cache")
                     setRequestProperty("User-Agent", "Argentroom-Android")
                 }
-                val statusCode = connection.responseCode
-                if (statusCode != HttpURLConnection.HTTP_OK) return null
-                connection.inputStream.use { body ->
-                    evaluateResponse(
-                        currentVersion = currentVersion,
-                        statusCode = statusCode,
-                        contentType = connection.contentType,
-                        declaredLength = connection.contentLengthLong,
-                        body = body,
-                    )
-                }
+                evaluateLatestRedirect(
+                    currentVersion = currentVersion,
+                    statusCode = connection.responseCode,
+                    location = connection.getHeaderField("Location"),
+                )
             } finally {
                 connection.disconnect()
             }
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Policy seam for the canonical web `/releases/latest` redirect fallback. */
+    internal fun evaluateLatestRedirect(
+        currentVersion: String,
+        statusCode: Int,
+        location: String?,
+    ): UpdateInfo? {
+        if (statusCode !in 301..308 || location.isNullOrBlank()) return null
+        val uri = runCatching { URI(location) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) ||
+            !uri.host.equals(BROWSER_HOST, ignoreCase = true) ||
+            uri.port != -1 ||
+            uri.rawUserInfo != null ||
+            uri.rawQuery != null ||
+            uri.rawFragment != null ||
+            !uri.rawPath.startsWith(RELEASE_TAG_PREFIX)
+        ) return null
+        val tag = uri.rawPath.removePrefix(RELEASE_TAG_PREFIX)
+        if (!validTag(tag) || validatedReleaseUrl(location, tag) == null) return null
+        return UpdateInfo(
+            latestTag = tag,
+            currentVersion = currentVersion,
+            releaseUrl = location,
+            isNewer = isNewer(currentVersion, tag),
+            notes = "",
+            apk = null,
+        )
     }
 
     /** HTTP response policy seam, exercised with hostile response streams in JVM tests. */
@@ -226,6 +306,15 @@ object AppUpdater {
             uri.rawQuery == null &&
             uri.rawFragment == null &&
             uri.rawPath == "/repos$REPOSITORY_PATH/releases/latest"
+
+    private fun isAllowedWebLatestEndpoint(uri: URI): Boolean =
+        uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals(BROWSER_HOST, ignoreCase = true) &&
+            uri.port == -1 &&
+            uri.rawUserInfo == null &&
+            uri.rawQuery == null &&
+            uri.rawFragment == null &&
+            uri.rawPath == "$REPOSITORY_PATH/releases/latest"
 
     private fun validatedReleaseUrl(raw: String, tag: String): String? {
         if (tag.length > MAX_TAG_CHARS || !STABLE_TAG.matches(tag)) return null

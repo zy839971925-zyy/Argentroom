@@ -162,39 +162,10 @@ internal fun SettingsScreen(
             },
         )
 
-        // The palette is still user-selectable. Editing keeps a neutral dark surround.
+        // Material Design is the sole exposed interface style; editing keeps a neutral dark surround.
         SettingsGroup(
             stringResource(R.string.screen_settings_appearance),
             buildList<@Composable () -> Unit> {
-                add {
-                    RowBody {
-                        Text(
-                            stringResource(R.string.studio_style),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        com.argentroom.app.silverphase.SpOptionRail(
-                            options = listOf(
-                                StudioStyle.GLASS to stringResource(R.string.studio_glass),
-                                StudioStyle.MATERIAL to stringResource(R.string.studio_material),
-                            ),
-                            current = state.studioStyle,
-                            labelStyle = MaterialTheme.typography.labelLarge,
-                            role = Role.RadioButton,
-                            onSelect = { onAction(SettingsAction.SetStudioStyle(it)) },
-                        )
-                    }
-                }
-                if (state.studioStyle == StudioStyle.GLASS) add {
-                    SettingToggleRow(
-                        title = stringResource(R.string.studio_opaque),
-                        icon = MaterialSymbols.Contrast,
-                        note = stringResource(R.string.studio_opaque_note),
-                        checked = state.reduceTransparency,
-                        onCheckedChange = { onAction(SettingsAction.SetReduceTransparency(it)) },
-                    )
-                }
                 add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_theme),

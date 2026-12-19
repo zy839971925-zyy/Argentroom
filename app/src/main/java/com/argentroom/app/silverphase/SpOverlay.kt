@@ -12,6 +12,7 @@ import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.library.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -89,9 +90,15 @@ internal fun BoxScope.SpOverlayHost(controller: SpOverlayController) {
     val morph = controller.morph
     if (!morph.visible) return
     BackHandler(enabled = morph.isOpen) { controller.dismiss() }
-    // The anchor is in root coordinates; the menu is placed in this host's coordinates.
-    var hostOrigin by remember { mutableStateOf(Offset.Zero) }
-    BoxWithConstraints(Modifier.matchParentSize().onGloballyPositioned { hostOrigin = it.positionInRoot() }) {
+    // Keep hostOrigin read solely inside the target lambda so layout updates never trigger
+    // a Frame-2 full recomposition of every menu row.
+    val hostOrigin = remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(
+        Modifier.matchParentSize().onGloballyPositioned {
+            val pos = it.positionInRoot()
+            if (hostOrigin.value != pos) hostOrigin.value = pos
+        },
+    ) {
         val density = LocalDensity.current
         val hostW = with(density) { maxWidth.toPx() }
         val hostH = with(density) { maxHeight.toPx() }
@@ -102,29 +109,35 @@ internal fun BoxScope.SpOverlayHost(controller: SpOverlayController) {
         val items = controller.items
         val contentH = items.sumOf { (rowPx + if (it.divider) dividerPx else 0f).toDouble() }.toFloat() + with(density) { 12.dp.toPx() }
         val w = maxOf(with(density) { MENU_W.toPx() }, controller.minWidthPx).coerceAtMost(hostW - 2 * gutter)
-        val anchor = morph.origin?.rect?.translate(-hostOrigin.x, -hostOrigin.y) ?: Rect(Offset(hostW / 2, hostH / 2), Size(1f, 1f))
         val gap = with(density) { 6.dp.toPx() }
-        val below = hostH - anchor.bottom - gutter
-        val above = anchor.top - gutter
-        val overButton = LocalStudioChrome.current.glass && anchor.width <= 1.6f * anchor.height
-        val room = if (overButton) hostH - 2 * gutter else maxOf(below, above) - gap
-        val h = minOf(contentH, room, hostH * .6f).coerceAtLeast(rowPx)
-        val top = when {
-            overButton -> anchor.top
-            below >= h + gap || below >= above -> anchor.bottom + gap
-            else -> anchor.top - gap - h
+        val glass = LocalStudioChrome.current.glass
+        val target: () -> Rect = {
+            val origin = hostOrigin.value
+            val anchor = morph.origin?.rect?.translate(-origin.x, -origin.y)
+                ?: Rect(Offset(hostW / 2, hostH / 2), Size(1f, 1f))
+            val below = hostH - anchor.bottom - gutter
+            val above = anchor.top - gutter
+            val overButton = glass && anchor.width <= 1.6f * anchor.height
+            val room = if (overButton) hostH - 2 * gutter else maxOf(below, above) - gap
+            val h = minOf(contentH, room, hostH * .6f).coerceAtLeast(rowPx)
+            val top = when {
+                overButton -> anchor.top
+                below >= h + gap || below >= above -> anchor.bottom + gap
+                else -> anchor.top - gap - h
+            }
+            val left = (if (anchor.center.x > hostW / 2) anchor.right - w else anchor.left)
+                .coerceIn(gutter, maxOf(gutter, hostW - gutter - w))
+            Rect(Offset(left, top.coerceIn(gutter, maxOf(gutter, hostH - gutter - h))), Size(w, h))
         }
-        val left = (if (anchor.center.x > hostW / 2) anchor.right - w else anchor.left).coerceIn(gutter, maxOf(gutter, hostW - gutter - w))
-        val target = Rect(Offset(left, top.coerceIn(gutter, maxOf(gutter, hostH - gutter - h))), Size(w, h))
         // Scrim: a tap outside closes the menu (it never passes through, as with UIMenu).
         if (morph.isOpen) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { controller.dismiss() } })
-        SpMorphSurface(morph, { target }, with(density) { 20.dp.toPx() }, menu = true) {
+        SpMorphSurface(morph, target, with(density) { 20.dp.toPx() }, menu = true) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
                 for (item in items) {
                     if (item.divider) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(palette.ink.copy(alpha = .105f)))
                     Row(
                         Modifier.fillMaxWidth().height(rowHeight)
-                            .spPressable(enabled = item.enabled, role = Role.Button, pressedScale = 0.985f) {
+                            .clickable(enabled = item.enabled, role = Role.Button) {
                                 controller.dismiss(); item.onClick()
                             }
                             .semantics { contentDescription = item.title; if (item.checked) selected = true }

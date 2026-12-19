@@ -43,10 +43,10 @@ class StudioAccessTest {
         )
     }
 
-    @Test fun styleKeysRoundTripAndDefaultToGlass() {
-        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey(StudioStyle.GLASS.key))
+    @Test fun styleKeysDefaultAndMigrateToMaterial() {
+        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey(StudioStyle.GLASS.key))
         assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey(StudioStyle.MATERIAL.key))
-        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey(null))
-        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey("future-or-missing-style"))
+        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey(null))
+        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey("future-or-missing-style"))
     }
 }

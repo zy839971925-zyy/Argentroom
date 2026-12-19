@@ -252,16 +252,13 @@ internal fun Modifier.spPressable(
     pressedScale: Float = SpMotion.PRESS_SCALE_CARD,
     onClick: () -> Unit,
 ): Modifier = composed {
-    val src = remember { MutableInteractionSource() }
     if (LocalStudioChrome.current.glass) {
+        val src = remember { MutableInteractionSource() }
         val feedback = if (hasLiquidToolbar()) Modifier else Modifier.spPressFeedback(src, enabled, pressedScale)
         this.liquidControl(src, enabled).then(feedback)
             .clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick)
     } else {
-        this.liquidControl(src, enabled).clickable(
-            interactionSource = src, indication = LocalIndication.current,
-            enabled = enabled, role = role, onClick = onClick,
-        )
+        this.clickable(enabled = enabled, role = role, onClick = onClick)
     }
 }
 

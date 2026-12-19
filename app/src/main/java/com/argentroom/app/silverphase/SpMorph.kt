@@ -216,7 +216,7 @@ internal fun BoxScope.SpMorphSurface(
     val path = remember { Path() }
     val chrome = LocalStudioChrome.current
     val palette = glassPalette()
-    val anchored = menu && !state.reduceMotion &&
+    val anchored = chrome.glass && menu && !state.reduceMotion &&
         state.origin?.rect?.let { it.width <= it.height * 1.6f } == true
     // Reads progress only inside the draw / layer lambdas below.
     fun currentRect(): Pair<Rect, Float> {
@@ -239,7 +239,10 @@ internal fun BoxScope.SpMorphSurface(
     Box(
         Modifier
             .matchParentSize()
-            .onGloballyPositioned { hostOffset = it.positionInRoot() }
+            .onGloballyPositioned {
+                val pos = it.positionInRoot()
+                if (hostOffset != pos) hostOffset = pos
+            }
             .graphicsLayer { alpha = state.fade.value }
             .then(if (anchored) Modifier.menuDrop(
                 anchor = { state.origin?.rect?.translate(-hostOffset.x, -hostOffset.y) },

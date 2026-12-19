@@ -110,6 +110,7 @@ internal class UpdateController(
     private var transfer: Job? = null
     private var automaticTransfer = false
     private var automaticCheck = false
+    private var manualRequested = false
     private var restoreAttempted = false
     @Volatile private var epoch = 0L
     private var cleanup: Job? = null
@@ -137,7 +138,7 @@ internal class UpdateController(
                 prefs.autoCheck = action.enabled
                 if (!action.enabled) {
                     prefs.autoDownload = false
-                    if (automaticCheck) { checkJob?.cancel(); checkJob = null }
+                    if (automaticCheck) { checkJob?.cancel(); checkJob = null; manualRequested = false }
                     if (automaticTransfer) stopTransfer()
                     _state.update { it.copy(notice = null, status = if (it.status == UpdateStatus.CHECKING)
                         (if (latest == null) UpdateStatus.IDLE else UpdateStatus.AVAILABLE) else it.status) }
@@ -176,7 +177,12 @@ internal class UpdateController(
     }
 
     private fun check(manual: Boolean) {
-        if (checkJob?.isActive == true || transfer?.isActive == true || stage == UpdateStage.Installing) return
+        if (transfer?.isActive == true || stage == UpdateStage.Installing) return
+        if (checkJob?.isActive == true) {
+            // Do not drop an explicit manual check while a background auto-check is in flight.
+            if (manual) manualRequested = true
+            return
+        }
         val current = _state.value.currentVersion ?: return
         val now = clock()
         val shouldFetch = manual || (_state.value.offer == null && prefs.autoCheck &&
@@ -184,6 +190,7 @@ internal class UpdateController(
             UpdateCheckPolicy.due(now, prefs.lastAttemptMillis, UpdateCheckPolicy.RETRY_MS))
         if (!shouldFetch && restoreAttempted) { maybePrepare(); return }
         automaticCheck = !manual
+        manualRequested = manual
         checkJob = scope.launch {
             cleanup?.join()
             if (!restoreAttempted) {
@@ -202,10 +209,12 @@ internal class UpdateController(
             if (!manual) prefs.lastAttemptMillis = now
             _state.update { it.copy(status = UpdateStatus.CHECKING) }
             val info = backend.fetchLatest(current)
+            val showManual = manual || manualRequested
+            manualRequested = false
             if (info == null) {
                 _state.update { it.copy(status = if (latest != null) UpdateStatus.AVAILABLE
-                    else if (manual) UpdateStatus.FAILED else UpdateStatus.IDLE) }
-                if (manual && latest != null) onAction(UpdateAction.ShowOffer)
+                    else if (showManual) UpdateStatus.FAILED else UpdateStatus.IDLE) }
+                if (showManual && latest != null) onAction(UpdateAction.ShowOffer)
                 return@launch
             }
             prefs.lastAutoCheckMillis = now
@@ -220,7 +229,7 @@ internal class UpdateController(
                 if (prefs.prepared != null) { clearFiles(); cleanup?.join() }
             }
             remember(info)
-            if (manual) onAction(UpdateAction.ShowOffer)
+            if (showManual) onAction(UpdateAction.ShowOffer)
             else if (info.latestTag != prefs.skippedTag) {
                 _state.update { it.copy(notice = info.latestTag) }; maybePrepare()
             }

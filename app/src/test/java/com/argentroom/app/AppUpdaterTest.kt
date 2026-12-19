@@ -218,6 +218,38 @@ class AppUpdaterTest {
         }
     }
 
+    @Test
+    fun webLatestRedirectFallbackAcceptsOnlyCanonicalStableRelease() {
+        val valid = AppUpdater.evaluateLatestRedirect(
+            currentVersion = "1.3.14",
+            statusCode = 302,
+            location = "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.4.1",
+        )
+        assertNotNull(valid)
+        assertEquals("v1.4.1", valid!!.latestTag)
+        assertTrue(valid.isNewer)
+        assertNull(valid.apk)
+        assertEquals(
+            "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.4.1",
+            AppUpdater.browserTarget(valid),
+        )
+
+        val same = AppUpdater.evaluateLatestRedirect(
+            currentVersion = "1.4.1",
+            statusCode = 302,
+            location = "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.4.1",
+        )
+        assertNotNull(same)
+        assertFalse(same!!.isNewer)
+
+        assertNull(AppUpdater.evaluateLatestRedirect("1.3.14", 200, "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.4.1"))
+        assertNull(AppUpdater.evaluateLatestRedirect("1.3.14", 302, "http://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.4.1"))
+        assertNull(AppUpdater.evaluateLatestRedirect("1.3.14", 302, "https://evil.test/zy839971925-zyy/Argentroom/releases/tag/v1.4.1"))
+        assertNull(AppUpdater.evaluateLatestRedirect("1.3.14", 302, "https://github.com/zy839971925-zyy/Argentroom/releases/tag/v1.4.1?foo=bar"))
+        assertNull(AppUpdater.evaluateLatestRedirect("1.3.14", 302, "https://github.com/zy839971925-zyy/Argentroom/releases/tag/nightly"))
+        assertNull(AppUpdater.evaluateLatestRedirect("1.3.14", 302, null))
+    }
+
     private fun apkAsset(
         name: String = "Argentroom-v0.9.1.apk",
         url: String = "https://github.com/zy839971925-zyy/Argentroom/releases/download/v0.9.1/Argentroom-v0.9.1.apk",

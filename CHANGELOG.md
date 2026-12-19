@@ -1,5 +1,21 @@
 # Changelog
 
+## Argentroom v1.4.1 (versionCode 40)
+
+- **Menu expansion stutter & overall performance**:
+  - Replaced CPU SDF ray-marching and 72-vertex arbitrary polygon clipping in `MenuDrop.kt` with hardware-accelerated rounded-rect morphing and removed per-frame 10-level `BlurEffect` FBO churn in `menuInk`.
+  - Removed `IntrinsicSize.Max` double-measure and wired GPU-only `graphicsLayer` popup scale/alpha reveal in `StudioDropdown.kt` (awaiting initial popup layout before starting the spring).
+  - Eliminated Frame-2 full recomposition of menu rows and 18 `composed {}` / `MutableInteractionSource` allocations in `SpOverlay.kt` & `SpMorph.kt`.
+  - Fast-pathed resting toolbars (`LiquidFusion.kt`), skipped unused `Animatable`/interaction allocation on Material controls (`liquidControl`, `spPressable`), and memoized date formatting & cell bitmaps/shapes in `LibraryGrid.kt`.
+- **Material Design default**:
+  - Hidden the Liquid Glass and Reduce Transparency options in `SettingsScreen.kt` and defaulted `StudioStyle`, `SettingsUiState`, `StudioChrome`, and `SpektraTheme` to Material Design with the refined palette.
+- **First Light onboarding sample (Fujifilm Velvia 50)**:
+  - Replaced the night street 800T sample pair with a daylight alpine lake photograph paired with an authentic native `spektrafilm` **Fujifilm Velvia 50** direct E-6 slide render (`guide_harbour.webp`, `guide_harbour_800t.webp`), updating UI labels, frame proof caption, and all 8 localized string sets.
+- **GitHub update check reliability**:
+  - Increased connect/read timeouts to 12 s, added `Cache-Control: no-cache` & `X-GitHub-Api-Version: 2022-11-28`, added one transient retry, and added a strict same-host/same-repo `/releases/latest` web redirect fallback (`evaluateLatestRedirect`) for unauthenticated API rate limits (403/429).
+  - Allowed explicit manual checks in `UpdateController.kt` to cancel a stuck background auto-check instead of silently dropping the tap.
+- [Release notes / 中文说明](docs/releases/v1.4.1.md)
+
 ## Argentroom v1.4.0 (versionCode 39)
 
 - **Glass capsule state machine & hit-testing overhaul (`GlassCapsuleState.kt`, `SpElasticPages.kt`, `SpGlassDock.kt`, `SpOptionRail.kt`, `SpProcessTabs.kt`).**
