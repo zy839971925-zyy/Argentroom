@@ -162,32 +162,10 @@ internal fun SettingsScreen(
             },
         )
 
-        // --- Appearance ---
-        Text(
-            stringResource(R.string.studio_style),
-            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 12.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
-        )
-        StudioStylePicker(state.studioStyle, { onAction(SettingsAction.SetStudioStyle(it)) })
-        val material = state.studioStyle == StudioStyle.MATERIAL
-        if (material) Text(
-            stringResource(R.string.studio_style_material_note),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+        // The palette is still user-selectable. Editing keeps a neutral dark surround.
         SettingsGroup(
             stringResource(R.string.screen_settings_appearance),
             buildList<@Composable () -> Unit> {
-                if (!material) add {
-                    SettingToggleRow(
-                        title = stringResource(R.string.studio_opaque),
-                        icon = MaterialSymbols.Contrast,
-                        note = stringResource(R.string.studio_opaque_note),
-                        checked = state.reduceTransparency,
-                        onCheckedChange = { onAction(SettingsAction.SetReduceTransparency(it)) },
-                    )
-                }
                 add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_theme),
@@ -199,7 +177,7 @@ internal fun SettingsScreen(
                     )
                 }
                 // Only offered where the platform can actually do it (API 31+).
-                if (material && dynamicColorSupported) add {
+                if (dynamicColorSupported) add {
                     SettingToggleRow(
                         title = stringResource(R.string.screen_settings_dynamic_color),
                         icon = MaterialSymbols.Palette,

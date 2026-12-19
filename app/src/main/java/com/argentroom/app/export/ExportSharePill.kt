@@ -20,6 +20,17 @@ import android.net.Uri
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
@@ -30,6 +41,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -310,27 +324,83 @@ internal fun ExportProgressPill(
     )
     val percent = rememberExportPercentFormat()
     val track = if (onDarkroom) SpektraBrand.onDarkroom.copy(alpha = 0.12f) else scheme.primaryContainer
-    val fill = if (onDarkroom) SpektraBrand.onDarkroom.copy(alpha = 0.30f) else scheme.primary.copy(alpha = 0.35f)
+    val fill = if (onDarkroom) SpektraBrand.proofTrack else scheme.primary.copy(alpha = .24f)
     val text = if (onDarkroom) SpektraBrand.onDarkroom else scheme.onPrimaryContainer
     Box(
         modifier
-            .widthIn(min = 200.dp)
-            .height(40.dp)
+            .widthIn(min = 204.dp)
+            .heightIn(min = 40.dp)
             .clip(CircleShape)
             .background(track)
-            .drawBehind { drawProgressFill(shown, fill) }
+            .drawBehind {
+                val progress = activeExportFraction(shown)
+                if (!onDarkroom) {
+                    drawProgressFill(progress, fill)
+                } else {
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    val w = size.width * progress
+                    val edge = if (rtl) size.width - w else w
+                    if (w > 0f) {
+                        val amber = SpektraBrand.proofAmber
+                        drawRect(
+                            Brush.horizontalGradient(
+                                if (rtl) listOf(amber, fill) else listOf(fill, amber),
+                                startX = if (rtl) edge else 0f, endX = if (rtl) size.width else edge,
+                            ),
+                            topLeft = Offset(if (rtl) edge else 0f, 0f), size = Size(w, size.height),
+                        )
+                        // A thin developing front tied directly to the reported meter.
+                        val tip = size.height * .20f
+                        drawLine(SpektraBrand.proofFront, Offset(edge, 0f), Offset(edge, tip), 1.dp.toPx())
+                        drawLine(SpektraBrand.proofFront, Offset(edge, size.height - tip), Offset(edge, size.height), 1.dp.toPx())
+                    }
+                    for (mark in 1..19) {
+                        val x = size.width * mark / 20f
+                        val h = if (mark % 5 == 0) 5.dp.toPx() else 2.5.dp.toPx()
+                        drawLine(text.copy(alpha = .33f), Offset(x, size.height - h), Offset(x, size.height), 1.dp.toPx())
+                    }
+                }
+            }
             .semantics {
                 progressBarRangeInfo = if (unknown) ProgressBarRangeInfo.Indeterminate
                     else ProgressBarRangeInfo(fraction, 0f..1f)
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (unknown) stringResource(R.string.export_estimate_unavailable) else percent.runningExportLabel(fraction),
-            color = text,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
+        val caption = if (unknown) stringResource(R.string.export_estimate_unavailable)
+            else percent.runningExportLabel(fraction)
+        val type = MaterialTheme.typography.titleMedium.copy(fontFamily = ProofFace, fontWeight = FontWeight.Bold)
+        val inset = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+        if (unknown || LocalSpReduceMotion.current) {
+            Text(
+                caption, color = text, textAlign = TextAlign.Center, modifier = inset,
+                style = if (unknown) MaterialTheme.typography.labelLarge else type,
+            )
+        } else {
+            // Animate only the changed wheels. Keep percentage signs and spacing
+            // stationary and expose a single complete localized value to TalkBack.
+            Row(inset.clearAndSetSemantics {
+                this.text = AnnotatedString(caption)
+            }) {
+                caption.forEachIndexed { index, ch ->
+                    androidx.compose.runtime.key(caption.length - index) {
+                        if (!ch.isDigit()) {
+                            Text(ch.toString(), color = text, style = type)
+                        } else {
+                            AnimatedContent(
+                                targetState = ch, modifier = Modifier.clipToBounds(),
+                                transitionSpec = {
+                                    (slideInVertically(tween(148)) { it } + fadeIn(tween(100)))
+                                        .togetherWith(slideOutVertically(tween(128)) { -it } + fadeOut(tween(88)))
+                                        .using(null)
+                                },
+                                label = "exportWheel",
+                            ) { digit -> Text(digit.toString(), color = text, style = type) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

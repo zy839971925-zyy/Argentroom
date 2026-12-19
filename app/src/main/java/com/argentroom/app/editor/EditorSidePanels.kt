@@ -27,6 +27,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -438,44 +440,61 @@ internal fun ExportMask(runId: Long, onCancel: () -> Unit, photo: Bitmap? = null
     // Null below 33, with animations off or without a preview: the plain scrim and indicator.
     val tray = rememberDevelopTray(photo)
     val darkroom = tray != null
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(if (darkroom) SpektraBrand.darkroomScrim else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(if (darkroom) SpektraBrand.darkroomScrim else MaterialTheme.colorScheme.surface.copy(alpha = .94f))
             .pointerInput(Unit) {
                 awaitPointerEventScope { while (true) awaitPointerEvent() }
-            },
+            }
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center,
     ) {
-        if (tray != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            DevelopTrayImage(
-                tray,
-                Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 144.dp),
-            )
+        val landscape = maxWidth >= 520.dp && maxWidth > maxHeight * 1.2f
+        val sideWidth = (maxWidth * .4f).coerceIn(240.dp, 360.dp)
+        val tight = maxHeight < 480.dp
+        val controls: @Composable () -> Unit = {
+            Column(
+                Modifier.widthIn(max = 400.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = if (tight) 10.dp else 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (tight) 8.dp else 14.dp),
+            ) {
+                ExportProgressPill(onDarkroom = darkroom, showUnavailable = true)
+                ExportStageSignal(
+                    runId = runId,
+                    color = if (darkroom) SpektraBrand.onDarkroom else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = onCancel) { Text(stringResource(R.string.editor_export_cancel)) }
+            }
         }
-        Column(
-            Modifier
-                .then(if (darkroom) Modifier.align(Alignment.BottomCenter).navigationBarsPadding() else Modifier)
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // The export's progress as a filling pill, the same one the Export button showed
-            // (no spinning circle, user 2026-11-08).
-            ExportProgressPill(onDarkroom = darkroom, showUnavailable = true)
-            ExportStageSignal(
-                runId = runId,
-                color = if (darkroom) SpektraBrand.onDarkroom else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            Button(onClick = onCancel) { Text(stringResource(R.string.editor_export_cancel)) }
+        val print: @Composable (Modifier) -> Unit = { area ->
+            if (tray != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                DevelopTrayImage(
+                    tray,
+                    area.drawWithCache {
+                        val halo = Brush.radialGradient(
+                            SpektraBrand.proofGlow,
+                            radius = (size.minDimension * .78f).coerceAtLeast(1f),
+                        )
+                        onDrawBehind { drawRect(halo) }
+                    }.padding(if (tight) 12.dp else 22.dp),
+                )
+            }
+        }
+        // Measure the controls first. The print can shrink to zero in split screen
+        // without covering the status or intercepting a press on Cancel.
+        when {
+            !darkroom -> controls()
+            landscape -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                print(Modifier.weight(1f).fillMaxHeight())
+                Box(Modifier.width(sideWidth)) { controls() }
+            }
+            else -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                print(Modifier.weight(1f).fillMaxWidth())
+                controls()
+            }
         }
     }
 }
-
