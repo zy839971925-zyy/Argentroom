@@ -14,6 +14,8 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.LiquidToolbarRow
+import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -212,7 +214,8 @@ internal fun SpFloatingPanel(
                     Text(t, style = SpDesign.panelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 }
             }
-            actions()
+            if (LocalStudioChrome.current.glass) LiquidToolbarRow(alignment = Alignment.CenterVertically) { actions() }
+            else actions()
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(SpStyle.rule))
         Column(Modifier.fillMaxWidth().weight(1f), content = body)

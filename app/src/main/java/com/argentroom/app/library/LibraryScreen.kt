@@ -536,6 +536,13 @@ internal fun LibrarySelectionBar(
 /** The floating pill shape every selection toolbar in the Library shares. */
 @Composable
 internal fun LibraryActionPill(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (LocalStudioChrome.current.glass) {
+        LiquidToolbarRow(
+            modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
+            alignment = Alignment.CenterVertically,
+        ) { content() }
+        return
+    }
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -548,12 +555,14 @@ internal fun LibraryActionPill(modifier: Modifier = Modifier, content: @Composab
 
 @Composable
 internal fun LibraryBarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled) {
+    val body: @Composable () -> Unit = {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null)
             Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
+    if (LocalStudioChrome.current.glass) StudioButton(onClick = onClick, enabled = enabled, primary = false) { body() }
+    else TextButton(onClick = onClick, enabled = enabled) { body() }
 }
 
 /**

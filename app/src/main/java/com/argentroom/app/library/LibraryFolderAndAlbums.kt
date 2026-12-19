@@ -4,6 +4,11 @@
  */
 package com.argentroom.app.library
 
+import com.argentroom.app.silverphase.StudioDockStack
+import com.argentroom.app.silverphase.spControlId
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
@@ -180,6 +185,9 @@ internal fun LibraryFolderAndAlbums(
     val galleryState by galleryVm.state.collectAsStateWithLifecycle()
     val gallerySelection by galleryVm.selection.collectAsStateWithLifecycle()
     val gallerySelecting = gallerySelection.isNotEmpty() && tab == LibraryTab.GALLERY
+    val floatingDock = LocalStudioChrome.current.glass && !selecting && !gallerySelecting &&
+        localConfigurationHeightDp() >= 380
+    val dockClearance = if (floatingDock) (76f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 12f).dp else 0.dp
     val galleryShown = { applyLibraryQuery(galleryState.entries, query) }
     BackHandler(enabled = selecting) { vm.clearSelection() }
     BackHandler(enabled = gallerySelecting) { galleryVm.clearSelection() }
@@ -297,6 +305,7 @@ internal fun LibraryFolderAndAlbums(
             else -> onBack
         },
         closeNavigation = selecting || gallerySelecting,
+        dockClearance = dockClearance,
         // One host per state: beside an open album, the album's pane shows them.
         snackbarHost = { if (!albumOpen) SnackbarHost(snackbar) },
         floatingActionButton = {
@@ -316,179 +325,203 @@ internal fun LibraryFolderAndAlbums(
             }
         },
         actions = {
-            if (!selecting && !gallerySelecting && onOpenCamera != null) {
-                IconButton(onClick = onOpenCamera) {
-                    com.argentroom.app.silverphase.SpGlyphIcon(
-                        com.argentroom.app.silverphase.SpGlyph.CAMERA,
-                        MaterialTheme.colorScheme.onSurface,
-                        Modifier.size(22.dp).semantics { contentDescription = res.getString(R.string.spcam_entry) },
-                    )
-                }
-            }
-            if (!selecting && !gallerySelecting && onOpenSettings != null) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        com.argentroom.app.ui.MaterialSymbols.Settings,
-                        contentDescription = stringResource(R.string.sp_settings),
-                    )
-                }
-            }
-            if (!selecting && !gallerySelecting && onContinueEditing != null) {
-                IconButton(onClick = onContinueEditing) {
-                    Icon(
-                        com.argentroom.app.ui.MaterialSymbols.Tune,
-                        contentDescription = stringResource(R.string.library_continue_editing),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            if (selecting) {
-                var menuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_save_sidecars)) },
-                            onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
+            val controls: @Composable () -> Unit = {
+                if (!selecting && !gallerySelecting && onOpenCamera != null) {
+                    StudioIconAction(onClick = onOpenCamera) {
+                        com.argentroom.app.silverphase.SpGlyphIcon(
+                            com.argentroom.app.silverphase.SpGlyph.CAMERA,
+                            MaterialTheme.colorScheme.onSurface,
+                            Modifier.size(22.dp).semantics { contentDescription = res.getString(R.string.spcam_entry) },
                         )
                     }
                 }
-            } else if (state.treeUri != null && tab == LibraryTab.FOLDER) {
-                var menuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.slideshow)) },
-                            leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
-                            enabled = state.entries.isNotEmpty(),
-                            onClick = { menuOpen = false; onSlideshow(vm.visibleEntries()) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_refresh)) },
-                            onClick = { menuOpen = false; vm.refresh() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_save_sidecars)) },
-                            onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_change_folder)) },
-                            onClick = { menuOpen = false; choose() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_forget_folder)) },
-                            onClick = { menuOpen = false; vm.forgetFolder() },
+                if (!selecting && !gallerySelecting && onOpenSettings != null) {
+                    StudioIconAction(onClick = onOpenSettings) {
+                        Icon(
+                            com.argentroom.app.ui.MaterialSymbols.Settings,
+                            contentDescription = stringResource(R.string.sp_settings),
                         )
                     }
                 }
+                if (!selecting && !gallerySelecting && onContinueEditing != null) {
+                    StudioIconAction(onClick = onContinueEditing) {
+                        Icon(
+                            com.argentroom.app.ui.MaterialSymbols.Tune,
+                            contentDescription = stringResource(R.string.library_continue_editing),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (selecting) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        StudioIconAction(onClick = { menuOpen = true }) {
+                            Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_save_sidecars)) },
+                                onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
+                            )
+                        }
+                    }
+                } else if (state.treeUri != null && tab == LibraryTab.FOLDER) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        StudioIconAction(onClick = { menuOpen = true }) {
+                            Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.slideshow)) },
+                                leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
+                                enabled = state.entries.isNotEmpty(),
+                                onClick = { menuOpen = false; onSlideshow(vm.visibleEntries()) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_refresh)) },
+                                onClick = { menuOpen = false; vm.refresh() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_save_sidecars)) },
+                                onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_change_folder)) },
+                                onClick = { menuOpen = false; choose() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_forget_folder)) },
+                                onClick = { menuOpen = false; vm.forgetFolder() },
+                            )
+                        }
+                    }
+                }
             }
+            if (LocalStudioChrome.current.glass) LiquidToolbarRow(alignment = Alignment.CenterVertically) { controls() }
+            else controls()
         },
     ) {
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                if (!selecting && !gallerySelecting) LibraryTabs(tab, onTab)
-                // A running export (and then its result), under the tabs so it never covers
-                // them; beside an open album, that pane shows it.
-                if (!albumOpen) {
-                    LibraryExportProgress(
-                        Modifier
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .fillMaxWidth(),
+        StudioDockStack(
+            modifier = Modifier.fillMaxSize(),
+            enabled = floatingDock,
+            scene = {
+                CompositionLocalProvider(LocalLibraryDockClearance provides dockClearance) {
+                    Column(Modifier.fillMaxSize()) {
+                        if (!floatingDock && !selecting && !gallerySelecting) LibraryTabs(tab, onTab)
+                        // A running export (and then its result) stays near the top; beside an
+                        // open album, that pane shows it.
+                        if (!albumOpen) {
+                            LibraryExportProgress(
+                                Modifier
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .fillMaxWidth(),
+                            )
+                        }
+                        when (tab) {
+                            LibraryTab.FOLDER -> LibraryScreen(
+                                state,
+                                currentUri = currentUri,
+                                onPickPhoto = pickPhoto,
+                                onPickFile = pickFile,
+                                selection = selection,
+                                onChooseFolder = choose,
+                                onOpen = openFrame,
+                                onToggleSelected = vm::toggleSelected,
+                                query = query,
+                                onQueryChange = vm::setQuery,
+                                aspects = aspects,
+                                onSelectRange = vm::selectRange,
+                                onToggleDay = vm::toggleDay,
+                            )
+                            LibraryTab.GALLERY -> GalleryTab(
+                                vm = galleryVm,
+                                onPickPhoto = pickPhoto,
+                                onPickFile = pickFile,
+                                onAccessUnavailable = {
+                                    scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
+                                },
+                                onSlideshow = onSlideshow,
+                                query = query,
+                                onQueryChange = vm::setQuery,
+                                currentUri = currentUri,
+                                onOpen = onOpen,
+                            )
+                            LibraryTab.ALBUMS -> AlbumsTab(
+                                albums = albums,
+                                onOpenAlbum = onOpenAlbum,
+                                onNewAlbum = { newAlbumFor = emptyList() },
+                            )
+                        }
+                    }
+                }
+            },
+            overlay = {
+                if (floatingDock) {
+                    LibraryTabs(
+                        tab = tab,
+                        onTab = onTab,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = 12.dp)
+                            .widthIn(max = 504.dp)
+                            .spControlId("ar_library_bottom_dock"),
+                        floatingDock = true,
                     )
                 }
-                when (tab) {
-                    LibraryTab.FOLDER -> LibraryScreen(
-                        state,
-                        currentUri = currentUri,
-                        onPickPhoto = pickPhoto,
-                        onPickFile = pickFile,
-                        selection = selection,
-                        onChooseFolder = choose,
-                        onOpen = openFrame,
-                        onToggleSelected = vm::toggleSelected,
-                        query = query,
-                        onQueryChange = vm::setQuery,
-                        aspects = aspects,
-                        onSelectRange = vm::selectRange,
-                        onToggleDay = vm::toggleDay,
-                    )
-                    LibraryTab.GALLERY -> GalleryTab(
-                        vm = galleryVm,
-                        onPickPhoto = pickPhoto,
-                        onPickFile = pickFile,
-                        onAccessUnavailable = {
-                            scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
+                if (selecting) {
+                    LibrarySelectionBar(
+                        pasteEnabled = !running,
+                        onPaste = { vm.pasteLookFrom(currentUri) },
+                        onShare = {
+                            val picked = vm.visibleEntries().filter { it.documentUri in selection }
+                            shareLibraryFrames(ctx, picked)
                         },
-                        onSlideshow = onSlideshow,
-                        query = query,
-                        onQueryChange = vm::setQuery,
-                        currentUri = currentUri,
-                        onOpen = onOpen,
-                    )
-                    LibraryTab.ALBUMS -> AlbumsTab(
-                        albums = albums,
-                        onOpenAlbum = onOpenAlbum,
-                        onNewAlbum = { newAlbumFor = emptyList() },
+                        onExport = {
+                            onExport(vm.visibleEntries().filter { it.documentUri in selection }, vm::clearSelection)
+                        },
+                        onSelectAll = vm::selectAll,
+                        onDelete = { deleter.request(vm.visibleEntries().filter { it.documentUri in selection }) },
+                        onAddToAlbum = {
+                            addToAlbum = vm.visibleEntries()
+                                .filter { it.documentUri in selection }
+                                .map { AlbumItem.of(it, state.treeUri) }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(WindowInsets.navigationBars.asPaddingValues())
+                            .padding(bottom = 16.dp),
                     )
                 }
-            }
-            if (selecting) {
-                LibrarySelectionBar(
-                    pasteEnabled = !running,
-                    onPaste = { vm.pasteLookFrom(currentUri) },
-                    onShare = {
-                        val picked = vm.visibleEntries().filter { it.documentUri in selection }
-                        shareLibraryFrames(ctx, picked)
-                    },
-                    onExport = {
-                        onExport(vm.visibleEntries().filter { it.documentUri in selection }, vm::clearSelection)
-                    },
-                    onSelectAll = vm::selectAll,
-                    onDelete = { deleter.request(vm.visibleEntries().filter { it.documentUri in selection }) },
-                    onAddToAlbum = {
-                        addToAlbum = vm.visibleEntries()
-                            .filter { it.documentUri in selection }
-                            .map { AlbumItem.of(it, state.treeUri) }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(WindowInsets.navigationBars.asPaddingValues())
-                        .padding(bottom = 16.dp),
-                )
-            }
-            if (gallerySelecting) {
-                // Add to album, Share and Select all; pasting a look stays a folder action for now.
-                LibraryActionPill(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(WindowInsets.navigationBars.asPaddingValues())
-                        .padding(bottom = 16.dp),
-                ) {
-                    LibraryBarAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true) {
-                        addToAlbum = galleryShown()
-                            .filter { it.documentUri in gallerySelection }
-                            .map { AlbumItem.of(it, treeUri = null) }
-                    }
-                    LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true) {
-                        onExport(galleryShown().filter { it.documentUri in gallerySelection }, galleryVm::clearSelection)
-                    }
-                    LibraryBarAction(SpectraIcons.Share, R.string.library_share, true) {
-                        shareLibraryFrames(ctx, galleryShown().filter { it.documentUri in gallerySelection })
-                    }
-                    LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true) {
-                        deleter.request(galleryShown().filter { it.documentUri in gallerySelection })
-                    }
-                    LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true) {
-                        galleryVm.selectAll(galleryShown().map { it.documentUri })
+                if (gallerySelecting) {
+                    // Add to album, Share and Select all; pasting a look stays a folder action for now.
+                    LibraryActionPill(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(WindowInsets.navigationBars.asPaddingValues())
+                            .padding(bottom = 16.dp),
+                    ) {
+                        LibraryBarAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true) {
+                            addToAlbum = galleryShown()
+                                .filter { it.documentUri in gallerySelection }
+                                .map { AlbumItem.of(it, treeUri = null) }
+                        }
+                        LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true) {
+                            onExport(galleryShown().filter { it.documentUri in gallerySelection }, galleryVm::clearSelection)
+                        }
+                        LibraryBarAction(SpectraIcons.Share, R.string.library_share, true) {
+                            shareLibraryFrames(ctx, galleryShown().filter { it.documentUri in gallerySelection })
+                        }
+                        LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true) {
+                            deleter.request(galleryShown().filter { it.documentUri in gallerySelection })
+                        }
+                        LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true) {
+                            galleryVm.selectAll(galleryShown().map { it.documentUri })
+                        }
                     }
                 }
-            }
-        }
+            },
+        )
     }
     val added = { name: String, count: Int? ->
         // Unsaved: the selection stays, so trying again needs no reselecting.

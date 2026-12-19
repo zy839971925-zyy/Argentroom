@@ -321,7 +321,7 @@ internal fun LibraryGrid(
                 start = GRID_SIDE,
                 end = GRID_SIDE,
                 // Room under the last row for the Open photo button.
-                bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalLibraryDockClearance.current,
             ),
             verticalArrangement = Arrangement.spacedBy(GRID_GAP),
         ) {

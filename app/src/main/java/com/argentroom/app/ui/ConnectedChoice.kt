@@ -5,7 +5,6 @@
 package com.argentroom.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
@@ -24,9 +23,10 @@ internal fun <T> ConnectedChoiceRow(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
+    LiquidToolbarRow(
+        modifier = modifier,
+        rowModifier = Modifier.fillMaxWidth().selectableGroup(),
+        arrangement = Arrangement.spacedBy(CONNECTED_GAP),
     ) {
         options.forEachIndexed { index, (value, label) ->
             ConnectedToggle(

@@ -1,6 +1,10 @@
 /* Argentroom for Android — compact, accessible text segments. GPL-3.0-or-later. */
 package com.argentroom.app.silverphase
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.geometry.Offset
+import com.argentroom.app.ui.liquidControl
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -42,6 +46,8 @@ internal fun <T> SpOptionRail(
     enabled: Boolean = true,
     role: Role = Role.Tab,
     pageNavigation: Boolean = false,
+    floatingDock: Boolean = false,
+    controlId: (T) -> String? = { null },
     onSelect: (T) -> Unit,
 ) {
     if (options.isEmpty()) return
@@ -50,6 +56,7 @@ internal fun <T> SpOptionRail(
     val colors = MaterialTheme.colorScheme
     val studioTouch = rememberSpHaptics()
     val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val measurer = rememberTextMeasurer()
     val labelSizes = remember(options, density, measurer, labelStyle) {
         options.map { (_, label) -> measurer.measure(label, labelStyle, maxLines = 1).size }
@@ -96,7 +103,17 @@ internal fun <T> SpOptionRail(
             Modifier.fillMaxWidth().height(railHeight)
                 .then(if (pageNavigation) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
                 .clip(pill)
-                .background(if (chrome.glass) colors.surfaceContainerHigh else colors.surfaceContainer)
+                .then(
+                    if (floatingDock && chrome.glass) Modifier.studioDockBackdrop(
+                        focusX = { span ->
+                            spring.read()?.at?.x ?: (offset.value + width * .5f - scroll.value).let {
+                                if (rtl) span - it else it
+                            }
+                        },
+                        pull = { if (reduce) Offset.Zero else spring.tension() },
+                    ) else if (chrome.glass) Modifier.spChromeSurface(shape = pill)
+                    else Modifier.background(colors.surfaceContainer),
+                )
                 .elasticPages(
                     spring, options.size, selectedIndex, enabled && pageNavigation, width.toFloat(),
                     scroll = { scroll.value }, choose = { onSelect(options[it].first) },
@@ -125,6 +142,8 @@ internal fun <T> SpOptionRail(
                     )
                     Box(
                         Modifier.width(segment).fillMaxHeight().clip(pill)
+                            .spControlId(if (chrome.glass) controlId(item) else null)
+                            .liquidControl(press, enabled)
                             .selectable(
                                 selected = selected, enabled = enabled, role = role, interactionSource = press,
                                 indication = if (chrome.glass) null else LocalIndication.current,

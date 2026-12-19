@@ -11,6 +11,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.liquidControl
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.*
@@ -309,7 +310,8 @@ internal fun SpProcessTabs(
                         target.fillMaxHeight()
                             .spControlId(if (s == SpStage.GEOMETRY) "ar_composition_tab" else null)
                             .spOriginOf({ onSegmentOrigin(s, it) }, radiusPx = with(density) { 24.dp.toPx() })
-                            .then(if (focused) Modifier.background(SpStyle.well, RoundedCornerShape(24.dp)) else Modifier),
+                            .liquidControl(press, enabled)
+                            .then(if (focused && !glass) Modifier.background(SpStyle.well, RoundedCornerShape(24.dp)) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         val icon: @Composable () -> Unit = {

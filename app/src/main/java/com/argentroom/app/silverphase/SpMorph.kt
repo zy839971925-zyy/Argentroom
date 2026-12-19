@@ -237,8 +237,9 @@ internal fun BoxScope.SpMorphSurface(
             .drawWithContent {
                 val (r, rad) = currentRect()
                 val p = state.progress.value.coerceIn(0f, 1f)
-                val rr = RoundRect(r, CornerRadius(rad))
-                path.reset(); path.addRoundRect(rr)
+                path.rewind()
+                if (chrome.glass) path.addLiquidCorners(r, rad)
+                else path.addRoundRect(RoundRect(r, CornerRadius(rad)))
                 if (surface) {
                     val sa = surfaceAlpha(p)
                     val edge = if (flushWhenOpen) sa * (1f - ((p - 0.6f) / 0.4f).coerceIn(0f, 1f)) else sa
@@ -286,4 +287,26 @@ internal fun BoxScope.SpMorphSurface(
             content = content,
         )
     }
+}
+
+
+/** Approximate a continuously rounded lens with a fuller shoulder than a circular fillet.
+ * Used for glass container transitions only: geometry and clipping still share one path. */
+private fun Path.addLiquidCorners(rect: Rect, requested: Float) {
+    val r = requested.coerceIn(0f, minOf(rect.width, rect.height).coerceAtLeast(0f) * .5f)
+    val l = rect.left
+    val t = rect.top
+    val end = rect.right
+    val b = rect.bottom
+    val k = r * .30f
+    moveTo(l + r, t)
+    lineTo(end - r, t)
+    cubicTo(end - k, t, end, t + k, end, t + r)
+    lineTo(end, b - r)
+    cubicTo(end, b - k, end - k, b, end - r, b)
+    lineTo(l + r, b)
+    cubicTo(l + k, b, l, b - k, l, b - r)
+    lineTo(l, t + r)
+    cubicTo(l, t + k, l + k, t, l + r, t)
+    close()
 }

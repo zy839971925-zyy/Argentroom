@@ -13,6 +13,7 @@
  */
 package com.argentroom.app.settings
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -781,11 +782,19 @@ private fun SettingToggleRow(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
 ) {
+    val glass = LocalStudioChrome.current.glass
+    val face = if (glass) {
+        val press = remember { MutableInteractionSource() }
+        Modifier.liquidControl(press).toggleable(
+            value = checked, role = Role.Switch, interactionSource = press, indication = null,
+            onValueChange = onCheckedChange,
+        )
+    } else Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .then(face)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

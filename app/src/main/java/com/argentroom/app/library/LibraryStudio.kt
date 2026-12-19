@@ -4,6 +4,9 @@
  */
 package com.argentroom.app.library
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.argentroom.app.ui.StudioButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -44,6 +47,8 @@ import com.argentroom.app.silverphase.spChromeSurface
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpectraIcons
 
+internal val LocalLibraryDockClearance = staticCompositionLocalOf { 0.dp }
+
 /**
  * Keep the home bar to one line. Browsing controls belong beside the search field, not in a
  * six-action top bar that crowds out the title and the way back to a photo in progress.
@@ -58,6 +63,7 @@ internal fun LibraryStudioScaffold(
     actions: @Composable RowScope.() -> Unit,
     floatingActionButton: @Composable () -> Unit,
     snackbarHost: @Composable () -> Unit,
+    dockClearance: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     val glass = LocalStudioChrome.current.glass
@@ -65,7 +71,9 @@ internal fun LibraryStudioScaffold(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = colors.surface,
-        floatingActionButton = floatingActionButton,
+        floatingActionButton = if (dockClearance > 0.dp) {
+            { Box(Modifier.padding(bottom = dockClearance)) { floatingActionButton() } }
+        } else floatingActionButton,
         snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
@@ -122,10 +130,9 @@ internal fun StudioStart(
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Reserve space outside the scroller. The FAB must never sit over the only way
         // to open a file, even on a small phone with display size and text enlarged.
-        val clearFab = 80.dp
+        val clearFab = 80.dp + LocalLibraryDockClearance.current
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
         val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
-        val glass = LocalStudioChrome.current.glass
         Column(
             Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(bottom = clearFab)
                 .verticalScroll(rememberScrollState()).heightIn(min = room)
@@ -153,13 +160,10 @@ internal fun StudioStart(
             // single final character. Keep the full-height hit areas.
             val padding = if (compact) PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 else ButtonDefaults.ContentPadding
-            Button(
+            StudioButton(
                 onClick = onPickPhoto,
                 contentPadding = padding,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                colors = if (glass) ButtonDefaults.buttonColors(
-                    containerColor = SpStyle.accent, contentColor = SpStyle.ink,
-                ) else ButtonDefaults.buttonColors(),
             ) {
                 Icon(SpectraIcons.OpenPhoto, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
@@ -167,12 +171,9 @@ internal fun StudioStart(
             }
             onPickFile?.let { pick ->
                 Spacer(Modifier.height(10.dp))
-                FilledTonalButton(
+                StudioButton(
                     onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    contentPadding = padding,
-                    colors = if (glass) ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = SpStyle.primary,
-                    ) else ButtonDefaults.filledTonalButtonColors(),
+                    contentPadding = padding, primary = false,
                 ) {
                     Icon(SpectraIcons.ImportRaw, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))

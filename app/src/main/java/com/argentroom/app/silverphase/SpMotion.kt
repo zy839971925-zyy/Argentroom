@@ -9,6 +9,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.hasLiquidToolbar
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
 import com.argentroom.app.ui.*
@@ -49,7 +50,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -192,18 +195,20 @@ internal fun Modifier.spPressFeedback(
     pressedScale: Float = SpMotion.PRESS_SCALE_CARD,
 ): Modifier = composed {
     val reduce = LocalSpReduceMotion.current
+    val glass = LocalStudioChrome.current.glass
     val pressed by interaction.collectIsPressedAsState()
     val down = pressed && enabled
     val p by animateFloatAsState(
         if (down) 1f else 0f,
-        if (down) SpMotion.pressIn() else SpMotion.pressRelease(0.001f),
+        if (glass && reduce) SpMotion.snap() else if (down) SpMotion.pressIn() else SpMotion.pressRelease(0.001f),
         label = "spPress",
     )
     graphicsLayer {
         val k = p
-        val s = if (reduce) 1f else 1f - (1f - pressedScale) * k
+        val s = if (reduce) 1f else 1f - (1f - pressedScale) * k * if (glass) .62f else 1f
         scaleX = s; scaleY = s
-        alpha = 1f - (1f - SpMotion.PRESS_ALPHA) * k.coerceIn(0f, 1f)
+        val activeAlpha = if (glass) .82f else SpMotion.PRESS_ALPHA
+        alpha = 1f - (1f - activeAlpha) * k.coerceIn(0f, 1f)
     }
 }
 
@@ -219,16 +224,24 @@ internal fun Modifier.studioPressLight(interaction: InteractionSource): Modifier
         }
     }
     val alpha = animateFloatAsState(
-        if (pressed) .24f else 0f,
+        if (pressed) .18f else 0f,
         if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.easeOut(if (pressed) 70 else 220),
         label = "contactLight",
     )
     return drawWithCache {
-        val point = contact.value.takeIf { it.isSpecified } ?: Offset(size.width * .5f, size.height * .5f)
+        val point = contact.value.takeIf { it.isSpecified }
+            ?.let { Offset(it.x.coerceIn(0f, size.width), it.y.coerceIn(0f, size.height)) }
+            ?: Offset(size.width * .5f, size.height * .5f)
         val light = Brush.radialGradient(
-            listOf(SpStyle.primary, Color.Transparent), center = point, radius = size.maxDimension.coerceAtLeast(1f),
+            listOf(SpStyle.primary, Color.Transparent), center = point, radius = (size.maxDimension * .78f).coerceAtLeast(1f),
         )
-        onDrawBehind { if (alpha.value > 0f) drawRect(light, alpha = alpha.value) }
+        val inset = 4.dp.toPx().coerceAtMost(size.minDimension * .25f)
+        val face = Size(size.width - 2f * inset, size.height - 2f * inset)
+        onDrawBehind {
+            if (alpha.value > 0f) drawRoundRect(
+                light, Offset(inset, inset), face, CornerRadius(face.minDimension / 2f), alpha = alpha.value,
+            )
+        }
     }
 }
 
@@ -241,7 +254,8 @@ internal fun Modifier.spPressable(
 ): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     if (LocalStudioChrome.current.glass) {
-        this.spPressFeedback(src, enabled, pressedScale)
+        val feedback = if (hasLiquidToolbar()) Modifier else Modifier.spPressFeedback(src, enabled, pressedScale)
+        this.liquidControl(src, enabled).then(feedback)
             .clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick)
     } else {
         this.clickable(

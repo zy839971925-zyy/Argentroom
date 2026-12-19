@@ -17,6 +17,8 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.LiquidToolbarRow
+import com.argentroom.app.ui.LiquidToolbar
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.HelpSpot
@@ -137,7 +139,7 @@ internal fun SpEditorTopBar(
                 Modifier.fillMaxWidth().height(SpDesign.hitSize + 8.dp).padding(horizontal = SpDesign.gutter),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.spChromeSurface(shape = CircleShape)) {
+                LiquidToolbar(fallbackSurface = Modifier.spChromeSurface(shape = CircleShape)) {
                     SpChromeButton(
                         spS(R.string.sp_back_to_library), SpGlyph.BACK,
                         modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
@@ -152,7 +154,7 @@ internal fun SpEditorTopBar(
                     SpQuickActionStrip(actions, slots)
                     Spacer(Modifier.weight(1f))
                 }
-                Row(Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
+                LiquidToolbarRow(fallbackSurface = Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
                     if (exportVisible) SpChromeButton(
                         spS(R.string.sp_export), SpGlyph.EXPORT,
                         modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT)

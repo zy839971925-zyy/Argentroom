@@ -219,10 +219,11 @@ internal fun HoldIconButton(
         modifier
             .minimumInteractiveComponentSize()
             .size(40.dp)
+            .liquidControl(interaction, enabled)
             .clip(androidx.compose.foundation.shape.CircleShape)
             .combinedClickable(
                 interactionSource = interaction,
-                indication = ripple(),
+                indication = if (LocalStudioChrome.current.glass) null else ripple(),
                 enabled = enabled,
                 role = Role.Button,
                 onClickLabel = clickLabel,
