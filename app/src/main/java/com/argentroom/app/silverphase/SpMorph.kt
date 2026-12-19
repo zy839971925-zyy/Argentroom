@@ -180,7 +180,7 @@ internal fun rememberSpMorphState(reduceMotion: Boolean, menu: Boolean = false):
     val inspection = androidx.compose.ui.platform.LocalInspectionMode.current
     val s = remember { SpMorphState(scope).also { it.reduceMotion = reduceMotion; it.instant = inspection } }
     // Written after composition, never during it (no state write inside the composing frame).
-    val drop = menu && LocalStudioChrome.current.glass
+    val drop = menu
     SideEffect { s.reduceMotion = reduceMotion; s.dropMotion = drop }
     return s
 }
@@ -216,7 +216,7 @@ internal fun BoxScope.SpMorphSurface(
     val path = remember { Path() }
     val chrome = LocalStudioChrome.current
     val palette = glassPalette()
-    val anchored = menu && chrome.glass && !state.reduceMotion &&
+    val anchored = menu && !state.reduceMotion &&
         state.origin?.rect?.let { it.width <= it.height * 1.6f } == true
     // Reads progress only inside the draw / layer lambdas below.
     fun currentRect(): Pair<Rect, Float> {
@@ -273,11 +273,7 @@ internal fun BoxScope.SpMorphSurface(
                         )
                     }
                     if (optical) {
-                        val reflection = Brush.linearGradient(
-                            0f to Color.White.copy(alpha = .55f), .29f to palette.ink.copy(alpha = .09f),
-                            .65f to Color.Transparent, 1f to Color.White.copy(alpha = .32f),
-                            start = r.topLeft, end = r.bottomRight,
-                        )
+                        val reflection = palette.rim(r.topLeft, r.bottomRight)
                         drawPath(path, reflection, alpha = edge, style = Stroke(.68.dp.toPx()))
                     } else {
                         drawPath(path, outline, alpha = edge, style = Stroke(1.dp.toPx()))

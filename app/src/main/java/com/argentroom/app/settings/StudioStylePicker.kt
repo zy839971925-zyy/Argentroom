@@ -1,6 +1,14 @@
 /* Argentroom — compare the two looks in place, without opening another dialog. GPLv3. */
 package com.argentroom.app.settings
 
+import com.argentroom.app.silverphase.controlLens
+import com.argentroom.app.silverphase.lensBounds
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
 import com.argentroom.app.ui.liquidControl
@@ -89,53 +97,55 @@ internal fun StudioStylePicker(style: StudioStyle, onStyle: (StudioStyle) -> Uni
 
 /** The row owns the only switch semantics and the full touch target. */
 @Composable
-internal fun StudioGlassSwitch(checked: Boolean) {
-    val opaque = LocalStudioChrome.current.opaque
+internal fun StudioSwitch(
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val current = rememberUpdatedState(onCheckedChange)
+    val pending = remember(checked, enabled, rtl) { mutableStateOf<Float?>(null) }
+    val rest = if (checked) 1f else 0f
+    val quiet = LocalSpReduceMotion.current
     val value = animateFloatAsState(
-        if (checked) 1f else 0f,
-        if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(.001f),
+        pending.value ?: rest,
+        if (quiet || pending.value != null) SpMotion.snap() else SpMotion.pressRelease(.001f),
         label = "studioSwitch",
     )
-    val on = MaterialTheme.colorScheme.primary
-    val palette = glassPalette()
-    val off = if (palette.light) MaterialTheme.colorScheme.outline else SpektraBrand.switchTrackOff
-    Canvas(Modifier.size(width = 50.dp, height = 30.dp)) {
-        val p = value.value.coerceIn(0f, 1f)
+    val colors = MaterialTheme.colorScheme
+    val motion = if (!enabled) Modifier else Modifier.pointerInput(checked, rtl) {
+        detectHorizontalDragGestures(
+            onDragStart = { pending.value = value.value },
+            onDragCancel = { pending.value = null },
+            onDragEnd = {
+                val next = (pending.value ?: rest) >= .5f
+                pending.value = null
+                if (next != checked) current.value(next)
+            },
+        ) { change, dx ->
+            change.consume()
+            val shift = dx / (size.width - size.height).coerceAtLeast(1)
+            pending.value = ((pending.value ?: rest) + if (rtl) -shift else shift).coerceIn(0f, 1f)
+        }
+    }
+    fun fraction() = (pending.value ?: value.value).coerceIn(0f, 1f)
+    Canvas(
+        Modifier.size(width = 50.dp, height = 30.dp).then(motion)
+            .graphicsLayer { alpha = if (enabled) 1f else .38f }
+            .controlLens(thumb = true, toggle = { fraction() }) {
+                val p = fraction()
+                val r = size.height * .5f
+                val x = r + (size.width - size.height) * (if (rtl) 1f - p else p)
+                val stretch = if (quiet) 0f else 4f * p * (1f - p)
+                val diameter = size.height - 6.dp.toPx()
+                lensBounds(x, r, diameter * (1f + .16f * stretch), diameter * (1f - .08f * stretch))
+            },
+    ) {
+        val p = fraction()
         val r = size.height * .5f
-        val thumb = r - 3.dp.toPx()
-        val x = r + (size.width - 2f * r) * if (layoutDirection == LayoutDirection.Rtl) 1f - p else p
-        val centre = Offset(x, r)
-        drawRoundRect(lerp(off, on, p), cornerRadius = CornerRadius(r))
-        if (!opaque) {
-            drawCircle(SpektraBrand.scrim.copy(alpha = 0x3C / 255f), thumb + .7.dp.toPx(), centre + Offset(0f, 1.dp.toPx()))
-            drawRoundRect(SpektraBrand.onCanvas.copy(alpha = 0x3A / 255f), cornerRadius = CornerRadius(r), style = Stroke(.8.dp.toPx()))
-        } else {
-            drawRoundRect(palette.outline, cornerRadius = CornerRadius(r), style = Stroke(1.dp.toPx()))
-        }
-        // The moving thumb stretches along travel and settles round at both ends.
-        // Its switch semantics remain entirely on the parent row (tap/D-pad/TalkBack).
-        val travel = (4f * p * (1f - p)).coerceIn(0f, 1f)
-        val rx = thumb * (1f + .12f * travel)
-        val ry = thumb * (1f - .09f * travel)
-        val knobTop = centre - Offset(rx, ry)
-        val knobSize = Size(rx * 2, ry * 2)
-        drawOval(SpektraBrand.onCanvas, knobTop, knobSize)
-        if (!opaque) {
-            drawOval(
-                Brush.verticalGradient(
-                    0f to SpektraBrand.onCanvas, .52f to SpektraBrand.onCanvas.copy(alpha = .08f),
-                    1f to SpektraBrand.scrim.copy(alpha = .17f),
-                ),
-                knobTop, knobSize, style = Stroke(.8.dp.toPx()),
-            )
-        }
-        // Distinguishable without hue. The mark is independent of which end means "on" in RTL.
-        if (checked) {
-            val mark = SpektraBrand.switchThumbMark
-            val pivot = centre + Offset(-1.dp.toPx(), 3.5.dp.toPx())
-            drawLine(mark, centre - Offset(5.dp.toPx(), 0f), pivot, 2.dp.toPx())
-            drawLine(mark, pivot, centre + Offset(5.dp.toPx(), -4.dp.toPx()), 2.dp.toPx())
-        }
+        drawRoundRect(lerp(colors.outline, colors.primary, p), cornerRadius = CornerRadius(r))
+        val x = r + (size.width - size.height) * (if (rtl) 1f - p else p)
+        drawCircle(colors.onPrimary.copy(alpha = .35f), r * .57f, Offset(x, r))
     }
 }
 

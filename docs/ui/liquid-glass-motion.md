@@ -4,7 +4,7 @@
 the default; existing Glass users keep the same setting. There is no extra mode
 or change to stored recipes. Reduce motion and Reduce transparency stay separate.
 
-## Navigation in 1.3.12
+## Navigation in 1.3.13
 
 The dock accepts a horizontal drag from touch down. The lens follows a
 floating-point position while the destination index controls haptics and the
@@ -15,8 +15,11 @@ motion can project by up to one more item on multi-page rails. Stopping
 before release and switching between Simple and Pro both use the indicated
 item. A scrolling rail reserves off-lens swipes for scrolling. A stationary hold still arms vertical access to hidden items.
 
-The Library, camera controls and editor navigation follow the selected
-appearance. The viewfinder, photo surround and tonal controls stay neutral.
+Library and Settings follow the chosen appearance. The editor and camera
+keep the entire workspace dark, including their menus and navigation.
+Both materials share press, continuous drag, release and menu geometry.
+In the Library, import sits beside the tabs. Only the narrow shoulder
+transmits appreciable thumbnail detail. The label area has a dense backing.
 The workspace switch shows both labels where they fit, preserving the compact
 action for narrow windows. The two desks share the recipe and keep separate
 per-stage inspector scroll positions for the current phone session.
@@ -47,7 +50,7 @@ selects NavigationDock for the floating bar.
 | Library and process navigation | The roomy Liquid Glass Library floats its navigation above the photo grid. Scroll visible photos underneath it and then hold and pull between pages. The lens and highlights follow, but the tab text and touch areas stay put. Releasing commits the destination. Selection mode and short windows use their own toolbar or the inline rail; the FAB stays clear. |
 | Film browser and presets | Film tools have the same shared surface; selectable swatches show a separate selection tint, independent of press. Focus uses a visible rim without changing which material is selected. |
 | Export | Fast/Exact, confirm and the preset/menu action remain separate, labelled controls. The glass does not block opening the panel; confirmation still uses the prior export timing fix. Output format, resolution, original file and progress are not handled by glass. |
-| Settings | A switch deforms as it travels without adding a second accessible control. Switching to Material restores the native Material branch. |
+| Settings | A switch deforms as it travels without adding a second accessible control. Material keeps the gesture and uses flat colour. |
 | Reduce motion / Reduce transparency | No moving fusion when motion is reduced; static press/focus cues remain. Reducing transparency uses a solid backing in the chosen theme and stronger edges without turning off the press geometry. |
 
 ## Reference audit and native implementation
@@ -77,10 +80,11 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   No screenshot, bitmap readback, full-window filter or camera frame copy.
   Drag position and tension bend the lookup; the background keeps scrolling
   while foreground labels are drawn once and never sampled. The selected
-  capsule remains a separate vector lens. Other chrome, including the editor
-  process rail (the photo is fitted above it) and the separate camera /
-  GLSurfaceView hardware surfaces, uses translucent vector glass rather than
-  pretending its own glyphs are live scenery. Older APIs, software Canvas,
+  capsule remains a separate vector lens. The editor rail, inline selectors,
+  switches and numerical tracks can refract their own content in a local
+  layer capped at 400,000 pixels per control. They never sample a preview,
+  camera surface or photo. Material uses the same shapes with solid fills.
+  Older APIs, software Canvas,
   oversized layers, low RAM, high contrast and reduced motion select the
   fallback. Selection bars and compact Library layouts do not capture.
   One pixel target bound is not a claim about total GPU memory or phone FPS.

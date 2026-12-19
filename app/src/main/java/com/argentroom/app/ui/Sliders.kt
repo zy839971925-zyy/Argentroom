@@ -7,6 +7,11 @@
  */
 package com.argentroom.app.ui
 
+import com.argentroom.app.silverphase.controlLens
+import com.argentroom.app.silverphase.lensBounds
+import com.argentroom.app.silverphase.thumbPressure
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
@@ -177,8 +182,14 @@ fun EnhancedSlider(
         val clamped = value.coerceIn(range.start, range.endInclusive)
         val sliderState = remember(range, steps) { SliderState(clamped, steps, range) }
         if (sliderState.value != clamped) sliderState.value = clamped
+        val contact = remember { MutableInteractionSource() }
+        val dragging = contact.collectIsDraggedAsState()
+        val pressed = contact.collectIsPressedAsState()
+        val pressure = thumbPressure(pressed.value || dragging.value)
         Slider(
             state = sliderState,
+            interactionSource = contact,
+            thumb = { Spacer(Modifier.size(width = 30.dp, height = 44.dp)) },
             onValueChange = {
                 // Report the SNAPPED value, not the raw track position: the readout has to say
                 // what the engine will actually receive. Near the neutral default the value
@@ -222,7 +233,15 @@ fun EnhancedSlider(
                     stateDescription = formatted
                 }
                 .heightIn(min = 48.dp)
-                .sliderEndsGestureExclusion(endExclusionPx),
+                .sliderEndsGestureExclusion(endExclusionPx)
+                .controlLens(thumb = true) {
+                    val f = sliderFraction(clamped, range)
+                    val inset = minOf(15.dp.toPx(), size.width * .5f)
+                    val u = if (layoutDirection == LayoutDirection.Rtl) 1f - f else f
+                    val x = inset + (size.width - 2 * inset) * u
+                    val lift = pressure.value
+                    lensBounds(x, center.y, (24f + 6f * lift).dp.toPx(), (34f + 5f * lift).dp.toPx())
+                },
         )
         if (tooltip != null) {
             Text(

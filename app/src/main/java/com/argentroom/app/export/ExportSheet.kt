@@ -9,6 +9,8 @@
  */
 package com.argentroom.app.export
 
+import com.argentroom.app.settings.StudioSwitch
+import com.argentroom.app.silverphase.SpOptionRail
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.spControlId
@@ -63,7 +65,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -506,20 +507,12 @@ fun ExportSheet(
                         verticalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
                     ) {
                         choices.chunked(perRow).forEach { row ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
-                            ) {
-                                row.forEachIndexed { index, choice ->
-                                    ConnectedToggle(
-                                        label = stringResource(choice.labelRes),
-                                        selected = options.sharpen == choice,
-                                        shape = connectedShape(index, row.size),
-                                        onClick = { onOptionsChange(options.copy(sharpen = choice)) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
+                            SpOptionRail(
+                                options = row.map { it to stringResource(it.labelRes) },
+                                current = options.sharpen, role = Role.RadioButton,
+                                labelStyle = MaterialTheme.typography.labelLarge,
+                                onSelect = { onOptionsChange(options.copy(sharpen = it)) },
+                            )
                         }
                     }
                 }
@@ -681,25 +674,16 @@ private fun ExportRouteControl(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
-            LiquidToolbarRow(
-                rowModifier = Modifier.fillMaxWidth().semantics { selectableGroup() },
-                arrangement = Arrangement.spacedBy(CONNECTED_GAP),
-            ) {
-                ConnectedToggle(
-                    label = stringResource(R.string.export_route_fast),
-                    selected = isFast,
-                    shape = connectedShape(0, 2),
-                    onClick = { onChange(ExportRenderMode.FAST) },
-                    modifier = Modifier.weight(1f).spControlId("ar_export_route_fast"),
-                )
-                ConnectedToggle(
-                    label = stringResource(R.string.export_route_exact),
-                    selected = !isFast,
-                    shape = connectedShape(1, 2),
-                    onClick = { onChange(ExportRenderMode.EXACT) },
-                    modifier = Modifier.weight(1f).spControlId("ar_export_route_exact"),
-                )
-            }
+            SpOptionRail(
+                options = listOf(
+                    true to stringResource(R.string.export_route_fast),
+                    false to stringResource(R.string.export_route_exact),
+                ),
+                current = isFast, role = Role.RadioButton, repeatSelection = true,
+                labelStyle = MaterialTheme.typography.labelLarge,
+                controlId = { if (it) "ar_export_route_fast" else "ar_export_route_exact" },
+                onSelect = { onChange(if (it) ExportRenderMode.FAST else ExportRenderMode.EXACT) },
+            )
             Text(
                 stringResource(if (isFast) R.string.export_route_fast_note else R.string.export_route_exact_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -788,23 +772,22 @@ private fun FilmBorderSection(
         val resolved = options.resolveFrameDefault(globalFrame)
         val inheritLabel = stringResource(R.string.export_use_global_frame)
         val pulse = rememberSpHaptics()
+        val inheritFrame: (Boolean) -> Unit = { inherit ->
+            pulse.select()
+            onOptionsChange(
+                if (inherit) options.copy(useGlobalFrame = true)
+                else options.withFrame(resolved.frameSpec),
+            )
+        }
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                value = options.useGlobalFrame, role = Role.Switch,
-            ) { inherit ->
-                pulse.select()
-                // Make an independent local copy, not the stale override that
-                // happened to be saved before the global look changed.
-                onOptionsChange(
-                    if (inherit) options.copy(useGlobalFrame = true)
-                    else options.withFrame(resolved.frameSpec),
-                )
-            },
+                value = options.useGlobalFrame, role = Role.Switch, onValueChange = inheritFrame,
+            ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(inheritLabel, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(checked = options.useGlobalFrame, onCheckedChange = null)
+            StudioSwitch(options.useGlobalFrame, onCheckedChange = inheritFrame)
         }
         if (options.useGlobalFrame) {
             Text(

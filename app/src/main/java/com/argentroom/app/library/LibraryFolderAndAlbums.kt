@@ -8,6 +8,8 @@ import com.argentroom.app.silverphase.StudioDockStack
 import com.argentroom.app.silverphase.spControlId
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.argentroom.app.R
 import com.argentroom.app.*
@@ -188,9 +190,10 @@ internal fun LibraryFolderAndAlbums(
     val galleryState by galleryVm.state.collectAsStateWithLifecycle()
     val gallerySelection by galleryVm.selection.collectAsStateWithLifecycle()
     val gallerySelecting = gallerySelection.isNotEmpty() && tab == LibraryTab.GALLERY
-    val floatingDock = LocalStudioChrome.current.glass && !selecting && !gallerySelecting &&
+    val floatingDock = !selecting && !gallerySelecting &&
         localConfigurationHeightDp() >= 380
-    val dockClearance = if (floatingDock) (82f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 12f).dp else 0.dp
+    // The normal 80dp FAB allowance now covers both controls on a single baseline.
+    val dockClearance = if (floatingDock) (12f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 16f).dp else 0.dp
     val galleryShown = { applyLibraryQuery(galleryState.entries, query) }
     BackHandler(enabled = selecting) { vm.clearSelection() }
     BackHandler(enabled = gallerySelecting) { galleryVm.clearSelection() }
@@ -291,6 +294,22 @@ internal fun LibraryFolderAndAlbums(
         }
     }
     val running = paste is LibraryPasteState.Running
+    val add: @Composable () -> Unit = {
+        if (!selecting && !gallerySelecting) {
+            LibraryFabMenu(
+                onOpenPhoto = pickPhoto,
+                onOpenRaw = pickFile,
+                onImportPhotos = {
+                    launchPicker {
+                        importPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                },
+                onImportFiles = { launchPicker { importFiles.launch(arrayOf("*/*")) } },
+                onChooseFolder = choose,
+                changingFolder = state.treeUri != null,
+            )
+        }
+    }
     LibraryStudioScaffold(
         home = !selecting && !gallerySelecting && (tab != LibraryTab.FOLDER || state.folderName == null),
         title = if (selecting) {
@@ -311,22 +330,7 @@ internal fun LibraryFolderAndAlbums(
         dockClearance = dockClearance,
         // One host per state: beside an open album, the album's pane shows them.
         snackbarHost = { if (!albumOpen) SnackbarHost(snackbar) },
-        floatingActionButton = {
-            if (!selecting && !gallerySelecting) {
-                LibraryFabMenu(
-                    onOpenPhoto = pickPhoto,
-                    onOpenRaw = pickFile,
-                    onImportPhotos = {
-                        launchPicker {
-                            importPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }
-                    },
-                    onImportFiles = { launchPicker { importFiles.launch(arrayOf("*/*")) } },
-                    onChooseFolder = choose,
-                    changingFolder = state.treeUri != null,
-                )
-            }
-        },
+        floatingActionButton = { if (!floatingDock) add() },
         actions = {
             val controls: @Composable () -> Unit = {
                 if (!selecting && !gallerySelecting && onOpenCamera != null) {
@@ -401,8 +405,7 @@ internal fun LibraryFolderAndAlbums(
                     }
                 }
             }
-            if (LocalStudioChrome.current.glass) LiquidToolbarRow(alignment = Alignment.CenterVertically) { controls() }
-            else controls()
+            LiquidToolbarRow(alignment = Alignment.CenterVertically) { controls() }
         },
     ) {
         StudioDockStack(
@@ -477,16 +480,26 @@ internal fun LibraryFolderAndAlbums(
             },
             overlay = {
                 if (floatingDock) {
-                    LibraryTabs(
-                        tab = tab,
-                        onTab = onTab,
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(bottom = 12.dp)
-                            .widthIn(max = 464.dp)
-                            .spControlId("ar_library_bottom_dock"),
-                        floatingDock = true,
-                    )
+                    val surface = MaterialTheme.colorScheme.surface
+                    // Quiet the grid only in the last few rows. Keep a transparent
+                    // hit path between the buttons and the rest of the scene.
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(112.dp + dockClearance)
+                        .background(Brush.verticalGradient(
+                            0f to surface.copy(alpha = 0f), .48f to surface.copy(alpha = .38f),
+                            1f to surface.copy(alpha = .90f),
+                        )))
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)
+                            .widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LibraryTabs(
+                            tab = tab, onTab = onTab, floatingDock = true,
+                            modifier = Modifier.weight(1f).spControlId("ar_library_bottom_dock"),
+                        )
+                        add()
+                    }
                 }
                 if (selecting) {
                     LibrarySelectionBar(

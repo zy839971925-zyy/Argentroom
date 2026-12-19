@@ -1,6 +1,8 @@
 /* Argentroom — elastic studio surfaces. SPDX-License-Identifier: GPL-3.0-only */
 package com.argentroom.app.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.InteractionSource
@@ -68,7 +70,7 @@ internal fun DetachedLiquidControls(content: @Composable () -> Unit) {
 @Composable
 internal fun hasLiquidToolbar(): Boolean = LocalLiquidField.current != null
 
-/** Use the exact original native Row when Glass is off. */
+/** Both styles share the same button geometry and motion. */
 @Composable
 internal fun LiquidToolbarRow(
     modifier: Modifier = Modifier,
@@ -78,10 +80,8 @@ internal fun LiquidToolbarRow(
     alignment: Alignment.Vertical = Alignment.Top,
     content: @Composable RowScope.() -> Unit,
 ) {
-    if (LocalStudioChrome.current.glass) {
-        LiquidToolbar(modifier) { Row(rowModifier, arrangement, alignment, content) }
-    } else {
-        Row(modifier.then(rowModifier).then(fallbackSurface), arrangement, alignment, content)
+    LiquidToolbar(modifier, fallbackSurface = fallbackSurface) {
+        Row(rowModifier, arrangement, alignment, content)
     }
 }
 
@@ -103,16 +103,17 @@ internal fun LiquidToolbar(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val chrome = LocalStudioChrome.current
-    if (!chrome.glass) {
-        Box(modifier.then(fallbackSurface), contentAlignment = contentAlignment, content = content)
-        return
-    }
+    val material = MaterialTheme.colorScheme
     val field = remember { LiquidField() }
     val reduce = LocalSpReduceMotion.current
     val opaque = chrome.opaque
     val palette = glassPalette()
-    val fill = if (opaque) palette.solid else palette.base.copy(alpha = .87f)
-    val selectedInk = palette.accent
+    val fill = when {
+        !chrome.glass -> material.surfaceContainerHigh
+        opaque -> palette.solid
+        else -> palette.base.copy(alpha = .92f)
+    }
+    val selectedInk = if (chrome.glass) palette.accent else material.primary
     val draw = Modifier
         .onGloballyPositioned {
             field.origin.value = it.positionInRoot()
@@ -197,10 +198,23 @@ internal fun LiquidToolbar(
                 // Union before stroking: the fused ink/shine never draws divider lines in a neck.
                 val outline = if (bridged && merged.op(bodies, bridge, PathOperation.Union)) merged else bodies
                 drawPath(outline, fill)
-                if (opaque) drawPath(outline, palette.outline, style = border)
-                else {
+                if (chrome.glass && opaque) drawPath(outline, palette.outline, style = border)
+                else if (chrome.glass) {
                     drawPath(outline, palette.sheen)
-                    drawPath(outline, palette.edge, style = border)
+                    // Anchor each reflection to a button, then use a single continuous
+                    // edge while the bodies are joined. Never stroke internal seams.
+                    if (bridged) drawPath(outline, palette.edge, style = border)
+                    else for (i in panes.indices) {
+                        val shape = body(i)
+                        if (!shape.usable()) continue
+                        val pill = if (vertical) shape.transposed() else shape
+                        val top = Offset(pill.left, pill.top)
+                        val bottom = Offset(pill.right, pill.bottom)
+                        drawRoundRect(
+                            palette.rim(top, bottom), top, Size(pill.right - pill.left, pill.height),
+                            CornerRadius(pill.radius), style = border,
+                        )
+                    }
                 }
                 for (i in panes.indices) {
                     val highlight = panes[i].motion.highlight?.value ?: continue
@@ -218,7 +232,8 @@ internal fun LiquidToolbar(
                 }
             }
         }
-    Box(modifier.then(draw), contentAlignment = contentAlignment) {
+    val backing = if (!chrome.glass && field.panes.isEmpty()) fallbackSurface else Modifier
+    Box(modifier.then(backing).then(draw), contentAlignment = contentAlignment) {
         CompositionLocalProvider(LocalLiquidField provides field) { content() }
     }
 }
@@ -252,11 +267,17 @@ internal fun Modifier.liquidControl(
     face: Boolean = false,
 ): Modifier {
     val chrome = LocalStudioChrome.current
-    if (!chrome.glass) return this
     val rest = LocalSpReduceMotion.current
     val field = LocalLiquidField.current
-    val focused = interaction.collectIsFocusedAsState()
     val lift = rememberLiquidLift(interaction, enabled, rest)
+    if (!chrome.glass && field == null) {
+        if (rest) return this
+        return graphicsLayer {
+            scaleX = 1f + .035f * lift.value
+            scaleY = 1f - .058f * lift.value
+        }
+    }
+    val focused = interaction.collectIsFocusedAsState()
     val highlight = if (selected == null) null else animateFloatAsState(
         if (selected) 1f else 0f,
         if (rest) SpMotion.snap() else SpMotion.easeOut(170),
@@ -280,6 +301,7 @@ internal fun Modifier.liquidControl(
             pane.global.value = Pill(p.x + inset, p.y + inset, p.x + it.size.width - inset, p.y + it.size.height - inset)
         }
     } else this
+    if (!chrome.glass) return positioned
     val opaque = chrome.opaque
     val palette = glassPalette()
     val rim = palette.ink

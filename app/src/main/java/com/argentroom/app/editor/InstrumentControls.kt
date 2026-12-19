@@ -4,6 +4,9 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.controlLens
+import com.argentroom.app.silverphase.thumbPressure
+import com.argentroom.app.silverphase.lensBounds
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
@@ -484,8 +487,7 @@ internal fun IconSlider(
 
     val active = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.outlineVariant
-    val ink = MaterialTheme.colorScheme.onSurface
-    val body = MaterialTheme.colorScheme.surfaceContainerHighest
+    val pressure = thumbPressure(dragging)
     Column(modifier.then(gesture)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -496,7 +498,11 @@ internal fun IconSlider(
                 modifier = Modifier.weight(1f),
             )
         }
-        Canvas(Modifier.fillMaxWidth().height(32.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(32.dp).controlLens(thumb = true) {
+            val x = iconSliderStopX(current, n, trackPadPx, size.width - trackPadPx)
+            val lift = pressure.value
+            lensBounds(x, center.y, (22f + 6f * lift).dp.toPx(), (24f + 4f * lift).dp.toPx())
+        }) {
             val y = size.height / 2
             val x0 = trackPadPx
             val x1 = size.width - trackPadPx
@@ -505,9 +511,6 @@ internal fun IconSlider(
                 val x = iconSliderStopX(i, n, x0, x1)
                 drawCircle(if (i == current) active else idle, 3.dp.toPx(), Offset(x, y))
             }
-            val tx = iconSliderStopX(current, n, x0, x1)
-            drawCircle(if (dragging) active else ink, 10.dp.toPx(), Offset(tx, y))
-            drawCircle(body, 4.dp.toPx(), Offset(tx, y))
         }
         Text(
             labels.getOrElse(current) { "" },

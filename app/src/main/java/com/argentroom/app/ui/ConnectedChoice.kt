@@ -4,18 +4,13 @@
  */
 package com.argentroom.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.selection.selectableGroup
+import com.argentroom.app.silverphase.SpOptionRail
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-/**
- * A one-of-N picker as an M3 connected button group: equal-width [ConnectedToggle] segments
- * joined by [CONNECTED_GAP], announced as a radio group. The M3 Expressive replacement for a
- * row of single-select filter chips or segmented buttons; keep it to short labels (about
- * four segments at phone width).
- */
+/** Keep the selection model and radio semantics, including repeated taps. */
 @Composable
 internal fun <T> ConnectedChoiceRow(
     options: List<Pair<T, String>>,
@@ -23,19 +18,9 @@ internal fun <T> ConnectedChoiceRow(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LiquidToolbarRow(
-        modifier = modifier,
-        rowModifier = Modifier.fillMaxWidth().selectableGroup(),
-        arrangement = Arrangement.spacedBy(CONNECTED_GAP),
-    ) {
-        options.forEachIndexed { index, (value, label) ->
-            ConnectedToggle(
-                label = label,
-                selected = value == selected,
-                shape = connectedShape(index, options.size),
-                onClick = { onSelect(value) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
+    SpOptionRail(
+        options = options, current = selected, modifier = modifier,
+        labelStyle = MaterialTheme.typography.labelLarge, role = Role.RadioButton,
+        repeatSelection = true, onSelect = onSelect,
+    )
 }

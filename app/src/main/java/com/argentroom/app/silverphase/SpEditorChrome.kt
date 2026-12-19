@@ -17,7 +17,6 @@
  */
 package com.argentroom.app.silverphase
 
-import com.argentroom.app.ui.GlassNavigation
 import com.argentroom.app.ui.StudioMenuAnchor
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LiquidToolbar
@@ -141,42 +140,40 @@ internal fun SpEditorTopBar(
         }
         val slots = free - if (desk != null) 1 else 0
         Column(Modifier.fillMaxWidth()) {
-            GlassNavigation {
-                Row(
-                    Modifier.fillMaxWidth().height(SpDesign.hitSize + 8.dp).padding(horizontal = SpDesign.gutter),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LiquidToolbar(fallbackSurface = Modifier.spChromeSurface(shape = CircleShape)) {
-                        SpChromeButton(
-                            spS(R.string.sp_back_to_library), SpGlyph.BACK,
-                            modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
-                        )
-                    }
-                    if (desk != null) {
-                        Spacer(Modifier.width(6.dp))
-                        DeskSwitch(desk, width = deskWidth)
-                    }
+            Row(
+                Modifier.fillMaxWidth().height(SpDesign.hitSize + 8.dp).padding(horizontal = SpDesign.gutter),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiquidToolbar(fallbackSurface = Modifier.spChromeSurface(shape = CircleShape)) {
+                    SpChromeButton(
+                        spS(R.string.sp_back_to_library), SpGlyph.BACK,
+                        modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
+                    )
+                }
+                if (desk != null) {
+                    Spacer(Modifier.width(6.dp))
+                    DeskSwitch(desk, width = deskWidth)
+                }
+                Spacer(Modifier.weight(1f))
+                if (actions != null && slots > 0) {
+                    SpQuickActionStrip(actions, slots)
                     Spacer(Modifier.weight(1f))
-                    if (actions != null && slots > 0) {
-                        SpQuickActionStrip(actions, slots)
-                        Spacer(Modifier.weight(1f))
-                    }
-                    LiquidToolbarRow(fallbackSurface = Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
-                        if (exportVisible) SpChromeButton(
-                            spS(R.string.sp_export), SpGlyph.EXPORT,
-                            modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT)
-                                .spControlId("ar_editor_export"),
-                            enabled = exportEnabled, onClick = onExport,
-                        )
-                        val menu = LocalSpOverlay.current?.morph
-                        StudioMenuAnchor(progress = {
-                            if (menu != null && menu.origin == menuOrigin) menu.progress.value else 0f
-                        }) {
-                            SpChromeButton(
-                                spS(R.string.sp_menu), SpGlyph.MENU,
-                                modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
-                            ) { menuOrigin?.let(onMenu) }
-                        }
+                }
+                LiquidToolbarRow(fallbackSurface = Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
+                    if (exportVisible) SpChromeButton(
+                        spS(R.string.sp_export), SpGlyph.EXPORT,
+                        modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT)
+                            .spControlId("ar_editor_export"),
+                        enabled = exportEnabled, onClick = onExport,
+                    )
+                    val menu = LocalSpOverlay.current?.morph
+                    StudioMenuAnchor(progress = {
+                        if (menu != null && menu.origin == menuOrigin) menu.progress.value else 0f
+                    }) {
+                        SpChromeButton(
+                            spS(R.string.sp_menu), SpGlyph.MENU,
+                            modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
+                        ) { menuOrigin?.let(onMenu) }
                     }
                 }
             }
@@ -560,11 +557,11 @@ internal fun SpPhoneEditorBody(
                             Box(height) { slots.status() }
                         } else {
                             Row(
-                                height.fillMaxWidth().padding(end = SpDesign.gutter),
+                                height.fillMaxWidth().padding(end = SpDesign.gutter, bottom = if (compact) 4.dp else 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(Modifier.weight(1f)) { slots.status() }
-                                GlassNavigation { DeskSwitch(secondaryDesk, width = if (compact) 80.dp else secondaryWidth) }
+                                DeskSwitch(secondaryDesk, width = if (compact) 80.dp else secondaryWidth)
                             }
                         }
                     }
@@ -728,22 +725,20 @@ internal fun SpPhoneEditorBody(
 
                     // A drag cannot outlive its hit map. Re-key the rail only (not the session).
                     androidx.compose.runtime.key(simple) {
-                        GlassNavigation {
-                            SpProcessTabs(
-                                stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion,
-                                onSelect = { st ->
-                                    // Re-selecting re-opens (iOS repeatedTap); a fold in progress reverses from where it is.
-                                    panelMorph.open(tabOrigins[st.ordinal]); shownStage = st; onStage(st)
-                                },
-                                onSegmentOrigin = { st, o -> tabOrigins[st.ordinal] = o; if (st == shownStage && !panelMorph.isOpen) panelMorph.origin = o },
-                                modifier = Modifier.offset { IntOffset(0, layout0.tabsTop.roundToPx()) }
-                                    .padding(horizontal = SpDesign.gutter).helpSpot(LocalQuickHelp.current, HelpSpot.MODES),
-                            )
-                        }
+                        SpProcessTabs(
+                            stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion,
+                            onSelect = { st ->
+                                // Re-selecting re-opens (iOS repeatedTap); a fold in progress reverses from where it is.
+                                panelMorph.open(tabOrigins[st.ordinal]); shownStage = st; onStage(st)
+                            },
+                            onSegmentOrigin = { st, o -> tabOrigins[st.ordinal] = o; if (st == shownStage && !panelMorph.isOpen) panelMorph.origin = o },
+                            modifier = Modifier.offset { IntOffset(0, layout0.tabsTop.roundToPx()) }
+                                .padding(horizontal = SpDesign.gutter).helpSpot(LocalQuickHelp.current, HelpSpot.MODES),
+                        )
                     }
                 }
             }
-            GlassNavigation { SpOverlayHost(overlay) }
+            SpOverlayHost(overlay)
         }
     }
 }

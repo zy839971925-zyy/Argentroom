@@ -138,8 +138,14 @@ internal fun SpTickRuler(
         onDispose { if (dragStart != null) endInteraction() }
     }
 
+    val pressure = thumbPressure(dragStart != null)
     Canvas(
         modifier
+            .controlLens(thumb = true, opacity = { if (enabled) 1f else .35f }) {
+                val lift = pressure.value
+                val h = minOf(size.height - 2.dp.toPx(), (26f + 6f * lift).dp.toPx())
+                lensBounds(center.x, size.height - h / 2 - 1.dp.toPx(), (22f + 9f * lift).dp.toPx(), h)
+            }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .pointerInput(enabled, lo, hi, anchor, unitsPerTick, resolution, spacingPx) {
                 if (!enabled) return@pointerInput
@@ -226,17 +232,6 @@ internal fun SpTickRuler(
         }
         // Edge fade: 0 -> 18% -> 82% -> 100%, as the iOS LinearGradient mask.
         drawRect(mask, blendMode = BlendMode.DstIn)
-        // Fixed pointer: 3x22 capsule at the bottom centre, with a soft accent glow.
-        val pw = 3.dp.toPx(); val ph = 22.dp.toPx()
-        drawRoundRect(
-            SpStyle.accent.copy(alpha = 0.3f * baseAlpha),
-            Offset(center - pw / 2 - 2.dp.toPx(), size.height - ph - 2.dp.toPx()),
-            Size(pw + 4.dp.toPx(), ph + 2.dp.toPx()), CornerRadius(pw),
-        )
-        drawRoundRect(
-            SpStyle.accent.copy(alpha = baseAlpha), Offset(center - pw / 2, size.height - ph),
-            Size(pw, ph), CornerRadius(pw / 2),
-        )
     }
 }
 
