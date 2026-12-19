@@ -55,10 +55,38 @@ class LibRawQualification(unittest.TestCase):
             with self.assertRaisesRegex(Q.transport.EvidenceError, "expired"):
                 Q.require_unexpired(val, now)
 
+    def test_the_artifact_cannot_claim_inputs_the_producer_tree_did_not_have(self):
+        with patch.object(Q, "snapshot", return_value=self.entries):
+            Q.require_same_producer_projection(Path("."), "b" * 40, Path("."), self.inputs, self.runtime)
+        with patch.object(Q, "snapshot", return_value=[["LICENSE", "100644", "5" * 64]]):
+            with self.assertRaisesRegex(Q.transport.EvidenceError, "Git input closure"):
+                Q.require_same_producer_projection(Path("."), "b" * 40, Path("."), self.inputs, self.runtime)
+
+    def test_wall_clock_legality_is_not_reused(self):
+        import json
+        now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            legal = root / "lib/libraw/compliance"
+            legal.mkdir(parents=True)
+            (legal / "spdx-created-at.txt").write_text("2026-12-18T00:00:00Z\n")
+            (legal / "license-decision.json").write_text(json.dumps({"recorded_at": "2026-12-17T00:00:00Z"}))
+            Q.require_current_source_clock(root, now)
+            (legal / "license-decision.json").write_text(json.dumps({"recorded_at": "2026-12-20T00:00:00Z"}))
+            with self.assertRaisesRegex(Q.transport.EvidenceError, "future"):
+                Q.require_current_source_clock(root, now)
+
+    def test_unknown_or_self_hosted_runner_never_emits_reusable_proof(self):
+        with patch.dict(os.environ, {"LIBRAW_RUNNER_ENV": "self-hosted",
+                                    "ImageOS": "ubuntu24", "ImageVersion": "20261219.1",
+                                    "RUNNER_ARCH": "X64"}, clear=True):
+            with self.assertRaisesRegex(Q.transport.EvidenceError, "identified GitHub-hosted"):
+                Q.runtime_identity()
+
     def test_feature_consumers_and_untrusted_producers_are_rejected_before_receipt(self):
         with patch.dict(os.environ, {**self.branch, "GITHUB_REF": "refs/heads/ci/trial"}, clear=True), patch.object(Q.transport, "json_api") as api:
             with self.assertRaisesRegex(Q.transport.EvidenceError, "distinct reviewed main"):
-                Q.find_proof("122", self.source, self.inputs)
+                Q.find_proof("122", self.source, self.inputs, self.runtime)
             api.assert_not_called()
         upstream = {
             "id": 122, "path": ".github/workflows/release.yml", "workflow_id": 88,
@@ -76,7 +104,7 @@ class LibRawQualification(unittest.TestCase):
                 Q.transport, "json_api", side_effect=[{"id": 88}, {**upstream, **patchup}]
             ) as api:
                 with self.assertRaises(Q.transport.EvidenceError):
-                    Q.find_proof("122", self.source, self.inputs)
+                    Q.find_proof("122", self.source, self.inputs, self.runtime)
                 self.assertEqual(2, api.call_count)
 
     def test_changed_source_projection_is_not_a_cache_miss_for_unrelated_docs(self):
@@ -91,7 +119,7 @@ class LibRawQualification(unittest.TestCase):
             with self.assertRaises(Q.transport.EvidenceError):
                 Q.snapshot(root, "refs/heads/main", p / "bad")
             if subprocess.run(["git", "-C", str(root), "cat-file", "-e",
-                               f"{commit}:tools/release/libraw_qualification.py"]).returncode == 0:
+                               f"{commit}:tools/release/libraw_qualification.py"], stderr=subprocess.DEVNULL).returncode == 0:
                 files = Q.snapshot(root, commit, p / "projection")
                 self.assertGreater(len(files), 100)
                 self.assertFalse((p / "projection/.git").exists())

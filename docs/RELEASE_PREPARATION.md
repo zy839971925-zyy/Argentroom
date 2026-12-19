@@ -135,7 +135,8 @@ A separately reviewed pilot adds optional **`libraw_prepared_run_id`** to the
 prepare invocation. It accepts a cold proof only from the official `Release`
 workflow, manual dispatch on the official repository's `main`, with the
 producer commit an ancestor of the current reviewed checkout, the expected
-job successful, and an immutable unexpired artifact of that actual run and
+job successful, the producer's projected Git bytes independently rehashed
+against the current inputs, and an immutable unexpired artifact of that actual run and
 attempt. Fork/PR artifacts, unrelated workflows, missing, expired or
 mismatched evidence are never accepted. A hit does **not** mint a replacement
 reusable proof or extend its original seven-day retention. A miss executes
@@ -150,7 +151,8 @@ assertions in the app and docs, and workflow and gate/helper implementation
 bytes. The upstream archive is pinned by full SHA-256, validated again inside
 the gate, and mounted read-only. The Linux/x64 Docker Official Image manifest
 is pinned by digest, not a tag; network access is disabled inside the
-container. GitHub runner image revision, kernel, Docker client/server
+container. Receipt expiry and the historical legal-document dates are checked
+against the consumer clock on each hit attempt (including clock rollback). GitHub runner image revision, kernel, Docker client/server
 identity and host CPU feature identity are all input key components.
 The existing audit, double independent deterministic bundle/SpDX comparison
 and exact repository/source/relink verification remain required. The APK

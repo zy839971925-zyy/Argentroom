@@ -110,6 +110,7 @@ jobs:
       - name: Verify the elected route, authenticated source and deterministic bundle
         id: libraw
         env:
+          LIBRAW_RUNNER_ENV: ${{ runner.environment }}
           ACTIONS_TOKEN: ${{ github.token }}
           LIBRAW_PREPARED_RUN_ID: ${{ inputs.libraw_prepared_run_id }}
         run: |

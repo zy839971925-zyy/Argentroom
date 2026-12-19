@@ -89,7 +89,8 @@ def runtime_identity() -> dict[str, str]:
     env = os.environ
     image = f'{env.get("ImageOS", "")}-{env.get("ImageVersion", "")}'
     kernel = os.uname()
-    if (not transport.IMAGE_RE.fullmatch(image) or env.get("RUNNER_ARCH") != "X64"
+    if (env.get("LIBRAW_RUNNER_ENV") != "github-hosted" or not transport.IMAGE_RE.fullmatch(image)
+            or env.get("RUNNER_ARCH") != "X64"
             or kernel.sysname != "Linux" or kernel.machine != "x86_64"):
         raise transport.EvidenceError("no compatible identified GitHub-hosted Linux/x64 image")
     daemon = subprocess.check_output(
@@ -106,7 +107,8 @@ def runtime_identity() -> dict[str, str]:
     terms = [flags.get(key, "") for key in ("vendor_id", "cpu family", "model", "flags")]
     if not all(terms):
         raise transport.EvidenceError("unknown host CPU feature identity")
-    return {"runner_image": image, "architecture": kernel.machine, "kernel_release": kernel.release,
+    return {"runner_image": image, "runner_environment": env["LIBRAW_RUNNER_ENV"],
+            "architecture": kernel.machine, "kernel_release": kernel.release,
             "kernel_version": kernel.version, "oci_runtime": daemon, "cpu_sha256": sha(canonical(terms))}
 
 
@@ -135,7 +137,27 @@ def require_unexpired(meta: dict, now: datetime) -> None:
         raise transport.EvidenceError("expired LibRaw proof")
 
 
-def find_proof(run: str, source: str, inputs: str) -> dict:
+def require_current_source_clock(projected: Path, now: datetime) -> None:
+    """The original audit rejects future timestamps; that predicate is not cacheable."""
+    legal = projected / "lib/libraw/compliance"
+    spdx = (legal / "spdx-created-at.txt").read_text(encoding="ascii").strip()
+    decision = json.loads((legal / "license-decision.json").read_bytes())["recorded_at"]
+    for stamp in (spdx, decision):
+        instant = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        if instant > now:
+            raise transport.EvidenceError("LibRaw legal source timestamp is in the future")
+
+
+def require_same_producer_projection(
+    root: Path, producer_sha: str, scratch: Path, expected: str, runtime: dict[str, str],
+) -> None:
+    # A receipt claiming the current key is not enough: the historical workflow,
+    # gate/helper code, and legal payload bytes must themselves reproduce the key.
+    if input_identity(snapshot(root, producer_sha, scratch), runtime) != expected:
+        raise transport.EvidenceError("historical producer's Git input closure does not match")
+
+
+def find_proof(run: str, source: str, inputs: str, runtime: dict[str, str]) -> dict:
     env = os.environ
     if (env["GITHUB_REPOSITORY"] != transport.REPOSITORY or env["GITHUB_REF"] != transport.MAIN
             or env["GITHUB_EVENT_NAME"] != "workflow_dispatch" or env["GITHUB_SHA"] != source
@@ -153,6 +175,7 @@ def find_proof(run: str, source: str, inputs: str) -> dict:
             raise transport.EvidenceError("invalid LibRaw producer source")
         max_attempt = int(transport.matching_prepared_run(producer, run, producer_sha, workflow["id"]))
         subprocess.run(["git", "merge-base", "--is-ancestor", producer_sha, source], check=True)
+        require_same_producer_projection(Path.cwd(), producer_sha, p / "producer-inputs", inputs, runtime)
         for attempt in range(max_attempt, 0, -1):
             jobs = transport.json_api(f"{root}/runs/{run}/attempts/{attempt}/jobs?per_page=100", index)
             if jobs["total_count"] != len(jobs["jobs"]) or jobs["total_count"] > 100:
@@ -202,7 +225,8 @@ def run_gate(source: str, prior_run: str, out: Path) -> bool:
         print(f"LibRaw projected input SHA-256: {inputs}", flush=True)
         if prior_run:
             try:
-                result = find_proof(prior_run, source, inputs)
+                require_current_source_clock(projected, datetime.now(timezone.utc))
+                result = find_proof(prior_run, source, inputs, runtime)
                 print(f"LIBRAW_PROOF_HIT: cold run {result['run_id']} attempt {result['attempt']}", flush=True)
                 return False
             except (transport.EvidenceError, ValueError, KeyError, TypeError, OSError,
