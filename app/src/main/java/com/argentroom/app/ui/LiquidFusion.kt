@@ -1,0 +1,330 @@
+/* Argentroom — elastic studio surfaces. SPDX-License-Identifier: GPL-3.0-only */
+package com.argentroom.app.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.dp
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.SpStyle
+import com.argentroom.app.silverphase.studioEdge
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+private typealias Pill = LiquidFusionGeometry.Pill
+private typealias Neck = LiquidFusionGeometry.Neck
+
+private class LiquidPane(
+    val press: State<Float>,
+    val highlight: State<Float>?,
+) {
+    val global = mutableStateOf<Pill?>(null)
+}
+
+private class LiquidField {
+    val panes = mutableStateListOf<LiquidPane>()
+    val origin = mutableStateOf(Offset.Zero)
+}
+
+private data class LaidPane(val motion: LiquidPane, val pill: Pill)
+
+private val LocalLiquidField = staticCompositionLocalOf<LiquidField?> { null }
+
+@Composable
+internal fun hasLiquidToolbar(): Boolean = LocalLiquidField.current != null
+
+/** Use the exact original native Row when Glass is off. */
+@Composable
+internal fun LiquidToolbarRow(
+    modifier: Modifier = Modifier,
+    rowModifier: Modifier = Modifier,
+    fallbackSurface: Modifier = Modifier,
+    arrangement: Arrangement.Horizontal = Arrangement.Start,
+    alignment: Alignment.Vertical = Alignment.Top,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (LocalStudioChrome.current.glass) {
+        LiquidToolbar(modifier) { Row(rowModifier, arrangement, alignment, content) }
+    } else {
+        Row(modifier.then(rowModifier).then(fallbackSurface), arrangement, alignment, content)
+    }
+}
+
+/**
+ * One paint surface for the toolbar chrome, no additional hit region. Fusion happens
+ * strictly between explicitly registered controls. Cross-axis/layout changes do not
+ * register new gestures, and no camera/photo buffers are captured or read back.
+ *
+ * Nearby controls move together on press without moving their content or target.
+ * In opaque mode retain strong edges and solid backing; in reduced motion the
+ * entire silhouette stays at rest, and focus/press still gives immediate feedback.
+ */
+@Composable
+internal fun LiquidToolbar(
+    modifier: Modifier = Modifier,
+    vertical: Boolean = false,
+    fallbackSurface: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val chrome = LocalStudioChrome.current
+    if (!chrome.glass) {
+        Box(modifier.then(fallbackSurface), contentAlignment = contentAlignment, content = content)
+        return
+    }
+    val field = remember { LiquidField() }
+    val reduce = LocalSpReduceMotion.current
+    val opaque = chrome.opaque
+    val fill = if (opaque) Color(0xFF242426) else Color(0xED25262A)
+    val edge = if (opaque) Color(0xFFADB0B5) else Color(0x6677808B)
+    val selectedInk = SpStyle.accent
+    val draw = Modifier
+        .onGloballyPositioned {
+            field.origin.value = it.positionInRoot()
+        }
+        .drawWithCache {
+            val unit = 1.dp.toPx()
+            val ink = Brush.verticalGradient(
+                0f to Color(0x29D9E9FF), .42f to Color.Transparent, 1f to Color(0x20FFE5C9),
+            )
+            val border = Stroke(if (opaque) 1.0f * unit else .85f * unit)
+            val bodies = Path()
+            val bridge = Path()
+            val merged = Path()
+            val piece = Path()
+            val nextOutline = Path()
+            // This list and its sort are cached by layout only; a finger never changes bounds
+            // registrations or composition. Frames only advance normalized draw-space values.
+            val origin = field.origin.value
+            val panes = field.panes.mapNotNull { pane ->
+                val located = pane.global.value ?: return@mapNotNull null
+                val local = located.shifted(-origin.x, -origin.y)
+                if (!local.usable()) return@mapNotNull null
+                LaidPane(pane, if (vertical) local.transposed() else local)
+            }.sortedBy { it.pill.cx }
+            fun lift(pane: LaidPane) = if (reduce) 0f else LiquidFusionGeometry.fraction(pane.motion.press.value)
+            onDrawBehind {
+                bodies.rewind()
+                bridge.rewind()
+                var previous: Pill? = null
+                var previousPress = 0f
+                var bridged = false
+                for (pane in panes) {
+                    val press = lift(pane)
+                    val pill = if (press > 0f) pane.pill.swell(press, unit) else pane.pill
+                    val actual = if (vertical) pill.transposed() else pill
+                    val cap = RoundRect(Rect(actual.left, actual.top, actual.right, actual.bottom), CornerRadius(actual.radius))
+                    val before = previous
+                    if (before != null && before.right > pill.left) {
+                        // A same-path union with an empty path cannot reliably remove
+                        // the internal stroke at an overlap. Combine the new contour.
+                        piece.rewind()
+                        piece.addRoundRect(cap)
+                        if (nextOutline.op(bodies, piece, PathOperation.Union)) {
+                            bodies.rewind()
+                            bodies.addPath(nextOutline)
+                        } else bodies.addRoundRect(cap)
+                    } else bodies.addRoundRect(cap)
+                    if (before != null) LiquidFusionGeometry.neck(before, pill, previousPress, press, unit)?.let {
+                        bridge.addNeck(it, vertical)
+                        bridged = true
+                    }
+                    previous = pill
+                    previousPress = press
+                }
+                // Union before stroking: the fused ink/shine never draws divider lines in a neck.
+                val outline = if (bridged && merged.op(bodies, bridge, PathOperation.Union)) merged else bodies
+                drawPath(outline, fill)
+                if (!opaque) drawPath(outline, ink)
+                drawPath(outline, edge, style = border)
+                if (!opaque) drawPath(outline, studioEdge, style = border)
+                for (pane in panes) {
+                    val highlight = pane.motion.highlight?.value ?: continue
+                    if (highlight <= .001f) continue
+                    val shape = pane.pill.swell(lift(pane), unit)
+                    val pill = if (vertical) shape.transposed() else shape
+                    val w = pill.right - pill.left
+                    val h = pill.bottom - pill.top
+                    val radius = CornerRadius(pill.radius)
+                    drawRoundRect(
+                        selectedInk.copy(alpha = highlight.coerceIn(0f, 1f) * if (opaque) .28f else .20f),
+                        Offset(pill.left, pill.top), Size(w, h), radius,
+                    )
+                }
+            }
+        }
+    Box(modifier.then(draw), contentAlignment = contentAlignment) {
+        CompositionLocalProvider(LocalLiquidField provides field) { content() }
+    }
+}
+
+private fun Path.addNeck(neck: Neck, vertical: Boolean) {
+    fun move(x: Float, y: Float) { if (vertical) moveTo(y, x) else moveTo(x, y) }
+    fun line(x: Float, y: Float) { if (vertical) lineTo(y, x) else lineTo(x, y) }
+    fun cubic(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+        if (vertical) cubicTo(y1, x1, y2, x2, y3, x3) else cubicTo(x1, y1, x2, y2, x3, y3)
+    }
+    val middle = (neck.x0 + neck.x1) * .5f
+    val c = neck.curve
+    move(neck.x0, neck.top0)
+    cubic(neck.x0 + c, neck.top0, middle - c, neck.waistTop, middle, neck.waistTop)
+    cubic(middle + c, neck.waistTop, neck.x1 - c, neck.top1, neck.x1, neck.top1)
+    line(neck.x1, neck.bottom1)
+    cubic(neck.x1 - c, neck.bottom1, middle + c, neck.waistBottom, middle, neck.waistBottom)
+    cubic(middle - c, neck.waistBottom, neck.x0 + c, neck.bottom0, neck.x0, neck.bottom0)
+    close()
+}
+
+/**
+ * Observe the control's existing Compose interaction source, not another pointer handler.
+ * `face` paints a stand-alone rim only when requested; ordinary cards keep their existing paint.
+ */
+@Composable
+internal fun Modifier.liquidControl(
+    interaction: InteractionSource,
+    enabled: Boolean = true,
+    selected: Boolean? = null,
+    face: Boolean = false,
+): Modifier {
+    val chrome = LocalStudioChrome.current
+    if (!chrome.glass) return this
+    val rest = LocalSpReduceMotion.current
+    val field = LocalLiquidField.current
+    val focused = interaction.collectIsFocusedAsState()
+    val lift = rememberLiquidLift(interaction, enabled, rest)
+    val highlight = if (selected == null) null else animateFloatAsState(
+        if (selected) 1f else 0f,
+        if (rest) SpMotion.snap() else SpMotion.easeOut(170),
+        label = "liquidSelection",
+    )
+    val shown = rememberUpdatedState(enabled)
+    val positioned = if (field != null) {
+        val pane = remember(field, lift, highlight) { LiquidPane(lift, highlight) }
+        DisposableEffect(field, pane) {
+            field.panes.add(pane)
+            onDispose { field.panes.remove(pane) }
+        }
+        onGloballyPositioned {
+            // Do not use clipped bounds (e.g. while scrolling through a toolbar).
+            val width = it.size.width.toFloat()
+            val height = it.size.height.toFloat()
+            val center = it.localToRoot(Offset(width * .5f, height * .5f))
+            val p = center - Offset(width * .5f, height * .5f)
+            val inset = (minOf(it.size.width, it.size.height) * .085f).coerceAtLeast(1f)
+            pane.global.value = Pill(p.x + inset, p.y + inset, p.x + it.size.width - inset, p.y + it.size.height - inset)
+        }
+    } else this
+    val opaque = chrome.opaque
+    val rim = SpStyle.primary
+    return positioned.drawWithCache {
+        val edge = 1.dp.toPx()
+        val focusStroke = Stroke(2.dp.toPx())
+        val shoulder = Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color(0x00FFFFFF), Color(0x19FFE2C5)))
+        onDrawWithContent {
+            val compress = LiquidFusionGeometry.fraction(lift.value)
+            // For isolated buttons it is the surface that stretches, not the icon/text.
+            val inset = if (field == null && face) 3.dp.toPx() else 5.dp.toPx()
+            val w = (size.width - 2 * inset).coerceAtLeast(0f)
+            val h = (size.height - 2 * inset).coerceAtLeast(0f)
+            val grow = if (field == null && face && !rest) compress * 1.7.dp.toPx() else 0f
+            val top = Offset(inset - grow, inset - grow * .67f)
+            val dimensions = Size(w + grow * 2, h + grow * 1.34f)
+            val radius = CornerRadius(dimensions.minDimension * .5f)
+            if (field == null && face) {
+                drawRoundRect(if (opaque) Color(0xFF242426) else Color(0xED25262A), top, dimensions, radius)
+                if (!opaque) drawRoundRect(shoulder, top, dimensions, radius)
+                drawRoundRect(if (opaque) Color(0xFFADB0B5) else Color(0x70A6BAC2), top, dimensions, radius, style = Stroke(edge))
+                val selection = highlight?.value ?: 0f
+                if (selection > .001f) {
+                    drawRoundRect(SpStyle.accent.copy(alpha = selection * .20f), top, dimensions, radius)
+                }
+            }
+            if (compress > .001f && shown.value) {
+                drawRoundRect(Color.White.copy(alpha = compress * if (opaque) .12f else .105f), top, dimensions, radius)
+            }
+            drawContent()
+            if (shown.value && focused.value) drawRoundRect(rim, top, dimensions, radius, style = focusStroke)
+        }
+    }
+}
+
+
+/**
+ * A quick legitimate tap still gets a small elastic crest after release. A cancelled
+ * gesture does not make a second pulse, and its identity can never release a later press.
+ * None of these frames dispatch a click, update a recipe or survive a disposed pane.
+ */
+@Composable
+private fun rememberLiquidLift(interaction: InteractionSource, enabled: Boolean, reduce: Boolean): State<Float> {
+    val lift = remember(interaction) { Animatable(0f) }
+    LaunchedEffect(interaction, enabled, reduce) {
+        lift.snapTo(0f)
+        if (!enabled) return@LaunchedEffect
+        var contact: PressInteraction.Press? = null
+        var motion: Job? = null
+        interaction.interactions.collect { change ->
+            when (change) {
+                is PressInteraction.Press -> if (contact == null) {
+                    contact = change
+                    motion?.cancel()
+                    motion = launch {
+                        if (reduce) lift.snapTo(1f) else lift.animateTo(1f, SpMotion.easeOut(105))
+                    }
+                }
+                is PressInteraction.Release -> if (contact === change.press) {
+                    contact = null
+                    motion?.cancel()
+                    motion = launch {
+                        if (reduce) lift.snapTo(0f)
+                        else {
+                            if (lift.value < .86f) lift.animateTo(.86f, SpMotion.easeOut(55))
+                            lift.animateTo(0f, SpMotion.pressRelease(.002f))
+                        }
+                    }
+                }
+                is PressInteraction.Cancel -> if (contact === change.press) {
+                    contact = null
+                    motion?.cancel()
+                    motion = launch {
+                        if (reduce) lift.snapTo(0f) else lift.animateTo(0f, SpMotion.easeOut(90))
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+    return lift.asState()
+}
