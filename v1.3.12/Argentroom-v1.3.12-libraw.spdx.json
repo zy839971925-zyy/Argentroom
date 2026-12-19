@@ -1,0 +1,6024 @@
+{
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "creationInfo": {
+    "created": "2026-09-14T02:53:50Z",
+    "creators": [
+      "Tool: argentroom-libraw-bundle-v1"
+    ]
+  },
+  "dataLicense": "CC0-1.0",
+  "documentNamespace": "https://github.com/zy839971925-zyy/Argentroom/spdx/libraw/0.22.2/de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa/29be40072fe3b05cba3e7768e4d8cacafbc2c18e5d962a13cbba855ff0b3745d/LGPL-2.1-only/7f4faa5adf06d536cd662bbe91a5e8857625e37a9ee737d19697e8ea92cfd82f",
+  "files": [
+    {
+      "SPDXID": "SPDXRef-File-6510cb913e584f934be90fe6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9ad1a65ba84e04f3692db838e6ac3e1c99d72d49"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2939d8e152ca3ffae6981ad5ee8099445f680b4ac745313d3b871ed314bc4e7e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/.clang-format",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-15177c730e26de68e8915259",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "dcaf3f49cffa331aed19c531ebe2f1c88843675e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "87c7fe08d8a8ed66ffb07a2d651f52869d5e5e3155557430d227510b5c4d75e9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/CONTRIBUTING.md",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3c64a9a791d89120af3dc078",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1315bd6bc5680981f1428d96648454b6c3e591b9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "574c88f5dd59414cfc896293a63defbc2d525a418ed413d7ab7dcc43cf79c509"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/COPYRIGHT",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-0d3d959b685ea862effbc02a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3529be949de134bda4ed22fd9587082e9562d817"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e7593922893c92d6227a5da65ffdf92ba1cf0075d8b87068085d390e3b85f42f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Changelog.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-4b4c7388fa80205593d384fa",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "53005f9e1db3bec83017196f8e87c420503775eb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "170a7b78014b61d0c2f475482df1c1c6961ec41eabb7831597f562e7545cc72a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/dng-sdk-1_4-allow-VC5-validate.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6a0054f216f1b7131f1f1807",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b79d5612677a83c41581fe8492374a670fdfaff0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b5ec9852fbb1eb8bc091e1a71023ec1227fbbf2729a4d48952cd54598aebe105"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/dng-sdk-1_6-1_7-hide-ccVc5-definitiion.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c276bca23817602f7d3be71e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "94e40563614407c2de1848b6f738825b365c90d3"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "eb3bcacfc2cc10a5d16fa10eeb2547c808ee312a708ca321f7e1b4c7d4132bc4"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/dng-sdk-1_6-hide-ccVc5-definitiion.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ae66b5e69ee87c0b606bf3e6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "53005f9e1db3bec83017196f8e87c420503775eb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "170a7b78014b61d0c2f475482df1c1c6961ec41eabb7831597f562e7545cc72a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/dng-sdk-allow-VC5-validate.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ba7881cd2174b578e21a3177",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "944c7d62c9ac2ae94886c592cfe9a4b999b11194"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6bb37a67f7f46a5a957f6c15347397e954a448b428520f52bfa2cc409763dddd"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/gpr_read_image.cpp-dng16.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-54a71d4fdf270f0fb36a1848",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "482ed22583ba972f8223242bf31e201c65db00b6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9e09cedd9bda229461c81f34b06770eb34b914a622419ff40bc455cd159d11ce"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/gpr_read_image.cpp-dng17.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7cc577a6dbc5933a0360e3e1",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "944c7d62c9ac2ae94886c592cfe9a4b999b11194"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6bb37a67f7f46a5a957f6c15347397e954a448b428520f52bfa2cc409763dddd"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/gpr_read_image.cpp.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9c456582412319e5365c10eb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "25c66db7f98f3a4a8157dfed4ae74f583d284cc0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "32484201e2317f07b2665f9b8b285ef91ffca088e801010b92b0ef67ac2a32db"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/gpr_read_image.h-dng16.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c63e21b06417c13ae2d7c9c6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6afd05f507a03c51abda39f93233975dbfa56806"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1dc5f8b84add940efad35087fca0c61256897b6e445f1a7bf5c08214a470a3f1"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/gpr_read_image.h-dng17.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a946d52c1dafd7a8c21598d2",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "25c66db7f98f3a4a8157dfed4ae74f583d284cc0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "32484201e2317f07b2665f9b8b285ef91ffca088e801010b92b0ef67ac2a32db"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/GoPro/gpr_read_image.h.diff",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-0a4d2da9ec8f9223a24194e5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "315431471cca31db78111eee9efc506616e0d7f9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "29962e9afd73bb49ba29d93a77ba5a2ca7af8a2892f79da7a2aa111860028ca1"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/INSTALL",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-19ecd397e8820ceac0980cdb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c24b9c7ef03687bf0141f85a1b7ed81459944c3c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0e3098d2d54a12434715f6679ea408d57da5e8d613c385c58ecc6fe5d30cc81f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/LICENSE.CDDL",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e53a96c228223e2ceaacdf04",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "39a21f33cadea18adcc23bf808d7d5ea6419c8b1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "eea173a556abac0370461e57e12aab266894ea6be3874c2be05fd87871f75449"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/LICENSE.LGPL",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-28c3af209af530da278044ea",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7d7eca1688e5a1fc91c9be22f179cb034227dc99"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ae8e1347283d73c424062524fdcef00eaec2d29f4865449dc813ea51f61a176b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/LibRaw.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-acafd77b4ccbbc33dd65af07",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "85146084b46c8d33ef856a46e9f34c3eb953698f"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "48af968346153b38ebd5953430f7cd2d013c209e51bd90b1fa2d44aa17c35dc2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/LibRaw.sln",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-52fd1740e64306228978591a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2c51ed0e7159ff46e1b5e779bddb037a4aff3918"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d00767ccc91f29a0f77dc3f4f1ef24a8c530f7c8601f338f93404bf229b70f34"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Makefile.am",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b19f8aaf70cf1fa3a44493c8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "663de0e16d8f45458a1f93ed98aa88c0058e4eee"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "92cba828a29b77af4ec92afd93625c815684cb42ec7602d3f3d97e0c019bd82f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Makefile.devel.nopp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6e0ce6079b9d67afb4bf74ad",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "35f691d3d1e2d85cd80535bd143b77283faa02b8"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "202cf93ffef1291d095070122dc1f60cc23a571588750271f655c9ace4ba17e6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Makefile.devel.noppr2i",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e45cdd52609d965bd9af75e5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fa6465df186425e458ee9b13adefec3eb6bb5cb2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "bc48198be8cfab9a59bf0bbb6064e078dffc4b4c81ede8cabed1d22b3f07f72e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Makefile.dist",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-52e3df3a5bfb68a10a3d99b6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6da77265a45993ae69384979548c4ffedcacd259"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "62ad61c22827907b39f767726368557507c65b4de93ef1ce8d2e39cb9361b050"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Makefile.in",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ca0f12ad9a29d52f28d5c118",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fca5fd13fff541e5bce0eaec2cc8032dfb34e434"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a3e3422d573120b7700a316218aaa6e70cb7e6c6d837e9ba600514f0f07fefc5"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Makefile.mingw",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9a02fbaad843cf91671fa18e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c257d16b7d430f0619af3bb3b9808f9e6840708c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d98c891e54002eb71db90fd7eefe961a661e309539098b7beb373b369aaaf865"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/Makefile.msvc",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-99dfd8a9c71c6b7e922f9b54",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b109af761f21628ac074db396143a1c830134907"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "343b98888f88f1bde4ceb952fb4f6e32c598a0d2bc5ee4fca7bc566f06af56d2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/README.DNGSDK.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-adec9b6f4296113c63e0b5d8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "12e9ffd878594391de77b7cb303ea748f1203cfc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "64b7c1166c46db9822ac53c6809d4ffd52728ca1b973e24c279f2c4aae141250"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/README.GoPro.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-620b552ae051f0080dee0355",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c062db9f0d803d06c754476b5fba1cd5f3a4b346"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "46119a8c55a47cef017dd401c42f5f95ef40179d34b2098932f5a64bb422b840"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/README.RawSpeed.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-66c60f0a1076b3cd170064c2",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a38b44d4e634c3b2c8811619318c8a395b712ddf"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a11f28f25939cffc2bf2edcaf0ddc2fc865f718a54a5e6cb4dfb1bbe754ff85a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/README.cmake",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9b519e4d60832bcb2e469929",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3aefa4346200f0ab2fea20aeb226e8bcf7b728f5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a737665db77c1a78d4cdb6ef7fcd14b86986c2d9892986ad932cc5f886678355"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/README.demosaic-packs",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-60e778b7edcbefc4938c4d8e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cfcd36934062316c54adef32a0f091d4ccf8e3f7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "47d6d721c3d3cda045a2780f807a6f3400bc29911df070daa38da4f4d5448fa5"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/README.md",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-48ba63cea65e1cd20cd3dad4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a77cefad1633b151f1cc14c9604424cc08171f36"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "657e8767d54d56f00b0436e683dfcca3068bbec7e4a462a601f98ac8671ad659"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed/rawspeed.cpucount-unix.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9b64f829da3cc8146b603baf",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "33bd105a171c5a4ebe5fc2892fb5fe9af73ec16d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7db13f00fa23a7394536a79e58c0c924545a94d74700aa863e11a16a9aeba2d5"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed/rawspeed.qmake-pro-files.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-51a327265f7b7b0f880f5744",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "28e90af4fd011dca253763c2d0f22c2d52fc9d75"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3653b23a41a1b66f2ec5ce6940b583a0c43374d274e7feaa101152decbecedd6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed/rawspeed.samsung-decoder.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-dc504cc82cb50cb7f027fc5a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3f313a875656ee0f424c94e2207cd8deb3b707bc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c9bf3148395f4cae648f17f469ba7a3f8d96d0ec95d4eab76ece645d4d8f131a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed/rawspeed.uncompressed-color-dng.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-490a577f9dba820358ccf7c4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "92c2658abf795f919bcc92bab213f51f52ec4cf8"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c787937d51198788b6e20119bdcf2272d872eb04ab55336f6f99554fc1072781"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed/rawspeed.win32-dll.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-21e52b4f6f53061c1ba25f20",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d3e138754d714ab4373b459a163ff65851cba089"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7192bdbeeeb5cc0b64bd4a836c57054c9f984d395f0d59ff135d4f4e6340a1db"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed/rawspeed_xmldata.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7256b231127e854b8db13735",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7a4fc3bc62a551645bc8557de0fe7cc99c00aa50"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "94b3703f5b881d8800004565b7a07fdcfe2ec1fb6382f5828b56e56e4a3d8795"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/README.md",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7969c79c9d149361953b74ba",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d7c8d509aba670c23dfcc47830894f1ef5a898df"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "fcbebe0d0e03ee3849fab63d5f115697fc5bcda124cdf56efe1f0de00826db0a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/patches/01.CameraMeta-extensibility.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-508ec24ad50122410dd541ae",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "242e17a049687360e1930cd9cd885c7a740152cb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "865a63f2d42adfcb0728a556ca63c4822326d445f802e614e48e382aecf5cc7f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/patches/02.Makernotes-processing.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-808d7d04f9752bffb04fa714",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "01ba01f987250c90d0592c291468973112704cd4"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d7924108af23bcbd3a95cebdd29465b00172695f9a4bbf4a6de8f756af5394c4"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/patches/03.remove-limits-and-logging.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-f48ad0e4a58599e5bec02f29",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cc35ab6d16286fbd0ae32e6b0afaced4518a58a1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "44646383fc16c83b7c068452968b2e73c391201a0a01053a2b924cc4250ba7f1"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/patches/04.clang-cl-compatibility.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-00e316f7efa3526e73da8653",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8841df211454daff1ffb3e87e04c6d07435f2e35"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "048db1b2ed7735bfbb136a4f42ab726566ef0f31c5706899d72535cb7fe41313"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/patches/05.no-phase-one-correction.patch",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-58e99122fe00ac3b54c855b5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cf445ffe16a92279a287064e83dd0f3e6506ca26"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c14f9e2e1cf7cfd357d1863c1c7a06fdef164f3cc23d44cd6a35425e92f58226"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/rawspeed3_c_api/rawspeed3_capi.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-94dab37f42f4572b68f32c5a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "23d5c71d0b5954bc72510ac1e8629f5754ccf34a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9e5b612735e5c038311225969f8337ab7fc0c9cc99c9789783aab77e778600d2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/rawspeed3_c_api/rawspeed3_capi.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3dd9d300c5e8c6c2120ca5b0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "55dc4d310d4bdba712639714357a1546cbeb5ce5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "53efdc6f7b22d9d03e4419236b1b2582f9d118e219cb4fee9ba2efeadb29e437"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/rawspeed3_c_api/rawspeed3_capi_test.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-f63145b57d40143d868564b5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "bcb0fae022ccd520f5db7ecc679fdb64b0bb54a7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "76924c4177cc154a27a73622bfcfe5c09e593b3aa33f5c8b199e5b031fc49f6d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/RawSpeed3/rawspeed3_c_api/rsxml2c.sh",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5191e64107b7882a2c5cce69",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "defe6a3a640a0a68f9363512ea3f26e95a81359a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c3bd9626ccb137c4fab8fea7947d824e88bc9305f90875cb7d16f94669449df7"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/aclocal.m4",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-981440b6b4148aa5a1f21d40",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0453cc16f5971118aabe4ba56a6533be801adb88"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "617f33d96a789c3d201dfe109dc46212cb7a518470789085080f116a6d39987d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/output.0",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-eb51fc833d161954b862eed5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0453cc16f5971118aabe4ba56a6533be801adb88"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "617f33d96a789c3d201dfe109dc46212cb7a518470789085080f116a6d39987d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/output.1",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-39fabaab009f8006e43709e8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0453cc16f5971118aabe4ba56a6533be801adb88"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "617f33d96a789c3d201dfe109dc46212cb7a518470789085080f116a6d39987d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/output.2",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-cfff24cbbb78ddffd1a629a6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3621640b7cd33141679bf934bce9479db884a638"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d935fb6718abff39f4fed8b3d27a03f77fa3e98d84736a9ea8b9c6ed9150e990"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/output.3",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6c4054eea7003e69741af373",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ec0ca7014939add8db1c57313c6033a2bf11411c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ff7fe2c9340986e9d3d2653cbfb468aecf7618050f40faf4631cfe1bb8856a86"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/requests",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9c12b20093bb37ee2817756f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5f0d18cbc97cd4f84eb204405bb29662c15e4192"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ebe7356be65099ec4a33bab970b97a0787204808055b0f5426a5d65aae62e6a9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/traces.0",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6b772a030899ea6fada6cbd9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b305634cd69693dc15d61881581c8ce5fb8e21a1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0136f924d941ec2c8fd56305df55581c63d00cd9525406a7b00137b897d1c99e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/traces.1",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-333338a27d78d45dda17d9c8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "62948827640e18243d450d9673757fcf433d05e5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "aa8084da5b7f4b30a74cd5e54a70bdc3a7e99fc52b22f4b911ddd8da043d5b70"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/traces.2",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6d58e5f519a0c9e877a8a8aa",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "510bf78d55448b91bf84c08d43008ac697ebc59c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "fc9a80ef50051b4669b00d85f82aabae5ce3ebc92451902e0cf1161edbb7f181"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/autom4te.cache/traces.3",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1774316ddac978cb55287a0c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "71853c6197a6a7f222db0f1978c7cb232b87c5ee"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/bin/.keep_me",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-82fae5633a3923b5c3b96cef",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "61ae177484c87d3b7afea402bb7509e312a8a119"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2ab557a3171a3704ea3c0c5b7ee880ee615c4470ba517a6f4c19c8facc56a955"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/4channels.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e259a528ef79db9160d6bfed",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "62349136d2f1ee7a0fc2bbf3af035adadb97eb5e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2848beb2d25bc5ad6adc6187f9c5c4f4c61131a5900528b8cca69aac3a656e41"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/4channels.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-dc507e352448b8030cb4aca2",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "071f5f01561b085f70ab734c52bc306ccb3428f7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "273660bd774d7eee74d64f6505e80cb2ce4fd71c1c3d597e4db9ea3a2a999526"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/4channels.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a70a3688878815295f0ca101",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "69fc460f9e80a31e7bc48c0180d687d3625d0c9f"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "707dca83cef628978c2c4faf981718eb24ecc213155aa57e0e02b44497d8dd3a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/dcraw_emu.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b8233781cf79a30f8db2dafe",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5407ca3cf599478a9669de7c421dbba9c123dfee"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "448739f442e8b3f26037ad444b35e4121a2048a2ea0e797f332391f83272c3c9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/dcraw_emu.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-18eafaab6b9d0b47d12bfca0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b10fbcafd5f2710a2444dad670e7971c6f4d9547"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "486c738f660a61f543bbd052c9046667bd93aa2a5e81b0e88a563bf99185496f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/dcraw_emu.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8c48402be18802e04044150d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "920b311b2b100c089895b901c7fbcca9cbe4cc69"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "cbc36c21592914fe9aaff21f0f7f97c562bd11417ceb01c09c2640d39881bfb7"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/dcraw_half.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5d5be64964086d3aea25347f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "11b1b817f45c0b164123803cb6b285ff6592d63c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "946e6fd92b6571ba83848396e181292d10283001d39aaca390d539031d1c2497"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/dcraw_half.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-11c9e2f6ed334fe519e011ac",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "12c7bc8b1b67493a81680c065234c1e9694c4972"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d0815f9fac863c8d65f0b302a9ee8efebb72855c83a7fadca7c7bbdd007b750a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/dcraw_half.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-f67be2f3ab31d1764ca81e7b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "091057b0f465f994e605ef5afb3918c2f1eef5f5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "890ee582d4871fd4214cea8e8fec560ce165c5632f8bd0d8067c9a31283864a3"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/half_mt.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-69a39088726b240fb070eb74",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d44b2fb26ff6e6dff41d9c452b0e740e39448640"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2f53bfb4773f0a006814b48abd2b63a14b938db288f71867597734cfb6c8805d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/libraw-common-lib.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-4be9c955b6e76050a779f37a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c32da2f39a18fdca2e2cf79c9f3c71992469de9d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7056f64a3a24c583e22330851cd42d3513e267a0bbe1614b7df96feac5888b8b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/libraw-common.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-0128e50c550c67ff1ff5fce9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c5641d5c3f06ffb858604d6e8b5f08d35b489235"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "da2a2bdb4d68453b44aa9a9304830e24e80b1322cdee78437a504c60a8d4ad91"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/libraw.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6e852d130c9ac97616db3414",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "bcb071a208fb0c425bfff74c1b3c96a52a856e84"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f72d002fa42450464c9ba6e8d6b043da7f3d24915aa9204eeedf4b3236c37176"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/libraw.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-89b4286fab1946f4f83bb47b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c450bb23d8563e98201fd7866b3cbad4f74de4b7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d739a140ed98a6f7e5008cb9788046d929b9b6429d57c202ba444559bf3413be"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/libraw.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-fa86cb5a05c9a3059979a0d5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "61813b7b8a16d0ad32341074e7d0dd88262788e0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "95a9d5729a50fa9aba2fd5bdae36e8ece3bffdf19a56d5b4cc235453572b157c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/mem_image.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-99d8b50bffe355a14718236d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8276c699f8744a96c5822ef15725fd102a78d159"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8e1daca029ad29a2b96818b84ba9fe78d65f301d34aa5687a57780cf7f7fb5b6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/mem_image.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-43d9c61ee21980529ea0e853",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "398323e8e89a9feb900bbe019b835f475b99d8bc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "de65e1ae07cefc81b6d5ea8a7b11fbf698e2e3357832c3937cbfbe42d11725b9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/mem_image.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-667d2a2a0f95a3cd94d1ea32",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "00c3a77716b936c6ece3710e534bf4b1366a4afc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "756810eacff8f31232498e6aab41c6c4b731e3a04753163d6e1938a0455bb2b4"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/multirender_test.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-44dec4fe009432cbdb02b1de",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "324880064f78a1b88270f803c41661ae61a31b84"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8be33c759d2c88a318d03a5eb717db2fe9ce31e1eda4929456af399fa065e68d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/multirender_test.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3261b0782fc183f1ece33646",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0d40072e676fd45aa063179911679de89399fbde"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "33878b52c5646b23f510b60e17199bd3c26cedc24d14bc44175429ca3e7b718d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/multirender_test.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-02367ff8bcc048428de1b7fc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "322ac609c84b7617765917536c493659e18112a0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b9ae62a1d1fb3ecc1fcbc416c3a5bf7dd87069cb12fe1aeed93f6c16371ea126"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/openbayer_sample.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9999a09d933adb24bfe9fb17",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6314afe780496706003dfda4be44043a2bf87d9a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f5f903386246ca5ffb1406f9a1378d3de66910add03e7cb24e3069e959540fdf"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/openbayer_sample.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-fc54c3777c58f983fab6134b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2e04b7e859a21fbf2196f736262983d719432b69"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a8f3d380b14be7d6ca50319f3d3efdaeacfc75a205733b903b8f8e294acfe0fb"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/openbayer_sample.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a32cb1c302e29078622a2eea",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c75d03ac56300b99331247991afd3d288037481c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "23bb66e404a5a357760bc857085572d9b7af849d272dfb091c3c2c0978ee29c5"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/postprocessing_benchmark.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a3fd9e860ad5c6aa2c8a2510",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d924aa12cda97aa068cb34d890ac65a4ddc6a874"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "52cfc8b63ea807d8655cedcf9390c5629c6bf1f9032a5e45c2803151779f1dd2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/postprocessing_benchmark.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7187113804916ae68e823bee",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f74606f5f8bcd119976db11fa9aaaa2dbc7b9f0f"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e79cd5aba35d3f93c48fa75dce0cb526fd01ab044bdbaed30b6a09bc662c68c5"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/postprocessing_benchmark.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1ce1b708fbefec6b43a73ff3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "84139ad9532e325c46737a951a2363ad20fc9640"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9e071c179864b2e46b2a6b2ad25424a50e6576adb65815f0ac2370c67147d04d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/raw-identify.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9d8f0c186773791ee7635a16",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "94b57e178f1740e2e7006d55529a75dd4cc5cc3c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6494c5c7a44292e63998583a653a5b84c98a8cdddebc2b7d6c4fdf94c5b14110"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/raw-identify.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ad955c0ad6bed9e05f31dbb9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c98135efa965cdc3b28b3d2cccdd434802f496c4"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "752744706ef72c319bfc5ed15e10b3a2ae69d905aef81e98234a261be2af5239"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/raw-identify.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b401c7cc34d4cc9c42c7d4be",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d7225998be328529aa11d0bef4fc9cdd05f16163"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "530a09c8466dacc78d39056606b33afe648df61d19d4865ad5cf516e7eb3ffe8"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/rawtextdump.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8274e3222907b14024094875",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6f7ead29eb6a0010309390e4558ebddf8648e304"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "bf01e998836ca801c69d3d2b4ff1015dac2da509c795bbe4933c5b6c5568273c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/rawtextdump.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e1f2c0cee9eb2aead8a8cbf8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "43639a2e46bd256e09ae4869e86d99cbe1f257d9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e7a13e71bc26cfbc1111c2e5d06e1c90563687496ab96256725d340c83eaf72c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/rawtextdump.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5532e59f1121adbde95f6363",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d0011d3a8b8dbfe40b312de16797a51fe0cb59a7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "80802a821fe527a9a371c540dce6337db94907c4c3ba205c63576bb936dc862a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/simple_dcraw.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e7d7c48d71351709eb2d2298",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "591fe7d4c15bc2dad8c82b0a5c43d78e267f66ca"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "89e4d656b156e3b69f88e48f3c50b817a8ada8f6423a866db02bfd58035df384"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/simple_dcraw.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8780d829c8928b2b9d750471",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "711a6f7f5a3b96b8d04bd0bbdf4dae8b96ef2fa1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "81172d8c65b9b9e5d829cf7de6eea6700fd051e84c3ce58b99ad8d0401d7f3a0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/simple_dcraw.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b6e56c1a85a9b7bc06da72a1",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "edcae31d4e3ce7be6ac53977cb4c1856b892baf7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "31046baa5aa63dcb94915d2fd7f18a60e96ff75257d9f0513b73ceeb5b4037aa"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/unprocessed_raw.pro",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3ead5ad70c6e932821fcf87e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "92310c432e20354fc658280cb4f818af1d2f09fa"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c07e6c5b40852101615e06ee44c2efa5495c889141a725f7bf400939ad1e3275"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/unprocessed_raw.vcxproj",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ec260038d79ab4146eb455cc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d502ddbffe98f0ac4daf2cc92ef7d849e23bd5ba"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "fc88a9813ac5e2813a65e1b19cb3280149dcdea333c9416ceb9841910381b32b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/buildfiles/unprocessed_raw.vcxproj.filters",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-02f845c5e8345a838962df1b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b2328ef74e187e3246af4ccb6ce020d37c704973"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "92ed7feeda61ad958dc3c4cc4efd724e1414482f1cad60b74b09e0633a93dfd6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/compile",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a444d838263512353db7b3a7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e1542fa1fd8861fa0c9bf4682fee9f4cc03d7202"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7791fa2c24a0aa966399c7ae9265b1a421b442610db487a429378b7103a6bd28"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/config.guess",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d53725f0efe38b170d9c1ea7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "4c3651010064845656782fe6222322e8a1cb1888"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4431bef46ac3d3bee68f283f48d8b94caba57d2f566f8a72b61e92cbad2b8385"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/config.sub",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-33039a4d0b8bd524b35f6a90",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a3b6b232a54a535ee6864a66228196580042c829"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "04cb89c2feb8b5fbd25987458b699640754ee51e25cc24d735852ce363b771a0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/configure",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8277269692c446fbc74dc1bb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "013a75cc67c811f2447eae49a7280814c0fb51b7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2f3862154470c3e50cf83815f80f7f130747fb8565ead6d6601050a684d6f3e0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/configure.ac",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5b48fa155b26baf60965d497",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2b75758336325fe8cf81645f289891496ede0db4"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ac3ae010382a83144ff6ec1a4c368a3f16a14ea2b12751aa73ddfb548d931574"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/depcomp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e20e4685c0ba99505871012c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f6a3778312022a0edb6869675ba48a1f67e29200"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ed726b7d1c9f565fc8cb26447865d89912eddb5e7743f33ec676f21ba1a9344f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/API-C.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-133294cfd901cb8a0588750d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e7df82eb2797a1df3aeeeb96e6e15d96d5173eb9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "fd4b92057666b673738830242c55ab5548f61337e765b1ae906c37ae15938c76"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/API-CXX.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-4517c7f6647f4fbb48ae91d7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3a5dda98d81b9e8147f9e5d91731dc302a5d6035"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6d4b45719d9afd4fe16f7a149236d1dd9d0f99be30024d87d11a9dbaf11030f4"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/API-datastruct.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-99598c8a1362fa732a3d9ccf",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "68e49cad0bea0434407c4e311d3762fb61d51725"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "46a1ffccb21f3eaff924b2328f784200fe97d470f5a8f3b7faa9f335eb53ccb4"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/API-notes.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ebcb3ed0cb538e9cf597edde",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0af0e7107fdb09d5f98a81f92c6a4562edfb0225"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6e39b97435a5bffaca3b3ff38b17303e7fb69a788c84dc1af2decb3fb58e4d8e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/API-overview.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-39025095056caec73876fad2",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5361e112c8162d63a7f6107022c049cb94650dee"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8968e3fa4b674d22b60fdefae39c1dfca7bc8d01494c7d2a66f08cc870d0cd60"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/Install-LibRaw.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-41cef508417da5b9a22e300d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0f18488dd42ecbb96ffa9bf095b1c88bbaf2c175"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "51713a4bed72bdae5d42b47503510541e58c9d7fb4bd4083f95aa755479d1c27"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/Samples-LibRaw.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9c0d6b784fea3cbaf2fc2197",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "381a0c909fb1a105d6327fdb71a87a9616615681"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6168ce83b3bbfc6d55458a0d4206b90f683b6a8c940848e3d6a54f549d6cd698"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/Why-LibRaw.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e2cd9eee2992a4a7ca729887",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0e3ed8f62ca9efc7f1bf2fcf1a22d92f069495f0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "cedd8eae16a7ff15d707cf9252629be31e24d233271824bf8ea223c5da3d76fc"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/doc/index.html",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7d3042d28e5554a04f81c9df",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8d495f2e0730b0f4471cd55f14c830ba6f8d8429"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "776876b3909b096439109a4c7642eb0f9100f6ba3fb42fa93d05351e50a0a7ef"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/install-sh",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-64c307da6d9afc27f23277d3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c93e3d634dd520c367004fe12f540e4cd56af3f0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "111a87c4dc3c9b8681481aec580d122423547f097ebb949b44f286a7747832f7"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/dcraw_defs.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-518b47354c23adabf88f5102",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "188097babf9c474a8daf2ac28d14938f2c2cc68a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "bdf7f4436979f84f11fabc048c9e037adc31ba4eb5e43b0854cae42566e6cd46"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/dcraw_fileio_defs.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e995a4dfc8901f5255dfe0a3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "aafb9c23ddabd5dc86867702b1555270779a1471"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "252b22f03da4c086580153b4b9a76e3fdc31d61ee9059a2348c281022611f413"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/defines.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a6e9a371a4855611fba02cd8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "67948f89554c5cd25cf81c940e6d8fb7ad7bff3a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "73d9af47a7e5a7ec1cef6789d3924076abc4f12e88f1d4325e0c829a55479071"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/dmp_include.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-bdb65641ff92e49aa533729c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "73a14103303ec8904df61d60b91155f013266448"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "69b7a108d7abe11b52b07543452631fd5496e4e00db596c82e99f8990f93dd58"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/libraw_cameraids.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-fceedbfd54d4405dbefa79ce",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "25abb9ebf44f9290390cff9f2d6aa85226d4f0e1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d55f9749f10fefac15102cf7d29477bd61bcbac8df4f241ac6240d2886810d06"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/libraw_checked_buffer.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-dcf17808bbb9ac421c4ccd0a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b169f8567f203941a1a92268ae2d9de420f7f74e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a44523ea082a535c73a84b6f6f4c3cd47fd69018a04863d89c47c6a9f1b20dcb"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/libraw_cxx_defs.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-130db2aa1c6465957580172c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "688b4e61ce73bf0345ee975ab489a4b6004e3880"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "00dc9059fc06918ebd080265fc8be57dbfe4cf9f2c00be63352dce17fcd68dd0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/libraw_internal_funcs.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d2a2721447dabcbc7fefc01e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f791c4712d2df9035d9f767836cef1283ac501e2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "25a671e76581f8c977689c95a88d9147a9197ad8ee210c1b02c9412ac751427f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/losslessjpeg.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-23460bf8692598371e9242c6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1057bfac8e8bd262adace4f9f8c4ed0ef8e71022"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "33e4348b816008703b858ea8a69294efc161063e7c08e67f7716b3e6542615eb"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/var_defines.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-631c0e9ea1ef9ea33a973085",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "43a729767083e5e63a9787ced8f38a923bbd38da"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "dd78c16dd739b1d2fd01650153811d4d503b9d3e0ae3d5e4ba527298e6fb192d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/internal/x3f_tools.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-47419579fa629273f828b3ce",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7f765e3dc58e2e1c9d60762a605d6caf2e0bdf0f"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e7f707874a22ab91701d47603c1ac0e67e0c8fad5fb34a7b4c311c410f8ad343"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/lib/Makefile",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-275aee9b8577629a953ab9a0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3b085853ac37b38de6fedce50c4112b897c5410a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6ee2a89b7ca189e9fbf7b914d5e889c5918039e85e63367ab47e5c8f399e3033"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw.pc.in",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-231af540448d5fe01cc07d69",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3f316b01042ac752dad25f5de84ee8363a17462d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "48b3048304f42266ddb5bb5068f69427c249d574f80d8423387906d44bcae27d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw/libraw.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-58eaefacc799b2e0c2affa52",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "45bd73b7cf977d4897d56353cce5c3fe21481d22"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e070165e315ee222114a2483d55563228cf4298c902e419f73b16cb4a75a9650"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw/libraw_alloc.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-fd773bd3ed4214360d5ee69a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e5ee3a851caaa29e4455b53fa8b4c3322217ba84"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "195aa6262749196faeacce9a2884d9925c41a0cac13f2fa535bf6b759faa8a92"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw/libraw_const.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-17a69fb50ba68d468400be5d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e77495cd10e9fd5a15c2e60c6bf2bff70b6e7128"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "382a77b9d9f3c595ee4248bbe81f44a0a548c22bf9f2bccfdbc64ce95a3d2dfd"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw/libraw_datastream.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-02bd85e973c27290c13ea33b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "24c41445d320cfa2049946e381823d846633fb7c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8c8b8cf126f7a60ca0c0dfc34e0c860c2b6aa03ad9c769d4680e1e536c5dc9f8"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw/libraw_internal.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b635b9c7a8d92d8d31f8f74c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a6a76017025964cedab80ca97c4fbce540e244d7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "294f6d0c904d017d4b047fd30890e16dbd4a6b7665911b5aa1b99df7bde0aa20"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw/libraw_types.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d635edd6f4aea61fbeda94b4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8b07637fce40643d53b19fe53640a20860caa1f5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b693f77b382dc4b9920625cc30671c99f336b16ba8bd4601474cebc1e7b3d0c5"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw/libraw_version.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-2a9d0b295174fec09f8fd2f6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ccf11f1a194cc55f4c8a91c4eed9219d87ded83a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3eb5a7100526c3b4dc548d1774bcdf6962b2f5b51d56a77308368988ae22f021"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/libraw_r.pc.in",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-04c3359913f6acec8d4ebb8a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0c6302603df7a4d6767056a7b024e2a57ef4fc1e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "30712e3401deb6e6d5255c71f7bd57f374429d220cfc199ba1f2376ab42c2e35"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/ltmain.sh",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7f1a536e9675b26098ac8b26",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "93ffcad75482e0c5faf51b4aba4d6ede158a545b"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a98198173c1e465fcfd41081594e5d718aeb473bdb69183976e30016f12b9ba1"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/m4/ax_openmp.m4",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1d151edd10fef29ba37f6193",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fa21169fc5c39a64a24a303d9c3d84ef5af7a580"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4a3239a2d468e711ce9cee4035b1d4b8fd28c41aac67ca911cafac091fe1c10a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/m4/libtool.m4",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-232d4ee87f5f44d8fe8d5fc9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "022ce2532616d6b576e05f273c2d1327ceca0020"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4cc29b667909fcde7a08c984367bce1a1902c860acf8774794484a2e1adeb07b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/m4/ltoptions.m4",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d460e25d7293d94043f28b41",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ad776e2fa99799a8660b7274e14525603ee91d56"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4f022724d2703c0c318eed04e04e833b82761b0a0cc02c865d0b7c1e5b2c6aba"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/m4/ltsugar.m4",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1667faec300c3c4b0246682d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ebbc15df9865f8bb5398c5f3bacabe02aed4d524"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "40207e691ec7d3f06cedd592e50e44d7bc187b21ad791aeabdd50871b6606799"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/m4/ltversion.m4",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a72025ddf6d208dd293696b3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1af9ceb2fc90b66884c1dec160d35fbbad80fb89"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5a416905cc27c5d99ff81b61b9cf6a85c168b80178bb88f4c3eaf2e8f76c8cac"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/m4/lt~obsolete.m4",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-31771b21367cae7d456d97b3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2ac9c546717d29ead6f6c5867526fd23e0354d32"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4f17c4a66ec5b8000d44573a576f6b5d9c0c84848e8fd1286f84a52f439db4e9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/missing",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1ddc10e5015ec11248453e71",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/object/.keep_me",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-466adf08b60d465e097e013b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1fec97fef4c93562c588f7f8317ab9da3cdac012"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "087b9295b27d26210c804cc4be4d7a96ea9155c8244c8be3034f792ee1bb718a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/rsxml2c.sh",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-bc17d01f20bf5f5299f91608",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e48e33411b2875d126bd04f062b956304bebe0fb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7e8d07898ad72c98590c930dd4abce79654a21956b46f7508dd3418aca6e7df2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/4channels.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5ea94e34112b940bf57bd590",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "10b48d7d4a378c4d99069461a758ed2b78313595"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c87092e038d6924d5b911ba066073db0da81d98e3dafbb09d11a1520c16b7b16"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/Makefile",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-47ecefdcced344b339a45b9d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7d0e187b397824a10d0f9d5e454f6dbe172c5ec5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "16c923c033f1aa70c52e46a6cd7e520263ad1eb7a8896c8081276b58680756fc"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/dcraw_emu.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-677755ccd8c2ad59a0ed388e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "bcb818fd045ca4d1d2f86dfc2cf2a7e20d9ae3fb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "03847c09ef6d47fa41063b0026e60873e32eba88e2e2b7b07656efa7e1749957"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/dcraw_half.c",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a729012dcfc5505d11ec9e8d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "4743e2f64ce302cd66fab3ed3125e68e6187247b"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "248d3fbe68712be9e60e717d89c4f8a6c54ffc3206d2cac3faaddce0c6a1fec6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/half_mt.c",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-741b0e0abadf8e52fee5158e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "513cc55b40dac78819b0ebbdb48b07fe2e0a8420"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3454f016255d1575fe7a13514cd49390d3360ad8f8ca0f795bcea3ae9bbcb666"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/half_mt_win32.c",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-817cbff108ee67928329d5dc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "50e1be26b6cd9dd311529f20f44384deda4bd67b"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5518fc73752f68c6818979eb8705f5c6e453149b37eee2ec98195d4ade5e08d2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/mem_image_sample.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1ecdc2128e723c297435e92b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d0cd130ec4f65c1a055ce295adb495305000736c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4fec81ba9eb5d6ab7e8283a05c4d20a49b216477b56579ca0b6b6a94025d9b3d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/multirender_test.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-191103ad9b8e59e78f3ab428",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b03ca5b518b91aa4bd4a5df85ed970de407456af"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a744a6c3772ca9a9f8880fa7257853cdb7f1b26ea4aa0522c495cdbc5382bdf9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/openbayer_sample.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-42c8690b3233ca6ef147f354",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3222bc21a597fae4d6fbdcc3b993b7b4bfef25bf"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ba4d127d141a6c55a36ffb96d4b597602783fb4c2aaeabf7fa7316ad51c01d1c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/postprocessing_benchmark.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1d02e118620c70b54e397b2e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a74ce69a99354057f63b4f79afe392969928edba"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a1fdf30c0dfe7c1313a3570a5afcecfd8c6e99722de92a66eb72b4fa02a7aee1"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/raw-identify.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-836ab0e1a39e0b32719f6e54",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1bca9e34e6304d042534401ef95b2db9904362d1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "80601345d7b1a018d3068beaad0b81d46b4cd65fe961729e70db05ae3713d7d9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/rawtextdump.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-28740b61cce3c68d2db66c88",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "54edcd1ff582214c7a4510e7a189023ea96f7aff"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "cf931f580d0f9809e71d56c25a7bef5a2896ef05ab64c550e37f48b63bfa7fa7"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/simple_dcraw.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-f0cb8ac956cbcdff5b881a95",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "58a24541b3a04050083bf63c8c283fc4c3857048"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f13eb14e9470b3970fa4dbb1d8643910879b0861c981c523f32fe53bc5a37c83"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/samples/unprocessed_raw.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-70b91c11e9cdc09907692145",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "11d5acfebdb1b8e18721c0cccdea6b91ad1e0dc3"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "881ce9bb8f586cc6918c5cebeb7d9477c843c24613b8f163adc1b05e46aabf2a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/shlib-version.sh",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e5da15e91e42ee238ead31d9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b41b85018f8a9a8ecf1940eae7567159540c6f37"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b6eb00d29221106d8f7260487fc3ecb873a35e6fadc2735ad8bfb12d1a1d0786"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/Makefile",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3e24448044b5a1e621d3c43b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7894bc1070cf2a256c7847a0ce7d88c23a8f266a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ebaac5d26a497092a24c0479b615250a4a74097807bcfd27b2591df147fa172f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/canon_600.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1c118855722f1d2c9e2f6f3d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "27909124fbb594abef45746080b0fb60842d0f87"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6d448e2807e6b695547a5fda5f7c33752a20f38a9c70ef68b14a85f8571fc835"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/crx.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c8bcd511535385013febcad9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f44b1396d2e1b73c3c537cd3397a6ef365c31f76"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5d81b2acfffe2c51a9f5b40d7358e8d99707fa16f9364136212cfe9cd0e9e6aa"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/decoders_dcraw.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-31b09672085b6247d358b722",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3e2c5001f67368d2f6c3213aef270a754dd96c39"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6563ff7b2fcfe451a29e8ff6606da5f957953b5443a3881e41192cd35f35e2b2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/decoders_libraw.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-bc39aaeb9d0252124ee935e5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c4e8e511394f9d8c2ae57257435d88778852e9d9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6869dd2a44931915b8b598cbf0f56c47898a7e79c48ff4bbe5bf63a236f9841e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/decoders_libraw_dcrdefs.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-744f80a4649199a491c6d2a9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "095741714b7b2014b62d8615f3b3e33ef0212590"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d4b2e013772243cd30157bc4ac32e5836f8b4864e0e21819cc54d2deb728387e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/dng.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6bc407abd6adcbdd0175c724",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1ce09fe1e3f271adb90262374398b4ca2d61a300"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1717ea20467459b7a6b9581263161b24d86e65897bf062d9f8a2007c281ac192"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/fp_dng.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-97b9c91167622b22a29d5779",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9b8b2815aab919ed154bbbe7678a7a1a8650bcc5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "70155663033a535573403d2202d712fcddb7407af31300c956b95d4e2a0886ad"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/fuji_compressed.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6e7375bfba22ed69fd942373",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "caddae67716e653edcd6c8f5c400a048b0222dc6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "54d6528a5c6cf938862fabb506dacf5785a2e6b86404c7908573cb07c15de79e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/generic.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ccfedf5a9916ebec91652539",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "91c546de229021ecd8d274866c50d0be8f4dcd6a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f819457938a761344d07bf6520248f382013f490aa466fca03474de6d8e4fa3c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/kodak_decoders.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-babd0b4710e8e2582384f7a9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "451063c0752849a879bbba663bda08cc3425fdf0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9ade8633816b17242bf7ae9f3887183f357fd5739abc0b81f82270313a9eb11d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/load_mfbacks.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-553878b6eb0398a895b8b731",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2cfa85fc20955c2590bc8f2ddf546e4381b58de5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "949c39d12296f9c2885759e838def587a51527d8d73ad74c60551c2830cfbb86"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/olympus14.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-99356bcbb8c2a1ff13b6850a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a95b9fb2cd35e48aea71a701eeb2fe0893d7d9e3"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "443e82937b338244f0a4c32ae6d9beb94af6c12f8de9090b4820c2db43e475ae"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/pana8.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-4d7de9ce8e5b4ed1b400a023",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7ddc85060dedabb6e546fbfb92b8555b69dafe9e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "da85bad70142dc1f5bb7803f65f7d1c7388037d3cac417980ae4efe4954d523e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/smal.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d693b7876d8b675ea60cd524",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "eadd87e121c0c259e9b150baae19ebf214eb9fe9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "35e5077e11699ac26266258e5fc13ad9c09f416db66e8fad53f43d8103f310c3"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/sonycc.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-100af3c3d25c328f35d794df",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6cf03f3f383fc0dbe2e3985510c95a13d38b829d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6a462fdec8c2961790f2077af3016c314ac00ce3cabe33f1ea33a051c8d9f97c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/unpack.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8468d5fa1ed0c251bb4f4a8a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "4991fec16295eda065729f61e6b78c8b63693cc6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b9382b99fe8082e0711f8ad105d01e17877121ad5c43188bec3f820cbbab38f6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decoders/unpack_thumb.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b9b7621dff62c7a0b67e50b8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b5cfdd98ee6ddf6b3b605cb54ba74bf7a613a3c8"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9b33eafce1b6e84c83bb191f80ee35bf7c80258fe5c6700c3f2e37c3b14853ac"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/decompressors/losslessjpeg.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-94a5cb9e20b22597b2ecba69",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "34721ed5270ab1a8c3c441c6741c03c7232d96ec"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "234ec195d9aea3353792397a9d4563997b552926100069021260bfa473f10f05"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/demosaic/aahd_demosaic.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8d4d2eb061f5b75392aeb51f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "188cb77bbbdfc48fd8698752c33d93524bc008c2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5445b43a06543f2117cc3a0123e14c7b136cdc7fd92dc64d9af63671a66a6688"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/demosaic/ahd_demosaic.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ac57f4f2051a65bcdafe62db",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b00b5dc2d47e2c6801d18b825c6ccb90d71975af"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e02a3626c5794c40221bde1be4bd55ee0cad15c860013319969f0cbec682410f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/demosaic/dcb_demosaic.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6aa819bc28a7863031c9e2c3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cad55e66a215981ad5b0f9ab9bb587036894e5eb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6203338d108919868ee8ad4d514712dbc3e438d150b608a7d6859a32a2a7f45c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/demosaic/dht_demosaic.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-077e5b56122fcf815891c1a5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "bfc20134f54c350d1d27a5f064e2499efec60798"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "09598759f8f7c882c5ee755772f91aa4cd1bb4e0fb6763a967eac0436c0dfac1"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/demosaic/misc_demosaic.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-4ce2f2292da1c129b55b05ab",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0e1edeb14b670d12e694e0ba1a4489cbd2456d1d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "880c8679dcf9b4937cb4d6b80e076c1a07012fddcd12d46a93add0502bc6d53a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/demosaic/xtrans_demosaic.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1b953e9aabf267bc5375e29e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "eb37223fb375d0ba230f63191770537e9f359398"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0bff3a8fe78b341557fdb4395a3462cf93f5eff8cea33348f909e8f15942018b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/integration/dngsdk_glue.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-bb45b8db73e14388b2463e4e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "63bb8559b9c990f0f950f7a9f2606880805ec63a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "505264b9905f0f4d9918fe4cf68bb430efb06e8bb154d2d7b6869d82298fcf80"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/integration/rawspeed_glue.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e36aecd5d3b15ee18e5b0f7e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a8a04c6d3442e3a5cae826593e27c2f1ce29fa94"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "93227da95765cd08feb2db0e14b10c86eb73da9222c9355c1b0a145c1494b8d0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/libraw_c_api.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-df6b65816d75ad1b77c80ec5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cb894340c1363944b94ecad8e179517697f6783c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0ad116e2d96771b812bb0bb5ebfda90c4e70ef8c52ce2acd1c0ef7d302ee6aa3"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/libraw_datastream.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-722bb544229e7dae3ff58de8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "320c896b4e279701904a232830bbf72dde245a41"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "24963d7f98c7fc5fd9dd67e50be651a95e5779a6e92e53ead766bcd1af78b6f0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/adobepano.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-689dddabff1a9323c734ebbb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "47d18b0961741b25b161b4e06e2ed44c645ac7f6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5efd2fd43a4c9df74c93f06f4963e86e0ba07fca4f45781a1feeb74baca51fc2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/canon.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-03fd00dd2051dce6410da5e1",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "dece4fbe92facd9c63f00020380a86010e7bd4ef"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "837aa51751e86eac2d9084f6f889eaf38393bd668abced8fc3c0fa9e6beb8faa"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/ciff.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b8836c5ad7f1299f6cdf1086",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c78c57e35b9ffd5ec57e65e47b891399991afa40"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3a6688c29a5e65d9c524c6680645dcad287342781ab53d58270c1f2e725015ee"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/cr3_parser.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d9441aa0a82ca8e797658a75",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ff3cd37122f229fccc41d80f2cf651047081e708"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "700ef8fbcbee6c2be439a371dd7aac83ffc50ecacbfada4066c5073335899712"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/epson.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3eb74d5adc54d3796371ec9d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "45fb9b95edbf2503cd4287075f337936d9988e48"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a751dcb863eb3564c39b0c080dc23db43089f42014496bc106412cd4e4cec401"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/exif_gps.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e14935cfc563dae5c89521d2",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2b5be7d4a60768ce6cd89bfa9be8e2a618029512"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "cc7c90036716625975c25d18d9a43c02f12f91274d22c7cd76f034a94641fc74"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/fuji.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-fc16151b708d75b833cf9277",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "38f94b4247a63dc66b3bd35f10189351d7d486c4"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "02b7606d7827b733a63ea550c3bc70ac9719b811cbd8ab442f4c7f5dadbd651f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/hasselblad_model.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ad82be1489543b386e2fce0b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f941ee3aa6bd27afbe7eefd9ac3026ab65b75c3f"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "503ada5108e7d8f30113f679f7cd3bc82a0e1f5e1f0c905060d9a283b053138b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/identify.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d9cbfb94789ff7deff3da408",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b27f970ab061a0cde83bcae744a2d78ba37b3599"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8197f97fb91e84676fd76926c5e4bdfe66a1c0bd259cf7909dbc0ab92586082d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/identify_tools.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-2046d19eb8aaebf7d97587f1",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "760e333982a381ac8c646aca7dfd61c073f0ff07"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a5167f19bee9be44c6a68bc3b605a0d372835e2e8415128c3fc210763b4bfd8b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/kodak.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-650babb2736fe1cd9f20a9cf",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6f6a2d565b1c23de3c4315e5b7dec4fe6d9c56a1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ea325ec9edc0cc0f825299acb41a6f3bbec7e98343bfd18dd30bebfd4d4d9260"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/leica.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b5406311b27cf1472a4acee9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "da921b302c1d5f71b1b92e4865186f38253d4845"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "543a5e55b726d448cf9893d5b0edd17520d95ab236e4569151198ced20bdab7e"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/makernotes.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3aa4bdab29bb21a2b5447a5a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5449f1a532df328a5ac0e2b21d41713429fbcbfd"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a034a409201c87a37031647d29360214752fcd4c662b65bedf2515068e9ae469"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/mediumformat.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-841f0d1d4f5539809ea0535f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9c5c7b8d960ea75831ddedae58bdd3099b06d3cb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b0e2da67138e7ac841e143f154e090dc47ce539be1f178b116096594508facd8"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/minolta.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6dd4b68bcb82e889374ff7df",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e431f2d592f6834ab22e61512fabb1c28e1c0edc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2c6e88799eb4d437c1f064d8e4150d0cfb7b440a3e23001e75725effc4e050b9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/misc_parsers.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-4e0536139dd77669b6840924",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "fcb247d21a72955702deb8ed76d0d8c3669d2ff6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7f5b4c7ee5952ad0072aa3123d389ce0dc30ea3a074f8bc0cef0592bfe4d99e2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/nikon.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d393d60278298b42baf3cac7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d5c220683beefb94c3dfad613bdc253fd4c59c87"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1e12886c679c8941eb4f84e447ba89c7c88c31f3b2a05508fd1510939eb3fdfa"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/normalize_model.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-f06cd5e0eaa0324078a04a7d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d605f767dff06404c07479695c855a2039da0f27"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "584cbd7a3347f6235c31cbbc912457ae271256975f0cc2dbf34dff6bafe86bf9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/olympus.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-f81f5136cbaf2f8e42569b40",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "584ef197fdeb82455ba221250643e191984c97ea"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1b7d58e696ab416ab669e5a7a32ecdf5096774c3c1d5b583d5edf5b71b659ea8"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/p1.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-20ac43dd42dceffa2decddaa",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5b096bd1105a4977bd03614984c6881c92ef2db0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "70f3d2f3a9b918eb912bcf2e4c00c14350885c3d54d9a300524b879cc4c62af2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/pentax.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b0b44876e6c0792173e90b4a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2d2d9871ec426f0c0a8c1551c286dde2fadeed64"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0d858a3d60347d1b4bf394af9c714d4dbc2fb5c0a57b5b64de374f4d8efea002"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/samsung.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5c727727b3b0e5928b592372",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ff4bf600d25227607ccee318fa8496e44176e6c1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f5dad6c104f935ca885eec4c003a3eda9f62db210427777ed511635915100e4a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/sony.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-346011bd93b7992667bdd0b6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "95643987ea8fd057d6e641279951e8957d8c7945"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1c53068be92c116cd4eb1c284b16f0bf36b6c8f60cf8f04225e1e2dc3653ba7d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/metadata/tiff.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7ed6785546f014baf615eb32",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a01abd030c8a172d05bce5cf8fbd09143c263dee"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "5a6e0e52ecb187d56e6e83ac62bd08112e3b6da24d023c1e1ce293519cd7b49d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/postprocessing/aspect_ratio.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3d4961896bcfd61f4c555510",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2ce070b72dc2318d638379edda2eafaee3d856fb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6b50457c0267d3beda5155f661f05f6ad72e6e1f1d2c9013651aa068ce6db365"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/postprocessing/dcraw_process.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7854b37e0b39fad1716fa54c",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "14559650d92b9668f989cdf151b6f9b6040265c2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8555fd3f58f1936f6497175eb663cc1ec252f13091a0958d8e82116e7cea50c6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/postprocessing/mem_image.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c4363b1dbf5220817f817e06",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "232f0026dd1a93f9743d93fea68cd73b1fecb2a7"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b95e830910962b775eb10377466d7a1d53a8fa74a5bf940d0d414242e18c8bf7"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/postprocessing/postprocessing_aux.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1b56b7ac21569f9b0ad9cbc8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "24ba41cbfeafa95c15d7052b4defe0c2a9a9b78f"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "bf52e61efd827fa243b36f9ec39787c07882ee6afe677ab3b0f3476a6cb36219"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/postprocessing/postprocessing_ph.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-818c3636e5ee2bbb4a86863f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6b3056bebbe5ca9a2424dd4c374db1a92fc6eb37"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e8f9e4eba7c473eb19ab271bd149e6110fef0eb55a601e9a2db6466a20675ebf"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/postprocessing/postprocessing_utils.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-df86d6128f9ae2ceef145ac9",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c90b50249c11a8029de938b51ff2c9cdc5e9b0ed"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0638b66132946c434aacb84d93463c5f8658efd90d54df85855dbc9a720bf1b2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/postprocessing/postprocessing_utils_dcrdefs.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a82d131db563b8415b699968",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c5ad2d2fadabc54943a49ce061ce801e043544c1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f7e96dfe6d04ebb52bfde566cc5e313c3c20b2b868011b641474698ac7e757dc"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/preprocessing/ext_preprocess.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-980ab7f3ada9b2eacb9ab1c6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ebcf91cf4c12c5e60429a1401829d0b977489c1a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "fd5935603f3cc68bb7ca72162f95dac3c899f9be6bc95eddc766816903199d24"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/preprocessing/preprocessing_ph.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ae63ef0d9d92dbf311151a85",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "02b139e3c245ffa2777c25cb7bce0f3647a3ab40"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "24b5268f66fa8684aba8456e71fef3f25ffd2a8826ca9a633006bf1e5465b35f"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/preprocessing/raw2image.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c44531d92ccd2fe800f02199",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "4754b3656ef035837326bfb7a44a49c6e8a274c1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "dfb40396a6654fd45adee4410ae4b75def7278b5b3187413bb8c6f7079a82239"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/preprocessing/subtract_black.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ee33777aa663cd6aac43d6b4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ae387e3a2d51a8078cd511ea3aba564760dd3cc2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7db5ef12c6ef5b81a81f344b798701f04beee27b340675911f848b22ec611bd7"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/tables/cameralist.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7178cfc737253189b2adb907",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7a610237a81265962f329f4a6e33f2f0fe2c2b49"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "cad6b9a6661400e70de73fe0c0f9eae501ed58d98c8ecad7afae54275798609b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/tables/colorconst.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-039f99a5a4a7f3e4553aa6f8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "41fee915a7d394e09dcb4d82f8e0227382b7f6df"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "621d6a7e1a1904095d27087cf10ac7e935c6a984ec336816b79c273a8eaca768"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/tables/colordata.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c3ed877d6a4a345c6f598a69",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "cf18e63a0e1569d8de02d7b61800ad9bf5ad6f05"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "172d53844b49df0875f84c1283a285c05414341a8528e8d49966a0c81addc0f6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/tables/wblists.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-74bee76454f5375f1cc19acb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0ca5c9973072d5f3fea59376c6a21b00a8c5bdfd"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "298a82b1d71c84ba1f1d061f888be6ca7c162a43985483232152b5e152ab47e2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/curves.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5eb40ec422e87db8d51bd609",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3f1628920a5e28f989de1d11aefab13bc4d1b9de"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1c81efc0587dbf253f9ee4c43ba840c11c0872e165f3be7eb6680c8d40912148"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/decoder_info.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-1a6aed28be2047c46d1deb17",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9d5f356db75b17717b04a58099347fc05321dc83"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f245e420f1c901c547428507f9c4517d787e1f5fbce489bc0a9d46949f433af9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/init_close_utils.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e27f805207fd46c82187c41b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ca2e4734a4f9016ac915616c5b679ff5f0dbb83e"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d6178eb953ffb885fa7a25f30e8651f658394a0747a02d23cc715f2338624c0c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/open.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7d445f7a35288b51e2ef04c5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "856f2d5e55e0d11a31aa737c8ce249b865083035"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "1a581a0f1f7a43fbc0a397a2591d79b342552f955d61c3c3b0b826117bb962dd"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/phaseone_processing.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5e154673c1ab7616b8354302",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "863f1fca313b825bec18ff0d2622c43773ae1b87"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d390ba5310138cc06247174f845279a48ab3acc91c2f4c8825608978709041af"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/read_utils.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-587f0daf1d5abcce80e4d5cc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d208f787e803d3000cedc9b1669d8426743941de"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "57ba0b151c81e1277f6b505d82518366043e4150e584bd04a469d923fa714596"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/thumb_utils.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c2eb8565451dcd8e6b5ee62f",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0e6a2d2c1245dff96b31d1ee961b1bd93ffdfdfc"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "61d3fda9d20a8263bbb5b9b09a41c0c37d2729763cf4b1742fa63a784651ce73"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/utils_dcraw.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-06f751ee7a53c79e91363517",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6cb2f6e93180c815895f54a319497bc23a33e782"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a167d3a25130b963c439eabdee0e24a6c9ed1687bb74b06c528a4c47357e0009"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/utils/utils_libraw.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-ce09393eea683aa4dc4a2d71",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "482cd5fef7ed229d1c3f3e7f194b648d08a40292"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b4052e42ea8444fde9ec99eb6a21576521354cff25f1220003836495fa314c76"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/write/apply_profile.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3c54cbef038f60b0edf62ca6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ccb673f64f081740e8e88b42f3bb741032190ce2"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "27106f663b6fb6a297d0aa3497506f69b210f70fccf5cd6052433f9afdff2ad9"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/write/file_write.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-9c5e58b89435d0f370f6cad0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "74122f6f2bb86bf27b296c94d63c4c149765c542"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "830a24b827e7913f522f43b34162164fa30c392d1450ea17b985aefcba181f4c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/write/tiff_writer.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-59dd3a669d3d1e8173f24364",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1584031fbd7c0bfc19179bf7ecaa018105b84aab"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e4f8d4cd75379a3af3827d2794a03773afffa27a7356bbe0cdb841e753cb10dc"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/write/write_ph.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-82d0de3b9af5450678077f09",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "95bcdb9513437096b4b426a9332a2ff5598dccf6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "fdd74ff07c8e28a0f948ed12ade03775bd93cd7786dd64fc0a5d0e3d13daea45"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/x3f/x3f_parse_process.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5a17615f1b2d0debb5a4aad5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "21cc3faf9e19656ba7d948da835076cd6851d6e9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0b642f723dc843e3c2c80c0f09869bbf4fd1ca46e4183034becb5cdda70bdda4"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/src/x3f/x3f_utils_patched.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-b661bf1f20f61900890c0ac3",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6ce60d2b1970cbcb5aea2e3aaf8d1d3decda526d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "0ed807489c4f583a4143a957448b28ae641dd5ddd200b00d710bbb7394fbbe17"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "source/LibRaw-0.22.2/version.sh",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-bc9b2865bafa358755fa09bc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "45172264c905ca4b137f41885d61c8a60350b649"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "06e509c1efeaefae3f8f01826c535f450303988d561726ff73cdeea1f7342f1a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/compliance/relink/CMakeLists.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-7e63699f26813df3c3882912",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0203f5ba427bb3beee09dd733a7054dd44af13ba"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9ea97aec8f0feefdfee35eeec71fcde8c8dd37e5915af337545e5bdc6e6c84aa"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/compliance/relink/README.md",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5010303ce2f3eec0854beb88",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "1f0fea3782fb9ff0b7185c00ad9d7e9ac02c2c1a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "df1164b1567ed13a0feb73821b1731030f56d053e5b3e217f99d6e3082d9276d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/compliance/relink/unofficial_relink_marker.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-68fa090b2e75fab4f076eff6",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "576889ec34dd46bdec870dfa1acec17b734b2c8b"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6ec2c798ad8ec06d77c7cd29055aed7e888d4f81221e66cad385fc536aed6d6d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/CMakeLists.txt",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6ddd9af3200e5336d571f160",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "698415b51f53a92a65c02aea6aa398dc7c29fc59"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "dcc8fb44b69adbf951bbff2b5a8a28eaa3249a5a557feef07126fbf31c3269c6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/fd_read_all.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8aaf0a2010cf76df953b0fa4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "0338f5944d1a4481fb4e7f2c33b93b931e3ea139"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "512c87d686bc57b15b8f454024e088cb8c435382ed96e3b3b03680870b0c23ac"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/native_allocation_registry.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c1f939df802fd1b3e733cf94",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "50b4b451487a713811678039c9c8f8d870bdf0e5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7982985a53a8a14cad62cf6df7838b002b095cb1cc3cd324689f80bf34e553bb"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/native_allocation_registry.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-0638b90fbe23b147f2767626",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "6efff31a1432830779a860f9086502f177a3e248"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4bc2568182a77950684136dcfa6423bd809323cc5aa67460e701325d8a7cf8db"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/pread_datastream.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3ae9278b697a1b12fd1adb9b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "b3d27a9942cead619f8d39cacfed7f4f69d94997"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ad798a1a88d0ab8997e0d7927c7cae7b6cd14a2f631dbabf8c1b503156f1afb8"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_cleanup.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-848bf82767b78cf43b76a1d5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "18050a534ec86d77ec5e0114a471f74fd0f93b30"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4991e957b213a006297b0b29ca5d32e9c025268fe48976c2bca35e1ae168d64c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_decode_budget.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-f912702fd485694f5dc6559d",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5d4ddf9022a20ad4239609582bf6e17e2fc3a075"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "984076cfd486239d45591e158f1bbd3abade3f38d0d6b3f1113486bde899956c"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_decoder.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6f09edb1d2cb295166881a80",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a708e150a73d7d0d2833e74c5a1929c6ecff7901"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "78228eb03abefe0b89e0ae3f2f9b570352bbee586e15199045f31de380dff058"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_decoder.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e649417937d2d51887aafb7e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8e33e3871c40e472c0d81372f93f1283a04911f9"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "45bb399128e59812c160c0d71bbd10ff28d54f00494f19f9512959d4e46a123b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_decoder_jni.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a3bbf777aa2f588eb8236809",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "22f9d3b198ea7e0435006490da705b071856dd50"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2966001dfed7cc21e6fe8acac053207799c9fdf956e35e1de9bc09292043dc40"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_decoder_jni_safety.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a36e3e09d664e20662b90b6b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9b5aed88ab8f5c903acf8d57f71e448785af0402"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ffb40628254f895bb0f003850ec588c750a7fb58dc446242aa9de37c5b98b5b1"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_input_snapshot.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-26caf60d4e506017ff119b56",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f54fb6234da55c9370abc655888998b6b2cab7fa"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "9c47396f861ee678f1e01a2159af9aa9f53da4a5877d3b210c69d2d20f66fff2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_inset_crop.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-51ac6e6f7b31cda72ad05558",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "7360dde2edf1ba3aeae8d2519443a60f828f6e22"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8830c54a7c411be736c79e857f021c153c5c96f2b246d59d0a01fff28da43396"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_preview.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6715b72b56fcdbcc169f46bd",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "9f48ec5b35dd10f2238f5138919cda129dfef7cb"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ce445b16f106b5345590d1c57d6bdb18ff5703dc563a5e0c90f0b28a7af30cd6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_preview.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c2ee55240857bb776c4abb6b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "4a958f13e9d5918819049e9242a23c20d8156e04"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "884194395ee5c5b0cfb4119d6b61566edacfcc0cd79820f7e9ae7b92b6193fb6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_result_publication.cpp",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d6889c794899fa2f56f14f45",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f5f8138e5cf2564380f7b3561e83f0146d04bb39"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c45570d07858b1c6957ab8d3c366b3d2ea35ae4ab7e72dc8a2fe2bfc36ec69c0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/src/main/cpp/raw_result_publication.h",
+      "licenseConcluded": "NOASSERTION",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-525b9c6f4840d989c7cb1704",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3f8f7d0b5b39e51c68094a2c6ec73bb2d3ba283a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b73a81a79a918d76ffb29f5272cac877cd31e4c1c6d039fe70b32d31ccfb4de6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0001-openmp-wavelet-initialize-size.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-19aba3c341e54a7f66df016b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3fa903611da4ae8e587c578e4d2caa5ae26904d1"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "84c77a94b904944340c8921e6b8f47600fa733a30376f08207e3376b06a8e7cd"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0002-newsubfiletype-unsigned.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5c849caefce57f8b0d469797",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a1b86c7fda708044fc2c2aaed587d9877115072c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4330ad0c8ef7a996cbbb75a227c1c71c98c7f2e46986bcac98e02660bb8e4010"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0003-ljpeg-zero-category.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d35871e6eb0509a74f96709a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5bf6855bc2f7d14d3af865c6a8c62ac13f31887c"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4546199834ebeb8cbfbd2ad3613afff7a7f8e9fa8bf38be6994a5688868e2caf"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0004-bound-tiff-metadata-allocations.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-55cd1ff885dbadec8599ecbb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "419f8d9aff96d9e3720581723d67330f298c3847"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d10a59f884e652c3764e793c2a5ebcc56760c07538f1fbd6a0bdefdd760abdb0"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0005-bound-lossless-jpeg-work.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c1f42249ddbf244a4a85cefe",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d2362ae96ee69552bb362e73116aa9862482ea4d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "86221caa689460fbd04e25ef93cc3d87b7450b17b6b5843a28c4b984994ac4c2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0006-bound-dng-tile-streams.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-de8fcd38ad7282672446ee92",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a94cc91c184d6d91f8cf77402b8ee83d6a5f86c8"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "45d4735a5e725deabd414f8630db91587dac09329011d546ecd307fe329b1274"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0007-bound-sony-ljpeg-work.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-a88198b80fc7362eb15e4dc7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "01b07cd78a3fd451617a2d5cd162fc43574d6b9a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "bcbedeefb69b864ae888040b4ae31174e95dcc39e6800852acdb5d7192f3bd39"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0008-bound-ljpeg-segments.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-6bcb8e4d427847f05c7c2ccc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "995938d4692c0f462641ff2ab4b24380e662cfd5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "54bfc7b45935f23dc92fa7035236358c5c39b63ea1c82d4c626fd7d95a7d3a5a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0009-bound-ljpeg-setup-work.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-79397cf0504e4a4d84be77d5",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "ee12588bd8126774ca08311e74a80d5d6558999d"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3aaf0f17318367096e13e0c3436f095e025c6555b75a5537416fd42830c2b378"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0010-harden-hasselblad-ljpeg.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-cfcd98c57aac8a597bc5bb29",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a231460415a5e6bde8f95b10f26bba31acfff1a8"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b7a267feecd93ab98bc52f1d4f7e1d2901ca500059b01e89eee46b03077df7e6"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0011-harden-ljpeg-idct.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-582720eddfaca5240e44c450",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d7d39142759be7dcedd3d8e0d4694081299e1429"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "977105fb62a9ccfe6f49295fa79fee33c4aeb2273b90df8ffab617e95d3f7b82"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0012-harden-cr2-slice-arithmetic.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-2479f79622337213cd6273ac",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "3325fbf9edc4c6400d99ab383290d031c4b818a0"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "423eb01e16c51d72fccd8284dd063ea69dea38b0ac8aed255bea37f1875f6575"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0013-harden-canon-sraw.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-864528f70749f39b062500a1",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "5139b8d85ffa03b100c8c5c540a542b8645df758"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "613a2039f9d97ea3e0a7c915f233f1a9b5cf23134b612a73a5c1b4597b9db31a"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0014-bound-identify-ljpeg-work.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e8820ca74ec30c57a7d4c7c7",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "bdb94eb738f53dfb4e6929f21817bf35bff1a1ce"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "03947dd32d72c2e578c7d727ef5d2a74af9f7e340245e56b883f127aeafb3395"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0015-bound-fp-dng-compressed-work.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-5544fb492996cc3d02e8246b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "356014f6c89d6db816427f3d56c47bed522cfda5"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a0333dec464b105c45b1802a742e95582704efcba8c15e7f0d6871153dd93546"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0016-bound-canon-sraw-white-balance.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d081034fe7b16519c6eea32b",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8a6b3fca170a778df56c107457dd27112d02bc3a"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7ac3ae1e6c36d7f862026e5be036d1456fdf6b87b4eac3f920022c42c13c7522"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0017-make-ljpeg-idct-init-thread-safe.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-8e0a89ff9c75329834f5e3b0",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a52cdaef19c8408966405e9abbb72042a50c3655"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "994cbbb5988f66fd9331550cc99bfe1b9ddc92db20c99a32d32dcccf7bb7bc18"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0018-bound-identify-maximum-shift.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-d1d2122a544a14c19f04e899",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "8c4d30965f00fd13dc0e9b696f5b6f5e20f8e7ad"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "088744bd7d349b0fbc0eecfc7933aad3f0cac49f95e2a0d48c8896a758f740c7"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0019-bound-hasselblad-predictor-arithmetic.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-c6141365fbbb8a166bfd8dd4",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "2cf70c3a2c97d2a3524268f2caa8d51e5a015722"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b28ebf2e312a09cbf7b2b6969b289cee7b6dd74ec67ea70ee29ca531cc61bcf2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0020-bound-olympus-metadata-and-arithmetic.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-69fd92411fb42c1835f03cfb",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "d40b642c622fb381716ef59df432cc97a62fa5ee"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d528a6399ddcc9e14e07a0d76c9bc01523ce0547ff81f2b8d927908d234da36b"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0021-harden-panasonic-c8-decoder.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-75a56e78578e07dccd5221fc",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "21749824f26263441d53e69e81103abca3490c67"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "29fd07f40f82d34b1ffafd55f51e277d30ff3ecf22597c2d30dc4c45676695cf"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0022-bound-fixed-header-string-reads.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-4f3523b78e69b7b1c7e0d76a",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "a1f852fbbc1c9bd2dad0db0d74ea125597caf0c4"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3d8d2eef4f59ef665d58fede9ae780d523deb5a119c6c67ed6844ad4812edc38"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0023-record-local-modification-notices.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3020b9086e51dda669003e3e",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "f9e84c4b623719e564d259c87a3575530b4085db"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c6dbbe4707503049e601b993c5238b8e90404ff0d442d5c334c98f649f28f5c3"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0024-define-xtrans-negative-index-arithmetic.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-e3b6c98485f87357d78c8792",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "e5943b0c6cc8d4355c54f1a22308d80b425a33d6"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "895b644886247bb3853002c27aa5d56475429c05f62ec556360a036dc8f3a9a4"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0025-define-icc-s15fixed16-conversion.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-3fc69fc53ff9f26cd43c7f84",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "11771acab2c4ff6456b2ee2fda40c5cf55c334b3"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2a885e77d6a2d509a6975e8a492f70620f84426fdffd6b0c16765d0f9cd8bed2"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "relink/lib/libraw/patches/0026-harden-lossy-dng-jpeg-loader.patch",
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseInfoInFiles": [
+        "NOASSERTION"
+      ]
+    }
+  ],
+  "name": "Argentroom-LibRaw-0.22.2-compliance",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-LibRaw-Pristine",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa"
+        }
+      ],
+      "downloadLocation": "https://www.libraw.org/data/LibRaw-0.22.2.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "LGPL-2.1-only OR CDDL-1.0",
+      "name": "LibRaw pristine source archive",
+      "versionInfo": "0.22.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-LibRaw-Patched",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": true,
+      "hasFiles": [
+        "SPDXRef-File-6510cb913e584f934be90fe6",
+        "SPDXRef-File-15177c730e26de68e8915259",
+        "SPDXRef-File-3c64a9a791d89120af3dc078",
+        "SPDXRef-File-0d3d959b685ea862effbc02a",
+        "SPDXRef-File-4b4c7388fa80205593d384fa",
+        "SPDXRef-File-6a0054f216f1b7131f1f1807",
+        "SPDXRef-File-c276bca23817602f7d3be71e",
+        "SPDXRef-File-ae66b5e69ee87c0b606bf3e6",
+        "SPDXRef-File-ba7881cd2174b578e21a3177",
+        "SPDXRef-File-54a71d4fdf270f0fb36a1848",
+        "SPDXRef-File-7cc577a6dbc5933a0360e3e1",
+        "SPDXRef-File-9c456582412319e5365c10eb",
+        "SPDXRef-File-c63e21b06417c13ae2d7c9c6",
+        "SPDXRef-File-a946d52c1dafd7a8c21598d2",
+        "SPDXRef-File-0a4d2da9ec8f9223a24194e5",
+        "SPDXRef-File-19ecd397e8820ceac0980cdb",
+        "SPDXRef-File-e53a96c228223e2ceaacdf04",
+        "SPDXRef-File-28c3af209af530da278044ea",
+        "SPDXRef-File-acafd77b4ccbbc33dd65af07",
+        "SPDXRef-File-52fd1740e64306228978591a",
+        "SPDXRef-File-b19f8aaf70cf1fa3a44493c8",
+        "SPDXRef-File-6e0ce6079b9d67afb4bf74ad",
+        "SPDXRef-File-e45cdd52609d965bd9af75e5",
+        "SPDXRef-File-52e3df3a5bfb68a10a3d99b6",
+        "SPDXRef-File-ca0f12ad9a29d52f28d5c118",
+        "SPDXRef-File-9a02fbaad843cf91671fa18e",
+        "SPDXRef-File-99dfd8a9c71c6b7e922f9b54",
+        "SPDXRef-File-adec9b6f4296113c63e0b5d8",
+        "SPDXRef-File-620b552ae051f0080dee0355",
+        "SPDXRef-File-66c60f0a1076b3cd170064c2",
+        "SPDXRef-File-9b519e4d60832bcb2e469929",
+        "SPDXRef-File-60e778b7edcbefc4938c4d8e",
+        "SPDXRef-File-48ba63cea65e1cd20cd3dad4",
+        "SPDXRef-File-9b64f829da3cc8146b603baf",
+        "SPDXRef-File-51a327265f7b7b0f880f5744",
+        "SPDXRef-File-dc504cc82cb50cb7f027fc5a",
+        "SPDXRef-File-490a577f9dba820358ccf7c4",
+        "SPDXRef-File-21e52b4f6f53061c1ba25f20",
+        "SPDXRef-File-7256b231127e854b8db13735",
+        "SPDXRef-File-7969c79c9d149361953b74ba",
+        "SPDXRef-File-508ec24ad50122410dd541ae",
+        "SPDXRef-File-808d7d04f9752bffb04fa714",
+        "SPDXRef-File-f48ad0e4a58599e5bec02f29",
+        "SPDXRef-File-00e316f7efa3526e73da8653",
+        "SPDXRef-File-58e99122fe00ac3b54c855b5",
+        "SPDXRef-File-94dab37f42f4572b68f32c5a",
+        "SPDXRef-File-3dd9d300c5e8c6c2120ca5b0",
+        "SPDXRef-File-f63145b57d40143d868564b5",
+        "SPDXRef-File-5191e64107b7882a2c5cce69",
+        "SPDXRef-File-981440b6b4148aa5a1f21d40",
+        "SPDXRef-File-eb51fc833d161954b862eed5",
+        "SPDXRef-File-39fabaab009f8006e43709e8",
+        "SPDXRef-File-cfff24cbbb78ddffd1a629a6",
+        "SPDXRef-File-6c4054eea7003e69741af373",
+        "SPDXRef-File-9c12b20093bb37ee2817756f",
+        "SPDXRef-File-6b772a030899ea6fada6cbd9",
+        "SPDXRef-File-333338a27d78d45dda17d9c8",
+        "SPDXRef-File-6d58e5f519a0c9e877a8a8aa",
+        "SPDXRef-File-1774316ddac978cb55287a0c",
+        "SPDXRef-File-82fae5633a3923b5c3b96cef",
+        "SPDXRef-File-e259a528ef79db9160d6bfed",
+        "SPDXRef-File-dc507e352448b8030cb4aca2",
+        "SPDXRef-File-a70a3688878815295f0ca101",
+        "SPDXRef-File-b8233781cf79a30f8db2dafe",
+        "SPDXRef-File-18eafaab6b9d0b47d12bfca0",
+        "SPDXRef-File-8c48402be18802e04044150d",
+        "SPDXRef-File-5d5be64964086d3aea25347f",
+        "SPDXRef-File-11c9e2f6ed334fe519e011ac",
+        "SPDXRef-File-f67be2f3ab31d1764ca81e7b",
+        "SPDXRef-File-69a39088726b240fb070eb74",
+        "SPDXRef-File-4be9c955b6e76050a779f37a",
+        "SPDXRef-File-0128e50c550c67ff1ff5fce9",
+        "SPDXRef-File-6e852d130c9ac97616db3414",
+        "SPDXRef-File-89b4286fab1946f4f83bb47b",
+        "SPDXRef-File-fa86cb5a05c9a3059979a0d5",
+        "SPDXRef-File-99d8b50bffe355a14718236d",
+        "SPDXRef-File-43d9c61ee21980529ea0e853",
+        "SPDXRef-File-667d2a2a0f95a3cd94d1ea32",
+        "SPDXRef-File-44dec4fe009432cbdb02b1de",
+        "SPDXRef-File-3261b0782fc183f1ece33646",
+        "SPDXRef-File-02367ff8bcc048428de1b7fc",
+        "SPDXRef-File-9999a09d933adb24bfe9fb17",
+        "SPDXRef-File-fc54c3777c58f983fab6134b",
+        "SPDXRef-File-a32cb1c302e29078622a2eea",
+        "SPDXRef-File-a3fd9e860ad5c6aa2c8a2510",
+        "SPDXRef-File-7187113804916ae68e823bee",
+        "SPDXRef-File-1ce1b708fbefec6b43a73ff3",
+        "SPDXRef-File-9d8f0c186773791ee7635a16",
+        "SPDXRef-File-ad955c0ad6bed9e05f31dbb9",
+        "SPDXRef-File-b401c7cc34d4cc9c42c7d4be",
+        "SPDXRef-File-8274e3222907b14024094875",
+        "SPDXRef-File-e1f2c0cee9eb2aead8a8cbf8",
+        "SPDXRef-File-5532e59f1121adbde95f6363",
+        "SPDXRef-File-e7d7c48d71351709eb2d2298",
+        "SPDXRef-File-8780d829c8928b2b9d750471",
+        "SPDXRef-File-b6e56c1a85a9b7bc06da72a1",
+        "SPDXRef-File-3ead5ad70c6e932821fcf87e",
+        "SPDXRef-File-ec260038d79ab4146eb455cc",
+        "SPDXRef-File-02f845c5e8345a838962df1b",
+        "SPDXRef-File-a444d838263512353db7b3a7",
+        "SPDXRef-File-d53725f0efe38b170d9c1ea7",
+        "SPDXRef-File-33039a4d0b8bd524b35f6a90",
+        "SPDXRef-File-8277269692c446fbc74dc1bb",
+        "SPDXRef-File-5b48fa155b26baf60965d497",
+        "SPDXRef-File-e20e4685c0ba99505871012c",
+        "SPDXRef-File-133294cfd901cb8a0588750d",
+        "SPDXRef-File-4517c7f6647f4fbb48ae91d7",
+        "SPDXRef-File-99598c8a1362fa732a3d9ccf",
+        "SPDXRef-File-ebcb3ed0cb538e9cf597edde",
+        "SPDXRef-File-39025095056caec73876fad2",
+        "SPDXRef-File-41cef508417da5b9a22e300d",
+        "SPDXRef-File-9c0d6b784fea3cbaf2fc2197",
+        "SPDXRef-File-e2cd9eee2992a4a7ca729887",
+        "SPDXRef-File-7d3042d28e5554a04f81c9df",
+        "SPDXRef-File-64c307da6d9afc27f23277d3",
+        "SPDXRef-File-518b47354c23adabf88f5102",
+        "SPDXRef-File-e995a4dfc8901f5255dfe0a3",
+        "SPDXRef-File-a6e9a371a4855611fba02cd8",
+        "SPDXRef-File-bdb65641ff92e49aa533729c",
+        "SPDXRef-File-fceedbfd54d4405dbefa79ce",
+        "SPDXRef-File-dcf17808bbb9ac421c4ccd0a",
+        "SPDXRef-File-130db2aa1c6465957580172c",
+        "SPDXRef-File-d2a2721447dabcbc7fefc01e",
+        "SPDXRef-File-23460bf8692598371e9242c6",
+        "SPDXRef-File-631c0e9ea1ef9ea33a973085",
+        "SPDXRef-File-47419579fa629273f828b3ce",
+        "SPDXRef-File-275aee9b8577629a953ab9a0",
+        "SPDXRef-File-231af540448d5fe01cc07d69",
+        "SPDXRef-File-58eaefacc799b2e0c2affa52",
+        "SPDXRef-File-fd773bd3ed4214360d5ee69a",
+        "SPDXRef-File-17a69fb50ba68d468400be5d",
+        "SPDXRef-File-02bd85e973c27290c13ea33b",
+        "SPDXRef-File-b635b9c7a8d92d8d31f8f74c",
+        "SPDXRef-File-d635edd6f4aea61fbeda94b4",
+        "SPDXRef-File-2a9d0b295174fec09f8fd2f6",
+        "SPDXRef-File-04c3359913f6acec8d4ebb8a",
+        "SPDXRef-File-7f1a536e9675b26098ac8b26",
+        "SPDXRef-File-1d151edd10fef29ba37f6193",
+        "SPDXRef-File-232d4ee87f5f44d8fe8d5fc9",
+        "SPDXRef-File-d460e25d7293d94043f28b41",
+        "SPDXRef-File-1667faec300c3c4b0246682d",
+        "SPDXRef-File-a72025ddf6d208dd293696b3",
+        "SPDXRef-File-31771b21367cae7d456d97b3",
+        "SPDXRef-File-1ddc10e5015ec11248453e71",
+        "SPDXRef-File-466adf08b60d465e097e013b",
+        "SPDXRef-File-bc17d01f20bf5f5299f91608",
+        "SPDXRef-File-5ea94e34112b940bf57bd590",
+        "SPDXRef-File-47ecefdcced344b339a45b9d",
+        "SPDXRef-File-677755ccd8c2ad59a0ed388e",
+        "SPDXRef-File-a729012dcfc5505d11ec9e8d",
+        "SPDXRef-File-741b0e0abadf8e52fee5158e",
+        "SPDXRef-File-817cbff108ee67928329d5dc",
+        "SPDXRef-File-1ecdc2128e723c297435e92b",
+        "SPDXRef-File-191103ad9b8e59e78f3ab428",
+        "SPDXRef-File-42c8690b3233ca6ef147f354",
+        "SPDXRef-File-1d02e118620c70b54e397b2e",
+        "SPDXRef-File-836ab0e1a39e0b32719f6e54",
+        "SPDXRef-File-28740b61cce3c68d2db66c88",
+        "SPDXRef-File-f0cb8ac956cbcdff5b881a95",
+        "SPDXRef-File-70b91c11e9cdc09907692145",
+        "SPDXRef-File-e5da15e91e42ee238ead31d9",
+        "SPDXRef-File-3e24448044b5a1e621d3c43b",
+        "SPDXRef-File-1c118855722f1d2c9e2f6f3d",
+        "SPDXRef-File-c8bcd511535385013febcad9",
+        "SPDXRef-File-31b09672085b6247d358b722",
+        "SPDXRef-File-bc39aaeb9d0252124ee935e5",
+        "SPDXRef-File-744f80a4649199a491c6d2a9",
+        "SPDXRef-File-6bc407abd6adcbdd0175c724",
+        "SPDXRef-File-97b9c91167622b22a29d5779",
+        "SPDXRef-File-6e7375bfba22ed69fd942373",
+        "SPDXRef-File-ccfedf5a9916ebec91652539",
+        "SPDXRef-File-babd0b4710e8e2582384f7a9",
+        "SPDXRef-File-553878b6eb0398a895b8b731",
+        "SPDXRef-File-99356bcbb8c2a1ff13b6850a",
+        "SPDXRef-File-4d7de9ce8e5b4ed1b400a023",
+        "SPDXRef-File-d693b7876d8b675ea60cd524",
+        "SPDXRef-File-100af3c3d25c328f35d794df",
+        "SPDXRef-File-8468d5fa1ed0c251bb4f4a8a",
+        "SPDXRef-File-b9b7621dff62c7a0b67e50b8",
+        "SPDXRef-File-94a5cb9e20b22597b2ecba69",
+        "SPDXRef-File-8d4d2eb061f5b75392aeb51f",
+        "SPDXRef-File-ac57f4f2051a65bcdafe62db",
+        "SPDXRef-File-6aa819bc28a7863031c9e2c3",
+        "SPDXRef-File-077e5b56122fcf815891c1a5",
+        "SPDXRef-File-4ce2f2292da1c129b55b05ab",
+        "SPDXRef-File-1b953e9aabf267bc5375e29e",
+        "SPDXRef-File-bb45b8db73e14388b2463e4e",
+        "SPDXRef-File-e36aecd5d3b15ee18e5b0f7e",
+        "SPDXRef-File-df6b65816d75ad1b77c80ec5",
+        "SPDXRef-File-722bb544229e7dae3ff58de8",
+        "SPDXRef-File-689dddabff1a9323c734ebbb",
+        "SPDXRef-File-03fd00dd2051dce6410da5e1",
+        "SPDXRef-File-b8836c5ad7f1299f6cdf1086",
+        "SPDXRef-File-d9441aa0a82ca8e797658a75",
+        "SPDXRef-File-3eb74d5adc54d3796371ec9d",
+        "SPDXRef-File-e14935cfc563dae5c89521d2",
+        "SPDXRef-File-fc16151b708d75b833cf9277",
+        "SPDXRef-File-ad82be1489543b386e2fce0b",
+        "SPDXRef-File-d9cbfb94789ff7deff3da408",
+        "SPDXRef-File-2046d19eb8aaebf7d97587f1",
+        "SPDXRef-File-650babb2736fe1cd9f20a9cf",
+        "SPDXRef-File-b5406311b27cf1472a4acee9",
+        "SPDXRef-File-3aa4bdab29bb21a2b5447a5a",
+        "SPDXRef-File-841f0d1d4f5539809ea0535f",
+        "SPDXRef-File-6dd4b68bcb82e889374ff7df",
+        "SPDXRef-File-4e0536139dd77669b6840924",
+        "SPDXRef-File-d393d60278298b42baf3cac7",
+        "SPDXRef-File-f06cd5e0eaa0324078a04a7d",
+        "SPDXRef-File-f81f5136cbaf2f8e42569b40",
+        "SPDXRef-File-20ac43dd42dceffa2decddaa",
+        "SPDXRef-File-b0b44876e6c0792173e90b4a",
+        "SPDXRef-File-5c727727b3b0e5928b592372",
+        "SPDXRef-File-346011bd93b7992667bdd0b6",
+        "SPDXRef-File-7ed6785546f014baf615eb32",
+        "SPDXRef-File-3d4961896bcfd61f4c555510",
+        "SPDXRef-File-7854b37e0b39fad1716fa54c",
+        "SPDXRef-File-c4363b1dbf5220817f817e06",
+        "SPDXRef-File-1b56b7ac21569f9b0ad9cbc8",
+        "SPDXRef-File-818c3636e5ee2bbb4a86863f",
+        "SPDXRef-File-df86d6128f9ae2ceef145ac9",
+        "SPDXRef-File-a82d131db563b8415b699968",
+        "SPDXRef-File-980ab7f3ada9b2eacb9ab1c6",
+        "SPDXRef-File-ae63ef0d9d92dbf311151a85",
+        "SPDXRef-File-c44531d92ccd2fe800f02199",
+        "SPDXRef-File-ee33777aa663cd6aac43d6b4",
+        "SPDXRef-File-7178cfc737253189b2adb907",
+        "SPDXRef-File-039f99a5a4a7f3e4553aa6f8",
+        "SPDXRef-File-c3ed877d6a4a345c6f598a69",
+        "SPDXRef-File-74bee76454f5375f1cc19acb",
+        "SPDXRef-File-5eb40ec422e87db8d51bd609",
+        "SPDXRef-File-1a6aed28be2047c46d1deb17",
+        "SPDXRef-File-e27f805207fd46c82187c41b",
+        "SPDXRef-File-7d445f7a35288b51e2ef04c5",
+        "SPDXRef-File-5e154673c1ab7616b8354302",
+        "SPDXRef-File-587f0daf1d5abcce80e4d5cc",
+        "SPDXRef-File-c2eb8565451dcd8e6b5ee62f",
+        "SPDXRef-File-06f751ee7a53c79e91363517",
+        "SPDXRef-File-ce09393eea683aa4dc4a2d71",
+        "SPDXRef-File-3c54cbef038f60b0edf62ca6",
+        "SPDXRef-File-9c5e58b89435d0f370f6cad0",
+        "SPDXRef-File-59dd3a669d3d1e8173f24364",
+        "SPDXRef-File-82d0de3b9af5450678077f09",
+        "SPDXRef-File-5a17615f1b2d0debb5a4aad5",
+        "SPDXRef-File-b661bf1f20f61900890c0ac3"
+      ],
+      "licenseConcluded": "LGPL-2.1-only",
+      "licenseDeclared": "LGPL-2.1-only OR CDDL-1.0",
+      "licenseInfoFromFiles": [
+        "NOASSERTION"
+      ],
+      "name": "Argentroom patched LibRaw source",
+      "packageVerificationCode": {
+        "packageVerificationCodeValue": "144659b37b1a9c20efe74043941450ae2ae36ff9"
+      },
+      "sourceInfo": "Official archive plus 26 ordered, SHA-256-pinned Argentroom hardening patches",
+      "versionInfo": "0.22.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-sfraw-wrapper",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": true,
+      "hasFiles": [
+        "SPDXRef-File-bc9b2865bafa358755fa09bc",
+        "SPDXRef-File-7e63699f26813df3c3882912",
+        "SPDXRef-File-5010303ce2f3eec0854beb88",
+        "SPDXRef-File-68fa090b2e75fab4f076eff6",
+        "SPDXRef-File-6ddd9af3200e5336d571f160",
+        "SPDXRef-File-8aaf0a2010cf76df953b0fa4",
+        "SPDXRef-File-c1f939df802fd1b3e733cf94",
+        "SPDXRef-File-0638b90fbe23b147f2767626",
+        "SPDXRef-File-3ae9278b697a1b12fd1adb9b",
+        "SPDXRef-File-848bf82767b78cf43b76a1d5",
+        "SPDXRef-File-f912702fd485694f5dc6559d",
+        "SPDXRef-File-6f09edb1d2cb295166881a80",
+        "SPDXRef-File-e649417937d2d51887aafb7e",
+        "SPDXRef-File-a3bbf777aa2f588eb8236809",
+        "SPDXRef-File-a36e3e09d664e20662b90b6b",
+        "SPDXRef-File-26caf60d4e506017ff119b56",
+        "SPDXRef-File-51ac6e6f7b31cda72ad05558",
+        "SPDXRef-File-6715b72b56fcdbcc169f46bd",
+        "SPDXRef-File-c2ee55240857bb776c4abb6b",
+        "SPDXRef-File-d6889c794899fa2f56f14f45"
+      ],
+      "licenseConcluded": "GPL-3.0-only",
+      "licenseDeclared": "GPL-3.0-only",
+      "licenseInfoFromFiles": [
+        "NOASSERTION"
+      ],
+      "name": "Argentroom LibRaw JNI wrapper",
+      "packageVerificationCode": {
+        "packageVerificationCodeValue": "fa5aa9ebbec6ed43f4824b8fe6f9319ee779f58b"
+      },
+      "sourceInfo": "Exact bundled JNI wrapper and standalone recipient relink source files"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-libjpeg-turbo",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e23d3ebb2c6ee4d0e2a5823dbb55b614845df5ea3435c956fed5cf04041a87ad"
+        }
+      ],
+      "downloadLocation": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.4/libjpeg-turbo-3.1.4.tar.gz",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "IJG AND BSD-3-Clause AND Zlib",
+      "name": "libjpeg-turbo release archive",
+      "sourceInfo": "Unmodified upstream release, built static by lib/libraw/cmake/LibJpegTurboVendor.cmake for lossy-JPEG DNG",
+      "versionInfo": "3.1.4"
+    }
+  ],
+  "relationships": [
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Pristine",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sfraw-wrapper",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-libjpeg-turbo",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Pristine",
+      "relationshipType": "GENERATED_FROM",
+      "spdxElementId": "SPDXRef-Package-LibRaw-Patched"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "STATIC_LINK",
+      "spdxElementId": "SPDXRef-Package-sfraw-wrapper"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-libjpeg-turbo",
+      "relationshipType": "STATIC_LINK",
+      "spdxElementId": "SPDXRef-Package-sfraw-wrapper"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-525b9c6f4840d989c7cb1704"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-19aba3c341e54a7f66df016b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-5c849caefce57f8b0d469797"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-d35871e6eb0509a74f96709a"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-55cd1ff885dbadec8599ecbb"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-c1f42249ddbf244a4a85cefe"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-de8fcd38ad7282672446ee92"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-a88198b80fc7362eb15e4dc7"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-6bcb8e4d427847f05c7c2ccc"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-79397cf0504e4a4d84be77d5"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-cfcd98c57aac8a597bc5bb29"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-582720eddfaca5240e44c450"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-2479f79622337213cd6273ac"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-864528f70749f39b062500a1"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-e8820ca74ec30c57a7d4c7c7"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-5544fb492996cc3d02e8246b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-d081034fe7b16519c6eea32b"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-8e0a89ff9c75329834f5e3b0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-d1d2122a544a14c19f04e899"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-c6141365fbbb8a166bfd8dd4"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-69fd92411fb42c1835f03cfb"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-75a56e78578e07dccd5221fc"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-4f3523b78e69b7b1c7e0d76a"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-3020b9086e51dda669003e3e"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-e3b6c98485f87357d78c8792"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-LibRaw-Patched",
+      "relationshipType": "PATCH_APPLIED",
+      "spdxElementId": "SPDXRef-File-3fc69fc53ff9f26cd43c7f84"
+    }
+  ],
+  "spdxVersion": "SPDX-2.3"
+}
