@@ -32,6 +32,7 @@ internal object LiquidFusionGeometry {
 
     data class Neck(
         val x0: Float, val x1: Float, val curve: Float,
+        val rise0: Float, val rise1: Float,
         val top0: Float, val top1: Float, val waistTop: Float,
         val bottom0: Float, val bottom1: Float, val waistBottom: Float,
     )
@@ -50,25 +51,35 @@ internal object LiquidFusionGeometry {
         if (press <= .02f) return null
         val ra = a.radius
         val rb = b.radius
-        val reach = min(12f * unit, min(ra, rb) * .66f)
-        val gap = b.left - a.right
-        val u = ((reach * press - gap.coerceAtLeast(0f)) / reach).coerceIn(0f, 1f)
-        if (u <= .015f) return null
-        // A smoothstep lets the neck pinch off without a change in acceleration.
+        val reach = min(15f * unit, min(ra, rb) * .79f)
+        val gap = (b.left - a.right).coerceAtLeast(0f)
+        val start = gap / reach
+        if (press <= start) return null
+        // Weight both contact and separation. Distant neighbours only get a thin join.
+        val u = ((press - start) / (1f - .54f * start)).coerceIn(0f, 1f)
         val blend = u * u * (3f - 2f * u)
-        val inA = ra * (.13f + .24f * blend)
-        val inB = rb * (.13f + .24f * blend)
+        if (blend < .001f) return null
+        val inset = .035f + .48f * blend
+        val inA = ra * inset
+        val inB = rb * inset
         val x0 = a.right - inA
         val x1 = b.left + inB
-        if (x0 >= x1) return null // Already overlapping by more than the cap.
-        val ha = sqrt(inA * (2f * ra - inA)) * .90f
-        val hb = sqrt(inB * (2f * rb - inB)) * .90f
-        val hw = min(ha, hb) * .78f * blend
+        if (x0 >= x1) return null
+        val arcA = sqrt(inA * (2f * ra - inA))
+        val arcB = sqrt(inB * (2f * rb - inB))
+        val ha = a.height * .5f - ra + arcA
+        val hb = b.height * .5f - rb + arcB
         val mid = (a.cy + b.cy) * .5f
+        val hw = min(ra, rb) * .67f * blend
+        val curve = (x1 - x0) * .21f
+        // Match the actual circular tangent at both ends. A horizontal handle
+        // on a sloping cap produces a visible kink once the paths are united.
         return Neck(
-            x0 = x0, x1 = x1, curve = (x1 - x0) * .19f,
-            top0 = a.cy - ha, top1 = b.cy - hb, waistTop = mid - hw,
-            bottom0 = a.cy + ha, bottom1 = b.cy + hb, waistBottom = mid + hw,
+            x0, x1, curve,
+            min(curve * (ra - inA) / arcA, .88f * (ha - hw)),
+            min(curve * (rb - inB) / arcB, .88f * (hb - hw)),
+            a.cy - ha, b.cy - hb, mid - hw,
+            a.cy + ha, b.cy + hb, mid + hw,
         )
     }
 }

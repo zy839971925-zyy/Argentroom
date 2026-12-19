@@ -75,6 +75,7 @@ internal class PagePull(
 
 internal data class PullSample(
     val at: Offset, val page: Int, val commit: Boolean, val tension: Offset, val homeX: Float,
+    val leftPx: Float? = null, val badge: Boolean = true, val aimPx: Float? = null,
 )
 
 /** Screen coordinates. As the finger runs out of headroom the badge rounds

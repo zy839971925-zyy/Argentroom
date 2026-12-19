@@ -25,6 +25,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.glassPalette
 import com.argentroom.app.ui.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
@@ -205,26 +206,41 @@ internal fun BoxScope.SpMorphSurface(
     /** Nested in another surface (the material browser in the panel): once open, its rim and
      *  shadow fade out so it reads as the same panel, not a second sheet stacked on it. */
     flushWhenOpen: Boolean = false,
+    menu: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (!state.visible) return
     // State read only in draw: a moved host redraws, it never recomposes.
     var hostOffset by remember { mutableStateOf(Offset.Zero) }
     val path = remember { Path() }
+    val chrome = LocalStudioChrome.current
+    val palette = glassPalette()
+    val anchored = menu && chrome.glass && !state.reduceMotion
     // Reads progress only inside the draw / layer lambdas below.
     fun currentRect(): Pair<Rect, Float> {
         val p = state.progress.value.coerceIn(0f, 1f)
         val t = target()
         val o = state.origin ?: return t to targetRadius
         val from = o.rect.translate(-hostOffset.x, -hostOffset.y)
+        // A round bud first stretches toward the menu, then fills out sideways.
+        // Use the same curve in reverse so interrupted dismissals stay continuous.
+        if (anchored) {
+            val arc = p * (1f - p)
+            val x = p - .72f * arc
+            val y = p + .52f * arc
+            return Rect(
+                lerp(from.left, t.left, x), lerp(from.top, t.top, y),
+                lerp(from.right, t.right, x), lerp(from.bottom, t.bottom, y),
+            ) to lerp(o.radiusPx, targetRadius, p * p)
+        }
         return lerp(from, t, p) to lerp(o.radiusPx, targetRadius, p)
     }
     // Keep the inspector considerably denser than floating navigation. A bright photo
     // (e.g. a strip's white sprockets) must never lower the legibility of parameter values.
-    val chrome = LocalStudioChrome.current
     val optical = chrome.glass && !reduceTransparency && !chrome.opaque
     val fill = when {
         !chrome.glass -> MaterialTheme.colorScheme.surfaceContainerHigh
+        menu -> if (optical) palette.base.copy(alpha = .955f) else palette.solid
         optical -> SpStyle.glassFill
         else -> SpStyle.canvas
     }
@@ -262,7 +278,12 @@ internal fun BoxScope.SpMorphSurface(
                         )
                     }
                     if (optical) {
-                        drawPath(path, studioEdge, alpha = edge, style = Stroke(.85.dp.toPx()))
+                        val reflection = Brush.linearGradient(
+                            0f to Color.White.copy(alpha = .55f), .29f to palette.ink.copy(alpha = .09f),
+                            .65f to Color.Transparent, 1f to Color.White.copy(alpha = .32f),
+                            start = r.topLeft, end = r.bottomRight,
+                        )
+                        drawPath(path, reflection, alpha = edge, style = Stroke(.68.dp.toPx()))
                     } else {
                         drawPath(path, outline, alpha = edge, style = Stroke(1.dp.toPx()))
                     }
@@ -279,7 +300,17 @@ internal fun BoxScope.SpMorphSurface(
                     val pl = m.measure(Constraints.fixed(w, h))
                     layout(c.maxWidth, c.maxHeight) { pl.place(t.left.roundToInt(), t.top.roundToInt()) }
                 }
-                .graphicsLayer { alpha = if (state.reduceMotion) 1f else contentAlpha(state.progress.value.coerceIn(0f, 1f)) }
+                .graphicsLayer {
+                    val p = state.progress.value.coerceIn(0f, 1f)
+                    val visible = if (state.reduceMotion) 1f else contentAlpha(p)
+                    alpha = if (anchored) visible * visible * (3f - 2f * visible) else visible
+                    if (anchored) {
+                        val origin = state.origin
+                        val rect = target()
+                        val above = origin == null || origin.rect.center.y - hostOffset.y <= rect.center.y
+                        translationY = (if (above) -1f else 1f) * (1f - visible) * 12.dp.toPx()
+                    }
+                }
                 // While folding away the content takes no touches (they belong to what is underneath).
                 .then(if (state.isOpen) Modifier else Modifier.pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }

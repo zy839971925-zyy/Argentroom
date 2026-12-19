@@ -754,7 +754,7 @@ internal fun ConnectedToggle(
         ) {
             Text(
                 label, style = MaterialTheme.typography.labelLarge,
-                color = if (selected) com.argentroom.app.silverphase.SpStyle.accent else com.argentroom.app.silverphase.SpStyle.primary,
+                color = if (selected) glassPalette().accent else glassPalette().ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

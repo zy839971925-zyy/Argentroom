@@ -7,6 +7,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.glassPalette
 import com.argentroom.app.library.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,6 +84,7 @@ private val MENU_W = 232.dp
 /** Draws the open menu above everything in the phone editor. */
 @Composable
 internal fun BoxScope.SpOverlayHost(controller: SpOverlayController) {
+    val palette = glassPalette()
     val morph = controller.morph
     if (!morph.visible) return
     BackHandler(enabled = morph.isOpen) { controller.dismiss() }
@@ -94,26 +95,28 @@ internal fun BoxScope.SpOverlayHost(controller: SpOverlayController) {
         val hostW = with(density) { maxWidth.toPx() }
         val hostH = with(density) { maxHeight.toPx() }
         val gutter = with(density) { SpDesign.gutter.toPx() }
-        val rowPx = with(density) { ROW.toPx() }
+        val rowHeight = maxOf(ROW, 32.dp * density.fontScale + 8.dp)
+        val rowPx = with(density) { rowHeight.toPx() }
         val dividerPx = with(density) { 9.dp.toPx() }
         val items = controller.items
         val contentH = items.sumOf { (rowPx + if (it.divider) dividerPx else 0f).toDouble() }.toFloat() + with(density) { 12.dp.toPx() }
         val w = maxOf(with(density) { MENU_W.toPx() }, controller.minWidthPx).coerceAtMost(hostW - 2 * gutter)
         val anchor = morph.origin?.rect?.translate(-hostOrigin.x, -hostOrigin.y) ?: Rect(Offset(hostW / 2, hostH / 2), Size(1f, 1f))
+        val gap = with(density) { 6.dp.toPx() }
         val below = hostH - anchor.bottom - gutter
         val above = anchor.top - gutter
-        val h = minOf(contentH, maxOf(below, above) - 8f, hostH * 0.6f).coerceAtLeast(rowPx)
-        val top = if (below >= h + 8f || below >= above) anchor.bottom + 8f else anchor.top - 8f - h
+        val h = minOf(contentH, maxOf(below, above) - gap, hostH * 0.6f).coerceAtLeast(rowPx)
+        val top = if (below >= h + gap || below >= above) anchor.bottom + gap else anchor.top - gap - h
         val left = (if (anchor.center.x > hostW / 2) anchor.right - w else anchor.left).coerceIn(gutter, maxOf(gutter, hostW - gutter - w))
         val target = Rect(Offset(left, top.coerceIn(gutter, maxOf(gutter, hostH - gutter - h))), Size(w, h))
         // Scrim: a tap outside closes the menu (it never passes through, as with UIMenu).
         if (morph.isOpen) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { controller.dismiss() } })
-        SpMorphSurface(morph, { target }, with(density) { 14.dp.toPx() }) {
+        SpMorphSurface(morph, { target }, with(density) { 20.dp.toPx() }, menu = true) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
                 for (item in items) {
-                    if (item.divider) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(SpStyle.rule))
+                    if (item.divider) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(palette.ink.copy(alpha = .105f)))
                     Row(
-                        Modifier.fillMaxWidth().height(ROW)
+                        Modifier.fillMaxWidth().height(rowHeight)
                             .spPressable(enabled = item.enabled, role = Role.Button, pressedScale = 0.985f) {
                                 controller.dismiss(); item.onClick()
                             }
@@ -122,13 +125,12 @@ internal fun BoxScope.SpOverlayHost(controller: SpOverlayController) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.width(22.dp)) {
-                            if (item.checked) SpGlyphIcon(SpGlyph.CHECK, SpStyle.primary, Modifier.size(14.dp))
+                            if (item.checked) SpGlyphIcon(SpGlyph.CHECK, palette.ink, Modifier.size(14.dp))
                         }
                         Text(
-                            item.title, style = SpDesign.parameter, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (item.enabled) SpStyle.primary else SpStyle.muted,
+                            item.title, modifier = Modifier.weight(1f), style = SpDesign.parameter, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (item.enabled) palette.ink else palette.ink.copy(alpha = .38f),
                         )
-                        Spacer(Modifier.weight(1f))
                     }
                 }
             }

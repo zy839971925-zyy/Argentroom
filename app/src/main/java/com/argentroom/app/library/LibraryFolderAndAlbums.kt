@@ -21,6 +21,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -68,7 +72,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -187,7 +190,7 @@ internal fun LibraryFolderAndAlbums(
     val gallerySelecting = gallerySelection.isNotEmpty() && tab == LibraryTab.GALLERY
     val floatingDock = LocalStudioChrome.current.glass && !selecting && !gallerySelecting &&
         localConfigurationHeightDp() >= 380
-    val dockClearance = if (floatingDock) (76f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 12f).dp else 0.dp
+    val dockClearance = if (floatingDock) (82f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 12f).dp else 0.dp
     val galleryShown = { applyLibraryQuery(galleryState.entries, query) }
     BackHandler(enabled = selecting) { vm.clearSelection() }
     BackHandler(enabled = gallerySelecting) { galleryVm.clearSelection() }
@@ -358,7 +361,7 @@ internal fun LibraryFolderAndAlbums(
                         StudioIconAction(onClick = { menuOpen = true }) {
                             Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.library_save_sidecars)) },
                                 onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
@@ -371,7 +374,7 @@ internal fun LibraryFolderAndAlbums(
                         StudioIconAction(onClick = { menuOpen = true }) {
                             Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.slideshow)) },
                                 leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
@@ -418,40 +421,56 @@ internal fun LibraryFolderAndAlbums(
                                     .fillMaxWidth(),
                             )
                         }
-                        when (tab) {
-                            LibraryTab.FOLDER -> LibraryScreen(
-                                state,
-                                currentUri = currentUri,
-                                onPickPhoto = pickPhoto,
-                                onPickFile = pickFile,
-                                selection = selection,
-                                onChooseFolder = choose,
-                                onOpen = openFrame,
-                                onToggleSelected = vm::toggleSelected,
-                                query = query,
-                                onQueryChange = vm::setQuery,
-                                aspects = aspects,
-                                onSelectRange = vm::selectRange,
-                                onToggleDay = vm::toggleDay,
-                            )
-                            LibraryTab.GALLERY -> GalleryTab(
-                                vm = galleryVm,
-                                onPickPhoto = pickPhoto,
-                                onPickFile = pickFile,
-                                onAccessUnavailable = {
-                                    scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
-                                },
-                                onSlideshow = onSlideshow,
-                                query = query,
-                                onQueryChange = vm::setQuery,
-                                currentUri = currentUri,
-                                onOpen = onOpen,
-                            )
-                            LibraryTab.ALBUMS -> AlbumsTab(
-                                albums = albums,
-                                onOpenAlbum = onOpenAlbum,
-                                onNewAlbum = { newAlbumFor = emptyList() },
-                            )
+                        // Animate only the incoming pane. A second live Gallery would
+                        // retain its own permissions launcher, selection and grid work.
+                        val reduce = LocalSpReduceMotion.current
+                        val last = remember { androidx.compose.runtime.mutableStateOf(tab) }
+                        val enter = remember(tab, reduce) {
+                            Animatable(if (reduce || tab == last.value) 1f else 0f)
+                        }
+                        LaunchedEffect(enter) {
+                            last.value = tab
+                            if (enter.value < 1f) enter.animateTo(1f, SpMotion.easeOut(165))
+                        }
+                        Box(Modifier.fillMaxSize().graphicsLayer {
+                            alpha = .38f + .62f * enter.value
+                            translationY = 5.dp.toPx() * (1f - enter.value)
+                        }) {
+                            when (tab) {
+                                LibraryTab.FOLDER -> LibraryScreen(
+                                    state,
+                                    currentUri = currentUri,
+                                    onPickPhoto = pickPhoto,
+                                    onPickFile = pickFile,
+                                    selection = selection,
+                                    onChooseFolder = choose,
+                                    onOpen = openFrame,
+                                    onToggleSelected = vm::toggleSelected,
+                                    query = query,
+                                    onQueryChange = vm::setQuery,
+                                    aspects = aspects,
+                                    onSelectRange = vm::selectRange,
+                                    onToggleDay = vm::toggleDay,
+                                )
+                                LibraryTab.GALLERY -> GalleryTab(
+                                    vm = galleryVm,
+                                    onPickPhoto = pickPhoto,
+                                    onPickFile = pickFile,
+                                    onAccessUnavailable = {
+                                        scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
+                                    },
+                                    onSlideshow = onSlideshow,
+                                    query = query,
+                                    onQueryChange = vm::setQuery,
+                                    currentUri = currentUri,
+                                    onOpen = onOpen,
+                                )
+                                LibraryTab.ALBUMS -> AlbumsTab(
+                                    albums = albums,
+                                    onOpenAlbum = onOpenAlbum,
+                                    onNewAlbum = { newAlbumFor = emptyList() },
+                                )
+                            }
                         }
                     }
                 }
@@ -464,7 +483,7 @@ internal fun LibraryFolderAndAlbums(
                         modifier = Modifier.align(Alignment.BottomCenter)
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(bottom = 12.dp)
-                            .widthIn(max = 504.dp)
+                            .widthIn(max = 464.dp)
                             .spControlId("ar_library_bottom_dock"),
                         floatingDock = true,
                     )

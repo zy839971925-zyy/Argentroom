@@ -4,6 +4,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.glassPalette
 import com.argentroom.app.ui.LiquidToolbarRow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
@@ -42,12 +43,13 @@ internal class SpQuickActions(
 @Composable
 internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
     if (slots < 1) return
+    val palette = glassPalette()
     val help = LocalQuickHelp.current
     val size = SpDesign.hitSize
     val reduce = LocalSpReduceMotion.current
     val selected = actions.compareEnabled && actions.comparing
     val marker = animateColorAsState(
-        SpStyle.accent.copy(alpha = if (selected) .18f else 0f),
+        palette.accent.copy(alpha = if (selected) .18f else 0f),
         if (reduce) SpMotion.snap() else SpMotion.easeOut(180), label = "compareMarker",
     )
     LiquidToolbarRow(
@@ -60,7 +62,7 @@ internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
             val undoIcon: @Composable () -> Unit = {
                 Icon(
                     SpectraIcons.Undo, undo, modifier = Modifier.size(21.dp),
-                    tint = if (actions.canUndo) SpStyle.primary else SpStyle.muted,
+                    tint = if (actions.canUndo) palette.ink else palette.ink.copy(alpha = .38f),
                 )
             }
             // A touched crop may still be the very first edit. In that case there is no
@@ -85,7 +87,7 @@ internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
             ) {
                 Icon(
                     SpectraIcons.Redo, spS(R.string.sp_redo), modifier = Modifier.size(21.dp),
-                    tint = if (actions.canRedo) SpStyle.primary else SpStyle.muted,
+                    tint = if (actions.canRedo) palette.ink else palette.ink.copy(alpha = .38f),
                 )
             }
         }
@@ -108,9 +110,9 @@ internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
                 Icon(
                     SpectraIcons.Compare, contentDescription = null, modifier = Modifier.size(22.dp),
                     tint = when {
-                        !actions.compareEnabled -> SpStyle.muted
-                        selected -> SpStyle.accent
-                        else -> SpStyle.primary
+                        !actions.compareEnabled -> palette.ink.copy(alpha = .38f)
+                        selected -> palette.accent
+                        else -> palette.ink
                     },
                 )
             }

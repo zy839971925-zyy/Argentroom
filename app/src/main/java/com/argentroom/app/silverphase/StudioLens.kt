@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.ui.glassPalette
+import androidx.compose.ui.graphics.Color
 import kotlin.math.roundToInt
 
 /**
@@ -33,12 +35,13 @@ internal fun Modifier.studioLens(
     tension: () -> Offset = { Offset.Zero },
 ): Modifier {
     val chrome = LocalStudioChrome.current
+    val palette = glassPalette()
     val material = MaterialTheme.colorScheme.secondaryContainer
     val offset = rememberUpdatedState(positionPx)
     val fade = rememberUpdatedState(opacity)
     val growth = rememberUpdatedState(expansion)
     val force = rememberUpdatedState(tension)
-    return then(remember(segment, chrome, material) {
+    return then(remember(segment, chrome, material, palette) {
         Modifier.drawWithCache {
             val segmentWidth = segment.toPx()
             val railWidth = size.width.roundToInt()
@@ -49,13 +52,17 @@ internal fun Modifier.studioLens(
             val radius = CornerRadius(rect.minDimension * .5f)
             val rtl = layoutDirection == LayoutDirection.Rtl
             val rim = Brush.linearGradient(
-                0f to SpStyle.lensRimCool, .32f to SpStyle.lensRimMid,
-                .64f to SpStyle.lensRimFade, 1f to SpStyle.lensRimWarm, end = Offset(rect.width, rect.height),
+                0f to Color.White.copy(alpha = .68f), .24f to palette.ink.copy(alpha = .11f),
+                .66f to palette.ink.copy(alpha = .025f), 1f to Color.White.copy(alpha = .39f),
+                end = Offset(rect.width, rect.height),
             )
             val fill = Brush.verticalGradient(
-                listOf(SpStyle.lensFillTop, SpStyle.lensFillMid, SpStyle.lensFillBottom),
-                endY = h.toFloat(),
+                0f to palette.lens.copy(alpha = .91f),
+                .38f to palette.lens.copy(alpha = if (palette.light) .74f else .64f),
+                .82f to palette.lens.copy(alpha = .69f),
+                1f to palette.lens.copy(alpha = .89f), endY = h.toFloat(),
             )
+            val lip = Stroke(.65.dp.toPx())
             onDrawWithContent {
                 val alpha = fade.value().coerceIn(0f, 1f)
                 if (w == 0 || h == 0 || alpha <= 0f) {
@@ -63,25 +70,32 @@ internal fun Modifier.studioLens(
                     return@onDrawWithContent
                 }
                 val x = lensLeft(size.width, rect.width, segmentWidth, offset.value(), rtl)
-                val lift = if (chrome.glass) growth.value().coerceIn(.72f, 1.06f) else 1f
+                val lift = if (chrome.glass) growth.value().coerceIn(.72f, 1.235f) else 1f
                 val pull = force.value()
                 val horizontal = kotlin.math.abs(pull.x)
                 val vertical = kotlin.math.abs(pull.y)
-                val squeeze = horizontal * .12f - vertical * .055f
-                val stretch = vertical * .075f - horizontal * .065f
+                // Keep the optical centre under the contact. The soft rim may
+                // overhang the ends slightly, without enlarging the hit box.
+                val sx = minOf(lift + horizontal * .145f - vertical * .038f, 1f + 23.dp.toPx() / rect.width)
+                val sy = (lift + vertical * .085f - horizontal * .112f).coerceAtMost(1.255f)
+                val cx = x + rect.width * .5f
                 // Preserve target coordinates and render foreground glyphs only once.
                 val slide = pull.y * top * .32f
-                translate(x, top + slide) {
-                    scale(lift + squeeze, lift + stretch, pivot = Offset(w * .5f, h * .5f)) {
+                translate(cx - rect.width * .5f, top + slide) {
+                    scale(sx, sy, pivot = Offset(w * .5f, h * .5f)) {
                         if (!chrome.glass || chrome.opaque) {
                             drawRoundRect(
-                                if (chrome.glass) SpStyle.lensSolid else material,
+                                if (chrome.glass) palette.lens else material,
                                 size = rect, cornerRadius = radius, alpha = alpha,
                             )
                         } else {
+                            drawRoundRect(
+                                Color.Black, topLeft = Offset(0f, .85.dp.toPx()), size = rect,
+                                cornerRadius = radius, alpha = alpha * if (palette.light) .08f else .16f,
+                            )
                             drawRoundRect(fill, size = rect, cornerRadius = radius, alpha = alpha)
                             drawRoundRect(
-                                rim, size = rect, cornerRadius = radius, alpha = alpha, style = Stroke(.8.dp.toPx()),
+                                rim, size = rect, cornerRadius = radius, alpha = alpha, style = lip,
                             )
                         }
                     }

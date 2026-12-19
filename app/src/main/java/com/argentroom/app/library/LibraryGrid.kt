@@ -128,7 +128,7 @@ private sealed interface LibraryLine {
 }
 
 private val GRID_GAP = 3.dp
-private val GRID_SIDE = 4.dp
+private val GRID_SIDE = 8.dp
 private val JUSTIFIED_ROW_HEIGHT = 128.dp
 private val SQUARE_MIN_CELL = 104.dp
 
@@ -405,11 +405,11 @@ private fun LibraryDayHeader(
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)
+            .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 8.dp)
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         if (selecting) {
             TextButton(onClick = onToggleDay) {
                 Text(stringResource(if (daySelected) R.string.library_clear_day else R.string.library_select_day))

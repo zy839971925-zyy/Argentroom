@@ -41,6 +41,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -118,6 +121,9 @@ internal fun SettingsScreen(
     Column(
         Modifier
             .fillMaxSize()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
@@ -160,9 +166,9 @@ internal fun SettingsScreen(
         // --- Appearance ---
         Text(
             stringResource(R.string.studio_style),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+            modifier = Modifier.padding(start = 12.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
         )
         StudioStylePicker(state.studioStyle, { onAction(SettingsAction.SetStudioStyle(it)) })
         val material = state.studioStyle == StudioStyle.MATERIAL
@@ -183,7 +189,7 @@ internal fun SettingsScreen(
                         onCheckedChange = { onAction(SettingsAction.SetReduceTransparency(it)) },
                     )
                 }
-                if (material) add {
+                add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_theme),
                         icon = MaterialSymbols.Contrast,
@@ -581,10 +587,10 @@ private fun SettingsGroup(
 ) {
     Text(
         title,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
-            .padding(start = 16.dp, top = 24.dp, bottom = 8.dp)
+            .padding(start = 12.dp, top = 20.dp, bottom = 8.dp)
             .semantics { heading() },
     )
     if (LocalStudioChrome.current.glass) {
@@ -592,8 +598,8 @@ private fun SettingsGroup(
             Column(Modifier.fillMaxWidth()) {
                 rows.forEachIndexed { i, row ->
                     if (i > 0) androidx.compose.material3.HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f),
+                        modifier = Modifier.padding(start = 52.dp, end = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f),
                     )
                     row()
                 }
@@ -672,7 +678,7 @@ private fun NavRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIcon(icon)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.bodyLarge,
@@ -681,7 +687,7 @@ private fun NavRow(
         if (supporting != null) {
             Text(
                 supporting,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = if (supportingLive) {
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -694,13 +700,13 @@ private fun NavRow(
                 trailing,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp).size(24.dp),
+                modifier = Modifier.padding(start = 12.dp).size(20.dp),
             )
         }
     }
 }
 
-/** The 24dp leading icon of a Settings row, 16dp before the text (M3 list item). */
+/** The 22dp leading icon of a Settings row, 14dp before the text (M3 list item). */
 @Composable
 private fun RowIcon(icon: ImageVector?) {
     if (icon == null) return
@@ -708,7 +714,7 @@ private fun RowIcon(icon: ImageVector?) {
         icon,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(end = 16.dp).size(24.dp),
+        modifier = Modifier.padding(end = 14.dp).size(22.dp),
     )
 }
 
@@ -799,7 +805,7 @@ private fun SettingToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIcon(icon)
-        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(
                 note,

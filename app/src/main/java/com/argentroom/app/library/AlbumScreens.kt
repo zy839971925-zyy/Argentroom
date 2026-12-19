@@ -41,7 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -90,7 +89,7 @@ import com.argentroom.app.silverphase.spPressable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-private val ALBUM_CARD_MIN = 156.dp
+private val ALBUM_CARD_MIN = 148.dp
 private val ALBUM_CORNER = 16.dp
 
 /** A single-row Library switcher; each tab has a full 48dp hit area. */
@@ -108,8 +107,16 @@ internal fun LibraryTabs(
             LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
         ),
         current = tab,
-        modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-        labelStyle = MaterialTheme.typography.labelLarge,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = if (floatingDock) 4.dp else 6.dp),
+        labelStyle = (if (floatingDock) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+            .copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+        glyph = {
+            when (it) {
+                LibraryTab.GALLERY -> SpectraIcons.SourceImage
+                LibraryTab.ALBUMS -> SpectraIcons.Album
+                LibraryTab.FOLDER -> com.argentroom.app.ui.MaterialSymbols.FolderOpen
+            }
+        },
         pageNavigation = true,
         floatingDock = floatingDock,
         controlId = { "ar_library_tab_${it.name.lowercase(java.util.Locale.ROOT)}" },
@@ -132,13 +139,13 @@ internal fun AlbumsTab(albums: List<Album>, onOpenAlbum: (String) -> Unit, onNew
     LazyVerticalGrid(
         columns = GridCells.Adaptive(ALBUM_CARD_MIN),
         contentPadding = PaddingValues(
-            start = 12.dp,
-            end = 12.dp,
-            top = 12.dp,
+            start = 16.dp,
+            end = 16.dp,
+            top = 14.dp,
             bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp + LocalLibraryDockClearance.current,
         ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "new", span = { GridItemSpan(1) }) { NewAlbumCard(onNewAlbum) }
@@ -150,15 +157,15 @@ internal fun AlbumsTab(albums: List<Album>, onOpenAlbum: (String) -> Unit, onNew
 private fun NewAlbumCard(onClick: () -> Unit) {
     Column(
         Modifier
-            .spPressable(onClick = onClick)
-            .clip(RoundedCornerShape(ALBUM_CORNER)),
+            .spPressable(onClick = onClick),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(ALBUM_CORNER))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(ALBUM_CORNER)),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f), RoundedCornerShape(ALBUM_CORNER)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -183,7 +190,6 @@ private fun AlbumCard(album: Album, onClick: () -> Unit) {
     Column(
         Modifier
             .spPressable(onClick = onClick)
-            .clip(RoundedCornerShape(ALBUM_CORNER))
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = description
@@ -201,7 +207,7 @@ private fun AlbumCard(album: Album, onClick: () -> Unit) {
             count,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
         )
     }
 }
@@ -362,7 +368,7 @@ internal fun AlbumDetail(
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.slideshow)) },
                             leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },

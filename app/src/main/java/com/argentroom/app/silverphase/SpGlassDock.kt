@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.argentroom.app.silverphase
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+/** Reading-order centre minus half a pitch. Slot identity is only for tint, haptics and UP. */
+internal fun dockPosition(x: Float, viewport: Int, scroll: Int, pitch: Float, count: Int, rtl: Boolean): Float {
+    val reading = if (rtl) viewport - x else x
+    return (reading + scroll - pitch * .5f).coerceIn(0f, pitch * (count - 1))
+}
+
+/** Fixed rails own taps and drags. In overflow, a swipe beginning off the lens scrolls
+ * the list as usual. Holding any slot still unlocks vertical access to hidden stages. */
+@Composable
+internal fun Modifier.glassDockInput(
+    state: PageSpring, count: Int, selected: Int?, pitch: Float, overflow: Boolean,
+    scroll: () -> Int, repeatTap: Boolean = false, choose: (Int) -> Unit,
+): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val feedback = rememberSpHaptics()
+    val pick by rememberUpdatedState(choose)
+    val readScroll by rememberUpdatedState(scroll)
+    return pointerInput(state, count, selected, pitch, overflow, rtl, repeatTap) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
+            val box = size
+            val start = down.position
+            if (currentEvent.changes.size != 1 || box.width <= 0 || box.height <= 0 ||
+                !start.x.isFinite() || !start.y.isFinite() || pitch <= 0f || count < 2
+            ) return@awaitEachGesture
+            val base = readScroll()
+            fun position(x: Float) = dockPosition(x, box.width, base, pitch, count, rtl)
+            fun index(x: Float) = (position(x) / pitch + .5f).toInt().coerceIn(0, count - 1)
+            val home = index(start.x)
+            var owned = !overflow || home == selected
+            val slop = minOf(2.dp.toPx(), viewConfiguration.touchSlop)
+            val arm = maxOf(18.dp.toPx(), viewConfiguration.touchSlop * 1.7f)
+            val pull = PagePull(box, count, pitch, base, rtl, start, arm)
+            var held = false
+            var horizontal = false
+            var vertical = false
+            var tick = down.uptimeMillis
+            val deadline = tick + viewConfiguration.longPressTimeoutMillis
+            var now = tick
+            var drift = 0f
+            // Preserve an off-centre grip. Let the finger take over smoothly
+            // during the first half-pitch, rather than teleporting on touch slop.
+            val grip = if (home == selected) {
+                val center = (home + .5f) * pitch - base
+                start.x - if (rtl) box.width - center else center
+            } else 0f
+            val contact = PullSample(start, home, false, Offset.Zero, start.x, badge = false, aimPx = home * pitch)
+            if (owned) down.consume()
+            try {
+                if (owned) state.show(contact)
+                while (true) {
+                    val event = if (!held && !horizontal) {
+                        withTimeoutOrNull((deadline - now).coerceAtLeast(1L)) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                        }
+                    } else awaitPointerEvent(PointerEventPass.Initial)
+                    if (event == null) {
+                        if (size != box || readScroll() != base) break
+                        held = true
+                        owned = true
+                        state.show((state.read() ?: contact).copy(badge = true))
+                        feedback.tick(major = true)
+                        continue
+                    }
+                    val ch = event.changes.singleOrNull()
+                    if (ch == null || ch.id != down.id || ch.isConsumed || size != box ||
+                        readScroll() != base || !ch.position.x.isFinite() || !ch.position.y.isFinite()
+                    ) {
+                        if (owned) event.changes.forEach { it.consume() }
+                        break
+                    }
+                    val elapsed = (ch.uptimeMillis - now).coerceAtLeast(1L).toFloat()
+                    now = ch.uptimeMillis
+                    val p = ch.position
+                    val d = p - start
+                    val dx = abs(d.x)
+                    val dy = abs(d.y)
+                    if (!owned && (dx >= slop || dy >= slop || !ch.pressed)) break
+                    if (owned) ch.consume()
+                    if (!held && !horizontal && dy > viewConfiguration.touchSlop && dy > dx) break
+                    if ((!held || horizontal) && (p.y < -box.height * 1.5f || p.y > box.height * 2.5f)) break
+                    if (held && !horizontal && dy >= arm && dy > dx) vertical = true
+                    if (dx >= slop && (!vertical || dx >= dy)) {
+                        horizontal = true
+                        vertical = false
+                    }
+                    val next = if (vertical) {
+                        val step = pull.sample(p, size, base, true) ?: break
+                        step.copy(leftPx = step.page * pitch)
+                    } else {
+                        val finger = p.x - grip * (1f - dx * 1.65f / pitch).coerceAtLeast(0f)
+                        val left = if (horizontal) position(finger) else home * pitch
+                        val slot = if (horizontal) index(finger) else home
+                        // A short velocity component lets the shell change direction
+                        // before the drag crosses its starting point. Never filter x.
+                        val speed = (p.x - ch.previousPosition.x) * 70f / (pitch * elapsed)
+                        drift += (speed.coerceIn(-1f, 1f) - drift) * (elapsed / (elapsed + 32f))
+                        val strain = Offset(
+                            .52f * d.x / (abs(d.x) + pitch * .72f) + .48f * drift,
+                            d.y / (abs(d.y) + box.height * .85f),
+                        )
+                        if (horizontal) PullSample(p, slot, slot != home, strain, start.x, left, badge = false)
+                        else contact.copy(at = p, tension = strain, badge = held)
+                    }
+                    if (next.page != state.page && now - tick >= 55L) {
+                        feedback.tick(major = false)
+                        tick = now
+                    }
+                    state.show(next)
+                    if (!ch.pressed) {
+                        val tap = !held && !horizontal
+                        if (ch.previousPressed && (tap && (repeatTap || home != selected) ||
+                                !tap && next.page != selected && (!held || next.commit))) {
+                            feedback.select()
+                            pick(next.page)
+                        }
+                        break
+                    }
+                }
+            } finally {
+                state.show(null)
+            }
+        }
+    }
+}
+
+/** The pointer bypasses interpolation. Capture the last sample on release so settling
+ * starts at the painted position, even if UP and the last MOVE land in one frame. */
+internal class DockMotion(
+    val left: () -> Float, val strain: () -> Offset, val pressure: () -> Float,
+) {
+    // Smooth coverage with a small overlap: both neighbours light up at mid-travel.
+    fun coverage(index: Int, pitch: Float): Float {
+        val d = abs(left() / pitch.coerceAtLeast(1f) - index)
+        val u = ((.79f - d) / .38f).coerceIn(0f, 1f)
+        return u * u * (3f - 2f * u)
+    }
+}
+
+@Composable
+internal fun rememberDockMotion(state: PageSpring, target: Float, reduce: Boolean): DockMotion {
+    val active = state.page != null
+    val landing = state.landing
+    val aim = state.aim
+    val travel = remember(landing) { Animatable(landing?.sample?.leftPx ?: target) }
+    val decay = remember(landing) { Animatable(if (landing == null) 0f else 1f) }
+    val press = animateFloatAsState(
+        if (active && !reduce) 1f else 0f,
+        if (reduce) SpMotion.snap() else spring(dampingRatio = .73f, stiffness = 780f),
+        label = "dockPressure",
+    )
+    // Taps glide immediately toward the pressed slot. A drag cancels the
+    // glide and supplies its own position until UP, without spring latency.
+    LaunchedEffect(active, aim, target, reduce, travel) {
+        val destination = aim ?: if (active) return@LaunchedEffect else target
+        if (reduce) travel.snapTo(destination)
+        else travel.animateTo(destination, spring(dampingRatio = .82f, stiffness = 720f, visibilityThreshold = .35f))
+    }
+    LaunchedEffect(decay, reduce, active) {
+        if (active || reduce) decay.snapTo(0f) else if (decay.value != 0f) decay.animateTo(0f, SpMotion.pressRelease(.001f))
+    }
+    return DockMotion(
+        left = { if (reduce) target else state.read()?.leftPx ?: travel.value },
+        strain = {
+            if (reduce) Offset.Zero else state.read()?.tension ?: (landing?.sample?.tension ?: Offset.Zero) * decay.value
+        },
+        pressure = { if (reduce) 0f else press.value },
+    )
+}
+
+/** Apply the entire shell response in paint space. Neither pointer coordinates nor
+ * accessibility bounds inherit a transform. No layout/preview work on MOVE. */
+internal fun Modifier.elasticShell(motion: DockMotion?): Modifier {
+    if (motion == null) return this
+    return drawWithContent {
+        val lift = motion.pressure()
+        val strain = motion.strain()
+        val dx = strain.x * 3.5.dp.toPx()
+        val dy = (strain.y * 3f - lift * .8f) * 1.dp.toPx()
+        val sx = 1f + lift * .024f + abs(strain.x) * .012f
+        val sy = 1f + lift * .064f + abs(strain.y) * .035f - abs(strain.x) * .029f
+        translate(dx, dy) {
+            scale(sx, sy, pivot = center) { this@drawWithContent.drawContent() }
+        }
+    }
+}

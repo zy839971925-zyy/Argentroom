@@ -130,12 +130,12 @@ internal fun SpHelpLabel(
     }
 }
 
-/** ToolSectionTitle: 24dp before, 10dp after. */
+/** Keep headings visually attached to their first parameter. */
 @Composable
 internal fun SpSectionTitle(title: String) {
     Text(
         title, style = SpDesign.sectionTitle,
-        modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
+        modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp).semantics { heading() },
     )
 }
 
@@ -289,7 +289,7 @@ internal fun SpTextAction(title: String, enabled: Boolean = true, color: Color =
 /** Help / caption text, 11dp secondary. */
 @Composable
 internal fun SpHelp(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = SpDesign.help, color = SpStyle.secondaryText, modifier = modifier.fillMaxWidth().padding(vertical = 8.dp))
+    Text(text, style = SpDesign.help, color = SpStyle.secondaryText, modifier = modifier.fillMaxWidth().padding(vertical = 6.dp))
 }
 
 /** text(): label left, inline text field right. */

@@ -32,6 +32,7 @@ import com.argentroom.app.R
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.ui.MaterialSymbols
+import com.argentroom.app.ui.StudioButton
 
 /**
  * One explicit action opens Android's real permission dialogs. Neither composition nor resuming
@@ -108,7 +109,7 @@ internal fun StudioSetup(
                     stringResource(R.string.studio_access_note), color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(18.dp))
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(22.dp)) {
                     Column {
                         access.forEachIndexed { index, row ->
@@ -133,7 +134,7 @@ internal fun StudioSetup(
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Button(onClick = ::proceed, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+                StudioButton(onClick = ::proceed, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
                     Text(stringResource(when {
                         canReview && skipped.isEmpty() -> R.string.studio_access_review
                         canReview -> R.string.studio_access_selection
@@ -184,7 +185,7 @@ private fun AccessRow(
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
             Text(
                 stringResource(purpose), style = MaterialTheme.typography.bodySmall,

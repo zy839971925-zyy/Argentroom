@@ -17,7 +17,7 @@ internal data class DockSample(val width: Int, val height: Int, val pad: Int) {
 }
 
 internal data class DockDragOptics(val focusBin: Int, val pullXBin: Int, val pullYBin: Int) {
-    val focus get() = focusBin / 128f
+    val focus get() = focusBin / 1024f
     val stretchX get() = pullXBin / 24f
     val stretchY get() = pullYBin / 24f
 
@@ -26,7 +26,7 @@ internal data class DockDragOptics(val focusBin: Int, val pullXBin: Int, val pul
             fun sane(v: Float, fallback: Float) = if (v.isFinite()) v else fallback
             val focus = if (width.isFinite() && width > 0f) sane(focusPx / width, .5f).coerceIn(0f, 1f) else .5f
             return DockDragOptics(
-                (focus * 128f + .5f).toInt(),
+                (focus * 1024f + .5f).toInt(),
                 kotlin.math.round(sane(x, 0f).coerceIn(-1f, 1f) * 24f).toInt(),
                 kotlin.math.round(sane(y, 0f).coerceIn(-1f, 1f) * 24f).toInt(),
             )

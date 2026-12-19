@@ -88,12 +88,22 @@ internal fun StudioBarContrast(dark: Boolean) {
     }
 }
 
-/** A light Material Library can coexist with a neutral, always-dark photo surround. */
+private val LocalNavigationScheme = staticCompositionLocalOf<androidx.compose.material3.ColorScheme?> { null }
+
+/** Restore the chosen interface around a neutral image surround. */
+@Composable
+internal fun GlassNavigation(content: @Composable () -> Unit) {
+    val scheme = LocalNavigationScheme.current
+    if (scheme == null) content() else MaterialTheme(colorScheme = scheme, content = content)
+}
+
+/** A light Library can coexist with a neutral, always-dark photo surround. */
 @Composable
 internal fun Darkroom(content: @Composable () -> Unit) {
-    val dark = remember { spektraDarkScheme() }
-    MaterialTheme(
-        colorScheme = if (LocalStudioChrome.current.glass) MaterialTheme.colorScheme else dark,
-        content = content,
-    )
+    val glass = LocalStudioChrome.current.glass
+    val dark = remember(glass) { if (glass) silverphaseDarkScheme() else spektraDarkScheme() }
+    val outer = if (glass) LocalNavigationScheme.current ?: MaterialTheme.colorScheme else null
+    CompositionLocalProvider(LocalNavigationScheme provides outer) {
+        MaterialTheme(colorScheme = dark, content = content)
+    }
 }

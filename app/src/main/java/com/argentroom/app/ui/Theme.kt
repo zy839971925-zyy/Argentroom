@@ -317,7 +317,7 @@ internal fun SpektraTheme(
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val scheme = remember(chrome.glass, dark, dynamicColor, context, configuration) {
         when {
-            chrome.glass -> silverphaseDarkScheme()
+            chrome.glass -> if (dark) silverphaseDarkScheme() else silverphaseLightScheme()
             dynamicColor && Build.VERSION.SDK_INT >= 31 ->
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             dark -> spektraDarkScheme()
@@ -362,4 +362,26 @@ internal fun silverphaseDarkScheme(): ColorScheme = spektraDarkScheme().copy(
     surfaceContainerHighest = Color(0xFF333333),
     secondaryContainer = Color(0xFF3A3A3C),
     onSecondaryContainer = Color(0xFFF2F2F7),
+)
+
+
+/** Neutral porcelain and amber. Never derive glass from the wallpaper or from image pixels. */
+internal fun silverphaseLightScheme(): ColorScheme = spektraLightScheme().copy(
+    primary = Color(0xFF793F00),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFE4C5),
+    onPrimaryContainer = Color(0xFF502900),
+    surfaceTint = Color(0xFF793F00),
+    background = Color(0xFFF2F3F6),
+    surface = Color(0xFFF2F3F6),
+    surfaceDim = Color(0xFFDFE1E6),
+    surfaceBright = Color.White,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFAFBFC),
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color(0xFFEBEDF2),
+    surfaceContainerHighest = Color(0xFFE1E4EA),
+    onSurface = Color(0xFF171B22),
+    onSurfaceVariant = Color(0xFF424752),
+    outlineVariant = Color(0xFFCCD0D7),
 )
