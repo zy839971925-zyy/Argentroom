@@ -32,12 +32,14 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
 import com.argentroom.app.editor.CompareSlider
 import com.argentroom.app.export.ExportFormat
 import com.argentroom.app.render.rememberLeasedImage
 import com.argentroom.app.render.retirePreviewBitmap
 import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpOptionRail
@@ -138,6 +140,7 @@ private fun FirstLightControls(
         SpOptionRail(
             options = Lesson.entries.map { it to stringResource(it.label) },
             current = lesson, pageNavigation = true,
+            labelStyle = if (denseType) SpDesign.parameter.copy(fontSize = 12.5.sp) else SpDesign.parameter,
             modifier = Modifier.fillMaxWidth().testTag("first_light.pages").semantics { stateDescription = page },
             onSelect = onLesson,
         )
@@ -198,7 +201,7 @@ internal fun WelcomeFlow(
             contentAlignment = Alignment.TopCenter,
         ) {
             val font = LocalDensity.current.fontScale.coerceIn(1f, 2f)
-            val side = if (font >= 1.4f) 12.dp else 20.dp
+            val side = if (font >= 1.4f) 10.dp else 20.dp
             Column(Modifier.widthIn(max = 1024.dp).fillMaxSize().padding(horizontal = side)) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp),

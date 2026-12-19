@@ -120,7 +120,7 @@ class GlassCapsuleRegressionTest {
         assertEquals(sequence.map { it.second }, commits)
     }
 
-    @Test fun boundaryClicksRespectStrictSlotOwnershipInLtrAndRtl() {
+    @Test fun boundaryClicksRespectStrictSlotOwnershipInLtr() {
         mount(rtl = false, reduce = true)
         rail.performTouchInput { click(Offset(width / 3f + 2f, centerY)) }
         compose.waitForIdle()
@@ -131,13 +131,17 @@ class GlassCapsuleRegressionTest {
         rail.performTouchInput { click(Offset(1f, centerY)) }
         compose.waitForIdle()
         assertEquals("left", selected)
+    }
 
-        commits.clear()
+    @Test fun boundaryClicksRespectStrictSlotOwnershipInRtl() {
         mount(rtl = true, reduce = true)
         // In RTL, physical left edge belongs to slot 2 ("right"), right edge to slot 0 ("left").
         rail.performTouchInput { click(Offset(2f, centerY)) }
         compose.waitForIdle()
         assertEquals("right", selected)
+        rail.performTouchInput { click(Offset(width - 2f, centerY)) }
+        compose.waitForIdle()
+        assertEquals("left", selected)
     }
 
     @Test fun holdAndContinuousDragAcrossAllSlotsCommitsDestinationOnceWithoutRecomposeStorm() {

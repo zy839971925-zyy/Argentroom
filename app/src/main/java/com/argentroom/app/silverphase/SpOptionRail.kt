@@ -97,7 +97,7 @@ internal fun <T> SpOptionRail(
         maxOf(SpDesign.hitSize.roundToPx(), longest + 24.dp.roundToPx())
     }
     val snugWidth = with(density) {
-        maxOf(SpDesign.hitSize.roundToPx(), longest + 4.dp.roundToPx())
+        maxOf(SpDesign.hitSize.roundToPx(), longest + 8.dp.roundToPx())
     }
     val textHeight = with(density) { labelSizes.maxOf { it.height }.toDp() }
     val showGlyph = floatingDock && glyph != null && textHeight <= 24.dp
