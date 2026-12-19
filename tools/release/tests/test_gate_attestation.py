@@ -13,13 +13,17 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools/release/gate_attestation.py"
 GATES = (
     "engine-jni-boundary-assembly",
+    "gradle-dependency-preflight",
     "libraw-qualification",
     "native-safety-sanitizers",
     "o2-exact-engine-parity",
     "r8-and-16k-candidate",
     "release-instrumentation-assembly",
     "release-jvm-tests-and-lint",
+    "release-source-policy",
     "shipping-exact-engine-parity",
+    "software-vulkan-o2",
+    "software-vulkan-shipping",
     "unsigned-release-assembly",
 )
 SHA = "0123456789abcdef0123456789abcdef01234567"

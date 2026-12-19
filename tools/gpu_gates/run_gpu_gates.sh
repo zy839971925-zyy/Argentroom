@@ -16,7 +16,7 @@
 # one (it then checks only the CPU-fallback law), so a broken ICD would
 # otherwise turn this into a green no-op.
 #
-# Usage:  tools/gpu_gates/run_gpu_gates.sh [build_dir]
+# Usage:  tools/gpu_gates/run_gpu_gates.sh [build_dir] [o2|ship]
 # Env:    VK_ICD_FILENAMES  defaults to the lavapipe ICD
 #         JOBS=<n>          parallel compile jobs (default: CPU count)
 #         SPK_GPU_VALIDATE=1 require Khronos validation and reject Vulkan errors
@@ -112,7 +112,13 @@ gate() {
 FLAGS_o2="-O2"
 FLAGS_ship="-O3 -ffast-math -fno-finite-math-only"
 
-for leg in o2 ship; do
+case "${2:-both}" in
+    both) legs=(o2 ship);;
+    o2|ship) legs=("$2");;
+    *) echo "invalid Vulkan optimization leg: $2" >&2; exit 2;;
+esac
+(( $# <= 2 )) || { echo "too many Vulkan runner arguments" >&2; exit 2; }
+for leg in "${legs[@]}"; do
     flags_var="FLAGS_$leg"
     mkdir -p "$OUT/$leg/obj"
     echo "== compiling engine objects ($leg: ${!flags_var}) =="

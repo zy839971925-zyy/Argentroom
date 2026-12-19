@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Read immutable release evidence from GitHub Actions, failing closed.
+
+SPDX-License-Identifier: GPL-3.0-only
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import zipfile
+
+REPOSITORY = "zy839971925-zyy/Argentroom"
+MAIN = "refs/heads/main"
+PREPARE_WORKFLOW = ".github/workflows/release.yml"
+GATE_JOBS = {
+    "qualify-libraw": ("libraw-qualification",),
+    "qualify-native-safety": ("native-safety-sanitizers",),
+    "qualify-vulkan-o2": ("software-vulkan-o2",),
+    "qualify-vulkan-shipping": ("software-vulkan-shipping",),
+    "qualify-cpu-o2": ("o2-exact-engine-parity",),
+    "qualify-cpu-shipping": ("shipping-exact-engine-parity",),
+    "verify-release-dependencies": ("gradle-dependency-preflight",),
+}
+BLOB_RE = re.compile(r"[0-9a-f]{40}")
+DIGEST_RE = re.compile(r"(?:sha256:)?([0-9a-f]{64})")
+IMAGE_RE = re.compile(r"ubuntu24-[0-9.]+")
+NATURAL_RE = re.compile(r"[1-9][0-9]{0,11}")
+MEMBER_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}")
+
+class EvidenceError(ValueError):
+    """Evidence is absent, stale, mismatched, or otherwise unusable."""
+
+def natural(value: object, label: str) -> int:
+    if not isinstance(value, (str, int)) or not NATURAL_RE.fullmatch(str(value)):
+        raise EvidenceError(f"{label}: expected positive unpadded decimal")
+    return int(value)
+
+def digest(value: object) -> str:
+    match = DIGEST_RE.fullmatch(str(value))
+    if not match:
+        raise EvidenceError("invalid artifact SHA-256")
+    return match.group(1)
+
+def read_artifact(meta: dict, run: str, sha: str, artifact_id: str, name: str, sha256: str) -> None:
+    if meta.get("id") != natural(artifact_id, "artifact id") or meta.get("name") != name:
+        raise EvidenceError("artifact ID or name differs from producer receipt")
+    if meta.get("expired") is not False or digest(meta.get("digest")) != digest(sha256):
+        raise EvidenceError("expired artifact or archive digest mismatch")
+    identity = meta.get("workflow_run")
+    if not isinstance(identity, dict) or identity.get("id") != natural(run, "producer run") or identity.get("head_sha") != sha:
+        raise EvidenceError("artifact was produced by a different run or source")
+
+def required_receipts(needs: dict, run: str, attempt: str, sha: str, tree: str) -> dict[str, dict]:
+    """Trust only GitHub's named successful dependency jobs, never cache bytes."""
+    actual: dict[str, dict] = {}
+    newest = natural(attempt, "current attempt")
+    for name in GATE_JOBS:
+        entry = needs.get(name) or {}
+        if entry.get("result") != "success":
+            raise EvidenceError(f"missing successful qualification: {name}")
+        out = entry.get("outputs") or {}
+        producer = natural(out.get("run_attempt"), f"{name} attempt")
+        if out.get("run_id") != run or out.get("source_sha") != sha or producer > newest:
+            raise EvidenceError(f"mismatched qualification identity: {name}")
+        if out.get("source_tree") != tree or not BLOB_RE.fullmatch(tree):
+            raise EvidenceError(f"mismatched complete source tree: {name}")
+        if not IMAGE_RE.fullmatch(out.get("producer_image", "")) or out.get("runner_arch") != "X64":
+            raise EvidenceError(f"missing approved host image/architecture: {name}")
+        actual[name] = {
+            "producer_attempt": producer,
+            "producer_image": out["producer_image"],
+            "host_toolchain_sha256": digest(out.get("toolchain_sha256")),
+        }
+    return actual
+
+def exact_extract(archive: Path, target: Path) -> None:
+    if target.exists() or target.is_symlink():
+        raise EvidenceError("artifact extraction requires an absent destination")
+    with zipfile.ZipFile(archive) as z:
+        members = z.infolist()
+        names = [p.filename for p in members]
+        if not names or len(names) != len(set(names)) or any(
+            not MEMBER_RE.fullmatch(p.filename)
+            or p.is_dir()
+            or stat.S_IFMT(p.external_attr >> 16) not in (0, stat.S_IFREG)
+            for p in members
+        ) or len(members) > 48 or sum(m.file_size for m in members) > 512 * 1024 * 1024:
+            raise EvidenceError("unexpected file inventory or file type in the artifact")
+        # All entries are canonical flat regular files, never paths or links.
+        target.mkdir(parents=True)
+        z.extractall(target)
+
+def api(path: str, target: Path) -> None:
+    token = os.environ["ACTIONS_TOKEN"]
+    if not token or any(x.isspace() for x in token):
+        raise EvidenceError("missing Actions read token")
+    result = subprocess.run(
+        ["curl", "--proto", "=https", "--proto-redir", "=https", "--fail", "--silent", "--show-error",
+         "--location", "--retry", "3", "--retry-all-errors", "--max-time", "180",
+         "-H", f"Authorization: Bearer {token}", "-H", "Accept: application/vnd.github+json",
+         "-H", "X-GitHub-Api-Version: 2026-03-10",
+         "https://api.github.com" + path, "-o", str(target)],
+        check=False,
+    )
+    if result.returncode:
+        # CalledProcessError would stringify curl arguments containing the token.
+        raise EvidenceError(f"GitHub evidence request failed (curl exit {result.returncode})")
+
+def json_api(path: str, scratch: Path) -> dict:
+    api(path, scratch)
+    result = json.loads(scratch.read_bytes())
+    if not isinstance(result, dict):
+        raise EvidenceError("unexpected Actions API response")
+    return result
+
+def matching_prepared_run(document: dict, run_id: str, source_sha: str, workflow_id: object) -> str:
+    expected = {
+        "id": natural(run_id, "qualification run"),
+        "path": PREPARE_WORKFLOW,
+        "workflow_id": natural(workflow_id, "release workflow ID"),
+        "head_branch": "main",
+        "head_sha": source_sha,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+    }
+    for key, value in expected.items():
+        if document.get(key) != value:
+            raise EvidenceError(f"preparation run failed trusted {key} match")
+    for field in ("repository", "head_repository"):
+        if (document.get(field) or {}).get("full_name") != REPOSITORY:
+            raise EvidenceError(f"preparation producer {field} is not the official repository")
+    return str(natural(document.get("run_attempt"), "preparation attempt"))
+
+def resolve_prepared() -> dict[str, str]:
+    env = os.environ
+    if env["GITHUB_REPOSITORY"] != REPOSITORY or env["GITHUB_REF"] != MAIN:
+        raise EvidenceError("only the official main workflow can select signing evidence")
+    sha, version = env["RELEASE_SHA"], env["VERSION"]
+    if sha != env["GITHUB_SHA"] or not BLOB_RE.fullmatch(sha):
+        raise EvidenceError("release workflow invocation and reviewed checkout differ")
+    run = str(natural(env["PREPARED_RUN_ID"], "prepared run"))
+    if run == env["GITHUB_RUN_ID"]:
+        raise EvidenceError("cannot source a candidate from the consumer run itself")
+    root = f"/repos/{REPOSITORY}/actions"
+    with TemporaryDirectory() as work:
+        scratch = Path(work) / "api.json"
+        workflow = json_api(f"{root}/workflows/release.yml", scratch)
+        producer = json_api(f"{root}/runs/{run}", scratch)
+        max_attempt = matching_prepared_run(producer, run, sha, workflow.get("id"))
+        # The prepare join may have succeeded on an earlier attempt retained by
+        # Rerun failed jobs. Select the most recent *successful join* explicitly.
+        join = None
+        for attempt in range(int(max_attempt), 0, -1):
+            jobs = json_api(f"{root}/runs/{run}/attempts/{attempt}/jobs?per_page=100", scratch)
+            if jobs.get("total_count", 101) > 100:
+                raise EvidenceError("unexpected qualification job inventory")
+            matches = [
+                job for job in jobs["jobs"]
+                if job.get("name") == "Seal fully qualified unsigned candidate"
+                and job.get("conclusion") == "success"
+                and job.get("head_sha") == sha
+            ]
+            if len(matches) > 1:
+                raise EvidenceError("ambiguous candidate-producing job")
+            if matches:
+                join = str(attempt)
+                break
+        if join is None:
+            raise EvidenceError("no successful official candidate-qualification job")
+        name = f"release-candidate-{version}-{sha}-{run}-{join}"
+        inventory = json_api(f"{root}/runs/{run}/artifacts?name={name}&per_page=100", scratch)
+        matches = [x for x in inventory["artifacts"] if x.get("name") == name]
+        if inventory.get("total_count") != 1 or len(matches) != 1:
+            raise EvidenceError("expected exactly one immutable artifact from the official passing join")
+        found = matches[0]
+        artifact_id = str(natural(found.get("id"), "candidate artifact ID"))
+        artifact_digest = digest(found.get("digest"))
+        # The list endpoint may omit workflow_run; the exact ID endpoint may not.
+        metadata = json_api(f"{root}/artifacts/{artifact_id}", scratch)
+        read_artifact(metadata, run, sha, artifact_id, name, artifact_digest)
+        return {"artifact_id": artifact_id, "artifact_digest": artifact_digest,
+                "producer_attempt": join, "producer_run": run}
+
+def fetch(target: Path) -> None:
+    env = os.environ
+    if env["GITHUB_REPOSITORY"] != REPOSITORY:
+        raise EvidenceError("unexpected Actions artifact repository")
+    run, sha = env["PRODUCER_RUN"], env["ARTIFACT_SOURCE_SHA"]
+    if not BLOB_RE.fullmatch(sha):
+        raise EvidenceError("invalid artifact source SHA")
+    artifact_id = str(natural(env["BOUND_ARTIFACT_ID"], "artifact id"))
+    expected_name = env["BOUND_ARTIFACT_NAME"]
+    if not re.fullmatch(r"[\w.-]+", expected_name):
+        raise EvidenceError("invalid artifact name")
+    sha256 = digest(env["BOUND_ARTIFACT_DIGEST"])
+    path = f"/repos/{REPOSITORY}/actions/artifacts/{artifact_id}"
+    with TemporaryDirectory() as directory:
+        temp = Path(directory)
+        metadata = json_api(path, temp / "artifact.json")
+        read_artifact(metadata, run, sha, artifact_id, expected_name, sha256)
+        archive = temp / "artifact.zip"
+        api(f"{path}/zip", archive)
+        with archive.open("rb") as body:
+            actual = hashlib.file_digest(body, "sha256").hexdigest()
+        if actual != sha256:
+            raise EvidenceError("downloaded artifact ZIP bytes do not match producer digest")
+        exact_extract(archive, target)
+
+def main(args: list[str]) -> int:
+    if args == ["resolve-prepared"]:
+        outputs = resolve_prepared()
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
+            for key, value in outputs.items():
+                print(f"{key}={value}", file=out)
+    elif len(args) == 2 and args[0] == "fetch":
+        fetch(Path(args[1]))
+    elif len(args) == 3 and args[0] == "gates":
+        markers = Path(args[1])
+        dependencies = json.loads(os.environ["QUALIFICATION_NEEDS"])
+        tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+        actual = required_receipts(dependencies, os.environ["GITHUB_RUN_ID"],
+                                   os.environ["GITHUB_RUN_ATTEMPT"], os.environ["RELEASE_SHA"], tree)
+        receipt = {"schema": 1, "source": os.environ["RELEASE_SHA"], "complete_git_tree": tree,
+                   "producer_run": os.environ["GITHUB_RUN_ID"], "gates": actual}
+        Path(args[2]).write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="ascii")
+        for name, gates in GATE_JOBS.items():
+            for gate in gates:
+                (markers / gate).write_bytes(b"PASS\n")
+            print(f"{name}: PASS (same source and workflow run, producer attempt {actual[name]['producer_attempt']})")
+    else:
+        raise EvidenceError("usage: qualification_transport.py resolve-prepared | fetch DIR | gates DIR EVIDENCE_JSON")
+    return 0
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (EvidenceError, OSError, KeyError, TypeError, subprocess.SubprocessError,
+            zipfile.BadZipFile, json.JSONDecodeError) as error:
+        print(f"release qualification rejected: {error}", file=sys.stderr)
+        sys.exit(2)

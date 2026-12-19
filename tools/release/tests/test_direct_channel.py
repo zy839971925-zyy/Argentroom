@@ -67,7 +67,7 @@ class DirectChannel(unittest.TestCase):
         release=(ROOT/".github/workflows/release.yml").read_text()
         lines=release.splitlines()
         gradle=[line for line in lines if re.search(r"^\s+\./gradlew ",line)]
-        self.assertEqual(5,len(gradle))
+        self.assertEqual(6,len(gradle))
         self.assertTrue(all("-Pspk.updateChannel=github" in x for x in gradle))
         scripts=[line for line in lines if "tools/release/check_candidate.py --tag" in line]
         self.assertEqual(5,len(scripts))

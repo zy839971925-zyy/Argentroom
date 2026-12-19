@@ -1,5 +1,8 @@
 # Releasing Argentroom
 
+> Start with [ARM64 release preparation and retry](RELEASE_PREPARATION.md): the
+> sign-only/publish dispatch now requires a successful exact-main preparation run ID.
+
 This is a manual operation on the official `main` branch. A push or tag alone cannot publish.
 Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. The
 [execution index](EXECUTION_INDEX.md) lists current versions, tool pins and source authorities.

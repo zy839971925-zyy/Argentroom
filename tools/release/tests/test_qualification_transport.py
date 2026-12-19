@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import stat
+import tempfile
+import unittest
+import zipfile
+
+MODULE = pathlib.Path(__file__).resolve().parents[1] / "qualification_transport.py"
+SPEC = importlib.util.spec_from_file_location("qualification_transport", MODULE)
+assert SPEC is not None and SPEC.loader is not None
+Q = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(Q)
+
+SHA, DIFFERENT, TREE, DIGEST = "1" * 40, "2" * 40, "3" * 40, "4" * 64
+ID = "47"
+RUN = "123456"
+NAME = "release-candidate-v1.3.11-" + SHA + "-123456-1"
+
+class QualificationTransport(unittest.TestCase):
+    def test_preparation_origin_is_official_workflow_success_main_exact_sha(self):
+        doc = {"id": int(RUN), "path": Q.PREPARE_WORKFLOW, "workflow_id": 99,
+               "head_branch": "main", "head_sha": SHA, "event": "workflow_dispatch",
+               "status": "completed", "conclusion": "success", "run_attempt": 2,
+               "head_repository": {"full_name": Q.REPOSITORY},
+               "repository": {"full_name": Q.REPOSITORY}}
+        self.assertEqual("2", Q.matching_prepared_run(doc, RUN, SHA, 99))
+        for key, value in (
+            ("path", ".github/workflows/arm64-release-shadow.yml"), ("id", 555),
+            ("head_branch", "ci/arm64-release-parallel"), ("workflow_id", 100),
+            ("head_sha", DIFFERENT), ("event", "push"), ("event", "pull_request"),
+            ("status", "in_progress"), ("conclusion", "failure"), ("run_attempt", 0),
+            ("head_repository", {"full_name": "fork/Argentroom"}),
+            ("repository", {"full_name": "fork/Argentroom"}),
+        ):
+            with self.subTest(key=key, value=value), self.assertRaises(Q.EvidenceError):
+                Q.matching_prepared_run(doc | {key: value}, RUN, SHA, 99)
+
+    def test_stored_artifact_metadata_rejects_wrong_id_sha_run_digest_or_attempt(self):
+        base = {"id": int(ID), "name": NAME, "expired": False, "digest": "sha256:" + DIGEST,
+                "workflow_run": {"id": int(RUN), "head_sha": SHA}}
+        Q.read_artifact(base, RUN, SHA, ID, NAME, DIGEST)
+        for key, value in (("id", 48), ("name", NAME[:-1] + "2"), ("expired", True),
+                           ("digest", "a" * 64), ("workflow_run", None),
+                           ("workflow_run", {"id": int(RUN) + 1, "head_sha": SHA}),
+                           ("workflow_run", {"id": int(RUN), "head_sha": DIFFERENT})):
+            with self.subTest(key=key), self.assertRaises(Q.EvidenceError):
+                Q.read_artifact(base | {key: value}, RUN, SHA, ID, NAME, DIGEST)
+
+    def test_same_run_successful_gates_reuse_prior_attempt_only_with_exact_inputs(self):
+        output = {"run_id": RUN, "run_attempt": "1", "source_sha": SHA,
+                  "source_tree": TREE, "runner_arch": "X64", "producer_image": "ubuntu24-20261212.50.1",
+                  "toolchain_sha256": DIGEST}
+        data = {name: {"result": "success", "outputs": output.copy()} for name in Q.GATE_JOBS}
+        actual = Q.required_receipts(data, RUN, "2", SHA, TREE)
+        self.assertEqual(1, actual["qualify-vulkan-o2"]["producer_attempt"])
+        for key, value in (("run_id", "1"), ("run_attempt", "3"), ("run_attempt", "01"),
+                           ("source_sha", DIFFERENT), ("source_tree", DIFFERENT),
+                           ("runner_arch", "ARM64"), ("producer_image", "ubuntu-latest"),
+                           ("toolchain_sha256", None)):
+            broken = data | {"qualify-vulkan-o2": {"result": "success", "outputs": output | {key: value}}}
+            with self.subTest(key=key), self.assertRaises(Q.EvidenceError):
+                Q.required_receipts(broken, RUN, "2", SHA, TREE)
+        for reason in ("failure", "skipped", "cancelled"):
+            broken = data | {"qualify-vulkan-o2": {"result": reason, "outputs": output}}
+            with self.subTest(reason=reason), self.assertRaises(Q.EvidenceError):
+                Q.required_receipts(broken, RUN, "2", SHA, TREE)
+
+    def test_archive_rejects_paths_symlinks_duplicate_and_existing_destination(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            archive, dest = root / "candidate.zip", root / "files"
+            for bad in ("../bad.apk", "folder/file.apk", "/etc/passwd"):
+                with zipfile.ZipFile(archive, "w") as z:
+                    z.writestr(bad, b"bytes")
+                with self.assertRaises(Q.EvidenceError):
+                    Q.exact_extract(archive, dest)
+            info = zipfile.ZipInfo("signed.apk")
+            info.create_system = 3
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr(info, b"../../other.apk")
+            with self.assertRaises(Q.EvidenceError):
+                Q.exact_extract(archive, dest)
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("signed.apk", b"exact")
+            Q.exact_extract(archive, dest)
+            self.assertEqual(b"exact", (dest / "signed.apk").read_bytes())
+            with self.assertRaises(Q.EvidenceError):
+                Q.exact_extract(archive, dest)
