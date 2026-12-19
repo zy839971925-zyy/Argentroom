@@ -126,3 +126,39 @@ class QualificationTransport(unittest.TestCase):
                 lambda _: {"total_count": 0, "jobs": []},
                 sha, 42,
             )
+
+
+    def test_retried_join_can_have_a_cloned_job_row_without_an_artifact(self):
+        sha, run, version = "b" * 40, "8742", "v1.3.11"
+        hash_ = "a" * 64
+        name = f"release-candidate-{version}-{sha}-{run}-1"
+        job = {"name": "Seal fully qualified unsigned candidate", "conclusion": "success", "head_sha": sha}
+        jobs = {"total_count": 1, "jobs": [job]}
+        actual = {
+            "id": 222, "name": name, "digest": f"sha256:{hash_}", "expired": False,
+            "workflow_run": {"id": 8742, "head_sha": sha},
+        }
+        calls = []
+        def inventory(n):
+            calls.append(n)
+            return ({"total_count": 1, "artifacts": [actual]} if n == name else
+                    {"total_count": 0, "artifacts": []})
+        result = Q.sealed_artifact("2", run, sha, version, lambda _: jobs, inventory, lambda _: actual)
+        self.assertEqual(result, {"artifact_id": "222", "artifact_digest": hash_,
+                                  "producer_attempt": "1", "producer_run": run})
+        self.assertEqual(calls, [name[:-1] + "2", name])
+
+    def test_present_but_invalid_newer_artifact_does_not_fall_back(self):
+        sha, run, version = "b" * 40, "8742", "v1.3.11"
+        job = {"name": "Seal fully qualified unsigned candidate", "conclusion": "success", "head_sha": sha}
+        jobs = {"total_count": 1, "jobs": [job]}
+        calls = []
+        def inventory(n):
+            calls.append(n)
+            return {"total_count": 1, "artifacts": [{"id": 222, "name": n, "digest": "a" * 64}]}
+        name = f"release-candidate-{version}-{sha}-{run}-2"
+        invalid = {"id": 222, "name": name, "digest": "a" * 64, "expired": True,
+                   "workflow_run": {"id": 8742, "head_sha": sha}}
+        with self.assertRaisesRegex(Q.EvidenceError, "expired artifact"):
+            Q.sealed_artifact("2", run, sha, version, lambda _: jobs, inventory, lambda _: invalid)
+        self.assertEqual(calls, [name])

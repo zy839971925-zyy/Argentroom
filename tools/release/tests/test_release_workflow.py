@@ -773,6 +773,19 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("build/device-smoke/*-readiness.json",
                       step_block(protected,"Retain exact-candidate device evidence"))
 
+    def test_the_unsigned_apk_is_byte_identical_from_assembly_to_staging(self) -> None:
+        build = job_block("build-release-candidate")
+        assemble = step_block(build, "Assemble unsigned minified release candidate")
+        stage = step_block(build, "Stage locally verified APKs and compliance materials")
+        self.assertIn('sha256sum "$APK" > build/unsigned-release-apk.sha256', assemble)
+        self.assertLess(stage.index("sha256sum -c build/unsigned-release-apk.sha256"),
+                        stage.index("cp app/build/outputs/apk/release/app-release-unsigned.apk"))
+
+    def test_fresh_protected_signer_creates_work_directory_before_use(self) -> None:
+        signer = job_block("apply-production-signature")
+        check = step_block(signer, "Verify candidate identity, gates, and transport hashes")
+        self.assertLess(check.index("mkdir -p build"), check.index("> build/expected-candidate-files.txt"))
+
     def test_dependency_preflight_does_not_duplicate_a_cold_build_runner(self) -> None:
         build = job_block("build-release-candidate")
         step = step_block(build, "Resolve locked Gradle inputs before tests or assembly")

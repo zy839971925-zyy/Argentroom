@@ -536,6 +536,7 @@ jobs:
           fi
           python3 tools/release/check_candidate.py --tag "$VERSION" --update-channel github --apk "$APK" \
             --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          sha256sum "$APK" > build/unsigned-release-apk.sha256
           printf 'PASS\n' > build/release-gates/unsigned-release-assembly
 
       - name: Assemble exact-candidate instrumentation APK
@@ -616,6 +617,7 @@ jobs:
           VERSION: ${{ needs.resolve-release.outputs.version }}
         run: |
           set -euo pipefail
+          sha256sum -c build/unsigned-release-apk.sha256
           CANDIDATE=candidate
           COMPLIANCE_DIR=build/libraw-compliance-release
           ARCHIVE="$COMPLIANCE_DIR/LibRaw-0.22.2.tar.gz"
@@ -904,6 +906,7 @@ jobs:
           VERSION: ${{ needs.resolve-release.outputs.version }}
         run: |
           set -euo pipefail
+          mkdir -p build
           printf '%s\n' \
             CANDIDATE_METADATA.txt \
             CANDIDATE_SHA256SUMS \

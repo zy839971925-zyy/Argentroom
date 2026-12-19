@@ -46,6 +46,10 @@ reusable evidence outside normal PR/build caches.
   candidate and its SHA-256. Do not rerun the signer merely because a device
   test or publication step failed. If signing never successfully created the
   artifact, it cannot be reused; keep approval and validate again normally.
+  A failure between key use and verified upload may require signing again
+  because there are no authenticated reusable bytes. The one-signature
+  guarantee concerns the successfully stored production APK, not an
+  unrecorded invocation that failed before any candidate artifact survived.
 * For publication on the same invocation, choose **publish** on the first signing
   dispatch; its device gate and protected publisher use the identical signed
   bytes. Do not dispatch publish again after a successful **sign only** run.
@@ -107,3 +111,20 @@ standalone Gradle dependency job also failed; its
 confirmed Maven Central HTTP 429. The candidate join correctly skipped.
 This is evidence for native concurrency and fail-closed behavior, **not** a
 successful prequalification or timed production release.
+
+The [revised APK-first Gradle experiment](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50436516606)
+passed: 444 evidence rows across four locked app classpaths in 54s (cold),
+followed by the existing runtime-classpath reporting task in 1s on the same
+runner. No APK was assembled in that diagnostic. A local positive/negative
+test verified that a valid Gradle distribution cache is accepted and that
+changing four bytes of a disposable cached ZIP blocks it before it can change
+the wrapper distribution seeded from the valid copy.
+
+The [non-APK transport retry experiment](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50436708965)
+downloaded the identical verified artifact ID and archive digest after
+`Rerun failed jobs`, with original producer attempt **1** and consumer attempt
+**2**. Both attempts rejected a deliberately incorrect digest. The Jobs API
+showed a retained successful producer row in attempt 2 even though the output
+was from attempt 1; the production lookup now checks both the successful job
+and actual immutable artifact for each historical attempt. It never treats a
+retained job record alone as a new artifact. A [read-only Actions metadata check](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50436900619) confirmed the real attempt and official-workflow API fields.

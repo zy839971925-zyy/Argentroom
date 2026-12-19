@@ -203,6 +203,43 @@ def matching_prepared_run(document: dict, run_id: str, source_sha: str, workflow
             raise EvidenceError(f"preparation producer {field} is not the official repository")
     return str(natural(document.get("run_attempt"), "preparation attempt"))
 
+def sealed_artifact(max_attempt: str, run: str, sha: str, version: str,
+                    fetch_jobs, fetch_inventory, fetch_metadata) -> dict[str, str]:
+    """Find the real immutable seal, not a synthesized retained rerun job row."""
+    for attempt in range(natural(max_attempt, "maximum attempt"), 0, -1):
+        jobs = fetch_jobs(attempt)
+        if jobs["total_count"] != len(jobs["jobs"]) or jobs["total_count"] > 100:
+            raise EvidenceError("unexpected qualification job inventory")
+        successful = [
+            job for job in jobs["jobs"]
+            if job.get("name") == "Seal fully qualified unsigned candidate"
+            and job.get("conclusion") == "success"
+            and job.get("head_sha") == sha
+        ]
+        if len(successful) > 1:
+            raise EvidenceError("ambiguous candidate-producing job")
+        if not successful:
+            continue
+        name = f"release-candidate-{version}-{sha}-{run}-{attempt}"
+        inventory = fetch_inventory(name)
+        # GitHub can present a completed predecessor as a job on a later
+        # failed-jobs rerun without rerunning it. A retained row does not
+        # mint an artifact labeled with the consumer attempt.
+        if inventory.get("total_count") == 0 and inventory["artifacts"] == []:
+            continue
+        if (inventory.get("total_count") != 1 or len(inventory["artifacts"]) != 1
+                or inventory["artifacts"][0].get("name") != name):
+            raise EvidenceError("expected exactly one immutable artifact from the official passing join")
+        found = inventory["artifacts"][0]
+        artifact_id = str(natural(found.get("id"), "candidate artifact ID"))
+        artifact_digest = digest(found.get("digest"))
+        # A present but expired or mismatched archive must not downgrade
+        # an authenticated lookup to a previously produced artifact.
+        read_artifact(fetch_metadata(artifact_id), run, sha, artifact_id, name, artifact_digest)
+        return {"artifact_id": artifact_id, "artifact_digest": artifact_digest,
+                "producer_attempt": str(attempt), "producer_run": run}
+    raise EvidenceError("no successful official join with a matching immutable artifact")
+
 def resolve_prepared() -> dict[str, str]:
     env = os.environ
     if env["GITHUB_REPOSITORY"] != REPOSITORY or env["GITHUB_REF"] != MAIN:
@@ -219,39 +256,12 @@ def resolve_prepared() -> dict[str, str]:
         workflow = json_api(f"{root}/workflows/release.yml", scratch)
         producer = json_api(f"{root}/runs/{run}", scratch)
         max_attempt = matching_prepared_run(producer, run, sha, workflow.get("id"))
-        # The prepare join may have succeeded on an earlier attempt retained by
-        # Rerun failed jobs. Select the most recent *successful join* explicitly.
-        join = None
-        for attempt in range(int(max_attempt), 0, -1):
-            jobs = json_api(f"{root}/runs/{run}/attempts/{attempt}/jobs?per_page=100", scratch)
-            if jobs.get("total_count", 101) > 100:
-                raise EvidenceError("unexpected qualification job inventory")
-            matches = [
-                job for job in jobs["jobs"]
-                if job.get("name") == "Seal fully qualified unsigned candidate"
-                and job.get("conclusion") == "success"
-                and job.get("head_sha") == sha
-            ]
-            if len(matches) > 1:
-                raise EvidenceError("ambiguous candidate-producing job")
-            if matches:
-                join = str(attempt)
-                break
-        if join is None:
-            raise EvidenceError("no successful official candidate-qualification job")
-        name = f"release-candidate-{version}-{sha}-{run}-{join}"
-        inventory = json_api(f"{root}/runs/{run}/artifacts?name={name}&per_page=100", scratch)
-        matches = [x for x in inventory["artifacts"] if x.get("name") == name]
-        if inventory.get("total_count") != 1 or len(matches) != 1:
-            raise EvidenceError("expected exactly one immutable artifact from the official passing join")
-        found = matches[0]
-        artifact_id = str(natural(found.get("id"), "candidate artifact ID"))
-        artifact_digest = digest(found.get("digest"))
-        # The list endpoint may omit workflow_run; the exact ID endpoint may not.
-        metadata = json_api(f"{root}/artifacts/{artifact_id}", scratch)
-        read_artifact(metadata, run, sha, artifact_id, name, artifact_digest)
-        return {"artifact_id": artifact_id, "artifact_digest": artifact_digest,
-                "producer_attempt": join, "producer_run": run}
+        return sealed_artifact(
+            max_attempt, run, sha, version,
+            lambda attempt: json_api(f"{root}/runs/{run}/attempts/{attempt}/jobs?per_page=100", scratch),
+            lambda name: json_api(f"{root}/runs/{run}/artifacts?name={name}&per_page=100", scratch),
+            lambda artifact_id: json_api(f"{root}/artifacts/{artifact_id}", scratch),
+        )
 
 def fetch(target: Path) -> None:
     env = os.environ
