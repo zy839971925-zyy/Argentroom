@@ -236,7 +236,16 @@ fun decodeToLinearProPhoto(
     maxEdge: Int = MAX_EDGE_PX,
     isCancelled: () -> Boolean = { false },
     timings: DecodeTimings? = null,
-    forceNativeBuffer: Boolean = false,
+): LinearImage = decodeToLinearProPhoto(ctx, uri, maxEdge, isCancelled, timings, false)
+
+/** Keep the old five-arg method for the minified release's separate instrumentation APK. */
+internal fun decodeToLinearProPhoto(
+    ctx: Context,
+    uri: Uri,
+    maxEdge: Int,
+    isCancelled: () -> Boolean,
+    timings: DecodeTimings?,
+    forceNativeBuffer: Boolean,
 ): LinearImage {
     val decodeStart = System.nanoTime()
     val src = decodeDownscaled(ctx, uri, maxEdge)
