@@ -174,3 +174,26 @@ of release speed. In particular, no opt-in seam sharding is enabled by this
 pilot. Local exhaustive A/B showed promising CPU and Vulkan O2 speedups with
 the same measured gate outputs; equivalent hosted evidence for each
 affected variant is still needed before promoting the sharded route.
+
+### Pilot evidence and what remains unmeasured
+
+The no-secret [first hosted trial](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50440912645)
+and [tightened-policy trial](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50441114921)
+both ran the original full LibRaw checks using the digest-pinned isolated
+runtime. The latter also independently recomputed the historical commit's
+projection. A distinct real Git commit that adds an unrelated file kept
+identical projected inputs; a change to the actual legal document or to the
+runner/kernel identity denied the hit. The emitted LibRaw bundle matched
+SHA-256 `d27deffff96da3ea91a5b7c054b4ead49f17455d7d55fbd14f2c89f6d62faee1`
+across both runs. Cold execution (from the fingerprint log through completion)
+was about 5.8s then 7.3s on those runners, including the container pull.
+
+The inspection job used the real immutable GitHub Actions archive ID and
+digest. It rejected the real artifact after advancing the consumer clock past
+its actual expiration and rejected the actual feature-branch push run as
+production evidence. Local cases additionally check self-hosted runner and
+legal clock rejection, including clock rollback. No release was signed,
+uploaded, or published; a real prepared-main producer → unrelated-main
+consumer hit is still unmeasured. Enabling it for a real release requires an
+independent review and two observed trusted preparation invocations. The
+temporary shadow workflow has been removed from this branch's proposed diff.
