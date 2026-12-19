@@ -89,3 +89,40 @@ class QualificationTransport(unittest.TestCase):
             self.assertEqual(b"exact", (dest / "signed.apk").read_bytes())
             with self.assertRaises(Q.EvidenceError):
                 Q.exact_extract(archive, dest)
+
+
+    def test_an_existing_successful_signature_blocks_new_signing_not_failed_signing(self):
+        sha = "b" * 40
+        repo = {"full_name": Q.REPOSITORY}
+        previous = {
+            "id": 4321, "workflow_id": 42, "event": "workflow_dispatch", "head_sha": sha,
+            "head_branch": "main", "repository": repo, "head_repository": repo,
+            "path": Q.PREPARE_WORKFLOW,
+        }
+        in_scope = {"total_count": 1, "workflow_runs": [previous]}
+        signing_job = {"id": 777, "head_sha": sha,
+                       "name": "Sign the exact prequalified candidate once", "conclusion": "failure"}
+        Q.require_no_previous_signature(
+            in_scope,
+            lambda _: {"total_count": 1, "jobs": [signing_job]},
+            sha, 42,
+        )
+        signing_job["conclusion"] = "success"
+        with self.assertRaisesRegex(Q.EvidenceError, "production signature"):
+            Q.require_no_previous_signature(
+                in_scope,
+                lambda _: {"total_count": 1, "jobs": [signing_job]},
+                sha, 42,
+            )
+        with self.assertRaisesRegex(Q.EvidenceError, "exhaustively"):
+            Q.require_no_previous_signature(
+                in_scope,
+                lambda _: {"total_count": 101, "jobs": [signing_job]},
+                sha, 42,
+            )
+        with self.assertRaisesRegex(Q.EvidenceError, "out-of-scope"):
+            Q.require_no_previous_signature(
+                {"total_count": 1, "workflow_runs": [{**previous, "head_branch": "feature"}]},
+                lambda _: {"total_count": 0, "jobs": []},
+                sha, 42,
+            )

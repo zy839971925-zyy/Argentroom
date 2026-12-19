@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+from urllib.parse import urlencode
 import stat
 import subprocess
 import sys
@@ -26,7 +27,6 @@ GATE_JOBS = {
     "qualify-vulkan-shipping": ("software-vulkan-shipping",),
     "qualify-cpu-o2": ("o2-exact-engine-parity",),
     "qualify-cpu-shipping": ("shipping-exact-engine-parity",),
-    "verify-release-dependencies": ("gradle-dependency-preflight",),
 }
 BLOB_RE = re.compile(r"[0-9a-f]{40}")
 DIGEST_RE = re.compile(r"(?:sha256:)?([0-9a-f]{64})")
@@ -97,21 +97,25 @@ def exact_extract(archive: Path, target: Path) -> None:
         target.mkdir(parents=True)
         z.extractall(target)
 
-def api(path: str, target: Path) -> None:
+def api(path: str, target: Path, *, allow_missing: bool = False) -> bool:
     token = os.environ["ACTIONS_TOKEN"]
     if not token or any(x.isspace() for x in token):
         raise EvidenceError("missing Actions read token")
+    retry = [] if allow_missing else ["--retry-all-errors"]
     result = subprocess.run(
         ["curl", "--proto", "=https", "--proto-redir", "=https", "--fail", "--silent", "--show-error",
-         "--location", "--retry", "3", "--retry-all-errors", "--max-time", "180",
+         "--location", "--retry", "3", *retry, "--max-time", "180", "--write-out", "%{http_code}",
          "-H", f"Authorization: Bearer {token}", "-H", "Accept: application/vnd.github+json",
          "-H", "X-GitHub-Api-Version: 2026-03-10",
          "https://api.github.com" + path, "-o", str(target)],
-        check=False,
+        check=False, stdout=subprocess.PIPE, text=True,
     )
-    if result.returncode:
+    if allow_missing and result.returncode == 22 and result.stdout == "404":
+        return False
+    if result.returncode or result.stdout != "200":
         # CalledProcessError would stringify curl arguments containing the token.
         raise EvidenceError(f"GitHub evidence request failed (curl exit {result.returncode})")
+    return True
 
 def json_api(path: str, scratch: Path) -> dict:
     api(path, scratch)
@@ -119,6 +123,66 @@ def json_api(path: str, scratch: Path) -> dict:
     if not isinstance(result, dict):
         raise EvidenceError("unexpected Actions API response")
     return result
+
+def require_no_previous_signature(workflow_runs: dict, fetch_jobs, source_sha: str, workflow_id: int) -> None:
+    """Do not sign a previously signed SHA in a new invocation or a full retry."""
+    runs = workflow_runs["workflow_runs"]
+    if not isinstance(runs, list) or workflow_runs["total_count"] != len(runs) or len(runs) > 100:
+        raise EvidenceError("cannot exhaustively verify signing history")
+    for run in runs:
+        if (
+            run.get("path") != PREPARE_WORKFLOW
+            or run.get("workflow_id") != workflow_id
+            or run.get("head_sha") != source_sha
+            or run.get("head_branch") != "main"
+            or run.get("event") != "workflow_dispatch"
+            or any((run.get(repo) or {}).get("full_name") != REPOSITORY
+                   for repo in ("repository", "head_repository"))
+        ):
+            raise EvidenceError("GitHub returned out-of-scope signing history")
+        jobs = fetch_jobs(natural(run.get("id"), "signing history run"))
+        items = jobs["jobs"]
+        if not isinstance(items, list) or jobs["total_count"] != len(items) or len(items) > 100:
+            raise EvidenceError("cannot exhaustively verify signing attempts")
+        for job in items:
+            if job.get("name") != "Sign the exact prequalified candidate once":
+                continue
+            if job.get("head_sha") != source_sha:
+                raise EvidenceError("signer history has a missing or mismatched source")
+            if job.get("conclusion") == "success":
+                raise EvidenceError(
+                    "This exact SHA already has a successful production signature. "
+                    "Reuse that run's signed bytes; rerun only failed jobs or promote "
+                    "the existing prerelease after verifying its APK digest."
+                )
+
+def refuse_duplicate_signing() -> None:
+    env = os.environ
+    if env["GITHUB_REPOSITORY"] != REPOSITORY or env["GITHUB_REF"] != MAIN:
+        raise EvidenceError("only the official reviewed release may sign")
+    sha = env["GITHUB_SHA"]
+    if not BLOB_RE.fullmatch(sha):
+        raise EvidenceError("missing reviewed source")
+    root = f"/repos/{REPOSITORY}/actions"
+    with TemporaryDirectory() as work:
+        scratch = Path(work) / "history.json"
+        version = env["VERSION"]
+        if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", version):
+            raise EvidenceError("invalid release version")
+        if api(f"/repos/{REPOSITORY}/releases/tags/{version}", scratch, allow_missing=True):
+            raise EvidenceError(
+                "Release already exists. Verify and promote its exact APK asset, "
+                "without dispatching another signing job."
+            )
+        workflow = json_api(f"{root}/workflows/release.yml", scratch)
+        workflow_id = natural(workflow.get("id"), "release workflow ID")
+        query = urlencode({"branch": "main", "event": "workflow_dispatch", "head_sha": sha, "per_page": 100})
+        history = json_api(f"{root}/workflows/{workflow_id}/runs?{query}", scratch)
+        require_no_previous_signature(
+            history,
+            lambda run: json_api(f"{root}/runs/{run}/jobs?filter=all&per_page=100", scratch),
+            sha, workflow_id,
+        )
 
 def matching_prepared_run(document: dict, run_id: str, source_sha: str, workflow_id: object) -> str:
     expected = {
@@ -220,6 +284,8 @@ def main(args: list[str]) -> int:
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
             for key, value in outputs.items():
                 print(f"{key}={value}", file=out)
+    elif args == ["refuse-duplicate-signing"]:
+        refuse_duplicate_signing()
     elif len(args) == 2 and args[0] == "fetch":
         fetch(Path(args[1]))
     elif len(args) == 3 and args[0] == "gates":
@@ -236,7 +302,7 @@ def main(args: list[str]) -> int:
                 (markers / gate).write_bytes(b"PASS\n")
             print(f"{name}: PASS (same source and workflow run, producer attempt {actual[name]['producer_attempt']})")
     else:
-        raise EvidenceError("usage: qualification_transport.py resolve-prepared | fetch DIR | gates DIR EVIDENCE_JSON")
+        raise EvidenceError("usage: qualification_transport.py resolve-prepared | refuse-duplicate-signing | fetch DIR | gates DIR EVIDENCE_JSON")
     return 0
 
 if __name__ == "__main__":

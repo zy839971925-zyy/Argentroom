@@ -7,8 +7,12 @@ reusable evidence outside normal PR/build caches.
 1. **Prepare:** run the existing `Release` workflow on `main` with the version,
    blank `prepared_run_id`, and both `sign_only` and `publish` unchecked.
    The job graph concurrently runs LibRaw, native sanitizers, Vulkan O2
-   and Shipping, CPU O2 and Shipping, Gradle dependency preflight, and the
-   one unsigned ARM64 APK build. It seals the exact APK, both existing
+   and Shipping, CPU O2 and Shipping, and the one unsigned ARM64 APK build.
+   The APK job first resolves and hashes the selected locked Android dependency
+   artifacts and reuses its own downloaded inputs. This avoids two cold runners
+   competing for Maven Central (which returned HTTP 429 in the shadow run).
+   Recorded hashes identify what was resolved; they do not independently attest
+   third-party dependency contents. It seals the exact APK, both existing
    instrumentation APKs, release reports, SPDX, and every gate marker only
    after all jobs succeed. Record the successful run ID from the Actions URL.
 2. **Sign / qualify:** run on the same reviewed `main`, enter that
@@ -42,6 +46,16 @@ reusable evidence outside normal PR/build caches.
   candidate and its SHA-256. Do not rerun the signer merely because a device
   test or publication step failed. If signing never successfully created the
   artifact, it cannot be reused; keep approval and validate again normally.
+* For publication on the same invocation, choose **publish** on the first signing
+  dispatch; its device gate and protected publisher use the identical signed
+  bytes. Do not dispatch publish again after a successful **sign only** run.
+  The signer rejects both an existing Release and an already successfully
+  signed reviewed SHA, including separate dispatches and full reruns. To
+  graduate an existing installable prerelease, first verify its release
+  tag/source, original signing identity and APK asset ID and SHA-256 against
+  the signed evidence; change only its prerelease metadata and verify that
+  the same asset ID and digest remain. Never rebuild or re-sign just to
+  change a release label.
 * The release build may reuse only the pinned original Gradle distribution ZIP
   under an exact SHA-256 cache key. It independently verifies the wrapper JAR,
   distribution URL and SHA-256 before using a hit. The official main workflow
@@ -65,3 +79,31 @@ protected job **5m16s** including device smoke **4m17s**. Parallel work and
 prequalification are expected to move most work off the click-to-publish path;
 observation of the no-secret preparation DAG is **not** evidence of a measured
 ten-minute production release. Capture the first approved signed run separately.
+
+### No-secret GitHub Actions observations
+
+The initial [shadow run 50435046547](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50435046547)
+started its native jobs together and passed every native/LibRaw gate without
+sharding or changed thresholds. Runner log intervals (initial runner log to
+cleanup; excludes queue/approval):
+
+| Job | Duration |
+|---|---:|
+| Vulkan O2 | 11m 10s |
+| Vulkan Shipping | 11m 53s |
+| CPU O2 | 14m 08s |
+| CPU Shipping | 11m 32s |
+| Native sanitizers | 4m 46s |
+| LibRaw | 11s |
+
+The longest native leg was **14m08s**. Do not add these times together, or
+interpret them as total release latency. The unsharded Vulkan seam sweep took
+9m24s (O2) and 9m40s (Shipping) on those particular runners. The APK job
+surfaced an unrelated stale callback invocation in the source's JVM test;
+the independent [exact test fix verification](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50435931160)
+compiled release unit tests and passed all four focused tests. The initial
+standalone Gradle dependency job also failed; its
+[diagnostic run](https://github.com/zy839971925-zyy/Argentroom/actions/runs/50436081675)
+confirmed Maven Central HTTP 429. The candidate join correctly skipped.
+This is evidence for native concurrency and fail-closed behavior, **not** a
+successful prequalification or timed production release.

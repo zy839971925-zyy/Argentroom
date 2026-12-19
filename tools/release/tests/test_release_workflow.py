@@ -741,7 +741,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         for gate in (
             "build-release-candidate", "qualify-libraw", "qualify-native-safety",
             "qualify-vulkan-o2", "qualify-vulkan-shipping", "qualify-cpu-o2",
-            "qualify-cpu-shipping", "verify-release-dependencies",
+            "qualify-cpu-shipping",
         ):
             self.assertIn(gate, sealed.split("needs:", 1)[1].splitlines()[0])
             self.assertNotIn("continue-on-error", job_block(gate))
@@ -749,12 +749,13 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("needs: [resolve-release, resolve-prepared-candidate, apply-production-signature]", protected)
         self.assertIn("needs: [resolve-release, sign-candidate]", job_block("publish"))
         for block, names in (
-            (build, ("Run release JVM tests and lint", "Assemble unsigned minified release candidate",
+            (build, ("Resolve locked Gradle inputs before tests or assembly", "Run release JVM tests and lint", "Assemble unsigned minified release candidate",
                 "Assemble exact-candidate instrumentation APK", "Verify R8 and 16 KiB candidate invariants",
                 "Stage locally verified APKs and compliance materials", "Upload immutable unsigned candidate")),
             (sealed, ("Fetch exact same-run unsigned build", "Stage hash-bound candidate and compliance materials", "Upload immutable unsigned candidate")),
             (signer, ("Download and verify candidate archive by exact artifact ID and digest",
-                "Verify candidate identity, gates, and transport hashes", "Sign exact candidate and instrumentation APK",
+                "Verify candidate identity, gates, and transport hashes", "Refuse to sign again after a successful signature",
+                "Sign exact candidate and instrumentation APK",
                 "Verify production certificate on both APKs", "Upload signer-produced exact signed bytes")),
             (protected, ("Fetch exact signer-produced APKs", "Verify signed input binding and hashes before device qualification",
                 "Verify signed R8, legal, and 16 KiB invariants", "Verify the previous official APK for the in-place upgrade",
@@ -771,6 +772,19 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             self.assertIn(marker, RELEASE_DEVICE_SMOKE)
         self.assertIn("build/device-smoke/*-readiness.json",
                       step_block(protected,"Retain exact-candidate device evidence"))
+
+    def test_dependency_preflight_does_not_duplicate_a_cold_build_runner(self) -> None:
+        build = job_block("build-release-candidate")
+        step = step_block(build, "Resolve locked Gradle inputs before tests or assembly")
+        self.assertNotIn("  verify-release-dependencies:", RELEASE)
+        self.assertIn(":app:verifyReleaseExternalArtifacts", step)
+        self.assertIn("test -s build/release-external-sha256.txt", step)
+        self.assertIn("gradle-dependency-preflight", step)
+        self.assertIn("--refresh-dependencies", step)
+        self.assertNotIn("assembleRelease", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertIn('test -s "$CANDIDATE/release-external-sha256.txt"', job_block("seal-qualified-candidate"))
+        self.assertIn("release-external-sha256.txt", job_block("apply-production-signature"))
 
     def test_release_guest_readiness_is_read_only_and_precedes_both_real_installs(self) -> None:
         """A blocked launcher is never hidden or misreported as an app regression."""

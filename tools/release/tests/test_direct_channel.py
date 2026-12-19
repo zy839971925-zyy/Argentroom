@@ -66,7 +66,7 @@ class DirectChannel(unittest.TestCase):
     def test_every_release_gradle_and_apk_transfer_step_uses_same_literal_channel(self):
         release=(ROOT/".github/workflows/release.yml").read_text()
         lines=release.splitlines()
-        gradle=[line for line in lines if re.search(r"^\s+\./gradlew ",line)]
+        gradle=[line for line in lines if re.search(r"^\s+(?:cmd=\()?\./gradlew ",line)]
         self.assertEqual(6,len(gradle))
         self.assertTrue(all("-Pspk.updateChannel=github" in x for x in gradle))
         scripts=[line for line in lines if "tools/release/check_candidate.py --tag" in line]
