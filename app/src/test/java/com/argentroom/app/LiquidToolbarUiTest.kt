@@ -184,7 +184,10 @@ class LiquidToolbarUiTest {
         assertTrue(g.height + 1f >= pixels48)
         assertFalse(g.overlaps(a))
         // Large labels are allowed to scroll; activating a label always uses its own tab action.
-        folder.performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        if (compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()) {
+            folder.performScrollTo()
+        }
+        folder.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         folder.assertIsSelected()
         gallery.assertIsNotSelected()
         compose.runOnIdle { assertEquals(LibraryTab.FOLDER, selected.value) }
