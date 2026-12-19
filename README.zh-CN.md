@@ -1,11 +1,19 @@
 ![Argentroom · 日光、蓝调时刻与钨丝灯](docs/brand/darkroom.svg)
 
-# Argentroom
+<h1 align="center">Argentroom</h1>
 
-**把一张数码照片，放进手机里的暗房。**<br>
-从选胶片、调曝光到换相纸，整套流程都在 Android 设备上完成。无需账号，没有广告，也不申请联网权限。
+<p align="center">
+  <strong>一间装进口袋的 Android 暗房</strong><br>
+  保留一张底片，试印不同的光。
+</p>
 
-[English](README.md) · **简体中文**　/　[下载 APK](https://github.com/zy839971925-zyy/Argentroom/releases/latest)　/　[入门](docs/getting-started.md)　/　[从源码构建](#从源码构建)
+<p align="center">
+  <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>下载正式版 APK</strong></a>　·　
+  <a href="docs/getting-started.md">入门</a>　·　
+  <a href="#成像原理">成像原理</a>　·　
+  <a href="#从源码构建">构建</a>　·　
+  <a href="README.md">English</a>
+</p>
 
 <p align="center">
   <img src="docs/images/darkroom/zh-gallery.png" width="24%" alt="图库">
@@ -14,31 +22,53 @@
   <img src="docs/images/darkroom/zh-compare.png" width="24%" alt="原图对比与 4 倍预览细节">
 </p>
 
-[实绘界面与示例来源](docs/images/darkroom/README.md) · Android 35 主机端 Compose，使用示例数据，非真机截图。
+<p align="center"><sub>图库　／　选片　／　800T 光晕　／　局部对比　·　<a href="docs/images/darkroom/README.md">早期版本 Compose 样例与图片来源</a></sub></p>
 
-## 拍一次，可以重新冲印
+在 Argentroom 里，同一张照片可以有许多种印法。你可以用 800T 冲印傍晚的街景，观察灯牌边缘的红晕，也可以选一卷黑白片，靠相纸的反差把人影从暮色里分出来。原片与编辑配方分开保存，随时可以从头试印。
 
-按快门前选胶片。相机保存原片和一份可编辑的本地配方，显影后的 JPEG 则用来查看或分享。回到相机胶卷，换胶片、调曝光或撤销，都是从同一张原片开始。图库打开能核对来源的成片时，选「编辑原片」就能接着调，不会再套一层胶片。[拍摄与编辑说明](docs/CAMERA_DRIVE.md) · [1.3.10 版本说明](docs/releases/v1.3.10.md)
+[**125** 款胶片配置 · **13** 种印放介质](docs/films-and-papers.md)　／　[**125** 组起始配方](docs/PRESETS.md)　／　[版本记录](https://github.com/zy839971925-zyy/Argentroom/releases)
 
-## 先挑一张你熟悉的照片
+## 第一张试印
 
-| 画面 | 从这组搭配开始 | 试着看这里 |
+从 [GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases/latest) 的 **Assets** 下载正式 APK。需 **Android 7.0（API 24）或更高版本、ARM64 系统**。首次打开可以跳过授权，用系统照片选择器只打开一张照片。
+
+1. **取景或导入。** 选一张熟悉的照片，或在应用里轻点测光后拍摄。支持的 RAW / DNG 可通过 LibRaw 解码。取景器显示拍摄画面，冲印在按下快门后进行。
+2. **挑一卷片。** 点胶片列表里星标旁的图片按钮，把包装换成这张照片的试片。小样省略颗粒，最后到大图里检查纹理。选片可能连带更换默认相纸，做对照时记得把纸调回同一款。
+3. **看一处细节。** 拖动「对比原图」的分界线。有足够空间时，用 2× 或 4× 局部预览看发丝、树影或灯牌边缘。先用简洁模式定明暗与构图，再切到专业模式调曲线和蒙版，编辑会保留。
+4. **留一张成片。** 导出新文件。以后在图库中打开能识别来源的相机成片，选择「编辑原片」，就能从保留的底片重新冲印，避免把颗粒和反差叠加两次。
+
+[拍摄与底片](docs/CAMERA_DRIVE.md) · [编辑与历史记录](docs/editing.md) · [试片说明](docs/films-and-papers.md#try-your-own-frame) · [常见问题](docs/faq.md)
+
+> **本地处理与更新**  
+> 照片处理无需账号或网络。默认离线构建移除更新相关权限。官方 GitHub 发行包可联网检查更新，可选每日检查和提前下载，安装由 Android 确认。升级需要签名一致且版本代码更高。测试包可能使用不同签名，卸载前请备份原片与作品，应用私有数据会被删除。[更新说明](docs/releases/v1.3.10.md)
+
+## 看光线选片
+
+| 画面 | 胶片与印材 | 只改一项，观察哪里发生变化 |
 | :--- | :--- | :--- |
-| 窗边的人像 | **Portra 400** · Portra Endura | 以肤色为准调整曝光，看看脸颊到窗边亮部的过渡。 |
-| 午后斜照的墙面 | **Tri-X 400** · Multigrade | 先用 2 号反差，再换到 3 号。留意阴影里的纹理。 |
-| 暗墙上的霓虹招牌 | **CineStill 800T** · Vision 2383 | 开关光晕，比较发光文字的外沿。白天也能试，找一处玻璃反光就好。 |
+| 窗边人像 | Portra 400 · Portra Endura | 固定底片，换到 Supra Endura。看脸颊过渡到窗光的位置，再看白墙。 |
+| 午后硬光 | Tri-X 400 · Multigrade | 从 2 号反差调到 3 号。看阴影里的织物还能分出多少层次。 |
+| 夜色里的灯牌 | CineStill 800T · Vision 2383 | 开关光晕，盯着亮字外侧的暗墙。白天可以看玻璃上的太阳反光。 |
 
-[一张图看 25 款胶片](docs/images/film-contact.png) · [胶片与 13 种印放介质](docs/films-and-papers.md) · [125 款内置预设](docs/PRESETS.md)
+<details>
+<summary><strong>展开接触印样 · 同一个场景，25 款胶片</strong></summary>
 
-打开[对照图](docs/films-and-papers.md#one-target-25-profiles)，看看 **12 号 800T** 和 **24 号 Vision3 500T** 里太阳周围的光。两张都用 Vision 2383 印放同一个合成场景，只换胶片。
+![25 款胶片对同一合成场景的渲染](docs/images/film-contact.png)
 
-胶片决定光如何落在乳剂上，相纸影响成片的反差与颜色。同一张底片，试试只换相纸，或者跳过印放，直接扫描胶片。原图始终保留。
+对照 **12 · 800T** 和 **24 · Vision3 500T**。两者都用 Vision 2383 印放。先看太阳外缘，再看远离太阳的天空。这张[合成测试图](docs/films-and-papers.md#one-target-25-profiles)便于比较模型，不能代替实拍标定。
+
+</details>
+
+### 三个容易混淆的调节
+
+- **相机曝光**影响拍摄时记录的信号。窗外已经过曝时，先检查测光菜单里的曝光补偿。
+- **底片曝光**改变送入乳剂模型的光量。自动印放补偿可能把中灰拉回原位，此时要看肤色和高光层次。
+- **成片亮度**适合在底片效果已经满意时整体提亮。用[曝光对照](docs/LIGHT_BRACKETS.md)比较同一张照片，比只看 EV 数字更直观。
 
 ## Film Lab
 
-**打开照片，直接开工。** 简洁模式只留胶片、明暗、色彩和构图等常用工具。切回专业模式，曲线、蒙版和全部参数都在。切换时不改配方，不另开一套渲染引擎。需要时从「更多」打开帮助。
-
-**调了曝光，怎么不见亮？** 在简洁模式调「成片亮度」。调「底片曝光」时，冲印可能把中灰亮度补回来，叶色和高光却在变。打开「对照不同曝光」，看好再应用。[两种曝光的区别](docs/LIGHT_BRACKETS.md) · [手机输入色彩测试](docs/INGRESS_CHART.md)
+<details>
+<summary><strong>展开实验手册 · 同点取样、显影、反转片与纸白</strong></summary>
 
 **树叶为什么发黄？** 固定曝光、胶片和印片，在「色彩路径」里对比「经典」与「均衡」。先看灰墙，再看叶片。用灯光片时，留意有没有再加一层琥珀色滤镜。[色彩实验记录](docs/FILM_LAB.md)区分了原本的胶片风格、输入色域丢失与模型误差。
 
@@ -62,53 +92,61 @@
 
 [绿色对照色卡](docs/images/stock-plate.svg) · [逐款胶片的色彩记录](docs/data/colour-audit.csv) · [绿叶为什么偏黄、测试边界与实机复测](docs/FILM_LAB_VALIDATION.md)
 
-## 在暗房里
+</details>
 
-默认使用 **Material 3**，保留已选风格。可在「设置 → 界面风格」切换 **Liquid Glass**，在「设置 → 外观」关闭暗房冲印动画，恢复经典快门。 Liquid Glass 下，相邻按钮只在按压时短暂融合，导航保留可拖动的玻璃透镜；可独立减少动画或透明效果。详见[交互设计与验证](docs/ui/liquid-glass-motion.md)。
-[界面风格](docs/STUDIO_STYLES_AND_ACCESS.md)只改变控件，不改变照片。权限可以全部跳过，仍能用系统选择器打开单张照片。上方示例是改版前的界面。
+## 成像原理
 
-- **选片。** 用系统文件选择器打开一张照片，无需授权整个相册。也可以用内置相机拍摄，或通过 LibRaw 打开支持的 RAW、DNG 文件。
-- **[先拍，再显影。](docs/CAMERA_DRIVE.md)** 轻点测光；在测光菜单调相机曝光，在取景框上下滑调胶片曝光。可选 3 秒或 10 秒自拍。快门双帘响应拍摄开始，小胶片收进缩略图表示原片已经入队，显影完成后才提示存入相册。
-- **试片。** 在手机的胶片或相纸列表里，点星标旁的图片图标，[用同一张照片比较几种效果](docs/films-and-papers.md#try-your-own-frame)。试片不含颗粒，点选卡片才会应用。
-- **冲洗。** 调好白平衡和曝光，对比原图，再加入颗粒、光晕、曲线和局部蒙版。肤色蒙版使用随应用打包的本地模型。
-- **改构图，不丢上一步。** 长按「撤销」打开[历史记录](docs/editing.md#history-and-framing)。刚调完曝光或还没退出裁剪时，也可以先看一眼，点回之前的状态再重做。长按只查看，不提交。
-- **看细节。** 点「原图对比」，把分界线拖到招牌边缘。照片下方留白足够时，「预览细节」会并排显示同一处的原图和成片预览，可选 2 倍或 4 倍。
-- **出片。** 分享时选 JPEG，需要后期时选高位深 PNG 或 TIFF。想复用整套效果就保存配方；LUT 能记录颜色变换，不能复现空间颗粒和光晕。
-- **离线处理。** 编辑和导出都在本机完成。1.3.10 起，只有 GitHub 正式包提供更新检查和验证下载；自动检查和提前下载均可选，安装要由系统确认。其他构建保持离线。
+**为什么灯牌旁边的墙会变红？** 单个 3D LUT 只根据当前像素的 RGB 查表。两块数值相同的暗墙，即使只有一块紧挨霓虹灯，查表结果也相同。光晕要考虑亮光从哪里来、离墙面有多远。Argentroom 在模拟材料响应的同时，也计算像素之间的影响。
 
-[编辑指南](docs/editing.md) · [导出格式](docs/exporting.md) · [常见问题](docs/faq.md)
-
-## 安装与升级
-
-1. 在手机上打开[官方最新 Release](https://github.com/zy839971925-zyy/Argentroom/releases/latest)。在 **Assets** 里选 **APK**，不要下载源码压缩包或测试构建。
-2. 1.3.9 起只提供 **ARM64（arm64-v8a）** 版本，要求 Android 7.0（API 24）或更高；不含 x86_64。确认系统支持后，再用系统安装器打开文件。如需临时授权安装来源，装好后即可收回。
-3. 选择风格，确认或跳过授权，再打开一张照片。从 1.3.9 升级时，先在 Release 页面下载 1.3.10 正式 APK 覆盖安装；以后也可在应用「设置」中检查正式更新。
-
-正式版覆盖安装需要同一签名证书和更高的版本代码。测试版即使包名相同，签名也可能不同。**切换版本前先备份作品**，卸载会清空本地编辑记录。如果 Release 提供 `SHA256SUMS.txt`，可将 APK 的 SHA-256 与对应一行核对。[1.3.10 版本说明](docs/releases/v1.3.10.md)列出了本次更新的功能。[800T 片边测试](docs/PERF_EDGE_EXPORT.md)列出了主机计时、逐像素对照和待验证的真机表现。
-
-## 胶片效果从哪里来
-
-```text
-数码图像或 RAW → 场景光线 → 胶片曝光 → 显影 → 印放 → 扫描 → 色彩管理与输出
-                                         ↳ 直接扫描底片
+```mermaid
+flowchart TD
+  A["相机或相册"] --> B["线性 RGB"]
+  R["RAW / DNG"] --> L["LibRaw"] --> B
+  B --> F["估算光谱与胶片曝光"]
+  F --> D["显影与密度"]
+  D --> E["放大机与滤色"] --> P["相纸或印片"] --> S["扫描"]
+  D -->|直扫| S
+  S --> O["调色、蒙版与输出"]
+  B -->|场景线性输入| T["32 位浮点 TIFF"]
 ```
 
-C++ 引擎把光谱模型和空间效果结合起来。默认的快速路线把印放与扫描等步骤融合到查找表里。开启 **设置 → 导出 → 精确导出** 后，导出改走较慢的参考流程，预览仍使用快速路线。两条路线的颗粒分布和部分色彩可能略有差别。符合条件的步骤用 Vulkan 加速，不满足条件时可回退到 CPU。
+1. **从 RGB 到曝光。** 不同的光谱可以产生相同的 RGB。引擎估算一种可能的光谱分布，再根据乳剂对不同波长的敏感度计算曝光。已经被 JPEG 截掉的高光细节无法由此恢复。
+2. **从曝光到密度。** 特性曲线决定阴影、中间调和高光如何落在底片上。彩色材料要考虑染料与层间作用，银盐黑白片使用中性通道。散射、背层反射和颗粒还会改变局部结构。
+3. **从底片到相纸。** 模拟放大机的光经过滤色和底片，落在具有自身响应曲线的印材上。换纸会改变反差、纸白与颜色。反转片可以直接扫描，跳过这一步。
+4. **从密度到文件。** 扫描模型把密度转回颜色。应用再处理调色、蒙版、相框和输出转换。导出配方可以保留编辑参数，导出 `.cube` 或 CLF 时只采样颜色映射，无法带走依赖邻域的光晕和随机颗粒。
 
-**800T 是模拟结果。** 它以 Vision3 500T 的配置为基础，调整防光晕背层和光晕处理，并非独立实测的一组光谱数据。光晕主要出现在明暗交界处，不该把整片天空都染红。画面偏冷则要看白平衡，和光晕是两件事。
+[模型原理](docs/how-it-works.md) · [材料来源](docs/UPSTREAM_PARITY.md) · [输入色彩测试](docs/INGRESS_CHART.md)
 
-**红晕边缘发硬？** [扫描锐化与光晕](docs/HALATION_RIMS.md)记录了高饱和高光旁的一种黑边。判断时请看稳定后的主预览和导出文件，不要只看小样；特定曝光和细线上的残留异常仍需复核。
+### 800T 的高光余量
 
-**白墙太亮？** 在 **胶片 → 光晕 → 跟随胶片** 里，试着把高光余量从默认的 **4 EV** 降到 **1 EV**。选 **0 EV** 也可能看见反光边缘的红晕。只要强度大于零，设定的高光余量就会完整生效；把强度归零，背层反射和额外的高光提升才会一起关闭。手机上可以[先看三张高光小样](docs/editing.md#compare-highlights-on-this-photo)，选好再应用。
+这里的 800T 基于 Vision3 500T，调整了背层与光晕模型，缺少独立实测的 800T 光谱。遇到日光下白墙泛白，先保留光晕强度，把「跟随胶片」的高光余量从默认 **4 EV** 调到 **1 EV**。即使设为 0 EV，原有亮部仍可产生光晕。要关闭背层反射与额外提升，请将强度归零。
 
-**导出慢在哪一步？** 单张导出后，打开 **设置 → 诊断与错误日志**，点[查看分项耗时](docs/exporting.md#when-a-single-photo-takes-minutes)。
-可以看到解码、胶片渲染和编码保存各花了多久。直接复用文件不算一次新渲染，保存后的处理时间也会单列。
+| 近白像素占比 · Fast / Vision 2383 / 强度 1 | 0 EV | 1 EV | 4 EV |
+| :--- | ---: | ---: | ---: |
+| Oia 日景 · 650 × 434 | 0% | 0% | 33.948% |
+| 香港夜景 · 542 × 509 | 0.019% | 0.248% | 2.181% |
 
-[引擎回归测试](tools/parity/run_engine_parity.sh)检查数值误差是否在参考容差内，并不衡量手机导出速度。桌面 CPU 或模拟器的成绩不能代替真机结果。参见[引擎原理](docs/how-it-works.md)与[无缓存真机测速](docs/RELEASE_CHECKLIST.md#measure-a-phone)。
+同样减少 3 EV，日景中大片白墙的变化远大于夜景。这里统计的是编码后 sRGB 加权亮度达到 245/255 的像素比例，不能据此推算光晕半径或 RAW 过曝面积。[测试条件与复现](docs/films-and-papers.md#one-target-25-profiles) · [边缘黑线排查](docs/HALATION_RIMS.md)
+
+## 导出与性能
+
+| 目标 | 文件 | 需要留意 |
+| :--- | :--- | :--- |
+| 分享成片 | JPEG · sRGB | 有损压缩。Ultra HDR JPEG 需要 Android 14+ 和 sRGB 基底，显示效果还取决于查看器与屏幕。 |
+| 无损保存 | PNG 8 位 | 默认格式。颗粒丰富时文件会更大。 |
+| 继续精修 | PNG / TIFF 16 位 | 保留更多色阶，适合后续调色。 |
+| 保留浮点结果 | 渲染后 TIFF 32F | 包含胶片效果，需支持浮点数据的软件。 |
+| 交给其他软件显影 | 场景线性输入 TIFF 32F | 旁路胶片模拟，沿用输入原色，不嵌入 ICC。 |
+
+**Fast 与 Exact 决定计算方式。** 预览使用缩小的线性图像和 Fast 路线。导出从全分辨率原片开始，Fast 可把印放与扫描合成查找表。导出面板可为本次选择 Exact，使用较慢的 CPU 参考计算，在需要与参考值对齐的步骤采用双精度。颗粒分布和局部色彩可能变化，预览仍走 Fast。
+
+**CPU 与 Vulkan 决定在哪里算。** Fast 会把适合并行计算的步骤交给兼容的 GPU。驱动、内存预算或配方不合适时，计算留在 CPU。部分噪声配方会主动在 CPU 上完成胶片阶段，省去图像来回传输。处理大图时，符合条件的分块可共用加颗粒前的曝光与光晕结果，内存不足时按块重算。
+
+**导出慢在哪一步？** 单张保存后打开「设置 → 诊断与错误日志」，查看耗时分解，把读取、渲染、编码和写入分开看。复用已保存文件的耗时不能代表重新渲染。[导出与元数据](docs/exporting.md) · [800T 分块对照](docs/PERF_EDGE_EXPORT.md) · [真机计时方法](docs/RELEASE_CHECKLIST.md#measure-a-phone)
 
 ## 从源码构建
 
-准备 JDK 21、Android SDK 和[指定版本的工具链](docs/EXECUTION_INDEX.md)。首次构建需要联网拉取依赖，安装后的应用无需联网。
+使用 JDK 21、Android SDK 平台 37.0 和 36、Build Tools 36.0.0、NDK 28.2.13676358 和 CMake 3.22.1。首次构建需联网解析依赖。以 [Gradle 配置](app/build.gradle.kts) 与 [CI 工作流](.github/workflows/build.yml) 为准。
 
 ```bash
 git clone https://github.com/zy839971925-zyy/Argentroom.git
@@ -116,9 +154,34 @@ cd Argentroom
 ./gradlew :app:assembleDebug -Pspk.abis=arm64-v8a
 ```
 
-如果拿到的是完整源码 ZIP，解压后进入项目目录，只执行最后一行。使用 x86_64 模拟器时，把 ABI 改为 `x86_64`。测试 APK 位于 `app/build/outputs/apk/debug/`，不能当正式版发布。
+调试 APK 位于 `app/build/outputs/apk/debug/`。使用对应模拟器时可把 ABI 换成 `x86_64`。正式包从 Releases 获取。
 
-[文档导航](docs/README.md) · [参与开发](CONTRIBUTING.md) · [源码检查](tools/ci/source_checks.sh) · [交接与发布](RELEASE_HANDOFF.md) · [反馈问题](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose)
+### 源码导览
+
+- **[`:app`](app)** — Kotlin 与 Jetpack Compose 管理拍摄、编辑状态、配方和导出队列。[1.3.14](docs/releases/v1.3.14.md) 统一使用 Material 3，显影盘动画只影响界面。
+- **[`:lib:libraw`](lib/libraw/README.md)** — 将支持的 RAW 解码为线性 ProPhoto RGB。
+- **[`spektra_jni.cpp`](engine/spektra-core/src/main/cpp/spektra_jni.cpp)** — 通过直接 ByteBuffer 在 Kotlin 和 C++ 之间传递交错排列的 float32 RGB，避免逐像素 JNI 调用。
+- **[`:engine:spektra-core`](engine/spektra-core)** — 在 `src/main/cpp/` 下，`runtime/stages` 组织成像阶段，`model` 实现摄影模型，`kernels` 与 `gpu` 分别提供数值运算和 Vulkan 实现。
+
+<details>
+<summary><strong>测试命令与发布流程</strong></summary>
+
+```bash
+bash tools/ci/source_checks.sh
+./gradlew :app:testDebugUnitTest :app:lint
+bash tools/parity/run_engine_parity.sh
+SPK_GPU_VALIDATE=1 bash tools/gpu_gates/run_gpu_gates.sh
+```
+
+源码检查需要 Python 3.11+。CPU 一致性测试对照各自的参考向量与误差阈值，不验证 Vulkan、真机耗时或真实胶卷的还原度。GPU 测试需另配 Vulkan 环境，并检查日志中的 `engaged=1`。
+
+[正式发布](docs/RELEASE_PREPARATION.md)先准备 ARM64 候选包，再用同一个 main 提交和准备任务 ID 进入受保护的签名流程。可选的跨提交复用仅限 LibRaw 验证证据，不能跨提交复用候选包。
+
+</details>
+
+[文档导航](docs/README.md) · [技术索引](docs/EXECUTION_INDEX.md) · [维护指南](docs/MAINTAINERS.md) · [参与开发](CONTRIBUTING.md) · [报告问题](https://github.com/zy839971925-zyy/Argentroom/issues/new/choose)
+
+---
 
 ## 鸣谢与许可
 

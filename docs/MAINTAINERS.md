@@ -34,7 +34,7 @@ JPEG / PNG8 / PNG16 / TIFF16 / TIFF32F / Ultra HDR --> digest-verified publicati
 
 | Module | What it is |
 |---|---|
-| `:app` | `com.argentroom.app`. Compose UI, editor state (`EditorViewModel` and friends), Library, recipes, presets, masks, preview and export orchestration. No in-app updates. Manual DI in `AppContainer`. |
+| `:app` | `com.argentroom.app`. Compose UI, editor state (`EditorViewModel` and friends), Library, recipes, presets, masks, preview and export orchestration. Manual DI in `AppContainer`. |
 | `:engine:spektra-core` | `libspektra.so` and the Kotlin facade `SpektraEngine` / `SpektraParams`. Profiles, spectral LUTs and ICC profiles under `src/main/assets/spektra/`. |
 | `:lib:libraw` | `libsfraw.so`, patched LibRaw: RAW/DNG to linear ProPhoto RGB. See [lib/libraw/README.md](../lib/libraw/README.md). |
 | `:lib:tiffwriter`, `:lib:pngwriter` | 16-bit and float TIFF/PNG writers. |
@@ -189,10 +189,10 @@ measurement serve different purposes. See [the measurement protocol](RELEASE_CHE
 
 ## Privacy and updates
 
-The [manifest](../app/src/main/AndroidManifest.xml) strips `INTERNET`, network-state access and
-package-install permission. The old updater metadata helpers remain available for compatibility
-tests, but there is no active update checker, installer or online flavour. Official upgrades are
-manual via [GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases/latest).
+The default offline build strips update permissions. Setting `-Pspk.updateChannel=github`
+selects the [GitHub release manifest](../app/src/githubRelease/AndroidManifest.xml) for release builds.
+The official channel supports manual checks, optional background checks and verified downloads.
+Installation still requires Android confirmation. See the [update notes](releases/v1.3.10.md).
 
 Skin masking uses the bundled model covered by [NOTICE.md](../NOTICE.md). The app verifies the
 local copy rather than downloading it. Diagnostic reports remain local unless the user shares

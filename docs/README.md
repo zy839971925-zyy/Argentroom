@@ -7,7 +7,7 @@
 | 任务 | Guide |
 | --- | --- |
 | 安装、选片、做出第一张照片 | [Getting started](getting-started.md) |
-| 切换 Material 3、玻璃界面与导出动画 | [Studio styles and permissions](STUDIO_STYLES_AND_ACCESS.md) |
+| Material 3 与导出动画 | [1.3.14 界面变化](releases/v1.3.14.md) · [旧版样式与权限](STUDIO_STYLES_AND_ACCESS.md) |
 | 选胶片、相纸和预设 | [Films and papers](films-and-papers.md) · [125 presets](PRESETS.md) · [徕卡仿色](COMMUNITY_DISPLAY.md) |
 | 调色、对比、控制光晕 | [Editing](editing.md) · [历史与构图](editing.md#history-and-framing) · [How the engine works](how-it-works.md) |
 | 导出格式、尺寸、速度 | [Exporting](exporting.md) · [Diagnose a slow export](exporting.md#when-a-single-photo-takes-minutes) |
