@@ -137,7 +137,7 @@ internal fun Modifier.menuDrop(
                     val spread = pad * i * .55f
                     translate(0f, spread * .65f) {
                         scale(1f + spread / w, 1f + spread / h, center) {
-                            drawPath(path, Color.Black, alpha = .045f * alpha)
+                            drawPath(path, SpektraBrand.scrim, alpha = .045f * alpha)
                         }
                     }
                 }

@@ -5,15 +5,18 @@ import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -104,14 +107,16 @@ internal fun Modifier.codexTextShimmer(
     val reduce = LocalSpReduceMotion.current
     val running = active && !reduce
     if (!running) return this
-    val phase = remember(runKey) { mutableFloatStateOf(0f) }
-    LaunchedEffect(runKey, running, cycleMs) {
-        val start = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                phase.floatValue = codexShimmerPhase(now - start, cycleMs)
-            }
-        }
+    val phase = key(runKey) {
+        rememberInfiniteTransition(label = "codexShimmer").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = cycleMs.toInt().coerceAtLeast(1), easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "codexShimmerPhase",
+        )
     }
     return this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -137,7 +142,7 @@ internal fun Modifier.codexTextShimmer(
             stops[8] = 1f to colorStops[8]
             onDrawWithContent {
                 drawContent()
-                val t = if (rtl) 1f - phase.floatValue else phase.floatValue
+                val t = if (rtl) 1f - phase.value else phase.value
                 val travelStart = -halfSpan - slant
                 val travelEnd = size.width + halfSpan + slant
                 val centerX = travelStart + (travelEnd - travelStart) * t
@@ -199,14 +204,16 @@ internal fun ExportStageSignal(
     }
 
     // Key shimmer clock solely on runId so stage transitions keep the light sweep continuous.
-    val phase = remember(runId) { mutableFloatStateOf(0f) }
-    LaunchedEffect(runId, shimmerActive) {
-        val start = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                phase.floatValue = codexShimmerPhase(now - start, CODEX_SHIMMER_CYCLE_MS)
-            }
-        }
+    val phase = key(runId) {
+        rememberInfiniteTransition(label = "exportStageShimmer").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = CODEX_SHIMMER_CYCLE_MS.toInt(), easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "exportStageShimmerPhase",
+        )
     }
 
     val layout = remember(current) { mutableStateOf<TextLayoutResult?>(null) }
@@ -266,7 +273,7 @@ internal fun ExportStageSignal(
                         )
                     } else drawContent()
 
-                    val t = if (rtl) 1f - phase.floatValue else phase.floatValue
+                    val t = if (rtl) 1f - phase.value else phase.value
                     val travelStart = -halfSpan - slant
                     val travelEnd = size.width + halfSpan + slant
                     val centerX = travelStart + (travelEnd - travelStart) * t

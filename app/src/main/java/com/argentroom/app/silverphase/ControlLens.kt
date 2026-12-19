@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.ui.SpektraBrand
 import com.argentroom.app.ui.glassPalette
 
 internal fun lensBounds(x: Float, y: Float, w: Float, h: Float) =
@@ -72,7 +73,7 @@ internal fun Modifier.controlLens(
             }
             val calmBorder = Stroke(.65.dp.toPx())
             val hairline = palette.outline.copy(alpha = if (palette.light) .16f else .14f)
-            val subtleShadow = Color.Black.copy(alpha = if (palette.light) .06f else .16f)
+            val subtleShadow = SpektraBrand.scrim.copy(alpha = if (palette.light) .06f else .16f)
             val line = 2.5.dp.toPx()
             val checkStroke = 2.dp.toPx()
             val checkOff1 = Offset(-5.dp.toPx(), -1.dp.toPx())

@@ -142,13 +142,17 @@ internal fun Modifier.dockInput(
                     val elapsedMs = (ch.uptimeMillis - now).coerceAtLeast(1L).toFloat()
                     now = ch.uptimeMillis
                     val p = ch.position
+                    val d = p - start
+                    val dx = abs(d.x)
+                    val dy = abs(d.y)
                     val stepDelta = p - lastPosition
+                    val wasHorizontal = horizontal
                     if (stepDelta.x != 0f || stepDelta.y != 0f) {
                         velocity.addPosition(now, p)
                         if (stepDelta.x != 0f) lastMove = now
                         // Ignore sub-0.2px capacitive micro-jitter when accumulating drag distance.
                         val stepDist = stepDelta.getDistance()
-                        if (horizontal && stepDist > 0.2f) cumulativeTravel += stepDist
+                        if (wasHorizontal && stepDist > 0.2f) cumulativeTravel += stepDist
                         val instantVx = (if (rtl) -stepDelta.x else stepDelta.x) * (1000f / elapsedMs)
                         val alpha = (elapsedMs / (elapsedMs + 36f)).coerceIn(0f, 1f)
                         smoothVx += (instantVx.coerceIn(-pitch * 18f, pitch * 18f) - smoothVx) * alpha
@@ -157,9 +161,6 @@ internal fun Modifier.dockInput(
                         smoothVx *= (36f / (elapsedMs + 36f)).coerceIn(0f, 1f)
                     }
 
-                    val d = p - start
-                    val dx = abs(d.x)
-                    val dy = abs(d.y)
                     if (!owned && (dx >= slop || dy >= slop || !ch.pressed)) break
                     if (!held && !horizontal && dy > viewConfiguration.touchSlop && dy > dx) break
                     if ((!held || horizontal) && (p.y < -box.height * 1.5f || p.y > box.height * 2.5f)) break
@@ -168,12 +169,15 @@ internal fun Modifier.dockInput(
                         if (!horizontal) {
                             horizontal = true
                             vertical = false
-                            // Anchor the drag smoothly to the actually painted lens position so
-                            // crossing touch slop never teleports the capsule.
-                            val painted = state.visualLeftPx
-                            val baseLeft = if (painted.isFinite()) painted else (initialSelected ?: home) * pitch
-                            dragAnchorOffset = (baseLeft - position(p.x)).coerceIn(-pitch * 0.6f, pitch * 0.6f)
-                            cumulativeTravel = 0f
+                            // Anchor the drag smoothly to the actually painted lens position only
+                            // when grabbing the currently selected slot so crossing touch slop
+                            // never teleports or lags single-jump swipes.
+                            dragAnchorOffset = if (home == initialSelected) {
+                                val painted = state.visualLeftPx
+                                val baseLeft = if (painted.isFinite()) painted else home * pitch
+                                (baseLeft - position(start.x)).coerceIn(-pitch * 0.6f, pitch * 0.6f)
+                            } else 0f
+                            cumulativeTravel = d.getDistance()
                         }
                     }
                     if (owned && (held || horizontal || !ch.pressed)) ch.consume()
@@ -235,8 +239,9 @@ internal fun Modifier.dockInput(
                         val shouldCommit = when {
                             !ch.previousPressed -> false
                             tap -> repeatTap || home != currentSelected
+                            horizontal -> destination != currentSelected
                             vertical -> next.commit && destination != currentSelected
-                            else -> destination != currentSelected
+                            else -> false
                         }
                         if (shouldCommit) {
                             feedback.select()
@@ -398,8 +403,8 @@ internal fun rememberDockMotion(state: PageSpring, target: Float, reduce: Boolea
             x = next
             if (still >= 3) {
                 stretch.floatValue = 0f
-                snapshotFlow { Triple(state.active, state.read()?.leftPx, latestTarget) }
-                    .first { (isActive, live, tgt) -> isActive || abs((live ?: tgt) - x) > 0.1f }
+                snapshotFlow { Triple(state.read()?.leftPx, state.aim, latestTarget) }
+                    .first { (live, aimPx, tgt) -> abs((live ?: aimPx ?: tgt) - x) > 0.1f }
                 last = withFrameNanos { it }
                 still = 0
             }

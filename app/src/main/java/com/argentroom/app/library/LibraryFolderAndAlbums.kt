@@ -329,7 +329,11 @@ internal fun LibraryFolderAndAlbums(
         closeNavigation = selecting || gallerySelecting,
         dockClearance = dockClearance,
         // One host per state: beside an open album, the album's pane shows them.
-        snackbarHost = { if (!albumOpen) SnackbarHost(snackbar) },
+        snackbarHost = {
+            if (!albumOpen) {
+                SnackbarHost(snackbar, modifier = Modifier.padding(bottom = if (floatingDock) 76.dp else 0.dp))
+            }
+        },
         floatingActionButton = { if (!floatingDock) add() },
         actions = {
             val controls: @Composable () -> Unit = {

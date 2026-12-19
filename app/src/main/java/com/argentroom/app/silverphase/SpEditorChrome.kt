@@ -243,7 +243,7 @@ private fun ChangingStatus(
                 text,
                 modifier = shimmerMod,
                 style = SpDesign.caption.copy(fontFeatureSettings = "tnum"),
-                color = if (shimmer) androidx.compose.ui.graphics.Color.White else SpStyle.secondaryText,
+                color = if (shimmer) SpStyle.primary else SpStyle.secondaryText,
                 maxLines = 1,
                 overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip,
             )

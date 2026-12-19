@@ -97,7 +97,7 @@ internal fun <T> SpOptionRail(
         maxOf(SpDesign.hitSize.roundToPx(), longest + 24.dp.roundToPx())
     }
     val snugWidth = with(density) {
-        maxOf(SpDesign.hitSize.roundToPx(), longest + 8.dp.roundToPx())
+        maxOf(SpDesign.hitSize.roundToPx(), longest + 4.dp.roundToPx())
     }
     val textHeight = with(density) { labelSizes.maxOf { it.height }.toDp() }
     val showGlyph = floatingDock && glyph != null && textHeight <= 24.dp
@@ -123,14 +123,15 @@ internal fun <T> SpOptionRail(
             { (spring.page?.let { width * it } ?: target).toFloat() }
         } else dock.left
         val overflow = width * options.size > viewport
+        val readScroll = { if (overflow) scroll.value else 0 }
         val input = if (!enabled || options.size < 2) Modifier else Modifier.dockInput(
             spring, options.size, selectedIndex.takeIf { it >= 0 }, width.toFloat(), overflow,
-            scroll = { scroll.value }, repeatTap = repeatSelection, pageNavigation = pageNavigation,
+            scroll = readScroll, repeatTap = repeatSelection, pageNavigation = pageNavigation,
             choose = { currentSelect(options[it].first) },
         )
         val center = (target + (width - viewport) / 2).coerceAtLeast(0)
-        LaunchedEffect(center, reduce, selectedIndex >= 0) {
-            if (selectedIndex < 0) return@LaunchedEffect
+        LaunchedEffect(center, reduce, overflow, selectedIndex >= 0) {
+            if (!overflow || selectedIndex < 0) return@LaunchedEffect
             if (reduce) scroll.scrollTo(center) else scroll.animateScrollTo(center, SpMotion.smooth028(.5f))
         }
         val useBackdrop = chrome.glass && floatingDock && hasBackdrop
@@ -144,7 +145,7 @@ internal fun <T> SpOptionRail(
                 Modifier.matchParentSize().then(
                     if (useBackdrop) Modifier.studioDockBackdrop(
                         focusX = { span ->
-                            (left() + width * .5f - scroll.value).let {
+                            (left() + width * .5f - readScroll()).let {
                                 if (rtl) span - it else it
                             }
                         },
@@ -225,7 +226,7 @@ internal fun <T> SpOptionRail(
                                 } else false
                             }
                             .focusable(enabled, focusSource)
-                            .semantics {
+                            .semantics(mergeDescendants = true) {
                                 if (description != null) contentDescription = description
                                 selected = isSelected
                                 this.role = role

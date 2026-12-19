@@ -122,6 +122,20 @@ internal object SpektraBrand {
     val proofShoulderLight = Color(0xFFB36B1E)
     val proofPeakLight = Color(0xFFE88A1A)
 
+    // Neutral optical glass surface tokens (consumed by GlassPalette.kt).
+    val glassBaseLight = Color(0xFFF3F5F8)
+    val glassBaseDark = Color(0xFF1A1B1F)
+    val glassSolidLight = Color.White
+    val glassSolidDark = Color(0xFF202226)
+    val glassInkLight = Color(0xFF161920)
+    val glassInkDark = Color(0xFFF4F5F7)
+    val glassAccentLight = Color(0xFF8A4900)
+    val glassAccentDark = Color(0xFFF5A64B)
+    val glassOutlineLight = Color(0xFF6B707B)
+    val glassOutlineDark = Color(0xFF8F949E)
+    val glassLensLight = Color(0xFFDDE2EB)
+    val glassLensDark = Color(0xFF3E4148)
+
     // --- Content on the always-dark editor surfaces (preview, crop, mask, sampler, top bar) ---
     // These sit on the photo or on a near-black canvas in every theme, so they are fixed rather
     // than taken from the colour scheme: a light theme must not turn the photo chrome dark.

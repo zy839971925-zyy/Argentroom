@@ -13,16 +13,16 @@ import androidx.compose.ui.graphics.luminance
  * Intentionally restrained: calm depth hairlines, no harsh white specular rim glare.
  */
 internal class GlassPalette(val light: Boolean) {
-    val base = if (light) Color(0xFFF3F5F8) else Color(0xFF1A1B1F)
-    val solid = if (light) Color.White else Color(0xFF202226)
-    val ink = if (light) Color(0xFF161920) else Color(0xFFF4F5F7)
-    val accent = if (light) Color(0xFF8A4900) else Color(0xFFF5A64B)
-    val outline = if (light) Color(0xFF6B707B) else Color(0xFF8F949E)
-    val lens = if (light) Color(0xFFDDE2EB) else Color(0xFF3E4148)
+    val base = if (light) SpektraBrand.glassBaseLight else SpektraBrand.glassBaseDark
+    val solid = if (light) SpektraBrand.glassSolidLight else SpektraBrand.glassSolidDark
+    val ink = if (light) SpektraBrand.glassInkLight else SpektraBrand.glassInkDark
+    val accent = if (light) SpektraBrand.glassAccentLight else SpektraBrand.glassAccentDark
+    val outline = if (light) SpektraBrand.glassOutlineLight else SpektraBrand.glassOutlineDark
+    val lens = if (light) SpektraBrand.glassLensLight else SpektraBrand.glassLensDark
     val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = if (light) .20f else .045f),
+        0f to SpektraBrand.onCanvas.copy(alpha = if (light) .20f else .045f),
         .38f to Color.Transparent,
-        .84f to Color.Black.copy(alpha = if (light) .018f else .045f),
+        .84f to SpektraBrand.scrim.copy(alpha = if (light) .018f else .045f),
         1f to Color.Transparent,
     )
     // Calm structural hairline without bright specular hotspots.
