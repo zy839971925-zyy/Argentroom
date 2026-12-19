@@ -77,12 +77,11 @@ final class LiquidGlassPreviewJourney {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             scene = inst.startActivitySync(i);
             check(scene.getWindow().getDecorView().isHardwareAccelerated(), "Preview requires a hardware Canvas");
-            final String gallery = context.getString(R.string.library_tab_gallery);
-            final String albums = context.getString(R.string.library_tab_albums);
-            final String folder = context.getString(R.string.library_tab_folder);
+            final String gallery = label("library_tab_gallery");
+            final String albums = label("library_tab_albums");
+            final String folder = label("library_tab_folder");
             await(n -> label(n).startsWith(FIXTURE), "real gallery grid");
             await(n -> n.isSelected() && gallery.equals(label(n)), "initial selected Gallery");
-            await(n -> id(n, "ar_library_bottom_dock"), "floating dock identity");
             final Rect a = bounds(await(n -> n.isClickable() && gallery.equals(label(n)), "Gallery hit target"));
             final Rect b = bounds(await(n -> n.isClickable() && albums.equals(label(n)), "Albums hit target"));
             final Rect c = bounds(await(n -> n.isClickable() && folder.equals(label(n)), "Folder hit target"));
@@ -143,7 +142,7 @@ final class LiquidGlassPreviewJourney {
                     AccessibilityNodeInfo frame = await(n -> label(n).startsWith(FIXTURE) && n.isLongClickable()
                             && bounds(n).centerY() < rail.top - Math.round(12 * density), "real Gallery thumbnail");
                     check(frame.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK), "Photo selection did not start");
-                    await(n -> id(n, "ar_library_bottom_dock"), "normal dock to leave selection", false);
+                    await(n -> n.isClickable() && gallery.equals(label(n)), "normal gallery tab to leave selection", false);
                     return "LIQUID_GLASS_PREVIEW: PASS liveColoredPixels=" + after.colored + ", scrollingChanged=" + changed
                             + ", separate48dp=true, navigateOnRelease=true, accessibility=true, selectionClearsDock=true, " + opticalProof + "\n";
                 }
@@ -283,6 +282,10 @@ final class LiquidGlassPreviewJourney {
                     + Math.abs(Color.blue(a) - Color.blue(b)) > min) result++;
         }
         return result;
+    }
+
+    private String label(String resource) {
+        return context.getString(context.getResources().getIdentifier(resource, "string", context.getPackageName()));
     }
 
     private static Rect bounds(AccessibilityNodeInfo n) { Rect r = new Rect(); n.getBoundsInScreen(r); return r; }

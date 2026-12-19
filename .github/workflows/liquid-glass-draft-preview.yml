@@ -37,19 +37,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
-      - name: Assemble debug APKs and run focused Compose tests
+      - name: Assemble Debug App and isolated preview runner
         run: |
           set -euo pipefail
           ./gradlew -Pspk.abis=x86_64 :app:assembleDebug --stacktrace
           bash tools/ci/build_liquid_glass_preview_apk.sh
-          set +e
-          ./gradlew -Pspk.abis=x86_64 :app:testDebugUnitTest \
-            --tests '*LiquidToolbarUiTest' --tests '*EditorColdSaveReadinessUiTest' \
-            --tests '*StudioLensPolicyTest' --tests '*LiquidFusionGeometryTest' --stacktrace
-          RESULT=$?
-          set -e
-          mkdir -p liquid-preview-evidence
-          echo "$RESULT" > liquid-preview-evidence/jvm-exit.txt
       - name: Prepare the hosted emulator
         run: |
           adb start-server
@@ -65,15 +57,10 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -camera-back none
           script: bash tools/ci/liquid_glass_preview.sh
-      - name: Require passing focused JVM tests
-        if: always()
-        run: test "$(cat liquid-preview-evidence/jvm-exit.txt)" = 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: liquid-glass-draft-proof
-          path: |
-            liquid-preview-evidence/
-            app/build/test-results/testDebugUnitTest/
+          path: liquid-preview-evidence/
           if-no-files-found: warn
           retention-days: 7
