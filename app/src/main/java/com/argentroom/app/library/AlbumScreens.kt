@@ -107,8 +107,8 @@ internal fun LibraryTabs(
             LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
         ),
         current = tab,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = if (floatingDock) 4.dp else 6.dp),
-        labelStyle = (if (floatingDock) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+        modifier = if (floatingDock) modifier else modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        labelStyle = MaterialTheme.typography.labelLarge
             .copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
         glyph = {
             when (it) {

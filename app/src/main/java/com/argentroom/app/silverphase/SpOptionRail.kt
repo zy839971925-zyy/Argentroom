@@ -3,10 +3,8 @@ package com.argentroom.app.silverphase
 
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.geometry.Offset
 import com.argentroom.app.ui.liquidControl
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,6 +52,7 @@ internal fun <T> SpOptionRail(
     enabled: Boolean = true,
     role: Role = Role.Tab,
     pageNavigation: Boolean = false,
+    repeatSelection: Boolean = false,
     floatingDock: Boolean = false,
     controlId: (T) -> String? = { null },
     glyph: ((T) -> ImageVector)? = null,
@@ -89,42 +88,28 @@ internal fun <T> SpOptionRail(
     val scroll = rememberScrollState()
     val pill = RoundedCornerShape(percent = 50)
     val spring = remember(options, pageNavigation) { PageSpring() }
-    val lift = animateFloatAsState(
-        if (!reduce && spring.page != null) 1.06f else 1f,
-        if (reduce) SpMotion.snap() else SpMotion.easeOut(130), label = "heldPage",
-    )
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val viewport = constraints.maxWidth
+        val viewport = if (constraints.hasBoundedWidth) constraints.maxWidth else minWidth * options.size
         // A few pixels of decorative padding should not send the last page
         // off screen at large type. Keep equal pitch for hit-testing and the
         // glass, never scale text or shrink a 48dp target. Longer rows scroll.
         val slot = viewport / options.size
-        val width = if (pageNavigation && slot >= snugWidth) slot else maxOf(minWidth, slot)
+        val width = if (slot >= snugWidth) slot else maxOf(minWidth, slot)
         val segment = with(density) { width.toDp() }
         val selectedIndex = options.indexOfFirst { it.first == current }
         // A custom EV value is not the first preset. Leave every segment unselected
         // until the user explicitly chooses one, and do not pull the rail to the start.
         val target = width * selectedIndex.coerceAtLeast(0)
-        val dock = if (chrome.glass && pageNavigation) rememberDockMotion(spring, target.toFloat(), reduce, width.toFloat()) else null
-        val offset = if (dock == null) animateFloatAsState(
-            (spring.page?.let { width * it } ?: target).toFloat(),
-            if (reduce) SpMotion.snap() else SpMotion.smooth028(.5f), label = "optionPill",
-        ) else null
-        val left: () -> Float = if (reduce && dock != null) {
+        val dock = rememberDockMotion(spring, target.toFloat(), reduce, width.toFloat())
+        val left: () -> Float = if (reduce) {
             { (spring.page?.let { width * it } ?: target).toFloat() }
-        } else dock?.left ?: { offset?.value ?: target.toFloat() }
+        } else dock.left
         val overflow = width * options.size > viewport
-        val input = when {
-            !enabled || !pageNavigation -> Modifier
-            dock != null -> Modifier.glassDockInput(
-                spring, options.size, selectedIndex, width.toFloat(), overflow,
-                scroll = { scroll.value }, choose = { onSelect(options[it].first) },
-            )
-            else -> Modifier.elasticPages(
-                spring, options.size, selectedIndex, true, width.toFloat(),
-                scroll = { scroll.value }, choose = { onSelect(options[it].first) },
-            )
-        }
+        val input = if (!enabled || options.size < 2) Modifier else Modifier.dockInput(
+            spring, options.size, selectedIndex, width.toFloat(), overflow,
+            scroll = { scroll.value }, repeatTap = repeatSelection, pageNavigation = pageNavigation,
+            choose = { onSelect(options[it].first) },
+        )
         val center = (target + (width - viewport) / 2).coerceAtLeast(0)
         LaunchedEffect(center, reduce, selectedIndex >= 0) {
             if (selectedIndex < 0) return@LaunchedEffect
@@ -132,7 +117,7 @@ internal fun <T> SpOptionRail(
         }
         Box(
             Modifier.fillMaxWidth().height(railHeight)
-                .then(if (pageNavigation) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
+                .then(if (pageNavigation || overflow) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
                 .then(input)
                 .elasticShell(dock),
         ) {
@@ -144,29 +129,29 @@ internal fun <T> SpOptionRail(
                                 if (rtl) span - it else it
                             }
                         },
-                        pull = { dock?.strain?.invoke() ?: Offset.Zero },
+                        pull = { dock.strain() },
                         segmentPx = width.toFloat(),
-                        lift = { dock?.lift?.invoke() ?: 0f },
-                        stretch = { dock?.stretch?.invoke() ?: 0f },
+                        lift = { dock.lift() },
+                        stretch = { dock.stretch() },
                     ) else if (chrome.glass) Modifier.spChromeSurface(shape = pill)
-                    else Modifier.clip(pill).background(colors.surfaceContainer),
+                    else Modifier.clip(pill).background(colors.surfaceContainerHigh),
                 ),
             )
             Row(
                 Modifier.fillMaxHeight()
                     .then(if (overflow) Modifier.clip(pill).horizontalScroll(scroll) else Modifier)
                     .selectableGroup().studioLens(
-                    segment, positionPx = left, stretch = { dock?.stretch?.invoke() ?: 0f },
-                    expansion = { if (dock == null) lift.value else 1f + .195f * dock.lift() },
-                    tension = { dock?.strain?.invoke() ?: Offset.Zero },
-                    opacity = { when { selectedIndex < 0 -> 0f; !enabled -> .45f; else -> 1f } },
+                    segment, positionPx = left, refract = !floatingDock, stretch = { dock.stretch() },
+                    expansion = { 1f + .195f * dock.lift() },
+                    tension = { dock.strain() },
+                    opacity = { when { selectedIndex < 0 && spring.page == null -> 0f; !enabled -> .45f; else -> 1f } },
                 ),
             ) {
                 options.forEachIndexed { index, (item, label) ->
                     val selected = item == current
                     val description = actionLabel(item)
                     val press = remember { MutableInteractionSource() }
-                    val follow = dock != null && !reduce && enabled && selectedIndex >= 0
+                    val follow = !reduce && enabled && (selectedIndex >= 0 || spring.page != null)
                     val tint = if (follow) null else animateColorAsState(
                         when {
                             !enabled -> colors.onSurface.copy(alpha = .38f)
@@ -178,19 +163,21 @@ internal fun <T> SpOptionRail(
                     )
                     Box(
                         Modifier.width(segment).fillMaxHeight().clip(pill)
-                            .spControlId(if (chrome.glass) controlId(item) else null)
+                            .spControlId(controlId(item))
                             .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })
                             .liquidControl(press, enabled)
                             .selectable(
                                 selected = selected, enabled = enabled, role = role, interactionSource = press,
                                 indication = if (chrome.glass) null else LocalIndication.current,
-                                onClick = { if (!selected) { studioTouch.select(); onSelect(item) } },
+                                onClick = { if (!selected || repeatSelection) { studioTouch.select(); onSelect(item) } },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        fun ink() = tint?.value ?: lerp(colors.onSurfaceVariant, palette.accent,
-                            dock?.coverage(index, width.toFloat()) ?: 0f)
-                        val pulse = if (!follow || dock == null) Modifier else Modifier.graphicsLayer {
+                        fun ink() = tint?.value ?: lerp(
+                            if (chrome.glass) palette.ink else colors.onSurfaceVariant,
+                            if (chrome.glass) palette.accent else colors.onSecondaryContainer,
+                            dock.coverage(index, width.toFloat()))
+                        val pulse = if (!follow) Modifier else Modifier.graphicsLayer {
                             val pressure = dock.lift() * dock.coverage(index, width.toFloat())
                             scaleX = 1f + (if (showGlyph) .12f else .055f) * pressure
                             scaleY = scaleX

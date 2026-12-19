@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.ui
 
+import androidx.compose.material3.MaterialTheme
 import android.os.Build
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
@@ -14,7 +15,6 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
@@ -100,7 +100,10 @@ internal fun Modifier.menuDrop(
     destination: (() -> Rect)? = null,
 ): Modifier {
     val palette = glassPalette()
-    val opaque = LocalStudioChrome.current.opaque
+    val chrome = LocalStudioChrome.current
+    val opaque = chrome.opaque || !chrome.glass
+    val background = if (!chrome.glass) MaterialTheme.colorScheme.surfaceContainerHigh
+        else if (opaque) palette.solid else palette.base
     return drawWithCache {
         val path = Path()
         val stroke = Stroke(if (opaque) 1.dp.toPx() else .75.dp.toPx())
@@ -137,7 +140,7 @@ internal fun Modifier.menuDrop(
                     }
                 }
             }
-            drawPath(path, if (opaque) palette.solid else palette.base, alpha * if (opaque) 1f else .965f)
+            drawPath(path, background, alpha * if (opaque) 1f else .965f)
             if (p > .27f) {
                 val zoom = .62f + .38f * p
                 clipPath(path) {
@@ -146,15 +149,8 @@ internal fun Modifier.menuDrop(
                     }
                 }
             }
-            if (opaque) drawPath(path, palette.outline, alpha, style = stroke)
-            else {
-                val edge = Brush.linearGradient(
-                    0f to Color.White.copy(alpha = .68f), .29f to palette.ink.copy(alpha = .10f),
-                    .65f to Color.Transparent, 1f to Color.White.copy(alpha = .38f),
-                    start = card.topLeft, end = card.bottomRight,
-                )
-                drawPath(path, edge, alpha, style = stroke)
-            }
+            if (chrome.glass && opaque) drawPath(path, palette.outline, alpha, style = stroke)
+            else if (chrome.glass) drawPath(path, palette.rim(card.topLeft, card.bottomRight), alpha, style = stroke)
         }
     }
 }
@@ -163,7 +159,7 @@ internal fun Modifier.menuDrop(
  * layer only. Older devices and opaque mode keep the same reveal timing. */
 @Composable
 internal fun Modifier.menuInk(progress: () -> Float): Modifier {
-    val blur = Build.VERSION.SDK_INT >= 31 && !LocalStudioChrome.current.opaque
+    val blur = Build.VERSION.SDK_INT >= 31 && LocalStudioChrome.current.glass && !LocalStudioChrome.current.opaque
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val filters = remember(blur, density) {
         if (!blur) emptyList() else List(10) {

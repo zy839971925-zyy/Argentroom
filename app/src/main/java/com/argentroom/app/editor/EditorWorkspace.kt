@@ -1,6 +1,10 @@
 /* Argentroom — workspace density belongs to the photographer, never to the negative. GPLv3. */
 package com.argentroom.app.editor
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -149,9 +153,35 @@ internal fun DeskSwitch(desk: EditorWorkspace, width: Dp = 48.dp) {
         val text = measure.measure(it, style, maxLines = 1).size.width
         with(density) { text <= (width - 30.dp).roundToPx() }
     }
+    // Narrow panes still accept a horizontal swipe, with one accessible tap target.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var drag by remember(desk, rtl) { mutableStateOf(0f) }
+    val swipe = if (!desk.enabled) Modifier else Modifier.pointerInput(desk, rtl) {
+        detectHorizontalDragGestures(
+            onDragStart = { drag = 0f },
+            onDragCancel = { drag = 0f },
+            onDragEnd = {
+                if (kotlin.math.abs(drag) > 10.dp.toPx()) {
+                    val simpleTarget = if (rtl) drag > 0 else drag < 0
+                    if (simpleTarget != desk.simple) desk.select(studioTouch)
+                }
+                drag = 0f
+            },
+        ) { change, dx ->
+            change.consume()
+            drag += dx
+        }
+    }
     Box(
         Modifier.size(width, 48.dp).spControlId("ar_workspace_toggle")
-            .graphicsLayer { alpha = if (desk.enabled) 1f else .46f }
+            .then(swipe)
+            .graphicsLayer {
+                alpha = if (desk.enabled) 1f else .46f
+                val strain = if (reduce) 0f else drag / (kotlin.math.abs(drag) + 22.dp.toPx())
+                translationX = strain * 7.dp.toPx()
+                scaleX = 1f + .08f * kotlin.math.abs(strain)
+                scaleY = 1f - .05f * kotlin.math.abs(strain)
+            }
             .clip(CircleShape).background(bg.value)
             .semantics { contentDescription = action; stateDescription = current }
             .spPressable(enabled = desk.enabled) { desk.select(studioTouch) },

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import com.argentroom.app.silverphase.controlLens
+import com.argentroom.app.silverphase.lensBounds
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -91,6 +93,11 @@ internal fun CameraZoomRing(
         Box(
             Modifier.width(width).height(SpDesign.hitSize)
                 .spChromeSurface(radius = 24.dp)
+                .controlLens {
+                    val offset = (position - (marks.size - 1) / 2f) * size.width / marks.size * sign
+                    val w = (38f + 17f * open).dp.toPx()
+                    lensBounds(center.x + offset * (1f - open), center.y, w, (38f + 4f * open).dp.toPx())
+                }
                 .semantics {
                     contentDescription = label
                     stateDescription = formatZoom(shown)
@@ -146,10 +153,6 @@ internal fun CameraZoomRing(
             val step = log2(shown)
             Canvas(Modifier.fillMaxSize()) {
                 val cx = size.width / 2
-                val cy = size.height / 2
-                val spacing = size.width / marks.size
-                val centre = cx + (position - (marks.size - 1) / 2f) * spacing * sign
-                drawCircle(amber, 18.dp.toPx(), Offset(centre, cy), alpha = .13f * (1f - open))
                 if (open > 0f) {
                     val pitch = 5.dp.toPx()
                     val phase = if (reduceMotion) 0f else step * 16f

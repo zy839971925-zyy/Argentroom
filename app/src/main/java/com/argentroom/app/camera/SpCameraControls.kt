@@ -70,7 +70,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
-import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -346,7 +345,7 @@ internal fun Shutter(
     val down by input.collectIsPressedAsState()
     // The same clickable owns the event. No interceptor, pointer delay
     // or render callback is introduced by the off-centre mechanical travel.
-    val tactile = LocalStudioChrome.current.refract && !reduceMotion && countdown == 0
+    val tactile = !reduceMotion && countdown == 0
     var point by remember { mutableStateOf(Offset.Unspecified) }
     LaunchedEffect(input, tactile) {
         point = Offset.Unspecified

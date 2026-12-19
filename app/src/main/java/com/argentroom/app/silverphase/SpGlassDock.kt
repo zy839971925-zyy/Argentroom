@@ -44,15 +44,16 @@ internal fun dockPosition(
 /** Fixed rails own taps and drags. In overflow, a swipe beginning off the lens scrolls
  * the list as usual. Holding any slot still unlocks vertical access to hidden stages. */
 @Composable
-internal fun Modifier.glassDockInput(
+internal fun Modifier.dockInput(
     state: PageSpring, count: Int, selected: Int?, pitch: Float, overflow: Boolean,
-    scroll: () -> Int, repeatTap: Boolean = false, choose: (Int) -> Unit,
+    scroll: () -> Int, repeatTap: Boolean = false,
+    pageNavigation: Boolean = true, choose: (Int) -> Unit,
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val feedback = rememberSpHaptics()
     val pick by rememberUpdatedState(choose)
     val readScroll by rememberUpdatedState(scroll)
-    return pointerInput(state, count, selected, pitch, overflow, rtl, repeatTap) {
+    return pointerInput(state, count, selected, pitch, overflow, rtl, repeatTap, pageNavigation) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
             val box = size
@@ -89,7 +90,7 @@ internal fun Modifier.glassDockInput(
             try {
                 if (owned) state.show(contact)
                 while (true) {
-                    val event = if (!held && !horizontal) {
+                    val event = if ((pageNavigation || overflow) && !held && !horizontal) {
                         withTimeoutOrNull((deadline - now).coerceAtLeast(1L)) {
                             awaitPointerEvent(PointerEventPass.Initial)
                         }
@@ -120,14 +121,14 @@ internal fun Modifier.glassDockInput(
                     val dx = abs(d.x)
                     val dy = abs(d.y)
                     if (!owned && (dx >= slop || dy >= slop || !ch.pressed)) break
-                    if (owned) ch.consume()
                     if (!held && !horizontal && dy > viewConfiguration.touchSlop && dy > dx) break
                     if ((!held || horizontal) && (p.y < -box.height * 1.5f || p.y > box.height * 2.5f)) break
                     if (held && !horizontal && dy >= arm && dy > dx) vertical = true
-                    if (dx >= slop && (!vertical || dx >= dy)) {
+                    if (dx >= slop && (horizontal || dx >= dy)) {
                         horizontal = true
                         vertical = false
                     }
+                    if (owned && (held || horizontal || !ch.pressed)) ch.consume()
                     val next = if (vertical) {
                         val step = pull.sample(p, size, base, true) ?: break
                         step.copy(leftPx = step.page * pitch)
@@ -156,7 +157,7 @@ internal fun Modifier.glassDockInput(
                         var destination = next.page
                         // A deliberate flick can carry a multi-page rail one place.
                         // Never extrapolate a paused drag, a vertical pull or a mode switch.
-                        if (horizontal && count > 2 && now - lastMove < 48L && dx > viewConfiguration.touchSlop) {
+                        if (pageNavigation && horizontal && count > 2 && now - lastMove < 48L && dx > viewConfiguration.touchSlop) {
                             val vx = velocity.calculateVelocity().x * (if (rtl) -1f else 1f) / pitch
                             if (vx.isFinite() && abs(vx) > 2.8f) {
                                 val lead = (vx * .095f).coerceIn(-1f, 1f)

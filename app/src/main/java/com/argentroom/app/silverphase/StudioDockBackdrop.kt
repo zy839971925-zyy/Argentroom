@@ -114,9 +114,9 @@ internal fun Modifier.studioDockBackdrop(
             val margin = bounds?.pad?.toFloat() ?: 0f
             val rect = bounds?.let { IntSize(it.extentX, it.extentY) }
             val foundation = palette.base
-            val fallback = if (opaque) palette.solid else foundation.copy(alpha = .88f)
+            val fallback = if (opaque) palette.solid else foundation.copy(alpha = .965f)
             val radius = CornerRadius(size.minDimension * .5f)
-            val border = Stroke(px * if (opaque) 1.5f else 1.1f)
+            val border = Stroke(px * if (opaque) 1f else .75f)
             onDrawWithContent {
                 val src = source?.origin?.value
                 val dst = origin.value
@@ -209,8 +209,8 @@ half4 main(float2 p) {
     if (inset < -0.6) return half4(0);
     float2 n = o / max(0.001, dist);
 
-    // A round bevel has zero slope at the face. Keep the steepest rays
-    // inside the aperture and limit the lateral separation to a fraction of a dp.
+    // A round bevel has zero slope at the face. All channels share one
+    // ray so bright thumbnail seams cannot fringe at the rim.
     float width = max(1.0, min(7.0 * density, radius * 0.37));
     float t = clamp(1.0 - inset / width, 0.0, 1.0);
     float bevel = 1.0 - sqrt(max(0.0, 1.0 - 0.94 * t * t));
@@ -231,14 +231,12 @@ half4 main(float2 p) {
     ray += (local / max(1.0, len) * 2.35 - pull * 1.4) * density * lobe;
     float2 uv = clamp(p + ray, float2(1.0), extent + float2(2.0 * margin - 1.0));
     half3 sceneColor = scene.eval(uv).rgb;
-    if (t > 0.0) {
-        float2 split = n * (0.23 * density * t * t);
-        sceneColor.r = scene.eval(uv + split).r;
-        sceneColor.b = scene.eval(uv - split).b;
-    }
     half3 base = mix(half3(0.084, 0.092, 0.106), half3(0.975, 0.981, 0.995), half(day));
     // Protect label contrast on both a snow field and a black frame.
-    float transmission = 0.22 + 0.24 * bevel + 0.095 * lobe;
+    // Suppress text and grid seams through the face. Clear glass is
+    // confined to a narrow shoulder, outside both icon and label boxes.
+    float shoulder = smoothstep(0.16, 0.95, t);
+    float transmission = 0.052 + 0.31 * shoulder + 0.042 * lobe;
     half3 color = mix(base, sceneColor, half(transmission));
     float2 light = normalize(float2(-0.54, -0.84) + 0.19 * pull);
     float facing = dot(n, light);
@@ -246,7 +244,7 @@ half4 main(float2 p) {
     float line = 1.0 - smoothstep(0.0, max(1.0, 0.76 * density), inset);
     float shade = (1.0 - glint) * (0.045 * t + (0.08 + 0.12 * day) * line);
     color *= half(1.0 - shade);
-    float shine = glint * (0.48 * line + 0.095 * t * t) + 0.034 * lobe;
+    float shine = glint * (0.38 * line + 0.074 * t * t) + 0.034 * lobe;
     color = mix(color, half3(1.0), half(shine));
     return half4(color, 1.0) * half(smoothstep(-0.6, 0.6, inset));
 }

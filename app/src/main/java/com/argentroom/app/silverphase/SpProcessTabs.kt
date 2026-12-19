@@ -31,8 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -50,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -67,9 +64,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -130,11 +124,10 @@ internal fun SpProcessTabs(
     val colors = MaterialTheme.colorScheme
     val palette = glassPalette()
     val currentSelect by rememberUpdatedState(onSelect)
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
     val textStyle = TextStyle(
-        fontSize = if (simple) 12.sp else 11.sp,
-        fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, letterSpacing = 0.sp,
+        fontSize = if (simple) 12.sp else 11.5.sp,
+        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, letterSpacing = 0.sp,
     )
     val labels = stages.map { spS(it.labelOnDesk(simple, short = true)) }
     val measurer = rememberTextMeasurer()
@@ -146,20 +139,13 @@ internal fun SpProcessTabs(
     val scroll = rememberScrollState()
     val spring = remember(stages) { PageSpring() }
     // The segment under the finger while tracking (the moving lens), else null.
-    var tracking by remember { mutableStateOf<Int?>(null) }
-    val hover = (spring.page ?: tracking).takeIf { enabled }
+    val hover = spring.page.takeIf { enabled }
     val lensIndex = hover ?: selectedIndex
     // Keep the last lens position while closing. A new press positions it under the finger.
     var lastLens by remember { mutableIntStateOf(selectedIndex ?: 0) }
     LaunchedEffect(lensIndex) {
         if (lensIndex != null) lastLens = lensIndex
     }
-    val lensPos = animateFloatAsState(
-        (lensIndex ?: lastLens).toFloat(),
-        // Glass uses raw pointer position. Only Material needs a slot animation.
-        if (reduceMotion || glass) SpMotion.snap() else SpMotion.smooth028(0.001f),
-        label = "lens",
-    )
     val lensScale = animateFloatAsState(
         // C05: with no stage open the lens shrinks away into its segment instead of vanishing
         // in one frame (it used to flash and pop when the panel collapsed).
@@ -190,53 +176,14 @@ internal fun SpProcessTabs(
                 else scroll.animateScrollTo(target.coerceAtLeast(0), SpMotion.smooth028(.5f))
             }
         }
-        val gestures = if (scrollable) Modifier.horizontalScroll(scroll) else if (glass) Modifier else Modifier
-            .pointerInput(enabled, rtl, simple) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true)
-                    val gesture = SpRailGesture(size.width, size.height, stages.size, rtl)
-                    try {
-                        var event = currentEvent
-                        while (true) {
-                            val ch = event.changes.singleOrNull() ?: break
-                            val idx = gesture.sample(
-                                ch.position.x, ch.position.y, size.width, size.height,
-                                singlePrimary = ch.id == down.id, consumed = ch.isConsumed,
-                            ) ?: break
-                            if (!ch.pressed) {
-                                // Include the last position; a quick swipe may have no MOVE.
-                                if (ch.previousPressed) {
-                                    ch.consume()
-                                    studioTouch.select()
-                                    currentSelect(stages[idx])
-                                }
-                                break
-                            }
-                            tracking = idx
-                            if (ch.position != ch.previousPosition) ch.consume()
-                            event = awaitPointerEvent()
-                        }
-                    } finally {
-                        // Pointer input is also cancelled on disable or a direction change.
-                        tracking = null
-                    }
-                }
-            }
+        val gestures = if (scrollable) Modifier.horizontalScroll(scroll) else Modifier
         val pitch = with(density) { if (scrollable) segW.roundToPx().toFloat() else segW.toPx() }
-        val dock = if (glass) rememberDockMotion(spring, pitch * (selectedIndex ?: lastLens), reduceMotion, pitch) else null
+        val dock = rememberDockMotion(spring, pitch * (selectedIndex ?: lastLens), reduceMotion, pitch)
         val readScroll = { if (scrollable) scroll.value else 0 }
-        val input = when {
-            !enabled -> Modifier
-            glass -> Modifier.glassDockInput(
-                spring, stages.size, selectedIndex, pitch, scrollable, scroll = readScroll,
-                repeatTap = true, choose = { currentSelect(stages[it]) },
-            )
-            else -> Modifier.elasticPages(
-                spring, stages.size, selectedIndex, true, pitch,
-                scroll = readScroll, choose = { currentSelect(stages[it]) },
-            )
-        }
+        val input = if (!enabled) Modifier else Modifier.dockInput(
+            spring, stages.size, selectedIndex, pitch, scrollable, scroll = readScroll,
+            repeatTap = true, choose = { currentSelect(stages[it]) },
+        )
         Box(
             Modifier.fillMaxSize().then(input).elasticShell(dock),
         ) {
@@ -245,12 +192,12 @@ internal fun SpProcessTabs(
                 Modifier.fillMaxHeight().then(gestures).then(if (scrollable) Modifier else Modifier.fillMaxWidth())
                     .selectableGroup()
                     .studioLens(
-                        segment = segW, stretch = { dock?.stretch?.invoke() ?: 0f },
-                        positionPx = { if (reduceMotion || dock == null) pitch * lensPos.value else dock.left() },
+                        segment = segW, stretch = { dock.stretch() },
+                        positionPx = { if (reduceMotion) pitch * (lensIndex ?: lastLens) else dock.left() },
                         opacity = { lensAlpha.value }, expansion = {
-                            if (dock == null || !lensVisible) lensScale.value else 1f + .206f * dock.lift()
+                            if (!lensVisible) lensScale.value else 1f + .206f * dock.lift()
                         },
-                        tension = { dock?.strain?.invoke() ?: androidx.compose.ui.geometry.Offset.Zero },
+                        tension = { dock.strain() },
                     ),
             ) {
                 for ((index, s) in stages.withIndex()) {
@@ -258,7 +205,7 @@ internal fun SpProcessTabs(
                     val focused by press.collectIsFocusedAsState()
                     val active = s == stage
                     val highlighted = lensIndex == index
-                    val follow = dock != null && !reduceMotion && lensVisible
+                    val follow = !reduceMotion && lensVisible
                     val color = if (follow) null else androidx.compose.animation.animateColorAsState(
                         when {
                             !glass -> if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
@@ -267,8 +214,11 @@ internal fun SpProcessTabs(
                         },
                         if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(105), label = "tabColor",
                     )
-                    fun tabInk() = color?.value ?: lerp(palette.ink, palette.accent,
-                        dock?.coverage(index, pitch) ?: 0f)
+                    fun tabInk() = color?.value ?: lerp(
+                        if (glass) palette.ink else colors.onSurfaceVariant,
+                        if (glass) palette.accent else colors.onSecondaryContainer,
+                        dock.coverage(index, pitch),
+                    )
                     val commit = { studioTouch.select(); currentSelect(s) }
                     val target = if (scrollable) {
                         Modifier.width(segW)
@@ -309,14 +259,17 @@ internal fun SpProcessTabs(
                         val icon: @Composable () -> Unit = {
                             if (glass) {
                                 SpGlyphIcon(s.glyph, Modifier.size(20.dp).graphicsLayer {
-                                    val amount = if (dock == null || !follow) 0f else
+                                    val amount = if (!follow) 0f else
                                         dock.coverage(index, pitch) * (.035f + .115f * dock.lift())
                                     scaleX = 1f + amount
                                     scaleY = scaleX
                                 }) {
                                     tabInk()
                                 }
-                            } else Icon(s.materialIcon, null, Modifier.size(22.dp), tint = tabInk())
+                            } else Icon(s.materialIcon, null, Modifier.size(22.dp).graphicsLayer {
+                                scaleX = 1f + .11f * dock.lift() * dock.coverage(index, pitch)
+                                scaleY = scaleX
+                            }, tint = tabInk())
                         }
                         val label: @Composable () -> Unit = {
                             BasicText(

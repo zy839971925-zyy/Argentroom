@@ -2,9 +2,7 @@
 package com.argentroom.app.camera
 
 import com.argentroom.app.ui.glassPalette
-import com.argentroom.app.ui.GlassNavigation
 import com.argentroom.app.ui.LiquidToolbarRow
-import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.LiquidToolbar
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -88,12 +86,8 @@ internal fun CameraBench(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                 ) {
-                    GlassNavigation {
-                        back()
-                        if (LocalStudioChrome.current.glass) {
-                            LiquidToolbar(Modifier.padding(vertical = 3.dp), vertical = true) { Column { tools() } }
-                        } else Column(Modifier.padding(vertical = 3.dp)) { tools() }
-                    }
+                    back()
+                    LiquidToolbar(Modifier.padding(vertical = 3.dp), vertical = true) { Column { tools() } }
                     if (showIndex) CameraEngraving(index, reduce, Modifier, wide = false)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -120,20 +114,18 @@ internal fun CameraBench(
                     Modifier.fillMaxWidth().padding(horizontal = if (narrow) 4.dp else 12.dp).padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassNavigation {
-                        back()
-                        if (headerRoom) {
-                            CameraEngraving(
-                                index, reduce, Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
-                                wide = titleRoom,
-                            )
-                        } else Spacer(Modifier.weight(1f))
-                        LiquidToolbarRow(
-                            Modifier.padding(horizontal = if (narrow) 0.dp else 4.dp)
-                                .then(if (scrollTools) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
-                            alignment = Alignment.CenterVertically,
-                        ) { tools() }
-                    }
+                    back()
+                    if (headerRoom) {
+                        CameraEngraving(
+                            index, reduce, Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
+                            wide = titleRoom,
+                        )
+                    } else Spacer(Modifier.weight(1f))
+                    LiquidToolbarRow(
+                        Modifier.padding(horizontal = if (narrow) 0.dp else 4.dp)
+                            .then(if (scrollTools) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                        alignment = Alignment.CenterVertically,
+                    ) { tools() }
                 }
                 status()
                 Hood(Modifier.weight(1f).fillMaxWidth(), false, square, finder, strip, filmEv, dragging, reduce)

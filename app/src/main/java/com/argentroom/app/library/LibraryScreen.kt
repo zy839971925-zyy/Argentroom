@@ -409,6 +409,11 @@ internal fun LibraryFindBar(
                 val selected = query.filter == filter
                 FilterChip(
                     selected = selected,
+                    border = null,
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
                     onClick = { onChange(query.copy(filter = if (selected && filter != null) null else filter)) },
                     label = { Text(stringResource(label)) },
                     leadingIcon = if (selected && filter != null) {

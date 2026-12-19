@@ -63,15 +63,16 @@ internal fun LibraryFabMenu(
     }
     val colors = MaterialTheme.colorScheme
     val label = Modifier.spControlId("ar_library_add").semantics { contentDescription = title }
+    val press = remember { MutableInteractionSource() }
+    val angle = animateFloatAsState(
+        if (expanded) 45f else 0f,
+        if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(.01f),
+        label = "importMenu",
+    )
     if (LocalStudioChrome.current.glass) {
-        val press = remember { MutableInteractionSource() }
-        val angle = animateFloatAsState(
-            if (expanded) 45f else 0f,
-            if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(.01f),
-            label = "importMenu",
-        )
         Box(
-            label.size(56.dp).liquidControl(press, selected = expanded, face = true).studioPressLight(press)
+            label.size(56.dp).background(colors.surface, CircleShape)
+                .liquidControl(press, selected = expanded, face = true).studioPressLight(press)
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = open),
             contentAlignment = Alignment.Center,
         ) {
@@ -82,8 +83,11 @@ internal fun LibraryFabMenu(
             )
         }
     } else {
-        FloatingActionButton(onClick = open, modifier = label) {
-            Icon(MaterialSymbols.Add, contentDescription = null)
+        FloatingActionButton(
+            onClick = open, modifier = label.liquidControl(press), interactionSource = press,
+            shape = CircleShape,
+        ) {
+            Icon(MaterialSymbols.Add, contentDescription = null, modifier = Modifier.graphicsLayer { rotationZ = angle.value })
         }
     }
     if (!expanded) return

@@ -35,11 +35,14 @@ internal fun StudioIconAction(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val input = remember { MutableInteractionSource() }
     if (!LocalStudioChrome.current.glass) {
-        IconButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+        IconButton(
+            onClick = onClick, modifier = modifier.liquidControl(input, enabled), enabled = enabled,
+            interactionSource = input, content = content,
+        )
         return
     }
-    val input = remember { MutableInteractionSource() }
     Box(
         modifier.size(48.dp).liquidControl(input, enabled, face = true)
             .clickable(interactionSource = input, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
@@ -61,15 +64,15 @@ internal fun StudioButton(
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val input = remember { MutableInteractionSource() }
     if (!LocalStudioChrome.current.glass) {
         if (primary) {
-            Button(onClick, modifier, enabled = enabled, shape = shape, contentPadding = contentPadding, content = content)
+            Button(onClick, modifier.liquidControl(input, enabled), enabled = enabled, shape = shape, contentPadding = contentPadding, interactionSource = input, content = content)
         } else {
-            FilledTonalButton(onClick, modifier, enabled = enabled, shape = shape, contentPadding = contentPadding, content = content)
+            FilledTonalButton(onClick, modifier.liquidControl(input, enabled), enabled = enabled, shape = shape, contentPadding = contentPadding, interactionSource = input, content = content)
         }
         return
     }
-    val input = remember { MutableInteractionSource() }
     val palette = glassPalette()
     val ink = when {
         !enabled -> palette.ink.copy(alpha = .38f)
@@ -98,8 +101,9 @@ internal fun StudioQuietButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val input = remember { MutableInteractionSource() }
     if (!LocalStudioChrome.current.glass) {
-        TextButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+        TextButton(onClick = onClick, modifier = modifier.liquidControl(input, enabled), enabled = enabled, interactionSource = input, content = content)
     } else {
         StudioButton(
             onClick = onClick,

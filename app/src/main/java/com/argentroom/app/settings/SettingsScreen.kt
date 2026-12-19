@@ -57,7 +57,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -813,9 +812,8 @@ private fun SettingToggleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // The row owns the toggle; a null callback keeps the Switch from adding a second node.
-        if (LocalStudioChrome.current.glass) StudioGlassSwitch(checked)
-        else Switch(checked = checked, onCheckedChange = null)
+        // The row owns the single accessible toggle. The thumb adds drag only.
+        StudioSwitch(checked, onCheckedChange = onCheckedChange)
     }
 }
 

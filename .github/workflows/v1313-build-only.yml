@@ -1,0 +1,349 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# One-off v1.3.13 release: build once, sign once, publish the same APK.
+name: v1.3.13 ARM64 official release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: argentroom-release
+  cancel-in-progress: false
+env:
+  VERSION: v1.3.13
+  VERSION_CODE: "37"
+  PUBLISH: "false"
+  REVIEWED_APP: 9cf8e607624d1b088b0460f5bfb2aee17c937621
+jobs:
+  build:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      attempt: ${{ steps.source.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind exact main and the already reviewed source
+        id: source
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$REVIEWED_APP" "$RELEASE_SHA"
+          test "$(git diff --name-status "$REVIEWED_APP" "$RELEASE_SHA")" = "$(printf 'A\t.github/workflows/v1313-build-only.yml')"
+          bash tools/release/check_tag_state.sh
+          test -s "docs/releases/$VERSION.md"
+          grep -Eq '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*37[[:space:]]*$' app/build.gradle.kts
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Install pinned toolchain and assemble one unsigned ARM64 APK
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-37.0" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+          echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.1-bin.zip' gradle/wrapper/gradle-wrapper.properties
+          grep -Fx 'distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14' gradle/wrapper/gradle-wrapper.properties
+          test ! -e keystore.properties
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github :app:assembleRelease :app:writeReleaseRuntimeClasspath --stacktrace
+          mkdir stage
+          cp app/build/outputs/apk/release/app-release-unsigned.apk stage/unsigned.apk
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if "$bt/apksigner" verify stage/unsigned.apk >/dev/null 2>&1; then
+            echo "::error::Unsigned build stage unexpectedly produced a signed APK"
+            exit 1
+          fi
+          python3 tools/release/check_candidate.py --tag "$VERSION" --update-channel github --apk stage/unsigned.apk --aapt "$bt/aapt2"
+      - name: Prepare required public source and license companions
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/LibRaw-0.22.2.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
+            https://www.libraw.org/data/LibRaw-0.22.2.tar.gz -o "$src"
+          echo "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa  $src" | sha256sum -c -
+          tool=tools/compliance/libraw_bundle.py
+          prefix="stage/Argentroom-$VERSION"
+          python3 "$tool" audit-route --repo-root . --require-resolved
+          python3 "$tool" build --repo-root . --archive "$src" \
+            --output "$prefix-libraw-source-relink.zip" --sbom-output "$prefix-libraw.spdx.json"
+          python3 "$tool" verify --repo-root . --bundle "$prefix-libraw-source-relink.zip" --require-resolved
+          unzip -p "$prefix-libraw-source-relink.zip" sbom.spdx.json | cmp - "$prefix-libraw.spdx.json"
+          python3 tools/release/app_spdx.py --repo-root . --version "$VERSION" --source-sha "$GITHUB_SHA" \
+            --source-date-epoch "$(git show -s --format=%ct "$GITHUB_SHA")" \
+            --libraw-spdx "$prefix-libraw.spdx.json" --runtime-report build/release-runtime-classpath.txt \
+            --output "$prefix-app.spdx.json"
+      - name: Upload immutable unsigned APK and source companions
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v1313-build-only-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: stage/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/main'
+    needs: build
+    environment: release-signing
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.signed.outputs.artifact-id }}
+      artifact_digest: ${{ steps.signed.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify immutable build archive, run, source, and producer attempt
+        env:
+          ACTIONS_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact_digest }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,11}$ && "$ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          [[ "$BUILD_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          (( BUILD_ATTEMPT <= GITHUB_RUN_ATTEMPT ))
+          api="https://api.github.com/repos/zy839971925-zyy/Argentroom/actions/artifacts/$ARTIFACT_ID"
+          get() {
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $ACTIONS_TOKEN" -H 'Accept: application/vnd.github+json' \
+              -H 'X-GitHub-Api-Version: 2026-03-10' "$api$1" -o "$2"
+          }
+          get '' "$RUNNER_TEMP/archive.json"
+          get '/zip' "$RUNNER_TEMP/archive.zip"
+          printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$RUNNER_TEMP/archive.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import json, os, stat, zipfile
+          from pathlib import Path
+          e = os.environ
+          p = Path(e["RUNNER_TEMP"])
+          artifact = json.loads((p / "archive.json").read_bytes())
+          name = f"v1313-build-only-unsigned-{e['GITHUB_RUN_ID']}-{e['BUILD_ATTEMPT']}"
+          prefix = f"Argentroom-{e['VERSION']}"
+          want = {"unsigned.apk", f"{prefix}-libraw-source-relink.zip",
+                  f"{prefix}-libraw.spdx.json", f"{prefix}-app.spdx.json"}
+          run = artifact["workflow_run"]
+          if (artifact["id"] != int(e["ARTIFACT_ID"]) or artifact["name"] != name
+              or artifact["expired"] is not False or artifact["digest"] != "sha256:" + e["ARTIFACT_DIGEST"].removeprefix("sha256:")
+              or run["id"] != int(e["GITHUB_RUN_ID"]) or run["head_sha"] != e["GITHUB_SHA"]):
+              raise SystemExit("Unsigned artifact identity mismatch")
+          with zipfile.ZipFile(p / "archive.zip") as z:
+              members = z.infolist()
+              if (len(members) != len(want) or {i.filename for i in members} != want
+                  or sum(i.file_size for i in members) > 512*1024*1024
+                  or any(i.is_dir() or not i.file_size or stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG) for i in members)):
+                  raise SystemExit("Unexpected candidate inventory or archive member")
+              Path("candidate").mkdir()
+              z.extractall("candidate")
+          PY
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Validate original signer anchor and package metadata, then align
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_CERT: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          bash tools/release/check_tag_state.sh
+          sdkmanager --install "build-tools;36.0.0"
+          mkdir -p out
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          python3 tools/release/check_candidate.py --certificate "$RELEASE_CERT" --tag "$VERSION" \
+            --update-channel github --apk candidate/unsigned.apk --aapt "$bt/aapt2"
+          prev="$RUNNER_TEMP/argentroom-previous.apk"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
+            https://github.com/zy839971925-zyy/Argentroom/releases/download/v1.3.12/Argentroom-v1.3.12.apk -o "$prev"
+          echo "45c7e3a389bd73934b6762fb0404ea4d775182d60fba02ceab2d7b609ff12d11  $prev" | sha256sum -c -
+          "$bt/apksigner" verify --print-certs "$prev" > "$RUNNER_TEMP/previous-signers.txt"
+          mapfile -t signers < <(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/previous-signers.txt")
+          test "${#signers[@]}" -eq 1
+          python3 tools/release/check_candidate.py --certificate "${signers[0]}"
+          "$bt/aapt2" dump badging "$prev" > "$RUNNER_TEMP/previous-badging.txt"
+          grep -E "^package: name='com[.]argentroom[.]app' versionCode='36' versionName='1[.]3[.]12'([[:space:]]|$)" "$RUNNER_TEMP/previous-badging.txt"
+          "$bt/zipalign" -f -P 16 4 candidate/unsigned.apk "$RUNNER_TEMP/argentroom-aligned.apk"
+      - name: Sign the original-aligned APK using the protected existing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?}" "${SIGNING_KEY_ALIAS:?}" "${SIGNING_KEYSTORE_PASSWORD:?}" "${SIGNING_KEY_PASSWORD:?}"
+          umask 077
+          ks="$RUNNER_TEMP/argentroom-v1313-build-only.jks"
+          test ! -e "$ks"
+          trap 'rm -f -- "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+          unset KEYSTORE_B64
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$ks" --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_KEYSTORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD \
+            --out "out/Argentroom-$VERSION.apk" "$RUNNER_TEMP/argentroom-aligned.apk"
+      - name: Verify signature, exact package metadata, and signed SHA-256
+        env:
+          BUILD_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          BUILD_ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact_digest }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/argentroom-v1313-build-only.jks"
+          apk="out/Argentroom-$VERSION.apk"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signed-signers.txt"
+          mapfile -t signers < <(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signed-signers.txt")
+          test "${#signers[@]}" -eq 1
+          python3 tools/release/check_candidate.py --certificate "${signers[0]}" --tag "$VERSION" --update-channel github --apk "$apk" --aapt "$bt/aapt2"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/signed-badging.txt"
+          grep -E "^package: name='com[.]argentroom[.]app' versionCode='37' versionName='1[.]3[.]13'([[:space:]]|$)" "$RUNNER_TEMP/signed-badging.txt"
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          cp candidate/Argentroom-"$VERSION"-* out/
+          digest="$(sha256sum "$apk" | cut -d' ' -f1)"
+          {
+            printf 'schema=argentroom-build-only-v1\nsource_sha=%s\nversion=%s\nversion_code=%s\n' "$GITHUB_SHA" "$VERSION" "$VERSION_CODE"
+            printf 'workflow_run=%s\nsign_attempt=%s\nbuild_attempt=%s\nbuild_artifact_id=%s\nbuild_artifact_sha256=%s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$BUILD_ATTEMPT" "$BUILD_ARTIFACT_ID" "${BUILD_ARTIFACT_DIGEST#sha256:}"
+            printf 'application_id=com.argentroom.app\nabi=arm64-v8a\nsigner_sha256=%s\nsigned_apk_sha256=%s\n' "${signers[0]}" "$digest"
+            printf 'unsigned_apk_sha256=%s\n' "$(sha256sum candidate/unsigned.apk | cut -d' ' -f1)"
+            printf 'previous_version=v1.3.12\nprevious_version_code=36\nprevious_apk_sha256=45c7e3a389bd73934b6762fb0404ea4d775182d60fba02ceab2d7b609ff12d11\n'
+            printf 'upgrade_metadata=verified_same_signer_application_id_and_increasing_version_code\n'
+            printf 'runtime_tests=not_executed\ncover_install=not_executed\npublication=official_single_apk\n'
+            (cd out && sha256sum Argentroom-"$VERSION"-*)
+          } > "$RUNNER_TEMP/provenance.txt"
+          (cd out && sha256sum Argentroom-"$VERSION".apk Argentroom-"$VERSION"-libraw-source-relink.zip \
+            Argentroom-"$VERSION"-app.spdx.json Argentroom-"$VERSION"-libraw.spdx.json > SHA256SUMS.txt)
+          printf 'Signed ARM64 APK SHA-256: %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload exact signed APK and four companions
+        id: signed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v1313-build-only-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain build-only provenance separately
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: v1313-build-only-provenance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/provenance.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/main'
+    needs: sign
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify signed archive before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.sign.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.sign.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,11}$ && "$ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+          gh api "$endpoint" > "$RUNNER_TEMP/signed.json"
+          gh api "$endpoint/zip" > "$RUNNER_TEMP/signed.zip"
+          digest="${ARTIFACT_DIGEST#sha256:}"
+          jq -e --arg sha "$GITHUB_SHA" --arg digest "sha256:$digest" --argjson id "$ARTIFACT_ID" \
+            --argjson run "$GITHUB_RUN_ID" '.id==$id and .digest==$digest and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$sha and (.name|startswith("v1313-build-only-signed-"))' "$RUNNER_TEMP/signed.json"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/signed.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import os, stat, zipfile
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          prefix = "Argentroom-" + os.environ["VERSION"]
+          required = {"SHA256SUMS.txt", *(prefix + s for s in (".apk","-libraw-source-relink.zip","-libraw.spdx.json","-app.spdx.json"))}
+          with zipfile.ZipFile(root / "signed.zip") as z:
+              entries = z.infolist()
+              names = [e.filename for e in entries]
+              if len(names) != len(set(names)) or set(names) - {prefix + ".apk.idsig"} != required:
+                  raise SystemExit("Incorrect signed archive contents")
+              if sum(e.file_size for e in entries) > 512*1024*1024 or any(e.is_dir() or not e.file_size or stat.S_IFMT(e.external_attr >> 16) not in (0, stat.S_IFREG) for e in entries):
+                  raise SystemExit("Invalid signed archive entry")
+              for n in required:
+                  z.extract(n, root / "signed")
+          PY
+          (cd "$RUNNER_TEMP/signed" && sha256sum --strict -c SHA256SUMS.txt)
+      - name: Publish source companions and the one ARM64 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bash tools/release/check_tag_state.sh
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::An existing release must be inspected rather than overwritten."
+            exit 1
+          fi
+          signed="$RUNNER_TEMP/signed"
+          apk="Argentroom-$VERSION.apk"
+          digest="$(sha256sum "$signed/$apk" | cut -d' ' -f1)"
+          git fetch --no-tags origin refs/heads/release-support
+          git worktree add --detach "$RUNNER_TEMP/release-support" FETCH_HEAD
+          support="$RUNNER_TEMP/release-support"
+          if [[ ! -d "$support/$VERSION" ]]; then
+            mkdir "$support/$VERSION"
+            cp "$signed"/{SHA256SUMS.txt,*-libraw-source-relink.zip,*.spdx.json} "$support/$VERSION/"
+            printf '# Argentroom %s 发布支持文件\n\nLibRaw 对应源码和重新链接材料、SPDX 软件清单，以及 APK 和支持文件的 SHA-256。\n构建源码：`%s`。\n' "$VERSION" "$RELEASE_SHA" > "$support/$VERSION/README.md"
+            git -C "$support" add -- "$VERSION"
+            git -C "$support" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Archive $VERSION corresponding source and checksums"
+            gh auth setup-git
+            git -C "$support" push "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/release-support
+          fi
+          for file in "$signed"/{SHA256SUMS.txt,*-libraw-source-relink.zip,*.spdx.json}; do
+            cmp "$file" "$support/$VERSION/$(basename "$file")"
+          done
+          support_sha="$(git -C "$support" rev-parse HEAD)"
+          for file in "$signed"/{SHA256SUMS.txt,*-libraw-source-relink.zip,*.spdx.json}; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$support_sha/$VERSION/$(basename "$file")" | cmp - "$file"
+          done
+          notes="$RUNNER_TEMP/notes.md"
+          sed '/^## English$/,$d' "docs/releases/$VERSION.md" > "$notes"
+          {
+            printf '\n[下载 ARM64 APK](https://github.com/%s/releases/download/%s/%s)\n\n' "$GITHUB_REPOSITORY" "$VERSION" "$apk"
+            printf '沿用原正式签名与应用包名，版本号递增。请直接覆盖安装，不要先卸载。本次核对了 APK 签名与升级元数据，未运行模拟器或实机覆盖测试。\n\n'
+            printf '[对应源码、第三方许可清单与校验值](https://github.com/%s/tree/%s/%s)\n' "$GITHUB_REPOSITORY" "$support_sha" "$VERSION"
+          } >> "$notes"
+          bash tools/release/check_tag_state.sh
+          if [[ -z "$(git ls-remote origin "refs/tags/$VERSION")" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$RELEASE_SHA" >/dev/null
+          fi
+          PUBLISH=true bash tools/release/check_tag_state.sh
+          gh release create "$VERSION" "$signed/$apk" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "Argentroom $VERSION" --notes-file "$notes"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=15" | jq -e --arg ver "$VERSION" 'map(select(.tag_name==$ver)) | if length==1 then .[0] else error("Unexpected release count") end' > "$RUNNER_TEMP/release.json"
+          jq -e --arg apk "$apk" --arg digest "sha256:$digest" --arg sha "$RELEASE_SHA" '.draft and (.prerelease|not) and (.assets|length)==1 and .assets[0].name==$apk and .assets[0].state=="uploaded" and .assets[0].digest==$digest' "$RUNNER_TEMP/release.json"
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/$apk" | cmp - "$signed/$apk"
+          test "$(git ls-remote origin "refs/tags/$VERSION" | cut -f1)" = "$RELEASE_SHA"

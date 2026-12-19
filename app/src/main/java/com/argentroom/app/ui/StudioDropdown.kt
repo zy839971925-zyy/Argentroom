@@ -54,7 +54,7 @@ internal fun StudioMenuAnchor(
     progress: (() -> Float)? = null,
     content: @Composable () -> Unit,
 ) {
-    if (!LocalStudioChrome.current.glass || LocalSpReduceMotion.current || LocalInspectionMode.current) {
+    if (LocalSpReduceMotion.current || LocalInspectionMode.current) {
         Box(modifier) { content() }
         return
     }
@@ -100,7 +100,7 @@ internal fun StudioDropdown(
     onDismissRequest: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (!LocalStudioChrome.current.glass || LocalSpReduceMotion.current || LocalInspectionMode.current) {
+    if (LocalSpReduceMotion.current || LocalInspectionMode.current) {
         DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
         return
     }

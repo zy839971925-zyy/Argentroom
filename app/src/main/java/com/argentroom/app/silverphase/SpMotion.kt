@@ -258,7 +258,7 @@ internal fun Modifier.spPressable(
         this.liquidControl(src, enabled).then(feedback)
             .clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick)
     } else {
-        this.clickable(
+        this.liquidControl(src, enabled).clickable(
             interactionSource = src, indication = LocalIndication.current,
             enabled = enabled, role = role, onClick = onClick,
         )

@@ -173,7 +173,7 @@ internal fun Modifier.spChromeSurface(
     reduceTransparency: Boolean = false,
 ): Modifier {
     val chrome = LocalStudioChrome.current
-    if (!chrome.glass) return clip(MaterialTheme.shapes.large)
+    if (!chrome.glass) return clip(shape)
         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     val palette = glassPalette()
     if (reduceTransparency || chrome.opaque) return clip(shape)
@@ -216,9 +216,10 @@ internal fun SpChromeButton(
             SpGlyph.EYEDROPPER -> SpectraIcons.Eyedropper
             else -> null
         }
+        val press = remember { MutableInteractionSource() }
         IconButton(
-            onClick = onClick, enabled = enabled,
-            modifier = modifier.size(SpDesign.hitSize).semantics { contentDescription = title },
+            onClick = onClick, enabled = enabled, interactionSource = press,
+            modifier = modifier.size(SpDesign.hitSize).liquidControl(press, enabled, selected).semantics { contentDescription = title },
         ) {
             val size = Modifier.size(if (glyphSize == SpDesign.glyphSize) 24.dp else glyphSize)
             if (icon != null) Icon(icon, contentDescription = null, modifier = size, tint = ink)

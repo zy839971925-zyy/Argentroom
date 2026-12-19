@@ -10,6 +10,7 @@
  */
 package com.argentroom.app.ui
 
+import com.argentroom.app.settings.StudioSwitch
 import androidx.compose.foundation.progressSemantics
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpGlyph
@@ -27,7 +28,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +58,6 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -275,11 +274,14 @@ fun SectionCard(
                 Spacer(Modifier.width(8.dp))
             }
             if (enabledSwitch != null && onEnabledChange != null) {
-                Switch(
-                    checked = enabledSwitch,
-                    onCheckedChange = onEnabledChange,
-                    modifier = Modifier.semantics { contentDescription = enableDescription },
-                )
+                Box(
+                    Modifier.heightIn(min = 48.dp)
+                        .semantics { contentDescription = enableDescription }
+                        .toggleable(value = enabledSwitch, role = Role.Switch, onValueChange = onEnabledChange),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    StudioSwitch(enabledSwitch, onCheckedChange = onEnabledChange)
+                }
                 Spacer(Modifier.width(8.dp))
             }
             Chevron(modifier = Modifier.rotate(rotation))
@@ -369,8 +371,8 @@ private fun FlatSection(
                 }
                 if (hasSwitch) {
                     // The row is the toggle (role Switch, labelled by the title); the Switch
-                    // itself only draws, so TalkBack hears one control, not two.
-                    Switch(checked = enabledSwitch == true, onCheckedChange = null)
+                    // itself handles horizontal drag without adding another semantics node.
+                    StudioSwitch(enabledSwitch == true) { onEnabledChange?.invoke(it) }
                 }
             }
         }
@@ -505,7 +507,7 @@ fun SwitchRow(
     enabled: Boolean = true,
 ) {
     // The whole row toggles and is ONE TalkBack node (label + tooltip + state); the inner Switch
-    // is display-only (onCheckedChange = null), so the row keeps its own >= 48 dp height.
+    // handles only horizontal drag. The row keeps its own >= 48 dp height.
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -529,16 +531,11 @@ fun SwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        StudioSwitch(checked, enabled, onCheckedChange)
     }
 }
 
-/**
- * A one-of-N switcher inside a tool panel (tone-curve channel, mask 1/2/3...), drawn as an M3
- * connected button group: m3-design-language, components-actions "connected button group for
- * view/option switching" (it replaced segmented buttons and pill tabs). Segments hug their
- * labels and the row scrolls when there are more than fit; selection is owned by the caller.
- */
+/** Channel and mask selectors use the same gesture as the film inspector. */
 @Composable
 fun SubTabRow(
     tabs: List<String>,
@@ -546,23 +543,7 @@ fun SubTabRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
-    ) {
-        tabs.forEachIndexed { i, label ->
-            ConnectedToggle(
-                label = label,
-                selected = i == selected,
-                shape = connectedShape(i, tabs.size),
-                onClick = { onSelect(i) },
-                modifier = Modifier.widthIn(min = 56.dp),
-            )
-        }
-    }
+    ConnectedChoiceRow(tabs.mapIndexed { i, label -> i to label }, selected, onSelect, modifier)
 }
 
 /**

@@ -32,6 +32,7 @@
  */
 package com.argentroom.app.editor
 
+import com.argentroom.app.silverphase.SpOptionRail
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
@@ -39,7 +40,6 @@ import com.argentroom.app.render.*
 import com.argentroom.app.ui.*
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,7 +104,6 @@ import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.silverphase.spControlId
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -514,35 +513,20 @@ internal fun ColumnScope.CropPanelContent(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp),
         )
 
-        // --- aspect ratio: M3 connected button group (single select), theme colours ---
         val aspectGroupDesc = stringResource(R.string.tool_crop_aspect_group)
-        val pulse = rememberSpHaptics()
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .semantics { contentDescription = aspectGroupDesc; selectableGroup() },
-            horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
-        ) {
-            val entries = CropAspect.entries
-            entries.forEachIndexed { i, a ->
-                val label = when (a) {
-                    CropAspect.FREE -> stringResource(R.string.tool_crop_aspect_free)
-                    CropAspect.ORIGINAL -> stringResource(R.string.tool_crop_aspect_original)
-                    else -> a.label(draft.portrait)
-                }
-                ConnectedToggle(
-                    label = label,
-                    selected = draft.aspect == a,
-                    shape = connectedShape(i, entries.size),
-                    onClick = {
-                        if (draft.aspect != a) pulse.select()
-                        draft.pickAspect(a)
-                    },
-                )
+        val choices = CropAspect.entries.map { a ->
+            a to when (a) {
+                CropAspect.FREE -> stringResource(R.string.tool_crop_aspect_free)
+                CropAspect.ORIGINAL -> stringResource(R.string.tool_crop_aspect_original)
+                else -> a.label(draft.portrait)
             }
         }
+        SpOptionRail(
+            options = choices, current = draft.aspect, role = Role.RadioButton,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { contentDescription = aspectGroupDesc },
+            onSelect = { draft.pickAspect(it) },
+        )
     }
 
     // --- Rotate / Orientation / Reset ---
