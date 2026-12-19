@@ -236,6 +236,7 @@ fun decodeToLinearProPhoto(
     maxEdge: Int = MAX_EDGE_PX,
     isCancelled: () -> Boolean = { false },
     timings: DecodeTimings? = null,
+    forceNativeBuffer: Boolean = false,
 ): LinearImage {
     val decodeStart = System.nanoTime()
     val src = decodeDownscaled(ctx, uri, maxEdge)
@@ -245,7 +246,7 @@ fun decodeToLinearProPhoto(
         // float buffer (w*h*3*4) is large — 144 MB at 12 MP — so keep it OFF the managed heap.
         return bitmapToLinearProPhoto(
             src,
-            offHeap = maxEdge > MAX_EDGE_PX,
+            offHeap = forceNativeBuffer || maxEdge > MAX_EDGE_PX,
             isCancelled = isCancelled,
             timings = timings,
         )

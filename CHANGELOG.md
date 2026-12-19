@@ -1,5 +1,11 @@
 # Changelog
 
+## Argentroom v1.3.11 (versionCode 35)
+
+- Keep Save options responsive while letting any in-flight preview, zoom or source decode release its working buffers before export allocates.
+- For eligible reduced Fast JPEG/PNG exports from unusually large JPEG originals, use the selected size to bound the decode and render. Keep full-input processing for Exact, original-size, RAW and HDR/archival output. Do not bypass the memory guard.
+- [Release notes / 中文说明](docs/releases/v1.3.11.md)
+
 ## Argentroom v1.3.10 (versionCode 34)
 
 - Fixed a silent Save tap after editing a gallery photo and restored immediate access to export options.

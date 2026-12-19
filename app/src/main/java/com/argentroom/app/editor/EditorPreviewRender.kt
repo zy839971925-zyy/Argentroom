@@ -262,21 +262,23 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                         // Grade-only edit (identical engine inputs): re-grade the retained
                         // pristine engine result — ZERO native work. The ungraded `before`
                         // is unchanged by construction.
-                        var after: Bitmap? = null
-                        var transferred = false
-                        try {
-                            val rendered = cached.withScratch { scratch ->
-                                gradeBufferToBitmap(scratch, cached.width,
-                                    cached.height, cached.colorSpace, grade.cctfEncoded,
-                                    grade.saturation, grade.vibrance, grade.gamutCompress,
-                                    adjustments, filmicLc = grade.filmicLc)
+                        exportPreviewBudgetGate.withPreview {
+                            var after: Bitmap? = null
+                            var transferred = false
+                            try {
+                                val rendered = cached.withScratch { scratch ->
+                                    gradeBufferToBitmap(scratch, cached.width,
+                                        cached.height, cached.colorSpace, grade.cctfEncoded,
+                                        grade.saturation, grade.vibrance, grade.gamutCompress,
+                                        adjustments, filmicLc = grade.filmicLc)
+                                }
+                                after = rendered
+                                val submission = SettledPreview(prevBefore, rendered, prevBefore)
+                                transferred = true
+                                submission
+                            } finally {
+                                if (!transferred) after?.let { if (!it.isRecycled) it.recycle() }
                             }
-                            after = rendered
-                            val submission = SettledPreview(prevBefore, rendered, prevBefore)
-                            transferred = true
-                            submission
-                        } finally {
-                            if (!transferred) after?.let { if (!it.isRecycled) it.recycle() }
                         }
                     } else {
                         decoding = true
@@ -292,60 +294,62 @@ internal suspend fun CoroutineScope.runFinalPreviewPass(
                         try {
                             val submission = loadSourceCachedForPreview(fullEdge).use { lease ->
                                 decoding = false
-                                // Compare/peek uses the same immutable source and engine crop
-                                // (#254). A look change should not rematrix the original.
-                                val original = OriginalPreview.prepare(lease, cacheKey, prevBefore) {
-                                    ensureActive()
-                                }
-                                if (original.bitmap !== prevBefore?.bitmap) before = original.bitmap
-                                // The settled fit keeps the full grain/halo settings. Render
-                                // with cacheKey.engineParams — the exact snapshot the key hashed.
-                                val ownedAfter = runCancellableNative(
-                                    onLateResult = { late ->
-                                        late.reportOutcome(AppRenderOutcome.SUPERSEDED)
-                                        late.close()
-                                    },
-                                ) { cancellation ->
-                                    e.simulatePreview(
-                                        lease.image,
-                                        cacheKey.engineParams,
-                                        cancellation = cancellation,
-                                    )
-                                }.use { res ->
-                                    renderId = res.renderId
-                                    // Retain the PRISTINE engine output BEFORE the grade mutates it.
-                                    res.acquireDataLease().use { resultLease ->
-                                        val cacheOutcome = storeGradeCacheBestEffort {
-                                            gradeCache.store(
-                                                cacheStoreTicket,
-                                                cacheKey,
-                                                resultLease.data,
-                                                res.width,
-                                                res.height,
-                                                res.colorSpace,
-                                            )
-                                        }
-                                        if (cacheOutcome == GradeCacheStoreOutcome.CAPACITY_DENIED) {
-                                            Diag.w("grade cache skipped: memory admission denied")
-                                        }
+                                exportPreviewBudgetGate.withPreview {
+                                    // Compare/peek uses the same immutable source and engine crop
+                                    // (#254). A look change should not rematrix the original.
+                                    val original = OriginalPreview.prepare(lease, cacheKey, prevBefore) {
+                                        ensureActive()
                                     }
-                                    val rendered = simResultToBitmapGraded(
-                                        res,
-                                        grade.cctfEncoded,
-                                        grade.saturation,
-                                        grade.vibrance,
-                                        grade.gamutCompress,
-                                        adjustments,
-                                        filmicLc = grade.filmicLc,
-                                    ).also { bitmap -> after = bitmap }
-                                    // The test seam is exactly the completed native settle's
-                                    // production completion-before-publication boundary. The
-                                    // SimResult and decoded-source lease remain owned here.
-                                    completionProbeHeld = editorProbe
-                                        .awaitCompletedPreviewBeforePublication(previewProbeLabel)
-                                    rendered
+                                    if (original.bitmap !== prevBefore?.bitmap) before = original.bitmap
+                                    // The settled fit keeps the full grain/halo settings. Render
+                                    // with cacheKey.engineParams — the exact snapshot the key hashed.
+                                    val ownedAfter = runCancellableNative(
+                                        onLateResult = { late ->
+                                            late.reportOutcome(AppRenderOutcome.SUPERSEDED)
+                                            late.close()
+                                        },
+                                    ) { cancellation ->
+                                        e.simulatePreview(
+                                            lease.image,
+                                            cacheKey.engineParams,
+                                            cancellation = cancellation,
+                                        )
+                                    }.use { res ->
+                                        renderId = res.renderId
+                                        // Retain the PRISTINE engine output BEFORE the grade mutates it.
+                                        res.acquireDataLease().use { resultLease ->
+                                            val cacheOutcome = storeGradeCacheBestEffort {
+                                                gradeCache.store(
+                                                    cacheStoreTicket,
+                                                    cacheKey,
+                                                    resultLease.data,
+                                                    res.width,
+                                                    res.height,
+                                                    res.colorSpace,
+                                                )
+                                            }
+                                            if (cacheOutcome == GradeCacheStoreOutcome.CAPACITY_DENIED) {
+                                                Diag.w("grade cache skipped: memory admission denied")
+                                            }
+                                        }
+                                        val rendered = simResultToBitmapGraded(
+                                            res,
+                                            grade.cctfEncoded,
+                                            grade.saturation,
+                                            grade.vibrance,
+                                            grade.gamutCompress,
+                                            adjustments,
+                                            filmicLc = grade.filmicLc,
+                                        ).also { bitmap -> after = bitmap }
+                                        // The test seam is exactly the completed native settle's
+                                        // production completion-before-publication boundary. The
+                                        // SimResult and decoded-source lease remain owned here.
+                                        completionProbeHeld = editorProbe
+                                            .awaitCompletedPreviewBeforePublication(previewProbeLabel)
+                                        rendered
+                                    }
+                                    SettledPreview(original, ownedAfter, prevBefore)
                                 }
-                                SettledPreview(original, ownedAfter, prevBefore)
                             }
                             if (completionProbeHeld) {
                                 // B cancels this LaunchedEffect while A is held. Complete the
@@ -471,34 +475,36 @@ internal suspend fun CoroutineScope.runGpuPreviewFeed(
         ) {
             val lease = loadSourceCachedForPreview(gpuMaxEdge)
             try {
-                // SHAPER_SRGB is REQUIRED here, not optional: LutGpuPreview's shader
-                // always indexes through the sRGB transfer, so a LUT baked on the linear
-                // lattice would be sampled at the wrong cell entirely — mid-grey 0.18
-                // looking up at 0.46, i.e. overexposed and flat. The only unshaped bake
-                // is the user-facing .cube export, which no shader consumes.
-                val bake = runCancellableNative(
-                    onLateResult = { late ->
-                        late.reportOutcome(AppRenderOutcome.SUPERSEDED)
-                    },
-                ) { cancellation ->
-                    e.bakeCubeLut(
-                        gpuParams,
-                        33,
-                        SpektraEngine.SHAPER_SRGB,
-                        cancellation,
-                    )
+                exportPreviewBudgetGate.withPreview {
+                    // SHAPER_SRGB is REQUIRED here, not optional: LutGpuPreview's shader
+                    // always indexes through the sRGB transfer, so a LUT baked on the linear
+                    // lattice would be sampled at the wrong cell entirely — mid-grey 0.18
+                    // looking up at 0.46, i.e. overexposed and flat. The only unshaped bake
+                    // is the user-facing .cube export, which no shader consumes.
+                    val bake = runCancellableNative(
+                        onLateResult = { late ->
+                            late.reportOutcome(AppRenderOutcome.SUPERSEDED)
+                        },
+                    ) { cancellation ->
+                        e.bakeCubeLut(
+                            gpuParams,
+                            33,
+                            SpektraEngine.SHAPER_SRGB,
+                            cancellation,
+                        )
+                    }
+                    lutRenderId = bake.renderId
+                    val lut = CubeLut.parse(bake.text)
+                    // The bake emits the pointwise transform at UNITY gain (a 3D LUT
+                    // cannot carry auto-exposure), so meter the SAME proxy through the
+                    // engine's own metering and hand the gain to the shader. Without it
+                    // the GPU preview renders dark with lifted shadows — the scene lands
+                    // in the film curve's toe. Metering is cheap next to the bake.
+                    val gain = runCancellableNative { cancellation ->
+                        e.exposureGain(lease.image, gpuParams, cancellation)
+                    }
+                    Triple(lease, lut, gain)
                 }
-                lutRenderId = bake.renderId
-                val lut = CubeLut.parse(bake.text)
-                // The bake emits the pointwise transform at UNITY gain (a 3D LUT
-                // cannot carry auto-exposure), so meter the SAME proxy through the
-                // engine's own metering and hand the gain to the shader. Without it
-                // the GPU preview renders dark with lifted shadows — the scene lands
-                // in the film curve's toe. Metering is cheap next to the bake.
-                val gain = runCancellableNative { cancellation ->
-                    e.exposureGain(lease.image, gpuParams, cancellation)
-                }
-                Triple(lease, lut, gain)
             } catch (failure: Throwable) {
                 lease.close()
                 throw failure

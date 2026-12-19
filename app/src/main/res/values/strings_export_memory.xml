@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_fast_working_size">Fast can process very large JPEG originals at a smaller working resolution. The output still uses the selected size; to process the full original, select Exact.</string>
+</resources>

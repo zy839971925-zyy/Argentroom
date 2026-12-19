@@ -19,6 +19,7 @@ import com.argentroom.app.render.*
 import com.argentroom.app.settings.*
 import com.argentroom.app.source.*
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -275,8 +276,11 @@ internal fun startEditorExport(
                         trace.enter(Step.IDENTITY)
                         requireSameExportSource(expected, SourceDigests.of(exportContext, uri, isCancelled))
                     }
+                    val workingEdge = withContext(dispatchers.io) {
+                        editorFastExportWorkingEdge(exportDecodeRequest, exportParams, exportFmt, longEdge)
+                    }
                     val exportSource = sourceDigest?.let { (sha, bytes) ->
-                        ExportCacheKey.Source(sha, bytes, EXPORT_MAX_EDGE_PX, exportDecodeIdentity)
+                        ExportCacheKey.Source(sha, bytes, workingEdge, exportDecodeIdentity)
                     }
                     val exportContract = ExportCaches.contractVersionOf(exportContext)
                     exportCacheKey = exportSource?.takeIf {
@@ -366,8 +370,9 @@ internal fun startEditorExport(
                         trace.enter(Step.DECODE)
                         decodeSourceRequest(
                             exportDecodeRequest,
-                            EXPORT_MAX_EDGE_PX,
+                            workingEdge,
                             dispatchers.io,
+                            forceNativePhotoBuffer = workingEdge != EXPORT_MAX_EDGE_PX,
                         ).image
                     }
                     if (image != null) {
@@ -492,6 +497,14 @@ internal fun startEditorExport(
                         // Own res across the optional cache write too: a cancelled IO
                         // dispatcher return must not leak the full-resolution native buffer.
                         try {
+                            if (workingEdge != EXPORT_MAX_EDGE_PX) {
+                                // Do not publish a silently undersized file if the decoder or
+                                // native geometry disagrees with preflight. The normal writer
+                                // below applies the requested cap and frame rounding.
+                                check(maxOf(res.width, res.height) >= checkNotNull(longEdge)) {
+                                    "sampled Fast render did not reach the selected long edge"
+                                }
+                            }
                             trace.renderWidth = res.width
                             trace.renderHeight = res.height
                             if (restored != null && outputDescriptor.metadata.hdrGainMap != null) {
@@ -807,6 +820,41 @@ internal fun startEditorExport(
             checkpointEditorSession()
         }
     }
+}
+
+/** Inspect the actual original's header (not a UI thumbnail or a provider dimensions column). */
+private fun editorFastExportWorkingEdge(
+    request: SourceDecodeRequest,
+    params: com.argentroom.engine.SpektraParams,
+    format: ExportFormat,
+    targetEdge: Int?,
+): Int {
+    if (targetEdge == null || request.kind != SourceKind.PHOTO || request.uri == null ||
+        !params.settings.fastRender || (format != ExportFormat.JPEG && format != ExportFormat.PNG) ||
+        params.io.upscaleFactor != 1f
+    ) return EXPORT_MAX_EDGE_PX
+    val uri = request.uri
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    request.context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outMimeType != "image/jpeg" || bounds.outWidth.toLong() * bounds.outHeight <= WHOLE_FRAME_PIXEL_LIMIT) {
+        return EXPORT_MAX_EDGE_PX
+    }
+    val transform = readExifOrientation(request.context, uri).rotation.then(request.rotation)
+    val swap = transform == SourceRotation.CW90 || transform == SourceRotation.CW270
+    val straighten = clampStraighten(request.straightenDegrees)
+    val workingEdge = fastExportSampledEdge(
+        bounds.outWidth, bounds.outHeight, targetEdge, eligible = true, wholeFrameLimit = WHOLE_FRAME_PIXEL_LIMIT,
+    ) { w, h ->
+        val (orientedW, orientedH) = if (swap) h to w else w to h
+        val (width, height) = straightenedSize(orientedW, orientedH, straighten)
+        val io = params.io
+        if (io.crop) {
+            val box = engineCropBox(width, height, io.cropCenter, io.cropSize)
+            maxOf(box.width, box.height)
+        } else maxOf(width, height)
+    }?.takeIf { it < EXPORT_MAX_EDGE_PX } ?: return EXPORT_MAX_EDGE_PX
+    Diag.i("export working size sampled Fast originalEdge=${maxOf(bounds.outWidth, bounds.outHeight)} workingEdge=$workingEdge target=$targetEdge")
+    return workingEdge
 }
 
 /**

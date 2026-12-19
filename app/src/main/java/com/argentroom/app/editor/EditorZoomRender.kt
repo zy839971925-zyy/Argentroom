@@ -80,73 +80,75 @@ internal fun startMagnifierRender(
                 },
             ) {
                 loadSourceCachedForZoom(MAX_EDGE_PX).use { fullLease ->
-                    val full = fullLease.image
-                    if (renderSnapshot.params.camera.filmEdge.spatial) {
-                        // Geometry, date exposure and the local grade are evaluated on the full
-                        // negative. A small source crop would move the rebate and date.
-                        return@use runCancellableNative(
-                            onLateResult = { late ->
-                                late.reportOutcome(AppRenderOutcome.SUPERSEDED)
-                                late.close()
-                            },
-                        ) { cancellation ->
-                            e.simulate(full, renderSnapshot.params, RenderKind.MAGNIFIER, cancellation)
-                        }.use { res ->
-                            renderId = res.renderId
-                            val rendered = simResultToBitmapGraded(
-                                res, renderSnapshot.cctfEncoded, renderSnapshot.saturation,
-                                renderSnapshot.vibrance, renderSnapshot.gamutCompress,
-                                renderSnapshot.localAdjustments,
-                                filmicLc = renderSnapshot.filmicLc,
-                            )
-                            val box = centredCropBox(
-                                rendered.width, rendered.height, nx, ny,
-                                MAGNIFIER_CROP_PX, MAGNIFIER_CROP_PX,
-                            )
-                            val crop = Bitmap.createBitmap(rendered, box.x0, box.y0, box.width, box.height)
-                            if (crop !== rendered) rendered.recycle()
-                            crop
+                    exportPreviewBudgetGate.withPreview {
+                        val full = fullLease.image
+                        if (renderSnapshot.params.camera.filmEdge.spatial) {
+                            // Geometry, date exposure and the local grade are evaluated on the full
+                            // negative. A small source crop would move the rebate and date.
+                            return@withPreview runCancellableNative(
+                                onLateResult = { late ->
+                                    late.reportOutcome(AppRenderOutcome.SUPERSEDED)
+                                    late.close()
+                                },
+                            ) { cancellation ->
+                                e.simulate(full, renderSnapshot.params, RenderKind.MAGNIFIER, cancellation)
+                            }.use { res ->
+                                renderId = res.renderId
+                                val rendered = simResultToBitmapGraded(
+                                    res, renderSnapshot.cctfEncoded, renderSnapshot.saturation,
+                                    renderSnapshot.vibrance, renderSnapshot.gamutCompress,
+                                    renderSnapshot.localAdjustments,
+                                    filmicLc = renderSnapshot.filmicLc,
+                                )
+                                val box = centredCropBox(
+                                    rendered.width, rendered.height, nx, ny,
+                                    MAGNIFIER_CROP_PX, MAGNIFIER_CROP_PX,
+                                )
+                                val crop = Bitmap.createBitmap(rendered, box.x0, box.y0, box.width, box.height)
+                                if (crop !== rendered) rendered.recycle()
+                                crop
+                            }
                         }
-                    }
-                    val frameGain = frameExposureGain(e, full, renderSnapshot.params)
-                    cropLinearImage(full, nx, ny, MAGNIFIER_CROP_PX, frameGain).use { crop ->
-                        // Effective film format so the crop's pixel_size_um matches the proxy it was
-                        // cut from (the crop spans only cropFrac of the frame). Without it the engine
-                        // treats the crop as a whole 35mm frame and grain/halation (µm-based) render
-                        // too weak even at 1:1. See toParams(filmFormatMmOverride).
-                        val cropFrac = maxOf(crop.width, crop.height).toFloat() /
-                            maxOf(full.width, full.height).coerceAtLeast(1)
-                        // SimResult holds a native off-heap buffer; close() frees it once the
-                        // bitmap copy is made.
-                        runCancellableNative(
-                            onLateResult = { late ->
-                                late.reportOutcome(AppRenderOutcome.SUPERSEDED)
-                                late.close()
-                            },
-                        ) { cancellation ->
-                            e.simulate(
-                                crop,
-                                renderSnapshot.paramsForCrop(cropFrac),
-                                RenderKind.MAGNIFIER,
-                                cancellation,
-                            )
-                        }.use { res ->
-                            renderId = res.renderId
-                            simResultToBitmapGraded(
-                                res,
-                                renderSnapshot.cctfEncoded,
-                                renderSnapshot.saturation,
-                                renderSnapshot.vibrance,
-                                renderSnapshot.gamutCompress,
-                                renderSnapshot.localAdjustments.withSkinField(
-                                    renderSnapshot.params.io, crop.width, crop.height,
-                                    regionOf(
-                                        centredCropBox(full.width, full.height, nx, ny, MAGNIFIER_CROP_PX, MAGNIFIER_CROP_PX),
-                                        full.width, full.height,
+                        val frameGain = frameExposureGain(e, full, renderSnapshot.params)
+                        cropLinearImage(full, nx, ny, MAGNIFIER_CROP_PX, frameGain).use { crop ->
+                            // Effective film format so the crop's pixel_size_um matches the proxy it was
+                            // cut from (the crop spans only cropFrac of the frame). Without it the engine
+                            // treats the crop as a whole 35mm frame and grain/halation (µm-based) render
+                            // too weak even at 1:1. See toParams(filmFormatMmOverride).
+                            val cropFrac = maxOf(crop.width, crop.height).toFloat() /
+                                maxOf(full.width, full.height).coerceAtLeast(1)
+                            // SimResult holds a native off-heap buffer; close() frees it once the
+                            // bitmap copy is made.
+                            runCancellableNative(
+                                onLateResult = { late ->
+                                    late.reportOutcome(AppRenderOutcome.SUPERSEDED)
+                                    late.close()
+                                },
+                            ) { cancellation ->
+                                e.simulate(
+                                    crop,
+                                    renderSnapshot.paramsForCrop(cropFrac),
+                                    RenderKind.MAGNIFIER,
+                                    cancellation,
+                                )
+                            }.use { res ->
+                                renderId = res.renderId
+                                simResultToBitmapGraded(
+                                    res,
+                                    renderSnapshot.cctfEncoded,
+                                    renderSnapshot.saturation,
+                                    renderSnapshot.vibrance,
+                                    renderSnapshot.gamutCompress,
+                                    renderSnapshot.localAdjustments.withSkinField(
+                                        renderSnapshot.params.io, crop.width, crop.height,
+                                        regionOf(
+                                            centredCropBox(full.width, full.height, nx, ny, MAGNIFIER_CROP_PX, MAGNIFIER_CROP_PX),
+                                            full.width, full.height,
+                                        ),
                                     ),
-                                ),
-                                filmicLc = renderSnapshot.filmicLc,
-                            )
+                                    filmicLc = renderSnapshot.filmicLc,
+                                )
+                            }
                         }
                     }
                 }
@@ -238,107 +240,109 @@ internal fun startRoiPatchRender(
         val timing = RoiTiming()
         val result = runCatching {
             loadSourceCachedForZoom(MAX_EDGE_PX).use { fullLease ->
-                timing.sourceMs = timing.sinceStartMs()
-                val full = fullLease.image
-                // Render a grid-snapped patch around the viewport, not the viewport
-                // itself (RoiPatch): the margin keeps halation/blur light from just off
-                // screen, and a later pan inside the patch reuses this render.
-                val box = RoiPatch.box(roi, full.width, full.height)
-                val patchRect = RoiPatch.rectOf(box, full.width, full.height)
-                val scale = RoiPatch.neededScale(
-                    roi, full.width, full.height, ROI_RENDER_MAX_PX,
-                )
-                val draftScale = RoiPatch.neededScale(
-                    roi, full.width, full.height, ROI_DRAFT_MAX_PX,
-                )
-                val patchRecord = RoiPatchRecord(
-                    renderKey = renderSnapshot.renderKey,
-                    srcW = full.width,
-                    srcH = full.height,
-                    box = box,
-                    scale = scale,
-                )
-                currentCoroutineContext()[Job]?.let { job ->
-                    roiPatchTracker.inFlightJob = job
-                    roiPatchTracker.inFlight = patchRecord
-                }
-                timing.cropW = box.width
-                timing.cropH = box.height
-                withOwnedContext(
-                    context = dispatchers.default,
-                    dispose = LinearImage::close,
-                ) {
-                    // Expose the patch like the whole frame, not like the patch on its own.
-                    cropLinearImageBox(full, box, frameExposureGain(e, full, renderSnapshot.params))
-                }.use { crop ->
-                    // Effective film format so the crop's pixel_size_um matches the proxy (the crop
-                    // spans only cropFrac of the frame); keeps grain/halation at the right strength
-                    // when zoomed instead of treating the crop as a whole frame.
-                    val cropFrac = maxOf(crop.width, crop.height).toFloat() /
-                        maxOf(full.width, full.height).coerceAtLeast(1)
-                    suspend fun renderAt(edge: Int): Pair<Bitmap, Long> =
-                        withOwnedContext(
-                            context = dispatchers.default,
-                            dispose = { rendered: Pair<Bitmap, Long> ->
-                                if (!rendered.first.isRecycled) rendered.first.recycle()
-                            },
-                        ) {
-                            runCancellableNative(
-                                onLateResult = { late ->
-                                    late.reportOutcome(AppRenderOutcome.SUPERSEDED)
-                                    late.close()
-                                },
-                            ) { cancellation ->
-                                e.simulatePreview(
-                                    crop,
-                                    renderSnapshot.paramsForCrop(
-                                        cropFraction = cropFrac,
-                                        previewMaxSize = edge,
-                                    ),
-                                    RenderKind.ROI,
-                                    cancellation,
-                                )
-                            }.use { res ->
-                                pendingOutcomes.add(res.renderId)
-                                simResultToBitmapGraded(
-                                    res,
-                                    renderSnapshot.cctfEncoded,
-                                    renderSnapshot.saturation,
-                                    renderSnapshot.vibrance,
-                                    renderSnapshot.gamutCompress,
-                                    renderSnapshot.localAdjustments.withSkinField(
-                                        renderSnapshot.params.io, crop.width, crop.height,
-                                        regionOf(box, full.width, full.height),
-                                    ),
-                                    filmicLc = renderSnapshot.filmicLc,
-                                ) to res.renderId
-                            }
-                        }
-                    // DRAFT pass: a fast low-res sharp crop so the zoomed region resolves ~5x sooner,
-                    // then refine to ROI_RENDER_MAX_PX. Every bitmap is published (then owned by the
-                    // DisposableEffect(roiOverlay), which recycles the prior one) OR recycled here —
-                    // so a cancel mid-flight never leaks one.
-                    val (draft, draftRenderId) =
-                        renderAt(RoiPatch.renderEdge(box, draftScale))
-                    timing.draftMs = timing.sinceStartMs()
-                    if (
-                        isActive && roiPublicationGate.canPublish(
-                            roiPublicationTicket,
-                            latestRoiRenderKey,
-                        )
-                    ) {
-                        roiOverlay = RoiOverlay(
-                            draft, patchRect.cxN, patchRect.cyN, patchRect.wN, patchRect.hN,
-                        )
-                        pendingOutcomes.resolve(draftRenderId, AppRenderOutcome.CONSUMED)
-                    } else {
-                        pendingOutcomes.resolveAll(AppRenderOutcome.SUPERSEDED)
-                        if (!draft.isRecycled) draft.recycle()
-                        return@runCatching null
+                exportPreviewBudgetGate.withPreview {
+                    timing.sourceMs = timing.sinceStartMs()
+                    val full = fullLease.image
+                    // Render a grid-snapped patch around the viewport, not the viewport
+                    // itself (RoiPatch): the margin keeps halation/blur light from just off
+                    // screen, and a later pan inside the patch reuses this render.
+                    val box = RoiPatch.box(roi, full.width, full.height)
+                    val patchRect = RoiPatch.rectOf(box, full.width, full.height)
+                    val scale = RoiPatch.neededScale(
+                        roi, full.width, full.height, ROI_RENDER_MAX_PX,
+                    )
+                    val draftScale = RoiPatch.neededScale(
+                        roi, full.width, full.height, ROI_DRAFT_MAX_PX,
+                    )
+                    val patchRecord = RoiPatchRecord(
+                        renderKey = renderSnapshot.renderKey,
+                        srcW = full.width,
+                        srcH = full.height,
+                        box = box,
+                        scale = scale,
+                    )
+                    currentCoroutineContext()[Job]?.let { job ->
+                        roiPatchTracker.inFlightJob = job
+                        roiPatchTracker.inFlight = patchRecord
                     }
-                    renderAt(RoiPatch.renderEdge(box, scale)).also {
-                        timing.finalMs = timing.sinceStartMs()
-                    }.let { (bmp, id) -> Triple(bmp, id, patchRecord to patchRect) }
+                    timing.cropW = box.width
+                    timing.cropH = box.height
+                    withOwnedContext(
+                        context = dispatchers.default,
+                        dispose = LinearImage::close,
+                    ) {
+                        // Expose the patch like the whole frame, not like the patch on its own.
+                        cropLinearImageBox(full, box, frameExposureGain(e, full, renderSnapshot.params))
+                    }.use { crop ->
+                        // Effective film format so the crop's pixel_size_um matches the proxy (the crop
+                        // spans only cropFrac of the frame); keeps grain/halation at the right strength
+                        // when zoomed instead of treating the crop as a whole frame.
+                        val cropFrac = maxOf(crop.width, crop.height).toFloat() /
+                            maxOf(full.width, full.height).coerceAtLeast(1)
+                        suspend fun renderAt(edge: Int): Pair<Bitmap, Long> =
+                            withOwnedContext(
+                                context = dispatchers.default,
+                                dispose = { rendered: Pair<Bitmap, Long> ->
+                                    if (!rendered.first.isRecycled) rendered.first.recycle()
+                                },
+                            ) {
+                                runCancellableNative(
+                                    onLateResult = { late ->
+                                        late.reportOutcome(AppRenderOutcome.SUPERSEDED)
+                                        late.close()
+                                    },
+                                ) { cancellation ->
+                                    e.simulatePreview(
+                                        crop,
+                                        renderSnapshot.paramsForCrop(
+                                            cropFraction = cropFrac,
+                                            previewMaxSize = edge,
+                                        ),
+                                        RenderKind.ROI,
+                                        cancellation,
+                                    )
+                                }.use { res ->
+                                    pendingOutcomes.add(res.renderId)
+                                    simResultToBitmapGraded(
+                                        res,
+                                        renderSnapshot.cctfEncoded,
+                                        renderSnapshot.saturation,
+                                        renderSnapshot.vibrance,
+                                        renderSnapshot.gamutCompress,
+                                        renderSnapshot.localAdjustments.withSkinField(
+                                            renderSnapshot.params.io, crop.width, crop.height,
+                                            regionOf(box, full.width, full.height),
+                                        ),
+                                        filmicLc = renderSnapshot.filmicLc,
+                                    ) to res.renderId
+                                }
+                            }
+                        // DRAFT pass: a fast low-res sharp crop so the zoomed region resolves ~5x sooner,
+                        // then refine to ROI_RENDER_MAX_PX. Every bitmap is published (then owned by the
+                        // DisposableEffect(roiOverlay), which recycles the prior one) OR recycled here —
+                        // so a cancel mid-flight never leaks one.
+                        val (draft, draftRenderId) =
+                            renderAt(RoiPatch.renderEdge(box, draftScale))
+                        timing.draftMs = timing.sinceStartMs()
+                        if (
+                            isActive && roiPublicationGate.canPublish(
+                                roiPublicationTicket,
+                                latestRoiRenderKey,
+                            )
+                        ) {
+                            roiOverlay = RoiOverlay(
+                                draft, patchRect.cxN, patchRect.cyN, patchRect.wN, patchRect.hN,
+                            )
+                            pendingOutcomes.resolve(draftRenderId, AppRenderOutcome.CONSUMED)
+                        } else {
+                            pendingOutcomes.resolveAll(AppRenderOutcome.SUPERSEDED)
+                            if (!draft.isRecycled) draft.recycle()
+                            return@withPreview null
+                        }
+                        renderAt(RoiPatch.renderEdge(box, scale)).also {
+                            timing.finalMs = timing.sinceStartMs()
+                        }.let { (bmp, id) -> Triple(bmp, id, patchRecord to patchRect) }
+                    }
                 }
             }
         }

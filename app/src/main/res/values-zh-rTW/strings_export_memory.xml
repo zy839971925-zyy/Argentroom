@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_fast_working_size">快速模式可先縮小超大 JPEG 原始相片的處理解析度，再依所選尺寸匯出。若需要依原始相片解析度處理，請選精確模式。</string>
+</resources>

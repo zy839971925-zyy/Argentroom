@@ -74,14 +74,19 @@ limit. High-bit-depth formats skip this resize and keep the choice for when you 
 
 This is a limit on the **saved file**, not on the size processed by the film engine. For
 example, choosing 4096 pixels for a 6000-pixel photo does not ask the engine to work at
-4096. On a fresh render the final resize follows the film simulation. A crop may allow
-processing only part of the input; a cached result may skip rendering entirely.
+4096. The final resize follows the film simulation. For a single, explicitly resized
+Fast JPEG/PNG export from a large JPEG (over 32 Mi pixels), the app can first use a
+smaller codec sample from the original. It chooses a sample large enough for the
+requested edge after rotation, straighten and crop; it never increases a smaller
+file to meet the cap. Film effects still run, but detail, grain and highlight halation
+may differ from a full-size render resized at the end. Exact, original-size, RAW,
+HDR and archive output retain their full-input path. A cached result may skip rendering.
 
 Fast is the default render route. Choose **Fast** or **Exact** on the export sheet, or use
 **Follow export settings** to return to the global preference under **Settings → Export**. Exact
 uses a slower reference route; the interactive preview still uses Fast. Scene-linear input has no
-film rendering and does not offer this choice. Changing format or reducing the output size can save
-encoding work but may not reduce the full simulation cost. A cached export and a fresh render are
+film rendering and does not offer this choice. Outside the limited Fast working-size route
+above, reducing the final dimensions can save encoding work but doesn't bound the simulation. A cached export and a fresh render are
 different measurements.
 
 Large images can be processed in overlapping bands. Available memory, file format, active effects

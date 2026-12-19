@@ -271,7 +271,7 @@ internal object ExportWorkRuntime {
         work()
     }
 
-    private suspend fun prepareStandalone(prepareRender: () -> Unit) {
+    private suspend fun prepareStandalone(prepareRender: suspend () -> Unit) {
         // A batch, pair or camera run cannot reuse an editor's single-image pre-render.
         // Wait for cancellation and GPU cleanup before allocating its first full-size input.
         RenderPayloads.flight.settle(null)
@@ -299,7 +299,7 @@ internal object ExportWorkRuntime {
         startedAtMillis: Long,
         sourceIdentity: ExportSourceIdentity,
         trace: EditorExportTrace?,
-        work: suspend (prepareRender: () -> Unit) -> ExportTerminalOutcome,
+        work: suspend (prepareRender: suspend () -> Unit) -> ExportTerminalOutcome,
     ): Long? = launchJob(context, format, startedAtMillis, sourceIdentity, trace, null) { _, prepareRender ->
         work(prepareRender)
     }
@@ -311,7 +311,7 @@ internal object ExportWorkRuntime {
         sourceIdentity: ExportSourceIdentity,
         trace: EditorExportTrace?,
         batch: BatchExportStart?,
-        work: suspend (BatchExportProgress?, prepareRender: () -> Unit) -> ExportTerminalOutcome,
+        work: suspend (BatchExportProgress?, prepareRender: suspend () -> Unit) -> ExportTerminalOutcome,
     ): Long? = synchronized(lock) {
         // A cancelling Job is already !isActive while it still owns native buffers, the
         // foreground generation and possibly a provider commit. Admit its successor only
@@ -338,15 +338,15 @@ internal object ExportWorkRuntime {
         // Publish before dispatch, not after launch returns: a very short run can finish first.
         val first = batch?.bind(runId)?.also(BatchExportTracker::publish)
         val job = scope.launch(reportingRun.asContextElement(runId)) {
-            var prepared = false
+            var renderPermit: AutoCloseable? = null
             val outcome = try {
                 work(first) {
                     // Retire preview buffers before allocating full-res data (#258).
                     // A validated container hit never allocates any: do not wait behind
                     // the GPU lock or discard a warm preview context on that route.
-                    check(!prepared) { "render preparation already performed" }
-                    prepared = true
+                    check(renderPermit == null) { "render preparation already performed" }
                     trace?.enter(EditorExportTrace.Step.GPU_BEFORE)
+                    renderPermit = exportPreviewBudgetGate.acquireExport()
                     releaseGpuAfterFullResRender("before export")
                     trace?.enter(EditorExportTrace.Step.SETUP)
                 }
@@ -363,14 +363,18 @@ internal object ExportWorkRuntime {
                     elapsedMs = System.currentTimeMillis() - startedAtMillis,
                     cause = failure,
                 )
+            } finally {
+                // Keep previews paused until the full-size workers and GPU cleanup are done.
+                renderPermit?.let { permit ->
+                    try {
+                        trace?.enter(EditorExportTrace.Step.GPU_AFTER)
+                        releaseGpuAfterFullResRender("export")
+                    } finally {
+                        permit.close()
+                    }
+                }
             }
             trace?.completed(outcome)
-            // Before publishing, so a follow-up export the UI starts on the terminal
-            // transition already sees the budget without this one's GPU buffers (#269).
-            if (prepared) {
-                trace?.enter(EditorExportTrace.Step.GPU_AFTER)
-                releaseGpuAfterFullResRender("export")
-            }
             if (trace != null) runCatching {
                 Diag.i(trace.finish(runId, outcome is ExportTerminalOutcome.Success))
             }

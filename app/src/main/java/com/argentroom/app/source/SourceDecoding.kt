@@ -162,6 +162,7 @@ internal suspend fun decodeSourceRequest(
     request: SourceDecodeRequest,
     maxEdge: Int,
     io: CoroutineDispatcher,
+    forceNativePhotoBuffer: Boolean = false,
 ): SourceDecodeResult = withOwnedContext(
     context = io,
     dispose = { decoded -> decoded.image.close() },
@@ -247,6 +248,7 @@ internal suspend fun decodeSourceRequest(
             maxEdge,
             isCancelled,
             timings = bitmapTimings,
+            forceNativeBuffer = forceNativePhotoBuffer,
         )
         SourceKind.DEMO -> syntheticLinearImage(256)
     }

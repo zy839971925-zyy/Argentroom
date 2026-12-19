@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_fast_working_size">快速模式可先缩小超大 JPEG 原片的处理分辨率，再按所选尺寸导出。若需要按原片分辨率处理，请选精确模式。</string>
+</resources>

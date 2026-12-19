@@ -123,18 +123,22 @@ internal class EditorSourceLoader(
             if (existing != null) {
                 existing.close()
             } else {
-                val decoded = decodeSourceRequestDiskCached(
-                    snapshot.decode,
-                    ticket.request,
-                    maxEdge,
-                    dispatchers.io,
-                )
-                // publish() consumes the image even when this ticket became stale. An old
-                // detached decode therefore cannot evict the newest source generation.
-                val accepted = cache.publish(ticket, decoded.image)
-                if (accepted && decoded.usedPlatformFallback) {
-                    withContext(dispatchers.mainImmediate) {
-                        if (cache.isCurrent(ticket)) dngFallbackNotice = true
+                // The stable flight owns the permit, not an awaiting preview: changing the
+                // slider can cancel its waiter long before an in-flight codec call unwinds.
+                exportPreviewBudgetGate.withPreview {
+                    val decoded = decodeSourceRequestDiskCached(
+                        snapshot.decode,
+                        ticket.request,
+                        maxEdge,
+                        dispatchers.io,
+                    )
+                    // publish() consumes the image even when this ticket became stale. An old
+                    // detached decode therefore cannot evict the newest source generation.
+                    val accepted = cache.publish(ticket, decoded.image)
+                    if (accepted && decoded.usedPlatformFallback) {
+                        withContext(dispatchers.mainImmediate) {
+                            if (cache.isCurrent(ticket)) dngFallbackNotice = true
+                        }
                     }
                 }
             }

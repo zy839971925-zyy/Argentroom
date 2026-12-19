@@ -138,6 +138,7 @@ fun ExportSheet(
     /** Grade request, not just the preset card: restored edits can use LC with other stocks. */
     filmicLc: Boolean = false,
     defaultFastRender: Boolean = true,
+    supportsFastWorkingSize: Boolean = false,
     /** The photo and settings remain inspectable before its engine can write. */
     confirmUnavailableText: String? = null,
 ) {
@@ -379,6 +380,16 @@ fun ExportSheet(
                     display = { resources.getString(it.labelRes) },
                     onSelect = { onOptionsChange(options.copy(size = it)) },
                 )
+                if (supportsFastWorkingSize && outputEdge != null &&
+                    options.renderMode.fast(defaultFastRender) &&
+                    (options.format == ExportFormat.JPEG || options.format == ExportFormat.PNG)
+                ) {
+                    Text(
+                        stringResource(R.string.export_fast_working_size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (customSize) {
                     OutlinedTextField(
                         value = if (options.customLongEdge <= 0) "" else options.customLongEdge.toString(),

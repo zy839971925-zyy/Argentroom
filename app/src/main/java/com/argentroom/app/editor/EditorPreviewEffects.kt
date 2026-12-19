@@ -142,24 +142,26 @@ internal fun EditorPreviewEffects(
     // keep its own effect visible without starting additional renders or polling the UI.
     val restingHalo = remember(state, sourceUri) { arrayOf(snapshot.value.filmRender.halation) }
     LaunchedEffect(previewTick, sourceRenderAllowed, engine) {
-        runDraftPreviewPass(
-            dispatchers,
-            editingHalation = restingHalo[0] != snapshot.value.filmRender.halation,
-            draftSuppressed = { toolVm.current.anyOverlayOpen || viewerVm.current.compare },
-            ctx = ctx,
-            state = state,
-            sourceRenderAllowed = sourceRenderAllowed,
-            previewRevision = previewRevision,
-            publicationGate = publicationGate,
-            gradeCache = gradeCache,
-            interacting = interacting,
-            settings = settings,
-            sourceCache = sourceCache,
-            gradeCacheKey = ::gradeCacheKey,
-            cachedSourceDecodeRequest = cachedSourceDecodeRequest,
-            engineState = engineState,
-            previewState = previewState,
-        )
+        exportPreviewBudgetGate.withPreview {
+            runDraftPreviewPass(
+                dispatchers,
+                editingHalation = restingHalo[0] != snapshot.value.filmRender.halation,
+                draftSuppressed = { toolVm.current.anyOverlayOpen || viewerVm.current.compare },
+                ctx = ctx,
+                state = state,
+                sourceRenderAllowed = sourceRenderAllowed,
+                previewRevision = previewRevision,
+                publicationGate = publicationGate,
+                gradeCache = gradeCache,
+                interacting = interacting,
+                settings = settings,
+                sourceCache = sourceCache,
+                gradeCacheKey = ::gradeCacheKey,
+                cachedSourceDecodeRequest = cachedSourceDecodeRequest,
+                engineState = engineState,
+                previewState = previewState,
+            )
+        }
     }
 
     // AI skin masks (SkinFields.kt): bind renders to this photo's skin, and find it once a skin
@@ -178,7 +180,9 @@ internal fun EditorPreviewEffects(
                 SkinFields.ensure(ctx, skinKey, dispatchers) {
                     loadSourceCachedForPreview(state.previewMaxSize.coerceAtLeast(256)).use { lease ->
                         withContext(dispatchers.default) {
-                            Triple(linearToDisplayArgb(lease.image), lease.image.width, lease.image.height)
+                            exportPreviewBudgetGate.withPreview {
+                                Triple(linearToDisplayArgb(lease.image), lease.image.width, lease.image.height)
+                            }
                         }
                     }
                 }

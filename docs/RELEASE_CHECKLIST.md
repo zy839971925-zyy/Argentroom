@@ -7,7 +7,7 @@ Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. 
 ## Before any tag
 
 - [ ] Preserve the existing package, release certificate and user data. Run the
-      cover-install from the official v1.3.9 APK on a disposable profile before roll-out.
+      cover-install from the official v1.3.10 pre-release APK on a disposable profile before roll-out.
 
 - [ ] Review the complete merged diff, dependency locks, wrapper digest, upstream notices,
       [license records](LICENSING.md), release notes and both README files. Preserve both notices
@@ -19,7 +19,7 @@ Use the [source archive handoff](../RELEASE_HANDOFF.md) when integrating a ZIP. 
 - [ ] Run [CI](../.github/workflows/ci.yml) manually on `main`. Check each stage, including
       software Vulkan, numerical fixtures, native safety checks, JVM suites and emulator smoke.
       Review individual skips. A passing wrapper is not evidence for a skipped hardware path.
-- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.10`
+- [ ] Run [Release](../.github/workflows/release.yml) on the same `main` SHA with `tag=v1.3.11`
       and **both sign_only and publish unchecked**. The tag can be absent. Signing and publication must be skipped.
       Require a valid unsigned candidate, the APK gate companion, ARM64-only libraries, R8/JNI
       checks, 16 KiB checks, exact source/relink archive and both SPDX documents.
@@ -114,7 +114,7 @@ as part of a routine release.
 Recheck the pinned certificate and environment configuration before approval. `release-signing`
 approval is required for either signed route; `release-publication` approval applies only when using
 the in-workflow publisher. The expected public artifact is `com.argentroom.app`, version
-1.3.10 (code 34), only `arm64-v8a`, signed with the new v1.3.0 certificate above.
+1.3.11 (code 35), only `arm64-v8a`, signed with the new v1.3.0 certificate above.
 It is a fresh install relative to v1.2.0, not a cover upgrade. A green **Build** or an
 `optimized` filename does not qualify: that artifact uses a debug certificate. If the
 configured certificate differs from the pin, the approved key is unavailable, or a digest,
@@ -132,7 +132,7 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
    Gradle does not run in that job. Only the exact verified candidate and test companion are
    signed. Signing material is removed before later checks. Both signer fingerprints must match.
 4. Verify exact APK identity, the ARM64-only native inventory, R8 declarations, legal files and 16 KiB
-   alignment. The API 35 guest must advertise ARM64; it installs the pinned, signed 1.3.8 app, updates in place to the signed candidate without uninstalling, checks package identity, pulls the installed base, compares
+   alignment. The API 35 guest must advertise ARM64; it installs the pinned, signed 1.3.10 pre-release app, updates in place to the signed candidate without uninstalling, checks package identity, pulls the installed base, compares
    its bytes and runs instrumentation. This exercises the same APK users receive, **not** an ARM
    performance test. No substitute or x86-only APK qualifies.
 5. The `sign_only` job leaves only the five public assets as a short-lived artifact. Download that
@@ -147,14 +147,14 @@ tag or commit disagrees, stop. Do not substitute a rebuilt APK.
 ## Verify the public release
 
 Check the [published page](https://github.com/zy839971925-zyy/Argentroom/releases) for the right
-repository, tag, commit, notes, attribution and immutable status. For v1.3.10 the five uploaded
+repository, tag, commit, notes, attribution and immutable status. For v1.3.11 the five uploaded
 files are:
 
 ```text
-Argentroom-v1.3.10.apk
-Argentroom-v1.3.10-libraw-source-relink.zip
-Argentroom-v1.3.10-app.spdx.json
-Argentroom-v1.3.10-libraw.spdx.json
+Argentroom-v1.3.11.apk
+Argentroom-v1.3.11-libraw-source-relink.zip
+Argentroom-v1.3.11-app.spdx.json
+Argentroom-v1.3.11-libraw.spdx.json
 SHA256SUMS.txt
 ```
 

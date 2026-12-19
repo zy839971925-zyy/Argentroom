@@ -216,6 +216,7 @@ internal fun EditorExportSheetHost(
             engineFilmEdge = state.filmEdge.active,
             globalFrame = globalFrame,
             defaultFastRender = settings.fastRender,
+            supportsFastWorkingSize = sourceKind == SourceKind.PHOTO,
             frameCaption = rememberFrameCaption(exportUi.options.resolveFrameDefault(globalFrame).frameSpec.captionLook, sourceUri, state.filmProfile),
             onBatchExport = if (engine != null && batchSupports(exportUi.options)) {
                 {
