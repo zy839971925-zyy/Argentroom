@@ -703,6 +703,17 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("engine_boundary_instrumentation_evidence_sha256=%s", provenance)
         self.assertIn("gate.engine-boundary-instrumentation-api35=PASS", provenance)
 
+    def test_signed_smoke_runs_sampled_jpeg_memory_check_on_the_existing_guest(self) -> None:
+        smoke = RELEASE_DEVICE_SMOKE
+        self.assertLess(smoke.index("tools/ci/gallery_save_probe.py"), smoke.index("sampled_sdr_fixture.py"))
+        self.assertLess(smoke.index("cmp signed/app-release.apk build/device-smoke/installed-base.apk"),
+                        smoke.index("sampled_sdr_fixture.py"))
+        self.assertIn("\"$(sha256sum signed/app-release.apk | cut -d' ' -f1)\"", smoke)
+        self.assertIn("timeout 150 adb shell am instrument -w -r -e ticket177_phase sampled-sdr", smoke)
+        self.assertIn("grep -Fq 'SAMPLED_SDR_50MP: PASS' build/device-smoke/sampled-sdr-api35.txt", smoke)
+        self.assertIn("grep -Fxq 'INSTRUMENTATION_CODE: -1' build/device-smoke/sampled-sdr-api35.txt", smoke)
+        self.assertLess(smoke.index("sampled-sdr-api35.txt"), smoke.index("adb shell am force-stop"))
+
     def test_ci_and_release_jvm_gates_cover_every_shipping_native_module(self) -> None:
         ci_tests = step_block(workflow_job_block(CI, "android"), "Run JVM unit tests")
         release_tests = step_block(

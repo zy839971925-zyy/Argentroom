@@ -137,6 +137,27 @@ if grep -Fq 'RELEASE_CANDIDATE_INSTRUMENTATION: FAIL' \
   exit 1
 fi
 
+# Use the same prepared guest and the exact installed signed app/gate already
+# attested above. The fixture is locally generated (no package or network fetch)
+# and never indexed by MediaStore. Exercise two bounded JPEG exports after the
+# original gallery and instrumentation oracles, with no further UI startup.
+runner="$package.test/$package.ReleaseCandidateSmokeInstrumentation"
+fixture=build/device-smoke/argentroom-test-50mp.jpg
+device_fixture="/sdcard/Android/data/$package/files/argentroom-test-50mp.jpg"
+python3 tools/ci/sampled_sdr_fixture.py --out "$fixture" > build/device-smoke/sampled-sdr-fixture.sha256
+timeout 40 adb shell am instrument -w -r -e ticket177_phase prepare "$runner" \
+  | tee build/device-smoke/sampled-sdr-prepare.txt
+grep -Fq 'TICKET177_PREPARE: PASS' build/device-smoke/sampled-sdr-prepare.txt
+grep -Fxq 'INSTRUMENTATION_CODE: -1' build/device-smoke/sampled-sdr-prepare.txt
+timeout 20 adb shell test ! -e "$device_fixture"
+timeout 30 adb push "$fixture" "$device_fixture"
+app_digest="$(sha256sum signed/app-release.apk | cut -d' ' -f1)"
+timeout 150 adb shell am instrument -w -r -e ticket177_phase sampled-sdr \
+  -e ticket177_expect_app_sha256 "$app_digest" "$runner" \
+  | tee build/device-smoke/sampled-sdr-api35.txt
+grep -Fq 'SAMPLED_SDR_50MP: PASS' build/device-smoke/sampled-sdr-api35.txt
+grep -Fxq 'INSTRUMENTATION_CODE: -1' build/device-smoke/sampled-sdr-api35.txt
+
 adb shell am force-stop com.argentroom.app
 adb shell am start -W -S \
   -n com.argentroom.app/.MainActivity \

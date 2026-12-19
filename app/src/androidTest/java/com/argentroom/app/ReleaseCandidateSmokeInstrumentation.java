@@ -110,7 +110,15 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
             final String rawPath = arguments.getString(ARG_TICKET158_RAW_PATH, "");
             final boolean ticket141Mode = arguments.containsKey(ARG_TICKET141_WIDTH)
                     || arguments.containsKey(ARG_TICKET141_FORCE_DENIAL);
-            if (TICKET177_PHASE_HDR_CODEC.equals(ticket177Phase)) {
+            if ("sampled-sdr".equals(ticket177Phase)) {
+                require(arguments.size() == 2, "Sampled SDR checks cannot be combined with other modes");
+                final String expectedApp = arguments.getString(
+                        ARG_TICKET177_EXPECT_APP_SHA256, "").trim().toLowerCase(Locale.ROOT);
+                require(isSha256(expectedApp),
+                        "ticket177_expect_app_sha256 must be exactly 64 hex digits");
+                results.putString("stream", Ticket177BenchmarkChecks.sampledSdr(
+                        getTargetContext(), expectedApp));
+            } else if (TICKET177_PHASE_HDR_CODEC.equals(ticket177Phase)) {
                 require(!ticket141Mode && rawUri.isEmpty() && rawPath.isEmpty(),
                         "HDR codec mode cannot be combined with a RAW or mask probe");
                 final String expectedApp = arguments.getString(

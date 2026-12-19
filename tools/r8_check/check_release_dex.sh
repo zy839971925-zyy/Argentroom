@@ -188,6 +188,7 @@ check_member 'Lcom/argentroom/app/editor/Category;' field 'GRAIN' 'Lcom/argentro
 
 # Ticket #177's benchmark phase drives the production export path across the APK boundary.
 check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'decodeToLinearProPhoto' '(Landroid/content/Context;Landroid/net/Uri;ILkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;)Lcom/argentroom/engine/LinearImage;'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'decodeToLinearProPhoto' '(Landroid/content/Context;Landroid/net/Uri;ILkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;Z)Lcom/argentroom/engine/LinearImage;'
 check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'bitmapToLinearProPhoto' '(Landroid/graphics/Bitmap;ZLkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;)Lcom/argentroom/engine/LinearImage;'
 # #174 observes the original/compare transfer through the public image API.
 check_member 'Lcom/argentroom/engine/LinearImage;' method '<init>' '(Ljava/nio/ByteBuffer;IILjava/lang/String;)V'

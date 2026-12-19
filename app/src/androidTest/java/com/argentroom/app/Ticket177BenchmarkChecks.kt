@@ -740,6 +740,103 @@ object Ticket177BenchmarkChecks {
         return false
     }
 
+    /**
+     * Optional exact-APK check on a disposable API 35 guest. Uses the shipped Android decoder,
+     * budgeted native input, physical 135 border and the MediaStore JPEG writer. Separate from
+     * the real Gallery tap proof: the focused JVM test checks how the editor computes the caps.
+     */
+    @JvmStatic
+    fun sampledSdr(context: Context, expectedAppSha256: String): String {
+        require(Build.VERSION.SDK_INT == 35 && Build.PRODUCT.startsWith("sdk_gphone") &&
+            ("ranchu" == Build.HARDWARE || "goldfish" == Build.HARDWARE)) {
+            "Use a disposable API 35 emulator; this is not a personal-phone probe"
+        }
+        appIdentity(context, expectedAppSha256)
+        val source = File(requireNotNull(context.getExternalFilesDir(null)), "argentroom-test-50mp.jpg")
+        val expected = "14857f76a8e85ae4e5753c15664473a33d4b307af60f8646cbd2203ddf932b40"
+        require(source.length() == 1_478_739L && sha256(readAllBytes(source)) == expected) {
+            "Provide the exact generated 50 MP JPEG fixture, never a personal photo"
+        }
+        val original = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.path, original)
+        require(original.outWidth == 6144 && original.outHeight == 8192 && original.outMimeType == "image/jpeg")
+        val engine = EngineHolder.get(context)
+        val state = ParamsState().apply {
+            filmProfile = "cinestill_800t"
+            printProfile = "kodak_2383"
+            grainActive = true
+            halationActive = true
+            filmEdge = com.argentroom.engine.FilmEdgeParams(active = true, format = "135", carrier = "open")
+        }
+        val params = state.toParams().forAppExport(true, true)
+        val descriptor = ExportOptions(ExportFormat.JPEG, 90, ExportSize.FULL, 0, "")
+            .outputDescriptor(state.outputColorSpace, state.savingCctfEncoding, Build.VERSION.SDK_INT)
+        val evidence = JSONArray()
+        for (edge in intArrayOf(1024, 2048)) {
+            val timing = DecodeTimings()
+            val input = decodeToLinearProPhoto(context, Uri.fromFile(source), edge, { false }, timing, true)
+            val workWidth = input.width
+            val workHeight = input.height
+            val rendered = try {
+                require(workWidth == 3 * edge / 4 && workHeight == edge) { "Unexpected working image size" }
+                engine.simulate(input, params, RenderKind.EXPORT, null)
+            } finally {
+                input.close()
+            }
+            try {
+                val long = maxOf(rendered.width, rendered.height)
+                require(long > edge) { "Physical film edge did not expand the canvas" }
+                val full = requireNotNull(gradedBitmapOrNull(rendered, descriptor, state))
+                val out = try {
+                    val width = ((rendered.width.toLong() * edge + long / 2) / long).toInt()
+                    val height = ((rendered.height.toLong() * edge + long / 2) / long).toInt()
+                    Bitmap.createScaledBitmap(full, width, height, true)
+                } finally {
+                    full.recycle()
+                }
+                var commits = 0
+                val published = try {
+                    runBlocking {
+                        saveToGallery(
+                            context, out, descriptor, jpegQuality = 90,
+                            displayName = "argentroom-synthetic-memory-$edge",
+                            onCommitted = { uri -> requireNotNull(uri); ++commits },
+                        )
+                    }
+                } finally {
+                    out.recycle()
+                }
+                try {
+                    check(commits == 1)
+                    val resolver = context.contentResolver
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    requireNotNull(resolver.openInputStream(published)).use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    }
+                    check(bounds.outMimeType == "image/jpeg" &&
+                        maxOf(bounds.outWidth, bounds.outHeight) == edge) { "Saved JPEG did not reach the selected edge" }
+                    val decoded = requireNotNull(requireNotNull(resolver.openInputStream(published)).use {
+                        BitmapFactory.decodeStream(it)
+                    }) { "Saved JPEG could not be decoded" }
+                    decoded.recycle()
+                    evidence.put(JSONObject()
+                        .put("requestedEdge", edge).put("workingWidth", workWidth).put("workingHeight", workHeight)
+                        .put("filmWidth", rendered.width).put("filmHeight", rendered.height)
+                        .put("savedWidth", bounds.outWidth).put("savedHeight", bounds.outHeight)
+                        .put("vmHwmKbProcess", procStatusKb("VmHWM:"))
+                        .put("engineBudgetProcess", JSONObject(com.argentroom.engine.SpektraEngine.memoryBudgetSnapshotJson())))
+                } finally {
+                    check(context.contentResolver.delete(published, null, null) == 1)
+                }
+                rendered.reportOutcome(com.argentroom.engine.AppRenderOutcome.CONSUMED)
+            } finally {
+                rendered.close()
+            }
+        }
+        check(sha256(readAllBytes(source)) == expected)
+        return "SAMPLED_SDR_50MP: PASS " + evidence.toString() + "\n"
+    }
+
     /** Explicit codec probe only. Never classify a host-only attachment as a JPEG/R proof. */
     @JvmStatic
     fun hdrCodec(context: Context, expectedAppSha256: String): String {
