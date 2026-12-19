@@ -10,6 +10,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.glassPalette
 import com.argentroom.app.ui.liquidControl
 import com.argentroom.app.editor.*
 import com.argentroom.app.ui.LocalStudioChrome
@@ -79,16 +80,16 @@ internal object SpDesign {
     val panelGrip = 14.dp
 
     // Inspector typography (DESIGN.md "工具面板文字层级").
-    val panelTitle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-    val sectionTitle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-    val parameter = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal)
+    val panelTitle = TextStyle(fontSize = 16.sp, letterSpacing = (-.15).sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+    val sectionTitle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+    val parameter = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal)
     val selectedValue = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
     val numericValue = TextStyle(
         fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White,
         fontFeatureSettings = "tnum",
     )
     val panelSummary = TextStyle(fontSize = 12.sp)
-    val help = TextStyle(fontSize = 11.sp)
+    val help = TextStyle(fontSize = 12.sp, lineHeight = 17.sp)
     val label = TextStyle(fontSize = 12.sp)
     val caption = TextStyle(fontSize = 11.sp)
     val badge = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
@@ -107,11 +108,11 @@ internal object SpStyle {
     val row = SpDesign.hitSize
     val well = Color.White.copy(alpha = 0.09f)
     val rule = Color.White.copy(alpha = 0.09f)
-    /** UIColor.secondaryLabel in dark mode: #EBEBF5 at 60%. */
-    val secondaryText = Color(0x99EBEBF5)
+    /** Parameter labels on the neutral inspector surface. */
+    val secondaryText = Color(0xB8EBEBF5)
     /** .secondary foreground (same token in dark). */
-    val secondary = Color(0x99EBEBF5)
-    val muted = Color.White.copy(alpha = 0.28f)
+    val secondary = Color(0xAEEBEBF5)
+    val muted = Color.White.copy(alpha = 0.38f)
     val primary = Color.White
     /** Pure black: scrims, edge fades, and ink on the white shutter / primary pill. */
     val ink = Color.Black
@@ -164,18 +165,7 @@ internal object SpFinderFinish {
     val tabGlint = listOf(SpStyle.ink.copy(alpha = .38f), Color.Transparent, SpStyle.primary.copy(alpha = .08f))
 }
 
-/** Opposing highlights, not a flat white outline. Shared with the expanding inspector. */
-internal val studioEdge = Brush.linearGradient(
-    0f to Color(0xAAE5F1FF), .22f to Color(0x48FFFFFF), .43f to Color(0x16FFFFFF),
-    .61f to Color(0x0FFFFFFF), .86f to Color(0x40FFF3DF), 1f to Color(0x83FFF9EF),
-)
-
-private val studioSheen = Brush.verticalGradient(
-    0f to Color(0x1FD8E8FF), .24f to Color(0x09FFFFFF),
-    .62f to Color(0x00FFFFFF), 1f to Color(0x10FFE7CC),
-)
-
-/** Use one dark backing over a photograph. No blur/readback of the live image. */
+/** Resolve the chrome from the local surface. No blur/readback of the live image. */
 @Composable
 internal fun Modifier.spChromeSurface(
     radius: Dp = SpStyle.radius,
@@ -185,13 +175,14 @@ internal fun Modifier.spChromeSurface(
     val chrome = LocalStudioChrome.current
     if (!chrome.glass) return clip(MaterialTheme.shapes.large)
         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    val palette = glassPalette()
     if (reduceTransparency || chrome.opaque) return clip(shape)
-        .background(Color(0xFF242426)).border(1.dp, Color(0xFF818184), shape)
-    return shadow(6.dp, shape, ambientColor = Color(0x42000000), spotColor = Color(0x52000000))
+        .background(palette.solid).border(1.dp, palette.outline, shape)
+    return shadow(4.dp, shape, ambientColor = Color(0x42000000), spotColor = Color(0x52000000))
         .clip(shape)
-        .background(Color(0xDF202124))
-        .background(studioSheen)
-        .border(.85.dp, studioEdge, shape)
+        .background(palette.base.copy(alpha = .87f))
+        .background(palette.sheen)
+        .border(.65.dp, palette.edge, shape)
 }
 
 /** ChromeButton + ToolbarGlyph: 20dp glyph centred in a 48dp Android touch target. */
@@ -235,10 +226,11 @@ internal fun SpChromeButton(
         }
         return
     }
+    val palette = glassPalette()
     val color = tint ?: when {
-        !enabled -> SpStyle.muted
-        selected -> SpStyle.accent
-        else -> Color.White.copy(alpha = 0.85f)
+        !enabled -> palette.ink.copy(alpha = .38f)
+        selected -> palette.accent
+        else -> palette.ink.copy(alpha = .94f)
     }
     val press = remember { MutableInteractionSource() }
     // C05: the tint cross-fades between states and the glyph dips under the finger.
@@ -272,7 +264,7 @@ internal fun Modifier.spBrowserSelection(selected: Boolean, radius: Dp = SpDesig
     return this
         .clip(shape)
         .background(if (selected) SpStyle.accent.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.035f))
-        .border(if (selected) 2.dp else 1.dp, if (selected) SpStyle.accent else Color.White.copy(alpha = 0.16f), shape)
+        .border(if (selected) 2.dp else 1.dp, if (selected) SpStyle.accent else Color.White.copy(alpha = 0.09f), shape)
 }
 
 /** [spBrowserSelection] whose ring width, ring colour and fill cross-fade on a change (C05). */
@@ -291,7 +283,7 @@ internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp =
         val w = (1f + t).dp.toPx()
         if (size.minDimension > w) {
             drawRoundRect(
-                color = lerp(Color.White.copy(alpha = 0.16f), SpStyle.accent, t),
+                color = lerp(Color.White.copy(alpha = 0.09f), SpStyle.accent, t),
                 topLeft = Offset(w / 2f, w / 2f), size = Size(size.width - w, size.height - w),
                 cornerRadius = CornerRadius((radius.toPx() - w / 2f).coerceAtLeast(0f)), style = Stroke(w),
             )

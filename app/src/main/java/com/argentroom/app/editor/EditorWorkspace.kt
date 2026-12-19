@@ -5,6 +5,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -71,9 +76,13 @@ internal class EditorWorkspace(
     private val switch: () -> Unit,
 ) {
     val action get() = if (simple) R.string.desk_use_pro else R.string.desk_use_simple
+    fun setSimple(value: Boolean) {
+        if (enabled && simple != value) switch()
+    }
+
     fun select(studioTouch: SpHaptics) {
         if (!enabled) return
-        switch()
+        setSimple(!simple)
         studioTouch.select()
     }
 }
@@ -94,7 +103,8 @@ internal fun rememberEditorWorkspace(settings: AppSettings, enabled: Boolean): E
     }
 }
 
-/** Fixed-size hit target. Swap the label, not the bar or the photo surface. */
+/** Show both modes whenever their localized labels and touch targets fit.
+ * Keep the current mode plus a change affordance on narrow rails. */
 @Composable
 internal fun DeskSwitch(desk: EditorWorkspace, width: Dp = 48.dp) {
     val studioTouch = rememberSpHaptics()
@@ -104,21 +114,45 @@ internal fun DeskSwitch(desk: EditorWorkspace, width: Dp = 48.dp) {
     val pro = stringResource(R.string.desk_pro)
     val current = if (desk.simple) simple else pro
     val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val measure = rememberTextMeasurer()
+    val segmentStyle = MaterialTheme.typography.labelMedium
+    val dual = remember(measure, density, segmentStyle, width, simple, pro) {
+        width >= 96.dp && listOf(simple, pro).all {
+            val size = measure.measure(it, segmentStyle, maxLines = 1).size
+            with(density) { size.width <= (width / 2 - 10.dp).roundToPx() && size.height <= 30.dp.roundToPx() }
+        }
+    }
+    if (dual) {
+        SpOptionRail(
+            options = listOf(true to simple, false to pro), current = desk.simple,
+            modifier = Modifier.width(width).spControlId("ar_workspace_modes"),
+            labelStyle = segmentStyle, enabled = desk.enabled, role = Role.RadioButton,
+            pageNavigation = true,
+            actionLabel = { if (it == desk.simple) null else action },
+            onSelect = desk::setSimple,
+        )
+        return
+    }
     val bg = animateColorAsState(
         if (desk.simple) colors.secondaryContainer else colors.surfaceContainerHighest,
         if (reduce) SpMotion.snap() else SpMotion.easeOut(180), label = "deskWell",
     )
     val style = if (width >= 62.dp) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall
-    val measure = rememberTextMeasurer()
-    val density = LocalDensity.current
     val fits = remember(measure, density, style, simple, pro, width) {
         listOf(simple, pro).all { word ->
             val size = measure.measure(word, style, maxLines = 1).size
             with(density) { size.width <= (width - 8.dp).roundToPx() && size.height <= 32.dp.roundToPx() }
         }
     }
+    val arrow = fits && listOf(simple, pro).all {
+        val text = measure.measure(it, style, maxLines = 1).size.width
+        with(density) { text <= (width - 30.dp).roundToPx() }
+    }
     Box(
-        Modifier.size(width, 48.dp).clip(CircleShape).background(bg.value)
+        Modifier.size(width, 48.dp).spControlId("ar_workspace_toggle")
+            .graphicsLayer { alpha = if (desk.enabled) 1f else .46f }
+            .clip(CircleShape).background(bg.value)
             .semantics { contentDescription = action; stateDescription = current }
             .spPressable(enabled = desk.enabled) { desk.select(studioTouch) },
         contentAlignment = Alignment.Center,
@@ -128,8 +162,11 @@ internal fun DeskSwitch(desk: EditorWorkspace, width: Dp = 48.dp) {
             modifier = Modifier.clearAndSetSemantics {}, label = "editorDesk",
         ) { isSimple ->
             val ink = if (isSimple) colors.onSecondaryContainer else colors.onSurface
-            if (fits) Text(if (isSimple) simple else pro, color = ink, style = style, maxLines = 1)
-            else Icon(if (isSimple) SpectraIcons.StageFilm else SpectraIcons.StageLook, null, tint = ink)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (fits) Text(if (isSimple) simple else pro, color = ink, style = style, maxLines = 1)
+                else Icon(if (isSimple) SpectraIcons.StageFilm else SpectraIcons.StageLook, null, tint = ink)
+                if (arrow) Icon(SpectraIcons.ChevronDown, null, Modifier.size(14.dp), tint = ink)
+            }
         }
     }
 }

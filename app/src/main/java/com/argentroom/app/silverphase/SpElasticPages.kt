@@ -29,9 +29,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.argentroom.app.ui.glassPalette
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+/** Separate identity even when two consecutive releases have identical coordinates. */
+internal class DockRelease(val sample: PullSample)
 
 /** Only the hovered slot invalidates composition. The moving droplet, its
  * tension and its position invalidate draw, never the photo, list or camera. */
@@ -40,12 +44,21 @@ internal class PageSpring {
     var page by mutableStateOf<Int?>(null)
         private set
     private var sample by mutableStateOf<PullSample?>(null)
+    var landing by mutableStateOf<DockRelease?>(null)
+        private set
+    var aim by mutableStateOf<Float?>(null)
+        private set
+    var badge by mutableStateOf(false)
+        private set
     internal var anchor: LayoutCoordinates? = null
 
     fun tension(): Offset = sample?.tension ?: Offset.Zero
     fun read() = sample
 
     fun show(value: PullSample?) {
+        if (value == null) sample?.takeIf { it.leftPx != null }?.let { landing = DockRelease(it) }
+        aim = value?.aimPx
+        badge = value?.badge == true
         page = value?.page
         sample = value
     }
@@ -138,8 +151,9 @@ internal fun Modifier.pullReadout(
 ): Modifier {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
+    val palette = glassPalette()
     return onGloballyPositioned { spring.anchor = it }.drawWithCache {
-        val label = spring.page?.let { labels.getOrNull(it) }
+        val label = if (spring.badge) spring.page?.let { labels.getOrNull(it) } else null
         val rim = 9.dp.toPx()
         val chrome = 38.dp.toPx()
         // Reserve the full horizontal stretch when shaping the label. Don't
@@ -169,14 +183,14 @@ internal fun Modifier.pullReadout(
                 ?: return@onDrawWithContent
             val x = topLeft.x - zero.x
             val y = topLeft.y - zero.y
-            val tint = if (grip.commit) SpStyle.accent else SpStyle.secondaryText
+            val tint = if (grip.commit) palette.accent else palette.outline
             val radius = CornerRadius(h * .5f)
             drawRoundRect(SpStyle.ink.copy(alpha = .18f), Offset(x, y + 3.dp.toPx()), badge, radius)
-            drawRoundRect(SpStyle.well, Offset(x, y), badge, radius)
+            drawRoundRect(palette.solid, Offset(x, y), badge, radius)
             drawRoundRect(tint, Offset(x, y), badge, radius, style = Stroke(1.dp.toPx()))
             drawCircle(tint, 2.75.dp.toPx(), Offset(x + 13.dp.toPx(), y + h * .5f))
             drawText(
-                layout, SpStyle.primary,
+                layout, palette.ink,
                 Offset(x + (w - layout.size.width) / 2f + 4.dp.toPx(), y + (h - layout.size.height) / 2f),
             )
         }

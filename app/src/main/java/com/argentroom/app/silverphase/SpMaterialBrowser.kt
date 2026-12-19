@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
 import com.argentroom.app.look.ContactFrames
 import com.argentroom.app.look.LiveContact
@@ -158,7 +159,7 @@ internal fun SpMaterialList(
     BackHandler(searching) { closeSearch() }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(vertical = SpDesign.cardInset)) {
-        val gap = 10.dp
+        val gap = 8.dp
         val width = maxWidth - SpDesign.contentInset * 2
         val scale = LocalDensity.current.fontScale
         val columns = ((width + gap) / (maxOf(140.dp, 114.dp * scale) + gap)).toInt()
@@ -241,7 +242,7 @@ internal fun SpMaterialList(
                 verticalArrangement = Arrangement.spacedBy(gap),
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 contentPadding = PaddingValues(
-                    start = SpDesign.contentInset, end = SpDesign.contentInset, bottom = SpDesign.gutter, top = 2.dp,
+                    start = SpDesign.contentInset, end = SpDesign.contentInset, bottom = SpDesign.contentInset, top = 6.dp,
                 ),
             ) {
                 itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, _ -> "stock" }) { index, item ->
@@ -472,7 +473,7 @@ private fun MaterialTile(
     }
     val title: @Composable () -> Unit = {
         Text(
-            item.title, style = SpDesign.sectionTitle.copy(lineBreak = LineBreak.Heading), color = if (enabled) SpStyle.primary else SpStyle.secondary,
+            item.title, style = SpDesign.sectionTitle.copy(lineBreak = LineBreak.Heading, lineHeight = 18.sp), color = if (enabled) SpStyle.primary else SpStyle.secondary,
             maxLines = 3, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -513,7 +514,7 @@ private fun MaterialTile(
       Box(Modifier.fillMaxWidth().then(if (onInfo != null && !sheet) Modifier.heightIn(min = SpDesign.hitSize * 2) else Modifier)) {
         Column(
             target.padding(8.dp).clearAndSetSemantics {},
-            verticalArrangement = Arrangement.spacedBy(if (sheet) 7.dp else 4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (sheet) 8.dp else 4.dp),
         ) {
             when {
                 sheet -> {

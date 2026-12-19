@@ -2,7 +2,7 @@
  * Silverphase Android port — the floating process panel. GPLv3.
  * CompactPhoneLayout (CompactPhoneEditor.swift) + processPanel (SilverphaseApp.swift:772-850):
  * 12dp gutters, 56dp tabs at the bottom, the panel floats above them; max 520dp and at most
- * 72% of the work area (25%..72% drag range, 176dp floor); ChromeSurface radius 24; a 28x3
+ * 72% of the work area (25%..72% drag range, 176dp floor); ChromeSurface radius 24; a 34x3
  * capsule grip in a 14dp strip; a 44dp header whose title area also drags the height; the
  * header's right side holds the ellipsis (重置本工艺) and 收起面板, or 完成 while the material
  * list is open; a 1dp rule under the header; the body scrolls.
@@ -192,15 +192,15 @@ internal fun SpFloatingPanel(
         ) { ch, dy -> ch.consume(); drag.drag(dy, ch.uptimeMillis) }
     }
     Column(modifier.fillMaxSize().nestedScroll(drag.nestedScroll)) {
-        // 14dp strip with the 28x3 capsule (the strip's touch height is padded to 20dp).
+        // 14dp strip with the 34x3 capsule (the strip's touch height is padded to 20dp).
         Box(Modifier.fillMaxWidth().height(SpDesign.panelGrip + 6.dp).then(dragMod), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.width(28.dp).height(3.dp)
+                Modifier.width(34.dp).height(3.dp)
                     .graphicsLayer {
                         val p = SpControlFeedback.fraction(if (dragging) 1f else 0f, grip.value, reduce)
                         scaleX = if (reduce) 1f else 1f + 0.40f * p
                         scaleY = if (reduce) 1f else 1f + 0.25f * p
-                        alpha = 0.25f + 0.38f * p
+                        alpha = .32f + .36f * p
                     }
                     .background(SpStyle.primary, RoundedCornerShape(1.5.dp)),
             )
@@ -217,7 +217,7 @@ internal fun SpFloatingPanel(
             if (LocalStudioChrome.current.glass) LiquidToolbarRow(alignment = Alignment.CenterVertically) { actions() }
             else actions()
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(SpStyle.rule))
+        Box(Modifier.fillMaxWidth().padding(horizontal = SpDesign.contentInset).height(.75.dp).background(SpStyle.rule))
         Column(Modifier.fillMaxWidth().weight(1f), content = body)
     }
 }

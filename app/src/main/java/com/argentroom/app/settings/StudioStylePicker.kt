@@ -37,6 +37,7 @@ import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.MaterialSymbols
 import com.argentroom.app.ui.SpektraBrand
+import com.argentroom.app.ui.glassPalette
 
 @Composable
 internal fun StudioStylePicker(style: StudioStyle, onStyle: (StudioStyle) -> Unit, modifier: Modifier = Modifier) {
@@ -52,14 +53,14 @@ internal fun StudioStylePicker(style: StudioStyle, onStyle: (StudioStyle) -> Uni
             onClick = { if (!active) onStyle(look) },
         ) else Modifier.selectable(selected = active, role = Role.RadioButton, onClick = { if (!active) onStyle(look) })
         Column(
-            card.clip(shape).background(colors.surfaceContainerHigh)
-                .border(if (active) 2.dp else 1.dp, if (active) colors.primary else colors.outlineVariant, shape)
+            card.clip(shape).background(if (active) colors.surfaceContainerHigh else colors.surfaceContainer)
+                .border(if (active) 2.dp else 1.dp, if (active) colors.primary else colors.outlineVariant.copy(alpha = .48f), shape)
                 .then(affordance)
                 .padding(6.dp),
         ) {
             StyleSample(look, Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(12.dp)))
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 34.dp).padding(horizontal = 7.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 7.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -96,18 +97,20 @@ internal fun StudioGlassSwitch(checked: Boolean) {
         label = "studioSwitch",
     )
     val on = MaterialTheme.colorScheme.primary
+    val palette = glassPalette()
+    val off = if (palette.light) MaterialTheme.colorScheme.outline else SpektraBrand.switchTrackOff
     Canvas(Modifier.size(width = 50.dp, height = 30.dp)) {
         val p = value.value.coerceIn(0f, 1f)
         val r = size.height * .5f
         val thumb = r - 3.dp.toPx()
         val x = r + (size.width - 2f * r) * if (layoutDirection == LayoutDirection.Rtl) 1f - p else p
         val centre = Offset(x, r)
-        drawRoundRect(lerp(SpektraBrand.switchTrackOff, on, p), cornerRadius = CornerRadius(r))
+        drawRoundRect(lerp(off, on, p), cornerRadius = CornerRadius(r))
         if (!opaque) {
             drawCircle(SpektraBrand.scrim.copy(alpha = 0x3C / 255f), thumb + .7.dp.toPx(), centre + Offset(0f, 1.dp.toPx()))
             drawRoundRect(SpektraBrand.onCanvas.copy(alpha = 0x3A / 255f), cornerRadius = CornerRadius(r), style = Stroke(.8.dp.toPx()))
         } else {
-            drawRoundRect(SpektraBrand.switchStrokeOpaque, cornerRadius = CornerRadius(r), style = Stroke(1.dp.toPx()))
+            drawRoundRect(palette.outline, cornerRadius = CornerRadius(r), style = Stroke(1.dp.toPx()))
         }
         // The moving thumb stretches along travel and settles round at both ends.
         // Its switch semantics remain entirely on the parent row (tap/D-pad/TalkBack).
@@ -140,6 +143,10 @@ internal fun StudioGlassSwitch(checked: Boolean) {
 @Composable
 private fun StyleSample(style: StudioStyle, modifier: Modifier) {
     val glass = style == StudioStyle.GLASS
+    val palette = glassPalette()
+    val barColor = if (glass) palette.base.copy(alpha = .77f) else MaterialTheme.colorScheme.surfaceContainer
+    val mark = MaterialTheme.colorScheme.primary
+    val ink = palette.ink
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -150,7 +157,7 @@ private fun StyleSample(style: StudioStyle, modifier: Modifier) {
         val base = Offset(w * .1f, h * .52f)
         val bar = Size(w * .8f, h * .4f)
         val radius = if (glass) bar.height / 2 else 6.dp.toPx()
-        drawRoundRect(if (glass) SpektraBrand.styleSampleGlassBar else SpektraBrand.styleSampleMaterialBar, base, bar, CornerRadius(radius))
+        drawRoundRect(barColor, base, bar, CornerRadius(radius))
         if (glass) drawRoundRect(
             Brush.linearGradient(listOf(SpektraBrand.onCanvas.copy(alpha = 0xBB / 255f), SpektraBrand.onCanvas.copy(alpha = 0x24 / 255f), SpektraBrand.onCanvas.copy(alpha = 0x99 / 255f))),
             base, bar, CornerRadius(radius), style = Stroke(.9.dp.toPx()),
@@ -159,15 +166,14 @@ private fun StyleSample(style: StudioStyle, modifier: Modifier) {
         val step = bar.width / 3
         val middle = Offset(w / 2, centerY)
         drawRoundRect(
-            if (glass) SpektraBrand.onCanvas.copy(alpha = 0x42 / 255f) else SpektraBrand.styleSampleChip,
+            if (glass) palette.lens.copy(alpha = .82f) else mark.copy(alpha = .14f),
             middle - Offset(step * .46f, bar.height * .37f), Size(step * .92f, bar.height * .74f),
             CornerRadius(bar.height / 2),
         )
-        val ink = if (glass) SpektraBrand.onCanvas else SpektraBrand.styleSampleInk
         drawCircle(ink, 4.dp.toPx(), middle - Offset(step, 0f), style = Stroke(1.2.dp.toPx()))
         val side = 4.dp.toPx()
         drawRoundRect(
-            if (glass) SpektraBrand.styleSampleAccent else ink, middle - Offset(side, side),
+            if (glass) palette.accent else mark, middle - Offset(side, side),
             Size(side * 2, side * 2), CornerRadius(side * .34f), style = Stroke(1.4.dp.toPx()),
         )
         for (i in -1..1) drawCircle(ink, 1.2.dp.toPx(), middle + Offset(step + i * side, 0f))

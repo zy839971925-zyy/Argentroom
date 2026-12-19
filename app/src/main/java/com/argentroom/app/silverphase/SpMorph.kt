@@ -91,6 +91,7 @@ internal class SpMorphState(private val scope: CoroutineScope) {
         private set
     var origin by mutableStateOf<SpOrigin?>(null)
     var reduceMotion by mutableStateOf(false)
+    var dropMotion = false
     /** Composed while open or still folding away; changes only at the edges, not per frame. */
     val visible by derivedStateOf { isOpen || progress.value > 0f || fade.value > 0f }
     /** Fully open and at rest (content may take focus, etc.). */
@@ -117,7 +118,7 @@ internal class SpMorphState(private val scope: CoroutineScope) {
                 withContext(SpMotion.RealTime) { fade.animateTo(1f, SpMotion.easeOut(SpMotion.REDUCED_FADE_MS)) }
             } else {
                 fade.snapTo(1f)
-                progress.animateTo(1f, SpMotion.smooth028(0.001f), initialVelocity)
+                progress.animateTo(1f, if (dropMotion) menuSpring(true) else SpMotion.smooth028(0.001f), initialVelocity)
             }
         }
     }
@@ -130,7 +131,7 @@ internal class SpMorphState(private val scope: CoroutineScope) {
                 withContext(SpMotion.RealTime) { fade.animateTo(0f, SpMotion.easeOut(SpMotion.REDUCED_FADE_MS)) }
                 progress.snapTo(0f)
             } else {
-                progress.animateTo(0f, SpMotion.smooth028(0.001f), initialVelocity)
+                progress.animateTo(0f, if (dropMotion) menuSpring(false) else SpMotion.smooth028(0.001f), initialVelocity)
                 fade.snapTo(0f)
             }
             if (!isOpen) onClosed()
@@ -174,12 +175,13 @@ internal class SpMorphState(private val scope: CoroutineScope) {
 }
 
 @Composable
-internal fun rememberSpMorphState(reduceMotion: Boolean): SpMorphState {
+internal fun rememberSpMorphState(reduceMotion: Boolean, menu: Boolean = false): SpMorphState {
     val scope = rememberCoroutineScope()
     val inspection = androidx.compose.ui.platform.LocalInspectionMode.current
     val s = remember { SpMorphState(scope).also { it.reduceMotion = reduceMotion; it.instant = inspection } }
     // Written after composition, never during it (no state write inside the composing frame).
-    SideEffect { s.reduceMotion = reduceMotion }
+    val drop = menu && LocalStudioChrome.current.glass
+    SideEffect { s.reduceMotion = reduceMotion; s.dropMotion = drop }
     return s
 }
 
@@ -205,12 +207,17 @@ internal fun BoxScope.SpMorphSurface(
     /** Nested in another surface (the material browser in the panel): once open, its rim and
      *  shadow fade out so it reads as the same panel, not a second sheet stacked on it. */
     flushWhenOpen: Boolean = false,
+    menu: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (!state.visible) return
     // State read only in draw: a moved host redraws, it never recomposes.
     var hostOffset by remember { mutableStateOf(Offset.Zero) }
     val path = remember { Path() }
+    val chrome = LocalStudioChrome.current
+    val palette = glassPalette()
+    val anchored = menu && chrome.glass && !state.reduceMotion &&
+        state.origin?.rect?.let { it.width <= it.height * 1.6f } == true
     // Reads progress only inside the draw / layer lambdas below.
     fun currentRect(): Pair<Rect, Float> {
         val p = state.progress.value.coerceIn(0f, 1f)
@@ -221,10 +228,10 @@ internal fun BoxScope.SpMorphSurface(
     }
     // Keep the inspector considerably denser than floating navigation. A bright photo
     // (e.g. a strip's white sprockets) must never lower the legibility of parameter values.
-    val chrome = LocalStudioChrome.current
     val optical = chrome.glass && !reduceTransparency && !chrome.opaque
     val fill = when {
         !chrome.glass -> MaterialTheme.colorScheme.surfaceContainerHigh
+        menu -> if (optical) palette.base.copy(alpha = .955f) else palette.solid
         optical -> SpStyle.glassFill
         else -> SpStyle.canvas
     }
@@ -234,7 +241,11 @@ internal fun BoxScope.SpMorphSurface(
             .matchParentSize()
             .onGloballyPositioned { hostOffset = it.positionInRoot() }
             .graphicsLayer { alpha = state.fade.value }
-            .drawWithContent {
+            .then(if (anchored) Modifier.menuDrop(
+                anchor = { state.origin?.rect?.translate(-hostOffset.x, -hostOffset.y) },
+                progress = { state.progress.value },
+                destination = target,
+            ) else Modifier.drawWithContent {
                 val (r, rad) = currentRect()
                 val p = state.progress.value.coerceIn(0f, 1f)
                 path.rewind()
@@ -262,13 +273,18 @@ internal fun BoxScope.SpMorphSurface(
                         )
                     }
                     if (optical) {
-                        drawPath(path, studioEdge, alpha = edge, style = Stroke(.85.dp.toPx()))
+                        val reflection = Brush.linearGradient(
+                            0f to Color.White.copy(alpha = .55f), .29f to palette.ink.copy(alpha = .09f),
+                            .65f to Color.Transparent, 1f to Color.White.copy(alpha = .32f),
+                            start = r.topLeft, end = r.bottomRight,
+                        )
+                        drawPath(path, reflection, alpha = edge, style = Stroke(.68.dp.toPx()))
                     } else {
                         drawPath(path, outline, alpha = edge, style = Stroke(1.dp.toPx()))
                     }
                 }
                 clipPath(path) { this@drawWithContent.drawContent() }
-            },
+            }),
     ) {
         Box(
             Modifier
@@ -279,7 +295,9 @@ internal fun BoxScope.SpMorphSurface(
                     val pl = m.measure(Constraints.fixed(w, h))
                     layout(c.maxWidth, c.maxHeight) { pl.place(t.left.roundToInt(), t.top.roundToInt()) }
                 }
-                .graphicsLayer { alpha = if (state.reduceMotion) 1f else contentAlpha(state.progress.value.coerceIn(0f, 1f)) }
+                .then(if (anchored) Modifier.menuInk { state.progress.value } else Modifier.graphicsLayer {
+                    alpha = if (state.reduceMotion) 1f else contentAlpha(state.progress.value.coerceIn(0f, 1f))
+                })
                 // While folding away the content takes no touches (they belong to what is underneath).
                 .then(if (state.isOpen) Modifier else Modifier.pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }

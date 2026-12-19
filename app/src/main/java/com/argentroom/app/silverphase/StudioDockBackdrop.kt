@@ -19,7 +19,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -33,6 +32,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.ui.glassPalette
 import kotlin.math.roundToInt
 
 private class StudioDockSource(val scene: GraphicsLayer) {
@@ -90,6 +90,9 @@ internal fun StudioDockStack(
 internal fun Modifier.studioDockBackdrop(
     focusX: (Float) -> Float,
     pull: () -> Offset,
+    segmentPx: Float,
+    lift: () -> Float,
+    stretch: () -> Float,
 ): Modifier {
     val chrome = LocalStudioChrome.current
     if (!chrome.glass) return this
@@ -97,62 +100,72 @@ internal fun Modifier.studioDockBackdrop(
     val origin = remember { mutableStateOf(Offset.Unspecified) }
     val focus = rememberUpdatedState(focusX)
     val force = rememberUpdatedState(pull)
+    val rise = rememberUpdatedState(lift)
+    val wobble = rememberUpdatedState(stretch)
     val opaque = chrome.opaque
-    return onGloballyPositioned { origin.value = it.positionInRoot() }.drawWithCache {
-        val px = 1.dp.toPx()
-        val bounds = DockSample.fitting(size.width.roundToInt(), size.height.roundToInt(), px * 10f)
-        val opt = if (source != null && bounds != null && Build.VERSION.SDK_INT >= 33 && chrome.refract)
-            runCatching { StudioDockEffect(bounds, px) }.getOrNull() else null
-        val clipped = if (opt != null) obtainGraphicsLayer().also { it.clip = true } else null
-        val margin = bounds?.pad?.toFloat() ?: 0f
-        val rect = bounds?.let { IntSize(it.extentX, it.extentY) }
-        val foundation = Color(0xFF242426)
-        val fallback = if (opaque) foundation else Color(0xDE24272C)
-        val radius = CornerRadius(size.minDimension * .5f)
-        val gloss = Brush.verticalGradient(listOf(Color(0x2DC8DAF2), Color.Transparent, Color(0x17ECD4B9)))
-        val rim = Brush.linearGradient(listOf(Color(0x99D7E6F8), Color(0x26FFFFFF), Color(0x83F1D6B9)))
-        val border = Stroke(px)
-        onDrawWithContent {
-            val src = source?.origin?.value
-            val dst = origin.value
-            var sampled = false
-            if (Build.VERSION.SDK_INT >= 33 && clipped != null && opt != null && rect != null &&
-                source != null && source.drawn && src != null && src.isSpecified && dst.isSpecified &&
-                drawContext.canvas.nativeCanvas.isHardwareAccelerated
-            ) {
-                val tension = force.value()
-                val input = DockDragOptics.from(focus.value(size.width), size.width, tension.x, tension.y)
-                // Some vendor drivers reject particular RuntimeShader uniforms or filter nodes.
-                // Fall back and stop retrying until the cache is rebuilt at a new size.
-                val effect = opt.update(input)
-                if (effect != null) {
-                    val shift = src - dst + Offset(margin, margin)
-                    clipped.record(size = rect) {
-                        drawRect(foundation)
-                        translate(shift.x, shift.y) { drawLayer(source.scene) }
+    val palette = glassPalette()
+    return then(remember(chrome, source, palette, segmentPx) {
+        Modifier.onGloballyPositioned { origin.value = it.positionInRoot() }.drawWithCache {
+            val px = 1.dp.toPx()
+            val bounds = DockSample.fitting(size.width.roundToInt(), size.height.roundToInt(), px * 3f)
+            val opt = if (source != null && bounds != null && Build.VERSION.SDK_INT >= 33 && chrome.refract)
+                runCatching { StudioDockEffect(bounds, px, segmentPx, palette.light) }.getOrNull() else null
+            val clipped = if (opt != null) obtainGraphicsLayer().also { it.clip = true } else null
+            val margin = bounds?.pad?.toFloat() ?: 0f
+            val rect = bounds?.let { IntSize(it.extentX, it.extentY) }
+            val foundation = palette.base
+            val fallback = if (opaque) palette.solid else foundation.copy(alpha = .88f)
+            val radius = CornerRadius(size.minDimension * .5f)
+            val border = Stroke(px * if (opaque) 1.5f else 1.1f)
+            onDrawWithContent {
+                val src = source?.origin?.value
+                val dst = origin.value
+                var sampled = false
+                if (Build.VERSION.SDK_INT >= 33 && clipped != null && opt != null && rect != null &&
+                    source != null && source.drawn && src != null && src.isSpecified && dst.isSpecified &&
+                    drawContext.canvas.nativeCanvas.isHardwareAccelerated
+                ) {
+                    val tension = force.value()
+                    val scale = dockLensScale(
+                        segmentPx - 6f * px, px, 1f + .195f * rise.value(), tension, wobble.value(),
+                    )
+                    val input = DockDragOptics.from(
+                        focus.value(size.width), size.width, tension.x, tension.y, scale.x, scale.y,
+                    )
+                    // Some vendor drivers reject particular RuntimeShader uniforms or filter nodes.
+                    // Fall back and stop retrying until the cache is rebuilt at a new size.
+                    val effect = opt.update(input)
+                    if (effect != null) {
+                        val shift = src - dst + Offset(margin, margin)
+                        clipped.record(size = rect) {
+                            drawRect(foundation)
+                            translate(shift.x, shift.y) { drawLayer(source.scene) }
+                        }
+                        if (clipped.renderEffect !== effect) clipped.renderEffect = effect
+                        translate(-margin, -margin) { drawLayer(clipped) }
+                        sampled = true
                     }
-                    if (clipped.renderEffect !== effect) clipped.renderEffect = effect
-                    translate(-margin, -margin) { drawLayer(clipped) }
-                    sampled = true
                 }
+                if (!sampled) {
+                    drawRoundRect(fallback, cornerRadius = radius)
+                    if (!opaque) drawRoundRect(palette.sheen, cornerRadius = radius)
+                    if (opaque) drawRoundRect(palette.outline, cornerRadius = radius, style = border)
+                    else drawRoundRect(palette.edge, cornerRadius = radius, style = border)
+                }
+                drawContent()
             }
-            if (!sampled) {
-                drawRoundRect(fallback, cornerRadius = radius)
-                if (!opaque) drawRoundRect(gloss, cornerRadius = radius)
-                if (opaque) drawRoundRect(Color(0xFFA4A8AE), cornerRadius = radius, style = border)
-                else drawRoundRect(rim, cornerRadius = radius, style = border)
-            }
-            drawContent()
         }
-    }
+    })
 }
 
 @RequiresApi(33)
-private class StudioDockEffect(sample: DockSample, density: Float) {
+private class StudioDockEffect(sample: DockSample, density: Float, pitch: Float, light: Boolean) {
     private val shader = RuntimeShader(STUDIO_DOCK_OPTICS).apply {
         setFloatUniform("extent", sample.width.toFloat(), sample.height.toFloat())
         setFloatUniform("margin", sample.pad.toFloat())
         setFloatUniform("density", density)
+        setFloatUniform("pitch", pitch)
+        setFloatUniform("day", if (light) 1f else 0f)
     }
     private var last: DockDragOptics? = null
     private var effect: androidx.compose.ui.graphics.RenderEffect? = null
@@ -164,6 +177,7 @@ private class StudioDockEffect(sample: DockSample, density: Float) {
         // The filter captures a snapshot of uniforms. Rebind only for changed, quantized motion.
         effect = runCatching {
             shader.setFloatUniform("contact", input.focus, input.stretchX, input.stretchY)
+            shader.setFloatUniform("lensScale", input.widthBin / 128f, input.heightBin / 128f)
             RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
         }.getOrElse {
             failed = true
@@ -180,6 +194,10 @@ uniform float2 extent;
 uniform float margin;
 uniform float density;
 uniform float3 contact;
+uniform float2 lensScale;
+uniform float pitch;
+uniform float day;
+
 half4 main(float2 p) {
     float2 u = p - float2(margin);
     float2 halfBox = 0.5 * extent;
@@ -189,23 +207,47 @@ half4 main(float2 p) {
     float dist = length(o);
     float inset = radius - dist;
     if (inset < -0.6) return half4(0);
-    float2 normal = o / max(0.001, dist);
-    float shoulder = 1.0 - smoothstep(0.0, min(radius, 9.5 * density), inset);
-    float touch = 1.0 - smoothstep(0.0, max(1.0, extent.y * 1.35), abs(u.x - contact.x * extent.x));
-    float2 pull = contact.yz * touch;
-    float2 bend = normal * shoulder * shoulder * (5.8 + length(pull) * 2.2) * density;
-    float2 lookup = clamp(p - bend - pull * (shoulder * 1.8 + 1.5) * density,
-        float2(0.5), extent + float2(margin * 2.0 - 0.5));
-    half3 incoming = scene.eval(lookup).rgb;
-    // Deliberate dark glass tint retains the measured scene; text itself never goes into scene.
-    half3 transmitted = mix(incoming, half3(0.088, 0.095, 0.111), half(0.55 - 0.06 * touch * length(pull)));
-    float angle = dot(normal, float2(-0.60, -0.80));
-    float edge = 1.0 - smoothstep(0.12 * density, 1.1 * density, inset);
-    float spec = abs(angle);
-    spec = spec * spec; spec = spec * spec;
-    float light = edge * (0.17 + 0.48 * spec) + shoulder * (0.026 + 0.06 * spec);
-    half3 rim = mix(half3(1.0, 0.88, 0.74), half3(0.79, 0.89, 1.0), half(0.5 + 0.5 * angle));
-    half coverage = half(smoothstep(-0.6, 0.6, inset));
-    return half4(mix(transmitted, rim, half(clamp(light, 0.0, 0.76))), 1.0) * coverage;
+    float2 n = o / max(0.001, dist);
+
+    // A round bevel has zero slope at the face. Keep the steepest rays
+    // inside the aperture and limit the lateral separation to a fraction of a dp.
+    float width = max(1.0, min(7.0 * density, radius * 0.37));
+    float t = clamp(1.0 - inset / width, 0.0, 1.0);
+    float bevel = 1.0 - sqrt(max(0.0, 1.0 - 0.94 * t * t));
+    float2 ray = -n * (0.89 * width * bevel);
+
+    // A second, moving convex surface inside the dock. No label pixels
+    // enter this pass. Both sides of the inner shoulder taper continuously.
+    float2 pull = contact.yz;
+    float2 lensCenter = float2(contact.x * extent.x, halfBox.y + 1.28 * density * pull.y);
+    float2 local = (u - lensCenter) / max(lensScale, float2(0.7));
+    float r = max(1.0, radius - 4.0 * density);
+    float span = max(0.0, pitch * 0.5 - 3.0 * density - r);
+    local.x -= clamp(local.x, -span, span);
+    float len = length(local);
+    float inside = r - len;
+    float lobe = smoothstep(-density, 3.0 * density, inside)
+        * (1.0 - smoothstep(3.0 * density, max(4.0 * density, r), inside));
+    ray += (local / max(1.0, len) * 2.35 - pull * 1.4) * density * lobe;
+    float2 uv = clamp(p + ray, float2(1.0), extent + float2(2.0 * margin - 1.0));
+    half3 sceneColor = scene.eval(uv).rgb;
+    if (t > 0.0) {
+        float2 split = n * (0.23 * density * t * t);
+        sceneColor.r = scene.eval(uv + split).r;
+        sceneColor.b = scene.eval(uv - split).b;
+    }
+    half3 base = mix(half3(0.084, 0.092, 0.106), half3(0.975, 0.981, 0.995), half(day));
+    // Protect label contrast on both a snow field and a black frame.
+    float transmission = 0.22 + 0.24 * bevel + 0.095 * lobe;
+    half3 color = mix(base, sceneColor, half(transmission));
+    float2 light = normalize(float2(-0.54, -0.84) + 0.19 * pull);
+    float facing = dot(n, light);
+    float glint = pow(max(0.0, facing), 6.0) + 0.60 * pow(max(0.0, -facing), 8.0);
+    float line = 1.0 - smoothstep(0.0, max(1.0, 0.76 * density), inset);
+    float shade = (1.0 - glint) * (0.045 * t + (0.08 + 0.12 * day) * line);
+    color *= half(1.0 - shade);
+    float shine = glint * (0.48 * line + 0.095 * t * t) + 0.034 * lobe;
+    color = mix(color, half3(1.0), half(shine));
+    return half4(color, 1.0) * half(smoothstep(-0.6, 0.6, inset));
 }
 """

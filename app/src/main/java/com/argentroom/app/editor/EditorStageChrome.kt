@@ -375,7 +375,7 @@ internal fun StageRail(
                 )
             }
             val desk = LocalEditorWorkspace.current
-            if (desk != null) DeskSwitch(desk)
+            if (desk != null) DeskSwitch(desk, width = 72.dp)
             if (desk?.simple == true) {
                 val studioTouch = rememberSpHaptics()
                 for (target in simpleTools) {

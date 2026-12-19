@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import com.argentroom.app.ui.glassPalette
+import com.argentroom.app.ui.GlassNavigation
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.LiquidToolbar
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,19 +77,23 @@ internal fun CameraBench(
         val side = maxWidth >= 470.dp && maxWidth > maxHeight
         val typeScale = LocalDensity.current.fontScale
         val showIndex = maxHeight >= 300.dp
-        val headerRoom = maxWidth >= 326.dp && typeScale < 1.4f
-        val titleRoom = maxWidth >= 380.dp && typeScale <= 1.12f
+        val actionWidth = SpDesign.hitSize * 5
+        val legendWidth = maxWidth - actionWidth - 40.dp
+        val headerRoom = legendWidth >= 48.dp * typeScale
+        val titleRoom = legendWidth >= 94.dp * typeScale
         if (side) {
             Row(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.width(66.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                    Modifier.width(68.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                 ) {
-                    back()
-                    if (LocalStudioChrome.current.glass) {
-                        LiquidToolbar(Modifier.padding(vertical = 3.dp), vertical = true) { Column { tools() } }
-                    } else Column(Modifier.padding(vertical = 3.dp)) { tools() }
+                    GlassNavigation {
+                        back()
+                        if (LocalStudioChrome.current.glass) {
+                            LiquidToolbar(Modifier.padding(vertical = 3.dp), vertical = true) { Column { tools() } }
+                        } else Column(Modifier.padding(vertical = 3.dp)) { tools() }
+                    }
                     if (showIndex) CameraEngraving(index, reduce, Modifier, wide = false)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -95,7 +102,7 @@ internal fun CameraBench(
                     optics()
                 }
                 Column(
-                    Modifier.width(110.dp).fillMaxHeight().padding(vertical = 6.dp),
+                    Modifier.width(108.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceEvenly,
                 ) {
@@ -106,35 +113,39 @@ internal fun CameraBench(
             }
         } else {
             val short = maxHeight < 560.dp
-            val narrow = maxWidth < 296.dp
+            val narrow = maxWidth < 304.dp
+            val scrollTools = maxWidth < actionWidth + 8.dp
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = if (narrow) 4.dp else 12.dp).padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    back()
-                    if (headerRoom) {
-                        CameraEngraving(
-                            index, reduce, Modifier.weight(1f).padding(start = 10.dp),
-                            wide = titleRoom,
-                        )
-                    } else Spacer(Modifier.weight(1f))
-                    LiquidToolbarRow(
-                        Modifier.padding(horizontal = if (narrow) 0.dp else 4.dp),
-                        alignment = Alignment.CenterVertically,
-                    ) { tools() }
+                    GlassNavigation {
+                        back()
+                        if (headerRoom) {
+                            CameraEngraving(
+                                index, reduce, Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
+                                wide = titleRoom,
+                            )
+                        } else Spacer(Modifier.weight(1f))
+                        LiquidToolbarRow(
+                            Modifier.padding(horizontal = if (narrow) 0.dp else 4.dp)
+                                .then(if (scrollTools) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                            alignment = Alignment.CenterVertically,
+                        ) { tools() }
+                    }
                 }
                 status()
                 Hood(Modifier.weight(1f).fillMaxWidth(), false, square, finder, strip, filmEv, dragging, reduce)
                 optics()
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = if (narrow) 8.dp else 20.dp)
+                    Modifier.fillMaxWidth().padding(horizontal = if (narrow) 4.dp else 12.dp)
                         .padding(top = 4.dp, bottom = if (short) 4.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { latest() }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { latest() }
                     shutter()
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { film() }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { film() }
                 }
             }
         }
@@ -168,7 +179,8 @@ internal fun CameraTimerButton(timer: ShotDelay, enabled: Boolean, rotation: Flo
     val off = timer == ShotDelay.NOW
     val label = if (off) stringResource(R.string.camera_drive_timer_off)
         else stringResource(R.string.camera_drive_timer_delay, timer.seconds)
-    val color = if (!enabled) SpStyle.muted else if (off) SpStyle.primary else SpStyle.accent
+    val palette = glassPalette()
+    val color = if (!enabled) palette.ink.copy(alpha = .38f) else if (off) palette.ink else palette.accent
     Box(
         Modifier.size(SpDesign.hitSize).spClickable(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = label }.rotate(rotation),
@@ -212,9 +224,9 @@ internal fun CameraCountdown(seconds: Int, rotation: Float, onClick: () -> Unit)
  * exposure that is applied to the original by the native engine. */
 @Composable
 internal fun SensorSteps(sensor: SensorExposure, pending: Boolean, change: (Int) -> Unit) {
-    HorizontalDivider(color = SpStyle.rule)
+    HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
     Column(Modifier.widthIn(max = 282.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Text(stringResource(R.string.camera_drive_sensor), style = SpDesign.sectionTitle)
+        Text(stringResource(R.string.camera_drive_sensor), style = SpDesign.sectionTitle, color = glassPalette().ink)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val down = stringResource(R.string.camera_drive_camera_step_down)
             val up = stringResource(R.string.camera_drive_camera_step_up)
@@ -227,12 +239,12 @@ internal fun SensorSteps(sensor: SensorExposure, pending: Boolean, change: (Int)
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(value, color = SpStyle.accent, style = SpDesign.label, textAlign = TextAlign.Center,
+                Text(value, color = glassPalette().accent, style = SpDesign.label, textAlign = TextAlign.Center,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             MeterKey(true, sensor.canIncrease && !pending, up) { change(sensor.index + 1) }
         }
-        Text(stringResource(R.string.camera_drive_sensor_info), color = SpStyle.secondaryText, style = SpDesign.help)
+        Text(stringResource(R.string.camera_drive_sensor_info), color = glassPalette().ink.copy(alpha = .74f), style = SpDesign.help)
     }
 }
 
@@ -246,7 +258,7 @@ private fun MeterKey(plus: Boolean, enabled: Boolean, description: String, click
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        val tint = if (enabled) SpStyle.primary else SpStyle.muted
+        val tint = glassPalette().ink.copy(alpha = if (enabled) 1f else .38f)
         Canvas(Modifier.size(14.dp)) {
             val stroke = 1.8.dp.toPx()
             drawLine(tint, Offset(0f, center.y), Offset(size.width, center.y), stroke, StrokeCap.Round)

@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.argentroom.app.silverphase.SpStyle
 
 @Composable
 internal fun StudioIconAction(
@@ -46,7 +45,7 @@ internal fun StudioIconAction(
             .clickable(interactionSource = input, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (enabled) SpStyle.primary else SpStyle.muted, content = content)
+        CompositionLocalProvider(LocalContentColor provides glassPalette().ink.copy(alpha = if (enabled) 1f else .38f), content = content)
     }
 }
 
@@ -71,10 +70,11 @@ internal fun StudioButton(
         return
     }
     val input = remember { MutableInteractionSource() }
+    val palette = glassPalette()
     val ink = when {
-        !enabled -> SpStyle.muted
-        glassAccent -> SpStyle.accent
-        else -> SpStyle.primary
+        !enabled -> palette.ink.copy(alpha = .38f)
+        glassAccent -> palette.accent
+        else -> palette.ink
     }
     Box(
         modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)

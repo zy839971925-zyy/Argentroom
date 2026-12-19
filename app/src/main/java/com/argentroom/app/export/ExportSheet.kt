@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -156,6 +157,7 @@ fun ExportSheet(
     // library. Do not estimate an engine size from this cap or the preview.
     val outputEdge = options.targetLongEdge()
     val customSize = options.size == ExportSize.CUSTOM
+    val largeType = LocalDensity.current.fontScale >= 1.35f
     ExportSheetFrame(inSheet, onDismiss) {
         Column(
             modifier = Modifier
@@ -169,8 +171,8 @@ fun ExportSheet(
                 .imePadding()
                 .spControlId("ar_export_options_scroll")
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = if (largeType) 12.dp else 16.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val isSceneLinear = options.format == ExportFormat.SCENE_LINEAR_TIFF
             val manyPhotos = photoCount != null
@@ -178,7 +180,7 @@ fun ExportSheet(
             // choices below read as optional changes rather than a form to fill in.
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (largeType) 8.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (previewBitmap != null && !previewBitmap.isRecycled) {
@@ -187,18 +189,18 @@ fun ExportSheet(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(if (largeType) 44.dp else 56.dp)
                             .clip(RoundedCornerShape(12.dp)),
                     )
                 }
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         if (photoCount != null) {
                             pluralStringResource(R.plurals.library_export_title, photoCount, photoCount)
                         } else {
                             stringResource(R.string.tool_export_title)
                         },
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.spControlId("ar_export_sheet").semantics { heading() },
                     )
                     val summary = buildList {
@@ -670,12 +672,13 @@ private fun ExportRouteControl(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.padding(horizontal = if (LocalDensity.current.fontScale >= 1.35f) 8.dp else 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 stringResource(R.string.export_route_title),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
             LiquidToolbarRow(
@@ -736,7 +739,7 @@ private fun ExportDisclosure(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(label, style = MaterialTheme.typography.titleSmall)
                 if (summary != null) Text(
                     summary,
@@ -744,7 +747,10 @@ private fun ExportDisclosure(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(SpectraIcons.ChevronDown, contentDescription = null, modifier = Modifier.rotate(angle))
+            Icon(
+                SpectraIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(20.dp).rotate(angle),
+                tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

@@ -284,7 +284,7 @@ internal fun SpRulerRow(
     // The ruler's range always contains the default (ProcessControls.number).
     val rLo = minOf(lo, defaultValue); val rHi = maxOf(hi, defaultValue)
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+        Modifier.fillMaxWidth().padding(bottom = 4.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
     ) {
         // Use separate 48dp Android targets. Expanded hit slop on two 44dp siblings overlaps.
@@ -312,7 +312,10 @@ internal fun SpRulerRow(
                     .semantics { contentDescription = entryLabel },
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Text(display, style = SpDesign.numericValue, textAlign = TextAlign.End)
+                Text(
+                    display, style = SpDesign.numericValue, textAlign = TextAlign.End,
+                    color = if (markTarget > 0f) SpStyle.accent else SpStyle.primary,
+                )
             }
         }
         SpTickRuler(

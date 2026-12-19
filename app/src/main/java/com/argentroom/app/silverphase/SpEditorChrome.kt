@@ -17,6 +17,8 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.GlassNavigation
+import com.argentroom.app.ui.StudioMenuAnchor
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LiquidToolbar
 import com.argentroom.app.*
@@ -130,41 +132,52 @@ internal fun SpEditorTopBar(
         // readable pill when it fits; otherwise share the metadata row below.
         val workspace = LocalEditorWorkspace.current
         val quick = if (actions != null) 3 else 0
-        val desk = workspace?.takeIf { free > quick }
         val deskWidth = (area - SpDesign.hitSize * (fixed + quick) - 16.dp)
-            .coerceIn(SpDesign.hitSize, 84.dp)
+            .coerceIn(SpDesign.hitSize, 136.dp)
+        // Preserve the six editing actions. Prefer an explicit two-way control on
+        // the caption line to an ambiguous icon squeezed into the top bar.
+        val desk = workspace?.takeIf {
+            free > quick && (deskWidth >= 96.dp || below == null || maxHeight < 360.dp)
+        }
         val slots = free - if (desk != null) 1 else 0
         Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().height(SpDesign.hitSize + 8.dp).padding(horizontal = SpDesign.gutter),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LiquidToolbar(fallbackSurface = Modifier.spChromeSurface(shape = CircleShape)) {
-                    SpChromeButton(
-                        spS(R.string.sp_back_to_library), SpGlyph.BACK,
-                        modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
-                    )
-                }
-                if (desk != null) {
-                    Spacer(Modifier.width(6.dp))
-                    DeskSwitch(desk, width = deskWidth)
-                }
-                Spacer(Modifier.weight(1f))
-                if (actions != null && slots > 0) {
-                    SpQuickActionStrip(actions, slots)
+            GlassNavigation {
+                Row(
+                    Modifier.fillMaxWidth().height(SpDesign.hitSize + 8.dp).padding(horizontal = SpDesign.gutter),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LiquidToolbar(fallbackSurface = Modifier.spChromeSurface(shape = CircleShape)) {
+                        SpChromeButton(
+                            spS(R.string.sp_back_to_library), SpGlyph.BACK,
+                            modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
+                        )
+                    }
+                    if (desk != null) {
+                        Spacer(Modifier.width(6.dp))
+                        DeskSwitch(desk, width = deskWidth)
+                    }
                     Spacer(Modifier.weight(1f))
-                }
-                LiquidToolbarRow(fallbackSurface = Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
-                    if (exportVisible) SpChromeButton(
-                        spS(R.string.sp_export), SpGlyph.EXPORT,
-                        modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT)
-                            .spControlId("ar_editor_export"),
-                        enabled = exportEnabled, onClick = onExport,
-                    )
-                    SpChromeButton(
-                        spS(R.string.sp_menu), SpGlyph.MENU,
-                        modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
-                    ) { menuOrigin?.let(onMenu) }
+                    if (actions != null && slots > 0) {
+                        SpQuickActionStrip(actions, slots)
+                        Spacer(Modifier.weight(1f))
+                    }
+                    LiquidToolbarRow(fallbackSurface = Modifier.spChromeSurface(shape = RoundedCornerShape(24.dp))) {
+                        if (exportVisible) SpChromeButton(
+                            spS(R.string.sp_export), SpGlyph.EXPORT,
+                            modifier = Modifier.spOriginOf(onExportOrigin).helpSpot(help, HelpSpot.EXPORT)
+                                .spControlId("ar_editor_export"),
+                            enabled = exportEnabled, onClick = onExport,
+                        )
+                        val menu = LocalSpOverlay.current?.morph
+                        StudioMenuAnchor(progress = {
+                            if (menu != null && menu.origin == menuOrigin) menu.progress.value else 0f
+                        }) {
+                            SpChromeButton(
+                                spS(R.string.sp_menu), SpGlyph.MENU,
+                                modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
+                            ) { menuOrigin?.let(onMenu) }
+                        }
+                    }
                 }
             }
             below?.invoke(if (desk == null && area >= 180.dp) workspace else null)
@@ -293,11 +306,11 @@ internal fun SpStatusOverlay(
         return
     }
     Column(
-        modifier.padding(start = SpDesign.contentInset, top = if (compact) 2.dp else SpDesign.gutter),
+        modifier.padding(start = SpDesign.contentInset, end = 8.dp, top = if (compact) 2.dp else 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (!compact && fileName != null) {
-            Text(fileName, style = SpDesign.label, color = SpStyle.primary.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(fileName, style = SpDesign.cardTitle, color = SpStyle.primary.copy(alpha = .92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val fields = if (compact) listOfNotNull(state, dimensions, fileName) else listOfNotNull(dimensions, state)
         val line = fields.joinToString(" · ")
@@ -432,12 +445,18 @@ internal fun SpPhoneEditorBody(
     SpText.bind(LocalContext.current.resources)
     val simple = LocalEditorWorkspace.current?.simple == true
     val density = LocalDensity.current
-    val overlayMorph = rememberSpMorphState(reduceMotion)
+    val overlayMorph = rememberSpMorphState(reduceMotion, menu = true)
     val overlay = remember(overlayMorph) { SpOverlayController(overlayMorph) }
     val panelMorph = rememberSpMorphState(reduceMotion)
     val materialsMorph = rememberSpMorphState(reduceMotion)
     val toolsMorph = rememberSpMorphState(reduceMotion)
-    val tabOrigins = remember { arrayOfNulls<SpOrigin>(SpStage.entries.size) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val tabOrigins = remember(simple) { arrayOfNulls<SpOrigin>(SpStage.entries.size) }
+    // Independent reading positions. A short Simple panel must not clamp the
+    // stored offset of the longer Pro panel with the same stage id.
+    val panelScroll = remember {
+        List(2) { List(SpStage.entries.size) { androidx.compose.foundation.ScrollState(0) } }
+    }
     var menuOrigin by remember { mutableStateOf<SpOrigin?>(null) }
     var shownStage by remember { mutableStateOf(stage ?: SpStage.FILM) }
     var shownPaper by remember { mutableStateOf(materialsOpenForPaper ?: false) }
@@ -457,7 +476,7 @@ internal fun SpPhoneEditorBody(
             0
         }
     }
-    LaunchedEffect(stage) {
+    LaunchedEffect(stage, simple) {
         if (stage != null) { shownStage = stage; panelMorph.open(tabOrigins[stage.ordinal]) }
         else if (panelMorph.isOpen) panelMorph.close()
     }
@@ -494,6 +513,7 @@ internal fun SpPhoneEditorBody(
     CompositionLocalProvider(LocalSpOverlay provides overlay, LocalSpReduceMotion provides reduceMotion) {
         BoxWithConstraints(Modifier.fillMaxSize().background(SpStyle.canvas)) {
             val tabsZone = SpDesign.tabsHeight + SpDesign.gutter * 2
+            val secondaryWidth = (maxWidth * .36f).coerceIn(96.dp, 136.dp)
             val captionFits = maxWidth >= 352.dp * density.fontScale.coerceAtLeast(1f)
             // C05: height of the file-name / size / state lines under the top bar. The photo is
             // fitted below them, so an open panel no longer pushes the picture up over the text.
@@ -536,9 +556,7 @@ internal fun SpPhoneEditorBody(
                         LocalSpInlineStatus provides (captionFits && secondaryDesk == null),
                     ) {
                         val height = Modifier.onSizeChanged { statusHeightPx.intValue = it.height }
-                        if (secondaryDesk == null || compact) {
-                            // In very short split-screen / IME states keep the
-                            // single-line overlay. More still contains the switch.
+                        if (secondaryDesk == null) {
                             Box(height) { slots.status() }
                         } else {
                             Row(
@@ -546,7 +564,7 @@ internal fun SpPhoneEditorBody(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(Modifier.weight(1f)) { slots.status() }
-                                DeskSwitch(secondaryDesk, width = 84.dp)
+                                GlassNavigation { DeskSwitch(secondaryDesk, width = if (compact) 80.dp else secondaryWidth) }
                             }
                         }
                     }
@@ -645,10 +663,12 @@ internal fun SpPhoneEditorBody(
                                     transitionSpec = {
                                         val fade = androidx.compose.animation.fadeIn(SpMotion.easeInOut(180)) togetherWith
                                             androidx.compose.animation.fadeOut(SpMotion.easeInOut(180))
-                                        val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                                        val drift = (androidx.compose.animation.slideInHorizontally(SpMotion.smooth028(IntOffset.VisibilityThreshold)) { w -> dir * w / 14 } +
+                                        val order = if (simple) simpleStages else SpStage.entries
+                                        val sign = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
+                                        val dir = if (rtl) -sign else sign
+                                        val drift = (androidx.compose.animation.slideInHorizontally(SpMotion.smooth028(IntOffset.VisibilityThreshold)) { w -> dir * w / 22 } +
                                             androidx.compose.animation.fadeIn(SpMotion.easeInOut(180))) togetherWith
-                                            (androidx.compose.animation.slideOutHorizontally(SpMotion.smooth028(IntOffset.VisibilityThreshold)) { w -> -dir * w / 14 } +
+                                            (androidx.compose.animation.slideOutHorizontally(SpMotion.smooth028(IntOffset.VisibilityThreshold)) { w -> -dir * w / 22 } +
                                                 androidx.compose.animation.fadeOut(SpMotion.easeInOut(150)))
                                         (if (reduceMotion) fade else drift) using androidx.compose.animation.SizeTransform(clip = false)
                                     },
@@ -663,7 +683,9 @@ internal fun SpPhoneEditorBody(
                                                 SpStage.FILM -> "ar_film_panel"
                                                 else -> null
                                             },
-                                        ).spIndexedScroll().padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
+                                        ).spIndexedScroll(panelScroll[if (simple) 0 else 1][st.ordinal])
+                                            .padding(horizontal = SpDesign.contentInset)
+                                            .padding(top = if (simple) 4.dp else 8.dp, bottom = SpDesign.contentInset),
                                     ) {
                                         // Android stage bodies must not fall back to black on dark glass.
                                         CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides SpStyle.primary) {
@@ -695,7 +717,7 @@ internal fun SpPhoneEditorBody(
                         ) {
                             Column(
                                 Modifier.fillMaxSize().spIndexedScroll()
-                                    .padding(horizontal = SpDesign.contentInset).padding(top = 8.dp, bottom = SpDesign.contentInset),
+                                    .padding(horizontal = SpDesign.contentInset).padding(top = 6.dp, bottom = SpDesign.contentInset),
                             ) {
                                 CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides SpStyle.primary) {
                                     slots.toolsContent(this)
@@ -706,20 +728,22 @@ internal fun SpPhoneEditorBody(
 
                     // A drag cannot outlive its hit map. Re-key the rail only (not the session).
                     androidx.compose.runtime.key(simple) {
-                        SpProcessTabs(
-                            stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion,
-                            onSelect = { st ->
-                                // Re-selecting re-opens (iOS repeatedTap); a fold in progress reverses from where it is.
-                                panelMorph.open(tabOrigins[st.ordinal]); shownStage = st; onStage(st)
-                            },
-                            onSegmentOrigin = { st, o -> tabOrigins[st.ordinal] = o; if (st == shownStage && !panelMorph.isOpen) panelMorph.origin = o },
-                            modifier = Modifier.offset { IntOffset(0, layout0.tabsTop.roundToPx()) }
-                                .padding(horizontal = SpDesign.gutter).helpSpot(LocalQuickHelp.current, HelpSpot.MODES),
-                        )
+                        GlassNavigation {
+                            SpProcessTabs(
+                                stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion,
+                                onSelect = { st ->
+                                    // Re-selecting re-opens (iOS repeatedTap); a fold in progress reverses from where it is.
+                                    panelMorph.open(tabOrigins[st.ordinal]); shownStage = st; onStage(st)
+                                },
+                                onSegmentOrigin = { st, o -> tabOrigins[st.ordinal] = o; if (st == shownStage && !panelMorph.isOpen) panelMorph.origin = o },
+                                modifier = Modifier.offset { IntOffset(0, layout0.tabsTop.roundToPx()) }
+                                    .padding(horizontal = SpDesign.gutter).helpSpot(LocalQuickHelp.current, HelpSpot.MODES),
+                            )
+                        }
                     }
                 }
             }
-            SpOverlayHost(overlay)
+            GlassNavigation { SpOverlayHost(overlay) }
         }
     }
 }

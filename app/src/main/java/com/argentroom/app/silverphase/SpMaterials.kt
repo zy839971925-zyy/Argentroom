@@ -309,14 +309,14 @@ internal fun SpPhoneMaterialModule(
         if (canChange) append(spS(R.string.sp_change_suffix))
     }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(top = 4.dp)
+        Modifier.fillMaxWidth().padding(top = 6.dp)
             .then(if (paper) Modifier else Modifier.helpSpot(LocalQuickHelp.current, HelpSpot.FILMS))
             .spOriginOf(onOrigin, radiusPx = with(LocalDensity.current) { 12.dp.toPx() })
             .spPressable(enabled = enabled && canChange, onClick = onChoose)
             .clip(RoundedCornerShape(12.dp)).background(SpStyle.well)
             // Leave room for the complete headroom rail in the default
             // 390dp desk. Keep artwork, type and touch dimensions intact.
-            .padding(horizontal = 10.dp, vertical = if (LocalEditorWorkspace.current?.simple == true) 6.dp else 10.dp)
+            .padding(horizontal = 12.dp, vertical = if (LocalEditorWorkspace.current?.simple == true) 6.dp else 10.dp)
             .semantics { contentDescription = description },
     ) {
         // At 320dp/150% type the old side-by-side title was just two letters wide.
@@ -336,7 +336,7 @@ internal fun SpPhoneMaterialModule(
             val identity: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        shown.name, style = SpDesign.panelTitle, modifier = Modifier.weight(1f),
+                        shown.name, style = SpDesign.sectionTitle, modifier = Modifier.weight(1f),
                         maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
                     if (canChange) SpGlyphIcon(SpGlyph.CHEVRON_RIGHT, SpStyle.accent, Modifier.size(16.dp))

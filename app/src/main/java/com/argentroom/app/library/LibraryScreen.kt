@@ -72,7 +72,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -363,7 +362,7 @@ internal fun LibraryFindBar(
     Column(Modifier.fillMaxWidth()) {
         val searchLabel = stringResource(R.string.library_search_hint)
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextField(
@@ -391,17 +390,19 @@ internal fun LibraryFindBar(
                 ),
                 modifier = Modifier.weight(1f).semantics { contentDescription = searchLabel },
             )
-            LibraryViewToggle(query, onChange)
-            LibrarySortMenu(query, onChange)
-            if (onSlideshow != null) IconButton(onClick = onSlideshow, enabled = hasFrames) {
-                Icon(SpectraIcons.Slideshow, contentDescription = stringResource(R.string.slideshow))
+            LiquidToolbarRow(alignment = Alignment.CenterVertically) {
+                LibraryViewToggle(query, onChange)
+                LibrarySortMenu(query, onChange)
+                if (onSlideshow != null) StudioIconAction(onClick = onSlideshow, enabled = hasFrames) {
+                    Icon(SpectraIcons.Slideshow, contentDescription = stringResource(R.string.slideshow))
+                }
             }
         }
         Row(
             Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LIBRARY_FILTER_CHIPS.forEach { (filter, label) ->
@@ -439,7 +440,7 @@ private val LIBRARY_FILTER_CHIPS: List<Pair<LibraryFilter?, Int>> = listOf(
 @Composable
 internal fun LibraryViewToggle(query: LibraryQuery, onChange: (LibraryQuery) -> Unit) {
     val next = if (query.view == LibraryView.JUSTIFIED) LibraryView.SQUARE else LibraryView.JUSTIFIED
-    IconButton(onClick = { onChange(query.copy(view = next)) }) {
+    StudioIconAction(onClick = { onChange(query.copy(view = next)) }) {
         Icon(
             if (next == LibraryView.SQUARE) SpectraIcons.GridView else SpectraIcons.JustifiedView,
             contentDescription = stringResource(
@@ -453,11 +454,11 @@ internal fun LibraryViewToggle(query: LibraryQuery, onChange: (LibraryQuery) -> 
 @Composable
 internal fun LibrarySortMenu(query: LibraryQuery, onChange: (LibraryQuery) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
+    StudioMenuAnchor {
+        StudioIconAction(onClick = { open = true }) {
             Icon(SpectraIcons.Sort, contentDescription = stringResource(R.string.library_sort))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        StudioDropdown(expanded = open, onDismissRequest = { open = false }) {
             val tick: @Composable (Boolean) -> Unit = { on ->
                 if (on) Icon(SpectraIcons.Check, contentDescription = null)
             }
@@ -513,23 +514,16 @@ internal fun LibrarySelectionBar(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shadowElevation = 6.dp,
-        modifier = modifier,
-    ) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp)) {
-            // The look comes from the photo open in the editor; without one there is nothing
-            // to paste, and the snackbar says so.
-            LibraryBarAction(SpectraIcons.Presets, R.string.library_paste_edit, pasteEnabled, onPaste)
-            LibraryBarAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true, onAddToAlbum)
-            // Each selected frame with its own edit, unlike Share, which sends the originals.
-            LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true, onExport)
-            LibraryBarAction(SpectraIcons.Share, R.string.library_share, true, onShare)
-            LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true, onDelete)
-            LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true, onSelectAll)
-        }
+    LibraryActionPill(modifier) {
+        // The look comes from the photo open in the editor; without one there is nothing
+        // to paste, and the snackbar says so.
+        LibraryBarAction(SpectraIcons.Presets, R.string.library_paste_edit, pasteEnabled, onPaste)
+        LibraryBarAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true, onAddToAlbum)
+        // Each selected frame with its own edit, unlike Share, which sends the originals.
+        LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true, onExport)
+        LibraryBarAction(SpectraIcons.Share, R.string.library_share, true, onShare)
+        LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true, onDelete)
+        LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true, onSelectAll)
     }
 }
 
@@ -591,7 +585,7 @@ internal fun shareLibraryFrames(ctx: android.content.Context, frames: List<Libra
 @Composable
 internal fun LibraryMessage(title: String, body: String, action: String, onAction: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(bottom = 80.dp).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().padding(bottom = 80.dp + LocalLibraryDockClearance.current).verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -609,7 +603,7 @@ internal fun LibraryMessage(title: String, body: String, action: String, onActio
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Button(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(action) }
+        StudioButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(action) }
     }
 }
 

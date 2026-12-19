@@ -4,6 +4,40 @@
 the default; existing Glass users keep the same setting. There is no extra mode
 or change to stored recipes. Reduce motion and Reduce transparency stay separate.
 
+## Navigation in 1.3.12
+
+The dock accepts a horizontal drag from touch down. The lens follows a
+floating-point position while the destination index controls haptics and the
+single selection on release. At a divider both neighbours share the tint.
+The lens position follows touch directly. Its shape responds to speed and
+braking, independently of the spring that moves the shell. A release in
+motion can project by up to one more item on multi-page rails. Stopping
+before release and switching between Simple and Pro both use the indicated
+item. A scrolling rail reserves off-lens swipes for scrolling. A stationary hold still arms vertical access to hidden items.
+
+The Library, camera controls and editor navigation follow the selected
+appearance. The viewfinder, photo surround and tonal controls stay neutral.
+The workspace switch shows both labels where they fit, preserving the compact
+action for narrow windows. The two desks share the recipe and keep separate
+per-stage inspector scroll positions for the current phone session.
+
+## Matching the reference app
+
+[FlClash](https://github.com/concord-net/FlClash/tree/75e06dad8d33cb9967868e1c9e45e313b7fc7b99)
+pins Prism UI at 56c7cde. Its [proxies view](https://github.com/concord-net/FlClash/blob/75e06dad8d33cb9967868e1c9e45e313b7fc7b99/lib/views/proxies/proxies.dart)
+passes items to the [overflow button](https://github.com/concord-net/FlClash/blob/75e06dad8d33cb9967868e1c9e45e313b7fc7b99/lib/ui/scaffold/scaffold_actions.dart).
+The [home page](https://github.com/concord-net/FlClash/blob/75e06dad8d33cb9967868e1c9e45e313b7fc7b99/lib/pages/home.dart)
+selects NavigationDock for the floating bar.
+
+* [Popup motion](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/popup.dart)
+  informed the single contour, delayed corner transition and content reveal.
+  In Compose, MenuDrop traces a short-lived smooth union from the button to
+  the menu. The source toolbar and popup share progress. Blur applies only
+  to the menu items on Android 12+ with transparency enabled.
+* [Floating bar](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/navigation_dock.dart)
+  informed the independent lift, braking and travel behavior. The vector lens
+  and the live Library shader share horizontal and vertical scale.
+
 ## What to look at
 
 | Try | Expected behavior |
@@ -14,7 +48,7 @@ or change to stored recipes. Reduce motion and Reduce transparency stay separate
 | Film browser and presets | Film tools have the same shared surface; selectable swatches show a separate selection tint, independent of press. Focus uses a visible rim without changing which material is selected. |
 | Export | Fast/Exact, confirm and the preset/menu action remain separate, labelled controls. The glass does not block opening the panel; confirmation still uses the prior export timing fix. Output format, resolution, original file and progress are not handled by glass. |
 | Settings | A switch deforms as it travels without adding a second accessible control. Switching to Material restores the native Material branch. |
-| Reduce motion / Reduce transparency | No moving fusion when motion is reduced; static press/focus cues remain. Reducing transparency uses solid dark backing and stronger edges without turning off the press geometry. |
+| Reduce motion / Reduce transparency | No moving fusion when motion is reduced; static press/focus cues remain. Reducing transparency uses a solid backing in the chosen theme and stronger edges without turning off the press geometry. |
 
 ## Reference audit and native implementation
 
@@ -33,10 +67,9 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   Prism separates target identity from its moving skin and allows quick taps
   to reach a crest before settling. See also [crowded-dock target
   identity](https://github.com/chen08209/prism_ui/commit/4304610).
-  Argentroom listens to existing, identity-matched PressInteractions. It
-  does not listen for a second tap or change the normal click/long-click
-  and selection recognizers. Geometry is independent of dispatch. Pickers
-  and docks retain the app's release-based PageSpring.
+  Ordinary controls listen to existing, identity-matched PressInteractions.
+  Glass page rails use one pointer owner, with separate keyboard and
+  accessibility actions. PageSpring keeps selection release-based.
 * [Shared backdrop capture](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/liquid_glass_capture.dart):
   The Library captures a sibling Compose display list **before** drawing a
   dock. Only the clipped dock rectangle plus its optical shoulder becomes a
@@ -60,7 +93,10 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   existing interruptible origin/velocity contract, with one continuous-corner
   glass path for clipping and rim; the Material round-rect branch is unchanged.
 
-## Evidence and gates
+## Earlier validation and suggested device checks
+
+The results below describe the 1.3.11 baseline. The 1.3.12 changes have
+only been reviewed statically. They have no device timing or build results.
 
 * Pure Kotlin LiquidFusionGeometryTest: reach, cross-axis rejection,
   continuous narrowing, left/right symmetry, density, narrow/wide and vertical

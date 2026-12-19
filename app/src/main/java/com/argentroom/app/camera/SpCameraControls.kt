@@ -5,6 +5,7 @@
  */
 package com.argentroom.app.camera
 
+import com.argentroom.app.ui.glassPalette
 import com.argentroom.app.ui.LiquidToolbar
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.*
@@ -48,7 +49,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.argentroom.app.ui.StudioDropdown
+import com.argentroom.app.ui.StudioMenuAnchor
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -118,10 +120,11 @@ internal fun SpCamButton(
     selected: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val palette = glassPalette()
     val color = when {
-        !enabled -> SpStyle.muted
-        selected -> SpStyle.accent
-        else -> SpStyle.primary.copy(alpha = 0.9f)
+        !enabled -> palette.ink.copy(alpha = .38f)
+        selected -> palette.accent
+        else -> palette.ink.copy(alpha = 0.9f)
     }
     Box(
         Modifier
@@ -165,27 +168,27 @@ internal fun MeteringMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(value.labelRes)
-    Box(Modifier.semantics { stateDescription = label }) {
+    StudioMenuAnchor(Modifier.semantics { stateDescription = label }) {
         SpCamButton(
             title = stringResource(R.string.spcam_metering), glyph = SpCamGlyph.METERING, enabled = enabled,
             rotation = rotation, selected = value != SpCameraMetering.OFF,
         ) { open = true }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SpStyle.menuSurface) {
+        StudioDropdown(expanded = open, onDismissRequest = { open = false }) {
             Text(
                 stringResource(R.string.spcam_metering),
-                style = SpDesign.sectionTitle,
+                style = SpDesign.sectionTitle, color = glassPalette().ink,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             for (m in SpCameraMetering.entries) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(m.labelRes), style = SpDesign.parameter, color = SpStyle.primary) },
+                    text = { Text(stringResource(m.labelRes), style = SpDesign.parameter, color = glassPalette().ink) },
                     leadingIcon = { CheckSlot(m == value) },
                     onClick = { onChange(m); open = false },
                 )
             }
             Text(
                 stringResource(R.string.spcam_metering_note),
-                style = SpDesign.help, color = SpStyle.secondaryText,
+                style = SpDesign.help, color = glassPalette().ink.copy(alpha = .74f),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 260.dp),
             )
             if (sensor != null && enabled) SensorSteps(sensor, changing, onSensor)
@@ -209,7 +212,7 @@ internal fun CompositionMenu(
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
     val aids = grid != GridMode.OFF || level
-    Box {
+    StudioMenuAnchor {
         if (raw == null) {
             SpCamButton(
                 title = stringResource(R.string.spcam_composition), glyph = SpCamGlyph.GRID, enabled = enabled,
@@ -218,7 +221,7 @@ internal fun CompositionMenu(
         } else {
             CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation) { open = true }
         }
-        DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }, containerColor = SpStyle.menuSurface) {
+        StudioDropdown(expanded = open && enabled, onDismissRequest = { open = false }) {
             if (raw != null) {
                 // Choosing the active setting must not rebuild the capture session
                 // (and potentially lose a manual focus or zoom).
@@ -226,7 +229,7 @@ internal fun CompositionMenu(
                     val checked = choice == raw
                     val label = if (choice) R.string.spcam_prefer_raw else R.string.camera_source_jpeg
                     DropdownMenuItem(
-                        text = { Text(stringResource(label), style = SpDesign.parameter, color = SpStyle.primary) },
+                        text = { Text(stringResource(label), style = SpDesign.parameter, color = glassPalette().ink) },
                         leadingIcon = { CheckSlot(checked) },
                         modifier = Modifier.semantics { selected = checked },
                         onClick = {
@@ -236,10 +239,10 @@ internal fun CompositionMenu(
                     )
                 }
                 Text(
-                    stringResource(R.string.camera_source_note), style = SpDesign.help, color = SpStyle.secondaryText,
+                    stringResource(R.string.camera_source_note), style = SpDesign.help, color = glassPalette().ink.copy(alpha = .74f),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 248.dp),
                 )
-                HorizontalDivider(color = SpStyle.rule)
+                HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
             }
             val options = listOf(
                 GridMode.OFF to R.string.spcam_grid_off,
@@ -248,15 +251,15 @@ internal fun CompositionMenu(
             )
             for ((mode, res) in options) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(res), style = SpDesign.parameter, color = SpStyle.primary) },
+                    text = { Text(stringResource(res), style = SpDesign.parameter, color = glassPalette().ink) },
                     leadingIcon = { CheckSlot(mode == grid) },
                     modifier = Modifier.semantics { selected = mode == grid },
                     onClick = { open = false; if (enabled && mode != grid) onGrid(mode) },
                 )
             }
-            HorizontalDivider(color = SpStyle.rule)
+            HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.spcam_level), style = SpDesign.parameter, color = SpStyle.primary) },
+                text = { Text(stringResource(R.string.spcam_level), style = SpDesign.parameter, color = glassPalette().ink) },
                 leadingIcon = { CheckSlot(level) },
                 modifier = Modifier.semantics { selected = level },
                 onClick = { open = false; if (enabled) onLevel(!level) },
@@ -280,10 +283,11 @@ private fun CameraOriginalGate(
             else -> R.string.camera_source_fallback
         },
     )
+    val palette = glassPalette()
     val color = when {
-        !enabled -> SpStyle.muted
-        aids -> SpStyle.accent
-        else -> SpStyle.primary.copy(alpha = .9f)
+        !enabled -> palette.ink.copy(alpha = .38f)
+        aids -> palette.accent
+        else -> palette.ink.copy(alpha = .9f)
     }
     Box(
         modifier = Modifier.size(SpDesign.hitSize)
@@ -308,7 +312,7 @@ private fun CameraOriginalGate(
 @Composable
 internal fun CheckSlot(checked: Boolean) {
     Box(Modifier.size(14.dp)) {
-        if (checked) SpGlyphIcon(SpGlyph.CHECK, SpStyle.primary, Modifier.size(14.dp))
+        if (checked) SpGlyphIcon(SpGlyph.CHECK, glassPalette().accent, Modifier.size(14.dp))
     }
 }
 

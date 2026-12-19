@@ -29,8 +29,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,8 +37,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
-import com.argentroom.app.silverphase.SpStyle
-import com.argentroom.app.silverphase.studioEdge
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -50,6 +46,7 @@ private typealias Neck = LiquidFusionGeometry.Neck
 private class LiquidPane(
     val press: State<Float>,
     val highlight: State<Float>?,
+    val drop: (() -> Float)?,
 ) {
     val global = mutableStateOf<Pill?>(null)
 }
@@ -62,6 +59,11 @@ private class LiquidField {
 private data class LaidPane(val motion: LiquidPane, val pill: Pill)
 
 private val LocalLiquidField = staticCompositionLocalOf<LiquidField?> { null }
+
+@Composable
+internal fun DetachedLiquidControls(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLiquidField provides null, content = content)
+}
 
 @Composable
 internal fun hasLiquidToolbar(): Boolean = LocalLiquidField.current != null
@@ -108,19 +110,16 @@ internal fun LiquidToolbar(
     val field = remember { LiquidField() }
     val reduce = LocalSpReduceMotion.current
     val opaque = chrome.opaque
-    val fill = if (opaque) Color(0xFF242426) else Color(0xED25262A)
-    val edge = if (opaque) Color(0xFFADB0B5) else Color(0x6677808B)
-    val selectedInk = SpStyle.accent
+    val palette = glassPalette()
+    val fill = if (opaque) palette.solid else palette.base.copy(alpha = .87f)
+    val selectedInk = palette.accent
     val draw = Modifier
         .onGloballyPositioned {
             field.origin.value = it.positionInRoot()
         }
         .drawWithCache {
             val unit = 1.dp.toPx()
-            val ink = Brush.verticalGradient(
-                0f to Color(0x29D9E9FF), .42f to Color.Transparent, 1f to Color(0x20FFE5C9),
-            )
-            val border = Stroke(if (opaque) 1.0f * unit else .85f * unit)
+            val border = Stroke(if (opaque) unit else .68f * unit)
             val bodies = Path()
             val bridge = Path()
             val merged = Path()
@@ -136,15 +135,45 @@ internal fun LiquidToolbar(
                 LaidPane(pane, if (vertical) local.transposed() else local)
             }.sortedBy { it.pill.cx }
             fun lift(pane: LaidPane) = if (reduce) 0f else LiquidFusionGeometry.fraction(pane.motion.press.value)
+            // Pull the neighbouring glass toward the pressed control without moving its icon.
+            fun body(index: Int): Pill {
+                val pane = panes[index]
+                val own = lift(pane)
+                val p = pane.pill
+                if (reduce) return p
+                val transfer = pane.motion.drop?.invoke() ?: 0f
+                if (transfer > 0f) {
+                    val remaining = (1f - transfer / .38f).coerceIn(0f, 1f)
+                    val dx = (p.right - p.left) * .5f * remaining
+                    val dy = p.height * .5f * remaining
+                    return Pill(p.cx - dx, p.cy - dy, p.cx + dx, p.cy + dy)
+                }
+                fun pull(other: LaidPane?, gap: Float): Float {
+                    if (other == null || gap < 0f || gap >= 14f * unit ||
+                        kotlin.math.abs(p.cy - other.pill.cy) > .22f * minOf(p.height, other.pill.height)
+                    ) return 0f
+                    return lift(other) * (1f - gap / (14f * unit))
+                }
+                val before = panes.getOrNull(index - 1)
+                val after = panes.getOrNull(index + 1)
+                val l = pull(before, p.left - (before?.pill?.right ?: p.left))
+                val r = pull(after, (after?.pill?.left ?: p.right) - p.right)
+                if (own + l + r == 0f) return p
+                return p.swell(own + .42f * (l + r), unit).shifted((r - l) * 2.2f * unit, 0f)
+            }
             onDrawBehind {
                 bodies.rewind()
                 bridge.rewind()
                 var previous: Pill? = null
                 var previousPress = 0f
                 var bridged = false
-                for (pane in panes) {
-                    val press = lift(pane)
-                    val pill = if (press > 0f) pane.pill.swell(press, unit) else pane.pill
+                for (i in panes.indices) {
+                    val press = lift(panes[i])
+                    val pill = body(i)
+                    if (!pill.usable()) {
+                        previous = null
+                        continue
+                    }
                     val actual = if (vertical) pill.transposed() else pill
                     val cap = RoundRect(Rect(actual.left, actual.top, actual.right, actual.bottom), CornerRadius(actual.radius))
                     val before = previous
@@ -168,13 +197,16 @@ internal fun LiquidToolbar(
                 // Union before stroking: the fused ink/shine never draws divider lines in a neck.
                 val outline = if (bridged && merged.op(bodies, bridge, PathOperation.Union)) merged else bodies
                 drawPath(outline, fill)
-                if (!opaque) drawPath(outline, ink)
-                drawPath(outline, edge, style = border)
-                if (!opaque) drawPath(outline, studioEdge, style = border)
-                for (pane in panes) {
-                    val highlight = pane.motion.highlight?.value ?: continue
+                if (opaque) drawPath(outline, palette.outline, style = border)
+                else {
+                    drawPath(outline, palette.sheen)
+                    drawPath(outline, palette.edge, style = border)
+                }
+                for (i in panes.indices) {
+                    val highlight = panes[i].motion.highlight?.value ?: continue
                     if (highlight <= .001f) continue
-                    val shape = pane.pill.swell(lift(pane), unit)
+                    val shape = body(i)
+                    if (!shape.usable()) continue
                     val pill = if (vertical) shape.transposed() else shape
                     val w = pill.right - pill.left
                     val h = pill.bottom - pill.top
@@ -200,11 +232,11 @@ private fun Path.addNeck(neck: Neck, vertical: Boolean) {
     val middle = (neck.x0 + neck.x1) * .5f
     val c = neck.curve
     move(neck.x0, neck.top0)
-    cubic(neck.x0 + c, neck.top0, middle - c, neck.waistTop, middle, neck.waistTop)
-    cubic(middle + c, neck.waistTop, neck.x1 - c, neck.top1, neck.x1, neck.top1)
+    cubic(neck.x0 + c, neck.top0 + neck.rise0, middle - c, neck.waistTop, middle, neck.waistTop)
+    cubic(middle + c, neck.waistTop, neck.x1 - c, neck.top1 + neck.rise1, neck.x1, neck.top1)
     line(neck.x1, neck.bottom1)
-    cubic(neck.x1 - c, neck.bottom1, middle + c, neck.waistBottom, middle, neck.waistBottom)
-    cubic(middle - c, neck.waistBottom, neck.x0 + c, neck.bottom0, neck.x0, neck.bottom0)
+    cubic(neck.x1 - c, neck.bottom1 - neck.rise1, middle + c, neck.waistBottom, middle, neck.waistBottom)
+    cubic(middle - c, neck.waistBottom, neck.x0 + c, neck.bottom0 - neck.rise0, neck.x0, neck.bottom0)
     close()
 }
 
@@ -232,7 +264,8 @@ internal fun Modifier.liquidControl(
     )
     val shown = rememberUpdatedState(enabled)
     val positioned = if (field != null) {
-        val pane = remember(field, lift, highlight) { LiquidPane(lift, highlight) }
+        val drop = LocalDropAmount.current
+        val pane = remember(field, lift, highlight, drop) { LiquidPane(lift, highlight, drop) }
         DisposableEffect(field, pane) {
             field.panes.add(pane)
             onDispose { field.panes.remove(pane) }
@@ -248,11 +281,11 @@ internal fun Modifier.liquidControl(
         }
     } else this
     val opaque = chrome.opaque
-    val rim = SpStyle.primary
+    val palette = glassPalette()
+    val rim = palette.ink
     return positioned.drawWithCache {
-        val edge = 1.dp.toPx()
+        val edge = Stroke(if (opaque) 1.dp.toPx() else .68.dp.toPx())
         val focusStroke = Stroke(2.dp.toPx())
-        val shoulder = Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color(0x00FFFFFF), Color(0x19FFE2C5)))
         onDrawWithContent {
             val compress = LiquidFusionGeometry.fraction(lift.value)
             // For isolated buttons it is the surface that stretches, not the icon/text.
@@ -264,16 +297,19 @@ internal fun Modifier.liquidControl(
             val dimensions = Size(w + grow * 2, h + grow * 1.34f)
             val radius = CornerRadius(dimensions.minDimension * .5f)
             if (field == null && face) {
-                drawRoundRect(if (opaque) Color(0xFF242426) else Color(0xED25262A), top, dimensions, radius)
-                if (!opaque) drawRoundRect(shoulder, top, dimensions, radius)
-                drawRoundRect(if (opaque) Color(0xFFADB0B5) else Color(0x70A6BAC2), top, dimensions, radius, style = Stroke(edge))
+                drawRoundRect(if (opaque) palette.solid else palette.base.copy(alpha = .86f), top, dimensions, radius)
+                if (opaque) drawRoundRect(palette.outline, top, dimensions, radius, style = edge)
+                else {
+                    drawRoundRect(palette.sheen, top, dimensions, radius)
+                    drawRoundRect(palette.edge, top, dimensions, radius, style = edge)
+                }
                 val selection = highlight?.value ?: 0f
                 if (selection > .001f) {
-                    drawRoundRect(SpStyle.accent.copy(alpha = selection * .20f), top, dimensions, radius)
+                    drawRoundRect(palette.accent.copy(alpha = selection * .15f), top, dimensions, radius)
                 }
             }
             if (compress > .001f && shown.value) {
-                drawRoundRect(Color.White.copy(alpha = compress * if (opaque) .12f else .105f), top, dimensions, radius)
+                drawRoundRect(palette.ink.copy(alpha = compress * if (opaque) .12f else .105f), top, dimensions, radius)
             }
             drawContent()
             if (shown.value && focused.value) drawRoundRect(rim, top, dimensions, radius, style = focusStroke)
@@ -301,7 +337,7 @@ private fun rememberLiquidLift(interaction: InteractionSource, enabled: Boolean,
                     contact = change
                     motion?.cancel()
                     motion = launch {
-                        if (reduce) lift.snapTo(1f) else lift.animateTo(1f, SpMotion.easeOut(105))
+                        if (reduce) lift.snapTo(1f) else lift.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = .79f, stiffness = 1050f))
                     }
                 }
                 is PressInteraction.Release -> if (contact === change.press) {

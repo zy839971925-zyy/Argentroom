@@ -43,7 +43,6 @@ import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
-import com.argentroom.app.silverphase.spChromeSurface
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpectraIcons
 
@@ -86,9 +85,8 @@ internal fun LibraryStudioScaffold(
                         if (home && glass) SpGlyphIcon(SpGlyph.APERTURE, colors.primary, Modifier.size(23.dp))
                         Text(
                             if (home) stringResource(R.string.app_name) else title,
-                            style = if (glass) MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.5).sp)
-                                else MaterialTheme.typography.titleLarge,
-                            fontWeight = if (glass) FontWeight.SemiBold else FontWeight.Medium,
+                            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-.3).sp),
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -99,10 +97,9 @@ internal fun LibraryStudioScaffold(
                     }
                 },
                 actions = {
-                    if (glass) Row(
-                        Modifier.padding(end = 6.dp).spChromeSurface(radius = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically, content = actions,
-                    ) else actions()
+                    // Actions supply their own shared glass outline. A second
+                    // backing here would fill the gaps even when fingers lift.
+                    Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
             )
@@ -134,7 +131,7 @@ internal fun StudioStart(
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
         val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
         Column(
-            Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(bottom = clearFab)
+            Modifier.widthIn(max = 432.dp).fillMaxWidth().padding(bottom = clearFab)
                 .verticalScroll(rememberScrollState()).heightIn(min = room)
                 .padding(horizontal = 24.dp, vertical = if (compact) 12.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -142,14 +139,14 @@ internal fun StudioStart(
         ) {
             if (!compact) {
                 StudioStockFan()
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(20.dp))
             }
             Text(
                 stringResource(title),
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 stringResource(body),
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
@@ -170,7 +167,7 @@ internal fun StudioStart(
                 Text(stringResource(R.string.studio_pick_photo), textAlign = TextAlign.Center)
             }
             onPickFile?.let { pick ->
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 StudioButton(
                     onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     contentPadding = padding, primary = false,
@@ -180,7 +177,7 @@ internal fun StudioStart(
                     Text(stringResource(R.string.studio_pick_file), textAlign = TextAlign.Center)
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             TextButton(onClick = onSecondaryAction, modifier = Modifier.heightIn(min = SpDesign.hitSize)) {
                 Text(secondaryAction, textAlign = TextAlign.Center)
             }
@@ -200,7 +197,7 @@ private fun StudioStockFan() {
         Modifier.fillMaxWidth().aspectRatio(2.2f).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        val coverWidth = maxWidth * 0.47f
+        val coverWidth = maxWidth * .44f
         val shape = RoundedCornerShape(8.dp)
         val accent = MaterialTheme.colorScheme.primary
         val tick = MaterialTheme.colorScheme.onSurface.copy(alpha = .28f)
