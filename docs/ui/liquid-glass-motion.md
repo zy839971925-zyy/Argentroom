@@ -10,7 +10,7 @@ or change to stored recipes. Reduce motion and Reduce transparency stay separate
 |---|---|
 | Camera tool bank, portrait and landscape | Press an icon beside another one. The two glass bodies briefly join across the narrow gap. The icon and its target do not slide. A gap between groups does not join. Long-press and camera shutter behavior remain separate. |
 | Camera → editor; save, menu, undo, history and compare | Distinct actions retain their labels, click targets, enabled states and existing long presses. A real finger tap can finish its small crest on release. Cancelling retreats without dispatching a click or producing a second crest. |
-| Library and process navigation | Only the lens stretches, not the tab text or hit area. Hold and pull to another page, then release; the destination is committed on release. Ordinary taps, large-text scrolling, keyboard/TalkBack and right-to-left order remain available. |
+| Library and process navigation | The roomy Liquid Glass Library floats its navigation above the photo grid. Scroll visible photos underneath it and then hold and pull between pages. The lens and highlights follow, but the tab text and touch areas stay put. Releasing commits the destination. Selection mode and short windows use their own toolbar or the inline rail; the FAB stays clear. |
 | Film browser and presets | Film tools have the same shared surface; selectable swatches show a separate selection tint, independent of press. Focus uses a visible rim without changing which material is selected. |
 | Export | Fast/Exact, confirm and the preset/menu action remain separate, labelled controls. The glass does not block opening the panel; confirmation still uses the prior export timing fix. Output format, resolution, original file and progress are not handled by glass. |
 | Settings | A switch deforms as it travels without adding a second accessible control. Switching to Material restores the native Material branch. |
@@ -37,14 +37,24 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   does not listen for a second tap or change the normal click/long-click
   and selection recognizers. Geometry is independent of dispatch. Pickers
   and docks retain the app's release-based PageSpring.
-* [Local optical rim](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/liquid_glass.dart):
-  Prism keeps lenses local, with directional shoulder, edge and touch
-  response. Argentroom has one bounded display-list sample in its existing
-  hardware-eligible navigation lens, a flat interior for legibility and
-  opposed cool/warm edge light. Button banks use a single composed **vector
-  glass** surface; this is not live camera/bitmap refraction. The film and
-  camera buffers never feed it. Edge paths are cached by layout; only the
-  current lift and selection are read in paint. No ticker is active at rest.
+* [Shared backdrop capture](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/liquid_glass_capture.dart):
+  The Library captures a sibling Compose display list **before** drawing a
+  dock. Only the clipped dock rectangle plus its optical shoulder becomes a
+  filter target (at most 336 Ki pixels, about 1.31 MiB for one RGBA8 target).
+  No screenshot, bitmap readback, full-window filter or camera frame copy.
+  Drag position and tension bend the lookup; the background keeps scrolling
+  while foreground labels are drawn once and never sampled. The selected
+  capsule remains a separate vector lens. Other chrome, including the editor
+  process rail (the photo is fitted above it) and the separate camera /
+  GLSurfaceView hardware surfaces, uses translucent vector glass rather than
+  pretending its own glyphs are live scenery. Older APIs, software Canvas,
+  oversized layers, low RAM, high contrast and reduced motion select the
+  fallback. Selection bars and compact Library layouts do not capture.
+  One pixel target bound is not a claim about total GPU memory or phone FPS.
+* [Segmented control](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/segmented_control.dart):
+  Labels, selection geometry and actual targets are independent. The
+  renderer sizes the aperture relative to the visible scroll viewport and
+  maps resting focus in reading order (including RTL). Pull moves only paint.
 * [Sheet surface and transitions](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/open_container.dart):
   The shell, clip and opacity act as one object. Argentroom maintains the
   existing interruptible origin/velocity contract, with one continuous-corner
@@ -59,9 +69,24 @@ Argentroom's own Compose UI and optical-rail infrastructure.
 * LiquidToolbarUiTest: Android API 35 / Compose / native graphics. Press a
   real 48dp target, inspect gap pixels before/after, assert target is still
   48dp and action is delivered once. Covers cancel, disable, style changes,
-  reduced motion, and opaque vertical fallback.
-* StudioLensPolicyTest remains authoritative for older devices, high contrast,
-  bounded layer size, RTL and low-memory fallback.
+  reduced motion, and opaque vertical fallback. Its editor case uses
+  SpEditorTopBar's actual Save and overflow targets, checks pixels during a
+  real press, checks unchanged nonoverlapping bounds, and dispatches the
+  overflow through its accessibility action.
+* EditorColdSaveReadinessUiTest runs the actual editor-to-export-sheet entry
+  in each style: Save is immediate, confirmation waits for preview, and only
+  one export command is dispatched.
+* StudioLensPolicyTest covers bounded dock layers, contact quantization and
+  the older-device, high-contrast and low-memory policy.
+* LiquidDockShaderProof uses Android's hardware renderer with the production
+  shader and a known color boundary. It checks actual displacement at rest
+  and during a drag, and zero coverage outside the capsule. The independent
+  LiquidGlassPreviewJourney opens the real Library in a disposable API 35
+  emulator and scrolls synthetic media under its dock. It verifies distinct
+  48dp actions, no FAB overlap, page selection only on release, an actual
+  accessibility click, and removal of the optically captured dock in
+  photo-selection mode. PNGs contain only synthetic frames; this does not
+  qualify a real camera or physical phone.
 * Before publication, check the table above on a physical Android device in
   both visual styles. Minimum matrix: portrait and landscape camera, gallery
   first import, edit/rotate and first Save at the user's chosen resolution,

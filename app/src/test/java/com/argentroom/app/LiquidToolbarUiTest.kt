@@ -11,12 +11,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.settings.StudioStyle
+import com.argentroom.app.silverphase.SpEditorTopBar
+import com.argentroom.app.silverphase.SpText
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.ui.LiquidToolbar
 import com.argentroom.app.ui.LocalStudioChrome
@@ -28,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -99,6 +103,49 @@ class LiquidToolbarUiTest {
         compose.runOnIdle { enabled.value = true; style.value = StudioStyle.MATERIAL }
         a.assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("save"), clicks) }
+    }
+
+    @Test fun realEditorSaveAndOverflowStayIndependentlyClickableAsTheirGlassFuses() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        SpText.bind(resources)
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false, studioStyle = StudioStyle.GLASS) {
+                CompositionLocalProvider(LocalStudioChrome provides StudioChrome(StudioStyle.GLASS)) {
+                    SpEditorTopBar(
+                        onBack = { clicks += "back" }, exportVisible = true, exportEnabled = true,
+                        onExport = { clicks += "save" }, onMenu = { clicks += "menu" },
+                        onMenuOrigin = {}, onExportOrigin = {},
+                        modifier = Modifier.testTag("glassEditorBar").background(Color.Black),
+                    )
+                }
+            }
+        }
+        val bar = compose.onNodeWithTag("glassEditorBar")
+        val save = compose.onNodeWithTag("ar_editor_export").assertHasClickAction().assertWidthIsEqualTo(48.dp)
+        val menu = compose.onNodeWithContentDescription(resources.getString(R.string.sp_menu))
+            .assertHasClickAction().assertWidthIsEqualTo(48.dp)
+        val a = save.fetchSemanticsNode().touchBoundsInRoot
+        val b = menu.fetchSemanticsNode().touchBoundsInRoot
+        assertFalse(a.overlaps(b))
+        val barRect = bar.fetchSemanticsNode().boundsInRoot
+        val x = ((a.right + b.left) * .5f - barRect.left).toInt()
+        val y = (a.center.y - barRect.top).toInt()
+        fun pixel(): Color {
+            val shot = bar.captureToImage().toPixelMap()
+            return shot[x, y]
+        }
+        val rest = pixel()
+        save.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(200)
+        assertNotEquals(rest, pixel())
+        assertEquals(a, save.fetchSemanticsNode().touchBoundsInRoot)
+        assertEquals(b, menu.fetchSemanticsNode().touchBoundsInRoot)
+        compose.runOnIdle { assertTrue(clicks.isEmpty()) }
+        save.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(rest, pixel())
+        menu.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf("save", "menu"), clicks) }
     }
 
     @Test fun reducedMotionKeepsOpaqueVerticalGeometryStillWhileActionsWork() {

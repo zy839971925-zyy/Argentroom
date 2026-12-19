@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argentroom.app.editor.*
 import com.argentroom.app.export.*
+import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.silverphase.*
 import com.argentroom.app.source.SourceKind
 import com.argentroom.app.ui.SpektraTheme
@@ -35,7 +36,13 @@ class EditorColdSaveReadinessUiTest {
     @get:Rule(order = 0) val activity = ComposeHostActivityRule()
     @get:Rule(order = 1) val compose = createComposeRule()
 
-    @Test fun onePhysicalSaveOpensBeforeRendererAndConfirmedExportStartsOnlyAfterPreviewSettles() {
+    @Test fun onePhysicalSaveOpensBeforeRendererAndConfirmedExportStartsOnlyAfterPreviewSettles() =
+        checkFirstSave(StudioStyle.MATERIAL)
+
+    @Test fun liquidGlassSaveStillOpensImmediatelyAndConfirmationKeepsOldExportTiming() =
+        checkFirstSave(StudioStyle.GLASS)
+
+    private fun checkFirstSave(style: StudioStyle) {
         val vm = ExportViewModel()
         val session = EditorSession(document = null, rotationDegrees = 0)
         val source = "content://media/external/images/media/123"
@@ -45,7 +52,7 @@ class EditorColdSaveReadinessUiTest {
         var submitted = 0
         val denials = mutableListOf<Int>()
         compose.setContent {
-            SpektraTheme(dark = true, dynamicColor = false) {
+            SpektraTheme(dark = true, dynamicColor = false, studioStyle = style) {
                 val ui by vm.uiState.collectAsStateWithLifecycle()
                 val tap = rememberExportTap(owner, previewBusy, { false }) {
                     assertEquals(ExportTap.SAVE, it)

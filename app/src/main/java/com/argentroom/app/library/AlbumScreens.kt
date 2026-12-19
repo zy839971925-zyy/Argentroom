@@ -95,7 +95,12 @@ private val ALBUM_CORNER = 16.dp
 
 /** A single-row Library switcher; each tab has a full 48dp hit area. */
 @Composable
-internal fun LibraryTabs(tab: LibraryTab, onTab: (LibraryTab) -> Unit) {
+internal fun LibraryTabs(
+    tab: LibraryTab,
+    onTab: (LibraryTab) -> Unit,
+    modifier: Modifier = Modifier,
+    floatingDock: Boolean = false,
+) {
     SpOptionRail(
         options = listOf(
             LibraryTab.GALLERY to stringResource(R.string.library_tab_gallery),
@@ -103,9 +108,10 @@ internal fun LibraryTabs(tab: LibraryTab, onTab: (LibraryTab) -> Unit) {
             LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
         ),
         current = tab,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         labelStyle = MaterialTheme.typography.labelLarge,
         pageNavigation = true,
+        floatingDock = floatingDock,
         onSelect = onTab,
     )
 }
@@ -128,7 +134,7 @@ internal fun AlbumsTab(albums: List<Album>, onOpenAlbum: (String) -> Unit, onNew
             start = 12.dp,
             end = 12.dp,
             top = 12.dp,
-            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp,
+            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp + LocalLibraryDockClearance.current,
         ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

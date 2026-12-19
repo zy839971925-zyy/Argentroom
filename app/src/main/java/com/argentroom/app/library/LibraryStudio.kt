@@ -4,6 +4,8 @@
  */
 package com.argentroom.app.library
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.argentroom.app.ui.StudioButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
@@ -45,6 +47,8 @@ import com.argentroom.app.silverphase.spChromeSurface
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpectraIcons
 
+internal val LocalLibraryDockClearance = staticCompositionLocalOf { 0.dp }
+
 /**
  * Keep the home bar to one line. Browsing controls belong beside the search field, not in a
  * six-action top bar that crowds out the title and the way back to a photo in progress.
@@ -59,6 +63,7 @@ internal fun LibraryStudioScaffold(
     actions: @Composable RowScope.() -> Unit,
     floatingActionButton: @Composable () -> Unit,
     snackbarHost: @Composable () -> Unit,
+    dockClearance: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     val glass = LocalStudioChrome.current.glass
@@ -66,7 +71,9 @@ internal fun LibraryStudioScaffold(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = colors.surface,
-        floatingActionButton = floatingActionButton,
+        floatingActionButton = if (dockClearance > 0.dp) {
+            { Box(Modifier.padding(bottom = dockClearance)) { floatingActionButton() } }
+        } else floatingActionButton,
         snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
@@ -123,7 +130,7 @@ internal fun StudioStart(
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Reserve space outside the scroller. The FAB must never sit over the only way
         // to open a file, even on a small phone with display size and text enlarged.
-        val clearFab = 80.dp
+        val clearFab = 80.dp + LocalLibraryDockClearance.current
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
         val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
         Column(

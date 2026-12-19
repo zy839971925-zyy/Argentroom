@@ -33,15 +33,26 @@ class StudioLensPolicyTest {
         }
     }
 
-    @Test fun atypicalSizesNeverAllocateAnOpticalLayer() {
-        assertTrue(lensFitsBudget(1440, 224, 182))
-        assertTrue(lensFitsBudget(2160, 280, 440))
-        assertFalse(lensFitsBudget(2160, 280, 700))
-        assertFalse(lensFitsBudget(4200, 120, 400))
-        assertFalse(lensFitsBudget(3000, 600, 600))
-        assertFalse(lensFitsBudget(1024, 400, 980))
-        assertFalse(lensFitsBudget(1080, 120, 0))
-        assertFalse(lensFitsBudget(0, 0, 1))
-        assertFalse(lensFitsBudget(Int.MAX_VALUE, Int.MAX_VALUE, 1))
+    @Test fun onlyTheDockAndItsBoundedOpticalShoulderGetAFilterTarget() {
+        assertEquals(DockSample(1020, 144, 30), DockSample.fitting(1020, 144, 30f))
+        assertEquals(2, DockSample.fitting(300, 48, .6f)?.pad)
+        assertEquals(48, DockSample.fitting(600, 80, 49.1f)?.pad)
+        assertNull(DockSample.fitting(1728, 288, 20f))
+        assertNull(DockSample.fitting(1080, 240, 48f))
+        assertNull(DockSample.fitting(1730, 50, 18f))
+        assertNull(DockSample.fitting(0, 48, 10f))
+        assertNull(DockSample.fitting(Int.MAX_VALUE, Int.MAX_VALUE, 1f))
+        assertNull(DockSample.fitting(360, 48, Float.NaN))
+    }
+
+    @Test fun contactStaysInBoundsAndSubpixelNoiseDoesNotRebuildOptics() {
+        val quiet = DockDragOptics.from(200f, 400f, 0f, 0f)
+        assertEquals(quiet, DockDragOptics.from(200.1f, 400f, .007f, -.005f))
+        assertEquals(0.5f, quiet.focus, 0f)
+        val clamped = DockDragOptics.from(-24f, 320f, 4f, -5f)
+        assertEquals(0f, clamped.focus, 0f)
+        assertEquals(1f, clamped.stretchX, 0f)
+        assertEquals(-1f, clamped.stretchY, 0f)
+        assertEquals(quiet, DockDragOptics.from(Float.NaN, 0f, Float.NaN, Float.POSITIVE_INFINITY))
     }
 }
