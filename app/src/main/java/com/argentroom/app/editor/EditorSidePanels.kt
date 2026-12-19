@@ -466,7 +466,21 @@ internal fun ExportMask(runId: Long, onCancel: () -> Unit, photo: Bitmap? = null
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
                 )
-                Button(onClick = onCancel) { Text(stringResource(R.string.editor_export_cancel)) }
+                if (darkroom) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onCancel,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, SpektraBrand.onDarkroom.copy(alpha = 0.28f),
+                        ),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            contentColor = SpektraBrand.onDarkroom.copy(alpha = 0.90f),
+                        ),
+                    ) { Text(stringResource(R.string.editor_export_cancel)) }
+                } else {
+                    androidx.compose.material3.FilledTonalButton(onClick = onCancel) {
+                        Text(stringResource(R.string.editor_export_cancel))
+                    }
+                }
             }
         }
         val print: @Composable (Modifier) -> Unit = { area ->

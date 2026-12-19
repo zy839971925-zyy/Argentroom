@@ -43,9 +43,10 @@ class StudioAccessTest {
         )
     }
 
-    @Test fun legacyStylesResolveToMaterial() {
-        for (style in StudioStyle.entries) assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey(style.key))
-        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey(null))
-        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey("future-or-missing-style"))
+    @Test fun styleKeysRoundTripAndDefaultToGlass() {
+        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey(StudioStyle.GLASS.key))
+        assertEquals(StudioStyle.MATERIAL, StudioStyle.fromKey(StudioStyle.MATERIAL.key))
+        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey(null))
+        assertEquals(StudioStyle.GLASS, StudioStyle.fromKey("future-or-missing-style"))
     }
 }

@@ -107,12 +107,20 @@ internal object SpektraBrand {
 
     /** Text on the export darkroom scrim. */
     val onDarkroom = Color(0xFFF2E6DF)
-    val proofGlow = listOf(Color(0x62B3380D), Color(0x29942A0B), Color.Transparent)
-    val proofTrack = Color(0xFF743619)
-    val proofAmber = Color(0xFF965226)
-    val proofFront = Color(0xFFFFBB72)
-    val proofLight = Color(0xFFFFF6DA)
-    val proofShadow = Color(0xFF8D4706)
+    val proofGlow = listOf(Color(0x56B0380E), Color(0x228C280B), Color.Transparent)
+    val proofTrack = Color(0xFF6B3218)
+    val proofAmber = Color(0xFF9C5527)
+    val proofFront = Color(0xFFF5B26B)
+    val proofLight = Color(0xFFFFFDF8)
+    val proofShadow = Color(0xFF9C5308)
+
+    // High-contrast Codex-style angled shimmer stops (full alpha via BlendMode.SrcIn).
+    val proofBaseDark = Color(0xFF9B9088)
+    val proofShoulderDark = Color(0xFFE9C79B)
+    val proofPeakDark = Color(0xFFFFFDF8)
+    val proofBaseLight = Color(0xFF5D616A)
+    val proofShoulderLight = Color(0xFFB36B1E)
+    val proofPeakLight = Color(0xFFE88A1A)
 
     // --- Content on the always-dark editor surfaces (preview, crop, mask, sampler, top bar) ---
     // These sit on the photo or on a near-black canvas in every theme, so they are fixed rather
@@ -294,21 +302,20 @@ internal fun spektraDarkScheme(): ColorScheme = darkColorScheme(
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-@Suppress("UNUSED_PARAMETER")
 internal fun SpektraTheme(
     dark: Boolean,
     dynamicColor: Boolean,
-    studioStyle: StudioStyle = StudioStyle.MATERIAL,
+    studioStyle: StudioStyle = StudioStyle.GLASS,
     reduceTransparency: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Old callers may still supply a saved style. Only MD3 is exposed by the app.
-    val chrome = remember { StudioChrome(StudioStyle.MATERIAL, opaque = true, refract = false) }
+    val chrome = rememberStudioChrome(studioStyle, reduceTransparency)
     // ThemeMode and Material You govern browsing. Darkroom() isolates colour-critical work.
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val scheme = remember(dark, dynamicColor, context, configuration) {
+    val scheme = remember(chrome.glass, dark, dynamicColor, context, configuration) {
         when {
+            chrome.glass -> if (dark) silverphaseDarkScheme() else silverphaseLightScheme()
             dynamicColor && Build.VERSION.SDK_INT >= 31 ->
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             dark -> spektraDarkScheme()
@@ -336,43 +343,43 @@ private object ReducedMotionScheme : MotionScheme {
 }
 
 
-/** The dark scheme with Silverphase's canvas (#181818) and system-orange accent. */
+/** Refined darkroom neutral scheme: deep neutral canvas (#101113) and warm tungsten amber. */
 internal fun silverphaseDarkScheme(): ColorScheme = spektraDarkScheme().copy(
-    primary = Color(0xFFFF9F0A),
+    primary = Color(0xFFF5A64B),
     onPrimary = Color(0xFF1A1000),
-    primaryContainer = Color(0xFF3A2A12),
-    onPrimaryContainer = Color(0xFFFFDDB6),
-    surfaceTint = Color(0xFFFF9F0A),
-    background = Color(0xFF181818),
-    surface = Color(0xFF181818),
-    surfaceDim = Color(0xFF151515),
-    surfaceContainerLowest = Color(0xFF121212),
-    surfaceContainerLow = Color(0xFF1C1C1C),
-    surfaceContainer = Color(0xFF212121),
-    surfaceContainerHigh = Color(0xFF2A2A2A),
-    surfaceContainerHighest = Color(0xFF333333),
-    secondaryContainer = Color(0xFF3A3A3C),
-    onSecondaryContainer = Color(0xFFF2F2F7),
+    primaryContainer = Color(0xFF382714),
+    onPrimaryContainer = Color(0xFFFFE1BA),
+    surfaceTint = Color(0xFFF5A64B),
+    background = Color(0xFF101113),
+    surface = Color(0xFF101113),
+    surfaceDim = Color(0xFF0D0E10),
+    surfaceContainerLowest = Color(0xFF0B0C0E),
+    surfaceContainerLow = Color(0xFF16171B),
+    surfaceContainer = Color(0xFF1B1D21),
+    surfaceContainerHigh = Color(0xFF23252A),
+    surfaceContainerHighest = Color(0xFF2D3036),
+    secondaryContainer = Color(0xFF2F3238),
+    onSecondaryContainer = Color(0xFFF4F5F7),
 )
 
 
 /** Neutral porcelain and amber. Never derive glass from the wallpaper or from image pixels. */
 internal fun silverphaseLightScheme(): ColorScheme = spektraLightScheme().copy(
-    primary = Color(0xFF793F00),
+    primary = Color(0xFF8A4900),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE4C5),
-    onPrimaryContainer = Color(0xFF502900),
-    surfaceTint = Color(0xFF793F00),
-    background = Color(0xFFF2F3F6),
-    surface = Color(0xFFF2F3F6),
-    surfaceDim = Color(0xFFDFE1E6),
+    primaryContainer = Color(0xFFFFE6C8),
+    onPrimaryContainer = Color(0xFF4F2800),
+    surfaceTint = Color(0xFF8A4900),
+    background = Color(0xFFF3F4F7),
+    surface = Color(0xFFF3F4F7),
+    surfaceDim = Color(0xFFDFE2E8),
     surfaceBright = Color.White,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFAFBFC),
+    surfaceContainerLow = Color(0xFFFAFAFC),
     surfaceContainer = Color.White,
-    surfaceContainerHigh = Color(0xFFEBEDF2),
-    surfaceContainerHighest = Color(0xFFE1E4EA),
-    onSurface = Color(0xFF171B22),
-    onSurfaceVariant = Color(0xFF424752),
-    outlineVariant = Color(0xFFCCD0D7),
+    surfaceContainerHigh = Color(0xFFEAECF1),
+    surfaceContainerHighest = Color(0xFFE0E3EA),
+    onSurface = Color(0xFF161920),
+    onSurfaceVariant = Color(0xFF444A56),
+    outlineVariant = Color(0xFFCBD0D8),
 )

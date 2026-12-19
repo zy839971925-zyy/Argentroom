@@ -933,7 +933,10 @@ internal fun AppContent(host: AppHost, settings: AppSettings) {
         hapticsEnabled = settingsUi.hapticsEnabled,
     ) {
         SpektraTheme(
-            dark = dark, dynamicColor = settingsUi.dynamicColor,
+            dark = dark,
+            dynamicColor = settingsUi.dynamicColor,
+            studioStyle = settingsUi.studioStyle,
+            reduceTransparency = settingsUi.reduceTransparency,
         ) {
             AppRoot(
                 host = host,

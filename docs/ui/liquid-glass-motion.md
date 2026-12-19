@@ -1,8 +1,27 @@
 # Liquid Glass: a shared elastic surface
 
-**Use it:** Settings → Interface style → Liquid Glass. Material Design is still
-the default; existing Glass users keep the same setting. There is no extra mode
-or change to stored recipes. Reduce motion and Reduce transparency stay separate.
+**Use it:** Settings → Interface style → Liquid Glass (default) or Material 3.
+Reduce motion and Reduce transparency remain independent controls.
+
+## Decoupled capsule interaction & optics in 1.4.0
+
+* **Strict ownership:** `GlassCapsuleState.kt` separates `selectedSlot`,
+  `pressedSlot`, `hoveredSlot`, `isDragging`, and `dragLeftPx`. Fixed rails
+  own pointer events exclusively via `dockInput` (never keyed on `selected`),
+  while child slots provide keyboard focus and accessibility actions only.
+  Per-slot press scale reads `pressedSlot` exclusively — never animated lens
+  coverage — so tapping Right while Left is selected can never bounce Left.
+* **Jitter-free tracking:** Entering horizontal drag anchors smoothly to the
+  actually painted lens edge with monotonic C1 travel decay
+  (`monotonicGripFactor`), eliminating the old V-shaped reversal cusp.
+  Stationary micro-jitter is suppressed by `smoothVelocityStrain`, and
+  persistent `Animatable`s survive rapid taps and mid-flight interruptions.
+* **Glare-free continuous background refraction:** All bright white specular
+  edge highlights and rim strokes on hold were removed in both AGSL shaders
+  (`STUDIO_DOCK_OPTICS`, `CONTROL_OPTICS`) and vector fallbacks. The moving
+  inner dome uses continuous spherical-cap refraction, subtle magnification,
+  and delicate shoulder dispersion over the live `StudioDockStack` scene
+  (enabled for both the floating Library dock and `SpProcessTabs`).
 
 ## Navigation in 1.3.13
 

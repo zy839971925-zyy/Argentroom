@@ -1,18 +1,16 @@
 /* Argentroom for Android — compact, accessible text segments. GPL-3.0-or-later. */
 package com.argentroom.app.silverphase
 
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
-import com.argentroom.app.ui.liquidControl
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -22,26 +20,48 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
-import com.argentroom.app.ui.glassPalette
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.ui.glassPalette
 
 /**
- * Used in the Library and the Film inspector. Allow the whole label to scroll into view at
- * large font scales. Read motion in placement and drawing, never in the containing screen.
+ * Used in the Library, Settings and the Film inspector. Allow the whole label to scroll into
+ * view at large font scales.
+ *
+ * Touch ownership invariant:
+ *  - Fixed rails (!overflow) own all pointer gestures exclusively via [dockInput]. Individual
+ *    slots expose keyboard focus & accessibility semantics without competing pointer recognizers.
+ *  - Per-slot press feedback is bound exclusively to [PageSpring.pressedSlot], never to animated
+ *    lens coverage, so tapping Right while Left is selected can never bounce Left.
  */
 @Composable
 internal fun <T> SpOptionRail(
@@ -65,6 +85,7 @@ internal fun <T> SpOptionRail(
     val colors = MaterialTheme.colorScheme
     val palette = glassPalette()
     val studioTouch = rememberSpHaptics()
+    val currentSelect by rememberUpdatedState(onSelect)
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val measurer = rememberTextMeasurer()
@@ -87,18 +108,15 @@ internal fun <T> SpOptionRail(
     }
     val scroll = rememberScrollState()
     val pill = RoundedCornerShape(percent = 50)
-    val spring = remember(options, pageNavigation) { PageSpring() }
+    val spring = remember(options.size, pageNavigation) { PageSpring() }
+    val hasBackdrop = hasStudioDockSource()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val viewport = if (constraints.hasBoundedWidth) constraints.maxWidth else minWidth * options.size
-        // A few pixels of decorative padding should not send the last page
-        // off screen at large type. Keep equal pitch for hit-testing and the
-        // glass, never scale text or shrink a 48dp target. Longer rows scroll.
+        // Keep equal pitch for hit-testing and the optical lens; scroll longer rows.
         val slot = viewport / options.size
         val width = if (slot >= snugWidth) slot else maxOf(minWidth, slot)
         val segment = with(density) { width.toDp() }
         val selectedIndex = options.indexOfFirst { it.first == current }
-        // A custom EV value is not the first preset. Leave every segment unselected
-        // until the user explicitly chooses one, and do not pull the rail to the start.
         val target = width * selectedIndex.coerceAtLeast(0)
         val dock = rememberDockMotion(spring, target.toFloat(), reduce, width.toFloat())
         val left: () -> Float = if (reduce) {
@@ -106,15 +124,16 @@ internal fun <T> SpOptionRail(
         } else dock.left
         val overflow = width * options.size > viewport
         val input = if (!enabled || options.size < 2) Modifier else Modifier.dockInput(
-            spring, options.size, selectedIndex, width.toFloat(), overflow,
+            spring, options.size, selectedIndex.takeIf { it >= 0 }, width.toFloat(), overflow,
             scroll = { scroll.value }, repeatTap = repeatSelection, pageNavigation = pageNavigation,
-            choose = { onSelect(options[it].first) },
+            choose = { currentSelect(options[it].first) },
         )
         val center = (target + (width - viewport) / 2).coerceAtLeast(0)
         LaunchedEffect(center, reduce, selectedIndex >= 0) {
             if (selectedIndex < 0) return@LaunchedEffect
             if (reduce) scroll.scrollTo(center) else scroll.animateScrollTo(center, SpMotion.smooth028(.5f))
         }
+        val useBackdrop = chrome.glass && floatingDock && hasBackdrop
         Box(
             Modifier.fillMaxWidth().height(railHeight)
                 .then(if (pageNavigation || overflow) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
@@ -123,7 +142,7 @@ internal fun <T> SpOptionRail(
         ) {
             Box(
                 Modifier.matchParentSize().then(
-                    if (floatingDock && chrome.glass) Modifier.studioDockBackdrop(
+                    if (useBackdrop) Modifier.studioDockBackdrop(
                         focusX = { span ->
                             (left() + width * .5f - scroll.value).let {
                                 if (rtl) span - it else it
@@ -141,16 +160,32 @@ internal fun <T> SpOptionRail(
                 Modifier.fillMaxHeight()
                     .then(if (overflow) Modifier.clip(pill).horizontalScroll(scroll) else Modifier)
                     .selectableGroup().studioLens(
-                    segment, positionPx = left, refract = !floatingDock, stretch = { dock.stretch() },
-                    expansion = { 1f + .195f * dock.lift() },
-                    tension = { dock.strain() },
-                    opacity = { when { selectedIndex < 0 && spring.page == null -> 0f; !enabled -> .45f; else -> 1f } },
-                ),
+                        segment,
+                        positionPx = left,
+                        refract = !useBackdrop,
+                        stretch = { dock.stretch() },
+                        expansion = { 1f + .16f * dock.lift() },
+                        tension = { dock.strain() },
+                        opacity = {
+                            when {
+                                selectedIndex < 0 && spring.page == null -> 0f
+                                !enabled -> .45f
+                                else -> 1f
+                            }
+                        },
+                    ),
             ) {
                 options.forEachIndexed { index, (item, label) ->
-                    val selected = item == current
+                    val isSelected = item == current
+                    val isPressed = enabled && spring.pressedSlot == index
+                    val slotPress by animateFloatAsState(
+                        if (isPressed && !reduce) 1f else 0f,
+                        if (reduce) SpMotion.snap() else spring(dampingRatio = .72f, stiffness = 900f),
+                        label = "slotPress",
+                    )
                     val description = actionLabel(item)
-                    val press = remember { MutableInteractionSource() }
+                    val focusSource = remember { MutableInteractionSource() }
+                    val focused by focusSource.collectIsFocusedAsState()
                     val follow = !reduce && enabled && (selectedIndex >= 0 || spring.page != null)
                     val tint = if (follow) null else animateColorAsState(
                         when {
@@ -159,41 +194,75 @@ internal fun <T> SpOptionRail(
                             chrome.glass -> palette.accent
                             else -> colors.onSecondaryContainer
                         },
-                        if (reduce) SpMotion.snap() else SpMotion.easeOut(105), label = "optionTint",
+                        if (reduce) SpMotion.snap() else SpMotion.easeOut(105),
+                        label = "optionTint",
                     )
+                    val commit = {
+                        if (!isSelected || repeatSelection) {
+                            studioTouch.select()
+                            currentSelect(item)
+                        }
+                    }
+                    val slotSemantics = if (overflow) {
+                        Modifier.selectable(
+                            selected = isSelected,
+                            enabled = enabled,
+                            role = role,
+                            interactionSource = focusSource,
+                            indication = if (chrome.glass) null else LocalIndication.current,
+                            onClick = commit,
+                        ).then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })
+                    } else {
+                        // Fixed rail uses one single-owner pointer gesture (dockInput). Expose
+                        // keyboard & TalkBack actions directly without mounting a competing recognizer.
+                        Modifier
+                            .onKeyEvent { event ->
+                                if (enabled && event.type == KeyEventType.KeyUp &&
+                                    (event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+                                ) {
+                                    commit()
+                                    true
+                                } else false
+                            }
+                            .focusable(enabled, focusSource)
+                            .semantics {
+                                if (description != null) contentDescription = description
+                                selected = isSelected
+                                this.role = role
+                                if (enabled) onClick { commit(); true } else disabled()
+                            }
+                    }
                     Box(
                         Modifier.width(segment).fillMaxHeight().clip(pill)
                             .spControlId(controlId(item))
-                            .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })
-                            .liquidControl(press, enabled)
-                            .selectable(
-                                selected = selected, enabled = enabled, role = role, interactionSource = press,
-                                indication = if (chrome.glass) null else LocalIndication.current,
-                                onClick = { if (!selected || repeatSelection) { studioTouch.select(); onSelect(item) } },
-                            ),
+                            .then(slotSemantics)
+                            .then(if (focused && !chrome.glass) Modifier.background(colors.onSurface.copy(alpha = .08f), pill) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         fun ink() = tint?.value ?: lerp(
                             if (chrome.glass) palette.ink else colors.onSurfaceVariant,
                             if (chrome.glass) palette.accent else colors.onSecondaryContainer,
-                            dock.coverage(index, width.toFloat()))
-                        val pulse = if (!follow) Modifier else Modifier.graphicsLayer {
-                            val pressure = dock.lift() * dock.coverage(index, width.toFloat())
-                            scaleX = 1f + (if (showGlyph) .12f else .055f) * pressure
-                            scaleY = scaleX
+                            dock.coverage(index, width.toFloat()),
+                        )
+                        // Feedback is strictly owned by the physically pressed slot, never by lens coverage.
+                        val pressScale = Modifier.graphicsLayer {
+                            val s = 1f - 0.055f * slotPress
+                            scaleX = s
+                            scaleY = s
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (showGlyph && glyph != null) {
+                        Column(Modifier.then(pressScale), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (showGlyph) {
                                 val painter = rememberVectorPainter(glyph(item))
-                                Canvas(Modifier.size(20.dp).then(pulse)) {
+                                Canvas(Modifier.size(20.dp)) {
                                     with(painter) { draw(size, colorFilter = ColorFilter.tint(ink())) }
                                 }
                                 Spacer(Modifier.height(1.dp))
                             }
                             BasicText(
-                                label, style = labelStyle, maxLines = 1, color = ColorProducer { ink() },
-                                modifier = Modifier.spPressFeedback(press, enabled)
-                                    .then(if (showGlyph) Modifier else pulse),
+                                label,
+                                style = labelStyle,
+                                maxLines = 1,
+                                color = ColorProducer { ink() },
                             )
                         }
                     }

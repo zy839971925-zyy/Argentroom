@@ -59,31 +59,81 @@ class CubeLut(val size: Int, val rgb: FloatArray) {
     companion object {
         /**
          * Parse Adobe/Resolve `.cube` text (as emitted by SpektraEngine.bakeCubeLut).
-         * Tolerates comments (`#`), the `LUT_3D_SIZE N` header, optional `DOMAIN_*`
-         * and `TITLE` lines, and N^3 whitespace-separated RGB rows. Returns null on
-         * any malformed input so the caller can fall back to the CPU path.
+         * Uses a zero-allocation ASCII whitespace scanner instead of per-line Regex splitting,
+         * avoiding ~36,000 regex compilations and List allocations on a 33³ LUT.
+         * Returns null on any malformed input so the caller can fall back to the CPU path.
          */
         fun parse(cube: String): CubeLut? = runCatching {
             var size = -1
-            val vals = ArrayList<Float>(35937 * 3)
-            for (raw in cube.lineSequence()) {
-                val line = raw.trim()
-                if (line.isEmpty() || line.startsWith("#")) continue
-                when {
-                    line.startsWith("LUT_3D_SIZE") ->
-                        size = line.substringAfter("LUT_3D_SIZE").trim().toInt()
-                    line.startsWith("TITLE") || line.startsWith("DOMAIN_") ||
-                        line.startsWith("LUT_1D_SIZE") -> { /* metadata: ignore */ }
-                    else -> {
-                        val p = line.split(Regex("\\s+"))
-                        if (p.size >= 3) {
-                            vals.add(p[0].toFloat()); vals.add(p[1].toFloat()); vals.add(p[2].toFloat())
+            var out: FloatArray? = null
+            var write = 0
+            val fallback = ArrayList<Float>()
+            val len = cube.length
+            var pos = 0
+            while (pos < len) {
+                var eol = cube.indexOf('\n', pos)
+                if (eol < 0) eol = len
+                var s = pos
+                var e = eol
+                while (s < e && cube[s] <= ' ') s++
+                while (e > s && cube[e - 1] <= ' ') e--
+                pos = eol + 1
+                if (s >= e || cube[s] == '#') continue
+                val first = cube[s]
+                if (first == 'L' || first == 'T' || first == 'D') {
+                    val line = cube.substring(s, e)
+                    when {
+                        line.startsWith("LUT_3D_SIZE") -> {
+                            size = line.substringAfter("LUT_3D_SIZE").trim().toInt()
+                            if (size in 2..256) {
+                                out = FloatArray(size * size * size * 3)
+                            }
                         }
+                        line.startsWith("TITLE") || line.startsWith("DOMAIN_") ||
+                            line.startsWith("LUT_1D_SIZE") -> Unit
+                        else -> Unit
+                    }
+                    continue
+                }
+                // Parse up to 3 whitespace-separated floats from [s, e) with zero regex/list alloc.
+                var cur = s
+                var found = 0
+                var f0 = 0f
+                var f1 = 0f
+                var f2 = 0f
+                while (found < 3 && cur < e) {
+                    while (cur < e && cube[cur] <= ' ') cur++
+                    if (cur >= e) break
+                    val startTok = cur
+                    while (cur < e && cube[cur] > ' ') cur++
+                    val v = cube.substring(startTok, cur).toFloat()
+                    when (found) {
+                        0 -> f0 = v
+                        1 -> f1 = v
+                        else -> f2 = v
+                    }
+                    found++
+                }
+                if (found >= 3) {
+                    val dst = out
+                    if (dst != null && write + 3 <= dst.size) {
+                        dst[write++] = f0
+                        dst[write++] = f1
+                        dst[write++] = f2
+                    } else if (dst == null) {
+                        fallback.add(f0); fallback.add(f1); fallback.add(f2)
+                    } else {
+                        // Overflow beyond declared LUT_3D_SIZE^3*3 -> malformed.
+                        return null
                     }
                 }
             }
-            if (size < 2 || vals.size != size * size * size * 3) return null
-            CubeLut(size, vals.toFloatArray())
+            if (size !in 2..256) return null
+            val expected = size * size * size * 3
+            val data = out ?: return null
+            if (write == expected) return CubeLut(size, data)
+            if (write == 0 && fallback.size == expected) return CubeLut(size, fallback.toFloatArray())
+            null
         }.getOrNull()
     }
 }
@@ -248,8 +298,16 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
     private var program = 0
     private var proxyTex = 0
     private var lutTex = 0
+    private var locProxy = -1
+    private var locLut = -1
+    private var locScale = -1
+    private var locExposureGain = -1
     private var proxyW = 0
     private var proxyH = 0
+    private var allocatedProxyW = 0
+    private var allocatedProxyH = 0
+    private var allocatedLutSize = 0
+    private var lutUploadBuffer: FloatBuffer? = null
     private var viewW = 0
     private var viewH = 0
     private var haveProxy = false
@@ -282,6 +340,9 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
         // pending slot from the last submission so onDrawFrame re-uploads.
         haveProxy = false
         haveLut = false
+        allocatedProxyW = 0
+        allocatedProxyH = 0
+        allocatedLutSize = 0
         pendingSubmission.restoreIfEmpty(lastSubmission)
         program = buildProgram(VERT, FRAG)
         if (program == 0) {
@@ -290,6 +351,10 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
             if (!reportedFail) { reportedFail = true; mainHandler.post(onUnavailable) }
             return
         }
+        locProxy = GLES30.glGetUniformLocation(program, "uProxy")
+        locLut = GLES30.glGetUniformLocation(program, "uLut")
+        locScale = GLES30.glGetUniformLocation(program, "uScale")
+        locExposureGain = GLES30.glGetUniformLocation(program, "uExposureGain")
         val tex = IntArray(2)
         GLES30.glGenTextures(2, tex, 0)
         proxyTex = tex[0]
@@ -322,10 +387,10 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
         GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, proxyTex)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uProxy"), 0)
+        GLES30.glUniform1i(locProxy, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, lutTex)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uLut"), 1)
+        GLES30.glUniform1i(locLut, 1)
         // Letterbox: fit the proxy's aspect into the surface (CLAMP bars stay black) so the
         // image is never stretched — matching the CPU ContentScale.Fit preview.
         var sx = 1f
@@ -335,8 +400,8 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
             val viewA = viewW.toFloat() / viewH
             if (viewA > imgA) sx = imgA / viewA else sy = viewA / imgA
         }
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uScale"), sx, sy)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uExposureGain"), gain)
+        GLES30.glUniform2f(locScale, sx, sy)
+        GLES30.glUniform1f(locExposureGain, gain)
         // Full-screen quad (triangle strip) from gl_VertexID — no VBO needed.
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
     }
@@ -348,15 +413,24 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
         // converts GL_FLOAT source to the half-float internal format on upload.
         val fb = snapshot.pixelsView().asFloatBuffer()
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, proxyTex)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
-        GLES30.glTexImage2D(
-            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB16F, proxyW, proxyH, 0,
-            GLES30.GL_RGB, GLES30.GL_FLOAT, fb,
-        )
+        if (proxyW == allocatedProxyW && proxyH == allocatedProxyH && haveProxy) {
+            GLES30.glTexSubImage2D(
+                GLES30.GL_TEXTURE_2D, 0, 0, 0, proxyW, proxyH,
+                GLES30.GL_RGB, GLES30.GL_FLOAT, fb,
+            )
+        } else {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB16F, proxyW, proxyH, 0,
+                GLES30.GL_RGB, GLES30.GL_FLOAT, fb,
+            )
+            allocatedProxyW = proxyW
+            allocatedProxyH = proxyH
+        }
         haveProxy = true
     }
 
@@ -366,20 +440,35 @@ private class LutRenderer(private val onUnavailable: () -> Unit) : GLSurfaceView
         // map LUT axes to (width=B, height=G, depth=R) and sample tex(b,g,r) below —
         // keeping the engine's ordering without a CPU re-shuffle.
         val n = lut.size
-        val fb: FloatBuffer = ByteBuffer.allocateDirect(lut.rgb.size * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
-        fb.put(lut.rgb); fb.position(0)
+        val cached = lutUploadBuffer
+        val fb = if (cached != null && cached.capacity() >= lut.rgb.size) {
+            cached.clear()
+            cached
+        } else {
+            ByteBuffer.allocateDirect(lut.rgb.size * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer().also { lutUploadBuffer = it }
+        }
+        fb.put(lut.rgb)
+        fb.flip()
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, lutTex)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
-        GLES30.glTexImage3D(
-            GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGB16F, n, n, n, 0,
-            GLES30.GL_RGB, GLES30.GL_FLOAT, fb,
-        )
+        if (n == allocatedLutSize && haveLut) {
+            GLES30.glTexSubImage3D(
+                GLES30.GL_TEXTURE_3D, 0, 0, 0, 0, n, n, n,
+                GLES30.GL_RGB, GLES30.GL_FLOAT, fb,
+            )
+        } else {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexImage3D(
+                GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGB16F, n, n, n, 0,
+                GLES30.GL_RGB, GLES30.GL_FLOAT, fb,
+            )
+            allocatedLutSize = n
+        }
         haveLut = true
     }
 

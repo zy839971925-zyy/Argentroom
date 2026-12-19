@@ -20,6 +20,8 @@ package com.argentroom.app.silverphase
 import com.argentroom.app.ui.StudioMenuAnchor
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LiquidToolbar
+import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.export.codexTextShimmer
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.HelpSpot
@@ -208,7 +210,13 @@ internal fun Density.phonePanelLimit(maximum: Float, room: Float): Float {
 }
 
 @Composable
-private fun ChangingStatus(line: String, reduce: Boolean, compact: Boolean, modifier: Modifier = Modifier) {
+private fun ChangingStatus(
+    line: String,
+    reduce: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    shimmer: Boolean = false,
+) {
     // C05: state changes (读取中 → 处理中 → 适屏预览) cross-fade instead of snapping.
     androidx.compose.animation.AnimatedContent(
         targetState = line,
@@ -227,11 +235,19 @@ private fun ChangingStatus(line: String, reduce: Boolean, compact: Boolean, modi
         },
         label = "spStatus",
     ) { text ->
-        if (text.isNotEmpty()) Text(
-            text, style = SpDesign.caption.copy(fontFeatureSettings = "tnum"),
-            color = SpStyle.secondaryText, maxLines = 1,
-            overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip,
-        )
+        if (text.isNotEmpty()) {
+            val shimmerMod = if (shimmer && !reduce) {
+                Modifier.codexTextShimmer(active = true, lightInk = true, runKey = "inline-export")
+            } else Modifier
+            Text(
+                text,
+                modifier = shimmerMod,
+                style = SpDesign.caption.copy(fontFeatureSettings = "tnum"),
+                color = if (shimmer) androidx.compose.ui.graphics.Color.White else SpStyle.secondaryText,
+                maxLines = 1,
+                overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip,
+            )
+        }
     }
 }
 
@@ -261,6 +277,7 @@ internal fun SpStatusOverlay(
     fileName: String?, pixelSize: String?, state: String?, modifier: Modifier = Modifier,
     /** Export progress 0…1 while an export runs (MobileOperation's accent ProgressView), else null. */
     progress: Float? = null,
+    shimmer: Boolean = false,
 ) {
     if (fileName == null && state == null && progress == null) return
     val reduce = LocalSpReduceMotion.current
@@ -291,7 +308,7 @@ internal fun SpStatusOverlay(
                 }
                 // Prioritise the live state if the pair is exceptionally long.
                 val line = listOfNotNull(state, dimensions).joinToString(" · ")
-                ChangingStatus(line, reduce, true, Modifier.widthIn(max = room))
+                ChangingStatus(line, reduce, true, Modifier.widthIn(max = room), shimmer = shimmer)
             }
             if (progress != null && progress.isFinite()) {
                 ExposureProgress(
@@ -311,7 +328,7 @@ internal fun SpStatusOverlay(
         }
         val fields = if (compact) listOfNotNull(state, dimensions, fileName) else listOfNotNull(dimensions, state)
         val line = fields.joinToString(" · ")
-        ChangingStatus(line, reduce, compact)
+        ChangingStatus(line, reduce, compact, shimmer = shimmer)
         // C05: a thin accent bar that glides with the export instead of only a ticking number.
         // Holds the last fraction (no state write in composition) so the bar fades out full.
         val held = remember { floatArrayOf(0f) }
@@ -508,39 +525,46 @@ internal fun SpPhoneEditorBody(
     }
 
     CompositionLocalProvider(LocalSpOverlay provides overlay, LocalSpReduceMotion provides reduceMotion) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(SpStyle.canvas)) {
+        // C05: height of the file-name / size / state lines under the top bar. The photo is
+        // fitted below them, so an open panel no longer pushes the picture up over the text.
+        val statusHeightPx = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        // Height after the real safe-area insets, toolbar and tabs. Independent of
+        // panel fraction, chart visibility, or the current file / progress text.
+        val workspacePx = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        StudioDockStack(
+            modifier = Modifier.fillMaxSize().background(SpStyle.canvas),
+            enabled = LocalStudioChrome.current.glass,
+            scene = {
+                val tabsZone = SpDesign.tabsHeight + SpDesign.gutter * 2
+                // Fit the photo inside the space left by the open editor panel.
+                Box(
+                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                        .windowInsetsPadding(SpTopInsets)
+                        .padding(top = SpDesign.hitSize + 8.dp + SpTopBreathing, bottom = tabsZone)
+                        .onSizeChanged { workspacePx.intValue = it.height }
+                        .layout { m, c ->
+                            val inset = panelGeometry?.let { gg ->
+                                val progress = if (reduceMotionNow()) if (panelMorph.isOpen) 1f else 0f else panelMorph.progress.value
+                                val toolsProgress = if (reduceMotionNow()) if (toolsMorph.isOpen) 1f else 0f else toolsMorph.progress.value
+                                maxOf(gg.canvasInset(gg.height(fraction), progress),
+                                    gg.canvasInset(gg.maxH, toolsProgress)) * chromeAlpha.value
+                            } ?: 0f
+                            val occupied = inset.roundToInt().coerceIn(0, c.maxHeight)
+                            val top = (statusHeightPx.intValue * chromeAlpha.value).roundToInt()
+                                .coerceIn(0, (c.maxHeight - occupied).coerceAtLeast(0))
+                            val pl = m.measure(c.copy(minHeight = 0, maxHeight = c.maxHeight - occupied - top))
+                            layout(c.maxWidth, c.maxHeight) { pl.place(0, top) }
+                        },
+                ) {
+                    CompositionLocalProvider(LocalSpPhoneCanvas provides true) { slots.canvas() }
+                }
+                slots.empty?.let { e -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { e() } }
+            },
+            overlay = {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val tabsZone = SpDesign.tabsHeight + SpDesign.gutter * 2
             val secondaryWidth = (maxWidth * .36f).coerceIn(96.dp, 136.dp)
             val captionFits = maxWidth >= 352.dp * density.fontScale.coerceAtLeast(1f)
-            // C05: height of the file-name / size / state lines under the top bar. The photo is
-            // fitted below them, so an open panel no longer pushes the picture up over the text.
-            val statusHeightPx = remember { androidx.compose.runtime.mutableIntStateOf(0) }
-            // Height after the real safe-area insets, toolbar and tabs. Independent of
-            // panel fraction, chart visibility, or the current file / progress text.
-            val workspacePx = remember { androidx.compose.runtime.mutableIntStateOf(0) }
-            // Fit the photo inside the space left by the open editor panel.
-            Box(
-                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                    .windowInsetsPadding(SpTopInsets)
-                    .padding(top = SpDesign.hitSize + 8.dp + SpTopBreathing, bottom = tabsZone)
-                    .onSizeChanged { workspacePx.intValue = it.height }
-                    .layout { m, c ->
-                        val inset = panelGeometry?.let { g ->
-                            val progress = if (reduceMotionNow()) if (panelMorph.isOpen) 1f else 0f else panelMorph.progress.value
-                            val toolsProgress = if (reduceMotionNow()) if (toolsMorph.isOpen) 1f else 0f else toolsMorph.progress.value
-                            maxOf(g.canvasInset(g.height(fraction), progress),
-                                g.canvasInset(g.maxH, toolsProgress)) * chromeAlpha.value
-                        } ?: 0f
-                        val occupied = inset.roundToInt().coerceIn(0, c.maxHeight)
-                        val top = (statusHeightPx.intValue * chromeAlpha.value).roundToInt()
-                            .coerceIn(0, (c.maxHeight - occupied).coerceAtLeast(0))
-                        val pl = m.measure(c.copy(minHeight = 0, maxHeight = c.maxHeight - occupied - top))
-                        layout(c.maxWidth, c.maxHeight) { pl.place(0, top) }
-                    },
-            ) {
-                CompositionLocalProvider(LocalSpPhoneCanvas provides true) { slots.canvas() }
-            }
-            slots.empty?.let { e -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { e() } }
             Column(Modifier.fillMaxSize().then(chrome)) {
                 SpEditorTopBar(
                     onBack = onBack, exportVisible = exportVisible, exportEnabled = exportEnabled, onExport = onExport,
@@ -740,6 +764,8 @@ internal fun SpPhoneEditorBody(
             }
             SpOverlayHost(overlay)
         }
+            },
+        )
     }
 }
 

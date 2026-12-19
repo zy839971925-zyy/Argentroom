@@ -71,7 +71,7 @@ internal fun LibraryFabMenu(
     )
     if (LocalStudioChrome.current.glass) {
         Box(
-            label.size(56.dp).background(colors.surface, CircleShape)
+            label.size(56.dp)
                 .liquidControl(press, selected = expanded, face = true).studioPressLight(press)
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = open),
             contentAlignment = Alignment.Center,

@@ -274,7 +274,7 @@ Find the debug APK in `app/build/outputs/apk/debug/`. Substitute `x86_64` for a 
 
 ### Source map
 
-- **[`:app`](app)** — Kotlin and Jetpack Compose coordinate capture, editing state, recipes and exports. [1.3.14](docs/releases/v1.3.14.md) uses Material 3 throughout. The developing tray animation affects only the UI.
+- **[`:app`](app)** — Kotlin and Jetpack Compose coordinate capture, editing state, recipes and exports. [1.4.0](docs/releases/v1.4.0.md) restores selectable Optical Glass and Material 3 with a decoupled capsule state machine, continuous background refraction, and Codex-style export shimmer. The developing tray animation affects only the UI.
 - **[`:lib:libraw`](lib/libraw/README.md)** — Decodes supported RAW files into linear ProPhoto RGB.
 - **[`spektra_jni.cpp`](engine/spektra-core/src/main/cpp/spektra_jni.cpp)** — Passes interleaved float32 RGB in direct buffers between Kotlin and C++, avoiding per-pixel JNI calls.
 - **[`:engine:spektra-core`](engine/spektra-core)** — Under `src/main/cpp/`, start with `runtime/stages` for orchestration, `model` for photographic maths, `kernels` for numeric primitives and `gpu` for Vulkan.

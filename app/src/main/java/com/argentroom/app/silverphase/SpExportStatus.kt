@@ -31,5 +31,5 @@ internal fun SpExportStatus(
         val label = stringResource(R.string.sp_state_exporting)
         if (progress > 0f) "$label " + rememberExportPercentFormat().runningExportLabel(progress) else label
     }
-    SpStatusOverlay(fileName, pixelSize, text, progress = progress)
+    SpStatusOverlay(fileName, pixelSize, text, progress = progress, shimmer = exporting)
 }

@@ -11,7 +11,6 @@
  */
 package com.argentroom.app.silverphase
 
-import com.argentroom.app.ui.liquidControl
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.*
@@ -20,6 +19,7 @@ import com.argentroom.app.R
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -184,26 +184,46 @@ internal fun SpProcessTabs(
             spring, stages.size, selectedIndex, pitch, scrollable, scroll = readScroll,
             repeatTap = true, choose = { currentSelect(stages[it]) },
         )
+        val useBackdrop = glass && hasStudioDockSource()
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Box(
             Modifier.fillMaxSize().then(input).elasticShell(dock),
         ) {
-            Box(Modifier.matchParentSize().spChromeSurface(radius = 28.dp))
+            Box(
+                Modifier.matchParentSize().then(
+                    if (useBackdrop) Modifier.studioDockBackdrop(
+                        focusX = { span ->
+                            (dock.left() + pitch * .5f - readScroll()).let { if (rtl) span - it else it }
+                        },
+                        pull = { dock.strain() },
+                        segmentPx = pitch,
+                        lift = { dock.lift() },
+                        stretch = { dock.stretch() },
+                    ) else Modifier.spChromeSurface(radius = 28.dp),
+                ),
+            )
             Row(
                 Modifier.fillMaxHeight().then(gestures).then(if (scrollable) Modifier else Modifier.fillMaxWidth())
                     .selectableGroup()
                     .studioLens(
-                        segment = segW, stretch = { dock.stretch() },
+                        segment = segW, refract = !useBackdrop, stretch = { dock.stretch() },
                         positionPx = { if (reduceMotion) pitch * (lensIndex ?: lastLens) else dock.left() },
                         opacity = { lensAlpha.value }, expansion = {
-                            if (!lensVisible) lensScale.value else 1f + .206f * dock.lift()
+                            if (!lensVisible) lensScale.value else 1f + .16f * dock.lift()
                         },
                         tension = { dock.strain() },
                     ),
             ) {
                 for ((index, s) in stages.withIndex()) {
-                    val press = remember { MutableInteractionSource() }
-                    val focused by press.collectIsFocusedAsState()
+                    val focusSource = remember { MutableInteractionSource() }
+                    val focused by focusSource.collectIsFocusedAsState()
                     val active = s == stage
+                    val isSlotPressed = enabled && spring.pressedSlot == index
+                    val slotPress by animateFloatAsState(
+                        if (isSlotPressed && !reduceMotion) 1f else 0f,
+                        if (reduceMotion) SpMotion.snap() else spring(dampingRatio = .72f, stiffness = 900f),
+                        label = "tabSlotPress",
+                    )
                     val highlighted = lensIndex == index
                     val follow = !reduceMotion && lensVisible
                     val color = if (follow) null else androidx.compose.animation.animateColorAsState(
@@ -224,7 +244,7 @@ internal fun SpProcessTabs(
                         Modifier.width(segW)
                             .selectable(
                                 selected = active, enabled = enabled, role = Role.Tab,
-                                interactionSource = press, indication = if (glass) null else LocalIndication.current,
+                                interactionSource = focusSource, indication = if (glass) null else LocalIndication.current,
                                 onClick = commit,
                             )
                             .semantics { contentDescription = spS(s.labelOnDesk(simple)) }
@@ -240,7 +260,7 @@ internal fun SpProcessTabs(
                                     true
                                 } else false
                             }
-                            .focusable(enabled, press)
+                            .focusable(enabled, focusSource)
                             .semantics {
                                 contentDescription = spS(s.labelOnDesk(simple))
                                 selected = active
@@ -252,24 +272,19 @@ internal fun SpProcessTabs(
                         target.fillMaxHeight()
                             .spControlId(if (s == SpStage.GEOMETRY) "ar_composition_tab" else null)
                             .spOriginOf({ onSegmentOrigin(s, it) }, radiusPx = with(density) { 24.dp.toPx() })
-                            .liquidControl(press, enabled)
                             .then(if (focused && !glass) Modifier.background(SpStyle.well, RoundedCornerShape(24.dp)) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
+                        // Strictly bind press feedback to the physically pressed slot, never to lens coverage.
+                        val pressScale = Modifier.graphicsLayer {
+                            val s = 1f - 0.055f * slotPress
+                            scaleX = s
+                            scaleY = s
+                        }
                         val icon: @Composable () -> Unit = {
                             if (glass) {
-                                SpGlyphIcon(s.glyph, Modifier.size(20.dp).graphicsLayer {
-                                    val amount = if (!follow) 0f else
-                                        dock.coverage(index, pitch) * (.035f + .115f * dock.lift())
-                                    scaleX = 1f + amount
-                                    scaleY = scaleX
-                                }) {
-                                    tabInk()
-                                }
-                            } else Icon(s.materialIcon, null, Modifier.size(22.dp).graphicsLayer {
-                                scaleX = 1f + .11f * dock.lift() * dock.coverage(index, pitch)
-                                scaleY = scaleX
-                            }, tint = tabInk())
+                                SpGlyphIcon(s.glyph, Modifier.size(20.dp)) { tabInk() }
+                            } else Icon(s.materialIcon, null, Modifier.size(22.dp), tint = tabInk())
                         }
                         val label: @Composable () -> Unit = {
                             BasicText(
@@ -278,12 +293,12 @@ internal fun SpProcessTabs(
                             )
                         }
                         if (inline) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(pressScale, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 icon()
                                 label()
                             }
                         } else {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(pressScale, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 icon()
                                 label()
                             }

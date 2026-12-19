@@ -80,7 +80,7 @@ internal data class SettingsUiState(
     val fastExportNoise: Boolean = false,
     val exactExport: Boolean = false,
     val exportFrame: FrameLook = FrameLook(),
-    val studioStyle: StudioStyle = StudioStyle.MATERIAL,
+    val studioStyle: StudioStyle = StudioStyle.GLASS,
     val darkroomAnimation: Boolean = true,
     val reduceTransparency: Boolean = false,
     val colourIntent: ColourIntent = ColourIntent.CLASSIC,

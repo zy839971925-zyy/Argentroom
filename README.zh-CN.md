@@ -235,7 +235,7 @@ cd Argentroom
 
 ### 源码导览
 
-- **[`:app`](app)** — Kotlin 与 Jetpack Compose 管理拍摄、编辑状态、配方和导出队列。[1.3.14](docs/releases/v1.3.14.md) 统一使用 Material 3，显影盘动画只影响界面。
+- **[`:app`](app)** — Kotlin 与 Jetpack Compose 管理拍摄、编辑状态、配方和导出队列。[1.4.0](docs/releases/v1.4.0.md) 恢复可选光学玻璃与 Material 3，重构解耦胶囊状态机、连续背景折射与 Codex 风格导出扫光；显影盘动画只影响界面。
 - **[`:lib:libraw`](lib/libraw/README.md)** — 将支持的 RAW 解码为线性 ProPhoto RGB。
 - **[`spektra_jni.cpp`](engine/spektra-core/src/main/cpp/spektra_jni.cpp)** — 通过直接 ByteBuffer 在 Kotlin 和 C++ 之间传递交错排列的 float32 RGB，避免逐像素 JNI 调用。
 - **[`:engine:spektra-core`](engine/spektra-core)** — 在 `src/main/cpp/` 下，`runtime/stages` 组织成像阶段，`model` 实现摄影模型，`kernels` 与 `gpu` 分别提供数值运算和 Vulkan 实现。

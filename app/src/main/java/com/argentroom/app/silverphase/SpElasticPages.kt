@@ -30,11 +30,22 @@ import kotlin.math.min
 /** Separate identity even when two consecutive releases have identical coordinates. */
 internal class DockRelease(val sample: PullSample)
 
-/** Only the hovered slot invalidates composition. The moving droplet, its
- * tension and its position invalidate draw, never the photo, list or camera. */
+/**
+ * Decoupled interaction telemetry for a segmented glass capsule:
+ *  - [pressedSlot]: exact physical slot under the finger before drag starts (ONLY this slot bounces).
+ *  - [page]: hovered/dragged target slot for readout & color crossfade.
+ *  - [visualLeftPx]: updated by the motion loop so a new drag starts from the actually painted position.
+ *  - [sample]: live drag sample read only in draw/frame phases (never forces slot recomposition).
+ */
 @Stable
 internal class PageSpring {
     var page by mutableStateOf<Int?>(null)
+        private set
+    var pressedSlot by mutableStateOf<Int?>(null)
+        private set
+    var isDragging by mutableStateOf(false)
+        private set
+    var active by mutableStateOf(false)
         private set
     private var sample by mutableStateOf<PullSample?>(null)
     var landing by mutableStateOf<DockRelease?>(null)
@@ -43,16 +54,31 @@ internal class PageSpring {
         private set
     var badge by mutableStateOf(false)
         private set
+    /** Painted reading-order left edge (px), kept outside SnapshotState to avoid invalidations. */
+    var visualLeftPx: Float = Float.NaN
     internal var anchor: LayoutCoordinates? = null
 
     fun tension(): Offset = sample?.tension ?: Offset.Zero
     fun read() = sample
 
-    fun show(value: PullSample?) {
-        if (value == null) sample?.takeIf { it.leftPx != null }?.let { landing = DockRelease(it) }
-        aim = value?.aimPx
-        badge = value?.badge == true
-        page = value?.page
+    fun show(value: PullSample?, pressed: Int? = if (value == null) null else pressedSlot, dragging: Boolean = false) {
+        if (value == null) {
+            sample?.takeIf { it.leftPx != null }?.let { landing = DockRelease(it) }
+            active = false
+            pressedSlot = null
+            isDragging = false
+            aim = null
+            badge = false
+            page = null
+            sample = null
+            return
+        }
+        active = true
+        pressedSlot = pressed
+        isDragging = dragging
+        aim = value.aimPx
+        badge = value.badge
+        page = value.page
         sample = value
     }
 }

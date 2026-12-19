@@ -198,21 +198,23 @@ internal fun rememberDevelopTray(source: Bitmap?): DevelopTray? {
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 internal fun DevelopTrayImage(tray: DevelopTray, modifier: Modifier = Modifier) {
-    val fraction = ExportWorkRuntime.progress.collectAsStateWithLifecycle()
-    var elapsed by remember(tray) { mutableFloatStateOf(0f) }
-    var meter by remember(tray) { mutableFloatStateOf(activeExportFraction(fraction.value)) }
+    // Sample ExportWorkRuntime.progress.value inside the frame loop instead of collecting
+    // in composition, eliminating per-tick recomposition of the shader host.
+    val elapsed = remember(tray) { mutableFloatStateOf(0f) }
+    val meter = remember(tray) { mutableFloatStateOf(activeExportFraction(ExportWorkRuntime.progress.value)) }
     LaunchedEffect(tray) {
         val start = withFrameNanos { it }
         while (true) {
             // Await the next vsync only after the timer. No 120 Hz busy loop.
-            delay(trayFrameDelayMs(elapsed))
+            delay(trayFrameDelayMs(elapsed.floatValue))
             withFrameNanos {
                 val next = (it - start) / 1_000_000_000f
                 // Smooth the slit at tray cadence. Engine ticks never request
                 // extra shader frames, and the slit cannot lead the real meter.
-                val response = 1f - exp(-12f * (next - elapsed).coerceAtLeast(0f))
-                meter += (activeExportFraction(fraction.value) - meter) * response
-                elapsed = next
+                val response = 1f - exp(-12f * (next - elapsed.floatValue).coerceAtLeast(0f))
+                val target = activeExportFraction(ExportWorkRuntime.progress.value)
+                meter.floatValue += (target - meter.floatValue) * response
+                elapsed.floatValue = next
             }
         }
     }
@@ -235,11 +237,12 @@ internal fun DevelopTrayImage(tray: DevelopTray, modifier: Modifier = Modifier) 
                 .graphicsLayer { scaleX = fit / pixels; scaleY = fit / pixels }
                 .graphicsLayer {
                     if (size.width < 1f || size.height < 1f) return@graphicsLayer
-                    val t = elapsed
+                    val t = elapsed.floatValue
+                    val m = meter.floatValue
                     tray.shader.setFloatUniform("size", size.width, size.height)
-                    val level = if (tray.wetPrint) wetPrintLevel(t, meter) else developLevel(t, meter)
+                    val level = if (tray.wetPrint) wetPrintLevel(t, m) else developLevel(t, m)
                     tray.shader.setFloatUniform("develop", level)
-                    if (tray.wetPrint) tray.shader.setFloatUniform("meter", meter)
+                    if (tray.wetPrint) tray.shader.setFloatUniform("meter", m)
                     else tray.shader.setFloatUniform("shutter", shutterPhase(t))
                     tray.shader.setFloatUniform("time", t)
                     renderEffect = RenderEffect.createRuntimeShaderEffect(tray.shader, "image")

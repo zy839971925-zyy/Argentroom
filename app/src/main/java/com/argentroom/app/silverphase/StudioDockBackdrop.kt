@@ -1,4 +1,4 @@
-/* Argentroom — region-limited refraction of Compose content BEHIND a dock. SPDX-License-Identifier: GPL-3.0-only */
+/* Argentroom — region-limited continuous refraction of Compose content BEHIND a dock. SPDX-License-Identifier: GPL-3.0-only */
 package com.argentroom.app.silverphase
 
 import android.graphics.RenderEffect
@@ -43,6 +43,9 @@ private class StudioDockSource(val scene: GraphicsLayer) {
 
 private val LocalStudioDockSource = staticCompositionLocalOf<StudioDockSource?> { null }
 
+@Composable
+internal fun hasStudioDockSource(): Boolean = LocalStudioDockSource.current != null
+
 /**
  * Only enclose paintable Compose content, with a separate sibling overlay above it. This does
  * not take a screenshot, sample AndroidView/SurfaceView, use an image copy, or allocate a
@@ -85,7 +88,11 @@ internal fun StudioDockStack(
     }
 }
 
-/** Draws the actual backdrop first. Foreground labels are always direct and never refracted. */
+/**
+ * Draws the live refracted backdrop first. Foreground labels are always direct and never refracted.
+ * Holding or dragging intensifies natural position-dependent convex dome refraction and subtle
+ * magnification with ZERO bright white edge highlight.
+ */
 @Composable
 internal fun Modifier.studioDockBackdrop(
     focusX: (Float) -> Float,
@@ -107,16 +114,17 @@ internal fun Modifier.studioDockBackdrop(
     return then(remember(chrome, source, palette, segmentPx) {
         Modifier.onGloballyPositioned { origin.value = it.positionInRoot() }.drawWithCache {
             val px = 1.dp.toPx()
-            val bounds = DockSample.fitting(size.width.roundToInt(), size.height.roundToInt(), px * 3f)
+            val bounds = DockSample.fitting(size.width.roundToInt(), size.height.roundToInt(), px * 12f)
             val opt = if (source != null && bounds != null && Build.VERSION.SDK_INT >= 33 && chrome.refract)
                 runCatching { StudioDockEffect(bounds, px, segmentPx, palette.light) }.getOrNull() else null
             val clipped = if (opt != null) obtainGraphicsLayer().also { it.clip = true } else null
             val margin = bounds?.pad?.toFloat() ?: 0f
             val rect = bounds?.let { IntSize(it.extentX, it.extentY) }
             val foundation = palette.base
-            val fallback = if (opaque) palette.solid else foundation.copy(alpha = .965f)
+            val fallback = if (opaque) palette.solid else foundation.copy(alpha = .88f)
             val radius = CornerRadius(size.minDimension * .5f)
-            val border = Stroke(px * if (opaque) 1f else .75f)
+            val border = Stroke(px * if (opaque) 1f else .6f)
+            val calmHairline = palette.outline.copy(alpha = if (palette.light) .14f else .16f)
             onDrawWithContent {
                 val src = source?.origin?.value
                 val dst = origin.value
@@ -126,14 +134,21 @@ internal fun Modifier.studioDockBackdrop(
                     drawContext.canvas.nativeCanvas.isHardwareAccelerated
                 ) {
                     val tension = force.value()
+                    val currentLift = rise.value()
                     val scale = dockLensScale(
-                        segmentPx - 6f * px, px, 1f + .195f * rise.value(), tension, wobble.value(),
+                        segmentPx - 6f * px, px, 1f + .16f * currentLift, tension, wobble.value(),
                     )
                     val input = DockDragOptics.from(
-                        focus.value(size.width), size.width, tension.x, tension.y, scale.x, scale.y,
+                        focusPx = focus.value(size.width),
+                        width = size.width,
+                        x = tension.x,
+                        y = tension.y,
+                        scaleX = scale.x,
+                        scaleY = scale.y,
+                        lift = currentLift,
                     )
                     // Some vendor drivers reject particular RuntimeShader uniforms or filter nodes.
-                    // Fall back and stop retrying until the cache is rebuilt at a new size.
+                    // Fall back cleanly until the cache is rebuilt at a new size.
                     val effect = opt.update(input)
                     if (effect != null) {
                         val shift = src - dst + Offset(margin, margin)
@@ -148,9 +163,8 @@ internal fun Modifier.studioDockBackdrop(
                 }
                 if (!sampled) {
                     drawRoundRect(fallback, cornerRadius = radius)
-                    if (!opaque) drawRoundRect(palette.sheen, cornerRadius = radius)
                     if (opaque) drawRoundRect(palette.outline, cornerRadius = radius, style = border)
-                    else drawRoundRect(palette.edge, cornerRadius = radius, style = border)
+                    else drawRoundRect(calmHairline, cornerRadius = radius, style = border)
                 }
                 drawContent()
             }
@@ -174,10 +188,11 @@ private class StudioDockEffect(sample: DockSample, density: Float, pitch: Float,
     fun update(input: DockDragOptics): androidx.compose.ui.graphics.RenderEffect? {
         if (failed || input == last) return effect
         last = input
-        // The filter captures a snapshot of uniforms. Rebind only for changed, quantized motion.
+        // Rebind only for changed motion; stationary frames reuse the exact RenderEffect.
         effect = runCatching {
             shader.setFloatUniform("contact", input.focus, input.stretchX, input.stretchY)
-            shader.setFloatUniform("lensScale", input.widthBin / 128f, input.heightBin / 128f)
+            shader.setFloatUniform("lensScale", input.scaleX, input.scaleY)
+            shader.setFloatUniform("lift", input.lift)
             RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
         }.getOrElse {
             failed = true
@@ -187,7 +202,16 @@ private class StudioDockEffect(sample: DockSample, density: Float, pitch: Float,
     }
 }
 
-/** No photographic data baked in. 'scene' must be the sibling content behind the real dock. */
+/**
+ * Physical two-surface optical refraction shader:
+ *  1. Outer dock stadium: gentle micro-diffused live background with a smooth rounded bevel
+ *     and a calm translucent tint that keeps icons/labels crisp on both bright and dark photos.
+ *  2. Inner moving convex capsule lens: position-dependent spherical-cap refraction normal,
+ *     continuous Snell-like ray bending, subtle magnification (stronger when held/dragged),
+ *     and restrained radial dispersion on the curved dome shoulder.
+ *
+ * Intentionally emits NO bright white specular rim/edge highlight on hold.
+ */
 internal const val STUDIO_DOCK_OPTICS = """
 uniform shader scene;
 uniform float2 extent;
@@ -195,8 +219,22 @@ uniform float margin;
 uniform float density;
 uniform float3 contact;
 uniform float2 lensScale;
+uniform float lift;
 uniform float pitch;
 uniform float day;
+
+half3 sampleSoft(float2 uv, float spread, float2 lo, float2 hi) {
+    half3 c = scene.eval(clamp(uv, lo, hi)).rgb * half(0.36);
+    float2 o1 = float2( spread,  spread * 0.5);
+    float2 o2 = float2(-spread, -spread * 0.5);
+    float2 o3 = float2(-spread * 0.5,  spread);
+    float2 o4 = float2( spread * 0.5, -spread);
+    c += scene.eval(clamp(uv + o1, lo, hi)).rgb * half(0.16);
+    c += scene.eval(clamp(uv + o2, lo, hi)).rgb * half(0.16);
+    c += scene.eval(clamp(uv + o3, lo, hi)).rgb * half(0.16);
+    c += scene.eval(clamp(uv + o4, lo, hi)).rgb * half(0.16);
+    return c;
+}
 
 half4 main(float2 p) {
     float2 u = p - float2(margin);
@@ -209,43 +247,73 @@ half4 main(float2 p) {
     if (inset < -0.6) return half4(0);
     float2 n = o / max(0.001, dist);
 
-    // A round bevel has zero slope at the face. All channels share one
-    // ray so bright thumbnail seams cannot fringe at the rim.
-    float width = max(1.0, min(7.0 * density, radius * 0.37));
-    float t = clamp(1.0 - inset / width, 0.0, 1.0);
-    float bevel = 1.0 - sqrt(max(0.0, 1.0 - 0.94 * t * t));
-    float2 ray = -n * (0.89 * width * bevel);
+    float2 uvMin = float2(1.0);
+    float2 uvMax = extent + float2(2.0 * margin - 1.0);
 
-    // A second, moving convex surface inside the dock. No label pixels
-    // enter this pass. Both sides of the inner shoulder taper continuously.
+    // Outer stadium bevel: smooth normal bending near the perimeter only.
+    float bevelWidth = max(1.0, min(9.0 * density, radius * 0.42));
+    float t = clamp(1.0 - inset / bevelWidth, 0.0, 1.0);
+    float bevelCurve = 1.0 - sqrt(max(0.0, 1.0 - 0.90 * t * t));
+    float2 outerRay = -n * (1.05 * bevelWidth * bevelCurve);
+
+    // Inner moving convex capsule lens centered continuously at contact.x.
     float2 pull = contact.yz;
-    float2 lensCenter = float2(contact.x * extent.x, halfBox.y + 1.28 * density * pull.y);
-    float2 local = (u - lensCenter) / max(lensScale, float2(0.7));
-    float r = max(1.0, radius - 4.0 * density);
-    float span = max(0.0, pitch * 0.5 - 3.0 * density - r);
-    local.x -= clamp(local.x, -span, span);
-    float len = length(local);
-    float inside = r - len;
-    float lobe = smoothstep(-density, 3.0 * density, inside)
-        * (1.0 - smoothstep(3.0 * density, max(4.0 * density, r), inside));
-    ray += (local / max(1.0, len) * 2.35 - pull * 1.4) * density * lobe;
-    float2 uv = clamp(p + ray, float2(1.0), extent + float2(2.0 * margin - 1.0));
-    half3 sceneColor = scene.eval(uv).rgb;
-    half3 base = mix(half3(0.084, 0.092, 0.106), half3(0.975, 0.981, 0.995), half(day));
-    // Protect label contrast on both a snow field and a black frame.
-    // Suppress text and grid seams through the face. Clear glass is
-    // confined to a narrow shoulder, outside both icon and label boxes.
-    float shoulder = smoothstep(0.16, 0.95, t);
-    float transmission = 0.052 + 0.31 * shoulder + 0.042 * lobe;
+    float hold = clamp(lift, 0.0, 1.25);
+    float2 lensCenter = float2(contact.x * extent.x, halfBox.y + 1.1 * density * pull.y);
+    float2 safeScale = max(lensScale, float2(0.7));
+    float2 local = (u - lensCenter) / safeScale;
+    float r = max(2.0, radius - 3.5 * density);
+    float span = max(0.0, pitch * 0.5 - 2.5 * density - r);
+    float2 rel = float2(local.x - clamp(local.x, -span, span), local.y);
+    float len = length(rel);
+    float dNorm = clamp(len / r, 0.0, 1.0);
+    float insideMask = 1.0 - smoothstep(0.86, 1.0, dNorm);
+
+    // Analytical spherical-cap dome profile h = sqrt(1 - d^2) and slope gradient.
+    float domeH = sqrt(max(0.0, 1.0 - dNorm * dNorm));
+    float rimSlope = dNorm / max(0.24, domeH);
+    float2 lensNormal = rel / max(0.5, len);
+    float bendStrength = (2.8 + 4.4 * hold) * density;
+    float2 refractRay = -lensNormal * (rimSlope * bendStrength * insideMask);
+    // Gentle convex magnification centered on the lens (stronger while held/dragged).
+    float mag = (0.045 + 0.045 * hold) * insideMask;
+    float2 magShift = -local * mag;
+    float2 totalRay = outerRay + refractRay + magShift - pull * (1.25 * density * insideMask);
+
+    float2 sampleUv = p + totalRay;
+    float disperse = (0.18 + 0.42 * hold) * density * rimSlope * insideMask * (1.0 - smoothstep(0.95, 1.0, dNorm));
+    half3 refracted;
+    if (disperse > 0.08) {
+        float2 shift = lensNormal * disperse;
+        half rCh = scene.eval(clamp(sampleUv + shift, uvMin, uvMax)).r;
+        half gCh = scene.eval(clamp(sampleUv, uvMin, uvMax)).g;
+        half bCh = scene.eval(clamp(sampleUv - shift, uvMin, uvMax)).b;
+        refracted = half3(rCh, gCh, bCh);
+    } else {
+        refracted = scene.eval(clamp(sampleUv, uvMin, uvMax)).rgb;
+    }
+
+    // Outer frosted body micro-diffusion keeps busy grids calm without hiding the refracted lens.
+    float frostSpread = (1.65 - 1.15 * insideMask) * density;
+    half3 frosted = sampleSoft(p + outerRay, frostSpread, uvMin, uvMax);
+    half3 sceneColor = mix(frosted, refracted, half(clamp(0.25 + 0.75 * insideMask, 0.0, 1.0)));
+
+    half3 base = mix(half3(0.082, 0.086, 0.098), half3(0.955, 0.962, 0.978), half(day));
+    // Higher clarity inside the moving refractive dome, especially while held/dragged.
+    float bodyTrans = 0.24 + 0.14 * smoothstep(0.2, 0.95, t);
+    float lensTrans = (0.48 + 0.26 * hold) * insideMask;
+    float transmission = clamp(max(bodyTrans, lensTrans), 0.22, 0.78);
     half3 color = mix(base, sceneColor, half(transmission));
-    float2 light = normalize(float2(-0.54, -0.84) + 0.19 * pull);
-    float facing = dot(n, light);
-    float glint = pow(max(0.0, facing), 6.0) + 0.60 * pow(max(0.0, -facing), 8.0);
-    float line = 1.0 - smoothstep(0.0, max(1.0, 0.76 * density), inset);
-    float shade = (1.0 - glint) * (0.045 * t + (0.08 + 0.12 * day) * line);
-    color *= half(1.0 - shade);
-    float shine = glint * (0.38 * line + 0.074 * t * t) + 0.034 * lobe;
-    color = mix(color, half3(1.0), half(shine));
+
+    // Very faint optical depth shading inside the lens edge — NO bright white rim highlight.
+    float edgeLine = 1.0 - smoothstep(0.0, max(1.0, 0.85 * density), inset);
+    float depthShade = (0.045 + 0.04 * day) * edgeLine + 0.035 * (1.0 - domeH) * insideMask * (1.0 - day);
+    color *= half(1.0 - depthShade);
+
+    // Subtle interior tint shift inside the held lens to preserve label readability without glare.
+    half lensTint = half(insideMask * (0.04 + 0.035 * hold));
+    color = mix(color, mix(half3(0.14, 0.145, 0.16), half3(1.0), half(day)), lensTint);
+
     return half4(color, 1.0) * half(smoothstep(-0.6, 0.6, inset));
 }
 """

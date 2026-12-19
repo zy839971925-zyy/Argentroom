@@ -1,20 +1,19 @@
-/* Argentroom for Android — presentation of reported export stages. GPLv3. */
+/* Argentroom for Android — presentation of reported export stages with Codex-style glyph shimmer. GPLv3. */
 package com.argentroom.app.export
 
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -43,11 +42,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argentroom.app.R
-import com.argentroom.app.ui.SpektraBrand
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.spControlId
+import com.argentroom.app.ui.SpektraBrand
 import java.text.BreakIterator
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.tan
+
+/** Cycle duration (ms) for one luminous sweep across the export caption. */
+internal const val CODEX_SHIMMER_CYCLE_MS = 1750L
+
+/** Pure shimmer phase helper (0..1 monotonic wrap) for deterministic tests. */
+internal fun codexShimmerPhase(elapsedNanos: Long, cycleMs: Long = CODEX_SHIMMER_CYCLE_MS): Float {
+    if (elapsedNanos <= 0L || cycleMs <= 0L) return 0f
+    val periodNanos = cycleMs * 1_000_000L
+    val mod = elapsedNanos % periodNanos
+    return (mod.toDouble() / periodNanos.toDouble()).toFloat().coerceIn(0f, 1f)
+}
 
 /** Called in local status slots only. A finished/new job must not dress the old one. */
 @Composable
@@ -75,8 +86,78 @@ private fun characterEnds(value: String): List<Int> {
     }
 }
 
-/** Only the real job and stage reset the carriage. The light keeps travelling
- * across unchanged text and never restarts when the progress meter ticks. */
+private fun lerpColor(a: Color, b: Color, t: Float): Color = androidx.compose.ui.graphics.lerp(a, b, t)
+
+/**
+ * Reusable Codex-style angled glyph shimmer synced to a caller's active lifecycle.
+ * Renders the wrapped text at full alpha into an offscreen mask and composites a
+ * smooth 7-stop Gaussian highlight band with [BlendMode.SrcIn]. Zero per-frame list
+ * allocations; respects RTL and stops cleanly when [active] becomes false.
+ */
+@Composable
+internal fun Modifier.codexTextShimmer(
+    active: Boolean,
+    lightInk: Boolean,
+    runKey: Any? = Unit,
+    cycleMs: Long = CODEX_SHIMMER_CYCLE_MS,
+): Modifier {
+    val reduce = LocalSpReduceMotion.current
+    val running = active && !reduce
+    if (!running) return this
+    val phase = remember(runKey) { mutableFloatStateOf(0f) }
+    LaunchedEffect(runKey, running, cycleMs) {
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                phase.floatValue = codexShimmerPhase(now - start, cycleMs)
+            }
+        }
+    }
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val base = if (lightInk) SpektraBrand.proofBaseDark else SpektraBrand.proofBaseLight
+            val shoulder = if (lightInk) SpektraBrand.proofShoulderDark else SpektraBrand.proofShoulderLight
+            val peak = if (lightInk) SpektraBrand.proofPeakDark else SpektraBrand.proofPeakLight
+            val softShoulder = lerpColor(base, shoulder, 0.45f)
+            val brightShoulder = lerpColor(shoulder, peak, 0.62f)
+            val colorStops = listOf(base, softShoulder, shoulder, brightShoulder, peak, brightShoulder, shoulder, softShoulder, base)
+            val halfSpan = (size.width * 0.34f).coerceIn(28.dp.toPx(), 108.dp.toPx())
+            val slant = size.height * tan(Math.toRadians(18.0)).toFloat()
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            val stops = Array(colorStops.size) { 0f to colorStops[it] }
+            stops[0] = 0f to colorStops[0]
+            stops[1] = 0.14f to colorStops[1]
+            stops[2] = 0.28f to colorStops[2]
+            stops[3] = 0.41f to colorStops[3]
+            stops[4] = 0.50f to colorStops[4]
+            stops[5] = 0.59f to colorStops[5]
+            stops[6] = 0.72f to colorStops[6]
+            stops[7] = 0.86f to colorStops[7]
+            stops[8] = 1f to colorStops[8]
+            onDrawWithContent {
+                drawContent()
+                val t = if (rtl) 1f - phase.floatValue else phase.floatValue
+                val travelStart = -halfSpan - slant
+                val travelEnd = size.width + halfSpan + slant
+                val centerX = travelStart + (travelEnd - travelStart) * t
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colorStops = stops,
+                        start = Offset(centerX - halfSpan, size.height),
+                        end = Offset(centerX + halfSpan, 0f),
+                    ),
+                    blendMode = BlendMode.SrcIn,
+                )
+            }
+        }
+}
+
+/**
+ * Only the real job and stage reset the typewriter carriage. The Codex shimmer light
+ * runs continuously across the entire export lifecycle and never resets when the stage
+ * text updates or the progress meter ticks.
+ */
 @Composable
 internal fun ExportStageSignal(
     runId: Long?,
@@ -89,54 +170,81 @@ internal fun ExportStageSignal(
     val label = exportStageLabel(runId, stages)
     val current = stringResource(label)
     val type = style.copy(
-        fontFamily = ProofFace, fontWeight = FontWeight.Bold,
-        letterSpacing = .046.em, fontFeatureSettings = "kern 0, liga 0",
+        fontFamily = ProofFace,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = .046.em,
+        fontFeatureSettings = "kern 0, liga 0",
     )
     val base = modifier.spControlId("ar_export_real_stage").clearAndSetSemantics {
         text = AnnotatedString(current)
         liveRegion = LiveRegionMode.Polite
     }.padding(vertical = 4.dp)
-    if (current.isEmpty() || LocalSpReduceMotion.current || runId == null ||
-        label == R.string.export_stage_cancelling
-    ) {
+
+    val shimmerActive = current.isNotEmpty() && !LocalSpReduceMotion.current &&
+        runId != null && label != R.string.export_stage_cancelling
+    if (!shimmerActive) {
         Text(current, base, color, style = type, textAlign = textAlign)
         return
     }
 
     val ends = remember(current) { characterEnds(current) }
     val count = ends.size
-    // A short stage must never delay the next message. Fast finalization
-    // and the initial indeterminate state are immediately readable.
     val typeIn = label == R.string.export_stage_simulate || label == R.string.export_stage_decode ||
         label == R.string.export_stage_encode || label == R.string.export_stage_source
     val carriage = remember(runId, current) { Animatable(if (typeIn) 0f else 1f) }
     LaunchedEffect(carriage) {
         if (typeIn) carriage.animateTo(
-            1f, tween((count * 92).coerceIn(240, 980), easing = LinearEasing),
+            1f, tween((count * 84).coerceIn(220, 900), easing = LinearEasing),
         )
     }
-    val phase = rememberInfiniteTransition(label = "proofLight").animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2980, easing = LinearEasing)),
-        label = "inkSweep",
-    )
+
+    // Key shimmer clock solely on runId so stage transitions keep the light sweep continuous.
+    val phase = remember(runId) { mutableFloatStateOf(0f) }
+    LaunchedEffect(runId, shimmerActive) {
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                phase.floatValue = codexShimmerPhase(now - start, CODEX_SHIMMER_CYCLE_MS)
+            }
+        }
+    }
+
     val layout = remember(current) { mutableStateOf<TextLayoutResult?>(null) }
     val lightInk = color.luminance() > .45f
-    val beam = if (lightInk) SpektraBrand.proofLight else SpektraBrand.proofShadow
-    val baseInk = color.copy(alpha = color.alpha * if (lightInk) .77f else .94f)
+    // Render glyphs at full alpha so SrcIn yields a crisp, luminous antialiased highlight mask.
+    val maskColor = color.copy(alpha = 1f)
     Text(
-        text = current, color = baseInk, style = type, textAlign = textAlign,
+        text = current,
+        color = maskColor,
+        style = type,
+        textAlign = textAlign,
         onTextLayout = { layout.value = it },
         modifier = base
-            // SrcAtop is confined to the glyphs, including during the first
-            // few key strikes. No translucent rectangle behind the caption.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
                 val result = layout.value
                 var lastEnd = -1
                 var mask = Path()
-                val radius = (size.width * .31f).coerceIn(22.dp.toPx(), 86.dp.toPx())
+                val baseInk = if (lightInk) SpektraBrand.proofBaseDark else SpektraBrand.proofBaseLight
+                val shoulder = if (lightInk) SpektraBrand.proofShoulderDark else SpektraBrand.proofShoulderLight
+                val peak = if (lightInk) SpektraBrand.proofPeakDark else SpektraBrand.proofPeakLight
+                val softShoulder = lerpColor(baseInk, shoulder, 0.45f)
+                val brightShoulder = lerpColor(shoulder, peak, 0.62f)
+                val stops = arrayOf(
+                    0f to baseInk,
+                    0.14f to softShoulder,
+                    0.28f to shoulder,
+                    0.41f to brightShoulder,
+                    0.50f to peak,
+                    0.59f to brightShoulder,
+                    0.72f to shoulder,
+                    0.86f to softShoulder,
+                    1f to baseInk,
+                )
+                val halfSpan = (size.width * 0.34f).coerceIn(28.dp.toPx(), 108.dp.toPx())
+                val slant = size.height * tan(Math.toRadians(18.0)).toFloat()
                 val rtl = layoutDirection == LayoutDirection.Rtl
+                val caretWidth = 1.4.dp.toPx()
                 onDrawWithContent {
                     val time = carriage.value
                     val index = ((time * count).toInt() + 1).coerceAtMost(count)
@@ -150,21 +258,25 @@ internal fun ExportStageSignal(
                         val caret = result.getCursorRect(end)
                         val x = caret.left.coerceIn(1f, (size.width - 1f).coerceAtLeast(1f))
                         drawLine(
-                            beam, Offset(x, caret.top + caret.height * .16f),
-                            Offset(x, caret.bottom - caret.height * .12f), 1.25.dp.toPx(),
+                            peak,
+                            Offset(x, caret.top + caret.height * .16f),
+                            Offset(x, caret.bottom - caret.height * .12f),
+                            caretWidth,
                             alpha = ((1f - time) * 8f).coerceIn(0f, 1f),
                         )
                     } else drawContent()
-                    val t = if (rtl) 1f - phase.value else phase.value
-                    val x = (size.width + 2 * radius) * t - radius
-                    val clear = beam.copy(alpha = 0f)
+
+                    val t = if (rtl) 1f - phase.floatValue else phase.floatValue
+                    val travelStart = -halfSpan - slant
+                    val travelEnd = size.width + halfSpan + slant
+                    val centerX = travelStart + (travelEnd - travelStart) * t
                     drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to clear, .26f to beam.copy(alpha = .3f), .5f to beam,
-                            .74f to beam.copy(alpha = .3f), 1f to clear,
-                            startX = x - radius, endX = x + radius,
+                        brush = Brush.linearGradient(
+                            colorStops = stops,
+                            start = Offset(centerX - halfSpan, size.height),
+                            end = Offset(centerX + halfSpan, 0f),
                         ),
-                        blendMode = BlendMode.SrcAtop,
+                        blendMode = BlendMode.SrcIn,
                     )
                 }
             },

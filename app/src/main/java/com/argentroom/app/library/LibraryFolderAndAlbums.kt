@@ -481,12 +481,12 @@ internal fun LibraryFolderAndAlbums(
             overlay = {
                 if (floatingDock) {
                     val surface = MaterialTheme.colorScheme.surface
-                    // Quiet the grid only in the last few rows. Keep a transparent
-                    // hit path between the buttons and the rest of the scene.
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(112.dp + dockClearance)
+                    // Quiet the grid softly so thumbnails remain visible and refract naturally
+                    // through the floating glass dock without sacrificing label readability.
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp + dockClearance)
                         .background(Brush.verticalGradient(
-                            0f to surface.copy(alpha = 0f), .48f to surface.copy(alpha = .38f),
-                            1f to surface.copy(alpha = .90f),
+                            0f to surface.copy(alpha = 0f), .52f to surface.copy(alpha = .22f),
+                            1f to surface.copy(alpha = .68f),
                         )))
                     Row(
                         Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)

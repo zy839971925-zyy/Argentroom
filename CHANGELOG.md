@@ -1,5 +1,25 @@
 # Changelog
 
+## Argentroom v1.4.0 (versionCode 39)
+
+- **Glass capsule state machine & hit-testing overhaul (`GlassCapsuleState.kt`, `SpElasticPages.kt`, `SpGlassDock.kt`, `SpOptionRail.kt`, `SpProcessTabs.kt`).**
+  - Fixed the cross-slot bounce defect (tapping Right while Left was selected previously bounced Left because slot scale read `dock.lift() * dock.coverage(index)` while `dock.left()` was still at slot 0, and fixed rails mounted competing pointer recognizers). Per-slot press bounce is now strictly bound to `PageSpring.pressedSlot`, and fixed rails use a single-owner `dockInput` recognizer with keyboard/TalkBack semantics.
+  - Removed `selected` from `pointerInput` keys so rapid clicks and mid-flight switches never cancel active gesture coroutines.
+  - Fixed hold/drag jitter by replacing the V-shaped `abs(p.x - start.x)` grip cusp with monotonic C1 travel decay (`monotonicGripFactor`), anchoring drag start to the actually painted lens position, deadzoning stationary micro-jitter (`smoothVelocityStrain`), keeping persistent `Animatable`s across releases, and increasing `DockDragOptics` pull/scale/lift precision.
+- **Glare-free continuous background refraction (`StudioDockBackdrop.kt`, `StudioDockOpticsPolicy.kt`, `ControlLens.kt`, `SpEditorChrome.kt`).**
+  - Removed bright white specular edge highlights and rim strokes on hold across both AGSL shaders and vector fallbacks.
+  - Upgraded `STUDIO_DOCK_OPTICS` to a two-surface physical optical shader with 12 dp overscan, micro-diffused frosted outer body, and a moving convex dome lens with continuous Snell-like normal refraction, subtle magnification, and delicate shoulder dispersion.
+  - Wrapped the compact phone editor canvas in `StudioDockStack` so `SpProcessTabs` refracts the live editor backdrop when Optical Glass is active.
+- **Codex-style export text shimmer restored (`ExportStageUi.kt`, `SpExportStatus.kt`, `SpEditorChrome.kt`, `Theme.kt`).**
+  - Fixed the invisible `SrcAtop` sweep (previously `#FFF6DA` over `0.77` alpha `#F2E6DF`) by rendering glyphs at full alpha into an offscreen mask and compositing an angled 18° 9-stop Gaussian highlight band via `BlendMode.SrcIn`, driven by a `withFrameNanos` clock synced solely to the active export `runId` (continuous across stage transitions, stops on cancel or Reduce Motion, zero per-frame allocations).
+- **UI & darkroom refinement (`StudioStyle.kt`, `StudioChrome.kt`, `Theme.kt`, `GlassPalette.kt`, `SettingsScreen.kt`, `LibraryFolderAndAlbums.kt`, `LibrarySources.kt`, `EditorSidePanels.kt`).**
+  - Restored selectable Optical Glass / Material 3 and Reduce transparency toggle in Settings (reusing existing localized strings), refined neutral darkroom tones (`#101113` canvas, `#F5A64B` tungsten amber), calmed glass hairlines, softened the Library bottom vignette so thumbnails refract naturally, and demoted the darkroom Cancel button so the developing print and stage shimmer lead visual focus.
+- **Measured performance optimizations (`LutGpuPreview.kt`, `ExportDevelopTray.kt`, `MenuDrop.kt`).**
+  - Replaced per-line `Regex("\\s+")` splitting in `CubeLut.parse` with a zero-allocation ASCII float scanner: measured on Termux ARM64 JVM at **34.91 ms → 8.75 ms (3.99× faster, bit-identical output)** for a 33³ `.cube` LUT; cached GL uniform locations, reused persistent direct `FloatBuffer`, and switched matching-size uploads to `glTexSubImage2D`/`glTexSubImage3D`.
+  - Removed `ExportWorkRuntime.progress.collectAsStateWithLifecycle()` from `DevelopTrayImage` composition (now sampled inside `LaunchedEffect` at tray cadence — zero recompositions per progress tick).
+  - Reduced `MenuDrop` SDF contour ray-marching from `144×13` (1,872 evals/frame) to `72×9` (648 evals/frame, **2.89× fewer SDF evaluations**).
+- [Release notes / 中文说明](docs/releases/v1.4.0.md)
+
 ## Argentroom v1.3.10 (versionCode 34)
 
 - Fixed a silent Save tap after editing a gallery photo and restored immediate access to export options.
