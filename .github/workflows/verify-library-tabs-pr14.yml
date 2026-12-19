@@ -1,0 +1,37 @@
+name: Verify named LibraryTabs regression
+on:
+  push:
+    branches: [ci/verify-library-tabs-pr14]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Check out exact test-only PR commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 578e26fcca07d4f71e51449fc51e03dcab4eef9b
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Install release test SDK
+        run: sdkmanager --install "platforms;android-37.0" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
+      - name: Compile release unit tests and run only SpElasticPagesTest
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 578e26fcca07d4f71e51449fc51e03dcab4eef9b
+          echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14' gradle/wrapper/gradle-wrapper.properties
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github :app:testReleaseUnitTest --tests com.argentroom.app.SpElasticPagesTest --stacktrace
+      - name: Print exact test totals
+        run: |
+          python3 -c 'import glob,xml.etree.ElementTree as E; f=glob.glob("app/build/test-results/testReleaseUnitTest/TEST-*SpElasticPagesTest.xml"); assert len(f)==1,f; print(E.parse(f[0]).getroot().attrib)'
