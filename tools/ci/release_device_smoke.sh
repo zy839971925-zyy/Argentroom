@@ -57,14 +57,14 @@ verify_installed() {
 # The predecessor is authenticated by the workflow (digest, signer, package,
 # version). A plain install on a fresh guest must succeed before the update.
 adb install --no-streaming --abi arm64-v8a build/upgrade/previous.apk
-verify_installed 33
+verify_installed 34
 adb shell am start -W -n "$package/.MainActivity" > build/device-smoke/previous-start.txt
 grep -Fq 'Status: ok' build/device-smoke/previous-start.txt
 python3 tools/ci/gallery_guest_readiness.py previous --serial "$serial" \
   --evidence build/device-smoke/previous-readiness.json
 device_identity > build/device-smoke/previous-install-id.txt
 adb install --no-streaming --abi arm64-v8a -r signed/app-release.apk
-verify_installed 34
+verify_installed 35
 device_identity > build/device-smoke/current-install-id.txt
 cmp build/device-smoke/previous-install-id.txt build/device-smoke/current-install-id.txt
 adb install --no-streaming -r signed/app-release-gate-androidTest.apk

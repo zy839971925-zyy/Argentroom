@@ -140,6 +140,8 @@ fun ExportSheet(
     defaultFastRender: Boolean = true,
     /** The photo and settings remain inspectable before its engine can write. */
     confirmUnavailableText: String? = null,
+    confirmNoticeText: String? = null,
+    onCancelConfirmation: (() -> Unit)? = null,
 ) {
     var frameOpen by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -229,6 +231,20 @@ fun ExportSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (onCancelConfirmation != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.editor_export_waiting_preview),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    TextButton(onClick = onCancelConfirmation) {
+                        Text(stringResource(R.string.editor_cancel))
+                    }
+                }
+            } else if (confirmNoticeText != null && confirmNoticeText != confirmUnavailableText) {
+                Text(confirmNoticeText, style = MaterialTheme.typography.bodyMedium)
+            }
             // The first viewport owns the route and action. The remaining file
             // settings scroll together, including on narrow or large-text displays.
             if (manyPhotos) {
@@ -247,7 +263,7 @@ fun ExportSheet(
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Button(
                         onClick = onExport,
-                        enabled = confirmUnavailableText == null,
+                        enabled = confirmUnavailableText == null && onCancelConfirmation == null,
                         modifier = Modifier.weight(1f).heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
                     ) {

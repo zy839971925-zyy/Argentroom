@@ -48,6 +48,7 @@ internal fun startEditorExport(
     scope: CoroutineScope,
     state: ParamsState,
     engine: SpektraEngine?,
+    previewBusy: Boolean,
     sourceRenderAllowed: Boolean,
     sourceUri: Uri?,
     sourceName: String,
@@ -76,6 +77,12 @@ internal fun startEditorExport(
         exportSourceIdentity, sourceUri?.toString(), sourceRenderAllowed,
         engine != null, ExportWorkRuntime.state.value is ExportRuntimeState.Running,
     )?.let { reject(it); return }
+    if (previewBusy) {
+        // Last synchronous check after notification permissions and deferred confirmation.
+        // A late action may leave the same options open, but it cannot start a competing run.
+        setStatus(ctx.getString(R.string.editor_export_waiting_preview))
+        return
+    }
     val e = requireNotNull(engine) // established by the shared gate above
     val trace = EditorExportTrace(Diag::i) { SystemClock.elapsedRealtime() }
     val chosenOptions = exportVm.current.options

@@ -133,8 +133,10 @@ internal fun EditorExportSheetHost(
     engine: SpektraEngine?,
     sourceUri: Uri?,
     sourceKind: SourceKind,
+    exportSourceIdentity: ExportSourceIdentity,
     confirmBlock: Int?,
     readConfirmBlock: () -> Int?,
+    readPreviewBusy: () -> Boolean,
     legacyStoragePermission: ManagedActivityResultLauncher<String, Boolean>,
     batchPicker: ManagedActivityResultLauncher<Array<String>, List<Uri>>,
     pairPicker: ManagedActivityResultLauncher<Array<String>, Uri?>,
@@ -188,6 +190,27 @@ internal fun EditorExportSheetHost(
         }?.name
         val settings = AppSettings.from(ctx)
         val globalFrame = settings.exportFrameSpec
+        val confirmation = rememberEditorExportConfirmation(
+            owner = exportSourceIdentity,
+            open = exportUi.sheetOpen,
+            isOpen = { exportVm.current.sheetOpen },
+            readBlock = readConfirmBlock,
+            readPreviewBusy = readPreviewBusy,
+            readSelection = {
+                val form = exportVm.current
+                val currentSettings = AppSettings.from(ctx)
+                EditorExportSelection(
+                    options = form.options.resolveFrameDefault(currentSettings.exportFrameSpec),
+                    keepGps = form.keepGps,
+                    colorSpace = state.outputColorSpace,
+                    cctf = state.savingCctfEncoding,
+                    fast = form.options.renderMode.fast(currentSettings.fastRender),
+                    fastNoise = currentSettings.fastExportNoise,
+                )
+            },
+            askPermission = exportAskingNotificationsOnce,
+            start = { launchEditorExport(exportPresets) },
+        )
         ExportSheet(
             presetNames = exportPresets.presets.map { it.name },
             selectedPreset = matchingPreset,
@@ -217,7 +240,7 @@ internal fun EditorExportSheetHost(
             globalFrame = globalFrame,
             defaultFastRender = settings.fastRender,
             frameCaption = rememberFrameCaption(exportUi.options.resolveFrameDefault(globalFrame).frameSpec.captionLook, sourceUri, state.filmProfile),
-            onBatchExport = if (engine != null && batchSupports(exportUi.options)) {
+            onBatchExport = if (!confirmation.pending && engine != null && batchSupports(exportUi.options)) {
                 {
                     exportAskingNotificationsOnce {
                         requestBatchExport(exportVm, ctx, legacyStoragePermission, batchPicker, setStatus)
@@ -227,7 +250,7 @@ internal fun EditorExportSheetHost(
                 null
             },
             onHalfFramePair = if (
-                engine != null && sourceUri != null && sourceKind != SourceKind.DEMO &&
+                !confirmation.pending && engine != null && sourceUri != null && sourceKind != SourceKind.DEMO &&
                 halfFramePairSupports(exportUi.options)
             ) {
                 {
@@ -238,23 +261,20 @@ internal fun EditorExportSheetHost(
             } else {
                 null
             },
-            onExport = {
-                // An enabled node can age by one frame, or the native engine
-                // can change while Android asks about notifications. Check
-                // both boundaries without retrying/redirecting the user's tap.
-                fun submitIfReady(launch: () -> Unit) {
-                    val blocked = readConfirmBlock()
-                    if (blocked == null && exportVm.current.sheetOpen) launch()
-                    else if (blocked != null) setStatus(ctx.getString(blocked))
-                }
-                submitIfReady {
-                    exportAskingNotificationsOnce {
-                        submitIfReady { launchEditorExport(exportPresets) }
-                    }
-                }
-            },
+            onExport = confirmation.request,
             confirmUnavailableText = confirmBlock?.let { stringResource(it) },
+            confirmNoticeText = confirmation.notice?.let { stringResource(it) },
+            onCancelConfirmation = confirmation.cancel.takeIf { confirmation.pending },
             inSheet = !embedded,
         )
     }
 }
+
+private data class EditorExportSelection(
+    val options: ExportOptions,
+    val keepGps: Boolean,
+    val colorSpace: com.argentroom.engine.ColorSpace,
+    val cctf: Boolean,
+    val fast: Boolean,
+    val fastNoise: Boolean,
+)

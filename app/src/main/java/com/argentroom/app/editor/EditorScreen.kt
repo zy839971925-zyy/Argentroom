@@ -1115,6 +1115,7 @@ internal fun EditorScreen(
         state = state,
         engineState = engineState,
         previewBusyState = previewBusyState,
+        readExportPreviewBusy = { screen.exportPreviewBusy },
         sourceRenderAllowed = sourceRenderAllowed,
         sourceUriState = sourceUriState,
         sourceNameState = sourceNameState,
@@ -1998,7 +1999,9 @@ internal fun EditorScreen(
                     engine = engine,
                     sourceUri = sourceUri,
                     sourceKind = sourceKind,
+                    exportSourceIdentity = exportSourceIdentity,
                     confirmBlock = confirmBlock,
+                    readPreviewBusy = { screen.exportPreviewBusy },
                     readConfirmBlock = {
                         editorExportBlock(
                             exportSourceIdentity, sourceUriState.value?.toString(),

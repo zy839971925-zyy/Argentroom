@@ -21,14 +21,14 @@ for a source archive. This page describes this tree, not a claim that a build ha
 
 | Component | Source setting |
 | :--- | :--- |
-| App | `1.3.10` / versionCode `34` · `com.argentroom.app` |
+| App | `1.3.11` / versionCode `35` · `com.argentroom.app` |
 | SDK | min 24, target 36, compile 37 |
 | Build tools | Android `36.0.0`, JDK 21, JVM target 17 |
 | Build system | AGP `9.5.0`, Kotlin `2.4.21`, Gradle `9.6.1` |
 | Native | NDK `28.2.13676358`, CMake `3.22.1` |
 | RAW | Patched LibRaw `0.22.2`. Upstream archive verified by SHA-256. |
 | Engine table | 58 cases per leg + 1 Linux-only GNU ld refusal probe (59 on CI), `-O2` and `-O3 -ffast-math -fno-finite-math-only`. Read the logs for conditional skips. |
-| ABI | Optimized test build: `arm64-v8a`. Release candidate: `arm64-v8a,x86_64`. |
+| ABI | Optimized test build: `arm64-v8a`. Release candidate: `arm64-v8a`. API 35 smoke translates ARM64 on its x86_64 guest. |
 
 The Android build needs platforms 37.0 and 36, platform tools, the pinned native tools and a
 compatible SDK installation. Android Studio or an equivalent command-line environment is fine.
