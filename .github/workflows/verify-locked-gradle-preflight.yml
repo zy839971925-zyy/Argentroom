@@ -1,4 +1,4 @@
-name: Diagnose locked Gradle preflight on exact source
+name: Verify same-runner APK dependency preflight
 on:
   push:
     branches: [ci/verify-locked-gradle-preflight]
@@ -20,28 +20,31 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           packages: platform-tools
-      - name: Set up exactly the preparation SDK and wrapper
+      - name: Set up exact APK job SDK and pinned Gradle wrapper
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = 4aff44c79395eb8d29ae50bc03124f9ada369af8
-          sdkmanager --install "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager --install "platforms;android-37.0" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "build-tools;36.0.0"
           bash tools/release/seed_verified_gradle.sh
-      - name: Check the canonical pinned Compose plugin marker repositories
+      - name: Resolve locked Gradle inputs before tests or assembly
         run: |
           set -euo pipefail
-          marker='org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.4.21/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.4.21.pom'
-          for repo in https://repo.maven.apache.org/maven2 https://plugins.gradle.org/m2; do
-            curl -sS --proto '=https' --proto-redir '=https' -L --max-time 25 -o /dev/null -w '%{http_code} %{url_effective}\n' "$repo/$marker" || true
-          done
-      - name: Re-execute exact artifact-only preflight with HTTP diagnostics
-        run: |
-          set -euo pipefail
-          cmd=(./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github --init-script tools/release/resolve_external.gradle :app:verifyReleaseExternalArtifacts --stacktrace --info)
-          if ! "${cmd[@]}" 2>&1 | tee "$RUNNER_TEMP/preflight-first.log"; then
-            grep -Eq "org.jetbrains.kotlin.plugin.compose.*was not found|Temporary failure in name resolution|Connection reset|Read timed out|Received status code (429|50[0234])" "$RUNNER_TEMP/preflight-first.log" || exit 1
-            sleep 5
-            "${cmd[@]}"
+          cmd=(./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github
+               --init-script tools/release/resolve_external.gradle
+               :app:verifyReleaseExternalArtifacts --stacktrace --info)
+          if ! "${cmd[@]}" 2>&1 | tee "$RUNNER_TEMP/gradle-preflight.log"; then
+            grep -Eqi 'Received status code (429|50[0234])|Temporary failure in name resolution|Read timed out|Connection reset|Plugin .*org[.]jetbrains[.]kotlin[.]plugin[.]compose.*was not found' "$RUNNER_TEMP/gradle-preflight.log" || exit 1
+            sleep 15
+            "${cmd[@]}" --refresh-dependencies
           fi
           test -s build/release-external-sha256.txt
-          sha256sum build/release-external-sha256.txt
+          mkdir -p build/release-gates
+          printf 'PASS\n' > build/release-gates/gradle-dependency-preflight
           wc -l build/release-external-sha256.txt
+          sha256sum build/release-external-sha256.txt
+      - name: Validate the existing runtime classpath task on the same runner/cache
+        run: |
+          set -euo pipefail
+          ./gradlew -Pspk.abis=arm64-v8a -Pspk.updateChannel=github :app:writeReleaseRuntimeClasspath
+          test -s build/release-runtime-classpath.txt
+          test -z "$(git status --porcelain --untracked-files=no)"
