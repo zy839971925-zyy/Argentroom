@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>A photographic darkroom for Android</strong><br>
-  Keep the negative. Make as many prints as you like.
+  One negative, as many prints as you like
 </p>
 
 <p align="center">
@@ -32,10 +32,10 @@ Start with a street at dusk. Develop the frame with 800T and follow the red frin
 
 Download the signed APK under **Assets** on the [official Release page](https://github.com/zy839971925-zyy/Argentroom/releases/latest). Use an **ARM64 system running Android 7.0 (API 24) or later**. You can skip setup permissions and open a single frame with the system photo picker.
 
-1. **Choose a frame.** Open a familiar photograph or tap to meter and shoot in the app. LibRaw decodes supported RAW and DNG files. The finder shows the scene. Development starts after capture.
-2. **Try a film.** Tap the picture icon beside the star to replace film boxes with small proofs of your photo. Check grain in the larger preview. Selecting a film can change the paper, so check both labels before comparing stocks.
-3. **Inspect one detail.** Drag the **Compare Original** divider across hair, foliage or lettering. When space permits, use **Preview detail** at 2× or 4×. Start in Simple for light and framing, then switch to Pro for curves and masks. Your edits carry over.
-4. **Save a print.** Export a new file. When the gallery recognises a camera print, choose **Edit original** to develop the retained source again without applying contrast and grain twice.
+1. **Choose a frame**　Open a familiar photograph or tap to meter and shoot in the app. LibRaw decodes supported RAW and DNG files. The finder shows the scene. Development starts after capture.
+2. **Try a film**　Tap the picture icon beside the star to replace film boxes with small proofs of your photo. Check grain in the larger preview. Selecting a film can change the paper, so check both labels before comparing stocks.
+3. **Inspect one detail**　Drag the **Compare Original** divider across hair, foliage or lettering. When space permits, use **Preview detail** at 2× or 4×. Start in Simple for light and framing, then switch to Pro for curves and masks. Your edits carry over.
+4. **Save a print**　Export a new file. When the gallery recognises a camera print, choose **Edit original** to develop the retained source again without applying contrast and grain twice.
 
 [Camera and negatives](docs/CAMERA_DRIVE.md) · [Editing and history](docs/editing.md) · [Proofs](docs/films-and-papers.md#try-your-own-frame) · [FAQ](docs/faq.md)
 
@@ -46,9 +46,9 @@ Download the signed APK under **Assets** on the [official Release page](https://
 
 | Scene | Film and print | Change one thing |
 | :--- | :--- | :--- |
-| Window portrait | Portra 400 · Portra Endura | Keep the negative and switch to Supra Endura. Follow the light across the cheek, then check the white wall. |
+| Window portrait | Portra 400 · Portra Endura | Keep the negative and switch to Supra Endura. Follow the light across the cheek, then check the white wall |
 | Hard afternoon light | Tri-X 400 · Multigrade | Move from grade 2 to 3. Can you still see the weave of fabric in shadow? |
-| Neon after dark | CineStill 800T · Vision 2383 | Toggle halation. Watch the dark wall just outside the letters. In daylight, try a sunlit reflection in glass. |
+| Neon after dark | CineStill 800T · Vision 2383 | Toggle halation. Watch the dark wall just outside the letters. In daylight, try a sunlit reflection in glass |
 
 <details>
 <summary><strong>Open the contact sheet · One scene, 25 films</strong></summary>
@@ -70,59 +70,59 @@ Compare **12 · 800T** and **24 · Vision3 500T**. Both use Vision 2383. Look at
 <details>
 <summary><strong>Open the field guide · Sampling, development, slides and paper white</strong></summary>
 
-**Try the same trees two ways.** Keep the exposure, stock and paper fixed.
+**Try the same trees two ways**　Keep the exposure, stock and paper fixed.
 In **Colour path**, compare **Classic** with **Balanced**. Check the neutral
 parts of the frame before judging the leaves. On tungsten stock, check for
 an extra amber filter. The [technical notes](docs/FILM_LAB.md) explain when
 a colour shift is intentional and what cannot be inferred from RGB.
 
-**Measure the same leaf.** In the phone editor, open **Compare colour on
+**Measure the same leaf**　In the phone editor, open **Compare colour on
 this photo**. Drag the divider, then turn on **Sample the same spot**.
 Tap a leaf, a wall, then a face. [Read the four numbers](docs/PLATE_LENS.md)
 before applying the right-hand choice. Close it to keep the original edit.
 
-**Try a different print, not a global hue correction.** In Balanced, try
+**Try a different print, not a global hue correction**　In Balanced, try
 800T with 2383 and open Foliage comparison. Switch the print medium while
 watching both leaves and skin. [The proof table](docs/data/foliage.csv)
 shows where this helps and where it does not.
 
-**Keep the paper and change the developer.** In **Pro → Development →
+**Keep the paper and change the developer**　In **Pro → Development →
 Compare DIR strength**, compare 100% with 75%. A small move away from yellow
 can come at the cost of duller leaves or darker shadows. [What changes in
 the negative](docs/DEVELOPMENT_PROOF.md) and why one new default cannot
 solve this for every stock.
 
-**Check the whites.** In the split view for a paper or 800T halation
+**Check the whites**　In the split view for a paper or 800T halation
 comparison, turn on **Mark channel limits**. Amber means at least one
 channel reached 255, ice blue means one reached 0. These are values in
 the small preview, not a verdict about detail in a RAW file or the export.
 The stripes never become part of the image.
 
-**Trace a material.** Open the current film or print curves. Select
+**Trace a material**　Open the current film or print curves. Select
 455, 525 or 665 nm to line up sensitivity and dye density; compare the
 negative base separately. Try [Prism 64](docs/OPTICAL_SUPPORT.md): its
 four violet samples are marked as estimates. The original Kodachrome
 profile is still available unchanged.
 
-**Compare one variable.** Direct-scan Kodachrome 25 or 64, then open
+**Compare one variable**　Direct-scan Kodachrome 25 or 64, then open
 **Film → Compare the two slide models**. Check a sunlit wall against
 [Quartz](docs/SLIDE_TRANSMISSION.md#4-quartz-25), or white and green
 against [Prism](docs/OPTICAL_SUPPORT.md). Drag to compare. Only **Apply**
 changes the film; neither model replaces an existing stock.
 
-**Look at the paper white.** With a colour negative, select Ultra Endura or
+**Look at the paper white**　With a colour negative, select Ultra Endura or
 [Lumen 40](docs/REFLECTION_SUPPORT.md) in Pro → Print. Wipe across a face
 and a bright wall. Lumen is a separate, lighter-base study with its own
 printer lights, not a silent change to Ultra.
 
-**Try one community preset.** In the editor or camera choose **Film Lab →
+**Try one community preset**　In the editor or camera choose **Film Lab →
 Leica style**. It scans Provia 100F and applies the
 [Ying Wang / filmic adaptation](docs/COMMUNITY_DISPLAY.md). Select ordinary
 Provia 100F to compare the same white wall without that grade. Other film
 selections clear the effect. It is an unofficial 8-bit sRGB preset, not
 a measured film stock, a Leica calibration or a cure for yellow greens.
 
-**Develop a cinema negative.** In the film browser select **Film Lab → Double-X
+**Develop a cinema negative**　In the film browser select **Film Lab → Double-X
 5222** and pair it with **Silver Print 2302**. Keep the print at 5:00, then
 compare the D-96 negative at 4:00, 6:30 and 12:00. These are different
 sensitometric curves, not a contrast slider. [Twelve experimental materials](docs/FILM_LAB.md#the-twelve-materials)
@@ -149,12 +149,60 @@ flowchart TD
   B -->|Scene-linear input| T["32-bit float TIFF"]
 ```
 
-1. **RGB to exposure.** Many spectra can produce the same RGB triplet. The engine estimates a plausible distribution of light and evaluates the emulsion’s sensitivity across wavelengths. Detail clipped out of a JPEG stays lost.
-2. **Exposure to density.** Characteristic curves shape the shadows, midtones and highlights. Colour materials use dyes and interactions between layers. Silver stocks use neutral channels. Scattering, back reflection and grain affect local structure.
-3. **Negative to paper.** Filtered enlarger light passes through the negative onto a medium with its own response. Changing paper can shift contrast, base white and colour. A direct scan skips this stage, a useful route for slides.
-4. **Density to file.** The scanner converts density back to colour. The app handles grading, masks, framing and output conversion. Save a recipe to carry editing parameters. A `.cube` or CLF samples the colour transform alone, leaving out spatial halation and stochastic grain.
+1. **RGB to exposure**　Many spectra can produce the same RGB triplet. The engine estimates a plausible distribution of light and evaluates the emulsion’s sensitivity across wavelengths. Detail clipped out of a JPEG stays lost.
+2. **Exposure to density**　Characteristic curves shape the shadows, midtones and highlights. Colour materials use dyes and interactions between layers. Silver stocks use neutral channels. Scattering, back reflection and grain affect local structure.
+3. **Negative to paper**　Filtered enlarger light passes through the negative onto a medium with its own response. Changing paper can shift contrast, base white and colour. A direct scan skips this stage, a useful route for slides.
+4. **Density to file**　The scanner converts density back to colour. The app handles grading, masks, framing and output conversion. Save a recipe to carry editing parameters. A `.cube` or CLF samples the colour transform alone, leaving out spatial halation and stochastic grain.
 
 [Model notes](docs/how-it-works.md) · [Profile provenance](docs/UPSTREAM_PARITY.md) · [Input colour tests](docs/INGRESS_CHART.md)
+
+### From 81 wavelengths to a print
+
+The engine samples **380–780 nm** in **5 nm** steps, giving **81 samples** including both endpoints. Exposure asks how strongly the emulsion responds to light at each wavelength. Scanning asks how the light that reaches the observer will look
+
+<details>
+<summary><strong>01　Exposure and scanning · How spectral computation fits on a phone</strong></summary>
+
+#### Precompute the film response
+
+The Hanatos2025 path indexes estimated spectra on a two-dimensional grid. Camera filters, UV and IR filtering and the adaptation window contribute to the effective sensitivity of each channel. For each grid point the engine computes
+
+$$
+T_c(i,j)=\sum_{k=0}^{80} S(i,j,\lambda_k)\,W_c(\lambda_k)
+$$
+
+$S$ is the estimated spectrum at that point and $W_c$ is the effective sensitivity of channel $c$. This contracts an $L \times L \times 81$ spectral table into an $L \times L \times 3$ response table. Pixels can interpolate that response without keeping 81 samples per pixel in memory
+
+#### Turn dye density back into colour
+
+When building the Fast print table, the scanner adds the contributions of cyan, magenta and yellow dyes to the base density at each wavelength. Given viewing illuminant $I$, the light entering the colour calculation is
+
+$$
+D(\lambda)=D_0(\lambda)+\sum_{c\in\{C,M,Y\}} a_c d_c(\lambda)
+$$
+
+$$
+L(\lambda)=I(\lambda)\,10^{-D(\lambda)}
+$$
+
+An extra 0.3 density units at a wavelength roughly halves its light. The scanner weights the result by the **CIE 1931 2° standard observer** colour matching functions, sums across wavelengths and normalises to XYZ. Two papers with similar whites can still render foliage differently if their dye curves differ
+
+[Spectral constants](engine/spektra-core/src/main/cpp/model/spectral.cpp) · [Film response](engine/spektra-core/src/main/cpp/runtime/stages/filming.cpp) · [Print and scan](engine/spektra-core/src/main/cpp/runtime/fast_print_lut.cpp)
+
+</details>
+
+<details>
+<summary><strong>02　Development and grain · Why foliage and shadows can change together</strong></summary>
+
+**Development inhibition (DIR)**　A 3 × 3 matrix describes how layers interact. Diagonal entries govern inhibition within a layer. Off-diagonal entries describe directional effects between layers. Reducing DIR from 100% to 75% can change shadow density along with the yellow cast of a leaf. Keep a neutral patch in the frame as a control
+
+**Silver halide grain (AgX)**　The model estimates particle counts from the area a pixel covers on film and the particle area. The reference model draws a Poisson count of potential particles and a binomial count of those that develop. With mean count $\mu$ and development probability $p$, the developed count is itself Poisson with mean $\mu p$, allowing a single draw
+
+**The Fast approximation**　Fast grain estimates the mean and variance of density contributions across sublayers, accounting for how dye-cloud blur changes variance. Compare texture scale and fluctuations in an even patch. Individual grains need not land in the same positions
+
+[DIR matrix](engine/spektra-core/src/main/cpp/model/couplers.cpp) · [AgX model](engine/spektra-core/src/main/cpp/model/grain.cpp) · [Fast approximation](engine/spektra-core/src/main/cpp/model/fast_grain.cpp)
+
+</details>
 
 ### Highlight headroom on 800T
 
@@ -171,17 +219,46 @@ The same three-stop reduction affected much more of the daylight frame. These CP
 
 | Goal | File | Considerations |
 | :--- | :--- | :--- |
-| Share a print | JPEG · sRGB | Lossy. Ultra HDR JPEG requires Android 14+ and an sRGB base. Playback depends on the viewer and display. |
-| Save losslessly | 8-bit PNG | The default. Fine grain can increase file size. |
-| Retouch further | 16-bit PNG / TIFF | More tonal precision for subsequent grades. |
-| Keep floating-point results | Rendered TIFF 32F | Includes the film look. Use a float-aware editor. |
-| Develop elsewhere | Scene-linear input TIFF 32F | Bypasses film simulation. Keeps input primaries without an embedded ICC profile. |
+| Share a print | JPEG · sRGB | Lossy. Ultra HDR JPEG requires Android 14+ and an sRGB base. Playback depends on the viewer and display |
+| Save losslessly | 8-bit PNG | The default. Fine grain can increase file size |
+| Retouch further | 16-bit PNG / TIFF | More tonal precision for subsequent grades |
+| Keep floating-point results | Rendered TIFF 32F | Includes the film look. Use a float-aware editor |
+| Develop elsewhere | Scene-linear input TIFF 32F | Bypasses film simulation. Keeps input primaries without an embedded ICC profile |
 
-**Fast and Exact select the computation.** The editor runs Fast on a bounded linear preview. Export starts from the full-resolution source. Fast can fuse printing and scanning into a lookup table. Choose Exact in the export sheet for a slower CPU reference path that uses double precision where parity requires it. Grain patterns and small colour differences can change. The preview stays in Fast.
+**Fast and Exact select the computation**　The editor runs Fast on a bounded linear preview. Export starts from the full-resolution source. Fast can fuse printing and scanning into a lookup table. Choose Exact in the export sheet for a slower CPU reference path that uses double precision where parity requires it. Grain patterns and small colour differences can change. The preview stays in Fast.
 
-**CPU and Vulkan determine where it runs.** Fast can dispatch suitable work to a compatible GPU. Driver support, memory limits and recipe choices can keep a stage on the CPU. Some noise recipes deliberately run the film stage on the CPU to avoid round trips. Eligible large exports share exposure and halation results across bands before adding grain. With less memory, bands can recompute them independently.
+**CPU and Vulkan determine where it runs**　Fast can dispatch suitable work to a compatible GPU. Driver support, memory limits and recipe choices can keep a stage on the CPU. Some noise recipes deliberately run the film stage on the CPU to avoid round trips. Eligible large exports share exposure and halation results across bands before adding grain. With less memory, bands can recompute them independently.
 
 **Where did the time go?** After a single save, open **Settings → Diagnostics and error logs → Show breakdown**. Separate reading, rendering, encoding and writing. Reusing a saved file tells you little about fresh render time. [Formats and metadata](docs/exporting.md) · [800T band tests](docs/PERF_EDGE_EXPORT.md) · [Phone timing protocol](docs/RELEASE_CHECKLIST.md#measure-a-phone)
+
+<details>
+<summary><strong>03　Large frames · How much memory does a 50 MP image need?</strong></summary>
+
+At **8192 × 6144**, one RGB buffer with three float32 channels takes **576 MiB**. Keeping an input, an output and one equally large temporary buffer alive together would take **1.69 GiB**. This is a layout calculation. Actual peak memory depends on reuse, banding and the device path
+
+| Stage | Implementation | Consequence |
+| :--- | :--- | :--- |
+| RAW decode | LibRaw uses camera white balance and linear 16-bit processing, then converts through an ACES intermediate to linear ProPhoto RGB | Memory pressure can trigger half-size or embedded previews. A DNG decoded by Android as a fallback is labelled display-referred |
+| GPU dispatch | Eligible scatter and halation work can run on Vulkan. Consecutive stages can avoid readback when the image stays resident | Check which stages engaged and how much data moved before attributing a speedup to the GPU |
+| Band boundaries | Filters read neighbouring rows beyond the core they write. Supported DIR pyramids anchor their sampling grid to the canvas | Adjacent bands sample a bright edge in phase, reducing seam risk |
+| Grain fallback | On supported Fast Noise paths, if the device refuses grain after earlier bands used it, the engine discards the private result and restarts once from row zero with CPU grain | One frame keeps one grain sampler. Cancellation takes priority |
+
+[RAW decode](docs/MAINTAINERS.md#raw-decoding) · [Band scheduler](engine/spektra-core/src/main/cpp/spektra.cpp) · [Performance and image comparisons](docs/PERF_EDGE_EXPORT.md)
+
+</details>
+
+<details>
+<summary><strong>04　From memory to gallery · What happens after rendering?</strong></summary>
+
+A direct `ByteBuffer` is a view of native memory. A `DataLease` keeps that allocation alive. Closing the engine requires a write lease so that an active render or cancellation callback can finish safely. Increasing generation IDs keep stale preview and export results from superseding newer work
+
+- **Android 10 and later**　The MediaStore entry stays pending until the copy passes SHA-256 verification. A journal lets the app recover or remove unfinished exports on the next launch
+- **Android 7–9**　Public Pictures exports go to a temporary `.part` file which is synced, verified and renamed
+- **Storage Access Framework (SAF)**　The writer closes and reopens the document for verification. On failure it removes the document it created
+
+[Native lifetime](docs/MAINTAINERS.md#native-boundary-and-lifetime) · [Storage and recovery](docs/MAINTAINERS.md#storage-and-publication)
+
+</details>
 
 ## Build from source
 
