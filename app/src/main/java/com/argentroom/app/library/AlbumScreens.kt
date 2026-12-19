@@ -112,6 +112,7 @@ internal fun LibraryTabs(
         labelStyle = MaterialTheme.typography.labelLarge,
         pageNavigation = true,
         floatingDock = floatingDock,
+        controlId = { "ar_library_tab_${it.name.lowercase(java.util.Locale.ROOT)}" },
         onSelect = onTab,
     )
 }

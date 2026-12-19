@@ -16,18 +16,20 @@ adb shell am instrument -w -r \
   "$APP.draftpreview.test/$APP.DraftLiquidGlassInstrumentation" | tee "$OUT/android-instrumentation.txt"
 STATUS=${PIPESTATUS[0]}
 set -e
-for sample in before scroll drag; do
+for sample in entry before scroll drag; do
   path="files/liquid-glass-preview/liquid-glass-gallery-$sample.png"
   if adb shell run-as "$APP" test -s "$path"; then
     adb exec-out run-as "$APP" cat "$path" > "$OUT/gallery-$sample.png"
   fi
 done
 adb logcat -d -t 250 -s AndroidRuntime OpenGLRenderer RenderThread LiquidGlassPreview > "$OUT/render-log.txt" || true
+# The photo export is independent of the optics assertion. Run it even if
+# the first task failed, after that task has cleaned up its synthetic photos.
+adb shell pm revoke "$APP" android.permission.READ_MEDIA_IMAGES
+EXPORT_STATUS=0
+python3 tools/ci/liquid_glass_picker_probe.py --evidence "$OUT" || EXPORT_STATUS=$?
 test "$STATUS" -eq 0
+test "$EXPORT_STATUS" -eq 0
 grep -Fq 'LIQUID_GLASS_PREVIEW: PASS' "$OUT/android-instrumentation.txt"
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "$OUT/android-instrumentation.txt"
 for sample in before scroll drag; do test -s "$OUT/gallery-$sample.png"; done
-# The optical test needed broad access to make a scroller; the single-image
-# import regression deliberately uses only the genuine Android picker.
-adb shell pm revoke "$APP" android.permission.READ_MEDIA_IMAGES
-python3 tools/ci/liquid_glass_picker_probe.py --evidence "$OUT"

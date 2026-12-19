@@ -77,14 +77,18 @@ final class LiquidGlassPreviewJourney {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             scene = inst.startActivitySync(i);
             check(scene.getWindow().getDecorView().isHardwareAccelerated(), "Preview requires a hardware Canvas");
-            final String gallery = label("library_tab_gallery");
-            final String albums = label("library_tab_albums");
-            final String folder = label("library_tab_folder");
-            await(n -> label(n).startsWith(FIXTURE), "real gallery grid");
-            await(n -> n.isSelected() && gallery.equals(label(n)), "initial selected Gallery");
-            final Rect a = bounds(await(n -> n.isClickable() && gallery.equals(label(n)), "Gallery hit target"));
-            final Rect b = bounds(await(n -> n.isClickable() && albums.equals(label(n)), "Albums hit target"));
-            final Rect c = bounds(await(n -> n.isClickable() && folder.equals(label(n)), "Folder hit target"));
+            final String albumsEmpty = label("album_none_title");
+            final Predicate<AccessibilityNodeInfo> photo = n -> label(n).startsWith(FIXTURE);
+            final Predicate<AccessibilityNodeInfo> galleryTab = n -> n.isClickable() && id(n, "ar_library_tab_gallery");
+            final Predicate<AccessibilityNodeInfo> albumsTab = n -> n.isClickable() && id(n, "ar_library_tab_albums");
+            final Predicate<AccessibilityNodeInfo> folderTab = n -> n.isClickable() && id(n, "ar_library_tab_folder");
+            await(photo, "real gallery grid");
+            try (Shot entry = snapshot()) {
+                save(entry.image, "liquid-glass-gallery-entry.png");
+            }
+            final Rect a = bounds(await(galleryTab, "Gallery hit target"));
+            final Rect b = bounds(await(albumsTab, "Albums hit target"));
+            final Rect c = bounds(await(folderTab, "Folder hit target"));
             final Rect rail = new Rect(a);
             rail.union(b);
             rail.union(c);
@@ -108,7 +112,7 @@ final class LiquidGlassPreviewJourney {
                     int changed = changed(before.image, after.image, strip, 22);
                     check(changed > (strip.width() * strip.height()) / 30,
                             "The colored sample did not track the live grid: " + changed);
-                    check(a.equals(bounds(await(n -> n.isClickable() && gallery.equals(label(n)), "Gallery after scroll"))),
+                    check(a.equals(bounds(await(galleryTab, "Gallery after scroll"))),
                             "The dock moved with its photo backdrop");
                     save(after.image, "liquid-glass-gallery-scroll.png");
                     // Different in-rail pixels during an actual held, dragged pointer. Releasing
@@ -123,7 +127,9 @@ final class LiquidGlassPreviewJourney {
                                     a.centerX() + (b.centerX() - a.centerX()) * x / 8, a.centerY());
                             SystemClock.sleep(20);
                         }
-                        await(n -> n.isSelected() && gallery.equals(label(n)), "Gallery still selected while holding");
+                        check(find(photo) != null, "A held drag left Gallery before releasing");
+                        check(find(n -> textOrDescription(n, albumsEmpty)) == null,
+                                "Albums content opened before releasing");
                         try (Shot held = snapshot()) {
                             check(changed(after.image, held.image, rail, 20) > 20,
                                     "Physical drag did not change the dock rendering");
@@ -134,15 +140,15 @@ final class LiquidGlassPreviewJourney {
                     } finally {
                         if (!released) event(down, MotionEvent.ACTION_CANCEL, b.centerX(), a.centerY());
                     }
-                    await(n -> n.isSelected() && albums.equals(label(n)), "Albums selected only after release");
-                    check(await(n -> n.isClickable() && gallery.equals(label(n)), "Gallery accessibility target")
+                    await(n -> textOrDescription(n, albumsEmpty), "Albums content visible only after release");
+                    check(await(galleryTab, "Gallery accessibility target")
                                     .performAction(AccessibilityNodeInfo.ACTION_CLICK),
                             "The real accessibility action could not return to Gallery");
-                    await(n -> n.isSelected() && gallery.equals(label(n)), "Gallery selected through accessibility");
+                    await(photo, "Gallery content restored through accessibility");
                     AccessibilityNodeInfo frame = await(n -> label(n).startsWith(FIXTURE) && n.isLongClickable()
                             && bounds(n).centerY() < rail.top - Math.round(12 * density), "real Gallery thumbnail");
                     check(frame.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK), "Photo selection did not start");
-                    await(n -> n.isClickable() && gallery.equals(label(n)), "normal gallery tab to leave selection", false);
+                    await(galleryTab, "normal gallery tab to leave selection", false);
                     return "LIQUID_GLASS_PREVIEW: PASS liveColoredPixels=" + after.colored + ", scrollingChanged=" + changed
                             + ", separate48dp=true, navigateOnRelease=true, accessibility=true, selectionClearsDock=true, " + opticalProof + "\n";
                 }
@@ -292,6 +298,9 @@ final class LiquidGlassPreviewJourney {
     private static String label(AccessibilityNodeInfo n) {
         return n.getContentDescription() != null ? n.getContentDescription().toString()
                 : n.getText() != null ? n.getText().toString() : "";
+    }
+    private static boolean textOrDescription(AccessibilityNodeInfo n, String expected) {
+        return expected.equals(String.valueOf(n.getText())) || expected.equals(String.valueOf(n.getContentDescription()));
     }
     private static boolean id(AccessibilityNodeInfo n, String id) {
         final String found = n.getViewIdResourceName();

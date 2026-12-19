@@ -47,6 +47,7 @@ internal fun <T> SpOptionRail(
     role: Role = Role.Tab,
     pageNavigation: Boolean = false,
     floatingDock: Boolean = false,
+    controlId: (T) -> String? = { null },
     onSelect: (T) -> Unit,
 ) {
     if (options.isEmpty()) return
@@ -141,6 +142,7 @@ internal fun <T> SpOptionRail(
                     )
                     Box(
                         Modifier.width(segment).fillMaxHeight().clip(pill)
+                            .spControlId(if (chrome.glass) controlId(item) else null)
                             .liquidControl(press, enabled)
                             .selectable(
                                 selected = selected, enabled = enabled, role = role, interactionSource = press,
