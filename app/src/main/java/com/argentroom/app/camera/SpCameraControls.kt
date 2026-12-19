@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import com.argentroom.app.ui.StudioDropdown
+import com.argentroom.app.ui.StudioMenuAnchor
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -167,7 +168,7 @@ internal fun MeteringMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(value.labelRes)
-    Box(Modifier.semantics { stateDescription = label }) {
+    StudioMenuAnchor(Modifier.semantics { stateDescription = label }) {
         SpCamButton(
             title = stringResource(R.string.spcam_metering), glyph = SpCamGlyph.METERING, enabled = enabled,
             rotation = rotation, selected = value != SpCameraMetering.OFF,
@@ -211,7 +212,7 @@ internal fun CompositionMenu(
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
     val aids = grid != GridMode.OFF || level
-    Box {
+    StudioMenuAnchor {
         if (raw == null) {
             SpCamButton(
                 title = stringResource(R.string.spcam_composition), glyph = SpCamGlyph.GRID, enabled = enabled,

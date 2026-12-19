@@ -25,7 +25,6 @@
  */
 package com.argentroom.app.silverphase
 
-import com.argentroom.app.ui.glassPalette
 import com.argentroom.app.ui.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
@@ -92,6 +91,7 @@ internal class SpMorphState(private val scope: CoroutineScope) {
         private set
     var origin by mutableStateOf<SpOrigin?>(null)
     var reduceMotion by mutableStateOf(false)
+    var dropMotion = false
     /** Composed while open or still folding away; changes only at the edges, not per frame. */
     val visible by derivedStateOf { isOpen || progress.value > 0f || fade.value > 0f }
     /** Fully open and at rest (content may take focus, etc.). */
@@ -118,7 +118,7 @@ internal class SpMorphState(private val scope: CoroutineScope) {
                 withContext(SpMotion.RealTime) { fade.animateTo(1f, SpMotion.easeOut(SpMotion.REDUCED_FADE_MS)) }
             } else {
                 fade.snapTo(1f)
-                progress.animateTo(1f, SpMotion.smooth028(0.001f), initialVelocity)
+                progress.animateTo(1f, if (dropMotion) menuSpring(true) else SpMotion.smooth028(0.001f), initialVelocity)
             }
         }
     }
@@ -131,7 +131,7 @@ internal class SpMorphState(private val scope: CoroutineScope) {
                 withContext(SpMotion.RealTime) { fade.animateTo(0f, SpMotion.easeOut(SpMotion.REDUCED_FADE_MS)) }
                 progress.snapTo(0f)
             } else {
-                progress.animateTo(0f, SpMotion.smooth028(0.001f), initialVelocity)
+                progress.animateTo(0f, if (dropMotion) menuSpring(false) else SpMotion.smooth028(0.001f), initialVelocity)
                 fade.snapTo(0f)
             }
             if (!isOpen) onClosed()
@@ -175,12 +175,13 @@ internal class SpMorphState(private val scope: CoroutineScope) {
 }
 
 @Composable
-internal fun rememberSpMorphState(reduceMotion: Boolean): SpMorphState {
+internal fun rememberSpMorphState(reduceMotion: Boolean, menu: Boolean = false): SpMorphState {
     val scope = rememberCoroutineScope()
     val inspection = androidx.compose.ui.platform.LocalInspectionMode.current
     val s = remember { SpMorphState(scope).also { it.reduceMotion = reduceMotion; it.instant = inspection } }
     // Written after composition, never during it (no state write inside the composing frame).
-    SideEffect { s.reduceMotion = reduceMotion }
+    val drop = menu && LocalStudioChrome.current.glass
+    SideEffect { s.reduceMotion = reduceMotion; s.dropMotion = drop }
     return s
 }
 
@@ -215,24 +216,14 @@ internal fun BoxScope.SpMorphSurface(
     val path = remember { Path() }
     val chrome = LocalStudioChrome.current
     val palette = glassPalette()
-    val anchored = menu && chrome.glass && !state.reduceMotion
+    val anchored = menu && chrome.glass && !state.reduceMotion &&
+        state.origin?.rect?.let { it.width <= it.height * 1.6f } == true
     // Reads progress only inside the draw / layer lambdas below.
     fun currentRect(): Pair<Rect, Float> {
         val p = state.progress.value.coerceIn(0f, 1f)
         val t = target()
         val o = state.origin ?: return t to targetRadius
         val from = o.rect.translate(-hostOffset.x, -hostOffset.y)
-        // A round bud first stretches toward the menu, then fills out sideways.
-        // Use the same curve in reverse so interrupted dismissals stay continuous.
-        if (anchored) {
-            val arc = p * (1f - p)
-            val x = p - .72f * arc
-            val y = p + .52f * arc
-            return Rect(
-                lerp(from.left, t.left, x), lerp(from.top, t.top, y),
-                lerp(from.right, t.right, x), lerp(from.bottom, t.bottom, y),
-            ) to lerp(o.radiusPx, targetRadius, p * p)
-        }
         return lerp(from, t, p) to lerp(o.radiusPx, targetRadius, p)
     }
     // Keep the inspector considerably denser than floating navigation. A bright photo
@@ -250,7 +241,11 @@ internal fun BoxScope.SpMorphSurface(
             .matchParentSize()
             .onGloballyPositioned { hostOffset = it.positionInRoot() }
             .graphicsLayer { alpha = state.fade.value }
-            .drawWithContent {
+            .then(if (anchored) Modifier.menuDrop(
+                anchor = { state.origin?.rect?.translate(-hostOffset.x, -hostOffset.y) },
+                progress = { state.progress.value },
+                destination = target,
+            ) else Modifier.drawWithContent {
                 val (r, rad) = currentRect()
                 val p = state.progress.value.coerceIn(0f, 1f)
                 path.rewind()
@@ -289,7 +284,7 @@ internal fun BoxScope.SpMorphSurface(
                     }
                 }
                 clipPath(path) { this@drawWithContent.drawContent() }
-            },
+            }),
     ) {
         Box(
             Modifier
@@ -300,17 +295,9 @@ internal fun BoxScope.SpMorphSurface(
                     val pl = m.measure(Constraints.fixed(w, h))
                     layout(c.maxWidth, c.maxHeight) { pl.place(t.left.roundToInt(), t.top.roundToInt()) }
                 }
-                .graphicsLayer {
-                    val p = state.progress.value.coerceIn(0f, 1f)
-                    val visible = if (state.reduceMotion) 1f else contentAlpha(p)
-                    alpha = if (anchored) visible * visible * (3f - 2f * visible) else visible
-                    if (anchored) {
-                        val origin = state.origin
-                        val rect = target()
-                        val above = origin == null || origin.rect.center.y - hostOffset.y <= rect.center.y
-                        translationY = (if (above) -1f else 1f) * (1f - visible) * 12.dp.toPx()
-                    }
-                }
+                .then(if (anchored) Modifier.menuInk { state.progress.value } else Modifier.graphicsLayer {
+                    alpha = if (state.reduceMotion) 1f else contentAlpha(state.progress.value.coerceIn(0f, 1f))
+                })
                 // While folding away the content takes no touches (they belong to what is underneath).
                 .then(if (state.isOpen) Modifier else Modifier.pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }

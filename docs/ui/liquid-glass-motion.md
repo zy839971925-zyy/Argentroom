@@ -9,15 +9,34 @@ or change to stored recipes. Reduce motion and Reduce transparency stay separate
 The dock accepts a horizontal drag from touch down. The lens follows a
 floating-point position while the destination index controls haptics and the
 single selection on release. At a divider both neighbours share the tint.
-Only the shell uses a velocity term. Reversing direction does not require
-waiting for an animation to finish. A scrolling rail reserves off-lens swipes
-for scrolling. A stationary hold still arms vertical access to hidden items.
+The lens position follows touch directly. Its shape responds to speed and
+braking, independently of the spring that moves the shell. A release in
+motion can project by up to one more item on multi-page rails. Stopping
+before release and switching between Simple and Pro both use the indicated
+item. A scrolling rail reserves off-lens swipes for scrolling. A stationary hold still arms vertical access to hidden items.
 
 The Library, camera controls and editor navigation follow the selected
 appearance. The viewfinder, photo surround and tonal controls stay neutral.
 The workspace switch shows both labels where they fit, preserving the compact
 action for narrow windows. The two desks share the recipe and keep separate
 per-stage inspector scroll positions for the current phone session.
+
+## Matching the reference app
+
+[FlClash](https://github.com/concord-net/FlClash/tree/75e06dad8d33cb9967868e1c9e45e313b7fc7b99)
+pins Prism UI at 56c7cde. Its [proxies view](https://github.com/concord-net/FlClash/blob/75e06dad8d33cb9967868e1c9e45e313b7fc7b99/lib/views/proxies/proxies.dart)
+passes items to the [overflow button](https://github.com/concord-net/FlClash/blob/75e06dad8d33cb9967868e1c9e45e313b7fc7b99/lib/ui/scaffold/scaffold_actions.dart).
+The [home page](https://github.com/concord-net/FlClash/blob/75e06dad8d33cb9967868e1c9e45e313b7fc7b99/lib/pages/home.dart)
+selects NavigationDock for the floating bar.
+
+* [Popup motion](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/popup.dart)
+  informed the single contour, delayed corner transition and content reveal.
+  In Compose, MenuDrop traces a short-lived smooth union from the button to
+  the menu. The source toolbar and popup share progress. Blur applies only
+  to the menu items on Android 12+ with transparency enabled.
+* [Floating bar](https://github.com/chen08209/prism_ui/blob/56c7cded544e94a50071433107fa3757db9b00b3/lib/navigation_dock.dart)
+  informed the independent lift, braking and travel behavior. The vector lens
+  and the live Library shader share horizontal and vertical scale.
 
 ## What to look at
 

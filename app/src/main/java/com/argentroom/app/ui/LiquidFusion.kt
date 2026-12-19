@@ -46,6 +46,7 @@ private typealias Neck = LiquidFusionGeometry.Neck
 private class LiquidPane(
     val press: State<Float>,
     val highlight: State<Float>?,
+    val drop: (() -> Float)?,
 ) {
     val global = mutableStateOf<Pill?>(null)
 }
@@ -140,6 +141,13 @@ internal fun LiquidToolbar(
                 val own = lift(pane)
                 val p = pane.pill
                 if (reduce) return p
+                val transfer = pane.motion.drop?.invoke() ?: 0f
+                if (transfer > 0f) {
+                    val remaining = (1f - transfer / .38f).coerceIn(0f, 1f)
+                    val dx = (p.right - p.left) * .5f * remaining
+                    val dy = p.height * .5f * remaining
+                    return Pill(p.cx - dx, p.cy - dy, p.cx + dx, p.cy + dy)
+                }
                 fun pull(other: LaidPane?, gap: Float): Float {
                     if (other == null || gap < 0f || gap >= 14f * unit ||
                         kotlin.math.abs(p.cy - other.pill.cy) > .22f * minOf(p.height, other.pill.height)
@@ -162,6 +170,10 @@ internal fun LiquidToolbar(
                 for (i in panes.indices) {
                     val press = lift(panes[i])
                     val pill = body(i)
+                    if (!pill.usable()) {
+                        previous = null
+                        continue
+                    }
                     val actual = if (vertical) pill.transposed() else pill
                     val cap = RoundRect(Rect(actual.left, actual.top, actual.right, actual.bottom), CornerRadius(actual.radius))
                     val before = previous
@@ -194,6 +206,7 @@ internal fun LiquidToolbar(
                     val highlight = panes[i].motion.highlight?.value ?: continue
                     if (highlight <= .001f) continue
                     val shape = body(i)
+                    if (!shape.usable()) continue
                     val pill = if (vertical) shape.transposed() else shape
                     val w = pill.right - pill.left
                     val h = pill.bottom - pill.top
@@ -251,7 +264,8 @@ internal fun Modifier.liquidControl(
     )
     val shown = rememberUpdatedState(enabled)
     val positioned = if (field != null) {
-        val pane = remember(field, lift, highlight) { LiquidPane(lift, highlight) }
+        val drop = LocalDropAmount.current
+        val pane = remember(field, lift, highlight, drop) { LiquidPane(lift, highlight, drop) }
         DisposableEffect(field, pane) {
             field.panes.add(pane)
             onDispose { field.panes.remove(pane) }

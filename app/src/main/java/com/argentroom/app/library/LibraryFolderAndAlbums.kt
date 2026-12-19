@@ -357,7 +357,7 @@ internal fun LibraryFolderAndAlbums(
                 }
                 if (selecting) {
                     var menuOpen by remember { mutableStateOf(false) }
-                    Box {
+                    StudioMenuAnchor {
                         StudioIconAction(onClick = { menuOpen = true }) {
                             Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                         }
@@ -370,7 +370,7 @@ internal fun LibraryFolderAndAlbums(
                     }
                 } else if (state.treeUri != null && tab == LibraryTab.FOLDER) {
                     var menuOpen by remember { mutableStateOf(false) }
-                    Box {
+                    StudioMenuAnchor {
                         StudioIconAction(onClick = { menuOpen = true }) {
                             Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                         }

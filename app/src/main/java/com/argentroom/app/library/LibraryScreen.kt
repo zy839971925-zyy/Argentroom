@@ -454,7 +454,7 @@ internal fun LibraryViewToggle(query: LibraryQuery, onChange: (LibraryQuery) -> 
 @Composable
 internal fun LibrarySortMenu(query: LibraryQuery, onChange: (LibraryQuery) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
+    StudioMenuAnchor {
         StudioIconAction(onClick = { open = true }) {
             Icon(SpectraIcons.Sort, contentDescription = stringResource(R.string.library_sort))
         }

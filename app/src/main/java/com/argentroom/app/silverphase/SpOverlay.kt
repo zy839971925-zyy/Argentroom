@@ -8,6 +8,7 @@
 package com.argentroom.app.silverphase
 
 import com.argentroom.app.ui.glassPalette
+import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.library.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -105,8 +106,14 @@ internal fun BoxScope.SpOverlayHost(controller: SpOverlayController) {
         val gap = with(density) { 6.dp.toPx() }
         val below = hostH - anchor.bottom - gutter
         val above = anchor.top - gutter
-        val h = minOf(contentH, maxOf(below, above) - gap, hostH * 0.6f).coerceAtLeast(rowPx)
-        val top = if (below >= h + gap || below >= above) anchor.bottom + gap else anchor.top - gap - h
+        val overButton = LocalStudioChrome.current.glass && anchor.width <= 1.6f * anchor.height
+        val room = if (overButton) hostH - 2 * gutter else maxOf(below, above) - gap
+        val h = minOf(contentH, room, hostH * .6f).coerceAtLeast(rowPx)
+        val top = when {
+            overButton -> anchor.top
+            below >= h + gap || below >= above -> anchor.bottom + gap
+            else -> anchor.top - gap - h
+        }
         val left = (if (anchor.center.x > hostW / 2) anchor.right - w else anchor.left).coerceIn(gutter, maxOf(gutter, hostW - gutter - w))
         val target = Rect(Offset(left, top.coerceIn(gutter, maxOf(gutter, hostH - gutter - h))), Size(w, h))
         // Scrim: a tap outside closes the menu (it never passes through, as with UIMenu).

@@ -22,6 +22,17 @@ import com.argentroom.app.ui.glassPalette
 import androidx.compose.ui.graphics.Color
 import kotlin.math.roundToInt
 
+/** One deformation for the painted rim and the inner refracting surface. */
+internal fun dockLensScale(width: Float, px: Float, lift: Float, pull: Offset, stretch: Float): Offset {
+    val vertical = kotlin.math.abs(pull.y)
+    val sx = lift * (1f + stretch) - vertical * .038f
+    val sy = lift * (1f - stretch * 1.32f) + vertical * .065f
+    return Offset(
+        sx.coerceIn(.72f, 1f + 24f * px / width.coerceAtLeast(1f)),
+        sy.coerceIn(.72f, 1.29f),
+    )
+}
+
 /**
  * Selected indicator only: never duplicates or warps foreground glyphs. If this
  * rail floats over Compose content, StudioDockStack handles the real background.
@@ -33,6 +44,7 @@ internal fun Modifier.studioLens(
     opacity: () -> Float = { 1f },
     expansion: () -> Float = { 1f },
     tension: () -> Offset = { Offset.Zero },
+    stretch: () -> Float = { 0f },
 ): Modifier {
     val chrome = LocalStudioChrome.current
     val palette = glassPalette()
@@ -41,6 +53,7 @@ internal fun Modifier.studioLens(
     val fade = rememberUpdatedState(opacity)
     val growth = rememberUpdatedState(expansion)
     val force = rememberUpdatedState(tension)
+    val wobble = rememberUpdatedState(stretch)
     return then(remember(segment, chrome, material, palette) {
         Modifier.drawWithCache {
             val segmentWidth = segment.toPx()
@@ -63,26 +76,30 @@ internal fun Modifier.studioLens(
                 1f to palette.lens.copy(alpha = .89f), endY = h.toFloat(),
             )
             val lip = Stroke(.65.dp.toPx())
+            val glow = Brush.radialGradient(
+                listOf(Color.White.copy(alpha = if (palette.light) .22f else .13f), Color.Transparent),
+                center = Offset(w * .5f, h * .34f), radius = maxOf(1f, h * .93f),
+            )
             onDrawWithContent {
                 val alpha = fade.value().coerceIn(0f, 1f)
                 if (w == 0 || h == 0 || alpha <= 0f) {
                     drawContent()
                     return@onDrawWithContent
                 }
-                val x = lensLeft(size.width, rect.width, segmentWidth, offset.value(), rtl)
+                val pos = offset.value()
+                // Clamp the base once, then add only the resisted distance.
+                // Otherwise the 3dp end inset gets counted twice on reversal.
+                val base = pos.coerceIn(0f, (size.width - segmentWidth).coerceAtLeast(0f))
+                val x = lensLeft(size.width, rect.width, segmentWidth, if (chrome.glass) base else pos, rtl)
                 val lift = if (chrome.glass) growth.value().coerceIn(.72f, 1.235f) else 1f
                 val pull = force.value()
-                val horizontal = kotlin.math.abs(pull.x)
-                val vertical = kotlin.math.abs(pull.y)
-                // Keep the optical centre under the contact. The soft rim may
-                // overhang the ends slightly, without enlarging the hit box.
-                val sx = minOf(lift + horizontal * .145f - vertical * .038f, 1f + 23.dp.toPx() / rect.width)
-                val sy = (lift + vertical * .085f - horizontal * .112f).coerceAtMost(1.255f)
-                val cx = x + rect.width * .5f
+                val deformation = dockLensScale(rect.width, 1.dp.toPx(), lift, pull, wobble.value())
+                val beyond = if (chrome.glass) pos - base else 0f
+                val cx = x + rect.width * .5f + if (rtl) -beyond else beyond
                 // Preserve target coordinates and render foreground glyphs only once.
                 val slide = pull.y * top * .32f
                 translate(cx - rect.width * .5f, top + slide) {
-                    scale(sx, sy, pivot = Offset(w * .5f, h * .5f)) {
+                    scale(deformation.x, deformation.y, pivot = Offset(w * .5f, h * .5f)) {
                         if (!chrome.glass || chrome.opaque) {
                             drawRoundRect(
                                 if (chrome.glass) palette.lens else material,
@@ -93,7 +110,9 @@ internal fun Modifier.studioLens(
                                 Color.Black, topLeft = Offset(0f, .85.dp.toPx()), size = rect,
                                 cornerRadius = radius, alpha = alpha * if (palette.light) .08f else .16f,
                             )
-                            drawRoundRect(fill, size = rect, cornerRadius = radius, alpha = alpha)
+                            val contact = ((lift - 1f) * 5f).coerceIn(0f, 1f)
+                            drawRoundRect(fill, size = rect, cornerRadius = radius, alpha = alpha * (1f - .28f * contact))
+                            if (contact > 0f) drawRoundRect(glow, size = rect, cornerRadius = radius, alpha = alpha * contact)
                             drawRoundRect(
                                 rim, size = rect, cornerRadius = radius, alpha = alpha, style = lip,
                             )

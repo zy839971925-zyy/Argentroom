@@ -18,6 +18,7 @@
 package com.argentroom.app.silverphase
 
 import com.argentroom.app.ui.GlassNavigation
+import com.argentroom.app.ui.StudioMenuAnchor
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LiquidToolbar
 import com.argentroom.app.*
@@ -167,10 +168,15 @@ internal fun SpEditorTopBar(
                                 .spControlId("ar_editor_export"),
                             enabled = exportEnabled, onClick = onExport,
                         )
-                        SpChromeButton(
-                            spS(R.string.sp_menu), SpGlyph.MENU,
-                            modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
-                        ) { menuOrigin?.let(onMenu) }
+                        val menu = LocalSpOverlay.current?.morph
+                        StudioMenuAnchor(progress = {
+                            if (menu != null && menu.origin == menuOrigin) menu.progress.value else 0f
+                        }) {
+                            SpChromeButton(
+                                spS(R.string.sp_menu), SpGlyph.MENU,
+                                modifier = Modifier.spOriginOf({ menuOrigin = it; onMenuOrigin(it) }),
+                            ) { menuOrigin?.let(onMenu) }
+                        }
                     }
                 }
             }
@@ -439,7 +445,7 @@ internal fun SpPhoneEditorBody(
     SpText.bind(LocalContext.current.resources)
     val simple = LocalEditorWorkspace.current?.simple == true
     val density = LocalDensity.current
-    val overlayMorph = rememberSpMorphState(reduceMotion)
+    val overlayMorph = rememberSpMorphState(reduceMotion, menu = true)
     val overlay = remember(overlayMorph) { SpOverlayController(overlayMorph) }
     val panelMorph = rememberSpMorphState(reduceMotion)
     val materialsMorph = rememberSpMorphState(reduceMotion)

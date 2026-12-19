@@ -91,6 +91,8 @@ internal fun Modifier.studioDockBackdrop(
     focusX: (Float) -> Float,
     pull: () -> Offset,
     segmentPx: Float,
+    lift: () -> Float,
+    stretch: () -> Float,
 ): Modifier {
     val chrome = LocalStudioChrome.current
     if (!chrome.glass) return this
@@ -98,6 +100,8 @@ internal fun Modifier.studioDockBackdrop(
     val origin = remember { mutableStateOf(Offset.Unspecified) }
     val focus = rememberUpdatedState(focusX)
     val force = rememberUpdatedState(pull)
+    val rise = rememberUpdatedState(lift)
+    val wobble = rememberUpdatedState(stretch)
     val opaque = chrome.opaque
     val palette = glassPalette()
     return then(remember(chrome, source, palette, segmentPx) {
@@ -122,7 +126,12 @@ internal fun Modifier.studioDockBackdrop(
                     drawContext.canvas.nativeCanvas.isHardwareAccelerated
                 ) {
                     val tension = force.value()
-                    val input = DockDragOptics.from(focus.value(size.width), size.width, tension.x, tension.y)
+                    val scale = dockLensScale(
+                        segmentPx - 6f * px, px, 1f + .195f * rise.value(), tension, wobble.value(),
+                    )
+                    val input = DockDragOptics.from(
+                        focus.value(size.width), size.width, tension.x, tension.y, scale.x, scale.y,
+                    )
                     // Some vendor drivers reject particular RuntimeShader uniforms or filter nodes.
                     // Fall back and stop retrying until the cache is rebuilt at a new size.
                     val effect = opt.update(input)
@@ -168,6 +177,7 @@ private class StudioDockEffect(sample: DockSample, density: Float, pitch: Float,
         // The filter captures a snapshot of uniforms. Rebind only for changed, quantized motion.
         effect = runCatching {
             shader.setFloatUniform("contact", input.focus, input.stretchX, input.stretchY)
+            shader.setFloatUniform("lensScale", input.widthBin / 128f, input.heightBin / 128f)
             RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
         }.getOrElse {
             failed = true
@@ -184,6 +194,7 @@ uniform float2 extent;
 uniform float margin;
 uniform float density;
 uniform float3 contact;
+uniform float2 lensScale;
 uniform float pitch;
 uniform float day;
 
@@ -208,7 +219,8 @@ half4 main(float2 p) {
     // A second, moving convex surface inside the dock. No label pixels
     // enter this pass. Both sides of the inner shoulder taper continuously.
     float2 pull = contact.yz;
-    float2 local = u - float2(contact.x * extent.x, halfBox.y);
+    float2 lensCenter = float2(contact.x * extent.x, halfBox.y + 1.28 * density * pull.y);
+    float2 local = (u - lensCenter) / max(lensScale, float2(0.7));
     float r = max(1.0, radius - 4.0 * density);
     float span = max(0.0, pitch * 0.5 - 3.0 * density - r);
     local.x -= clamp(local.x, -span, span);

@@ -364,8 +364,8 @@ internal fun AlbumDetail(
         actions = {
             if (!selecting) {
                 var menuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
+                StudioMenuAnchor {
+                    StudioIconAction(onClick = { menuOpen = true }) {
                         Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                     }
                     StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

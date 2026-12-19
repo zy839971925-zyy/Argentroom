@@ -105,7 +105,7 @@ internal fun <T> SpOptionRail(
         // A custom EV value is not the first preset. Leave every segment unselected
         // until the user explicitly chooses one, and do not pull the rail to the start.
         val target = width * selectedIndex.coerceAtLeast(0)
-        val dock = if (chrome.glass && pageNavigation) rememberDockMotion(spring, target.toFloat(), reduce) else null
+        val dock = if (chrome.glass && pageNavigation) rememberDockMotion(spring, target.toFloat(), reduce, width.toFloat()) else null
         val offset = if (dock == null) animateFloatAsState(
             (spring.page?.let { width * it } ?: target).toFloat(),
             if (reduce) SpMotion.snap() else SpMotion.smooth028(.5f), label = "optionPill",
@@ -146,6 +146,8 @@ internal fun <T> SpOptionRail(
                         },
                         pull = { dock?.strain?.invoke() ?: Offset.Zero },
                         segmentPx = width.toFloat(),
+                        lift = { dock?.lift?.invoke() ?: 0f },
+                        stretch = { dock?.stretch?.invoke() ?: 0f },
                     ) else if (chrome.glass) Modifier.spChromeSurface(shape = pill)
                     else Modifier.clip(pill).background(colors.surfaceContainer),
                 ),
@@ -154,8 +156,8 @@ internal fun <T> SpOptionRail(
                 Modifier.fillMaxHeight()
                     .then(if (overflow) Modifier.clip(pill).horizontalScroll(scroll) else Modifier)
                     .selectableGroup().studioLens(
-                    segment, positionPx = left,
-                    expansion = { if (dock == null) lift.value else 1f + .198f * dock.pressure() },
+                    segment, positionPx = left, stretch = { dock?.stretch?.invoke() ?: 0f },
+                    expansion = { if (dock == null) lift.value else 1f + .195f * dock.lift() },
                     tension = { dock?.strain?.invoke() ?: Offset.Zero },
                     opacity = { when { selectedIndex < 0 -> 0f; !enabled -> .45f; else -> 1f } },
                 ),
@@ -189,7 +191,7 @@ internal fun <T> SpOptionRail(
                         fun ink() = tint?.value ?: lerp(colors.onSurfaceVariant, palette.accent,
                             dock?.coverage(index, width.toFloat()) ?: 0f)
                         val pulse = if (!follow || dock == null) Modifier else Modifier.graphicsLayer {
-                            val pressure = dock.pressure() * dock.coverage(index, width.toFloat())
+                            val pressure = dock.lift() * dock.coverage(index, width.toFloat())
                             scaleX = 1f + (if (showGlyph) .12f else .055f) * pressure
                             scaleY = scaleX
                         }

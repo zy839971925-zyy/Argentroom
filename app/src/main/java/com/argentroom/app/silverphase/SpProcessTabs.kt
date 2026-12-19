@@ -224,7 +224,7 @@ internal fun SpProcessTabs(
                 }
             }
         val pitch = with(density) { if (scrollable) segW.roundToPx().toFloat() else segW.toPx() }
-        val dock = if (glass) rememberDockMotion(spring, pitch * (selectedIndex ?: lastLens), reduceMotion) else null
+        val dock = if (glass) rememberDockMotion(spring, pitch * (selectedIndex ?: lastLens), reduceMotion, pitch) else null
         val readScroll = { if (scrollable) scroll.value else 0 }
         val input = when {
             !enabled -> Modifier
@@ -245,10 +245,10 @@ internal fun SpProcessTabs(
                 Modifier.fillMaxHeight().then(gestures).then(if (scrollable) Modifier else Modifier.fillMaxWidth())
                     .selectableGroup()
                     .studioLens(
-                        segment = segW,
+                        segment = segW, stretch = { dock?.stretch?.invoke() ?: 0f },
                         positionPx = { if (reduceMotion || dock == null) pitch * lensPos.value else dock.left() },
                         opacity = { lensAlpha.value }, expansion = {
-                            if (dock == null || !lensVisible) lensScale.value else 1f + .206f * dock.pressure()
+                            if (dock == null || !lensVisible) lensScale.value else 1f + .206f * dock.lift()
                         },
                         tension = { dock?.strain?.invoke() ?: androidx.compose.ui.geometry.Offset.Zero },
                     ),
@@ -310,7 +310,7 @@ internal fun SpProcessTabs(
                             if (glass) {
                                 SpGlyphIcon(s.glyph, Modifier.size(20.dp).graphicsLayer {
                                     val amount = if (dock == null || !follow) 0f else
-                                        dock.coverage(index, pitch) * (.035f + .092f * dock.pressure())
+                                        dock.coverage(index, pitch) * (.035f + .115f * dock.lift())
                                     scaleX = 1f + amount
                                     scaleY = scaleX
                                 }) {

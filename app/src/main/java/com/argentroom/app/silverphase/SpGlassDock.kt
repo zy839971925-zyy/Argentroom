@@ -8,6 +8,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
@@ -24,9 +30,15 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
 /** Reading-order centre minus half a pitch. Slot identity is only for tint, haptics and UP. */
-internal fun dockPosition(x: Float, viewport: Int, scroll: Int, pitch: Float, count: Int, rtl: Boolean): Float {
+internal fun dockPosition(
+    x: Float, viewport: Int, scroll: Int, pitch: Float, count: Int, rtl: Boolean, resistance: Float,
+): Float {
     val reading = if (rtl) viewport - x else x
-    return (reading + scroll - pitch * .5f).coerceIn(0f, pitch * (count - 1))
+    val raw = reading + scroll - pitch * .5f
+    val clamped = raw.coerceIn(0f, pitch * (count - 1))
+    val past = raw - clamped
+    val limit = minOf(pitch * .18f, resistance)
+    return clamped + past * limit / (abs(past) + limit.coerceAtLeast(1f))
 }
 
 /** Fixed rails own taps and drags. In overflow, a swipe beginning off the lens scrolls
@@ -49,7 +61,8 @@ internal fun Modifier.glassDockInput(
                 !start.x.isFinite() || !start.y.isFinite() || pitch <= 0f || count < 2
             ) return@awaitEachGesture
             val base = readScroll()
-            fun position(x: Float) = dockPosition(x, box.width, base, pitch, count, rtl)
+            val resistance = 6.dp.toPx()
+            fun position(x: Float) = dockPosition(x, box.width, base, pitch, count, rtl, resistance)
             fun index(x: Float) = (position(x) / pitch + .5f).toInt().coerceIn(0, count - 1)
             val home = index(start.x)
             var owned = !overflow || home == selected
@@ -63,6 +76,8 @@ internal fun Modifier.glassDockInput(
             val deadline = tick + viewConfiguration.longPressTimeoutMillis
             var now = tick
             var drift = 0f
+            var lastMove = down.uptimeMillis
+            val velocity = VelocityTracker().also { it.addPosition(down.uptimeMillis, start) }
             // Preserve an off-centre grip. Let the finger take over smoothly
             // during the first half-pitch, rather than teleporting on touch slop.
             val grip = if (home == selected) {
@@ -97,6 +112,10 @@ internal fun Modifier.glassDockInput(
                     val elapsed = (ch.uptimeMillis - now).coerceAtLeast(1L).toFloat()
                     now = ch.uptimeMillis
                     val p = ch.position
+                    if (p.x != ch.previousPosition.x) {
+                        velocity.addPosition(now, p)
+                        lastMove = now
+                    }
                     val d = p - start
                     val dx = abs(d.x)
                     val dy = abs(d.y)
@@ -134,10 +153,21 @@ internal fun Modifier.glassDockInput(
                     state.show(next)
                     if (!ch.pressed) {
                         val tap = !held && !horizontal
+                        var destination = next.page
+                        // A deliberate flick can carry a multi-page rail one place.
+                        // Never extrapolate a paused drag, a vertical pull or a mode switch.
+                        if (horizontal && count > 2 && now - lastMove < 48L && dx > viewConfiguration.touchSlop) {
+                            val vx = velocity.calculateVelocity().x * (if (rtl) -1f else 1f) / pitch
+                            if (vx.isFinite() && abs(vx) > 2.8f) {
+                                val lead = (vx * .095f).coerceIn(-1f, 1f)
+                                destination = ((next.leftPx ?: 0f) / pitch + lead).roundToInt()
+                                    .coerceIn(next.page - 1, next.page + 1).coerceIn(0, count - 1)
+                            }
+                        }
                         if (ch.previousPressed && (tap && (repeatTap || home != selected) ||
-                                !tap && next.page != selected && (!held || next.commit))) {
+                                !tap && destination != selected && (!held || next.commit || horizontal))) {
                             feedback.select()
-                            pick(next.page)
+                            pick(destination)
                         }
                         break
                     }
@@ -153,6 +183,7 @@ internal fun Modifier.glassDockInput(
  * starts at the painted position, even if UP and the last MOVE land in one frame. */
 internal class DockMotion(
     val left: () -> Float, val strain: () -> Offset, val pressure: () -> Float,
+    val lift: () -> Float, val stretch: () -> Float,
 ) {
     // Smooth coverage with a small overlap: both neighbours light up at mid-travel.
     fun coverage(index: Int, pitch: Float): Float {
@@ -163,7 +194,7 @@ internal class DockMotion(
 }
 
 @Composable
-internal fun rememberDockMotion(state: PageSpring, target: Float, reduce: Boolean): DockMotion {
+internal fun rememberDockMotion(state: PageSpring, target: Float, reduce: Boolean, pitch: Float): DockMotion {
     val active = state.page != null
     val landing = state.landing
     val aim = state.aim
@@ -171,9 +202,68 @@ internal fun rememberDockMotion(state: PageSpring, target: Float, reduce: Boolea
     val decay = remember(landing) { Animatable(if (landing == null) 0f else 1f) }
     val press = animateFloatAsState(
         if (active && !reduce) 1f else 0f,
-        if (reduce) SpMotion.snap() else spring(dampingRatio = .73f, stiffness = 780f),
+        if (reduce) SpMotion.snap() else spring(dampingRatio = .61f, stiffness = 330f),
         label = "dockPressure",
     )
+    val rise = remember(state) { Animatable(0f) }
+    val stretch = remember(state) { mutableFloatStateOf(0f) }
+    val position = { state.read()?.leftPx ?: travel.value }
+    // A tap should finish raising the lens even when DOWN and UP are close.
+    // Keep it above the rim until travel has nearly settled. New input cancels the drop.
+    LaunchedEffect(state, active, reduce, target, pitch, travel) {
+        if (reduce) {
+            rise.snapTo(0f)
+        } else if (active) {
+            rise.animateTo(1f, spring(dampingRatio = .86f, stiffness = 660f))
+        } else if (rise.value > 0f || abs(travel.value - target) > .08f * pitch) {
+            if (rise.value < .85f) rise.animateTo(1f, spring(dampingRatio = .88f, stiffness = 930f, visibilityThreshold = .04f))
+            val start = withFrameNanos { it }
+            while (abs(travel.value - target) > pitch * .055f) {
+                if (withFrameNanos { it } - start > 160_000_000L) break
+            }
+            rise.animateTo(0f, spring(dampingRatio = .69f, stiffness = 510f))
+        }
+    }
+    // A small independent spring responds to lens speed and braking. Time steps
+    // are bounded for dropped frames. A motionless hold stops requesting frames.
+    LaunchedEffect(state, active, target, reduce, pitch, travel) {
+        if (reduce) {
+            stretch.floatValue = 0f
+            return@LaunchedEffect
+        }
+        var x = position()
+        var last = withFrameNanos { it }
+        var speed = 0f
+        var rate = 0f
+        var still = 0
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) * 1e-9f).coerceIn(.003f, .04f)
+            last = now
+            val next = position()
+            val v = ((next - x) / pitch.coerceAtLeast(1f) / dt).coerceIn(-14f, 14f)
+            val braking = ((abs(speed) - v * kotlin.math.sign(speed)) / dt).coerceAtLeast(0f)
+            speed += (v - speed) * dt / (dt + .018f)
+            val goal = .19f * abs(speed) / (3f + abs(speed)) - .145f * braking / (26f + braking)
+            var value = stretch.floatValue
+            val steps = (dt / .006f).toInt() + 1
+            val h = dt / steps
+            repeat(steps) {
+                rate += ((goal - value) * 1240f - 43f * rate) * h
+                value += rate * h
+            }
+            stretch.floatValue = value.coerceIn(-.13f, .19f)
+            still = if (next == x && abs(value) < .001f && abs(rate) < .04f && abs(speed) < .01f) still + 1 else 0
+            x = next
+            if (still >= 3) {
+                stretch.floatValue = 0f
+                if (!active) break
+                snapshotFlow { position() }.first { it != x }
+                last = withFrameNanos { it }
+                still = 0
+            }
+        }
+    }
     // Taps glide immediately toward the pressed slot. A drag cancels the
     // glide and supplies its own position until UP, without spring latency.
     LaunchedEffect(active, aim, target, reduce, travel) {
@@ -185,11 +275,13 @@ internal fun rememberDockMotion(state: PageSpring, target: Float, reduce: Boolea
         if (active || reduce) decay.snapTo(0f) else if (decay.value != 0f) decay.animateTo(0f, SpMotion.pressRelease(.001f))
     }
     return DockMotion(
-        left = { if (reduce) target else state.read()?.leftPx ?: travel.value },
+        left = { if (reduce) target else position() },
         strain = {
             if (reduce) Offset.Zero else state.read()?.tension ?: (landing?.sample?.tension ?: Offset.Zero) * decay.value
         },
         pressure = { if (reduce) 0f else press.value },
+        lift = { if (reduce) 0f else rise.value },
+        stretch = { if (reduce) 0f else stretch.floatValue },
     )
 }
 
