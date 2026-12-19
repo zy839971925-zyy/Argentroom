@@ -90,9 +90,10 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   48dp actions, no FAB overlap, page selection only on release, an actual
   accessibility click, and removal of the optically captured dock in
   photo-selection mode. PNGs contain only synthetic frames; this does not
-  qualify a real camera or physical phone. The preview runner is declared
-  through an explicit Gradle init script under `tools/ci`, isolated from the
-  release instrumentation and signing configurations.
+  qualify a real camera or physical phone. The preview runner is packaged
+  separately by `tools/ci/build_liquid_glass_preview_apk.sh`, using the app's
+  locked Debug build, the platform SDK, and the disposable Android debug
+  certificate. No release instrumentation or lock changes are needed.
 * Before publication, check the table above on a physical Android device in
   both visual styles. Minimum matrix: portrait and landscape camera, gallery
   first import, edit/rotate and first Save at the user's chosen resolution,

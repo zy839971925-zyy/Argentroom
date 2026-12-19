@@ -40,8 +40,8 @@ jobs:
       - name: Assemble debug APKs and run focused Compose tests
         run: |
           set -euo pipefail
-          ./gradlew -I tools/ci/liquid_glass_preview.init.gradle -Pspk.abis=x86_64 \
-            :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+          ./gradlew -Pspk.abis=x86_64 :app:assembleDebug --stacktrace
+          bash tools/ci/build_liquid_glass_preview_apk.sh
           set +e
           ./gradlew -Pspk.abis=x86_64 :app:testDebugUnitTest \
             --tests '*LiquidToolbarUiTest' --tests '*EditorColdSaveReadinessUiTest' \

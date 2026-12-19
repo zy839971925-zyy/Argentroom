@@ -5,7 +5,7 @@ OUT=liquid-preview-evidence
 mkdir -p "$OUT"
 APP=com.argentroom.app
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb install -r "${RUNNER_TEMP:-liquid-preview-build}/argentroom-glass-preview-test.apk"
 adb shell pm grant "$APP" android.permission.READ_MEDIA_IMAGES
 adb shell input keyevent 82
 adb shell settings put global animator_duration_scale 1.0
@@ -13,7 +13,7 @@ adb shell settings put global transition_animation_scale 1.0
 adb shell settings put system font_scale 1.0
 set +e
 adb shell am instrument -w -r \
-  "$APP.test/$APP.DraftLiquidGlassInstrumentation" | tee "$OUT/android-instrumentation.txt"
+  "$APP.draftpreview.test/$APP.DraftLiquidGlassInstrumentation" | tee "$OUT/android-instrumentation.txt"
 STATUS=${PIPESTATUS[0]}
 set -e
 for sample in before scroll drag; do

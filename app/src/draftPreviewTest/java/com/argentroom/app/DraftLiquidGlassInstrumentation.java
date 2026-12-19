@@ -6,7 +6,7 @@ import android.app.Instrumentation;
 import android.os.Bundle;
 import android.util.Log;
 
-/** Used only by liquid_glass_preview.init.gradle; not in the ordinary release test APK. */
+/** Used only by build_liquid_glass_preview_apk.sh; not in the ordinary release test APK. */
 public final class DraftLiquidGlassInstrumentation extends Instrumentation {
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
