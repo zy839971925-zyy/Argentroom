@@ -15,6 +15,7 @@
 package com.argentroom.app.silverphase
 
 import com.argentroom.app.ui.LiquidToolbarRow
+import com.argentroom.app.ui.LocalStudioChrome
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
