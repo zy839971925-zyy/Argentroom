@@ -82,21 +82,11 @@ Argentroom's own Compose UI and optical-rail infrastructure.
   one export command is dispatched.
 * StudioLensPolicyTest covers bounded dock layers, contact quantization and
   the older-device, high-contrast and low-memory policy.
-* LiquidDockShaderProof uses Android's hardware renderer with the production
-  shader and a known color boundary. It checks actual displacement at rest
-  and during a drag, and zero coverage outside the capsule. The independent
-  LiquidGlassPreviewJourney opens the real Library in a disposable API 35
-  emulator and scrolls synthetic media under its dock. It verifies distinct
-  48dp actions, no FAB overlap, page selection only on release, an actual
-  accessibility click, and removal of the optically captured dock in
-  photo-selection mode. PNGs contain only synthetic frames; this does not
-  qualify a real camera or physical phone. The preview runner is packaged
-  separately by `tools/ci/build_liquid_glass_preview_apk.sh`, using the app's
-  locked Debug build, the platform SDK, and the disposable Android debug
-  certificate. A second mode reuses the existing Android system-picker,
-  rotate, first Save and single JPEG export journey in the same disposable
-  emulator with Liquid Glass selected, and compares the original bytes
-  again. No release instrumentation or lock changes are needed.
+* Draft validation compiled the whole ARM64 and Debug apps. The production
+  optics shader displaced known colored pixel boundaries and left pixels
+  outside the aperture transparent on the Android 35 emulator's hardware
+  renderer. This is not a physical-device frame-rate measurement or proof
+  of a complete Live Gallery and first-save journey.
 * Before publication, check the table above on a physical Android device in
   both visual styles. Minimum matrix: portrait and landscape camera, gallery
   first import, edit/rotate and first Save at the user's chosen resolution,
