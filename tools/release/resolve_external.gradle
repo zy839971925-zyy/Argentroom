@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Release preparation only. Resolve the external binaries of the locked
+// Android configurations, without requesting project artifacts/assemble tasks.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import java.security.MessageDigest
+
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.project(":app")
+    app.tasks.register("verifyReleaseExternalArtifacts") {
+        doLast {
+            def rows = new TreeSet<String>()
+            [
+                "releaseRuntimeClasspath",
+                "releaseCompileClasspath",
+                "releaseUnitTestRuntimeClasspath",
+                "releaseAndroidTestCompileClasspath"
+            ].each { name ->
+                def view = app.configurations.getByName(name).incoming.artifactView {
+                    componentFilter { id -> id instanceof ModuleComponentIdentifier }
+                }
+                int count = 0
+                view.artifacts.artifacts.each { result ->
+                    def path = result.file
+                    if (!path.isFile() || path.length() == 0L) {
+                        throw new GradleException("Expected nonempty locked artifact: ${name}: ${result.id}")
+                    }
+                    def hash = MessageDigest.getInstance("SHA-256")
+                    path.withInputStream { stream ->
+                        byte[] buffer = new byte[131072]
+                        for (int n; (n = stream.read(buffer)) != -1;) hash.update(buffer, 0, n)
+                    }
+                    rows.add("${name}\t${result.id.componentIdentifier.displayName}\t${path.name}\t${hash.digest().encodeHex()}")
+                    count++
+                }
+                if (count == 0) throw new GradleException("Empty external artifact configuration: ${name}")
+                logger.lifecycle("Verified ${count} locked external files: ${name}")
+            }
+            def report = gradle.rootProject.layout.buildDirectory.file("release-external-sha256.txt").get().asFile
+            report.parentFile.mkdirs()
+            report.setText(rows.join("\n") + "\n", "UTF-8")
+        }
+    }
+}

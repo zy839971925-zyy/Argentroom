@@ -18,13 +18,17 @@ from collections.abc import Sequence
 
 GATES = (
     "engine-jni-boundary-assembly",
+    "gradle-dependency-preflight",
     "libraw-qualification",
     "native-safety-sanitizers",
     "o2-exact-engine-parity",
     "r8-and-16k-candidate",
     "release-instrumentation-assembly",
     "release-jvm-tests-and-lint",
+    "release-source-policy",
     "shipping-exact-engine-parity",
+    "software-vulkan-o2",
+    "software-vulkan-shipping",
     "unsigned-release-assembly",
 )
 TAG_RE = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
@@ -93,7 +97,7 @@ def expected_payload(
     if update_channel not in ("github", "offline"):
         raise GateError("invalid update channel")
     lines = [
-        "schema=argentroom-release-gates-v2",
+        "schema=argentroom-release-gates-v3",
         f"update_channel={update_channel}",
         f"version={version}",
         f"release_sha={source_sha}",

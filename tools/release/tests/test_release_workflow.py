@@ -23,6 +23,7 @@ RUNNER = (
     ROOT
     / "app/src/androidTest/java/com/argentroom/app/ReleaseCandidateSmokeInstrumentation.java"
 ).read_text(encoding="utf-8")
+TRANSPORT = (ROOT / "tools/release/qualification_transport.py").read_text(encoding="utf-8")
 PUBLISHER = (ROOT / "tools/release/github_release.py").read_text(encoding="utf-8")
 NATIVE_SAFETY_RUNNER = ROOT / "tools/release/run_native_safety.sh"
 R8_DEX_CHECK = (ROOT / "tools/r8_check/check_release_dex.sh").read_text(
@@ -549,7 +550,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         invocation = "bash tools/release/run_native_safety.sh"
         for qualifier in (ci_qualifier, release_qualifier):
             self.assertEqual(1, qualifier.count(invocation))
-            self.assertNotRegex(qualifier, r"(?m)^    if:")
+            self.assertNotRegex(qualifier.replace("    if: inputs.prepared_run_id == ''\n", ""), r"(?m)^    if:")
             self.assertNotIn("continue-on-error", qualifier)
             self.assertNotIn(f"{invocation} || true", qualifier)
             self.assertNotIn("-fsanitize=", qualifier)
@@ -577,7 +578,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertNotIn("pull_request:", triggers)
         self.assertIn("sign_only:", triggers)
         self.assertIn("default: false", triggers)
-        signing = job_block("sign-candidate")
+        signing = job_block("apply-production-signature")
         self.assertIn("if: (inputs.publish || inputs.sign_only) && github.ref == 'refs/heads/main'", signing)
         self.assertIn("environment: release-signing", signing)
         self.assertNotIn("contents: write", signing)
@@ -590,8 +591,12 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             self.assertNotIn("environment:", job_block(name))
         self.assertIn("needs: [resolve-release, sign-candidate]", publishing)
         self.assertGreaterEqual(RELEASE.count("bash tools/release/check_tag_state.sh"), 5)
-        self.assertIn("SPK_GPU_VALIDATE:", job_block("qualify-native-safety"))
-        self.assertIn("tools/gpu_gates/run_gpu_gates.sh", job_block("qualify-native-safety"))
+        for job in ("qualify-vulkan-o2", "qualify-vulkan-shipping"):
+            self.assertIn('SPK_GPU_VALIDATE: "1"', job_block(job))
+            self.assertIn("tools/gpu_gates/run_gpu_gates.sh", job_block(job))
+        self.assertNotIn("secrets.", job_block("sign-candidate"))
+        self.assertNotIn("environment:", job_block("sign-candidate"))
+        self.assertIn("apply-production-signature", job_block("sign-candidate").split("needs:", 1)[1])
         self.assertIn("tools/ci/source_checks.sh", job_block("build-release-candidate"))
 
     def test_actions_are_pinned_and_publication_requires_app_identity(self) -> None:
@@ -604,7 +609,8 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             self.assertNotIn("permissions: write-all", text)
             self.assertEqual(text.count("actions/checkout@"), text.count("persist-credentials: false"))
         signed = job_block("sign-candidate")
-        self.assertLess(signed.index("Validate expected published certificate"), signed.index("Sign exact candidate"))
+        signer = job_block("apply-production-signature")
+        self.assertLess(signer.index("Validate expected published certificate"), signer.index("Sign exact candidate"))
         self.assertIn("check_candidate.py --tag", signed)
         self.assertIn("--public-dir publish", job_block("publish"))
         self.assertIn("digest-mismatch: error", job_block("publish"))
@@ -673,9 +679,9 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("com.argentroom.engine.EngineBoundaryInstrumentation", assemble)
         self.assertIn("engine-boundary-debug-androidTest.apk", candidate)
 
-        create = step_block(candidate, "Stage hash-bound candidate and compliance materials")
+        create = step_block(job_block("seal-qualified-candidate"), "Stage hash-bound candidate and compliance materials")
         protected = job_block("sign-candidate")
-        verify = step_block(protected, "Verify candidate identity, gates, and transport hashes")
+        verify = step_block(job_block("apply-production-signature"), "Verify candidate identity, gates, and transport hashes")
         for block in (create, verify):
             self.assertIn("--engine-instrumentation-apk", block)
 
@@ -727,55 +733,71 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             self.assertEqual(1, release_tests.count(task), task)
 
     def test_exact_candidate_runs_every_required_gate_before_publication(self) -> None:
-        candidate = job_block("build-release-candidate")
+        build = job_block("build-release-candidate")
+        sealed = job_block("seal-qualified-candidate")
+        signer = job_block("apply-production-signature")
         protected = job_block("sign-candidate")
-        self.assertIn(
-            "needs: [resolve-release, qualify-libraw, qualify-native-safety]",
-            candidate,
-        )
-        self.assertIn(
-            "needs: [resolve-release, qualify-libraw, qualify-native-safety, "
-            "build-release-candidate]",
-            protected,
-        )
-
-        candidate_steps = (
-            "Reject stale LibRaw qualification from a prior run attempt",
-            "Reject stale native safety qualification from a prior run attempt",
-            "Run O2 exact engine parity",
-            "Run shipping-flags exact engine parity",
-            "Run release JVM tests and lint",
-            "Assemble unsigned minified release candidate",
-            "Assemble exact-candidate instrumentation APK",
-            "Verify R8 and 16 KiB candidate invariants",
-            "Stage hash-bound candidate and compliance materials",
-            "Upload immutable unsigned candidate",
-        )
-        for left, right in zip(candidate_steps, candidate_steps[1:]):
-            self.assertLess(candidate.index(f"- name: {left}"), candidate.index(f"- name: {right}"))
-
-        protected_steps = (
-            "Download and verify candidate archive by exact artifact ID and digest",
-            "Verify candidate identity, gates, and transport hashes",
-            "Sign exact candidate and instrumentation APK",
-            "Verify production certificate on both APKs",
-            "Verify signed R8, legal, and 16 KiB invariants",
-            "Run exact signed candidate instrumentation and API smoke",
-            "Stage signed release artifacts and provenance",
-            "Upload only the verified publication set",
-        )
-        for left, right in zip(protected_steps, protected_steps[1:]):
-            self.assertLess(protected.index(f"- name: {left}"), protected.index(f"- name: {right}"))
-        self.assertIn("script: bash tools/ci/release_device_smoke.sh", protected)
-        protected += RELEASE_DEVICE_SMOKE
-        for marker in (
-            "am instrument -w",
-            "INSTRUMENTATION_CODE: -1",
-            "RELEASE_CANDIDATE_INSTRUMENTATION: PASS",
-            "installed-base.apk",
-            "cmp signed/app-release.apk build/device-smoke/installed-base.apk",
+        self.assertIn("needs: resolve-release", build)
+        for gate in (
+            "build-release-candidate", "qualify-libraw", "qualify-native-safety",
+            "qualify-vulkan-o2", "qualify-vulkan-shipping", "qualify-cpu-o2",
+            "qualify-cpu-shipping",
         ):
-            self.assertIn(marker, protected)
+            self.assertIn(gate, sealed.split("needs:", 1)[1].splitlines()[0])
+            self.assertNotIn("continue-on-error", job_block(gate))
+        self.assertIn("needs: [resolve-release, resolve-prepared-candidate]", signer)
+        self.assertIn("needs: [resolve-release, resolve-prepared-candidate, apply-production-signature]", protected)
+        self.assertIn("needs: [resolve-release, sign-candidate]", job_block("publish"))
+        for block, names in (
+            (build, ("Resolve locked Gradle inputs before tests or assembly", "Run release JVM tests and lint", "Assemble unsigned minified release candidate",
+                "Assemble exact-candidate instrumentation APK", "Verify R8 and 16 KiB candidate invariants",
+                "Stage locally verified APKs and compliance materials", "Upload immutable unsigned candidate")),
+            (sealed, ("Fetch exact same-run unsigned build", "Stage hash-bound candidate and compliance materials", "Upload immutable unsigned candidate")),
+            (signer, ("Download and verify candidate archive by exact artifact ID and digest",
+                "Verify candidate identity, gates, and transport hashes", "Refuse to sign again after a successful signature",
+                "Sign exact candidate and instrumentation APK",
+                "Verify production certificate on both APKs", "Upload signer-produced exact signed bytes")),
+            (protected, ("Fetch exact signer-produced APKs", "Verify signed input binding and hashes before device qualification",
+                "Verify signed R8, legal, and 16 KiB invariants", "Verify the previous official APK for the in-place upgrade",
+                "Run exact signed candidate instrumentation and API smoke", "Stage signed release artifacts and provenance",
+                "Upload only the verified publication set")),
+        ):
+            positions = [block.index(f"- name: {name}") for name in names]
+            self.assertEqual(positions, sorted(positions))
+        self.assertEqual(1, RELEASE.count(" :app:assembleRelease --stacktrace"))
+        self.assertEqual(1, RELEASE.count("      - name: Sign exact candidate and instrumentation APK"))
+        self.assertIn("script: bash tools/ci/release_device_smoke.sh", protected)
+        for marker in ("am instrument -w", "INSTRUMENTATION_CODE: -1",
+                       "RELEASE_CANDIDATE_INSTRUMENTATION: PASS", "installed-base.apk"):
+            self.assertIn(marker, RELEASE_DEVICE_SMOKE)
+        self.assertIn("build/device-smoke/*-readiness.json",
+                      step_block(protected,"Retain exact-candidate device evidence"))
+
+    def test_the_unsigned_apk_is_byte_identical_from_assembly_to_staging(self) -> None:
+        build = job_block("build-release-candidate")
+        assemble = step_block(build, "Assemble unsigned minified release candidate")
+        stage = step_block(build, "Stage locally verified APKs and compliance materials")
+        self.assertIn('sha256sum "$APK" > build/unsigned-release-apk.sha256', assemble)
+        self.assertLess(stage.index("sha256sum -c build/unsigned-release-apk.sha256"),
+                        stage.index("cp app/build/outputs/apk/release/app-release-unsigned.apk"))
+
+    def test_fresh_protected_signer_creates_work_directory_before_use(self) -> None:
+        signer = job_block("apply-production-signature")
+        check = step_block(signer, "Verify candidate identity, gates, and transport hashes")
+        self.assertLess(check.index("mkdir -p build"), check.index("> build/expected-candidate-files.txt"))
+
+    def test_dependency_preflight_does_not_duplicate_a_cold_build_runner(self) -> None:
+        build = job_block("build-release-candidate")
+        step = step_block(build, "Resolve locked Gradle inputs before tests or assembly")
+        self.assertNotIn("  verify-release-dependencies:", RELEASE)
+        self.assertIn(":app:verifyReleaseExternalArtifacts", step)
+        self.assertIn("test -s build/release-external-sha256.txt", step)
+        self.assertIn("gradle-dependency-preflight", step)
+        self.assertIn("--refresh-dependencies", step)
+        self.assertNotIn("assembleRelease", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertIn('test -s "$CANDIDATE/release-external-sha256.txt"', job_block("seal-qualified-candidate"))
+        self.assertIn("release-external-sha256.txt", job_block("apply-production-signature"))
 
     def test_release_guest_readiness_is_read_only_and_precedes_both_real_installs(self) -> None:
         """A blocked launcher is never hidden or misreported as an app regression."""
@@ -795,126 +817,59 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("build/device-smoke/*-readiness.json",
                       step_block(job_block("sign-candidate"),"Retain exact-candidate device evidence"))
 
-    def test_libraw_qualification_cannot_be_reused_across_run_attempts(self) -> None:
+    def test_libraw_retry_requires_successful_same_run_source_receipt(self) -> None:
         qualifier = job_block("qualify-libraw")
-        candidate = job_block("build-release-candidate")
-        for output in (
-            "run_id: ${{ steps.qualification-receipt.outputs.run_id }}",
-            "run_attempt: ${{ steps.qualification-receipt.outputs.run_attempt }}",
-            "source_sha: ${{ steps.qualification-receipt.outputs.source_sha }}",
-        ):
-            self.assertIn(output, qualifier)
-        receipt = step_block(qualifier, "Emit current-attempt LibRaw qualification receipt")
+        seal = job_block("seal-qualified-candidate")
+        for var in ("run_id", "run_attempt", "source_sha", "source_tree",
+                    "producer_image", "runner_arch", "toolchain_sha256"):
+            self.assertIn(f"{var}: ${{{{ steps.qualification-receipt.outputs.{var} }}}}", qualifier)
+        receipt = step_block(qualifier, "Emit qualification receipt")
         self.assertIn('echo "run_id=$GITHUB_RUN_ID"', receipt)
         self.assertIn('echo "run_attempt=$GITHUB_RUN_ATTEMPT"', receipt)
         self.assertIn('echo "source_sha=$RELEASE_SHA"', receipt)
-        stale = step_block(
-            candidate,
-            "Reject stale LibRaw qualification from a prior run attempt",
-        )
-        for binding in (
-            "needs.qualify-libraw.outputs.run_id",
-            "needs.qualify-libraw.outputs.run_attempt",
-            "needs.qualify-libraw.outputs.source_sha",
-            '"$QUALIFIED_RUN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT"',
-            '"$QUALIFIED_SOURCE_SHA" != "$RELEASE_SHA"',
-        ):
-            self.assertIn(binding, stale)
+        self.assertIn("QUALIFICATION_NEEDS: ${{ toJSON(needs) }}", seal)
+        self.assertIn("qualification_transport.py gates build/release-gates", seal)
+        self.assertIn('entry.get("result") != "success"', TRANSPORT)
+        self.assertIn('out.get("source_sha") != sha', TRANSPORT)
 
-    def test_native_safety_qualification_is_run_attempt_bound_and_attested(self) -> None:
-        qualifier = job_block("qualify-native-safety")
-        candidate = job_block("build-release-candidate")
-        for output in (
-            "run_id: ${{ steps.qualification-receipt.outputs.run_id }}",
-            "run_attempt: ${{ steps.qualification-receipt.outputs.run_attempt }}",
-            "source_sha: ${{ steps.qualification-receipt.outputs.source_sha }}",
-        ):
-            self.assertIn(output, qualifier)
-        receipt = step_block(
-            qualifier,
-            "Emit current-attempt native safety qualification receipt",
-        )
-        self.assertIn('echo "run_id=$GITHUB_RUN_ID"', receipt)
-        self.assertIn('echo "run_attempt=$GITHUB_RUN_ATTEMPT"', receipt)
-        self.assertIn('echo "source_sha=$RELEASE_SHA"', receipt)
-        stale = step_block(
-            candidate,
-            "Reject stale native safety qualification from a prior run attempt",
-        )
-        for binding in (
-            "needs.qualify-native-safety.outputs.run_id",
-            "needs.qualify-native-safety.outputs.run_attempt",
-            "needs.qualify-native-safety.outputs.source_sha",
-            '"$QUALIFIED_RUN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT"',
-            '"$QUALIFIED_SOURCE_SHA" != "$RELEASE_SHA"',
-        ):
-            self.assertIn(binding, stale)
-        attestation = step_block(
-            candidate,
-            "Stage hash-bound candidate and compliance materials",
-        )
-        self.assertIn(
-            "printf 'PASS\\n' > build/release-gates/native-safety-sanitizers",
-            attestation,
-        )
+    def test_native_qualification_has_disjoint_required_jobs(self) -> None:
+        for name, gate in (("qualify-native-safety", "native-safety-sanitizers"),
+                           ("qualify-vulkan-o2", "software-vulkan-o2"),
+                           ("qualify-vulkan-shipping", "software-vulkan-shipping"),
+                           ("qualify-cpu-o2", "o2-exact-engine-parity"),
+                           ("qualify-cpu-shipping", "shipping-exact-engine-parity")):
+            qualifier = job_block(name)
+            for out in ("run_id", "run_attempt", "source_sha"):
+                self.assertIn(f"{out}: ${{{{ steps.qualification-receipt.outputs.{out} }}}}", qualifier)
+            self.assertIn(f'"{name}": ("{gate}",)', TRANSPORT)
+            self.assertNotIn(gate, job_block("build-release-candidate"))
+        self.assertIn("build/release-gates", job_block("seal-qualified-candidate"))
 
     def test_candidate_download_is_exact_id_and_rerun_bound(self) -> None:
-        candidate = job_block("build-release-candidate")
-        protected = job_block("sign-candidate")
-        self.assertIn("artifact_id: ${{ steps.candidate-upload.outputs.artifact-id }}", candidate)
-        self.assertIn(
-            "artifact_digest: ${{ steps.candidate-upload.outputs.artifact-digest }}",
-            candidate,
-        )
-        upload = step_block(candidate, "Upload immutable unsigned candidate")
-        self.assertIn("id: candidate-upload", upload)
-        self.assertIn("${{ github.run_id }}-${{ github.run_attempt }}", upload)
-
-        download = step_block(
-            protected,
-            "Download and verify candidate archive by exact artifact ID and digest",
-        )
-        self.assertIn(
-            "actions/artifacts/${CANDIDATE_ARTIFACT_ID}",
-            download,
-        )
-        self.assertIn('"$API/zip" -o build/candidate-artifact.zip', download)
-        self.assertIn("sha256sum build/candidate-artifact.zip", download)
-        self.assertIn('if [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]', download)
-        self.assertIn('"digest": f"sha256:{expected_digest}"', download)
-        self.assertIn('os.environ["GITHUB_RUN_ID"]', download)
-        self.assertIn("EXPECTED_WORKFLOW_SHA: ${{ github.sha }}", download)
-        self.assertIn('os.environ["EXPECTED_WORKFLOW_SHA"]', download)
-        self.assertNotIn(
-            'workflow_run.get("head_sha") != os.environ["RELEASE_SHA"]',
-            download,
-        )
-        self.assertIn("${{ github.run_id }}-${{ needs.build-release-candidate.outputs.producer_attempt }}", download)
-        self.assertIn('producer_attempt: ${{ steps.candidate-upload-receipt.outputs.producer_attempt }}', candidate)
-        self.assertIn('CANDIDATE_PRODUCER_ATTEMPT: ${{ needs.build-release-candidate.outputs.producer_attempt }}', protected)
-        self.assertIn('CANDIDATE_PRODUCER_ATTEMPT > GITHUB_RUN_ATTEMPT', protected)
-        self.assertIn('printf \'run_attempt=%s\\n\' "$CANDIDATE_PRODUCER_ATTEMPT"', protected)
+        candidate = job_block("seal-qualified-candidate")
+        protected = job_block("apply-production-signature")
+        loaded = job_block("resolve-prepared-candidate")
+        self.assertIn("name: release-candidate-${{ needs.resolve-release.outputs.version }}-${{ needs.resolve-release.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}", candidate)
+        self.assertIn("python3 tools/release/qualification_transport.py resolve-prepared", loaded)
+        self.assertIn('"head_sha": source_sha', TRANSPORT)
+        self.assertIn('"event": "workflow_dispatch"', TRANSPORT)
+        self.assertIn('"conclusion": "success"', TRANSPORT)
+        self.assertIn('"path": PREPARE_WORKFLOW', TRANSPORT)
+        download = step_block(protected, "Download and verify candidate archive by exact artifact ID and digest")
+        for binding in ("PRODUCER_RUN", "BOUND_ARTIFACT_ID", "BOUND_ARTIFACT_DIGEST",
+                        "BOUND_ARTIFACT_NAME", "ARTIFACT_SOURCE_SHA"):
+            self.assertIn(binding, download)
+        self.assertIn("python3 tools/release/qualification_transport.py fetch candidate", download)
         self.assertNotIn("actions/download-artifact", protected)
-        identity = step_block(protected, "Validate exact candidate artifact identity")
-        self.assertIn("CANDIDATE_ARTIFACT_DIGEST", identity)
-        self.assertIn("^[0-9]+$", identity)
-
-        provenance = step_block(protected, "Stage signed release artifacts and provenance")
-        for binding in (
-            "run_id=%s",
-            "run_attempt=%s",
-            "candidate_artifact_id=%s",
-            "candidate_artifact_digest=%s",
-            "unsigned_apk_sha256=%s",
-            "signed_apk_sha256=%s",
-            "installed_base_apk_sha256=%s",
-        ):
+        provenance = step_block(job_block("sign-candidate"), "Stage signed release artifacts and provenance")
+        for binding in ("run_id=%s", "run_attempt=%s", "candidate_artifact_id=%s",
+                        "candidate_artifact_digest=%s", "candidate_producer_run=%s",
+                        "signature_artifact_id=%s", "signature_artifact_digest=%s",
+                        "unsigned_apk_sha256=%s", "signed_apk_sha256=%s", "installed_base_apk_sha256=%s"):
             self.assertIn(binding, provenance)
 
     def test_upload_producer_attempt_survives_failed_job_rerun_not_stale_archive(self) -> None:
         candidate, signer, publisher = (job_block(j) for j in ("build-release-candidate", "sign-candidate", "publish"))
-        sign_validate = step_block(signer, "Validate exact candidate artifact identity")
-        safe_sign = sign_validate.split("        run: |\n", 1)[1]
         safe_publish = step_block(publisher, "Check publication receipt and run identity")
         # The real pre-curl shell block is runnable without credentials/network.
         safe_publish_shell = safe_publish.split("        run: |\n", 1)[1].split("          curl ", 1)[0]
@@ -944,8 +899,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
                 self.assertEqual(output.read_text(), "producer_attempt=1\n")
                 output.unlink()
 
-            for slug, block in (("CANDIDATE_PRODUCER_ATTEMPT",safe_sign),
-                                ("SIGNED_PRODUCER_ATTEMPT",safe_publish_shell)):
+            for slug, block in (("SIGNED_PRODUCER_ATTEMPT",safe_publish_shell),):
                 for producer, attempts in (("1","2"), ("2","2"), ("3","2"), ("01","2"),
                                            ("","2"), ("1+1","2"), ("1","0")):
                     with self.subTest(slug=slug, producer=producer, attempts=attempts):
@@ -955,9 +909,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
 
             build = d / "build"
             build.mkdir()
-            download = step_block(signer, "Download and verify candidate archive by exact artifact ID and digest")
             for step, selector, file in (
-                (download, "release-candidate", build / "candidate-artifact.json"),
                 (safe_publish, "public", d / "publication.json"),
             ):
                 snippet = textwrap.dedent(step.split("<<'PY'\n",1)[1].split("          PY",1)[0])
@@ -1030,20 +982,22 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
 
     def test_attestation_is_created_and_reverified_not_trusted_as_text(self) -> None:
         candidate = job_block("build-release-candidate")
-        protected = job_block("sign-candidate")
-        create = step_block(candidate, "Stage hash-bound candidate and compliance materials")
+        protected = job_block("apply-production-signature")
+        create = step_block(job_block("seal-qualified-candidate"), "Stage hash-bound candidate and compliance materials")
         verify = step_block(protected, "Verify candidate identity, gates, and transport hashes")
         self.assertIn("gate_attestation.py create", create)
         self.assertIn("--marker-dir build/release-gates", create)
         self.assertIn("gate_attestation.py verify", verify)
         for block in (create, verify):
-            for binding in ('--version "$VERSION"', '--source-sha "$RELEASE_SHA"', '--run-id "$GITHUB_RUN_ID"'):
+            for binding in ('--version "$VERSION"', '--source-sha "$RELEASE_SHA"'):
                 self.assertIn(binding, block)
+        self.assertIn('--run-id "$GITHUB_RUN_ID"', create)
+        self.assertIn('--run-id "$CANDIDATE_PRODUCER_RUN"', verify)
         self.assertIn('--run-attempt "$GITHUB_RUN_ATTEMPT"', create)
         self.assertIn('--run-attempt "$CANDIDATE_PRODUCER_ATTEMPT"', verify)
 
     def test_secret_scope_cleans_key_and_protected_job_never_builds(self) -> None:
-        protected = job_block("sign-candidate")
+        protected = job_block("apply-production-signature")
         sign = step_block(protected, "Sign exact candidate and instrumentation APK")
         cleanup = step_block(protected, "Verify signing material cleanup")
         self.assertNotIn("./gradlew", protected)
