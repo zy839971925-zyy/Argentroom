@@ -122,7 +122,7 @@ class SpElasticPagesTest {
                     LocalSpReduceMotion provides reduce,
                 ) {
                     Box(Modifier.fillMaxSize().background(SpStyle.canvas)) {
-                        LibraryTabs(LibraryTab.GALLERY) { tabs += it }
+                        LibraryTabs(LibraryTab.GALLERY, onTab = { tabs += it })
                         SpProcessTabs(
                             SpStage.FILM, enabled, reduce, { picked += it },
                             Modifier.align(Alignment.BottomCenter).testTag("rail"),
