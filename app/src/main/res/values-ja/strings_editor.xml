@@ -566,7 +566,7 @@
     <string name="editor_wait_export_options">プレビューが完了すると書き出し設定が開きます。</string>
     <string name="editor_wait_share">プレビューが完了すると共有を開始します。</string>
     <string name="editor_msg_export_failed">この写真を書き出せませんでした。もう一度試すか、小さいサイズや別の形式を選んでください。</string>
-    <string name="editor_msg_export_failed_memory">メモリが不足しています。他のアプリを閉じて再試行してください。書き出しサイズを小さくしても原寸での処理が必要な場合があります。</string>
+    <string name="editor_msg_export_failed_memory">メモリ不足で書き出せませんでした。JPEG の原本なら高速モードで 2048 または 1024 px を選んでお試しください。元の写真や編集内容は変更されません。</string>
     <string name="editor_msg_export_source_changed">元の写真が変更されたか、読み取れなくなりました。保存はされていません。写真とアクセス権を確認してから、もう一度お試しください。</string>
     <string name="editor_msg_export_failed_raw_preview">この RAW は埋め込みプレビューしか読めず、保存されませんでした。フル解像度の原本を開いてください。</string>
     <string name="editor_msg_export_failed_raw_memory">このRAWをフル解像度で読み込むための空きメモリが足りないため、何も保存されていません。ほかのアプリを閉じてもう一度お試しください。</string>

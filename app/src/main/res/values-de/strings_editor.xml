@@ -568,7 +568,7 @@
     <string name="editor_wait_export_options">Die Exportoptionen öffnen sich nach der Vorschau.</string>
     <string name="editor_wait_share">Teilen startet nach der Vorschau.</string>
     <string name="editor_msg_export_failed">Das Foto konnte nicht exportiert werden. Versuche es erneut oder wähle eine kleinere Größe oder ein anderes Format.</string>
-    <string name="editor_msg_export_failed_memory">Nicht genug Speicher. Schließe andere Apps und versuche es erneut. Auch eine kleinere Ausgabe kann die volle Auflösung erfordern.</string>
+    <string name="editor_msg_export_failed_memory">Nicht genug Speicher für diesen Export. Bei einem JPEG-Original versuche Schnell und 2048 oder 1024 Pixel. Original und Bearbeitungen bleiben unverändert.</string>
     <string name="editor_msg_export_source_changed">Das Original wurde geändert oder ist nicht mehr verfügbar. Es wurde nichts gespeichert. Prüfe das Foto und den Zugriff und versuche es erneut.</string>
     <string name="editor_msg_export_failed_raw_preview">Nur die eingebettete RAW-Vorschau war lesbar. Nichts gespeichert. Öffne ein Original in voller Auflösung.</string>
     <string name="editor_msg_export_failed_raw_memory">Nicht genug freier Speicher, um diese RAW-Datei in voller Auflösung zu lesen, daher wurde nichts gespeichert. Schließe andere Apps und versuche es erneut.</string>

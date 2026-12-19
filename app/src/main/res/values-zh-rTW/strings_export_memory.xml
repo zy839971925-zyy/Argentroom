@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_fast_working_size">快速模式可先縮小超大 JPEG 原始相片的處理解析度，再依所選尺寸匯出。若需要依原始相片解析度處理，請選精確模式。</string>
+    <string name="editor_msg_export_failed_memory">記憶體不足，未完成匯出。若原始相片是 JPEG，可選快速與 2048 或 1024 像素再試。原始相片與編輯未變更。</string>
 </resources>

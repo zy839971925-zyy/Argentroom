@@ -368,12 +368,18 @@ internal fun startEditorExport(
                     val image = if (restored != null) null else {
                         ExportWorkRuntime.reportStage(ExportStage.DECODE)
                         trace.enter(Step.DECODE)
-                        decodeSourceRequest(
+                        suspend fun decode() = decodeSourceRequest(
                             exportDecodeRequest,
                             workingEdge,
                             dispatchers.io,
                             forceNativePhotoBuffer = workingEdge != EXPORT_MAX_EDGE_PX,
                         ).image
+                        if (exportDecodeRequest.kind == SourceKind.PHOTO) {
+                            // ImageDecoder/BitmapFactory and the native ingress reservation can
+                            // refuse before the existing render-time reclaim path even starts.
+                            // Retry only the same input at the same size, before any publication.
+                            retryOnceAfterMemoryReclaim("export photo decode") { decode() }
+                        } else decode()
                     }
                     if (image != null) {
                         trace.inputWidth = image.width

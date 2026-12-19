@@ -473,7 +473,7 @@
     <string name="editor_wait_export_options">预览完成后打开导出设置。</string>
     <string name="editor_wait_share">预览完成后开始分享。</string>
     <string name="editor_msg_export_failed">无法导出这张照片。请重试，或选择更小的尺寸或其他格式。</string>
-    <string name="editor_msg_export_failed_memory">内存不足。请关闭其他应用后再试。缩小导出尺寸仍可能需要处理整张原图。</string>
+    <string name="editor_msg_export_failed_memory">内存不足，未完成导出。若原片是 JPEG，可在「更改设置」里选择快速和 2048 或 1024 像素，再导出一次。原片和编辑未改变。</string>
     <string name="editor_msg_export_source_changed">原图已更改或无法读取，未保存新照片。请确认原图和访问权限后再试。</string>
     <string name="editor_msg_export_failed_raw_preview">此 RAW 只有内嵌预览可读，未保存照片。请打开可读取的全分辨率原图。</string>
     <string name="editor_msg_export_failed_raw_memory">可用内存不足，无法以全分辨率读取此 RAW，因此未保存任何内容。请关闭其他应用后重试。</string>

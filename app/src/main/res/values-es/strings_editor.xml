@@ -570,7 +570,7 @@
     <string name="editor_wait_export_options">Las opciones de exportación se abrirán tras la vista previa.</string>
     <string name="editor_wait_share">Podrás compartir cuando se complete la vista previa.</string>
     <string name="editor_msg_export_failed">No se pudo exportar esta foto. Inténtalo de nuevo o elige un tamaño más pequeño u otro formato.</string>
-    <string name="editor_msg_export_failed_memory">Memoria insuficiente. Cierra otras apps e inténtalo de nuevo. Exportar a menor tamaño puede requerir procesar el original completo.</string>
+    <string name="editor_msg_export_failed_memory">Memoria insuficiente para este archivo. Si el original es JPEG, prueba Rápido y 2048 o 1024 píxeles. El original y los ajustes no se han modificado.</string>
     <string name="editor_msg_export_source_changed">El original ha cambiado o ya no está disponible. No se ha guardado nada. Comprueba la foto y los permisos antes de volver a intentarlo.</string>
     <string name="editor_msg_export_failed_raw_preview">Solo se pudo leer la vista previa del RAW. No se guardó nada. Abre un original a resolución completa.</string>
     <string name="editor_msg_export_failed_raw_memory">No hay memoria libre suficiente para leer este RAW a resolución completa, así que no se guardó nada. Cierra otras apps y vuelve a intentarlo.</string>

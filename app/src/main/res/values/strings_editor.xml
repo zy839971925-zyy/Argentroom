@@ -660,7 +660,7 @@
     <string name="editor_wait_export_options">Export options will open when the preview is ready.</string>
     <string name="editor_wait_share">Share will start when the preview is ready.</string>
     <string name="editor_msg_export_failed">Couldn\'t export this photo. Try again, or pick a smaller size or another format.</string>
-    <string name="editor_msg_export_failed_memory">Not enough memory. Close other apps and try again. A smaller file may still require full-size processing.</string>
+    <string name="editor_msg_export_failed_memory">Not enough memory to finish this export. For a JPEG original, try Fast and 2048 or 1024 px. Your original and edits have not changed.</string>
     <string name="editor_msg_export_source_changed">The original changed or is no longer available. Nothing was saved. Check the photo and its access before retrying.</string>
     <string name="editor_msg_export_failed_raw_preview">Only the embedded RAW preview was available. Nothing was saved. Open a full-resolution original.</string>
     <string name="editor_msg_export_failed_raw_memory">Not enough free memory to read this RAW at full resolution, so nothing was saved. Close other apps and try again.</string>
