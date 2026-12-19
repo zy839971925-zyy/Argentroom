@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.argentroom.engine.ColorSpace
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -131,28 +132,21 @@ class SettingsScreenUiTest {
         }
     }
 
-    @Test fun glassOffersOpacityAndOneTapBackIntoPermissionReview() {
+    @Test fun previousGlassPreferenceUsesMaterialAndKeepsPermissionReview() {
         val calls = show(base.copy(studioStyle = StudioStyle.GLASS))
         compose.onNodeWithText(str(R.string.screen_settings_theme)).performScrollTo().assertIsDisplayed()
-        click(R.string.studio_opaque)
-        click(R.string.studio_material)
+        compose.onNodeWithText(str(R.string.studio_glass)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
         click(R.string.studio_access)
-        assertEquals(
-            listOf(SettingsAction.SetReduceTransparency(true), SettingsAction.SetStudioStyle(StudioStyle.MATERIAL)),
-            calls.settings,
-        )
         assertEquals(1, calls.access)
+        assertTrue(calls.settings.isEmpty())
     }
 
-    @Test fun materialOffersSystemPaletteRatherThanAnInertTransparencyControl() {
+    @Test fun materialKeepsSystemPaletteWithoutAStylePicker() {
         val calls = show(base.copy(studioStyle = StudioStyle.MATERIAL))
-        compose.onNodeWithText(str(R.string.studio_opaque)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.studio_glass)).assertDoesNotExist()
         click(R.string.screen_settings_dynamic_color)
-        click(R.string.studio_glass)
-        assertEquals(
-            listOf(SettingsAction.SetDynamicColor(true), SettingsAction.SetStudioStyle(StudioStyle.GLASS)),
-            calls.settings,
-        )
+        assertEquals(listOf(SettingsAction.SetDynamicColor(true)), calls.settings)
     }
 
     @Test

@@ -121,9 +121,21 @@ half4 main(float2 xy) {
     half3 paper = printed.eval(xy).rgb;
     if (progress <= 0.0) return half4(film, 1.0);
     if (progress >= 1.0) return half4(paper, 1.0);
-    if (scanStyle > 0.5) return half4(mix(film, paper, half(smoothstep(0.0, 1.0, progress))), 1.0);
+    float2 uv = xy / max(size, float2(1.0));
+    if (scanStyle > 0.5) {
+        // A travelling slit with a warm, narrow centre and a soft penumbra.
+        float delta = progress * 1.22 - 0.11 - uv.y;
+        float cut = smoothstep(-0.09, 0.09, delta);
+        float light = 0.15 * (1.0 - smoothstep(0.0, 0.012, abs(delta)))
+                    + 0.06 * (1.0 - smoothstep(0.0, 0.085, abs(delta)));
+        half3 scanned = mix(film, paper, half(cut));
+        return half4(mix(scanned, half3(1.0, 0.92, 0.72), half(light)), 1.0);
+    }
     float t = saturate((progress - 0.10) / 0.90);
-    half3 dev = rommToSrgb(developPaper(float3(srgbToRomm(paper)), t));
+    float ripple = sin(uv.x * 12.0 + t * 7.0) * sin(uv.y * 8.0 - t * 5.0);
+    // Vary local reaction time, converging exactly on the original endpoints.
+    float localTime = saturate(t + t * (1.0 - t) * (0.33 - 0.66 * uv.y + 0.092 * ripple));
+    half3 dev = rommToSrgb(developPaper(float3(srgbToRomm(paper)), localTime));
     return half4(mix(film, dev, half(smoothstep(0.0, 0.10, progress))), 1.0);
 }
 """
@@ -146,10 +158,10 @@ fun SpDevelopReveal(print: Bitmap, negative: Bitmap, scanStyle: Boolean, modifie
 @RequiresApi(33)
 @Composable
 private fun SpDevelopReveal33(print: Bitmap, negative: Bitmap, scanStyle: Boolean, modifier: Modifier, finished: () -> Unit) {
-    val progress = remember(print) { Animatable(0f) }
+    val progress = remember(print, negative, scanStyle) { Animatable(0f) }
     // A driver that rejects the AGSL (IllegalArgumentException at compile) must not crash the
     // editor: fall back to showing the print at once, as under Reduce Motion.
-    val shader = remember(print, negative) {
+    val shader = remember(print, negative, scanStyle) {
         runCatching {
             RuntimeShader(SpDevelop.AGSL).apply {
                 setInputShader("printed", BitmapShader(print, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
@@ -162,7 +174,7 @@ private fun SpDevelopReveal33(print: Bitmap, negative: Bitmap, scanStyle: Boolea
         LaunchedEffect(print) { finished() }
         return
     }
-    LaunchedEffect(print) {
+    LaunchedEffect(progress) {
         val seconds = if (scanStyle) SpDevelop.SCAN_SECONDS else SpDevelop.PAPER_SECONDS
         progress.animateTo(1f, tween((seconds * 1000).toInt(), easing = LinearEasing))
         finished()

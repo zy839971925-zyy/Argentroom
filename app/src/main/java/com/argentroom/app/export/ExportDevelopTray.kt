@@ -44,13 +44,11 @@ import kotlin.math.roundToInt
 /*
  * While an export runs, the photo is shown as a print developing in the tray under a red
  * safelight: blank paper first, then the image coming up shadows first, with a slow liquid
- * wobble. It opens with a 0.45 s shutter blink (an iris closing and reopening with a flash)
- * as the feedback for the Export tap.
+ * motion. The classic variant opens with a 0.45 s iris blink.
  *
- * Honest progress: the engine reports no fraction inside film simulation, which is ~85% of
- * an export (ExportProgress.kt). So the develop level is driven by elapsed time, easing toward
- * [DEVELOP_CAP] and never reaching a finished print on its own; a stage start can only push it
- * forward. The finished state is the existing "Saved" hero, not this shader.
+ * The meter comes from ExportWorkRuntime. Time lets a latent image
+ * appear before the first engine tick. The meter gates fixing and drives
+ * the narrow optical scan. Neither shader reports success or delays the job.
  *
  * API 33+ only (RuntimeShader + RenderEffect.createRuntimeShaderEffect). Below that, when
  * animations are off, when there is no preview, or if the shader fails to compile, the export
@@ -107,8 +105,8 @@ float hash(float2 p) {
 
 half4 main(float2 p) {
     float2 uv = p / size;
-    // The tray rocking: a few pixels of slow liquid wobble.
-    float2 q = p + float2(sin(uv.y * 10.0 + time * 3.0), sin(uv.x * 8.0 + time * 2.3)) * 3.0;
+    // The classic shutter projection settles as the aperture opens.
+    float2 q = size * 0.5 + (p - size * 0.5) * (0.965 + 0.035 * shutter);
     half4 c = image.eval(q);
     float a = float(c.a);
     float3 rgb = a > 0.0 ? float3(c.rgb) / a : float3(0.0);
@@ -118,7 +116,10 @@ half4 main(float2 p) {
     float g = hash(floor(p / 2.0)) - 0.5;
     float e = smoothstep(lum - 0.15, lum + 0.05, develop * 1.2 - 0.1 + g * 0.04);
     float3 col = mix(float3(0.96, 0.95, 0.92), rgb, e);
-    col *= float3(1.0, 0.42, 0.30); // red safelight
+    col *= mix(float3(1.0, 0.42, 0.30), float3(1.0, 0.87, 0.76), smoothstep(0.38, 0.90, develop));
+    float slit = uv.y + 0.04 * uv.x - 1.32 * develop;
+    col += float3(0.12, 0.062, 0.021) * (1.0 - smoothstep(0.0, 0.043, abs(slit)));
+    col *= 1.0 - 0.27 * smoothstep(0.16, 0.50, dot(uv - 0.5, uv - 0.5));
 
     // Shutter blink: a six-blade iris closes to a point and reopens, with a flash at the middle.
     float s = clamp(shutter, 0.0, 1.0);
@@ -129,8 +130,12 @@ half4 main(float2 p) {
         float aperture = (1.0 - sin(3.14159265 * s)) * corner / cos(seg * 0.5);
         float ang = atan(d.y, d.x) + s * 1.2;
         float poly = cos(seg * 0.5) / cos(mod(ang, seg) - seg * 0.5);
-        col *= step(length(d), aperture * poly);
-        col += 0.9 * exp(-(s - 0.5) * (s - 0.5) * 60.0);
+        float blade = length(d) - aperture * poly;
+        float seam = abs(mod(ang + length(d) * 0.68, seg) - seg * 0.5);
+        float metal = 0.036 + 0.055 * mod(ang, seg) + 0.086 * (1.0 - smoothstep(0.0, 0.022, seam));
+        col = mix(col, float3(1.0, 0.77, 0.65) * metal, smoothstep(-0.002, 0.002, blade));
+        col += float3(0.27, 0.16, 0.06) * (1.0 - smoothstep(0.0, 0.007, abs(blade)));
+        col += float3(0.41, 0.24, 0.10) * exp(-(s - 0.5) * (s - 0.5) * 64.0);
     }
     col = clamp(col, 0.0, 1.0);
     return half4(half3(col * a), half(a));
@@ -193,14 +198,22 @@ internal fun rememberDevelopTray(source: Bitmap?): DevelopTray? {
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 internal fun DevelopTrayImage(tray: DevelopTray, modifier: Modifier = Modifier) {
-    val fraction by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
-    var elapsed by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val fraction = ExportWorkRuntime.progress.collectAsStateWithLifecycle()
+    var elapsed by remember(tray) { mutableFloatStateOf(0f) }
+    var meter by remember(tray) { mutableFloatStateOf(activeExportFraction(fraction.value)) }
+    LaunchedEffect(tray) {
         val start = withFrameNanos { it }
         while (true) {
             // Await the next vsync only after the timer. No 120 Hz busy loop.
             delay(trayFrameDelayMs(elapsed))
-            withFrameNanos { elapsed = (it - start) / 1_000_000_000f }
+            withFrameNanos {
+                val next = (it - start) / 1_000_000_000f
+                // Smooth the slit at tray cadence. Engine ticks never request
+                // extra shader frames, and the slit cannot lead the real meter.
+                val response = 1f - exp(-12f * (next - elapsed).coerceAtLeast(0f))
+                meter += (activeExportFraction(fraction.value) - meter) * response
+                elapsed = next
+            }
         }
     }
     val image = remember(tray) { tray.photo.asImageBitmap() }
@@ -224,9 +237,10 @@ internal fun DevelopTrayImage(tray: DevelopTray, modifier: Modifier = Modifier) 
                     if (size.width < 1f || size.height < 1f) return@graphicsLayer
                     val t = elapsed
                     tray.shader.setFloatUniform("size", size.width, size.height)
-                    val level = if (tray.wetPrint) wetPrintLevel(t, fraction) else developLevel(t, fraction)
+                    val level = if (tray.wetPrint) wetPrintLevel(t, meter) else developLevel(t, meter)
                     tray.shader.setFloatUniform("develop", level)
-                    if (!tray.wetPrint) tray.shader.setFloatUniform("shutter", shutterPhase(t))
+                    if (tray.wetPrint) tray.shader.setFloatUniform("meter", meter)
+                    else tray.shader.setFloatUniform("shutter", shutterPhase(t))
                     tray.shader.setFloatUniform("time", t)
                     renderEffect = RenderEffect.createRuntimeShaderEffect(tray.shader, "image")
                         .asComposeRenderEffect()

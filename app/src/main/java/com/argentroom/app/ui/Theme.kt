@@ -107,6 +107,12 @@ internal object SpektraBrand {
 
     /** Text on the export darkroom scrim. */
     val onDarkroom = Color(0xFFF2E6DF)
+    val proofGlow = listOf(Color(0x62B3380D), Color(0x29942A0B), Color.Transparent)
+    val proofTrack = Color(0xFF743619)
+    val proofAmber = Color(0xFF965226)
+    val proofFront = Color(0xFFFFBB72)
+    val proofLight = Color(0xFFFFF6DA)
+    val proofShadow = Color(0xFF8D4706)
 
     // --- Content on the always-dark editor surfaces (preview, crop, mask, sampler, top bar) ---
     // These sit on the photo or on a near-black canvas in every theme, so they are fixed rather
@@ -174,22 +180,6 @@ internal object SpektraBrand {
     val introChipScrim = Color(0xB30F0E10)
     val introChipText = Color(0xFFECE6EE)
     val introChipAccent = Color(0xFFFFB95C)
-
-    /** Studio glass-switch chrome (StudioStylePicker.kt): off-track, opaque stroke, thumb mark. */
-    val switchTrackOff = Color(0xFF545458)
-    val switchStrokeOpaque = Color(0xFFBABABC)
-    val switchThumbMark = Color(0xFF40321C)
-
-    /** Studio-style sample (StudioStylePicker.kt): the same dusk miniature in both tiles. */
-    val styleSampleSky = listOf(Color(0xFF22344C), Color(0xFF956D70), Color(0xFFEEB174))
-    val styleSampleSun = Color(0xFFFFE8B6)
-    val styleSampleHillFar = Color(0xFF3B3543)
-    val styleSampleHillNear = Color(0xFF1E222F)
-    val styleSampleGlassBar = Color(0xAA252831)
-    val styleSampleMaterialBar = Color(0xFFFAF0E4)
-    val styleSampleChip = Color(0xFFFAD59E)
-    val styleSampleInk = Color(0xFF503B20)
-    val styleSampleAccent = Color(0xFFFFBF5C)
 
     /** Onboarding backdrop / film-strip emblem, violet -> red. */
     val spectrum = listOf(
@@ -304,6 +294,7 @@ internal fun spektraDarkScheme(): ColorScheme = darkColorScheme(
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+@Suppress("UNUSED_PARAMETER")
 internal fun SpektraTheme(
     dark: Boolean,
     dynamicColor: Boolean,
@@ -312,12 +303,12 @@ internal fun SpektraTheme(
     content: @Composable () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val chrome = rememberStudioChrome(studioStyle, reduceTransparency)
+    // Old callers may still supply a saved style. Only MD3 is exposed by the app.
+    val chrome = remember { StudioChrome(StudioStyle.MATERIAL, opaque = true, refract = false) }
     // ThemeMode and Material You govern browsing. Darkroom() isolates colour-critical work.
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val scheme = remember(chrome.glass, dark, dynamicColor, context, configuration) {
+    val scheme = remember(dark, dynamicColor, context, configuration) {
         when {
-            chrome.glass -> if (dark) silverphaseDarkScheme() else silverphaseLightScheme()
             dynamicColor && Build.VERSION.SDK_INT >= 31 ->
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             dark -> spektraDarkScheme()
