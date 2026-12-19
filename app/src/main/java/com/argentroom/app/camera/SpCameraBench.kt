@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import com.argentroom.app.ui.LiquidToolbarRow
+import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.ui.LiquidToolbar
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +84,9 @@ internal fun CameraBench(
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                 ) {
                     back()
-                    Column(Modifier.padding(vertical = 3.dp)) { tools() }
+                    if (LocalStudioChrome.current.glass) {
+                        LiquidToolbar(Modifier.padding(vertical = 3.dp), vertical = true) { Column { tools() } }
+                    } else Column(Modifier.padding(vertical = 3.dp)) { tools() }
                     if (showIndex) CameraEngraving(index, reduce, Modifier, wide = false)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -114,9 +119,9 @@ internal fun CameraBench(
                             wide = titleRoom,
                         )
                     } else Spacer(Modifier.weight(1f))
-                    Row(
+                    LiquidToolbarRow(
                         Modifier.padding(horizontal = if (narrow) 0.dp else 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        alignment = Alignment.CenterVertically,
                     ) { tools() }
                 }
                 status()

@@ -1,6 +1,7 @@
 /* Argentroom for Android — compact, accessible text segments. GPL-3.0-or-later. */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.liquidControl
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -96,7 +97,10 @@ internal fun <T> SpOptionRail(
             Modifier.fillMaxWidth().height(railHeight)
                 .then(if (pageNavigation) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
                 .clip(pill)
-                .background(if (chrome.glass) colors.surfaceContainerHigh else colors.surfaceContainer)
+                .then(
+                    if (chrome.glass) Modifier.spChromeSurface(shape = pill)
+                    else Modifier.background(colors.surfaceContainer),
+                )
                 .elasticPages(
                     spring, options.size, selectedIndex, enabled && pageNavigation, width.toFloat(),
                     scroll = { scroll.value }, choose = { onSelect(options[it].first) },
@@ -125,6 +129,7 @@ internal fun <T> SpOptionRail(
                     )
                     Box(
                         Modifier.width(segment).fillMaxHeight().clip(pill)
+                            .liquidControl(press, enabled)
                             .selectable(
                                 selected = selected, enabled = enabled, role = role, interactionSource = press,
                                 indication = if (chrome.glass) null else LocalIndication.current,

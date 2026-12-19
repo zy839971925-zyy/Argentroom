@@ -741,6 +741,25 @@ internal fun ConnectedToggle(
     container: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     content: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
+    if (LocalStudioChrome.current.glass) {
+        val input = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Box(
+            modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                .liquidControl(input, selected = selected, face = true)
+                .selectable(
+                    selected = selected, role = Role.RadioButton, interactionSource = input,
+                    indication = null, onClick = onClick,
+                ).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label, style = MaterialTheme.typography.labelLarge,
+                color = if (selected) com.argentroom.app.silverphase.SpStyle.accent else com.argentroom.app.silverphase.SpStyle.primary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
     Box(
         modifier
             .heightIn(min = 48.dp)

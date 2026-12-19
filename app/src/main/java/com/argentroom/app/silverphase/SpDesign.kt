@@ -10,6 +10,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.liquidControl
 import com.argentroom.app.editor.*
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpectraIcons
@@ -247,6 +248,7 @@ internal fun SpChromeButton(
     Box(
         modifier
             .size(SpDesign.hitSize)
+            .liquidControl(press, enabled, selected)
             .studioPressLight(press)
             .clickable(
                 interactionSource = press,
@@ -300,8 +302,9 @@ internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp =
 /** Keep Android touch feedback in Material; glass uses an illuminated contact point. */
 internal fun Modifier.spClickable(enabled: Boolean = true, role: Role = Role.Button, onClick: () -> Unit): Modifier =
     composed {
-        clickable(
-            interactionSource = remember { MutableInteractionSource() },
+        val press = remember { MutableInteractionSource() }
+        liquidControl(press, enabled).clickable(
+            interactionSource = press,
             indication = if (LocalStudioChrome.current.glass) null else LocalIndication.current,
             enabled = enabled, role = role, onClick = onClick,
         )

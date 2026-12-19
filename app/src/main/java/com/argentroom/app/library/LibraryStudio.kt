@@ -4,6 +4,7 @@
  */
 package com.argentroom.app.library
 
+import com.argentroom.app.ui.StudioButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -125,7 +126,6 @@ internal fun StudioStart(
         val clearFab = 80.dp
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
         val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
-        val glass = LocalStudioChrome.current.glass
         Column(
             Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(bottom = clearFab)
                 .verticalScroll(rememberScrollState()).heightIn(min = room)
@@ -153,13 +153,10 @@ internal fun StudioStart(
             // single final character. Keep the full-height hit areas.
             val padding = if (compact) PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 else ButtonDefaults.ContentPadding
-            Button(
+            StudioButton(
                 onClick = onPickPhoto,
                 contentPadding = padding,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                colors = if (glass) ButtonDefaults.buttonColors(
-                    containerColor = SpStyle.accent, contentColor = SpStyle.ink,
-                ) else ButtonDefaults.buttonColors(),
             ) {
                 Icon(SpectraIcons.OpenPhoto, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
@@ -167,12 +164,9 @@ internal fun StudioStart(
             }
             onPickFile?.let { pick ->
                 Spacer(Modifier.height(10.dp))
-                FilledTonalButton(
+                StudioButton(
                     onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    contentPadding = padding,
-                    colors = if (glass) ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = SpStyle.primary,
-                    ) else ButtonDefaults.filledTonalButtonColors(),
+                    contentPadding = padding, primary = false,
                 ) {
                     Icon(SpectraIcons.ImportRaw, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))

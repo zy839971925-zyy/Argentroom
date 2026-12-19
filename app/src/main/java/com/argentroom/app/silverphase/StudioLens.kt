@@ -152,17 +152,24 @@ half4 main(float2 p) {
     float inset = r - d;
     if (inset < -0.5) return half4(0);
     n /= max(d, 0.001);
-    float band = 1.0 - smoothstep(0.0, min(r, 7.0 * px), inset);
-    float2 bent = clamp(p - n * (band * band * 3.4 * px), float2(0.5), extent - 0.5);
+    // Convex shoulder (2nd order towards the unaffected interior); keep a single
+    // sample and short optical reach, so labels do not smear while navigating.
+    float shoulder = max(0.0, 1.0 - inset / min(r, 8.0 * px));
+    float bend = shoulder * shoulder * 4.2 * px;
+    float2 bent = clamp(p - n * bend, float2(0.5), extent - 0.5);
     half3 light = scene.eval(bent).rgb;
     float facing = dot(n, float2(-0.54, -0.84166));
-    float gloss = facing * facing;
-    gloss *= gloss;
-    float rim = 1.0 - smoothstep(0.0, 1.25 * px, inset);
-    float sheen = (1.0 - smoothstep(0.0, b.y, p.y)) * 0.042;
-    float reflection = rim * (0.13 + 0.56 * gloss) + band * (0.04 + 0.10 * gloss) + sheen;
-    half3 tint = mix(half3(1.0, 0.90, 0.77), half3(0.86, 0.93, 1.0), half(0.5 + 0.5 * facing));
-    half3 color = mix(light, tint, half(clamp(reflection, 0.0, 0.85)));
+    float spec = abs(facing);
+    spec = spec * spec;
+    spec = spec * spec * spec;
+    float hairline = 1.0 - smoothstep(0.15 * px, 1.2 * px, inset);
+    float lip = smoothstep(.25 * px, 1.7 * px, inset) *
+        (1.0 - smoothstep(1.7 * px, 3.8 * px, inset));
+    float backingShade = lip * (.065 + .065 * max(-facing, 0.0));
+    float sheen = (1.0 - smoothstep(0.0, b.y, p.y)) * .045;
+    float reflection = hairline * (.18 + .57 * spec) + shoulder * (.025 + .13 * spec) + sheen;
+    half3 tint = mix(half3(1.0, .891, .765), half3(.831, .925, 1.0), half(.5 + .5 * facing));
+    half3 color = mix(light * half(1.0 - backingShade), tint, half(clamp(reflection, 0.0, .86)));
     return half4(color, 1.0) * half(smoothstep(-0.5, 0.5, inset));
 }
 """

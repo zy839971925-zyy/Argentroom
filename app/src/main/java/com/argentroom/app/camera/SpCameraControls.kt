@@ -5,6 +5,7 @@
  */
 package com.argentroom.app.camera
 
+import com.argentroom.app.ui.LiquidToolbar
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
@@ -105,7 +106,7 @@ import kotlin.math.max
 
 @Composable
 internal fun SpRoundGlass(content: @Composable BoxScope.() -> Unit) {
-    Box(Modifier.spChromeSurface(radius = 24.dp), contentAlignment = Alignment.Center, content = content)
+    LiquidToolbar(fallbackSurface = Modifier.spChromeSurface(radius = 24.dp), contentAlignment = Alignment.Center, content = content)
 }
 
 @Composable

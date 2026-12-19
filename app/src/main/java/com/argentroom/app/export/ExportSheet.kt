@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -248,7 +249,7 @@ fun ExportSheet(
             // The first viewport owns the route and action. The remaining file
             // settings scroll together, including on narrow or large-text displays.
             if (manyPhotos) {
-                Button(
+                StudioButton(
                     onClick = onExport,
                     enabled = !isSceneLinear && confirmUnavailableText == null,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId("ar_export_confirm"),
@@ -257,11 +258,10 @@ fun ExportSheet(
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.tool_export_action))
                 }
-            } else Row(modifier = Modifier.fillMaxWidth()) {
-                // Split button: the action, plus a menu of its variants (save these settings as a
-                // preset, manage presets). The two halves share one row and read as one control.
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Button(
+            } else {
+                // The actions do not move or share a hit handler when their glass skins fuse.
+                val split: @Composable RowScope.() -> Unit = {
+                    StudioButton(
                         onClick = onExport,
                         enabled = confirmUnavailableText == null && onCancelConfirmation == null,
                         modifier = Modifier.weight(1f).heightIn(min = 56.dp).spControlId("ar_export_confirm"),
@@ -273,8 +273,9 @@ fun ExportSheet(
                     }
                     Box {
                         var menu by remember { mutableStateOf(false) }
-                        Button(
+                        StudioButton(
                             onClick = { menu = true },
+                            glassAccent = false,
                             shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier.heightIn(min = 56.dp).semantics {
@@ -309,6 +310,12 @@ fun ExportSheet(
                             )
                         }
                     }
+                }
+                val gap = Arrangement.spacedBy(2.dp)
+                if (LocalStudioChrome.current.glass) {
+                    LiquidToolbarRow(rowModifier = Modifier.fillMaxWidth(), arrangement = gap, content = split)
+                } else Row(Modifier.fillMaxWidth()) {
+                    Row(Modifier.weight(1f), horizontalArrangement = gap, content = split)
                 }
             }
 
@@ -671,9 +678,9 @@ private fun ExportRouteControl(
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.semantics { heading() },
             )
-            Row(
-                Modifier.fillMaxWidth().semantics { selectableGroup() },
-                horizontalArrangement = Arrangement.spacedBy(CONNECTED_GAP),
+            LiquidToolbarRow(
+                rowModifier = Modifier.fillMaxWidth().semantics { selectableGroup() },
+                arrangement = Arrangement.spacedBy(CONNECTED_GAP),
             ) {
                 ConnectedToggle(
                     label = stringResource(R.string.export_route_fast),

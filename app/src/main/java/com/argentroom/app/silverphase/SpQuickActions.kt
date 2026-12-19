@@ -4,9 +4,9 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.LiquidToolbarRow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -50,7 +50,10 @@ internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
         SpStyle.accent.copy(alpha = if (selected) .18f else 0f),
         if (reduce) SpMotion.snap() else SpMotion.easeOut(180), label = "compareMarker",
     )
-    Row(Modifier.spChromeSurface(shape = CircleShape), verticalAlignment = Alignment.CenterVertically) {
+    LiquidToolbarRow(
+        fallbackSurface = Modifier.spChromeSurface(shape = CircleShape),
+        alignment = Alignment.CenterVertically,
+    ) {
         if (slots >= 2) {
             val undo = spS(R.string.sp_undo)
             val undoModifier = Modifier.size(size).helpSpot(help, HelpSpot.UNDO)

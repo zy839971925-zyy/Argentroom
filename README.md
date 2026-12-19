@@ -117,7 +117,7 @@ in source may not yet be in the latest signed release.
 
 ## The darkroom
 
-**Material 3** is the default. Existing selections are preserved. Switch to **Liquid Glass**
+**Material 3** is the default. Existing selections are preserved. Switch to **Liquid Glass** In Liquid Glass, adjacent controls briefly join when pressed and stay independently clickable. See [motion and accessibility notes](docs/ui/liquid-glass-motion.md).
 under **Settings → Interface style**. Turn off the darkroom animation in **Appearance** for the classic shutter.
 [The controls](docs/STUDIO_STYLES_AND_ACCESS.md) change, not the photo. You can skip all setup
 permissions and open one picture with the system picker. The sample screens above predate this change.

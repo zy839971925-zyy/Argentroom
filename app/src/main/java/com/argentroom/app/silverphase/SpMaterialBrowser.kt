@@ -5,6 +5,7 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.ui.LiquidToolbarRow
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.VisibilityThreshold
@@ -200,26 +201,28 @@ internal fun SpMaterialList(
                         showCount = showCategoryCount,
                         compactLab = categoryRoom < 100.dp * maxOf(1f, scale),
                     ) { filter = it }
-                    if (showLab) SpLabSwitch(filter == SpMaterialFilter.EXPERIMENTAL, Modifier.size(SpDesign.hitSize)) {
-                        filter = if (filter == SpMaterialFilter.EXPERIMENTAL) SpMaterialFilter.ALL
-                                 else SpMaterialFilter.EXPERIMENTAL
+                    LiquidToolbarRow(alignment = Alignment.CenterVertically) {
+                        if (showLab) SpLabSwitch(filter == SpMaterialFilter.EXPERIMENTAL, Modifier.size(SpDesign.hitSize)) {
+                            filter = if (filter == SpMaterialFilter.EXPERIMENTAL) SpMaterialFilter.ALL
+                                     else SpMaterialFilter.EXPERIMENTAL
+                        }
+                        if (contact != null && !slide) SpChromeButton(
+                            spS(if (photo) R.string.studio_show_boxes else R.string.studio_show_photo),
+                            SpGlyph.PHOTO, selected = photo, enabled = photo || enabled,
+                            modifier = Modifier.testTag("materials.photo-toggle")
+                                .semantics { toggleableState = ToggleableState(photo) },
+                        ) { photo = !photo }
+                        val starred = filter == SpMaterialFilter.FAVORITES
+                        SpChromeButton(
+                            spS(if (starred) R.string.studio_show_all else R.string.studio_show_favorites),
+                            if (starred) SpGlyph.STAR_FILL else SpGlyph.STAR, selected = starred,
+                        ) { filter = if (starred) SpMaterialFilter.ALL else SpMaterialFilter.FAVORITES }
+                        if (canGrid) SpChromeButton(
+                            spS(if (sheet) R.string.studio_list_view else R.string.studio_sheet_view),
+                            if (sheet) SpGlyph.LIST else SpGlyph.GRID, onClick = memory::toggleView,
+                        )
+                        SpChromeButton(spS(R.string.sp_search_materials), SpGlyph.SEARCH) { searching = true }
                     }
-                    if (contact != null && !slide) SpChromeButton(
-                        spS(if (photo) R.string.studio_show_boxes else R.string.studio_show_photo),
-                        SpGlyph.PHOTO, selected = photo, enabled = photo || enabled,
-                        modifier = Modifier.testTag("materials.photo-toggle")
-                            .semantics { toggleableState = ToggleableState(photo) },
-                    ) { photo = !photo }
-                    val starred = filter == SpMaterialFilter.FAVORITES
-                    SpChromeButton(
-                        spS(if (starred) R.string.studio_show_all else R.string.studio_show_favorites),
-                        if (starred) SpGlyph.STAR_FILL else SpGlyph.STAR, selected = starred,
-                    ) { filter = if (starred) SpMaterialFilter.ALL else SpMaterialFilter.FAVORITES }
-                    if (canGrid) SpChromeButton(
-                        spS(if (sheet) R.string.studio_list_view else R.string.studio_sheet_view),
-                        if (sheet) SpGlyph.LIST else SpGlyph.GRID, onClick = memory::toggleView,
-                    )
-                    SpChromeButton(spS(R.string.sp_search_materials), SpGlyph.SEARCH) { searching = true }
                 }
             }
             if (proofs != null) {

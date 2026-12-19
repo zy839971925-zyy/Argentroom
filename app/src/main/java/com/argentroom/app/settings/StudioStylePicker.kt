@@ -1,6 +1,9 @@
 /* Argentroom — compare the two looks in place, without opening another dialog. GPLv3. */
 package com.argentroom.app.settings
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import com.argentroom.app.ui.liquidControl
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -42,10 +45,16 @@ internal fun StudioStylePicker(style: StudioStyle, onStyle: (StudioStyle) -> Uni
     @Composable
     fun Tile(look: StudioStyle, card: Modifier) {
         val active = style == look
+        val input = remember { MutableInteractionSource() }
+        val glass = LocalStudioChrome.current.glass
+        val affordance = if (glass) Modifier.liquidControl(input).selectable(
+            selected = active, role = Role.RadioButton, interactionSource = input, indication = null,
+            onClick = { if (!active) onStyle(look) },
+        ) else Modifier.selectable(selected = active, role = Role.RadioButton, onClick = { if (!active) onStyle(look) })
         Column(
             card.clip(shape).background(colors.surfaceContainerHigh)
                 .border(if (active) 2.dp else 1.dp, if (active) colors.primary else colors.outlineVariant, shape)
-                .selectable(selected = active, role = Role.RadioButton, onClick = { if (!active) onStyle(look) })
+                .then(affordance)
                 .padding(6.dp),
         ) {
             StyleSample(look, Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(12.dp)))
@@ -100,7 +109,23 @@ internal fun StudioGlassSwitch(checked: Boolean) {
         } else {
             drawRoundRect(SpektraBrand.switchStrokeOpaque, cornerRadius = CornerRadius(r), style = Stroke(1.dp.toPx()))
         }
-        drawCircle(SpektraBrand.onCanvas, thumb, centre)
+        // The moving thumb stretches along travel and settles round at both ends.
+        // Its switch semantics remain entirely on the parent row (tap/D-pad/TalkBack).
+        val travel = (4f * p * (1f - p)).coerceIn(0f, 1f)
+        val rx = thumb * (1f + .12f * travel)
+        val ry = thumb * (1f - .09f * travel)
+        val knobTop = centre - Offset(rx, ry)
+        val knobSize = Size(rx * 2, ry * 2)
+        drawOval(SpektraBrand.onCanvas, knobTop, knobSize)
+        if (!opaque) {
+            drawOval(
+                Brush.verticalGradient(
+                    0f to SpektraBrand.onCanvas, .52f to SpektraBrand.onCanvas.copy(alpha = .08f),
+                    1f to SpektraBrand.scrim.copy(alpha = .17f),
+                ),
+                knobTop, knobSize, style = Stroke(.8.dp.toPx()),
+            )
+        }
         // Distinguishable without hue. The mark is independent of which end means "on" in RTL.
         if (checked) {
             val mark = SpektraBrand.switchThumbMark

@@ -4,6 +4,7 @@
  */
 package com.argentroom.app.library
 
+import com.argentroom.app.ui.liquidControl
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -70,7 +71,7 @@ internal fun LibraryFabMenu(
             label = "importMenu",
         )
         Box(
-            label.size(56.dp).spChromeSurface(shape = CircleShape).studioPressLight(press)
+            label.size(56.dp).liquidControl(press, selected = expanded, face = true).studioPressLight(press)
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = open),
             contentAlignment = Alignment.Center,
         ) {

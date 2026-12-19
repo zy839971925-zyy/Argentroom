@@ -316,77 +316,81 @@ internal fun LibraryFolderAndAlbums(
             }
         },
         actions = {
-            if (!selecting && !gallerySelecting && onOpenCamera != null) {
-                IconButton(onClick = onOpenCamera) {
-                    com.argentroom.app.silverphase.SpGlyphIcon(
-                        com.argentroom.app.silverphase.SpGlyph.CAMERA,
-                        MaterialTheme.colorScheme.onSurface,
-                        Modifier.size(22.dp).semantics { contentDescription = res.getString(R.string.spcam_entry) },
-                    )
-                }
-            }
-            if (!selecting && !gallerySelecting && onOpenSettings != null) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        com.argentroom.app.ui.MaterialSymbols.Settings,
-                        contentDescription = stringResource(R.string.sp_settings),
-                    )
-                }
-            }
-            if (!selecting && !gallerySelecting && onContinueEditing != null) {
-                IconButton(onClick = onContinueEditing) {
-                    Icon(
-                        com.argentroom.app.ui.MaterialSymbols.Tune,
-                        contentDescription = stringResource(R.string.library_continue_editing),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            if (selecting) {
-                var menuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_save_sidecars)) },
-                            onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
+            val controls: @Composable () -> Unit = {
+                if (!selecting && !gallerySelecting && onOpenCamera != null) {
+                    StudioIconAction(onClick = onOpenCamera) {
+                        com.argentroom.app.silverphase.SpGlyphIcon(
+                            com.argentroom.app.silverphase.SpGlyph.CAMERA,
+                            MaterialTheme.colorScheme.onSurface,
+                            Modifier.size(22.dp).semantics { contentDescription = res.getString(R.string.spcam_entry) },
                         )
                     }
                 }
-            } else if (state.treeUri != null && tab == LibraryTab.FOLDER) {
-                var menuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.slideshow)) },
-                            leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
-                            enabled = state.entries.isNotEmpty(),
-                            onClick = { menuOpen = false; onSlideshow(vm.visibleEntries()) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_refresh)) },
-                            onClick = { menuOpen = false; vm.refresh() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_save_sidecars)) },
-                            onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_change_folder)) },
-                            onClick = { menuOpen = false; choose() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_forget_folder)) },
-                            onClick = { menuOpen = false; vm.forgetFolder() },
+                if (!selecting && !gallerySelecting && onOpenSettings != null) {
+                    StudioIconAction(onClick = onOpenSettings) {
+                        Icon(
+                            com.argentroom.app.ui.MaterialSymbols.Settings,
+                            contentDescription = stringResource(R.string.sp_settings),
                         )
                     }
                 }
+                if (!selecting && !gallerySelecting && onContinueEditing != null) {
+                    StudioIconAction(onClick = onContinueEditing) {
+                        Icon(
+                            com.argentroom.app.ui.MaterialSymbols.Tune,
+                            contentDescription = stringResource(R.string.library_continue_editing),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (selecting) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        StudioIconAction(onClick = { menuOpen = true }) {
+                            Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_save_sidecars)) },
+                                onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
+                            )
+                        }
+                    }
+                } else if (state.treeUri != null && tab == LibraryTab.FOLDER) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        StudioIconAction(onClick = { menuOpen = true }) {
+                            Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.slideshow)) },
+                                leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
+                                enabled = state.entries.isNotEmpty(),
+                                onClick = { menuOpen = false; onSlideshow(vm.visibleEntries()) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_refresh)) },
+                                onClick = { menuOpen = false; vm.refresh() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_save_sidecars)) },
+                                onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_change_folder)) },
+                                onClick = { menuOpen = false; choose() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_forget_folder)) },
+                                onClick = { menuOpen = false; vm.forgetFolder() },
+                            )
+                        }
+                    }
+                }
             }
+            if (LocalStudioChrome.current.glass) LiquidToolbarRow(alignment = Alignment.CenterVertically) { controls() }
+            else controls()
         },
     ) {
         Box(Modifier.fillMaxSize()) {
