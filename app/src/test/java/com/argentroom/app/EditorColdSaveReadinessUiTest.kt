@@ -2,10 +2,13 @@
 package com.argentroom.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -32,12 +35,12 @@ class EditorColdSaveReadinessUiTest {
     @get:Rule(order = 0) val activity = ComposeHostActivityRule()
     @get:Rule(order = 1) val compose = createComposeRule()
 
-    @Test fun onePhysicalSaveAfterQuarterTurnOpensBeforeRendererAndEnablesTheSameFormWhenReady() {
+    @Test fun onePhysicalSaveOpensBeforeRendererAndConfirmedExportStartsOnlyAfterPreviewSettles() {
         val vm = ExportViewModel()
         val session = EditorSession(document = null, rotationDegrees = 0)
         val source = "content://media/external/images/media/123"
         val owner = ExportSourceIdentityAuthority.bind(source, SourceKind.PHOTO, false)
-        val previewBusy = mutableStateOf(true) // never waits for crop preview to complete
+        val previewBusy = mutableStateOf(true) // crop preview must not block opening options
         var engineReady by mutableStateOf(false)
         var submitted = 0
         val denials = mutableListOf<Int>()
@@ -62,10 +65,20 @@ class EditorColdSaveReadinessUiTest {
                     }
                     if (ui.sheetOpen) SpPhoneExportDialog(true, { vm.onAction(ExportAction.CloseSheet) }) {
                         val confirmBlock = editorExportBlock(owner, source, true, engineReady, ui.inFlight)
+                        val confirmation = rememberEditorExportConfirmation(
+                            owner, ui.sheetOpen, { vm.current.sheetOpen },
+                            readBlock = { editorExportBlock(owner, source, true, engineReady, vm.current.inFlight) },
+                            readPreviewBusy = { previewBusy.value },
+                            readSelection = { vm.current.options },
+                            askPermission = { it() },
+                            start = { submitted++ },
+                        )
                         ExportSheet(
                             ui.options, {}, ColorSpace.SRGB, {}, false, {}, false, {},
-                            onDismiss = {}, onExport = { submitted++ }, inSheet = false,
+                            onDismiss = {}, onExport = confirmation.request, inSheet = false,
                             confirmUnavailableText = confirmBlock?.let { stringResource(it) },
+                            confirmNoticeText = confirmation.notice?.let { stringResource(it) },
+                            onCancelConfirmation = confirmation.cancel.takeIf { confirmation.pending },
                         )
                     }
                 }
@@ -92,10 +105,75 @@ class EditorColdSaveReadinessUiTest {
         }
         viewport.assertIsDisplayed()
         confirm.assertIsEnabled().performTouchInput { click() }
+        confirm.assertIsNotEnabled()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.editor_export_waiting_preview))
+            .assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(1, submitted)
-            assertTrue(previewBusy.value)
+            assertEquals("No decode or write may start while the work buffer is held", 0, submitted)
+            previewBusy.value = false
         }
+        compose.runOnIdle {
+            assertEquals("The original tap resumes exactly once", 1, submitted)
+        }
+    }
+
+    @Test fun waitingConfirmationNeverLaunchesForCancelledSettingsOrLatePermission() {
+        val source = "content://media/external/images/media/200"
+        var owner by mutableStateOf(ExportSourceIdentityAuthority.bind(source, SourceKind.PHOTO, false))
+        var sheetOpen by mutableStateOf(true)
+        var previewBusy by mutableStateOf(true)
+        var size by mutableStateOf(ExportSize.MEDIUM)
+        var permissionAnswer: (() -> Unit)? = null
+        var ask = false
+        var launched = 0
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                if (sheetOpen) {
+                    val confirmation = rememberEditorExportConfirmation(
+                        owner, sheetOpen, { sheetOpen }, readBlock = { null },
+                        readPreviewBusy = { previewBusy },
+                        readSelection = { size },
+                        askPermission = { run -> if (ask) permissionAnswer = run else run() },
+                        start = { launched++ },
+                    )
+                    Column {
+                        Button(
+                            onClick = confirmation.request,
+                            enabled = !confirmation.pending,
+                            modifier = Modifier.testTag("fixture_export"),
+                        ) { Text("Fixture Export") }
+                        if (confirmation.pending) {
+                            Button(onClick = confirmation.cancel, modifier = Modifier.testTag("fixture_cancel")) {
+                                Text("Cancel Fixture")
+                            }
+                        }
+                        confirmation.notice?.let { Text(stringResource(it)) }
+                    }
+                }
+            }
+        }
+        val submit = compose.onNodeWithTag("fixture_export")
+        submit.performClick()
+        compose.onNodeWithTag("fixture_cancel").performClick()
+        compose.runOnIdle { previewBusy = false }
+        compose.runOnIdle { assertEquals(0, launched); previewBusy = true }
+
+        submit.performClick()
+        compose.runOnIdle { size = ExportSize.LARGE; previewBusy = false }
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.editor_export_selection_changed))
+            .assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, launched); ask = true }
+
+        submit.performClick()
+        compose.runOnIdle {
+            assertNotNull(permissionAnswer)
+            sheetOpen = false
+            owner = ExportSourceIdentityAuthority.bind("content://media/external/images/media/201", SourceKind.PHOTO, false)
+        }
+        compose.runOnIdle { sheetOpen = true }
+        submit.assertIsEnabled()
+        compose.runOnIdle { permissionAnswer?.invoke(); assertEquals(0, launched) }
+        compose.runOnIdle { assertEquals(0, launched) }
     }
 
     @Test fun outputStillRequiresSourceAndRendererWhileOptionsRequireOnlySourceAndIdle() {

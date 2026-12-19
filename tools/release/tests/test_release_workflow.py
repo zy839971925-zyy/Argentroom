@@ -613,16 +613,16 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertTrue(flags)
         self.assertEqual(set(flags), {"arm64-v8a"})
         upgrade = step_block(signed, "Verify the previous official APK for the in-place upgrade")
-        self.assertIn("releases/download/v1.3.9/Argentroom-v1.3.9.apk", upgrade)
-        self.assertIn("f96c8dead63137bbe3d7675b63500a8c8a33654733e5c8366a737da946ebb3d1", upgrade)
+        self.assertIn("releases/download/v1.3.10/Argentroom-v1.3.10.apk", upgrade)
+        self.assertIn("b567067ecd7e5b510e77f709d8abeffb9dc35a122da46701382da201bdd0b07f", upgrade)
         self.assertIn('check_candidate.py --certificate "$cert"', upgrade)
-        self.assertIn("versionCode='33' versionName='1[.]3[.]9'", upgrade)
+        self.assertIn("versionCode='34' versionName='1[.]3[.]10'", upgrade)
         self.assertLess(RELEASE_DEVICE_SMOKE.index("install --no-streaming --abi arm64-v8a build/upgrade/previous.apk"),
-                        RELEASE_DEVICE_SMOKE.index("verify_installed 33"))
-        self.assertLess(RELEASE_DEVICE_SMOKE.index("verify_installed 33"),
+                        RELEASE_DEVICE_SMOKE.index("verify_installed 34"))
+        self.assertLess(RELEASE_DEVICE_SMOKE.index("verify_installed 34"),
                         RELEASE_DEVICE_SMOKE.index("install --no-streaming --abi arm64-v8a -r signed/app-release.apk"))
         self.assertLess(RELEASE_DEVICE_SMOKE.index("install --no-streaming --abi arm64-v8a -r signed/app-release.apk"),
-                        RELEASE_DEVICE_SMOKE.index("verify_installed 34"))
+                        RELEASE_DEVICE_SMOKE.index("verify_installed 35"))
         self.assertIn("adb install --no-streaming --abi arm64-v8a -r signed/app-release.apk", RELEASE_DEVICE_SMOKE)
         self.assertIn("cmp build/device-smoke/previous-install-id.txt build/device-smoke/current-install-id.txt", RELEASE_DEVICE_SMOKE)
         self.assertIn("--optimized", build)

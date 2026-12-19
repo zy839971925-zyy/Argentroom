@@ -73,6 +73,18 @@ internal class EditorScreenState {
      * render, an export result) replaces the preview and so ends the match.
      */
     val cropFreePreviewState: MutableState<CropSurface?> = mutableStateOf(null)
+    // Save can open the dialog immediately. Final confirmation must not slip between the
+    // draft and settle debounce, or see an old cancelled pass clear a newer pass's flag.
+    // Both callers run on Main and hold this count through structured worker cleanup.
+    private val previewWorkForExport = mutableIntStateOf(0)
+    val exportPreviewBusy: Boolean
+        get() = previewWorkForExport.intValue > 0 || previewBusyState.value || decodingState.value
+
+    suspend fun trackPreviewForExport(work: suspend () -> Unit) {
+        previewWorkForExport.intValue++
+        try { work() } finally { previewWorkForExport.intValue-- }
+    }
+
     val previewBusyState: MutableState<Boolean> = mutableStateOf(false)
     val decodingState: MutableState<Boolean> = mutableStateOf(false)
     val renderErrState: MutableState<String?> = mutableStateOf(null)

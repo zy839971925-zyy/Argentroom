@@ -142,24 +142,26 @@ internal fun EditorPreviewEffects(
     // keep its own effect visible without starting additional renders or polling the UI.
     val restingHalo = remember(state, sourceUri) { arrayOf(snapshot.value.filmRender.halation) }
     LaunchedEffect(previewTick, sourceRenderAllowed, engine) {
-        runDraftPreviewPass(
-            dispatchers,
-            editingHalation = restingHalo[0] != snapshot.value.filmRender.halation,
-            draftSuppressed = { toolVm.current.anyOverlayOpen || viewerVm.current.compare },
-            ctx = ctx,
-            state = state,
-            sourceRenderAllowed = sourceRenderAllowed,
-            previewRevision = previewRevision,
-            publicationGate = publicationGate,
-            gradeCache = gradeCache,
-            interacting = interacting,
-            settings = settings,
-            sourceCache = sourceCache,
-            gradeCacheKey = ::gradeCacheKey,
-            cachedSourceDecodeRequest = cachedSourceDecodeRequest,
-            engineState = engineState,
-            previewState = previewState,
-        )
+        screen.trackPreviewForExport {
+            runDraftPreviewPass(
+                dispatchers,
+                editingHalation = restingHalo[0] != snapshot.value.filmRender.halation,
+                draftSuppressed = { toolVm.current.anyOverlayOpen || viewerVm.current.compare },
+                ctx = ctx,
+                state = state,
+                sourceRenderAllowed = sourceRenderAllowed,
+                previewRevision = previewRevision,
+                publicationGate = publicationGate,
+                gradeCache = gradeCache,
+                interacting = interacting,
+                settings = settings,
+                sourceCache = sourceCache,
+                gradeCacheKey = ::gradeCacheKey,
+                cachedSourceDecodeRequest = cachedSourceDecodeRequest,
+                engineState = engineState,
+                previewState = previewState,
+            )
+        }
     }
 
     // AI skin masks (SkinFields.kt): bind renders to this photo's skin, and find it once a skin
@@ -201,32 +203,34 @@ internal fun EditorPreviewEffects(
     val lastPublishedTone = remember(state, sourceUri) { arrayOf(state.toneStops()) }
     LaunchedEffect(previewTick, sourceRenderAllowed, engine) {
         val tone = state.toneStops()
-        runFinalPreviewPass(
-            dispatchers,
-            ctx = ctx,
-            state = state,
-            sourceRenderAllowed = sourceRenderAllowed,
-            previewRevision = previewRevision,
-            settleDelayMs = toneSettleDelay(tone != lastPublishedTone[0], interacting.value),
-            publishedTone = { lastPublishedTone[0] = tone },
-            publicationGate = publicationGate,
-            gradeCache = gradeCache,
-            zoomPrewarmEligible = zoomPrewarmEligible,
-            gradeCacheKey = ::gradeCacheKey,
-            loadSourceCachedForPreview = loadSourceCachedForPreview,
-            retireSourceResources = retireSourceResources,
-            scheduleZoomPrewarm = scheduleZoomPrewarm,
-            engineState = engineState,
-            previewState = previewState,
-            beforePreviewState = beforePreviewState,
-            cropFreePreviewState = screen.cropFreePreviewState,
-            decodingState = decodingState,
-            previewBusyState = previewBusyState,
-            renderErrState = renderErrState,
-            statusState = statusState,
-            sourceState = sourceState,
-            requireSourceAuthorization = requireSourceAuthorization,
-        )
+        screen.trackPreviewForExport {
+            runFinalPreviewPass(
+                dispatchers,
+                ctx = ctx,
+                state = state,
+                sourceRenderAllowed = sourceRenderAllowed,
+                previewRevision = previewRevision,
+                settleDelayMs = toneSettleDelay(tone != lastPublishedTone[0], interacting.value),
+                publishedTone = { lastPublishedTone[0] = tone },
+                publicationGate = publicationGate,
+                gradeCache = gradeCache,
+                zoomPrewarmEligible = zoomPrewarmEligible,
+                gradeCacheKey = ::gradeCacheKey,
+                loadSourceCachedForPreview = loadSourceCachedForPreview,
+                retireSourceResources = retireSourceResources,
+                scheduleZoomPrewarm = scheduleZoomPrewarm,
+                engineState = engineState,
+                previewState = previewState,
+                beforePreviewState = beforePreviewState,
+                cropFreePreviewState = screen.cropFreePreviewState,
+                decodingState = decodingState,
+                previewBusyState = previewBusyState,
+                renderErrState = renderErrState,
+                statusState = statusState,
+                sourceState = sourceState,
+                requireSourceAuthorization = requireSourceAuthorization,
+            )
+        }
     }
 
     // GPU LUT preview feed (experimental, default OFF): after the CPU preview settles,

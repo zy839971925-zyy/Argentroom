@@ -152,6 +152,7 @@ internal fun rememberEditorExportActions(
     state: ParamsState,
     engineState: State<SpektraEngine?>,
     previewBusyState: State<Boolean>,
+    readExportPreviewBusy: () -> Boolean,
     sourceRenderAllowed: Boolean,
     sourceUriState: State<Uri?>,
     sourceNameState: State<String>,
@@ -166,6 +167,10 @@ internal fun rememberEditorExportActions(
 ): EditorExportActions {
     val engine by engineState
     val previewBusy by previewBusyState
+    val liveExportPreviewBusy by rememberUpdatedState(readExportPreviewBusy)
+    val exportPreviewBusyState = remember {
+        androidx.compose.runtime.derivedStateOf { liveExportPreviewBusy() }
+    }
     val sourceUri by sourceUriState
     val sourceName by sourceNameState
     var status by statusState
@@ -181,6 +186,7 @@ internal fun rememberEditorExportActions(
             scope = scope,
             state = state,
             engine = engine,
+            previewBusy = readExportPreviewBusy(),
             sourceRenderAllowed = sourceRenderAllowed,
             sourceUri = sourceUri,
             sourceName = sourceName,
@@ -223,7 +229,7 @@ internal fun rememberEditorExportActions(
         if (exportVm.current.sheetOpen) return
         exportBlock()?.let { announce(it); return }
         // The queue calls Share only after the preview settles.
-        if (previewBusy) return
+        if (readExportPreviewBusy()) return
         val presets = exportPresetVm.uiState.value
         val last = exportVm.savedShareOrRequestRender(
             AppSettings.from(ctx).exportKeepGps, presets.lastUsedPreset,
@@ -241,7 +247,7 @@ internal fun rememberEditorExportActions(
     }
     val submit = rememberExportTap(
         owner = exportSourceIdentity,
-        busy = previewBusyState,
+        busy = exportPreviewBusyState,
         onSourceUnavailable = {
             Diag.i("export-entry rejected stale or unauthorized source")
             announce(R.string.editor_status_source_access_required)
