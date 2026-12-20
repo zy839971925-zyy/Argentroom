@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="editor_export_waiting_preview">正在等待预览完成，随后开始导出…</string>
-    <string name="editor_export_preview_wait_timeout">预览还未完成，导出设置已保留。预览完成后可再次导出。</string>
-    <string name="editor_export_selection_changed">等待期间导出设置有变化。请再次点击导出，使用新设置。</string>
-</resources>

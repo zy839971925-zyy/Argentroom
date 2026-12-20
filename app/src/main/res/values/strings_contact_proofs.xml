@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="studio_show_photo">Preview on this photo</string>
-    <string name="studio_show_boxes">Show packaging</string>
-    <string name="studio_photo_caption">Photo previews · no grain</string>
-    <string name="studio_photo_paused">Showing covers · previews unavailable</string>
-    <string name="studio_photo_proof">Photo preview</string>
-</resources>

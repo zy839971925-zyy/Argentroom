@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="editor_msg_export_hdr_failed">Fichier Ultra HDR non enregistré. Impossible d’ajouter la carte de gain. Choisissez JPEG pour obtenir une copie SDR.</string>
-</resources>

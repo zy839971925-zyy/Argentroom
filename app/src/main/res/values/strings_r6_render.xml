@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="settings_export_exact_route">Exact export</string>
-    <string name="settings_export_exact_route_note">Use the slower reference pipeline for export. Previews still use Fast.</string>
-</resources>

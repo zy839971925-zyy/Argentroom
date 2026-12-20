@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="editor_msg_export_hdr_failed">O arquivo Ultra HDR não foi salvo. Não foi possível anexar o mapa de ganho. Escolha JPEG para salvar uma cópia SDR.</string>
-</resources>

@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="export_darkroom_animation">내보낼 때 암실 애니메이션</string>
-    <string name="export_darkroom_animation_note">현상액 속 인화지에 사진이 떠오릅니다. 끄면 기존 셔터 애니메이션이 표시됩니다.</string>
-</resources>

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="settings_export_fast_noise">粒子とグレアの処理を高速化</string>
-    <string name="settings_export_fast_noise_note">高速サンプリングにより、粒子とグレアの分布が変わる場合があります。</string>
-    <string name="settings_default_export_frame">書き出し時の標準フレーム · %1$s</string>
-    <string name="settings_frame_sample">作例です。色とキャプションは写真ごとに変わります。</string>
-    <string name="frame_markings_hint">英数字と半角記号 · %1$d / %2$d</string>
-    <string name="export_use_global_frame">標準の書き出しフレームを使う</string>
-</resources>

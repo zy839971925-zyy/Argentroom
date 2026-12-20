@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="export_darkroom_animation">Darkroom export animation</string>
-    <string name="export_darkroom_animation_note">Watch the print emerge in a developer bath. Turn off to use the classic shutter animation.</string>
-</resources>
