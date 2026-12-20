@@ -8,6 +8,7 @@
 </p>
 
 <p align="center">
+  <a href="https://zy839971925-zyy.github.io/Argentroom/"><strong>Explore the product</strong></a>　·
   <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>Download APK</strong></a>　·
   <a href="docs/getting-started.md">Quick start</a>　·
   <a href="#image-pipeline">Image pipeline</a>　·
@@ -16,18 +17,48 @@
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-Argentroom is an open-source film simulator and darkroom for Android. Capture a frame or import a photograph, choose an emulsion, develop it and try the same negative on different papers. The original and the editing recipe stay separate.
-
-<p align="center">
-  <img src="app/src/main/res/drawable-nodpi/guide_harbour.webp" width="48%" alt="Original lake, jetty and mountains">
-  <img src="app/src/main/res/drawable-nodpi/guide_harbour_800t.webp" width="48%" alt="Velvia 50 simulation with deeper water and forest shadows">
-</p>
-
-<p align="center"><sub>Original at left · Fujifilm Velvia 50 simulation at right. Look under the jetty, then at the snow on the ridge. <a href="docs/releases/v1.4.1.md">First Light · 1.4.1</a></sub></p>
+Shoot, develop and print photographs on Android. Argentroom brings film selection, development, printing and scanning into one open-source darkroom. Start with a JPEG from your gallery or a supported RAW or DNG. Keep the original and revisit the recipe whenever you want a different print.
 
 [**125** film profiles · **13** print media](docs/films-and-papers.md)　/　[**125 built-in presets**](docs/PRESETS.md)　/　[Release history](https://github.com/zy839971925-zyy/Argentroom/releases)
 
+## One morning, two prints
+
+At half past six the streetlights are still on. Start with CineStill 800T and follow the broken reflections on the wet asphalt. Switch to Fujifilm Velvia 100 and look up. A strip of blue above the trees stands out against the warm light below.
+
+<p align="center">
+  <img width="27%" src="site/rain.webp" alt="Original wet street at dawn">
+  <img width="33.3%" src="site/tungsten.webp" alt="CineStill 800T">
+  <img width="26.6%" src="site/velvia.webp" alt="Fujifilm Velvia 100">
+</p>
+
+<p align="center"><sub>Original　/　CineStill 800T　/　Fujifilm Velvia 100　·　<a href="https://zy839971925-zyy.github.io/Argentroom/#prints">Switch between prints</a></sub></p>
+
+These two edits of the same photograph retain their own framing and borders. To isolate a change of emulsion, hold exposure, white balance and print medium constant where supported, then disable borders and switch stock.
+
+## All 125 film profiles at a glance
+
+For portraits in available light, try Portra 400. On a clear day, start with C200. For a street corner in hard light, choose Tri-X 400 and use the paper grade to decide how much detail stays in the shadows.
+
+[![The complete illustrated catalogue of 125 film profiles. Open at full size.](site/overview.webp)](site/125.webp)
+
+**[Full-size catalogue · 3600 × 4800](site/125.webp)**　·　[Search by name, type or print medium](https://zy839971925-zyy.github.io/Argentroom/#films)　·　[Image credits](site/CREDITS.md)
+
+| Film type | Profiles | A starting point |
+| :--- | ---: | :--- |
+| Colour negative | 74 | C200 · Portra 400 · Vision3 500T |
+| Colour positive | 29 | Velvia 50 · Provia 100F · Kodachrome 64 |
+| Black-and-white negative | 20 | HP5 Plus 400 · Tri-X 400 · Delta 100 |
+| Black-and-white positive | 2 | Silver R · Tri-X 7266 |
+
+The [material catalogue](app/src/main/assets/silverphase/stock_catalog.json) lists 117 original profiles and eight Film Lab films. The 125 include push variants, derivatives and experimental materials. Print media are counted separately.
+
 ## Inside the darkroom
+
+**Shoot now, develop later.** Tap to meter in the camera. Development starts after the shutter. When the gallery recognises a camera print, reopen the retained source and try a different treatment.
+
+**Choose with your own photograph.** Switch from boxes to proofs and the stock browser fills with small prints of the current frame. Pick two or three, then check skin, hair and shadow detail in the larger view. Small proofs omit grain so you can concentrate on tone.
+
+**Inspect the print.** Set brightness and framing in Simple, then carry the same edit into Pro for curves, development and masks. Wipe across the original and zoom in on a sign to see whether the glow obscures the lettering.
 
 <p align="center">
   <img src="docs/images/darkroom/en-gallery.png" width="24%" alt="Library">
@@ -53,7 +84,25 @@ Download the signed APK under **Assets** on the [official Release page](https://
 > **Local processing and updates**  
 > Editing requires no account or connection. The default offline build strips update permissions. Official GitHub builds can check online for updates, with optional daily checks and advance downloads. Android asks before installation. Upgrades require a matching signature and higher version code. Test builds can use a different key. Back up originals and edits before uninstalling, which clears private app data. [Update details](docs/releases/v1.3.10.md)
 
+![Illustration of film on a light table](site/negative.webp)
+
 ## Choose a film for the light
+
+**C200 in daylight.** Follow the sunlit willow branches into the shade beneath the roof. The print retains its film border. To adjust the brightness of the print while keeping the negative exposure fixed, start with print brightness.
+
+<p align="center">
+  <img src="site/pond.webp" width="40%" alt="Original pavilion and willow">
+  <img src="site/c200.webp" width="49.2%" alt="Fujifilm C200">
+</p>
+
+**A direct look at Velvia 50.** A slide is already a positive, so you can skip printing. [Drag the divider](https://zy839971925-zyy.github.io/Argentroom/#wipe) and check the snow as the trees and water deepen.
+
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour.webp" width="48%" alt="Original lake, jetty and mountains">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour_800t.webp" width="48%" alt="Velvia 50 simulation with deeper water and forest shadows">
+</p>
+
+<p align="center"><sub>Original at left · Fujifilm Velvia 50 simulation at right. Look under the jetty, then at the snow on the ridge. <a href="docs/releases/v1.4.1.md">First Light · 1.4.1</a></sub></p>
 
 **Film, print medium or preset?** A film profile describes how exposure becomes density. A print medium responds to light passing through that negative. A preset can change several settings together. The 125 profiles include derived stocks and push variants. The 125 presets are starting recipes for those materials. A direct scan lets you view a slide without printing it.
 
@@ -195,6 +244,8 @@ flowchart TD
 
 [Model notes](docs/how-it-works.md) · [Profile provenance](docs/UPSTREAM_PARITY.md) · [Input colour tests](docs/INGRESS_CHART.md)
 
+![Concept illustration of emulsion layers, not a micrograph](site/layers.webp)
+
 ### From 81 wavelengths to a print
 
 The engine samples **380–780 nm** in **5 nm** steps, giving **81 samples** including both endpoints. Exposure asks how strongly the emulsion responds to light at each wavelength. Scanning asks how the light that reaches the observer will look
@@ -261,7 +312,11 @@ The 800T profile adapts Vision3 500T with a different backing and halation model
 
 The same three-stop reduction affected much more of the daylight frame. These CPU tests count pixels whose weighted encoded sRGB luma reaches 245/255. The percentages tell us neither halo radius nor RAW clipping. [Reproduce the comparison](docs/films-and-papers.md#one-target-25-profiles) · [Investigate dark rims](docs/HALATION_RIMS.md)
 
+![Concept illustration of a print in a developing tray](site/tray.webp)
+
 ## Export and performance
+
+**One copy to share, another to revisit.** Choose JPEG for broad compatibility. For further work, keep the source and recipe and export a high-bit-depth file. Send the render when someone needs to see the same grain, glow and borders in a different app.
 
 | Goal | File | Considerations |
 | :--- | :--- | :--- |
@@ -354,6 +409,8 @@ Source checks require Python 3.11+. CPU parity tests use each fixture’s oracle
 ---
 
 ## Credits and license
+
+The street and pavilion photographs come from the project author. The light table, emulsion, developing tray and amber triptych are AI-assisted illustrations. [Catalogue attribution and image notes](site/CREDITS.md)
 
 Argentroom is an independent derivative. It is not affiliated with or endorsed by the upstream
 projects or the owners of the film trademarks.

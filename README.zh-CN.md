@@ -8,6 +8,7 @@
 </p>
 
 <p align="center">
+  <a href="https://zy839971925-zyy.github.io/Argentroom/"><strong>打开产品页</strong></a>　·
   <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>下载正式版 APK</strong></a>　·
   <a href="docs/getting-started.md">入门</a>　·
   <a href="#成像原理">成像原理</a>　·
@@ -16,18 +17,48 @@
   <a href="README.md">English</a>
 </p>
 
-Argentroom 是一款开源的 Android 胶片模拟与数字暗房应用。拍摄或导入照片后，你可以选择乳剂、改变显影条件，再把同一张底片印在不同的相纸上。原片和配方分开保存。
-
-<p align="center">
-  <img src="app/src/main/res/drawable-nodpi/guide_harbour.webp" width="48%" alt="原图，湖边木栈桥与雪山">
-  <img src="app/src/main/res/drawable-nodpi/guide_harbour_800t.webp" width="48%" alt="Velvia 50 模拟，湖水与林间暗部加深">
-</p>
-
-<p align="center"><sub>左为原图，右为 Fujifilm Velvia 50 模拟。先看栈桥下面的阴影，再看远山上的雪。 <a href="docs/releases/v1.4.1.md">1.4.1 引导样片</a></sub></p>
+在 Android 上拍摄、冲印和保存照片。Argentroom 把选片、显影、印放和扫描放进同一间开源暗房。你可以从一张相册里的 JPEG 开始，也可以导入支持的 RAW 或 DNG。每次试印都从原片出发，不用把上一张成片再处理一遍。
 
 [**125** 款胶片配置 · **13** 种印放介质](docs/films-and-papers.md)　／　[**125** 组起始配方](docs/PRESETS.md)　／　[版本记录](https://github.com/zy839971925-zyy/Argentroom/releases)
 
+## 同一个清晨，两种印象
+
+清晨六点半，路灯把湿漉漉的街道照成了金色。用 CineStill 800T 试印，先看车灯在柏油路上留下的碎光。换成 Fujifilm Velvia 100，把目光移到树梢上方，那片蓝和灯下的暖色拉开了距离。
+
+<p align="center">
+  <img width="27%" src="site/rain.webp" alt="清晨湿路原图">
+  <img width="33.3%" src="site/tungsten.webp" alt="CineStill 800T">
+  <img width="26.6%" src="site/velvia.webp" alt="Fujifilm Velvia 100">
+</p>
+
+<p align="center"><sub>原图　/　CineStill 800T　/　Fujifilm Velvia 100　·　<a href="https://zy839971925-zyy.github.io/Argentroom/#prints">逐张切换</a></sub></p>
+
+这是同一张实拍照片的两种完整处理，保留了各自的片边和构图。要单独比较胶片响应，可以在编辑器中固定曝光、白平衡和印材，关闭片边，再切换胶片。
+
+## 125 款胶片，一张图看全
+
+偏爱自然光人像，可以先试 Portra 400。想保留晴天里清透的颜色，从 C200 开始。喜欢街角强烈的光影，试试 Tri-X 400，再用黑白相纸的反差级别决定阴影里还留多少细节。
+
+[![完整胶片包装图鉴，含 125 款配置，点按放大](site/overview.webp)](site/125.webp)
+
+**[打开高清图鉴 · 3600 × 4800](site/125.webp)**　·　[按名称、类型或印材搜索](https://zy839971925-zyy.github.io/Argentroom/#films)　·　[图片来源与许可](site/CREDITS.md)
+
+| 胶片类型 | 配置数 | 从这里开始 |
+| :--- | ---: | :--- |
+| 彩色负片 | 74 | C200 · Portra 400 · Vision3 500T |
+| 彩色正片 | 29 | Velvia 50 · Provia 100F · Kodachrome 64 |
+| 黑白负片 | 20 | HP5 Plus 400 · Tri-X 400 · Delta 100 |
+| 黑白正片 | 2 | Silver R · Tri-X 7266 |
+
+按[当前材料目录](app/src/main/assets/silverphase/stock_catalog.json)统计，117 款基础配置加上 8 款 Film Lab 胶片共 125 款，包含迫冲、衍生和实验配置。印材另外计数。
+
 ## 从选片到试印
+
+**先拍，再决定怎么冲。** 在相机里轻点测光，按下快门后再冲印。对能识别来源的相机成片，可以回到保留的原片，重新选择当天想要的颜色。
+
+**用照片挑胶片。** 在胶片选择器里切换到照片试片，包装就会换成当前照片的缩略图。先挑两三张喜欢的，再到大图里看肤色、发丝和暗部。试片省略了颗粒，方便比较色调。
+
+**把细节留给大图。** 在简洁模式里定明暗和构图，切换到专业模式继续调曲线、显影和蒙版。用分界线对照原图，再放大一处灯牌，看光晕有没有盖住字迹。
 
 <p align="center">
   <img src="docs/images/darkroom/zh-gallery.png" width="24%" alt="图库">
@@ -53,7 +84,25 @@ Argentroom 是一款开源的 Android 胶片模拟与数字暗房应用。拍摄
 > **本地处理与更新**  
 > 照片处理无需账号或网络。默认离线构建移除更新相关权限。官方 GitHub 发行包可联网检查更新，可选每日检查和提前下载，安装由 Android 确认。升级需要签名一致且版本代码更高。测试包可能使用不同签名，卸载前请备份原片与作品，应用私有数据会被删除。[更新说明](docs/releases/v1.3.10.md)
 
+![概念插画，透光台上的胶片](site/negative.webp)
+
 ## 看光线选片
+
+**日光下的 C200。** 先看阳光里的柳枝，再看屋檐下的阴影。右图保留了片边。如果只想改变成片的明暗，先动印放亮度，让底片的曝光保持原样。
+
+<p align="center">
+  <img src="site/pond.webp" width="40%" alt="水榭和垂柳原图">
+  <img src="site/c200.webp" width="49.2%" alt="Fujifilm C200">
+</p>
+
+**直扫 Velvia 50。** 反转片本身就是正像，可以跳过印放。试着拖动[产品页的分界线](https://zy839971925-zyy.github.io/Argentroom/#wipe)，观察树影和水面同时变深时，雪山还剩多少亮部层次。
+
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour.webp" width="48%" alt="原图，湖边木栈桥与雪山">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour_800t.webp" width="48%" alt="Velvia 50 模拟，湖水与林间暗部加深">
+</p>
+
+<p align="center"><sub>左为原图，右为 Fujifilm Velvia 50 模拟。先看栈桥下面的阴影，再看远山上的雪。 <a href="docs/releases/v1.4.1.md">1.4.1 引导样片</a></sub></p>
 
 **先分清胶片、印材和预设。** 胶片决定曝光如何变成密度，印材决定透过底片的光如何再成像。预设会一次带入多项设置。目录里的 125 款胶片包含衍生配置和迫冲版本，另有 125 组预设，不能相加算作 250 款胶片。反转片可以直接扫描，跳过印放。
 
@@ -156,6 +205,8 @@ flowchart TD
 
 [模型原理](docs/how-it-works.md) · [材料来源](docs/UPSTREAM_PARITY.md) · [输入色彩测试](docs/INGRESS_CHART.md)
 
+![乳剂分层概念插画，不代表实际微观结构](site/layers.webp)
+
 ### 从 81 个波长到一张照片
 
 引擎在 **380–780 nm** 之间每隔 **5 nm** 取一个样本，含首尾共 **81 个**。同一组波长在暗房的两端承担不同任务。曝光时关心乳剂对各色光有多敏感，扫描时关心穿过染料或从印材返回的光在人眼看来是什么颜色
@@ -222,7 +273,11 @@ $$
 
 同样减少 3 EV，日景中大片白墙的变化远大于夜景。这里统计的是编码后 sRGB 加权亮度达到 245/255 的像素比例，不能据此推算光晕半径或 RAW 过曝面积。[测试条件与复现](docs/films-and-papers.md#one-target-25-profiles) · [边缘黑线排查](docs/HALATION_RIMS.md)
 
+![概念插画，暗房中从显影盘夹起照片](site/tray.webp)
+
 ## 导出与性能
+
+**一张给朋友，一张留给以后。** 要在手机上分享，优先考虑兼容性好的 JPEG。打算继续精修，保留原片、配方，再导出高位深文件。若希望别人在其他软件中看到同样的颗粒、光晕和边框，直接发渲染成片。
 
 | 目标 | 文件 | 需要留意 |
 | :--- | :--- | :--- |
@@ -315,6 +370,8 @@ SPK_GPU_VALIDATE=1 bash tools/gpu_gates/run_gpu_gates.sh
 ---
 
 ## 鸣谢与许可
+
+清晨街景和水榭为作者实拍。透光台、感光层、显影盘及琥珀色三联图为 AI 辅助概念插画。 [图鉴署名与图片说明](site/CREDITS.md)
 
 Argentroom 是独立衍生项目，不代表上游项目或胶片商标持有人，也未获其背书。
 
