@@ -595,3 +595,6 @@ footer small{font-size:12px;margin-top:4px}
   #download .text-link{font-size:12px}
   .finish .bright span{padding-left:8px;font-size:12px}
 }
+
+/* Keep the guide within reach at narrow desktop widths. */
+@media(min-width:941px) and (max-width:1340px){#bar nav{gap:21px;font-size:13px}#bar .git span,#bar .git .icon:last-child{display:none}}

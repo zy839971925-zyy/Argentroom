@@ -578,7 +578,7 @@
   }
 
   // One scroll read per frame. Geometry is remeasured only if the layout changes.
-  const links = all('#bar nav a');
+  const links = all('#bar nav a[href^="#"]');
   const chapters = [...links.map(link => $(link.hash)), $('#download')];
   const experiments = all('.experiment'), projections = all('.develop figure');
   const stageLinks = all('.stage-links a');

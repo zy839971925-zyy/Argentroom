@@ -10,6 +10,8 @@
 <p align="center">
   <a href="https://zy839971925-zyy.github.io/Argentroom/"><strong>打开产品页</strong></a>　·
   <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>下载正式版 APK</strong></a>　·
+  <a href="https://zy839971925-zyy.github.io/Argentroom/guide.html"><strong>互动暗房手册</strong></a>　·
+  <a href="https://zy839971925-zyy.github.io/Argentroom/Argentroom-Guide-zh.pdf">中文 PDF（24 页）</a>　·
   <a href="docs/getting-started.md">入门</a>　·
   <a href="#成像原理">成像原理</a>　·
   <a href="docs/DARKROOM.zh-CN.md">技术手册</a>　·
