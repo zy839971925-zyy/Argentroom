@@ -1,59 +1,342 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Argentroom — Android 胶片暗房</title>
-<meta name="description" content="对比真实照片的 800T 与 Velvia 100 冲印效果，查找 125 款胶片配置与 13 种印放介质。下载开源 Android 数字暗房 Argentroom。">
-<style>
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:70px}body{margin:0;background:#f7f5ef;color:#21211f;font:16px/1.75 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}a{color:inherit;text-underline-offset:5px}img{display:block;width:100%}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:transparent;border:1px solid #8888;border-radius:99px;padding:8px 17px}button[aria-pressed=true],button:hover{color:#fff;background:#222}nav,nav div,footer,.row,.tabs{display:flex;align-items:center;gap:22px}nav,footer{justify-content:space-between}nav{height:62px;position:sticky;top:0;z-index:5;background:#111110f5;color:white;padding:0 6vw;font-size:14px}nav a,.pill{text-decoration:none}nav a:hover{text-decoration:underline}.logo{font:25px Georgia,serif;letter-spacing:-1px}.pill{background:#f2ae62;color:#191511;padding:9px 19px;border-radius:99px;font-weight:600;font-size:14px;display:inline-block}.pill:hover{background:#ffca88}
-.hero{position:relative;background:#100e0c;color:white;isolation:isolate;min-height:clamp(570px,77vh,940px);display:flex;align-items:center;overflow:hidden}
-.hero img{position:absolute;right:0;top:0;width:68%;height:100%;object-fit:cover;object-position:50% 56%;z-index:-2}
-.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#100e0c 0%,#100e0c 32%,transparent 73%),linear-gradient(0deg,#0009,transparent 26%);z-index:-1}
-.hero article{width:50%;margin-left:7%;padding:65px 0}.hero p{max-width:375px;color:#d5d0c7;margin:22px 0 30px}.hero small{position:absolute;bottom:20px;right:5vw;font:12px monospace;letter-spacing:1px}
-h1,h2,h3,p,figure{margin:0}h1{font:clamp(60px,8.3vw,148px)/1 Georgia,serif;letter-spacing:-.06em;margin:13px 0 24px}.hero h2{font:500 clamp(24px,2.6vw,44px)/1.45 "Noto Serif CJK SC",serif}
-em{display:block;font:500 12px/1.6 monospace;letter-spacing:.14em;color:#9f4d16;font-style:normal;margin-bottom:17px}.hero em,.dark em{color:#efb677}
-section,footer{width:min(1120px,88%);margin:auto;padding:clamp(64px,8vw,122px) 0}h2{font-size:clamp(30px,4.2vw,62px);letter-spacing:-.04em;line-height:1.25;font-weight:600;text-wrap:balance}p{margin:20px 0;color:#55534d;max-width:660px;text-wrap:pretty}.row{gap:7%;justify-content:space-between}.row>*{width:46%;min-width:0}.tabs{gap:7px;flex-wrap:wrap;font-size:14px;margin:28px 0 14px}
-#proof{height:clamp(350px,51vw,640px);object-fit:contain;background:#12110f}figcaption,small{display:block;font-size:13px;line-height:1.7;margin-top:12px;color:#706c63}.hero small{color:#fff}.dark{background:#101010;color:#faf9f4}.dark p,.dark small{color:#bbb8b1}.dark section{padding-bottom:68px}.devices{display:grid;grid-template-columns:repeat(3,1fr);gap:4%;margin:52px auto 22px;width:86%}.devices img{border-radius:8% / 4%;border:1px solid #444}
-.banner{height:clamp(210px,35vw,570px);object-fit:cover}.crop{width:100%;overflow:hidden}
-#films .row{align-items:flex-start}#films .row img{max-height:510px;object-fit:contain;background:#faf7f0}input[type=search],select{border:1px solid #b5afa5;border-radius:9px;background:transparent;padding:12px;font-size:16px;max-width:100%}input[type=search]{width:100%;margin:12px 0}select{width:100%}#results{max-height:405px;overflow:auto;border-block:1px solid #c9c6bd;margin:24px 0;font-size:15px}#results div{display:grid;grid-template-columns:1fr .55fr 1fr;padding:14px 4px;gap:8px;border-bottom:1px solid #d8d4c9}#results span{color:#615c52}
-.split{position:relative;--pos:50%;overflow:hidden}.split img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--pos))}.split i{position:absolute;top:0;bottom:0;left:var(--pos);width:2px;background:white;pointer-events:none}.split i:before{content:"↔";position:absolute;top:50%;transform:translate(-50%,-50%);background:white;color:black;width:40px;line-height:40px;text-align:center;border-radius:50%}.split input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}.split:focus-within{outline:3px solid #f0a047;outline-offset:5px}.duo{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:40px}.duo img{aspect-ratio:1;object-fit:contain;background:#101010}h3{font-size:21px;margin-top:30px}details{border-bottom:1px solid #b9b5ac;padding:19px 0}summary{cursor:pointer;font-weight:600}footer{flex-wrap:wrap;border-top:1px solid #ccc7bb;font-size:14px;padding:35px 0}footer small{width:100%}
-@media(max-width:760px){nav{padding:0 5vw}nav div{gap:12px}nav .wide{display:none}.logo{font-size:21px}.pill{padding:8px 14px}.hero{min-height:690px;align-items:flex-start}.hero img{width:100%;height:68%;top:auto;bottom:0;object-position:50% 57%}.hero:before{background:linear-gradient(#100e0c 32%,transparent 66%,#0007)}.hero article{width:90%;margin:0 auto;padding:46px 0}.hero p{font-size:15px;margin:12px 0 20px;max-width:330px}.hero h1{font-size:16.6vw;margin:10px 0 14px}.row{display:grid;grid-template-columns:100%;gap:30px}.row>*{width:100%}nav{gap:6px}nav .pill{font-size:12px;padding:8px 10px}.devices{width:100%;gap:2%}.tabs button{padding:8px 12px}.duo{gap:10px}#results div{grid-template-columns:1fr auto;font-size:14px}#results span:last-child{grid-column:1/-1}.hero small{font-size:10px}#proof{height:108vw}.dark section{padding-bottom:45px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-</style></head><body>
-<nav><a class="logo" href="#top">Argentroom</a><div><a class="wide" href="#prints">样片</a><a href="#films">胶片库</a><a class="wide" href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/DARKROOM.zh-CN.md">技术手册</a><a class="pill" href="https://github.com/zy839971925-zyy/Argentroom/releases/latest">下载 APK</a></div></nav>
-<main id="top"><div class="hero"><img src="velvia.webp" alt="清晨的路灯照着湿润的路面，Velvia 100 模拟成片"><article><em>OPEN SOURCE　/　ANDROID</em><h1>Argentroom</h1><h2>把暗房，带在身边。</h2><p>从手机相册选一张照片，试一卷胶片，换一张相纸。保留原片，随时回来重印。</p><a class="pill" href="#prints">对比实拍样片 ↓</a></article><small>06:32　/　FUJIFILM VELVIA 100</small></div>
-<section id="prints" class="row"><article><em>01　/　CONTACT SHEET</em><h2>同一个清晨，<br>两种印象。</h2><p>六点半，天还没亮透。路灯把湿漉漉的街面照成了金色。试着在两张成片间切换，看看你更想留住地上的光，还是树梢上方的蓝。</p>
-<div class="tabs" role="group" aria-label="切换样片"><button data-k="rain" aria-pressed="false">原图</button><button data-k="tungsten" aria-pressed="true">800T</button><button data-k="velvia" aria-pressed="false">Velvia 100</button></div><p id="note" aria-live="polite">CineStill 800T · 看路灯周围的暖光，和右侧车身上细细的一道反光。</p><small>三张图保留各自的构图和片边。两版成片使用不同的冲印设置，适合比较整体风格。</small></article>
-<figure><img id="proof" src="tungsten.webp" alt="CineStill 800T 雨后街景"></figure></section>
-<div class="dark"><section><em>02　/　THE EDITOR</em><h2>在自己的照片上选片。</h2><p>点一下星标旁的图片按钮，把胶片包装换成当前照片的小样。选中一卷，再回到大图看颗粒、调光晕。拖动对比分界线，检查灯牌的边缘和藏在阴影里的细节。</p>
-<div class="devices"><img loading="lazy" src="proofs.webp" alt="用照片预览胶片"><img loading="lazy" src="film.webp" alt="800T 光晕面板"><img loading="lazy" src="compare.webp" alt="原图和成片局部对比"></div>
-<small>早期版本 Compose 界面实绘 · <a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/images/darkroom/README.md">样片来源与渲染条件</a></small></section></div>
-<img class="banner" loading="lazy" src="negative.webp" alt="概念插画，透光台上的胶片">
-<section id="films"><div class="row"><article><em>03　/　FILM LIBRARY</em><h2>125 款胶片，<br>从哪一卷开始？</h2><p>搜 Portra 找人像负片，搜 Vision 看电影胶片，或筛选黑白正片。这里也列出了胶片对应的默认印材。预设可以改变这个搭配。</p><label for="query">搜索胶片或印材</label><input id="query" type="search" placeholder="例如 800T、C200、2383"><select id="kind" aria-label="按胶片类型筛选"><option value="">全部类型</option><option>彩色负片</option><option>彩色正片</option><option>黑白负片</option><option>黑白正片</option></select><small id="count" aria-live="polite"></small></article><figure><a href="125.webp"><img loading="lazy" src="overview.webp" alt="125 款胶片包装完整图鉴"></a><figcaption><a href="125.webp">放大图鉴 ↗　3600 × 4800</a></figcaption></figure></div>
-<div id="results" tabindex="0" role="region" aria-label="胶片、类型与默认印材"></div><small>包含增感版本、衍生配置与 Film Lab 实验材料。共 125 项配置，另有 13 种印材。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/app/src/main/assets/silverphase/stock_catalog.json">查看目录数据</a></small></section>
-<div class="dark"><img class="banner" loading="lazy" src="layers.webp" alt="概念插画，表现感光层与晶体"><section class="row"><article><em>04　/　EMULSION</em><h2>光落在胶片上，<br>也落在它旁边。</h2><p>两块同样暗的墙，一块挨着灯，一块离灯很远。只按 RGB 查表，两者会得到相同的颜色。模拟光晕时，附近亮区的强度与距离也参与计算，灯边才会泛起一圈红。</p><p>引擎用 81 个波长采样点估计胶片对光的响应，再计算显影、印放和扫描。RGB 无法唯一还原现场光谱，模拟结果也会受输入照片影响。</p><a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/DARKROOM.zh-CN.md">读懂成像过程 ↗</a></article>
-<figure><div class="split"><img loading="lazy" src="lake.webp" alt="湖面与栈桥原图"><img loading="lazy" src="slide.webp" alt="Velvia 50 模拟"><i></i><input id="wipe" type="range" aria-label="调整原片显示比例" min="0" max="100" value="50"></div><small>拖动分界线　·　左为原图，右为 Velvia 50 模拟</small></figure></section></div>
-<section><em>05　/　PRINT</em><h2>一池冬水，一树暖阳。</h2><p>阳光照在垂柳上，屋檐下却是一片冷影。换上 Fujifilm C200，看看树枝与水面之间的颜色如何分开。想把同一张底片印得更柔和，可以固定胶片再换纸，观察白墙与暗部的层次。</p><div class="duo"><figure><img loading="lazy" src="pond.webp" alt="冬日水榭原图"><figcaption>原图</figcaption></figure><figure><img loading="lazy" src="c200.webp" alt="C200 冲印后的水榭"><figcaption>Fujifilm C200 · 保留片边</figcaption></figure></div></section>
-<img class="banner" loading="lazy" src="tray.webp" alt="概念插画，从显影盘中夹起照片">
-<section id="download"><em>06　/　GET ARGENTROOM</em><h2>现在，试试你的照片。</h2><p>适用于 Android 7.0 及以上 ARM64 系统。在 GitHub Releases 的 Assets 下选择正式 APK。升级前保留原片和配方。</p><a class="pill" href="https://github.com/zy839971925-zyy/Argentroom/releases/latest">前往 GitHub 下载 ↗</a>
-<h3>开始之前</h3>
-<details><summary>能用手机相册里的 JPEG 和 RAW 吗？</summary><p>可以导入普通照片，支持的 RAW 和 DNG 由 LibRaw 解码。也可以先跳过授权，通过系统选择器只打开一张照片。已经剪白的高光无法靠后期恢复。</p></details>
-<details><summary>拍完以后，还能改哪些设置？</summary><p>简洁模式先定明暗和构图，专业模式可调显影、曲线和局部蒙版。把原片和配方一起保留，就能回到同一张照片重新冲印。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/editing.md">编辑指南</a></p></details>
-<details><summary>怎么保留高位深，或者发给朋友？</summary><p>分享成片可选 JPEG，继续后期可用 16 位 PNG 或 TIFF。32F TIFF 分渲染版和绕过胶片效果的场景线性输入版。Android 14 及以上可试用带增益图的 Ultra HDR JPEG，显示效果取决于屏幕和查看器。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/exporting.md">导出指南</a></p></details>
-<details><summary>需要注册或联网吗？</summary><p>本地编辑无需账号或网络。官方 GitHub 发行版可以联网检查更新。位置元数据默认关闭，分享之前可在导出设置里确认。</p></details></section></main>
-<footer><a class="logo" href="#top">Argentroom</a><a href="https://github.com/zy839971925-zyy/Argentroom">GitHub</a><a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/README.zh-CN.md">中文说明</a><a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/DARKROOM.md">English guide</a><a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/NOTICE.md">开源许可</a>
-<small>基于 <a href="https://github.com/thetechgeekko/Spektrafilm-android">Spektrafilm for Android · Akshay Sharma</a> 与 <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm · Andrea Volpato</a>。胶片包装由 Silverphase contributors / akinal5765-byte 与 Argentroom 提供，相关改编沿用 <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/app/src/main/assets/legal/silverphase/ARTWORK.md">素材说明</a>。各品牌商标归各自所有，项目独立开发。胶片、晶体与显影盘为 AI 辅助概念插画，实拍对照组由项目作者提供。</small></footer>
-<script>
-const stocks=[["CineStill 800T","彩色负片","Kodak Vision 2383",0],["Fujifilm C200","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Neopan 100 Acros II","黑白负片","Ilford Multigrade IV RC",0],["Fujifilm Pro 400H","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Provia 100F","彩色正片","直接扫描",0],["Fujifilm Velvia 100","彩色正片","直接扫描",0],["Fujifilm X-Tra 400","彩色负片","Fujifilm Crystal Archive Type II",0],["Ilford HP5 Plus 400","黑白负片","Ilford Multigrade IV RC",0],["Kodak Ektachrome 100","彩色正片","直接扫描",0],["Kodak Ektar 100","彩色负片","Kodak Professional Portra Endura",0],["Kodak Gold 200","彩色负片","Kodak Professional Portra Endura",0],["Kodak Kodachrome 64","彩色正片","直接扫描",0],["Kodak Portra 160","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 400","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 800","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 800 (Push 1)","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 800 (Push 2)","彩色负片","Kodak Professional Portra Endura",0],["Kodak T-Max 100","黑白负片","Ilford Multigrade IV RC",0],["Kodak Tri-X 400","黑白负片","Ilford Multigrade IV RC",0],["Kodak Ultramax 400","彩色负片","Kodak Professional Portra Endura",0],["Kodak Verita 200D","彩色负片","Kodak Vision 2383",0],["Kodak Vision3 200T","彩色负片","Kodak Vision 2383",0],["Kodak Vision3 250D","彩色负片","Kodak Vision 2383",0],["Kodak Vision3 500T","彩色负片","Kodak Vision 2383",0],["Kodak Vision3 50D","彩色负片","Kodak Vision 2383",0],["Fujifilm 200","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm 400","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm 64T Type II","彩色正片","直接扫描",0],["Fujifilm Astia 100F","彩色正片","直接扫描",0],["Fujifilm Eterna 250","彩色负片","Kodak Vision 2383",0],["Fujifilm Eterna 250D","彩色负片","Kodak Vision 2383",0],["Fujifilm Eterna 400","彩色负片","Kodak Vision 2383",0],["Fujifilm Eterna 500","彩色负片","Kodak Vision 2383",0],["Fujifilm Eterna Vivid 160","彩色负片","Kodak Vision 2383",0],["Fujifilm F-64D","彩色负片","Kodak Vision 2383",0],["Fujifilm Neopan 1600","黑白负片","Ilford Multigrade IV RC",0],["Fujifilm Neopan 400","黑白负片","Ilford Multigrade IV RC",0],["Fujifilm Nexia 400","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Nexia 800","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Nexia A200","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm NPL 160","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Pro 160C","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Pro 160S","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Pro 800Z","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Provia 400F","彩色正片","直接扫描",0],["Fujifilm Reala 500D","彩色负片","Kodak Vision 2383",0],["Fujifilm Sensia 100","彩色正片","直接扫描",0],["Fujifilm Sensia 200","彩色正片","直接扫描",0],["Fujifilm Sensia 400","彩色正片","直接扫描",0],["Fujifilm Superia 100","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Superia 1600","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Superia 200","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Superia Reala","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Superia X-TRA 800","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm True Definition 400","彩色负片","Fujifilm Crystal Archive Type II",0],["Fujifilm Velvia 100F","彩色正片","直接扫描",0],["Fujifilm Velvia 50","彩色正片","直接扫描",0],["Ilford Delta 100","黑白负片","Ilford Multigrade IV RC",0],["Ilford Delta 3200","黑白负片","Ilford Multigrade IV RC",0],["Ilford Delta 400","黑白负片","Ilford Multigrade IV RC",0],["Ilford FP4 Plus 125","黑白负片","Ilford Multigrade IV RC",0],["Ilford Ortho Plus 80","黑白负片","Ilford Multigrade IV RC",0],["Ilford Pan F Plus 50","黑白负片","Ilford Multigrade IV RC",0],["Ilford SFX 200","黑白负片","Ilford Multigrade IV RC",0],["Ilford XP2 Super 400","黑白负片","Ilford Multigrade IV RC",0],["Kodak Double-X 5222","黑白负片","Ilford Multigrade IV RC",0],["Kodak Ektachrome 100 Plus","彩色正片","直接扫描",0],["Kodak Ektachrome 100D 7294","彩色正片","直接扫描",0],["Kodak Ektachrome 160T","彩色正片","直接扫描",0],["Kodak Ektachrome 320T","彩色正片","直接扫描",0],["Kodak Ektachrome 400X","彩色正片","直接扫描",0],["Kodak Ektachrome 64","彩色正片","直接扫描",0],["Kodak Ektachrome 64T","彩色正片","直接扫描",0],["Kodak Ektachrome 100 #2","彩色正片","直接扫描",0],["Kodak Ektachrome E100G","彩色正片","直接扫描",0],["Kodak Ektachrome E100VS","彩色正片","直接扫描",0],["Kodak Ektachrome E200","彩色正片","直接扫描",0],["Kodak Ektachrome P1600","彩色正片","直接扫描",0],["Kodak Ektapress PJ100","彩色负片","Kodak Professional Portra Endura",0],["Kodak Ektapress PJ800","彩色负片","Kodak Professional Portra Endura",0],["Kodak Elite Chrome 400","彩色正片","直接扫描",0],["Kodak High Definition 400","彩色负片","Kodak Professional Portra Endura",0],["Kodak Kodachrome 200","彩色正片","直接扫描",0],["Kodak Kodachrome 25","彩色正片","直接扫描",0],["Kodak Plus-X 125","黑白负片","Ilford Multigrade IV RC",0],["Kodak Portra 100T","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 160NC","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 160VC","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 400NC","彩色负片","Kodak Professional Portra Endura",0],["Kodak Portra 400VC","彩色负片","Kodak Professional Portra Endura",0],["Kodak Pro 100","彩色负片","Kodak Professional Portra Endura",0],["Kodak Pro 400 MC","彩色负片","Kodak Professional Portra Endura",0],["Kodak Pro Image 100","彩色负片","Kodak Professional Portra Endura",0],["Kodak Profoto 100","彩色负片","Kodak Professional Portra Endura",0],["Kodak Royal Gold 100","彩色负片","Kodak Professional Portra Endura",0],["Kodak Royal Gold 200","彩色负片","Kodak Professional Portra Endura",0],["Kodak Royal Gold 400","彩色负片","Kodak Professional Portra Endura",0],["Kodak Royal Supra 400","彩色负片","Kodak Professional Portra Endura",0],["Kodak Supra 200","彩色负片","Kodak Professional Portra Endura",0],["Kodak Supra 400","彩色负片","Kodak Professional Portra Endura",0],["Kodak T-Max 400","黑白负片","Ilford Multigrade IV RC",0],["Kodak T-Max P3200","黑白负片","Ilford Multigrade IV RC",0],["Kodak Ultra Color 100UC","彩色负片","Kodak Professional Portra Endura",0],["Kodak Ultra Color 400UC","彩色负片","Kodak Professional Portra Endura",0],["Kodak Vericolor III","彩色负片","Kodak Professional Portra Endura",0],["Kodak Vision2 100T","彩色负片","Kodak Vision 2383",0],["Kodak Vision2 200T","彩色负片","Kodak Vision 2383",0],["Kodak Vision2 250D","彩色负片","Kodak Vision 2383",0],["Kodak Vision2 500T","彩色负片","Kodak Vision 2383",0],["Kodak Vision2 50D","彩色负片","Kodak Vision 2383",0],["Kodak Vision2 Expression 500T","彩色负片","Kodak Vision 2383",0],["Kodak Vision 200T","彩色负片","Kodak Vision 2383",0],["Kodak Vision 250D","彩色负片","Kodak Vision 2383",0],["Kodak Vision 320T","彩色负片","Kodak Vision 2383",0],["Kodak Vision 500T","彩色负片","Kodak Vision 2383",0],["Kodak Vision 500T (5263)","彩色负片","Kodak Vision 2383",0],["Kodak Vision 800T","彩色负片","Kodak Vision 2383",0],["Altitude D","彩色负片","Kodak Professional Supra Endura",1],["Silver R","黑白正片","直接扫描",1],["Blue Hour","黑白负片","Ilford Multigrade IV RC",1],["Nocturne T","彩色负片","Kodak Vision 2383",1],["Double-X 5222","黑白负片","Silver Print 2302",1],["Tri-X 7266","黑白正片","直接扫描",1],["Prism 64","彩色正片","直接扫描",1],["Quartz 25","彩色正片","直接扫描",1]];
-const $=s=>document.getElementById(s);
-function list(){
-const q=$('query').value.toLowerCase().trim(),k=$('kind').value;
-const matches=stocks.filter(([n,t,p])=>(!k||k===t)&&(n+' '+p).toLowerCase().includes(q));
-$('count').textContent='显示 '+matches.length+' / 125 款';
-$('results').replaceChildren(...matches.map(([n,t,p,l])=>{const row=document.createElement('div');[n,t+(l?' · Lab':''),p].forEach((v,i)=>{const c=document.createElement(i?'span':'strong');c.textContent=v;row.append(c)});return row}));
-if(!matches.length)$('results').textContent='没有匹配项，请换个名称或选择全部类型。';
-$('results').scrollTop=0;
-}
-$('query').oninput=list;$('kind').onchange=list;list();
-$('wipe').oninput=e=>e.target.parentNode.style.setProperty('--pos',e.target.value+'%');
-const notes={rain:'原图 · 先看街道两侧的树影和路面上的水光。',velvia:'Fujifilm Velvia 100 · 留意树梢旁的蓝天，再看路灯下的亮部。',tungsten:$('note').textContent};
-document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-k]').forEach(o=>o.setAttribute('aria-pressed',o===b));const k=b.dataset.k;$('proof').src=k+'.webp';$('proof').alt=$('note').textContent=notes[k]});
-</script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#151613">
+  <meta name="color-scheme" content="dark light">
+  <title>Argentroom · 把暗房，带在身边</title>
+  <meta name="description" content="为 Android 设计的开源胶片模拟与数字暗房。对照原片与成片，查阅 125 款胶片和 13 种印材，动手了解光谱、光晕与印放。">
+  <link rel="canonical" href="https://zy839971925-zyy.github.io/Argentroom/">
+  <meta property="og:title" content="Argentroom · 把暗房，带在身边">
+  <meta property="og:description" content="开源 Android 胶片暗房。选一卷胶片，从同一张原片试印不同的光。">
+  <meta property="og:image" content="https://zy839971925-zyy.github.io/Argentroom/stills/coast.webp">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://zy839971925-zyy.github.io/Argentroom/">
+  <link rel="icon" href="icon.png">
+  <link rel="preload" href="stills/coast.webp" as="image" fetchpriority="high">
+  <link rel="preload" href="type/display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="room.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="room.js"></script>
+</head>
+<body>
+<a class="skip" href="#prints">跳到样片对照</a>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="symbols" aria-hidden="true">
+  <symbol id="i-film" viewBox="0 0 42 32">
+    <g fill="currentColor" stroke="none" fill-rule="evenodd" transform="rotate(-8 21 16)">
+      <path d="M2 3.6Q2 1.6 4 2C18 6 26 0 38 3Q40 3.5 40 5.5V27Q40 29 38 28.5C24 25.4 16 32 4 28.4Q2 28 2 26ZM5 9V22Q12 23.6 19.5 22V9Q12 10.6 5 9ZM22.4 8.6V21.6Q30 20 37 21.5V8.5Q30 7 22.4 8.6Z
+      M5 4.6h3v2.2H5zM11 5.3h3v2.2h-3zM17 4.9h3v2.2h-3zM23 4.2h3v2.2h-3zM29 3.8h3V6h-3zM35 4.4h2.7v2.2H35z
+      M5 24.2h3v2.2H5zM11 24.9h3v2.2h-3zM17 24.5h3v2.2h-3zM23 23.8h3V26h-3zM29 23.4h3v2.2h-3zM35 24h2.7v2.2H35z"/>
+    </g>
+  </symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .8a11.5 11.5 0 0 0-3.63 22.41c.58.11.79-.24.79-.55v-2.14c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.06-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.72 0-1.26.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11.1 11.1 0 0 1 5.8 0c2.2-1.5 3.17-1.19 3.17-1.19.63 1.6.23 2.78.11 3.07.74.81 1.19 1.85 1.19 3.11 0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.16c0 .32.21.67.8.55A11.5 11.5 0 0 0 12 .8Z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M2.5 12h19m-8-8 8 8-8 8"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M21.5 12h-19m8-8-8 8 8 8"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 2v20m-8-8 8 8 8-8"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 2v13M6.5 10l5.5 5.5 5.5-5.5M3 15.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3.5"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path fill="currentColor" stroke="none" d="M12 2.5a9.5 9.5 0 0 0 0 19Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M2 8h20M2 16h20"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.5"/><path d="m15.5 15.5 6 6"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="2.7"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 5 12 7-12 7Z" fill="currentColor"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12Q12-4 23 12 12 28 1 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-wipe" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8 0 4-4-4-4"/></symbol>
+</svg>
+
+<header id="bar">
+  <div class="barline">
+    <a class="brand" href="#top" aria-label="Argentroom 首页"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>Argentroom</a>
+    <nav aria-label="主导航">
+      <a href="#top" aria-current="location">概览</a>
+      <a href="#prints">实拍样片</a>
+      <a href="#films">胶片库</a>
+      <a href="#process">成像原理</a>
+      <a href="#editor">编辑体验</a>
+    </nav>
+    <div class="bar-tools">
+      <a href="https://github.com/zy839971925-zyy/Argentroom" class="git" aria-label="GitHub 项目仓库"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+      <a class="nav-download" href="#download">下载 APK <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg></a>
+      <button id="menu" class="round" aria-label="打开导航" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    </div>
+  </div>
+  <div class="read-line"></div>
+</header>
+
+<dialog id="navigation" aria-label="站点导航">
+  <div class="barline"><a class="brand" href="#top"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>Argentroom</a><button class="round close" aria-label="关闭导航"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <nav aria-label="章节"><a href="#top">概览</a><a href="#prints">实拍样片</a><a href="#films">胶片库</a><a href="#process">成像原理</a><a href="#editor">编辑体验</a><a href="#download">下载与帮助</a></nav>
+  <a href="https://github.com/zy839971925-zyy/Argentroom" class="git"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+</dialog>
+
+<main>
+  <section id="top" aria-label="Argentroom 介绍">
+    <div class="cinema" aria-hidden="true">
+      <img class="show" src="stills/coast.webp" width="1672" height="941" alt="" fetchpriority="high">
+      <img src="stills/train.webp" width="1672" height="941" alt="" fetchpriority="low">
+      <img src="stills/summer.webp" width="1672" height="941" alt="" fetchpriority="low">
+    </div>
+    <div class="cover-copy">
+      <div class="kicker"><span></span>OPEN SOURCE <i></i> ANDROID</div>
+      <h1>Argentroom</h1>
+      <p class="tagline">把暗房，带在身边。</p>
+      <p class="intro">125 款胶片模拟，13 种印放介质。<span>从拍摄到冲印，全程在本地完成。</span></p>
+      <div class="actions">
+        <a href="#download" class="pill bright"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>下载 Android 版</a>
+        <a href="#prints" class="pill glass"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg>对比样片</a>
+      </div>
+    </div>
+    <div class="cover-bottom">
+      <a href="#prints" class="scroll-hint"><span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span>SCROLL TO EXPLORE</a>
+      <div class="reel" role="group" aria-label="切换封面概念图">
+        <div class="counter" aria-live="polite" aria-atomic="true"><b>01</b><span></span>03</div>
+        <div class="thumbnails">
+          <button aria-label="海风，日落" aria-pressed="true"><img src="stills/coast.webp" alt=""></button>
+          <button aria-label="平交道，雨夜" aria-pressed="false"><img src="stills/train.webp" alt="" fetchpriority="low"></button>
+          <button aria-label="乡野，盛夏" aria-pressed="false"><img src="stills/summer.webp" alt="" fetchpriority="low"></button>
+        </div>
+        <button class="round reel-prev" aria-label="上一幅封面"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+        <button class="round reel-next" aria-label="下一幅封面"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <noscript><p class="wrap">互动试印需要 JavaScript。你也可以直接查看<a href="125.webp">胶片图鉴</a>、<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/README.zh-CN.md">实拍对照与手册</a>或<a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest">下载应用</a>。</p></noscript>
+
+  <section id="prints" class="chapter dark">
+    <div class="wrap">
+      <div class="section-head appear">
+        <div><div class="eyebrow">01 <i></i> CONTACT SHEET</div><h2>同一幕，不同的光。</h2></div>
+        <div class="tabs scenes" role="group" aria-label="选择对照场景">
+          <button aria-pressed="true">雨后街头</button>
+          <button aria-pressed="false">冬日水榭</button>
+          <button aria-pressed="false">高山湖泊</button>
+        </div>
+      </div>
+      <div class="proof-grid appear">
+        <div id="proof-stage">
+          <div class="mount">
+            <div id="print-view">
+              <img id="original" loading="lazy" src="rain.webp" alt="清晨湿漉漉的街道原图">
+              <img id="exposed" loading="lazy" src="tungsten.webp" alt="湿路与街灯，CineStill 800T 成片">
+              <div id="wipe-ui" hidden>
+                <span class="wipe-bar"><b><svg class="icon" aria-hidden="true"><use href="#i-wipe"/></svg></b></span>
+                <span class="wipe-left">原图</span><span class="wipe-right">Velvia 50</span>
+                <input id="wipe" type="range" min="0" max="100" value="45" aria-label="左侧原图占比">
+              </div>
+            </div>
+            <span class="frame-no mono">FRAME &nbsp; 01</span>
+            <button id="enlarge" aria-label="全屏查看样片" aria-haspopup="dialog" class="round"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button>
+          </div>
+        </div>
+        <div class="print-info">
+          <div aria-live="polite" aria-atomic="true">
+            <div id="proof-type" class="eyebrow">彩色负片　 /　 ISO 800</div>
+            <h3 class="roman" id="proof-title">CineStill 800T</h3>
+            <p id="proof-desc">雨刚停，街灯在柏油路上拖出一道金色的倒影。看灯芯周围的暖色，再看停着的汽车上细细的一道反光。</p>
+          </div>
+          <div id="treatments" role="group" aria-label="切换冲印版本"></div>
+          <small id="proof-note">作者实拍。两版成片各自保留片边、裁切和冲印设置。</small>
+          <div class="proof-actions"><button class="pill glass" id="peek" title="轻点切换，长按临时对照" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg><span>查看原图</span></button>
+          <button id="about-stock" class="text-link">胶片档案 <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <dialog id="viewer" aria-label="放大样片"><div id="large-stage"></div>
+    <button id="zoom" class="round mono" aria-label="两倍放大镜" aria-pressed="false">2×</button>
+    <div id="glass" tabindex="0" role="group" aria-label="放大镜，拖动或按方向键检查细节" hidden>
+      <div class="lens"><div class="enlargement"><img alt=""><img alt=""></div></div>
+    </div>
+    <div class="viewer-tools">
+      <button class="round" id="large-prev" aria-label="上一版本"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button><span id="large-title" aria-live="polite"></span><button class="round" id="large-next" aria-label="下一版本"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div><button aria-label="退出全屏" class="round close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </dialog>
+
+  <section id="films" class="chapter paper">
+    <div class="wrap section-head appear">
+      <div><div class="eyebrow">02 <i></i> FILM ARCHIVE</div><h2>今天，想用哪一卷？</h2></div>
+      <p>点开包装，了解每一卷的来历与默认印材。125 款配置含迫冲、衍生版本和 8 款 Film Lab 实验胶片。</p>
+    </div>
+    <div class="shelf appear">
+      <div class="transport wrap">
+        <span class="mono">精选胶片</span>
+        <div class="tools">
+          <button class="round" id="shelf-prev" aria-label="向前一卷"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+          <button class="round" id="shelf-pause" aria-label="暂停自动滚动"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button class="round" id="shelf-next" aria-label="向后一卷"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+      </div>
+      <div class="track" role="group" aria-label="精选胶片，可左右拖动"><div class="belt"></div></div>
+    </div>
+    <div class="wrap">
+      <div class="finder">
+        <div class="finder-top">
+          <label for="query"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="query" type="search" placeholder="搜索胶片或印材，如 800T、Portra、2383" autocomplete="off" aria-label="搜索胶片名称或印材"></label>
+          <select aria-label="筛选材料类型" id="kind">
+            <option value="">全部胶片</option><option>彩色负片</option><option>彩色正片</option><option>黑白负片</option><option>黑白正片</option><option value="lab">Film Lab 胶片</option><option value="印材">印放介质</option>
+          </select>
+          <span id="count" class="mono" role="status"></span>
+        </div>
+        <div id="results"></div>
+        <div class="finder-bottom">
+          <button class="pill outline" id="expand" aria-controls="results" aria-expanded="false">浏览全部胶片 <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <a class="text-link" href="125.webp">高清包装图鉴 <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="detail" aria-labelledby="material-name">
+    <div class="detail-bar">
+      <span class="eyebrow" id="code"></span><button class="round close" aria-label="关闭档案"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="detail-content">
+      <img id="box" alt="" width="384" height="216">
+      <div id="material-label" class="mono"></div>
+      <h3 id="material-name" class="roman"></h3>
+      <p id="story"></p>
+      <div id="pair"></div>
+      <div id="chips">
+        <div class="chart-top">
+          <strong>色卡试印</strong>
+          <select id="render-route" aria-label="切换色彩路径">
+            <option value="0">经典</option><option value="1" selected>均衡</option>
+            <option value="2">精工</option><option value="3">光谱拟合 · Film Lab</option>
+          </select>
+        </div>
+        <div class="swatches"><span>原色</span><div></div></div>
+        <div class="swatches"><span>成片</span><div></div></div>
+        <small>同一组中灰与四种绿色，经默认印材或正片直扫输出。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/data/stock-chips.csv">查看 sRGB 测试数据</a></small>
+      </div>
+    </div>
+  </dialog>
+
+  <figure class="light-table">
+    <img src="negative.webp" alt="日光透过卷曲的负片，画面里的夕阳和树林明暗反转。概念插图。" width="1600" height="687" loading="lazy">
+  </figure>
+
+  <section id="process" class="chapter dark">
+    <div class="wrap">
+      <div class="section-head appear">
+        <div><div class="eyebrow">03 <i></i> INSIDE THE DARKROOM</div><h2>跟着光，走一遍暗房。</h2></div>
+        <a class="text-link" href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/DARKROOM.zh-CN.md">阅读技术手册 <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+      </div>
+      <div class="lab-grid">
+        <div class="projector">
+          <div class="develop">
+            <figure class="lit"><img loading="lazy" src="layers.webp" width="1600" height="687" alt="感光乳剂的分层概念插图"></figure>
+            <figure><div class="signal"><img loading="lazy" src="stills/train.webp" width="1672" height="941" alt="雨夜道口信号灯，光晕原理示意"><i></i><i></i></div></figure>
+            <figure><img loading="lazy" src="tray.webp" width="1600" height="687" alt="在显影盘中取出相纸的概念插图"></figure>
+          </div>
+          <div class="stage-links">
+            <a href="#spectrum" aria-current="step">感光</a><a href="#halation">光晕</a><a href="#print">印放</a>
+          </div>
+        </div>
+        <article id="spectrum" class="experiment">
+          <div class="eyebrow">01 / 03　 SPECTRAL RESPONSE</div>
+          <h3>一束光，三层响应。</h3>
+          <p>同一束绿光，也会让感红层和感蓝层留下痕迹。拖动光谱，看看 800T 在不同波长下的相对感光度。</p>
+          <div class="reading"><label for="wave">波长</label><output id="wave-out" for="wave">525 nm</output></div>
+          <div class="spectro">
+            <svg id="trace" viewBox="0 0 400 120" preserveAspectRatio="none" role="img" aria-label="CineStill 800T 各感光层相对光谱灵敏度曲线"></svg>
+            <input id="wave" type="range" min="380" max="780" step="5" value="525">
+          </div>
+          <div class="spectrum-stats mono"><span>R —</span><span>G —</span><span>B —</span></div>
+          <small>取自 800T 配置的 81 个波长采样点，各层按自身峰值归一化。引擎从 RGB 估计光谱，无法唯一还原现场光线。</small>
+        </article>
+        <article id="halation" class="experiment">
+          <div class="eyebrow">02 / 03　 HALATION</div>
+          <h3>灯边为什么会泛红？</h3>
+          <p>强光穿过乳剂，在片基背面反射，附近的感光层也受到曝光。800T 缺少原有的防光晕背层，亮灯旁的暗处就容易染上一圈红。</p>
+          <div class="reading"><label for="glow">光晕强度</label><output for="glow">55%</output></div>
+          <input id="glow" class="fader" type="range" min="0" max="100" value="55">
+          <small>观察道口两盏红灯周围的暗部。这里用叠光演示范围变化，应用里的光晕还会随曝光和邻近像素而变。</small>
+        </article>
+        <article id="print" class="experiment">
+          <div class="eyebrow">03 / 03　 OPTICAL DENSITY</div>
+          <h3>底片越深，透光越少。</h3>
+          <p>显影把曝光量转为底片密度。印放时，光透过底片，在相纸上再曝光一次。把密度从 0.30 调到 0.60，看看还有多少光能穿过去。</p>
+          <div class="reading"><label for="density">光学密度 D</label><output for="density">0.30</output></div>
+          <input id="density" class="fader" type="range" min="0" max="2" value="0.30" step="0.01">
+          <div class="transmit"><span>入射光 <b>100%</b></span><i></i><span>透射光 <b id="through">50.12%</b></span></div>
+          <small>在单一波长下，透光率为 10<sup>−D</sup>。相纸会对整段光谱产生响应。像 Velvia 50 这样的反转片可以直接扫描，跳过印放。</small>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="editor" class="chapter paper">
+    <div class="wrap edit-grid">
+      <div class="edit-info appear">
+        <div class="eyebrow">04 <i></i> THE EDITOR</div>
+        <h2>用自己的照片选片。</h2>
+        <div class="steps">
+          <div><h3><button aria-expanded="true" aria-controls="step-a"><b>01</b>把包装换成试片 <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button></h3>
+            <div id="step-a"><p>从相册导入，或在应用内轻点测光后拍摄。在胶片列表中，点星标旁的图片按钮，就能用同一张照片挑选色调。小样省略了颗粒，方便快速比较。</p></div></div>
+          <div><h3><button aria-expanded="false" aria-controls="step-b"><b>02</b>从构图到显影 <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button></h3>
+            <div id="step-b" hidden><p>先在简洁模式里定明暗和构图，再切到专业模式调整曲线、显影和局部蒙版，已有调整会保留。拍夜景时，试着把 800T 的光晕强度降到零，再一点点加回来。</p></div></div>
+          <div><h3><button aria-expanded="false" aria-controls="step-c"><b>03</b>放大检查，留住原片 <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button></h3>
+            <div id="step-c" hidden><p>拖动分界线，放大到 2× 或 4×，检查灯牌边缘和暗处的颗粒。导出为新文件，保留原片与配方。下次打开能识别来源的相机成片，选择「编辑原片」即可重新冲印。</p></div></div>
+        </div>
+        <a class="text-link" href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/editing.md">完整编辑指南 <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+      </div>
+      <figure class="phone-group appear">
+        <div class="phone">
+          <img loading="lazy" class="show" width="390" height="844" src="proofs.webp" alt="在胶片列表查看自己的照片试片">
+          <img loading="lazy" width="390" height="844" src="film.webp" alt="800T 胶片和光晕控制">
+          <img loading="lazy" width="390" height="844" src="compare.webp" alt="分界线和四倍细节对照">
+        </div>
+        <figcaption><a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/images/darkroom/README.md">早期版本界面实绘与样片来源 <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="download" class="dark">
+    <div class="finish">
+      <img loading="lazy" width="1672" height="941" src="stills/train.webp" alt="">
+      <div class="wrap appear">
+        <div class="eyebrow">05 <i></i> GET ARGENTROOM</div>
+        <h2>从你的第一张试印开始。</h2>
+        <p>Android 7.0 及以上 · ARM64 · 开源免费</p>
+        <div class="actions">
+          <a id="apk" class="pill bright" href="https://github.com/zy839971925-zyy/Argentroom/releases/download/v1.4.1/Argentroom-v1.4.1.apk"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>下载 APK <span>v1.4.1</span></a>
+          <a class="text-link" href="https://github.com/zy839971925-zyy/Argentroom/releases/latest">查看最新发布 <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+        </div>
+      </div>
+    </div>
+    <div class="wrap faq">
+      <div class="eyebrow">常见问题 <i></i> FAQ</div>
+      <div>
+        <details><summary>第一次安装或升级，需要注意什么？ <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>确认手机运行 64 位 ARM 版 Android。在 GitHub 最新发布页的 Assets 中选择 APK。已安装同签名旧正式版时可直接覆盖升级，请先备份原片与配方。测试包签名可能不同，卸载会清除应用私有数据。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/getting-started.md">入门指南</a></p></details>
+        <details><summary>可以用相册里的 JPEG 和 RAW 吗？ <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>可以。首次打开可跳过相册授权，通过系统照片选择器打开单张照片。支持的 RAW 和 DNG 由 LibRaw 解码。已经在拍摄时剪白的高光无法通过冲印恢复。</p></details>
+        <details><summary>选胶片、换相纸、套预设，有什么区别？ <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>胶片决定曝光如何变成密度，印材决定底片透过的光如何成像，预设会同时带入多项参数。换胶片时通常会带入默认印材。想只比较胶片，请固定印材、曝光和白平衡。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/films-and-papers.md">胶片与印材</a></p></details>
+        <details><summary>快速和精确模式，怎么选？ <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>反复试色时先用快速模式。它会用查表和近似计算减少印放、扫描及颗粒模拟的开销。做最终输出时，可在相同尺寸下再试一次精确模式，放大比较颗粒、渐变和高光。耗时取决于设备、画幅与参数。</p></details>
+        <details><summary>能把成片留给后期，或导出 HDR 吗？ <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>日常分享用 JPEG，后期可选 16 位 PNG 或 TIFF。32F TIFF 有渲染版和绕过胶片效果的场景线性输入版。Android 14 及以上可尝试带增益图的 Ultra HDR JPEG，显示效果取决于屏幕与查看器。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/docs/exporting.md">导出说明</a></p></details>
+        <details><summary>照片要上传吗？ <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>照片在设备上处理，编辑无需注册或联网。GitHub 正式版可以联网检查更新。位置元数据默认关闭，分享前可以在导出设置中确认。</p></details>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="dark">
+  <div class="wrap">
+    <div class="end-nav">
+      <a class="brand" href="#top"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>Argentroom</a>
+      <a href="https://github.com/zy839971925-zyy/Argentroom">GitHub <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg></a>
+      <a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/README.zh-CN.md">中文说明</a>
+      <a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/README.md" lang="en">English</a>
+      <a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/NOTICE.md">开源许可</a>
+      <button id="motion" aria-pressed="false">减少动效</button>
+      <a class="round" href="#top" aria-label="返回顶部"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></a>
+    </div>
+    <small>基于 Akshay Sharma 的 <a href="https://github.com/thetechgeekko/Spektrafilm-android">Spektrafilm for Android</a> 与 Andrea Volpato 的 <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a>。800T 感光曲线经归一化，衍生数据依 <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> 共享。</small>
+    <small>胶片包装来自 Silverphase（akinal5765-byte 及贡献者，CC BY-SA 4.0）与 Argentroom（GPL-3.0-only）。商标归各自所有。<a href="https://github.com/zy839971925-zyy/Argentroom/blob/main/site/CREDITS.md">图像与许可</a></small>
+    <small>雨后街头与冬日水榭为作者实拍。高山湖泊来自应用引导示例。三幅封面、感光层、信号灯和显影盘为 AI 辅助概念图，仅用于氛围与原理演示。</small>
+  </div>
+</footer>
+</body>
+</html>
