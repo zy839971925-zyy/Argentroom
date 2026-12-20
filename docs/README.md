@@ -2,12 +2,15 @@
 
 [简体中文](../README.zh-CN.md) · [English](../README.md) · [下载正式版 / Download](https://github.com/zy839971925-zyy/Argentroom/releases/latest)
 
+**成像技术手册 · Imaging pipeline**　[中文](DARKROOM.zh-CN.md) · [English](DARKROOM.md)  
+从 800T 的一条灯边追到扫描锐化，再检查分带、缓存与文件写入。
+
 ## 使用指南 · Photographer’s guide
 
 | 任务 | Guide |
 | --- | --- |
 | 安装、选片、做出第一张照片 | [Getting started](getting-started.md) |
-| Material 3 与导出动画 | [1.3.14 界面变化](releases/v1.3.14.md) · [旧版样式与权限](STUDIO_STYLES_AND_ACCESS.md) |
+| Material 3 与导出动画 | [1.4.1 界面与引导](releases/v1.4.1.md) · [1.3.14 界面变化](releases/v1.3.14.md) · [旧版样式与权限](STUDIO_STYLES_AND_ACCESS.md) |
 | 选胶片、相纸和预设 | [Films and papers](films-and-papers.md) · [125 presets](PRESETS.md) · [徕卡仿色](COMMUNITY_DISPLAY.md) |
 | 调色、对比、控制光晕 | [Editing](editing.md) · [历史与构图](editing.md#history-and-framing) · [How the engine works](how-it-works.md) |
 | 导出格式、尺寸、速度 | [Exporting](exporting.md) · [Diagnose a slow export](exporting.md#when-a-single-photo-takes-minutes) |

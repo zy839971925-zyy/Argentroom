@@ -8,12 +8,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>Download APK</strong></a>　·　
-  <a href="docs/getting-started.md">Quick start</a>　·　
-  <a href="#image-pipeline">Image pipeline</a>　·　
-  <a href="#build-from-source">Build</a>　·　
+  <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>Download APK</strong></a>　·
+  <a href="docs/getting-started.md">Quick start</a>　·
+  <a href="#image-pipeline">Image pipeline</a>　·
+  <a href="docs/DARKROOM.md">Technical guide</a>　·
+  <a href="#build-from-source">Build</a>　·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
+
+Argentroom is an open-source film simulator and darkroom for Android. Capture a frame or import a photograph, choose an emulsion, develop it and try the same negative on different papers. The original and the editing recipe stay separate.
+
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour.webp" width="48%" alt="Original lake, jetty and mountains">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour_800t.webp" width="48%" alt="Velvia 50 simulation with deeper water and forest shadows">
+</p>
+
+<p align="center"><sub>Original at left · Fujifilm Velvia 50 simulation at right. Look under the jetty, then at the snow on the ridge. <a href="docs/releases/v1.4.1.md">First Light · 1.4.1</a></sub></p>
+
+[**125** film profiles · **13** print media](docs/films-and-papers.md)　/　[**125 built-in presets**](docs/PRESETS.md)　/　[Release history](https://github.com/zy839971925-zyy/Argentroom/releases)
+
+## Inside the darkroom
 
 <p align="center">
   <img src="docs/images/darkroom/en-gallery.png" width="24%" alt="Library">
@@ -24,9 +38,6 @@
 
 <p align="center"><sub>Library　/　Film stocks　/　800T halation　/　Detail comparison　·　<a href="docs/images/darkroom/README.md">Earlier Compose renders and image credits</a></sub></p>
 
-Start with a street at dusk. Develop the frame with 800T and follow the red fringe around a shop sign. Switch to Tri-X and use paper contrast to separate a silhouette from the street. Argentroom keeps the recipe separate from the source, so you can return to the same negative for another print.
-
-[**125** film profiles · **13** print media](docs/films-and-papers.md)　/　[**125 built-in presets**](docs/PRESETS.md)　/　[Release history](https://github.com/zy839971925-zyy/Argentroom/releases)
 
 ## Your first print
 
@@ -43,6 +54,8 @@ Download the signed APK under **Assets** on the [official Release page](https://
 > Editing requires no account or connection. The default offline build strips update permissions. Official GitHub builds can check online for updates, with optional daily checks and advance downloads. Android asks before installation. Upgrades require a matching signature and higher version code. Test builds can use a different key. Back up originals and edits before uninstalling, which clears private app data. [Update details](docs/releases/v1.3.10.md)
 
 ## Choose a film for the light
+
+**Film, print medium or preset?** A film profile describes how exposure becomes density. A print medium responds to light passing through that negative. A preset can change several settings together. The 125 profiles include derived stocks and push variants. The 125 presets are starting recipes for those materials. A direct scan lets you view a slide without printing it.
 
 | Scene | Film and print | Change one thing |
 | :--- | :--- | :--- |
@@ -65,7 +78,23 @@ Compare **12 · 800T** and **24 · Vision3 500T**. Both use Vision 2383. Look at
 - **Film exposure** changes the light reaching the modelled emulsion. Automatic print compensation can hold mid-grey steady while skin and highlights change.
 - **Print brightness** lifts the finished picture when the negative already looks right. [Compare exposure brackets](docs/LIGHT_BRACKETS.md) on your own photo.
 
+### Keep the light in a window portrait
+
+When the window looks right but the face falls into shadow, try a local proof.
+
+1. Add a radial mask in Pro. Choose **Position on photo**, centre it on the cheek and adjust each radius until the transition falls beyond the hair.
+2. Lift exposure inside the mask slightly. Watch the window frame and fine hair. Reduce opacity if the outline glows. Equal fractional radii make an ellipse on a landscape frame because each axis uses its own image dimension.
+3. To compare crops, hold **Undo**, choose an earlier history entry and use Redo to return. A single tap on Undo inside the crop tool discards the draft first.
+
+[Masks and history](docs/editing.md#history-and-framing) · [Preview films on your picture](docs/films-and-papers.md#try-your-own-frame)
+
 ## Film Lab
+
+**Why might a change of paper help yellow leaves?** Check a grey wall in the same light. If it looks yellow too, inspect white balance and filters. If the wall stays neutral, keep the negative, exposure and development fixed. Change the print medium and watch what happens to leaves and skin together.
+
+![Green samples across eight films and their print or scan paths](docs/images/stock-plate.svg)
+
+In a separate 800T chart test with Balanced + EDR, switching from Kodak 2383 to Fujifilm Crystal Archive Type II reduced the median absolute green hue shift from **13.01° to 4.40°**. The skin value rose from **13.68° to 13.94°**. The reference is the input colour. Decide which change suits the subject. [Method and limits](docs/FILM_LAB_VALIDATION.md)
 
 <details>
 <summary><strong>Open the field guide · Sampling, development, slides and paper white</strong></summary>
@@ -134,6 +163,16 @@ in source may not yet be in the latest signed release.
 </details>
 
 ## Image pipeline
+
+<p align="center">
+  <img src="docs/brand/frame.webp" width="28.5%" alt="A strip of film emerging from a phone">
+  <img src="docs/brand/amber.webp" width="38%" alt="Amber film">
+  <img src="docs/brand/prism.webp" width="28.5%" alt="A prism splitting light">
+</p>
+
+<p align="center"><sub>Concept illustrations · Frame, emulsion and spectrum</sub></p>
+
+**[Technical guide → From linear RGB to a saved photograph](docs/DARKROOM.md)**　Follow the two Fast lookup tables, band boundaries, a pixel trace and a repeatable test protocol.
 
 **Why does the wall beside a neon sign turn red?** A 3D LUT maps a pixel using its RGB value alone. Two identical dark pixels get the same result even if only one sits beside a neon tube. Halation depends on the distance to a bright source. Argentroom combines a model of the material with operations that sample the surrounding image.
 
@@ -206,6 +245,13 @@ An extra 0.3 density units at a wavelength roughly halves its light. The scanner
 
 ### Highlight headroom on 800T
 
+| Scene | 1 EV | 4 EV |
+| :--- | :---: | :---: |
+| Oia · walls | ![oia 1 EV](docs/images/darkroom/800t-oia-1.png) | ![oia 4 EV](docs/images/darkroom/800t-oia-4.png) |
+| Hong Kong · signs | ![hong-kong 1 EV](docs/images/darkroom/800t-hong-kong-1.png) | ![hong-kong 4 EV](docs/images/darkroom/800t-hong-kong-4.png) |
+
+Open **Film → Halation → Follow film** with positive strength. Once the preview settles, tap **Compare highlights on this photo**. Inside the dialog, only **Use** commits a draft. Outside it, shortcuts apply immediately. These grain-free dialog proofs show brightness. Inspect halo width in the main preview. [Photo credits and settings](docs/images/darkroom/README.md#reference-photos)
+
 The 800T profile adapts Vision3 500T with a different backing and halation model. It has no independent 800T spectral measurement. If a white wall washes out in daylight, keep strength fixed and reduce **Follow film** headroom from the default **4 EV** to **1 EV**. Recorded highlights can still glow at 0 EV. Zero strength turns off both back reflection and the extra boost.
 
 | Near-white pixels · Fast / Vision 2383 / strength 1 | 0 EV | 1 EV | 4 EV |
@@ -260,6 +306,14 @@ A direct `ByteBuffer` is a view of native memory. A `DataLease` keeps that alloc
 
 </details>
 
+### What should I keep?
+
+| Next step | Keep |
+| :--- | :--- |
+| Revisit the edit | Keep the source and recipe together. Check mask positions again if you reuse a recipe on another frame |
+| Transfer colour to another editor | Export .cube or CLF. Recreate grain, halation, masks and framing separately |
+| Send the finished picture | Share the render. Gallery saves go to `Pictures/Argentroom` and survive dismissal of the share sheet. Location is off by default. Check metadata before sharing |
+
 ## Build from source
 
 Use JDK 21, Android SDK platforms 37.0 and 36, Build Tools 36.0.0, NDK 28.2.13676358 and CMake 3.22.1. The first build needs network access for dependencies. Check the [Gradle configuration](app/build.gradle.kts) and [CI workflow](.github/workflows/build.yml) for current pins.
@@ -274,7 +328,7 @@ Find the debug APK in `app/build/outputs/apk/debug/`. Substitute `x86_64` for a 
 
 ### Source map
 
-- **[`:app`](app)** — Kotlin and Jetpack Compose coordinate capture, editing state, recipes and exports. [1.4.1](docs/releases/v1.4.1.md) defaults to Material Design (hiding the Liquid Glass option), replaces the First Light sample with a Fujifilm Velvia 50 slide pair, removes menu-open stutter, improves GitHub update-check reliability, and keeps the decoupled capsule state machine and Codex-style export shimmer. The developing tray animation affects only the UI.
+- **[`:app`](app)** — Kotlin and Jetpack Compose coordinate capture, editing state, recipes and export. [1.4.1](docs/releases/v1.4.1.md) defaults to Material Design. The developing tray animation affects only the interface.
 - **[`:lib:libraw`](lib/libraw/README.md)** — Decodes supported RAW files into linear ProPhoto RGB.
 - **[`spektra_jni.cpp`](engine/spektra-core/src/main/cpp/spektra_jni.cpp)** — Passes interleaved float32 RGB in direct buffers between Kotlin and C++, avoiding per-pixel JNI calls.
 - **[`:engine:spektra-core`](engine/spektra-core)** — Under `src/main/cpp/`, start with `runtime/stages` for orchestration, `model` for photographic maths, `kernels` for numeric primitives and `gpu` for Vulkan.

@@ -8,12 +8,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>下载正式版 APK</strong></a>　·　
-  <a href="docs/getting-started.md">入门</a>　·　
-  <a href="#成像原理">成像原理</a>　·　
-  <a href="#从源码构建">构建</a>　·　
+  <a href="https://github.com/zy839971925-zyy/Argentroom/releases/latest"><strong>下载正式版 APK</strong></a>　·
+  <a href="docs/getting-started.md">入门</a>　·
+  <a href="#成像原理">成像原理</a>　·
+  <a href="docs/DARKROOM.zh-CN.md">技术手册</a>　·
+  <a href="#从源码构建">构建</a>　·
   <a href="README.md">English</a>
 </p>
+
+Argentroom 是一款开源的 Android 胶片模拟与数字暗房应用。拍摄或导入照片后，你可以选择乳剂、改变显影条件，再把同一张底片印在不同的相纸上。原片和配方分开保存。
+
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour.webp" width="48%" alt="原图，湖边木栈桥与雪山">
+  <img src="app/src/main/res/drawable-nodpi/guide_harbour_800t.webp" width="48%" alt="Velvia 50 模拟，湖水与林间暗部加深">
+</p>
+
+<p align="center"><sub>左为原图，右为 Fujifilm Velvia 50 模拟。先看栈桥下面的阴影，再看远山上的雪。 <a href="docs/releases/v1.4.1.md">1.4.1 引导样片</a></sub></p>
+
+[**125** 款胶片配置 · **13** 种印放介质](docs/films-and-papers.md)　／　[**125** 组起始配方](docs/PRESETS.md)　／　[版本记录](https://github.com/zy839971925-zyy/Argentroom/releases)
+
+## 从选片到试印
 
 <p align="center">
   <img src="docs/images/darkroom/zh-gallery.png" width="24%" alt="图库">
@@ -24,9 +38,6 @@
 
 <p align="center"><sub>图库　／　选片　／　800T 光晕　／　局部对比　·　<a href="docs/images/darkroom/README.md">早期版本 Compose 样例与图片来源</a></sub></p>
 
-在 Argentroom 里，同一张照片可以有许多种印法。你可以用 800T 冲印傍晚的街景，观察灯牌边缘的红晕，也可以选一卷黑白片，靠相纸的反差把人影从暮色里分出来。原片与编辑配方分开保存，随时可以从头试印。
-
-[**125** 款胶片配置 · **13** 种印放介质](docs/films-and-papers.md)　／　[**125** 组起始配方](docs/PRESETS.md)　／　[版本记录](https://github.com/zy839971925-zyy/Argentroom/releases)
 
 ## 第一张试印
 
@@ -43,6 +54,8 @@
 > 照片处理无需账号或网络。默认离线构建移除更新相关权限。官方 GitHub 发行包可联网检查更新，可选每日检查和提前下载，安装由 Android 确认。升级需要签名一致且版本代码更高。测试包可能使用不同签名，卸载前请备份原片与作品，应用私有数据会被删除。[更新说明](docs/releases/v1.3.10.md)
 
 ## 看光线选片
+
+**先分清胶片、印材和预设。** 胶片决定曝光如何变成密度，印材决定透过底片的光如何再成像。预设会一次带入多项设置。目录里的 125 款胶片包含衍生配置和迫冲版本，另有 125 组预设，不能相加算作 250 款胶片。反转片可以直接扫描，跳过印放。
 
 | 画面 | 胶片与印材 | 只改一项，观察哪里发生变化 |
 | :--- | :--- | :--- |
@@ -65,7 +78,23 @@
 - **底片曝光**改变送入乳剂模型的光量。自动印放补偿可能把中灰拉回原位，此时要看肤色和高光层次。
 - **成片亮度**适合在底片效果已经满意时整体提亮。用[曝光对照](docs/LIGHT_BRACKETS.md)比较同一张照片，比只看 EV 数字更直观。
 
+### 留住窗边的一束光
+
+逆光人像里，如果脸偏暗而窗外亮度刚好，可以先试一张局部调整的小样。
+
+1. 在专业模式添加径向蒙版，选择「在照片上定位」。把中心放到脸颊，分别调节长短轴，让过渡落在头发以外。
+2. 略微提亮蒙版内的曝光，对比窗框和发丝。若轮廓发亮，先降低不透明度。横幅照片里，两轴填相同的比例也会得到椭圆，因为它们分别以画面宽、高为基准。
+3. 要比较两个构图，长按「撤销」打开历史，选上一步再重做。裁剪工具里短按「撤销」会先丢弃未提交的草稿。
+
+[蒙版与历史记录](docs/editing.md#history-and-framing) · [在自己的照片上预览胶片](docs/films-and-papers.md#try-your-own-frame)
+
 ## Film Lab
+
+**为什么树叶偏黄，换纸却比调色温更合适？** 先看同一张照片里的灰墙。墙也偏黄时，检查白平衡和滤镜。墙是中性的，再固定底片、曝光和显影，换一种印材，观察叶片和肤色是否一起改变。
+
+![八种胶片在共同色样上的绿色表现](docs/images/stock-plate.svg)
+
+以 800T「均衡 + EDR」色卡测试为例，从 Kodak 2383 换到 Fujifilm Crystal Archive Type II，绿色色相偏移的绝对值中位数从 **13.01° 降至 4.40°**，肤色却从 **13.68° 增至 13.94°**。参照物是输入色。你可以根据照片里的主体作取舍。 [测试方法与限制](docs/FILM_LAB_VALIDATION.md)
 
 <details>
 <summary><strong>展开实验手册 · 同点取样、显影、反转片与纸白</strong></summary>
@@ -95,6 +124,16 @@
 </details>
 
 ## 成像原理
+
+<p align="center">
+  <img src="docs/brand/frame.webp" width="28.5%" alt="从手机展开的胶片">
+  <img src="docs/brand/amber.webp" width="38%" alt="琥珀色胶片">
+  <img src="docs/brand/prism.webp" width="28.5%" alt="棱镜分光">
+</p>
+
+<p align="center"><sub>概念插画 · 取景、乳剂与光谱</sub></p>
+
+**[技术手册 → 从线性 RGB 到相册里的成片](docs/DARKROOM.zh-CN.md)**　含 Fast 双查找表、分带边界、逐像素诊断和复测步骤。
 
 **为什么灯牌旁边的墙会变红？** 单个 3D LUT 只根据当前像素的 RGB 查表。两块数值相同的暗墙，即使只有一块紧挨霓虹灯，查表结果也相同。光晕要考虑亮光从哪里来、离墙面有多远。Argentroom 在模拟材料响应的同时，也计算像素之间的影响。
 
@@ -167,6 +206,13 @@ $$
 
 ### 800T 的高光余量
 
+| 场景 | 1 EV | 4 EV |
+| :--- | :---: | :---: |
+| 伊亚 · 白墙 | ![oia 1 EV](docs/images/darkroom/800t-oia-1.png) | ![oia 4 EV](docs/images/darkroom/800t-oia-4.png) |
+| 香港 · 灯牌 | ![hong-kong 1 EV](docs/images/darkroom/800t-hong-kong-1.png) | ![hong-kong 4 EV](docs/images/darkroom/800t-hong-kong-4.png) |
+
+进入 **胶片 → 光晕 → 跟随胶片**，强度设为正值，等预览稳定后点「用这张照片对比高光」。对比框内点「应用」才会保存，框外的快捷按钮会立即生效。上图是无颗粒的对比框小样，适合看亮度。光晕宽度请在主预览里判断。 [原片与渲染条件](docs/images/darkroom/README.md#reference-photos)
+
 这里的 800T 基于 Vision3 500T，调整了背层与光晕模型，缺少独立实测的 800T 光谱。遇到日光下白墙泛白，先保留光晕强度，把「跟随胶片」的高光余量从默认 **4 EV** 调到 **1 EV**。即使设为 0 EV，原有亮部仍可产生光晕。要关闭背层反射与额外提升，请将强度归零。
 
 | 近白像素占比 · Fast / Vision 2383 / 强度 1 | 0 EV | 1 EV | 4 EV |
@@ -221,6 +267,14 @@ $$
 
 </details>
 
+### 下次还想继续调，应该保存什么？
+
+| 用途 | 保留什么 |
+| :--- | :--- |
+| 回到暗房继续调整 | 原片和配方一起保留。换照片套用配方后，重新检查蒙版的位置 |
+| 把颜色带到其他软件 | 导出 .cube 或 CLF。颗粒、光晕、蒙版和裁剪需要在目标软件另做 |
+| 把最终效果发给朋友 | 分享成片。图库导出写入 `Pictures/Argentroom`，关闭分享面板后副本仍在。位置默认关闭，发送前检查元数据 |
+
 ## 从源码构建
 
 使用 JDK 21、Android SDK 平台 37.0 和 36、Build Tools 36.0.0、NDK 28.2.13676358 和 CMake 3.22.1。首次构建需联网解析依赖。以 [Gradle 配置](app/build.gradle.kts) 与 [CI 工作流](.github/workflows/build.yml) 为准。
@@ -235,7 +289,7 @@ cd Argentroom
 
 ### 源码导览
 
-- **[`:app`](app)** — Kotlin 与 Jetpack Compose 管理拍摄、编辑状态、配方和导出队列。[1.4.1](docs/releases/v1.4.1.md) 默认采用 Material Design（隐藏液态玻璃选项），将初次引导示例更换为富士 Velvia 50 正片，消除菜单展开卡顿，修复 GitHub 更新检测偶发失败，并保留解耦胶囊状态机与 Codex 风格导出扫光；显影盘动画只影响界面。
+- **[`:app`](app)** — Kotlin 与 Jetpack Compose 管理拍摄、编辑状态、配方和导出队列。[1.4.1](docs/releases/v1.4.1.md) 默认使用 Material Design。导出时的显影动画只影响界面。
 - **[`:lib:libraw`](lib/libraw/README.md)** — 将支持的 RAW 解码为线性 ProPhoto RGB。
 - **[`spektra_jni.cpp`](engine/spektra-core/src/main/cpp/spektra_jni.cpp)** — 通过直接 ByteBuffer 在 Kotlin 和 C++ 之间传递交错排列的 float32 RGB，避免逐像素 JNI 调用。
 - **[`:engine:spektra-core`](engine/spektra-core)** — 在 `src/main/cpp/` 下，`runtime/stages` 组织成像阶段，`model` 实现摄影模型，`kernels` 与 `gpu` 分别提供数值运算和 Vulkan 实现。
