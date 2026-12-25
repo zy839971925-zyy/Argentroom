@@ -145,7 +145,8 @@ private fun FirstLightControls(
             onSelect = onLesson,
         )
         Text(
-            stringResource(lesson.title), style = MaterialTheme.typography.headlineSmall,
+            stringResource(lesson.title),
+            style = if (denseType) MaterialTheme.typography.titleLarge.copy(lineHeight = 25.sp) else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold, color = colors.onSurface,
             modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
         )
@@ -158,6 +159,7 @@ private fun FirstLightControls(
             Lesson.FILM -> SpOptionRail(
                 options = listOf(false to stringResource(R.string.sp_state_original), true to "Velvia 50"),
                 current = selected, onSelect = onFilm,
+                labelStyle = if (denseType) SpDesign.parameter.copy(fontSize = 12.5.sp) else SpDesign.parameter,
                 modifier = Modifier.fillMaxWidth().testTag("first_light.stock"),
             )
             Lesson.COMPARE -> Unit
@@ -225,8 +227,9 @@ internal fun WelcomeFlow(
                     val wide = maxWidth >= 520.dp && maxWidth > maxHeight
                     // Reserve room for the actual instruction at large type
                     // before sizing the photo. The same cap applies on all pages.
-                    val copyRoom = 210.dp + 146.dp * (font - 1f)
-                    val maxPlateHeight = maxOf(138.dp, minOf(maxHeight * .58f, maxHeight - copyRoom))
+                    val copyRoom = if (font >= 1.4f) 228.dp + 170.dp * (font - 1f) else 210.dp + 146.dp * (font - 1f)
+                    val minPlateHeight = if (font >= 1.4f) 104.dp else 138.dp
+                    val maxPlateHeight = maxOf(minPlateHeight, minOf(maxHeight * .58f, maxHeight - copyRoom))
                     val scroll = rememberScrollState()
                     val controls: @Composable () -> Unit = {
                         FirstLightControls(lesson, { lesson = it }, selected, { selected = it }, format, { format = it })
@@ -252,11 +255,11 @@ internal fun WelcomeFlow(
                         // heights, and the whole panel still scrolls past the pinned actions.
                         val plateHeight = minOf(minOf(maxWidth, 486.dp) / PLATE_RATIO, maxPlateHeight)
                         val reserve = 260.dp * font
-                        val inset = ((maxHeight - plateHeight - reserve) / 2).coerceIn(8.dp, 68.dp)
+                        val inset = ((maxHeight - plateHeight - reserve) / 2).coerceIn(if (font >= 1.4f) 4.dp else 8.dp, 68.dp)
                         Column(
                             Modifier.widthIn(max = 486.dp).fillMaxSize().verticalScroll(scroll)
                                 .padding(top = inset, bottom = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (font >= 1.4f) 12.dp else 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (font >= 1.4f) 8.dp else 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             ProofWindow(plates, lesson, selected, Modifier.heightIn(max = maxPlateHeight))

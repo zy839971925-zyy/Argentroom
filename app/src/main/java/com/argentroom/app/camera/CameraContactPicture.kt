@@ -57,31 +57,32 @@ internal fun CameraContactPicture(
     val uri = shot.resultUri
     var point by remember(shot.id, identity, uri) { mutableStateOf<Offset?>(null) }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
+    val hit = with(LocalDensity.current) { SpDesign.hitSize.roundToPx() }
+    val canInspect = identity != null && uri != null && minOf(bounds.width, bounds.height) >= hit
+    val location = point.takeIf { canInspect }
     // Keep the 384 px thumbnail instant on entry, then upgrade to a memory-bounded
     // sharp preview (up to 1440 px) for the currently viewed developed print.
     // Leaving or switching shots cancels the decode and drops the sharp bitmap.
     val app = LocalContext.current.applicationContext
     var sharpPreview by remember(shot.id, originalSelected, uri) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(shot.id, originalSelected, shot.phase, uri, bounds) {
-        sharpPreview = null
-        if (originalSelected || shot.phase != SpShotPhase.DONE || uri == null) return@LaunchedEffect
-        val targetEdge = maxOf(bounds.width, bounds.height).coerceIn(384, 1440)
-        if (targetEdge <= maxOf(photo.width, photo.height)) return@LaunchedEffect
+    LaunchedEffect(shot.id, originalSelected, shot.phase, uri, bounds, location == null) {
+        if (location != null || originalSelected || shot.phase != SpShotPhase.DONE || uri == null) return@LaunchedEffect
+        val viewEdge = maxOf(bounds.width, bounds.height)
+        val targetEdge = viewEdge.coerceAtMost(1440)
+        val currentEdge = maxOf(sharpPreview?.width ?: photo.width, sharpPreview?.height ?: photo.height)
+        if (viewEdge <= 384 || targetEdge <= currentEdge) return@LaunchedEffect
         val decoded = withContext(ProcessDispatchers.io) {
             if (!isActive) null else SpCameraDevelop.decodeThumb(app, uri, edge = targetEdge)
         }
         if (isActive && decoded != null) sharpPreview = decoded
     }
     val displayPhoto = sharpPreview ?: photo
-    val hit = with(LocalDensity.current) { SpDesign.hitSize.roundToPx() }
-    val canInspect = identity != null && uri != null && minOf(bounds.width, bounds.height) >= hit
-    val location = point.takeIf { canInspect }
     val haptics = rememberSpHaptics()
     val detail = stringResource(R.string.camera_proof_pixel)
     val exit = stringResource(R.string.camera_proof_whole)
     val toggle = if (location == null) detail else exit
     val label = if (location == null) caption else detail
-    val thumbnailSize = IntSize(displayPhoto.width, displayPhoto.height)
+    val currentThumbSize by rememberUpdatedState(IntSize(displayPhoto.width, displayPhoto.height))
     fun select(position: Offset?) {
         if (point != position) haptics.select()
         point = position
@@ -96,10 +97,10 @@ internal fun CameraContactPicture(
                 true
             }
         }
-        .pointerInput(location, shot.id, identity, bounds, thumbnailSize) {
+        .pointerInput(location, shot.id, identity, bounds) {
             detectTapGestures { at ->
                 if (location != null) select(null)
-                else proofPoint(at, bounds, thumbnailSize)?.let(::select)
+                else proofPoint(at, bounds, currentThumbSize)?.let(::select)
             }
         }
     Box(

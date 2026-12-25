@@ -4,6 +4,9 @@ package com.argentroom.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -56,24 +59,42 @@ class ExportMaskGeometryTest {
     }
 
     @Test fun portraitOrderAndTightGapHoldAcrossAspectRatios() {
-        for (aspect in listOf(3f / 4f, 4f / 3f, 1f, 16f / 9f, 3f)) {
-            mountWithPhoto(aspect)
+        var aspect by mutableStateOf(3f / 4f)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalSpReduceMotion provides true,
+                LocalDensity provides Density(LocalDensity.current.density, 1f),
+            ) {
+                SpektraTheme(dark = true, dynamicColor = false) {
+                    ExportMask(
+                        runId = 7L,
+                        onCancel = {},
+                        photoSlot = { m -> Box(m.background(Color(0xFF443322))) },
+                        photoAspectOverride = aspect,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        for (next in listOf(3f / 4f, 4f / 3f, 1f, 16f / 9f, 3f)) {
+            compose.runOnIdle { aspect = next }
+            compose.waitForIdle()
             val photo = compose.onNodeWithTag(ExportMaskTags.PHOTO_FRAME).fetchSemanticsNode().boundsInRoot
             val stage = compose.onNodeWithTag(ExportMaskTags.STAGE).fetchSemanticsNode().boundsInRoot
             val progress = compose.onNodeWithTag(ExportMaskTags.PROGRESS).fetchSemanticsNode().boundsInRoot
             val cancel = compose.onNodeWithTag(ExportMaskTags.CANCEL).fetchSemanticsNode().boundsInRoot
 
-            assertTrue("aspect=$aspect photo.bottom=${photo.bottom} < stage.top=${stage.top}", photo.bottom < stage.top)
-            assertTrue("aspect=$aspect stage.bottom=${stage.bottom} <= progress.top=${progress.top}", stage.bottom <= progress.top + 0.5f)
-            assertTrue("aspect=$aspect progress.bottom=${progress.bottom} <= cancel.top=${cancel.top}", progress.bottom <= cancel.top + 0.5f)
+            assertTrue("aspect=$next photo.bottom=${photo.bottom} < stage.top=${stage.top}", photo.bottom < stage.top)
+            assertTrue("aspect=$next stage.bottom=${stage.bottom} <= progress.top=${progress.top}", stage.bottom <= progress.top + 0.5f)
+            assertTrue("aspect=$next progress.bottom=${progress.bottom} <= cancel.top=${cancel.top}", progress.bottom <= cancel.top + 0.5f)
 
             // Target 16 dp between actual photo bottom and stage text (mdpi: 1 px = 1 dp).
             val gap = stage.top - photo.bottom
-            assertTrue("aspect=$aspect gap=$gap expected in 12..20", gap in 12f..20f)
-            assertTrue("aspect=$aspect cancel touch height=${cancel.height}", cancel.height >= 48f)
-            assertTrue("aspect=$aspect cancel inside screen bottom=${cancel.bottom}", cancel.bottom <= 800f)
+            assertTrue("aspect=$next gap=$gap expected in 12..20", gap in 12f..20f)
+            assertTrue("aspect=$next cancel touch height=${cancel.height}", cancel.height >= 48f)
+            assertTrue("aspect=$next cancel inside screen bottom=${cancel.bottom}", cancel.bottom <= 800f)
             // Aspect ratio preserved within rounding tolerance.
-            assertEquals(aspect, photo.width / photo.height, 0.08f)
+            assertEquals(next, photo.width / photo.height, 0.08f)
         }
     }
 
