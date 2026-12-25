@@ -31,6 +31,7 @@ import com.argentroom.app.look.*
 import com.argentroom.app.ui.*
 import com.argentroom.app.update.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -107,10 +108,15 @@ internal fun SettingsScreen(
     selectedDetail: SettingsDetail? = null,
     onUpdateAction: (UpdateAction) -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
+    hasCamera: Boolean? = null,
 ) {
     val ctx = LocalContext.current
+    val cameraAvailable = hasCamera ?: remember(ctx) {
+        ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    }
     val intentLabels = ColourIntent.defaults.associateWith { stringResource(it.title) }
     val themeLabels = ThemeMode.entries.associateWith { stringResource(it.labelRes) }
+    val startScreenLabels = StartScreen.entries.associateWith { stringResource(it.labelRes) }
     val formatLabels = ExportFormat.entries.associateWith { stringResource(it.labelRes) }
 
     val opensInBrowser = stringResource(R.string.screen_opens_in_browser)
@@ -203,6 +209,16 @@ internal fun SettingsScreen(
                         trailing = MaterialSymbols.OpenInNew,
                         supporting = stringResource(R.string.screen_settings_language_note, currentAppLanguageLabel(ctx)),
                         onClick = { ctx.startActivity(appLanguageSettingsIntent(ctx)) },
+                    )
+                }
+                if (cameraAvailable) add {
+                    ChoiceRow(
+                        title = stringResource(R.string.screen_settings_start_screen),
+                        icon = MaterialSymbols.CameraRoll,
+                        selected = state.startScreen,
+                        options = StartScreen.entries.toList(),
+                        display = { startScreenLabels.getValue(it) },
+                        onSelect = { onAction(SettingsAction.SetStartScreen(it)) },
                     )
                 }
                 add {

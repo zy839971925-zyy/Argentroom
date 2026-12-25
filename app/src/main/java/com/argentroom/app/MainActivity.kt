@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         when {
             batch.isNotEmpty() -> host.incomingShareBatch.value = batch.map(Uri::toString)
             incomingImageUri(intent) != null -> host.incomingImageIntent.value = intent
-            intent?.action == Intent.ACTION_MAIN -> host.launcherShortcut.value = LauncherShortcut.LIBRARY
+            intent?.action == Intent.ACTION_MAIN -> host.homeLaunch.value++
             else -> LauncherShortcut.fromAction(intent?.action)?.let { host.launcherShortcut.value = it }
         }
     }

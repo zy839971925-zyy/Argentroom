@@ -465,6 +465,9 @@ private fun SpCameraContent(
         if (session != null && streaming && resumed) CameraLens(session, previewView) else null
     }
     DisposableEffect(lens) { onDispose { lens?.close() } }
+    LaunchedEffect(lens, zoom?.zoomRatio) {
+        lens?.observeZoom(zoom?.zoomRatio)
+    }
     // Restore preserved zoom ratio after a format rebind (e.g. toggling RAW+JPEG <-> JPEG)
     // once the new camera session is open and reports its real zoom bounds.
     LaunchedEffect(lens, cameraOpen, zoom?.minZoomRatio, zoom?.maxZoomRatio) {
@@ -748,6 +751,7 @@ private fun SpCameraContent(
                                 enabled = adjustable && lens != null && resumed && streaming && cameraOpen && !issue,
                                 rotation = controlRotation, reduceMotion = reduceMotion,
                                 onTick = { studioTouch.select() },
+                                showLiveReadout = !filmsOpen,
                                 onDraggingChange = { lens?.setZoomDragging(it) },
                                 onZoom = { lens?.zoom(it) },
                             )

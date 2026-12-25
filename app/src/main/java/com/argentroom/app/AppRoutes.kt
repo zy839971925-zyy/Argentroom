@@ -9,6 +9,7 @@
 package com.argentroom.app
 
 import androidx.navigation3.runtime.NavKey
+import com.argentroom.app.settings.StartScreen
 import kotlinx.serialization.Serializable
 
 @Serializable internal data object EditorRoute : NavKey
@@ -43,4 +44,21 @@ internal val NavKey.screen: Screen
         is FilmCurvesRoute -> Screen.CURVES_FILM
         is PrintCurvesRoute -> Screen.CURVES_PRINT
         else -> error("unknown route $this")
+    }
+
+/** Resolves the effective home destination for a normal launcher start (ACTION_MAIN). */
+internal fun resolveHomeScreen(startScreen: StartScreen, hasCamera: Boolean): StartScreen =
+    if (startScreen == StartScreen.CAMERA && hasCamera) StartScreen.CAMERA else StartScreen.LIBRARY
+
+/** Initial Navigation 3 stack on a fresh process start. */
+internal fun initialHomeRoutes(
+    startScreen: StartScreen,
+    hasCamera: Boolean,
+    firstRun: Boolean,
+    hasPendingEntry: Boolean,
+): Array<NavKey> =
+    if (!firstRun && !hasPendingEntry && resolveHomeScreen(startScreen, hasCamera) == StartScreen.CAMERA) {
+        arrayOf(EditorRoute, LibraryRoute, CameraRoute)
+    } else {
+        arrayOf(EditorRoute, LibraryRoute)
     }

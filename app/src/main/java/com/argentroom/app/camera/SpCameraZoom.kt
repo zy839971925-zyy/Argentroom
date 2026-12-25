@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 internal fun CameraZoomRing(
     low: Float, high: Float, ratio: Float, enabled: Boolean, rotation: Float,
     reduceMotion: Boolean, onTick: () -> Unit, modifier: Modifier = Modifier,
+    showLiveReadout: Boolean = true,
     onDraggingChange: (Boolean) -> Unit = {},
     onZoom: (Float) -> Unit,
 ) {
@@ -108,7 +109,7 @@ internal fun CameraZoomRing(
         // Floating independent live readout when resting off-shortcut so shortcut buttons
         // always stay honest without expanding the optics row height or shifting the finder.
         AnimatedVisibility(
-            visible = !dragging && !exactMatch,
+            visible = !dragging && !exactMatch && enabled && showLiveReadout,
             modifier = Modifier.align(Alignment.TopCenter).offset(y = (-26).dp),
             enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(SpMotion.easeOut(120)) + scaleIn(SpMotion.smooth028(), initialScale = 0.92f),
             exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(SpMotion.easeOut(90)) + scaleOut(SpMotion.smooth028(), targetScale = 0.92f),

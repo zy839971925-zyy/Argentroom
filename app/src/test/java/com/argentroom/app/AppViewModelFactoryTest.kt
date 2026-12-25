@@ -22,6 +22,7 @@ class AppViewModelFactoryTest {
         override var reduceMotion = false
         override var hapticsEnabled = true
         override var theme = ThemeMode.SYSTEM
+        override var startScreen = StartScreen.LIBRARY
         override var dynamicColor = true
         override var fullScreenEditing = true
         override var defaultOutputColorSpace = ColorSpace.SRGB

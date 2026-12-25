@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
@@ -140,6 +142,17 @@ internal fun BoxScope.LevelOverlay(rotation: Float) {
     val levelAngle = -Math.IEEEremainder(r.toDouble(), 90.0).toFloat()
     var wasAligned by remember { mutableStateOf(false) }
     val aligned = levelAligned(wasAligned, levelAngle)
+    val reduce = LocalSpReduceMotion.current
+    val displayAngle by animateFloatAsState(
+        if (aligned) 0f else levelAngle,
+        if (reduce) SpMotion.snap() else SpMotion.easeOut(90),
+        label = "levelAngle",
+    )
+    val barColor by animateColorAsState(
+        if (aligned) SpStyle.accent else SpStyle.primary,
+        if (reduce) SpMotion.snap() else SpMotion.easeOut(110),
+        label = "levelColor",
+    )
     LaunchedEffect(aligned) {
         if (aligned && !wasAligned) studioTouch.select()
         wasAligned = aligned
@@ -153,9 +166,9 @@ internal fun BoxScope.LevelOverlay(rotation: Float) {
         Box(
             Modifier
                 .size(38.dp, 2.dp)
-                .rotate(if (aligned) 0f else levelAngle)
+                .rotate(displayAngle)
                 .clip(CircleShape)
-                .background(if (aligned) SpStyle.accent else SpStyle.primary),
+                .background(barColor),
         )
         Box(Modifier.size(18.dp, 2.dp).clip(CircleShape).background(SpStyle.primary.copy(alpha = 0.6f)))
     }

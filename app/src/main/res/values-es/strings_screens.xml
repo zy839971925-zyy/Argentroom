@@ -21,6 +21,10 @@
     <string name="screen_welcome_next">Siguiente</string>
     <string name="screen_welcome_get_started">Empezar</string>
     <string name="screen_welcome_page_indicator">Página %1$d de %2$d</string>
+    <string name="screen_settings_start_screen">Pantalla inicial</string>
+    <string name="screen_welcome_start_screen">Abrir la app en</string>
+    <string name="start_screen_library">Galería</string>
+    <string name="start_screen_camera">Cámara</string>
     <string name="screen_about_title">Acerca de</string>
     <string name="screen_about_version">Versión %1$s (%2$d)</string>
     <string name="screen_about_tagline">Simulación espectral de película en tu teléfono. Film modeling powered by spektrafilm.</string>

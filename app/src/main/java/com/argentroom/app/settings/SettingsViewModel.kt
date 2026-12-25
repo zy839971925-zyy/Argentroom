@@ -31,6 +31,7 @@ interface SettingsStore {
     var reduceMotion: Boolean
     var hapticsEnabled: Boolean
     var theme: ThemeMode
+    var startScreen: StartScreen
     var dynamicColor: Boolean
     /** Hide the status and navigation bars while editing (swipe from an edge shows them). */
     var fullScreenEditing: Boolean
@@ -86,6 +87,7 @@ internal data class SettingsUiState(
     val colourIntent: ColourIntent = ColourIntent.CLASSIC,
     val reduceMotion: Boolean = false,
     val hapticsEnabled: Boolean = true,
+    val startScreen: StartScreen = StartScreen.LIBRARY,
 ) {
     /** JPEG quality only means something for the JPEG-based formats. */
     val showsQuality: Boolean
@@ -99,6 +101,7 @@ internal sealed interface SettingsAction {
     data class SetHaptics(val value: Boolean) : SettingsAction
     data class SetReduceTransparency(val value: Boolean) : SettingsAction
     data class SetTheme(val value: ThemeMode) : SettingsAction
+    data class SetStartScreen(val value: StartScreen) : SettingsAction
     data class SetDynamicColor(val value: Boolean) : SettingsAction
     data class SetFullScreenEditing(val value: Boolean) : SettingsAction
     data class SetColourIntent(val value: ColourIntent) : SettingsAction
@@ -132,6 +135,7 @@ internal class SettingsViewModel(
             is SettingsAction.SetHaptics -> store.hapticsEnabled = action.value
             is SettingsAction.SetReduceTransparency -> store.reduceTransparency = action.value
             is SettingsAction.SetTheme -> store.theme = action.value
+            is SettingsAction.SetStartScreen -> store.startScreen = action.value
             is SettingsAction.SetDynamicColor -> store.dynamicColor = action.value
             is SettingsAction.SetFullScreenEditing -> store.fullScreenEditing = action.value
             is SettingsAction.SetColourIntent -> store.defaultColourIntent = ColourIntent.forNewEdit(action.value.name)
@@ -161,6 +165,7 @@ internal class SettingsViewModel(
         reduceMotion = store.reduceMotion,
         hapticsEnabled = store.hapticsEnabled,
         theme = store.theme,
+        startScreen = store.startScreen,
         dynamicColor = store.dynamicColor,
         fullScreenEditing = store.fullScreenEditing,
         colourIntent = store.defaultColourIntent,

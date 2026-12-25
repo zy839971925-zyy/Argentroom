@@ -21,6 +21,7 @@ import android.view.DragEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -85,6 +86,9 @@ internal class AppHost(
      * Set from the launching intent like [incomingImageIntent], never on Activity recreation.
      */
     val launcherShortcut: MutableState<LauncherShortcut?> = mutableStateOf(null)
+
+    /** Incremented on normal launcher starts (ACTION_MAIN) so AppRoot routes to the chosen home screen. */
+    val homeLaunch: MutableState<Int> = mutableIntStateOf(0)
 
     /**
      * Photos shared in several at once (SEND_MULTIPLE), waiting for the Library to import them

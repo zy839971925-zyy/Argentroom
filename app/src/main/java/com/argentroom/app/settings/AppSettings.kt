@@ -41,6 +41,18 @@ enum class ThemeMode(val display: String, @StringRes val labelRes: Int) {
     DARK("Dark", R.string.theme_mode_dark),
 }
 
+/** Destination opened on a normal launcher start. Incoming shares/VIEWs and explicit shortcuts still win. */
+enum class StartScreen(val key: String, @StringRes val labelRes: Int) {
+    LIBRARY("library", R.string.start_screen_library),
+    CAMERA("camera", R.string.start_screen_camera),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): StartScreen =
+            entries.firstOrNull { it.key == key } ?: LIBRARY
+    }
+}
+
 /**
  * Persisted application settings. Construct lazily via [AppSettings.from] (which caches
  * a single instance per process). All setters write through to [SettingsDataStore].
@@ -273,6 +285,10 @@ class AppSettings private constructor(
             .getOrDefault(ThemeMode.SYSTEM)
         set(v) { store.edit { it[KEY_THEME] = v.name } }
 
+    override var startScreen: StartScreen
+        get() = StartScreen.fromKey(store[KEY_START_SCREEN])
+        set(v) { store.edit { it[KEY_START_SCREEN] = v.key } }
+
     /**
      * Material You: derive the palette from the user's wallpaper (API 31+). Defaults ON, which is
      * the platform's own default behaviour; the stored value is still honoured on devices that
@@ -428,6 +444,7 @@ class AppSettings private constructor(
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("studio_haptics")
         private val KEY_REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
         private val KEY_THEME = stringPreferencesKey("theme")
+        private val KEY_START_SCREEN = stringPreferencesKey("start_screen")
         private val KEY_LIBRARY_TREE = stringPreferencesKey("library_tree_uri")
         private val KEY_LIBRARY_QUERY = stringPreferencesKey("library_query")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")

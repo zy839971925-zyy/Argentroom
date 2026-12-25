@@ -68,7 +68,11 @@ class SettingsScreenUiTest {
         var diagnostics = 0
     }
 
-    private fun show(state: SettingsUiState = base, update: UpdateUiState = UpdateUiState()): Calls {
+    private fun show(
+        state: SettingsUiState = base,
+        update: UpdateUiState = UpdateUiState(),
+        hasCamera: Boolean = true,
+    ): Calls {
         val calls = Calls()
         compose.setContent {
             SpektraTheme(dark = false, dynamicColor = false, studioStyle = state.studioStyle) {
@@ -86,6 +90,7 @@ class SettingsScreenUiTest {
                         onOpenHowTo = { calls.howTo++ },
                         updateUi = update,
                         onUpdateAction = { calls.updates += it },
+                        hasCamera = hasCamera,
                     )
                 }
             }
@@ -251,5 +256,17 @@ class SettingsScreenUiTest {
         compose.onNodeWithText(message).performScrollTo()
         click(R.string.settings_gpu_device)
         assertEquals(1, calls.diagnostics)
+    }
+
+    @Test fun startScreenChoiceShownWhenCameraAvailableAndDispatchesSelection() {
+        val calls = show(hasCamera = true)
+        click(R.string.screen_settings_start_screen)
+        click(R.string.start_screen_camera)
+        assertEquals(listOf(SettingsAction.SetStartScreen(StartScreen.CAMERA)), calls.settings)
+    }
+
+    @Test fun startScreenChoiceHiddenWithoutCameraHardware() {
+        show(hasCamera = false)
+        compose.onNodeWithText(str(R.string.screen_settings_start_screen)).assertDoesNotExist()
     }
 }

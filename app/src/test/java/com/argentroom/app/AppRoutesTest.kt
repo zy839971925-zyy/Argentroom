@@ -1,5 +1,6 @@
 package com.argentroom.app
 
+import com.argentroom.app.settings.StartScreen
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -29,5 +30,35 @@ class AppRoutesTest {
         val print = PrintCurvesRoute.serializer().descriptor
         assertEquals(listOf("profileId", "displayName"), (0 until print.elementsCount).map(print::getElementName))
         EditorRoute.serializer()
+    }
+
+    @Test fun resolveHomeScreenFallsBackToLibraryWithoutCameraHardware() {
+        assertEquals(StartScreen.CAMERA, resolveHomeScreen(StartScreen.CAMERA, hasCamera = true))
+        assertEquals(StartScreen.LIBRARY, resolveHomeScreen(StartScreen.CAMERA, hasCamera = false))
+        assertEquals(StartScreen.LIBRARY, resolveHomeScreen(StartScreen.LIBRARY, hasCamera = true))
+        assertEquals(StartScreen.LIBRARY, resolveHomeScreen(StartScreen.LIBRARY, hasCamera = false))
+    }
+
+    @Test fun initialHomeRoutesOpenCameraOnlyOnNormalStartWithHardware() {
+        assertEquals(
+            listOf(EditorRoute, LibraryRoute, CameraRoute),
+            initialHomeRoutes(StartScreen.CAMERA, hasCamera = true, firstRun = false, hasPendingEntry = false).toList(),
+        )
+        assertEquals(
+            listOf(EditorRoute, LibraryRoute),
+            initialHomeRoutes(StartScreen.CAMERA, hasCamera = false, firstRun = false, hasPendingEntry = false).toList(),
+        )
+        assertEquals(
+            listOf(EditorRoute, LibraryRoute),
+            initialHomeRoutes(StartScreen.CAMERA, hasCamera = true, firstRun = true, hasPendingEntry = false).toList(),
+        )
+        assertEquals(
+            listOf(EditorRoute, LibraryRoute),
+            initialHomeRoutes(StartScreen.CAMERA, hasCamera = true, firstRun = false, hasPendingEntry = true).toList(),
+        )
+        assertEquals(
+            listOf(EditorRoute, LibraryRoute),
+            initialHomeRoutes(StartScreen.LIBRARY, hasCamera = true, firstRun = false, hasPendingEntry = false).toList(),
+        )
     }
 }

@@ -5,6 +5,9 @@ package com.argentroom.app
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -12,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
+import com.argentroom.app.settings.StartScreen
 import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.settings.WelcomeFlow
 import com.argentroom.app.silverphase.LocalSpReduceMotion
@@ -178,5 +182,42 @@ class IntroLookTest {
         label("frame").assertIsDisplayed()
         label("camera").assertIsDisplayed().performClick()
         assertEquals(listOf("camera"), calls)
+    }
+
+    @Test
+    fun firstRunAllowsChoosingStartupScreenWithoutMovingThePlate() {
+        var chosen by mutableStateOf(StartScreen.LIBRARY)
+        val picked = mutableListOf<StartScreen>()
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f, 1f),
+                LocalSpReduceMotion provides true,
+            ) {
+                SpektraTheme(dark = false, dynamicColor = false, studioStyle = StudioStyle.MATERIAL) {
+                    WelcomeFlow(
+                        onFinish = { calls.add("finish") },
+                        onPick = { calls.add("pick") },
+                        onCamera = { calls.add("camera") },
+                        startScreen = chosen,
+                        onStartScreen = { chosen = it; picked += it },
+                    )
+                }
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription(res.getString(R.string.guide_neon))
+                .fetchSemanticsNodes().size == 1
+        }
+        compose.waitForIdle()
+        val frame = label("frame").fetchSemanticsNode().boundsInRoot
+        val pages = label("pages").fetchSemanticsNode().boundsInRoot
+        label("start_screen").performScrollTo().assertIsDisplayed()
+        text(R.string.start_screen_camera).performClick().assertIsSelected()
+        assertEquals(listOf(StartScreen.CAMERA), picked)
+        assertEquals(frame, label("frame").fetchSemanticsNode().boundsInRoot)
+        assertEquals(pages, label("pages").fetchSemanticsNode().boundsInRoot)
+        text(R.string.sp_export).performClick().assertIsSelected()
+        assertEquals(frame, label("frame").fetchSemanticsNode().boundsInRoot)
+        assertEquals(pages, label("pages").fetchSemanticsNode().boundsInRoot)
     }
 }

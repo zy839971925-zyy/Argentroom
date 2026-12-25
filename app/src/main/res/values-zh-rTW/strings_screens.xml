@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Traditional Chinese (Taiwan). GPLv3. -->
+<resources>
+    <string name="screen_settings_start_screen">啟動頁面</string>
+    <string name="screen_welcome_start_screen">開啟應用程式時預設進入</string>
+    <string name="start_screen_library">相簿</string>
+    <string name="start_screen_camera">相機</string>
+</resources>

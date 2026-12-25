@@ -325,13 +325,24 @@ private fun CameraOriginalGate(
         contentAlignment = Alignment.Center,
     ) {
         if (LocalDensity.current.fontScale <= 1.35f) {
-            Text(
-                stringResource(if (preferRaw && nativeFraming) R.string.camera_badge_raw else R.string.camera_badge_jpg),
-                style = SpDesign.badge, color = color, maxLines = 1,
-                modifier = Modifier.rotate(rotation).clearAndSetSemantics { }
-                    .border(1.dp, color.copy(alpha = color.alpha * .66f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+            val reduce = LocalSpReduceMotion.current
+            AnimatedContent(
+                targetState = preferRaw && nativeFraming,
+                transitionSpec = {
+                    if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    else (scaleIn(SpMotion.pop(), initialScale = 0.84f) + fadeIn(SpMotion.easeOut(120)))
+                        .togetherWith(scaleOut(SpMotion.easeOut(90), targetScale = 0.86f) + fadeOut(SpMotion.easeOut(90)))
+                },
+                label = "rawBadge",
+            ) { isRaw ->
+                Text(
+                    stringResource(if (isRaw) R.string.camera_badge_raw else R.string.camera_badge_jpg),
+                    style = SpDesign.badge, color = color, maxLines = 1,
+                    modifier = Modifier.rotate(rotation).clearAndSetSemantics { }
+                        .border(1.dp, color.copy(alpha = color.alpha * .66f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
         } else {
             SpCamGlyphIcon(SpCamGlyph.GRID, color, Modifier.size(SpDesign.glyphSize).rotate(rotation))
         }

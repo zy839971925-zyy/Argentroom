@@ -218,6 +218,7 @@ internal fun CameraTimerButton(timer: ShotDelay, enabled: Boolean, rotation: Flo
 @Composable
 internal fun CameraCountdown(seconds: Int, rotation: Float, onClick: () -> Unit) {
     val label = stringResource(R.string.camera_drive_timer_cancel, seconds)
+    val reduce = LocalSpReduceMotion.current
     Column(
         Modifier.rotate(rotation).spChromeSurface(radius = 18.dp)
             .spClickable(onClick = onClick)
@@ -228,10 +229,21 @@ internal fun CameraCountdown(seconds: Int, rotation: Float, onClick: () -> Unit)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            seconds.toString(), color = SpStyle.primary, fontSize = 36.sp,
-            fontWeight = FontWeight.Light, lineHeight = 40.sp,
-        )
+        AnimatedContent(
+            targetState = seconds,
+            transitionSpec = {
+                if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                else (scaleIn(SpMotion.pop(), initialScale = 0.80f) + fadeIn(SpMotion.easeOut(120)))
+                    .togetherWith(scaleOut(SpMotion.easeOut(90), targetScale = 0.86f) + fadeOut(SpMotion.easeOut(90)))
+            },
+            label = "countdownTick",
+        ) { tick ->
+            Text(
+                tick.toString(), color = SpStyle.primary, fontSize = 36.sp,
+                fontWeight = FontWeight.Light, lineHeight = 40.sp,
+                style = SpDesign.label.copy(fontFeatureSettings = "tnum"),
+            )
+        }
         Text(stringResource(R.string.camera_drive_cancel), color = SpStyle.accent, style = SpDesign.label)
     }
 }

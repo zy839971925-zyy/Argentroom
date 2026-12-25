@@ -131,4 +131,23 @@ class SpCameraSessionPolicyTest {
         assertEquals(null, tracker.takeQueued())
         assertFalse(tracker.complete(fourth, 1.8f, ok = true))
     }
+
+    @Test
+    fun zoomCommandTrackerSyncsInitialNullReportWithoutOverridingFailures() {
+        val tracker = ZoomCommandTracker(initialRatio = null)
+        assertFalse(tracker.atUnity(1f))
+        assertTrue(tracker.observeReported(1f))
+        assertTrue(tracker.atUnity(1f))
+        // Repeated identical report is a no-op.
+        assertFalse(tracker.observeReported(1f))
+
+        // After a failed or timed-out user zoom request, passive reports must NOT re-confirm unity.
+        val req = requireNotNull(tracker.enqueue(2f))
+        assertFalse(tracker.observeReported(1f))
+        assertTrue(tracker.timeout())
+        assertFalse(tracker.atUnity(1f))
+        assertFalse(tracker.observeReported(1f))
+        assertFalse(tracker.atUnity(1f))
+        assertFalse(tracker.complete(req, 2f, ok = true))
+    }
 }

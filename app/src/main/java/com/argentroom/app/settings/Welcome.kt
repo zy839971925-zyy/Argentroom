@@ -131,7 +131,9 @@ private fun ProofWindow(plates: LightTable?, lesson: Lesson, selected: Boolean, 
 @Composable
 private fun FirstLightControls(
     lesson: Lesson, onLesson: (Lesson) -> Unit, selected: Boolean, onFilm: (Boolean) -> Unit,
-    format: ExportFormat, onFormat: (ExportFormat) -> Unit, modifier: Modifier = Modifier,
+    format: ExportFormat, onFormat: (ExportFormat) -> Unit,
+    startScreen: StartScreen? = null, onStartScreen: ((StartScreen) -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val page = stringResource(R.string.screen_welcome_page_indicator, lesson.ordinal + 1, Lesson.entries.size)
@@ -176,6 +178,28 @@ private fun FirstLightControls(
                 )
             }
         }
+        if (startScreen != null && onStartScreen != null) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = if (denseType) 2.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(if (denseType) 4.dp else 6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.screen_welcome_start_screen),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                SpOptionRail(
+                    options = listOf(
+                        StartScreen.LIBRARY to stringResource(R.string.start_screen_library),
+                        StartScreen.CAMERA to stringResource(R.string.start_screen_camera),
+                    ),
+                    current = startScreen,
+                    onSelect = onStartScreen,
+                    labelStyle = if (denseType) SpDesign.parameter.copy(fontSize = 12.5.sp) else SpDesign.parameter,
+                    modifier = Modifier.fillMaxWidth().testTag("first_light.start_screen"),
+                )
+            }
+        }
     }
 }
 
@@ -189,6 +213,8 @@ internal fun WelcomeFlow(
     onFinish: () -> Unit,
     onPick: (() -> Unit)? = null,
     onCamera: (() -> Unit)? = null,
+    startScreen: StartScreen? = null,
+    onStartScreen: ((StartScreen) -> Unit)? = null,
 ) {
     var lesson by rememberSaveable { mutableStateOf(Lesson.FILM) }
     var selected by rememberSaveable { mutableStateOf(true) }
@@ -232,7 +258,10 @@ internal fun WelcomeFlow(
                     val maxPlateHeight = maxOf(minPlateHeight, minOf(maxHeight * .58f, maxHeight - copyRoom))
                     val scroll = rememberScrollState()
                     val controls: @Composable () -> Unit = {
-                        FirstLightControls(lesson, { lesson = it }, selected, { selected = it }, format, { format = it })
+                        FirstLightControls(
+                            lesson, { lesson = it }, selected, { selected = it }, format, { format = it },
+                            startScreen = startScreen, onStartScreen = onStartScreen,
+                        )
                     }
                     if (wide) {
                         val inset = ((maxHeight - 230.dp) / 2).coerceIn(8.dp, 68.dp)

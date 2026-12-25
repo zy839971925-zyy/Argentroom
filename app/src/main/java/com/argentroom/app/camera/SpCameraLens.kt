@@ -8,6 +8,7 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,6 +56,7 @@ internal fun rawMatchesFraming(actual: Float?, confirmed: Boolean, waiting: Bool
 internal class ZoomCommandTracker(initialRatio: Float?) {
     private val token = LensToken()
     private var queuedRatio: Float? = null
+    private var hasRequestedZoom: Boolean = false
     var pending: Boolean = false
         private set
     var dragging: Boolean = false
@@ -68,8 +70,20 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
         dragging = active
     }
 
+    /** Sync initial camera-reported zoom before any user command; never overrides failed/timed-out commands. */
+    fun observeReported(reported: Float?): Boolean {
+        if (hasRequestedZoom || pending || dragging || reported == null || !reported.isFinite() || reported <= 0f) {
+            return false
+        }
+        val changed = desiredRatio != reported || confirmedUnity != (reported == 1f)
+        desiredRatio = reported
+        confirmedUnity = reported == 1f
+        return changed
+    }
+
     /** Coalesce high-frequency pinch/drag bursts to at most 1 in-flight request + 1 latest tail. */
     fun enqueue(ratio: Float): Long? {
+        hasRequestedZoom = true
         if (pending) {
             queuedRatio = ratio
             desiredRatio = ratio
@@ -86,6 +100,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
     }
 
     fun start(ratio: Float): Long {
+        hasRequestedZoom = true
         desiredRatio = ratio
         confirmedUnity = false
         pending = true
@@ -155,6 +170,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     }
     private val expireZoom = Runnable {
         if (zoomTracker.timeout()) {
+            syncZoomState()
             settingZoom = false
             issue = R.string.camera_drive_zoom_failed
         }
@@ -178,8 +194,19 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun atUnityZoom() = zoomTracker.atUnity(device.cameraInfo.zoomState.value?.zoomRatio)
 
-    val desiredZoom: Float get() = zoomTracker.desiredRatio
-    val zoomConfirmedUnity: Boolean get() = zoomTracker.confirmedUnity
+    var desiredZoom by mutableFloatStateOf(zoomTracker.desiredRatio)
+        private set
+    var zoomConfirmedUnity by mutableStateOf(zoomTracker.confirmedUnity)
+        private set
+
+    private fun syncZoomState() {
+        desiredZoom = zoomTracker.desiredRatio
+        zoomConfirmedUnity = zoomTracker.confirmedUnity
+    }
+
+    fun observeZoom(reported: Float?) {
+        if (zoomTracker.observeReported(reported)) syncZoomState()
+    }
 
     fun setExposure(index: Int) {
         val before = exposure ?: return
@@ -208,7 +235,9 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun zoom(ratio: Float) {
         if (!ratio.isFinite() || ratio <= 0f) return
-        val token = zoomTracker.enqueue(ratio) ?: return
+        val token = zoomTracker.enqueue(ratio)
+        syncZoomState()
+        if (token == null) return
         dispatchZoom(token, ratio)
     }
 
@@ -218,10 +247,12 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         timer.postDelayed(expireZoom, 2500L)
         fun finish(ok: Boolean) {
             if (!zoomTracker.complete(token, ratio, ok)) return
+            syncZoomState()
             timer.removeCallbacks(expireZoom)
             val tail = zoomTracker.takeQueued()
             if (tail != null) {
                 val nextToken = zoomTracker.start(tail)
+                syncZoomState()
                 dispatchZoom(nextToken, tail)
                 return
             }
@@ -289,6 +320,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         release()
         focusToken.close()
         zoomTracker.close()
+        syncZoomState()
         exposureToken.close()
     }
 }

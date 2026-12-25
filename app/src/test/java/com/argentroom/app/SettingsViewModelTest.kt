@@ -19,6 +19,7 @@ class SettingsViewModelTest {
         override var reduceMotion = false
         override var hapticsEnabled = true
         override var theme = ThemeMode.SYSTEM
+        override var startScreen = StartScreen.LIBRARY
         override var dynamicColor = true
         override var fullScreenEditing = true
         override var defaultOutputColorSpace = ColorSpace.SRGB
@@ -169,5 +170,19 @@ class SettingsViewModelTest {
         store.defaultPrintProfile = "elsewhere"
         vm.onAction(SettingsAction.SetKeepGps(true))
         assertEquals("elsewhere", vm.uiState.value.defaultPrint)
+    }
+
+    @Test fun startScreenDefaultsToLibraryAndPersistsCameraChoice() {
+        assertEquals(StartScreen.LIBRARY, StartScreen.fromKey(null))
+        assertEquals(StartScreen.LIBRARY, StartScreen.fromKey("unknown"))
+        assertEquals(StartScreen.LIBRARY, StartScreen.fromKey("library"))
+        assertEquals(StartScreen.CAMERA, StartScreen.fromKey("camera"))
+
+        val store = FakeStore()
+        val vm = SettingsViewModel(store, edges)
+        assertEquals(StartScreen.LIBRARY, vm.uiState.value.startScreen)
+        vm.onAction(SettingsAction.SetStartScreen(StartScreen.CAMERA))
+        assertEquals(StartScreen.CAMERA, store.startScreen)
+        assertEquals(StartScreen.CAMERA, SettingsViewModel(store, edges).uiState.value.startScreen)
     }
 }

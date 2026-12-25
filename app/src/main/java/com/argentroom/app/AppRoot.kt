@@ -364,11 +364,17 @@ internal fun AppRoot(
     // The More menu offers help on demand. A first-use guide never opens
     // another modal on top of the first photograph.
     val quickHelp = remember { QuickHelpState() }
-    val backStack = key(navigationProcessKey) { rememberNavBackStack(EditorRoute, LibraryRoute) }
+    val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    val initialRoutes = remember(navigationProcessKey) {
+        val hasPendingEntry = incomingImageIntent.value != null ||
+            incomingShareBatch.value != null ||
+            launcherShortcut.value != null
+        initialHomeRoutes(settings.startScreen, hasCamera, firstRun, hasPendingEntry)
+    }
+    val backStack = key(navigationProcessKey) { rememberNavBackStack(*initialRoutes) }
     val currentRoute = backStack.lastOrNull() ?: LibraryRoute
     val updatesHome = currentRoute == LibraryRoute
     var galleryLaunch by remember { mutableIntStateOf(0) }
-    val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     val screen = currentRoute.screen
     val inDarkroom = screen == Screen.EDITOR || screen == Screen.CAMERA
     StudioBarContrast(dark = inDarkroom || MaterialTheme.colorScheme.surface.luminance() < .5f)
@@ -423,6 +429,21 @@ internal fun AppRoot(
             }
             LauncherShortcut.OPEN_PHOTO -> if (backStack.size > 1) popToEditor()
             null -> Unit
+        }
+    }
+    var handledHomeLaunch by rememberSaveable { mutableIntStateOf(host.homeLaunch.value) }
+    val pendingHomeLaunch by host.homeLaunch
+    LaunchedEffect(pendingHomeLaunch, firstRun) {
+        if (pendingHomeLaunch == handledHomeLaunch) return@LaunchedEffect
+        handledHomeLaunch = pendingHomeLaunch
+        if (firstRun) return@LaunchedEffect
+        galleryLaunch++
+        val target = resolveHomeScreen(settingsUi.startScreen, hasCamera)
+        navigate {
+            growIntoEditor = false
+            while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+            backStack.add(LibraryRoute)
+            if (target == StartScreen.CAMERA) backStack.add(CameraRoute)
         }
     }
     // Several photos shared in at once: the Library imports them into its Imported album.
@@ -646,6 +667,7 @@ internal fun AppRoot(
                             updateUi = updateUi,
                             onUpdateAction = onUpdateAction,
                             selectedDetail = selected,
+                            hasCamera = hasCamera,
                         )
                     }
                 }
@@ -750,14 +772,19 @@ internal fun AppRoot(
                 firstRun = false
                 reviewAccess = false
             }
-            StudioModal(finish) {
+            // The guide is over the existing stack. Prefer a pending
+            // Android share, VIEW or shortcut even if it arrived in
+            // the same frame as a tap on the guide.
+            fun fromHome() = firstRun && backStack.lastOrNull() == LibraryRoute &&
+                incomingImageIntent.value == null && incomingShareBatch.value == null &&
+                launcherShortcut.value == null
+            val finishFromHome = {
+                val openCamera = fromHome() && hasCamera && settingsUi.startScreen == StartScreen.CAMERA
+                finish()
+                if (openCamera) push(CameraRoute)
+            }
+            StudioModal(if (firstRun) finishFromHome else finish) {
                 if (firstRun) {
-                    // The guide is over the existing stack. Prefer a pending
-                    // Android share, VIEW or shortcut even if it arrived in
-                    // the same frame as a tap on the guide.
-                    fun fromHome() = firstRun && backStack.lastOrNull() == LibraryRoute &&
-                        incomingImageIntent.value == null && incomingShareBatch.value == null &&
-                        launcherShortcut.value == null
                     fun begin(action: () -> Unit) {
                         val ready = fromHome()
                         finish()
@@ -765,12 +792,16 @@ internal fun AppRoot(
                     }
                     val home = fromHome()
                     WelcomeFlow(
-                        onFinish = finish,
+                        onFinish = finishFromHome,
                         onPick = if (home) ({
                             begin { launcherShortcut.value = LauncherShortcut.OPEN_PHOTO }
                         }) else null,
                         onCamera = if (home && hasCamera) ({
                             begin { push(CameraRoute) }
+                        }) else null,
+                        startScreen = if (home && hasCamera) settingsUi.startScreen else null,
+                        onStartScreen = if (home && hasCamera) ({
+                            onSettingsAction(SettingsAction.SetStartScreen(it))
                         }) else null,
                     )
                 } else StudioSetup(

@@ -7,6 +7,9 @@
   - Extracted `SpCameraSessionPolicy`, preserved zoom ratio across RAW/JPEG format rebinds, and logged bound preview/capture sizes plus saved JPEG dimensions and EXIF orientation for 2× diagnosis.
   - Made the `log2` zoom dial truly continuous (haptic-only detents), prevented rotation animations from interrupting drags, kept shortcut labels honest with a floating live readout pill, added `≈1×` formatting, added `ZoomCommandTracker` timeout invalidation & 1+1 pinch IPC coalescing, and gated shutter release during pinch.
   - Added on-demand sharp lightbox preview decoding (up to 1440 px) after the instant 384 px frame.
+  - Fixed initial null `zoomState` blocking 1× RAW confirmation, hid the floating zoom readout when the film strip is open, and smoothed RAW/JPG badge, countdown (`tnum`), and level bar transitions.
+- **Selectable startup screen (Gallery / Camera)**:
+  - Added `StartScreen` (`LIBRARY` / `CAMERA`) persisted in DataStore, configurable during first-time onboarding (`WelcomeFlow`) and in Settings → Appearance (hidden on camera-less devices; incoming shares/VIEWs and launcher shortcuts keep priority).
 - **Export mask layout, UI motion & 120 Hz performance**:
   - Rebuilt `ExportMask` with single-pass `ExportPrintLayout` (Photo → Stage → Progress → Cancel) and stable stage height.
   - Moved develop tray bitmap copy and AGSL `RuntimeShader` compilation off the main thread (`rememberDevelopTray`), switched `ExportProgressPill` to zero-allocation `drawWithCache` with an optical beam front and spring rolling digits.
