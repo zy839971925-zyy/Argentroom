@@ -1,5 +1,24 @@
 # Changelog
 
+## Argentroom v1.4.2 (versionCode 41)
+
+- **Camera original retention & continuous zoom**:
+  - Decoupled develop eligibility from retention (`RETAIN_RAW_ONLY` when JPEG fails/times out with a saved DNG; `retainBackupDng` on RAW decode fallback; crash recovery salvages orphan valid files privately).
+  - Extracted `SpCameraSessionPolicy`, preserved zoom ratio across RAW/JPEG format rebinds, and logged bound preview/capture sizes plus saved JPEG dimensions and EXIF orientation for 2× diagnosis.
+  - Made the `log2` zoom dial truly continuous (haptic-only detents), prevented rotation animations from interrupting drags, kept shortcut labels honest with a floating live readout pill, added `≈1×` formatting, added `ZoomCommandTracker` timeout invalidation & 1+1 pinch IPC coalescing, and gated shutter release during pinch.
+  - Added on-demand sharp lightbox preview decoding (up to 1440 px) after the instant 384 px frame.
+- **Export mask layout, UI motion & 120 Hz performance**:
+  - Rebuilt `ExportMask` with single-pass `ExportPrintLayout` (Photo → Stage → Progress → Cancel) and stable stage height.
+  - Moved develop tray bitmap copy and AGSL `RuntimeShader` compilation off the main thread (`rememberDevelopTray`), switched `ExportProgressPill` to zero-allocation `drawWithCache` with an optical beam front and spring rolling digits.
+  - Added `LocalSpReduceMotion`-aware animations to `CameraStatus`, `FlashButton`, `CameraTimerButton`, `LibraryDayHeader` (fixed height), and `ValuePill` (with `tnum` tabular numerals).
+- **Qualcomm & MediaTek optimizations**:
+  - Enforced per-job `max_concurrent` concurrency cap in `kernels/parallel.{h,cpp}` while keeping 4-chunk dynamic load balancing.
+  - Tuned default big-core threshold to `0.72` with EAS `cpu_capacity` fallback and all-big-core flagship detection in `AdaptivePreview`.
+  - Added shared `VkPipelineCache`, preferred dedicated async compute queues, and defaulted FFT `radix16` off on ARM Mali/Immortalis (`0x13B5`).
+- **Ultra HDR input gainmap reconstruction (API 34+)**:
+  - Added `UltraHdrInput.kt` to reconstruct scene-linear ProPhoto RGB from Android `Gainmap` inputs during import and preserve gainmaps on downscale.
+- [Release notes / 中文说明](docs/releases/v1.4.2.md)
+
 ## Argentroom v1.4.1 (versionCode 40)
 
 - **Menu expansion stutter & overall performance**:

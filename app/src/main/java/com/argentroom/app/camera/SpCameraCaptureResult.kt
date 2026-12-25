@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
-/** Collects CameraX's on-disk callbacks on one serial lane. A result is emitted once. */
+/**
+ * Collects CameraX's on-disk callbacks on one serial lane. A result is emitted once.
+ * Separates develop eligibility from original retention: if JPEG fails or times out while a
+ * valid DNG was written, emit [Input.RETAIN_RAW_ONLY] so the DNG is kept privately instead of
+ * being deleted or auto-published uncropped.
+ */
 internal class SpCameraCaptureResult(private val expectsDng: Boolean, private val useDng: Boolean) {
     enum class SavedImage { JPEG, DNG }
-    enum class Input { JPEG, RAW, FAILED }
+    enum class Input { JPEG, RAW, RETAIN_RAW_ONLY, FAILED }
 
     private var jpegSaved = false
     private var dngSaved = false
-    private var hadError = false
+    private var errorCount = 0
     var input: Input? = null
         private set
 
@@ -18,21 +23,30 @@ internal class SpCameraCaptureResult(private val expectsDng: Boolean, private va
             SavedImage.JPEG -> jpegSaved = true
             SavedImage.DNG -> dngSaved = true
         }
-        return if (jpegSaved && (!expectsDng || dngSaved || hadError)) settle() else null
+        val complete = when {
+            !expectsDng -> jpegSaved
+            jpegSaved && dngSaved -> true
+            (jpegSaved || dngSaved) && errorCount > 0 -> true
+            else -> false
+        }
+        return if (complete) settle() else null
     }
 
     fun error(): Input? {
         if (input != null) return null
-        hadError = true
+        errorCount += 1
         // Processing the two formats can finish in either order, even if one save fails.
-        return if (jpegSaved || !expectsDng) settle() else null
+        // Settle immediately once one format succeeded (JPEG -> develop, DNG -> retain-only)
+        // or both expected saves failed.
+        return if (!expectsDng || jpegSaved || dngSaved || errorCount >= 2) settle() else null
     }
 
     fun timeout(): Input? = if (input == null) settle() else null
 
     private fun settle(): Input = when {
-        !jpegSaved -> Input.FAILED
-        useDng && dngSaved && !hadError -> Input.RAW
-        else -> Input.JPEG
+        jpegSaved && useDng && dngSaved && errorCount == 0 -> Input.RAW
+        jpegSaved -> Input.JPEG
+        dngSaved -> Input.RETAIN_RAW_ONLY
+        else -> Input.FAILED
     }.also { input = it }
 }

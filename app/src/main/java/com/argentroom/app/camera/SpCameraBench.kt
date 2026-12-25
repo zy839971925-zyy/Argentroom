@@ -4,7 +4,16 @@ package com.argentroom.app.camera
 import com.argentroom.app.ui.glassPalette
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LiquidToolbar
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -169,6 +178,7 @@ private fun Hood(
 @Composable
 internal fun CameraTimerButton(timer: ShotDelay, enabled: Boolean, rotation: Float, onClick: () -> Unit) {
     val off = timer == ShotDelay.NOW
+    val reduce = LocalSpReduceMotion.current
     val label = if (off) stringResource(R.string.camera_drive_timer_off)
         else stringResource(R.string.camera_drive_timer_delay, timer.seconds)
     val palette = glassPalette()
@@ -182,12 +192,26 @@ internal fun CameraTimerButton(timer: ShotDelay, enabled: Boolean, rotation: Flo
             val w = 1.55.dp.toPx()
             drawCircle(color, size.width * .405f, style = Stroke(w))
             drawLine(color, Offset(size.width * .43f, 0f), Offset(size.width * .57f, 0f), w, StrokeCap.Round)
-            if (off) {
-                drawLine(color, center, Offset(center.x, size.height * .25f), w, StrokeCap.Round)
-                drawLine(color, center, Offset(size.width * .68f, size.height * .6f), w, StrokeCap.Round)
+        }
+        AnimatedContent(
+            targetState = timer,
+            transitionSpec = {
+                if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                else (scaleIn(SpMotion.pop(), initialScale = 0.78f) + fadeIn(SpMotion.easeOut(120)))
+                    .togetherWith(scaleOut(SpMotion.easeOut(90), targetScale = 0.80f) + fadeOut(SpMotion.easeOut(90)))
+            },
+            label = "timerButtonFace",
+        ) { state ->
+            if (state == ShotDelay.NOW) {
+                Canvas(Modifier.size(22.dp)) {
+                    val w = 1.55.dp.toPx()
+                    drawLine(color, center, Offset(center.x, size.height * .25f), w, StrokeCap.Round)
+                    drawLine(color, center, Offset(size.width * .68f, size.height * .6f), w, StrokeCap.Round)
+                }
+            } else {
+                Text(state.seconds.toString(), style = SpDesign.badge, fontSize = 10.sp, color = color)
             }
         }
-        if (!off) Text(timer.seconds.toString(), style = SpDesign.badge, fontSize = 10.sp, color = color)
     }
 }
 

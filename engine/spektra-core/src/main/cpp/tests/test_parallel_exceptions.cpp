@@ -148,4 +148,35 @@ int main() {
     for (std::size_t i = 0; i < output.size(); ++i) {
         assert(output[i] == static_cast<int>(i + 1));
     }
+
+    // Pool concurrency cap: with chunks_per_worker = 4 and SPK_NUM_THREADS = 2,
+    // dynamic chunking must keep peak concurrent executions <= 2 (never waking
+    // all hardware_concurrency workers when the task budget is capped).
+    set_test_environment("SPK_NUM_THREADS", "2");
+    spk::parallel_set_pool(1);
+    spk::parallel_set_chunks_per_worker(4);
+    for (bool cancellable : {false, true}) {
+        std::atomic<int> open{0};
+        std::atomic<int> peak{0};
+        std::atomic<int> total{0};
+        auto work = [&](int begin, int end) {
+            const int now = open.fetch_add(1, std::memory_order_acq_rel) + 1;
+            int prev = peak.load(std::memory_order_relaxed);
+            while (now > prev && !peak.compare_exchange_weak(prev, now)) {}
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            total.fetch_add(end - begin, std::memory_order_relaxed);
+            open.fetch_sub(1, std::memory_order_acq_rel);
+        };
+        if (cancellable) {
+            spk::ParallelCancellationScope scope(never_cancel, nullptr);
+            spk::parallel_for(0, 65536, work);
+        } else {
+            spk::parallel_for(0, 65536, work);
+        }
+        assert(total.load() == 65536);
+        assert(open.load() == 0);
+        assert(peak.load() <= 2);
+    }
+    spk::parallel_set_chunks_per_worker(0);
+    spk::parallel_set_pool(-1);
 }

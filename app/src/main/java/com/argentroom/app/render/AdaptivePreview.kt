@@ -69,10 +69,14 @@ internal fun autoPreviewEdges(p: DeviceRenderProfile): AutoPreviewEdges {
     // 12 GHz aggregate is roughly an older 8x1.5 GHz part. Estimate, not measured.
     val weakCpu = (p.cpuCores in 1..4) ||
         (p.aggregateMaxKHz in 1L until 12_000_000L)
-    // Strong CPU: modern flagship class; Android 13+ performance class or a big
-    // cluster of 4+ fast cores with lots of aggregate clock.
+    // Strong CPU: modern flagship class — Android 13+ performance class, a big
+    // cluster of 4+ fast cores with >=20 GHz aggregate clock, or an all-big-core
+    // octa-core flagship (e.g. Snapdragon 8 Elite / Dimensity 9300-9400+) with
+    // >=22 GHz aggregate clock even when bigCores is unavailable or skewed by a
+    // high prime boost.
     val strongCpu = p.mediaPerformanceClass >= Build.VERSION_CODES.TIRAMISU ||
-        (p.bigCores >= 4 && p.aggregateMaxKHz >= 20_000_000L)
+        (p.bigCores >= 4 && p.aggregateMaxKHz >= 20_000_000L) ||
+        (p.cpuCores >= 8 && p.aggregateMaxKHz >= 22_000_000L)
     if (weakCpu) tier = tier.down()
     else if (strongCpu && tier < PreviewTier.HIGH) tier = tier.up()
     if (p.lowRamDevice) tier = PreviewTier.LOW

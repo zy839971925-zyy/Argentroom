@@ -57,6 +57,17 @@ class AdaptivePreviewTest {
         )
         // MAX is reachable from RAM only.
         assertEquals(PreviewTier.HIGH, autoPreviewEdges(profile(ramGib = 8, perfClass = 34)).tier)
+        // Qualcomm Snapdragon 8 Elite (2x4.47 + 6x3.53 = 30.12 GHz) and MediaTek
+        // Dimensity 9400+ (1x3.73 + 3x3.30 + 4x2.40 = 23.23 GHz) classify as strong
+        // even if big-core sysfs count is skewed by prime boost or unavailable.
+        assertEquals(
+            PreviewTier.BASELINE,
+            autoPreviewEdges(profile(ramGib = 4, cores = 8, bigCores = 2, aggregateKHz = 30_120_000L)).tier,
+        )
+        assertEquals(
+            PreviewTier.HIGH,
+            autoPreviewEdges(profile(ramGib = 6, cores = 8, bigCores = 4, aggregateKHz = 23_230_000L)).tier,
+        )
     }
 
     @Test fun previewIsCappedBySmallScreens() {

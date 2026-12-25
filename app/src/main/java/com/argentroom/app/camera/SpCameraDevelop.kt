@@ -154,6 +154,8 @@ internal data class SpCameraShot(
     val exportId: Long? = null,
     /** Small, process-local check for a user-requested crop from the published JPEG. */
     val printIdentity: CameraPrintIdentity? = null,
+    /** True when JPEG failed/timed out and only the DNG was privately salvaged (not developed). */
+    val retainOnlyRaw: Boolean = false,
 )
 
 /** One immutable choice of stock, paper and defaults for both the print and its sidecar.
@@ -194,6 +196,7 @@ internal object SpCameraDevelop {
         val recipe: SpCameraRecipe,
         var useDng: Boolean,
         val appOnly: Boolean,
+        var preserveBackupDng: Boolean = false,
         var recipeOriginal: Uri? = null,
         var printIntent: CameraPrintLedger.Pending? = null,
     )
@@ -258,6 +261,33 @@ internal object SpCameraDevelop {
         return id
     }
 
+    /**
+     * Privately retain a completed DNG when JPEG failed or timed out. Never auto-publish
+     * an uncropped DNG as a developed print; the user can reopen it directly in the editor.
+     */
+    fun retainRawOnly(context: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe): Long? {
+        val app = context.applicationContext
+        val retained = runCatching { capture.retainDngOnly() }
+            .onFailure { Diag.w("camera retainRawOnly failed: ${it.javaClass.simpleName}") }
+            .getOrNull() ?: return null
+        Diag.w("camera JPEG missing; retained DNG privately (${retained.name})")
+        return addShot(app, retained, recipe, SpShotPhase.FAILED, failed = true, retainOnlyRaw = true)
+    }
+
+    /** Salvage a valid file arriving after timeout/failure into private storage without publishing. */
+    fun retainLateOriginal(
+        context: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe, isDng: Boolean,
+    ) {
+        val app = context.applicationContext
+        val retained = runCatching {
+            if (isDng) capture.retainDngOnly() else capture.keepOriginal(useDng = false)
+        }.onFailure {
+            Diag.w("camera late retain failed: ${it.javaClass.simpleName}")
+        }.getOrNull() ?: return
+        Diag.w("camera salvaged late ${if (isDng) "DNG" else "JPEG"} privately (${retained.name})")
+        addShot(app, retained, recipe, SpShotPhase.FAILED, failed = true, retainOnlyRaw = isDng)
+    }
+
     /** Restore only work from the prior process. A running job may already have published. */
     fun recover(context: Context, priorProcessCutoffMs: Long) {
         if (!recoveryStarted.compareAndSet(false, true)) return
@@ -268,11 +298,20 @@ internal object SpCameraDevelop {
                 val interrupted = capture.readInterrupted()
                 when {
                     interrupted != null -> {
-                        val original = capture.keepOriginal(interrupted.useDng)
+                        val original = capture.keepOriginal(interrupted.useDng, retainBackupDng = true)
                         addShot(app, original, interrupted.recipe(), phase = SpShotPhase.FAILED)
                     }
                     queued != null && capture.jpeg.length() > 0L ->
                         enqueue(app, capture, queued.recipe(), useDng = queued.useDng, appOnly = queued.appOnly)
+                    queued != null && capture.dng.length() > 0L -> {
+                        val original = capture.retainDngOnly()
+                        addShot(app, original, queued.recipe(), phase = SpShotPhase.FAILED, failed = true, retainOnlyRaw = true)
+                    }
+                    capture.dng.length() > 0L || capture.jpeg.length() > 0L -> {
+                        // Orphan file from a crash before journal commit: retain privately without
+                        // guessing user consent to publish to the public gallery.
+                        capture.retainAvailablePrivate()
+                    }
                     else -> capture.discard()
                 }
             }.onFailure { Diag.w("camera recovery failed: ${it.javaClass.simpleName}") }
@@ -297,6 +336,7 @@ internal object SpCameraDevelop {
     private fun addShot(
         app: Context, file: File, recipe: SpCameraRecipe, phase: SpShotPhase,
         failed: Boolean = phase == SpShotPhase.FAILED,
+        retainOnlyRaw: Boolean = false,
     ): Long {
         val id = ids.incrementAndGet()
         val shot = SpCameraShot(
@@ -309,6 +349,7 @@ internal object SpCameraDevelop {
             developed = null,
             resultUri = null,
             failed = failed,
+            retainOnlyRaw = retainOnlyRaw,
         )
         // Only the most recent shot is displayed. Keep prior results and
         // URIs for status / navigation without a roll of duplicate bitmaps.
@@ -449,7 +490,7 @@ internal object SpCameraDevelop {
     private suspend fun keepOriginal(p: Pending): Uri? =
         withContext(ProcessDispatchers.io) {
             runCatching {
-                val file = p.capture.keepOriginal(p.useDng)
+                val file = p.capture.keepOriginal(p.useDng, retainBackupDng = p.preserveBackupDng)
                 val uri = SpCameraStorage.uriFor(p.app, file)
                 setShot(p.id) { it.copy(original = uri, name = file.name) }
                 uri
@@ -558,9 +599,12 @@ internal object SpCameraDevelop {
                 decodeFailure = it
             }
             if (rawOutcome is ExportTerminalOutcome.Failure && decodeFailure != null) {
-                Diag.w("camera RAW decode failed (${decodeFailure?.javaClass?.simpleName}); developing the JPEG")
+                // Do NOT delete the DNG: decode failure can be OOM or memory-budget refusal
+                // rather than file corruption. Keep the DNG privately as a backup while
+                // binding this developed print's original/recipe/ledger to the JPEG.
+                Diag.w("camera RAW decode failed (${decodeFailure.javaClass.simpleName}); developing JPEG and retaining DNG backup")
                 p.useDng = false
-                withContext(io) { p.capture.dng.delete() }
+                p.preserveBackupDng = true
                 setShot(p.id) { it.copy(original = jpeg, name = p.capture.jpeg.name) }
                 developJpeg()
             } else {
@@ -628,9 +672,9 @@ internal object SpCameraDevelop {
         if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toFloat() / bounds.outHeight else null
     }.getOrNull()
 
-    /** Small, upright decode of a gallery item for the thumbnail. Null when unreadable. */
+    /** Upright decode of a gallery item bounded to [edge] (1..1600 px). Null when unreadable. */
     internal fun decodeThumb(context: Context, uri: Uri, edge: Int = THUMB_EDGE): ImageBitmap? = runCatching {
-        require(edge in 1..1024)
+        require(edge in 1..1600)
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }

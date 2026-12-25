@@ -47,12 +47,87 @@ internal class LensToken {
 internal fun rawMatchesFraming(actual: Float?, confirmed: Boolean, waiting: Boolean): Boolean =
     confirmed && !waiting && actual == 1f
 
+/**
+ * Pure generation/sequence state machine for asynchronous zoom commands.
+ * Invalidates timed-out or superseded tokens so late futures cannot mutate
+ * confirmation state or trigger spurious error banners.
+ */
+internal class ZoomCommandTracker(initialRatio: Float?) {
+    private val token = LensToken()
+    private var queuedRatio: Float? = null
+    var pending: Boolean = false
+        private set
+    var dragging: Boolean = false
+        private set
+    var confirmedUnity: Boolean = initialRatio == 1f
+        private set
+    var desiredRatio: Float = initialRatio ?: 1f
+        private set
+
+    fun setDragging(active: Boolean) {
+        dragging = active
+    }
+
+    /** Coalesce high-frequency pinch/drag bursts to at most 1 in-flight request + 1 latest tail. */
+    fun enqueue(ratio: Float): Long? {
+        if (pending) {
+            queuedRatio = ratio
+            desiredRatio = ratio
+            confirmedUnity = false
+            return null
+        }
+        return start(ratio)
+    }
+
+    fun takeQueued(): Float? {
+        val next = queuedRatio
+        queuedRatio = null
+        return next
+    }
+
+    fun start(ratio: Float): Long {
+        desiredRatio = ratio
+        confirmedUnity = false
+        pending = true
+        return token.next()
+    }
+
+    /** Returns true if [id] was still current and updated state; false if stale. */
+    fun complete(id: Long, ratio: Float, ok: Boolean): Boolean {
+        if (!token.accepts(id)) return false
+        pending = false
+        confirmedUnity = ok && ratio == 1f
+        return true
+    }
+
+    /** Timeout invalidates the active token so any late callback is ignored. */
+    fun timeout(): Boolean {
+        if (!pending) return false
+        token.next()
+        queuedRatio = null
+        pending = false
+        confirmedUnity = false
+        return true
+    }
+
+    fun close() {
+        token.close()
+        queuedRatio = null
+        pending = false
+        dragging = false
+        confirmedUnity = false
+    }
+
+    fun atUnity(reported: Float?): Boolean =
+        !dragging && rawMatchesFraming(reported, confirmedUnity, pending)
+}
+
 @Stable
 internal class CameraLens(private val device: Camera, private val finder: PreviewView) {
     private val executor = ContextCompat.getMainExecutor(finder.context.applicationContext)
     private val focusToken = LensToken()
-    private val zoomToken = LensToken()
     private val exposureToken = LensToken()
+    private val zoomTracker = ZoomCommandTracker(device.cameraInfo.zoomState.value?.zoomRatio)
     var point by mutableStateOf<Offset?>(null)
         private set
     var reading by mutableStateOf(FocusReading.METERED)
@@ -65,18 +140,21 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         private set
     var settingZoom by mutableStateOf(false)
         private set
-    val adjusting: Boolean get() = settingZoom || settingExposure
-    private var confirmedZoom = true
+    var zoomingGesture by mutableStateOf(false)
+        private set
+    val adjusting: Boolean get() = settingZoom || settingExposure || zoomingGesture
     private val timer = Handler(Looper.getMainLooper())
     private val expireExposure = Runnable {
         if (settingExposure) {
+            // Advance token so a late exposure future cannot overwrite state after timeout.
+            exposureToken.next()
             settingExposure = false
             exposure = readExposure()
             issue = R.string.camera_drive_sensor_unavailable
         }
     }
     private val expireZoom = Runnable {
-        if (settingZoom) {
+        if (zoomTracker.timeout()) {
             settingZoom = false
             issue = R.string.camera_drive_zoom_failed
         }
@@ -92,9 +170,16 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     }.getOrNull()
 
     fun consumeIssue() { issue = null }
-    fun atUnityZoom() = rawMatchesFraming(
-        device.cameraInfo.zoomState.value?.zoomRatio, confirmedZoom, settingZoom,
-    )
+
+    fun setZoomDragging(active: Boolean) {
+        zoomTracker.setDragging(active)
+        zoomingGesture = active
+    }
+
+    fun atUnityZoom() = zoomTracker.atUnity(device.cameraInfo.zoomState.value?.zoomRatio)
+
+    val desiredZoom: Float get() = zoomTracker.desiredRatio
+    val zoomConfirmedUnity: Boolean get() = zoomTracker.confirmedUnity
 
     fun setExposure(index: Int) {
         val before = exposure ?: return
@@ -123,22 +208,30 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun zoom(ratio: Float) {
         if (!ratio.isFinite() || ratio <= 0f) return
-        val token = zoomToken.next()
-        confirmedZoom = false
+        val token = zoomTracker.enqueue(ratio) ?: return
+        dispatchZoom(token, ratio)
+    }
+
+    private fun dispatchZoom(token: Long, ratio: Float) {
         settingZoom = true
         timer.removeCallbacks(expireZoom)
         timer.postDelayed(expireZoom, 2500L)
         fun finish(ok: Boolean) {
-            if (!zoomToken.accepts(token)) return
+            if (!zoomTracker.complete(token, ratio, ok)) return
             timer.removeCallbacks(expireZoom)
+            val tail = zoomTracker.takeQueued()
+            if (tail != null) {
+                val nextToken = zoomTracker.start(tail)
+                dispatchZoom(nextToken, tail)
+                return
+            }
             settingZoom = false
-            confirmedZoom = ok && ratio == 1f
             if (!ok) issue = R.string.camera_drive_zoom_failed
         }
         runCatching {
             val task = device.cameraControl.setZoomRatio(ratio)
             task.addListener({
-                if (zoomToken.accepts(token)) finish(runCatching { task.get() }.isSuccess)
+                finish(runCatching { task.get() }.isSuccess)
             }, executor)
         }.onFailure { finish(false) }
     }
@@ -195,7 +288,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         timer.removeCallbacks(expireZoom)
         release()
         focusToken.close()
-        zoomToken.close()
+        zoomTracker.close()
         exposureToken.close()
     }
 }

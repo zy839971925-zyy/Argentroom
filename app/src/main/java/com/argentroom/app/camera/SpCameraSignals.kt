@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.spSwapTransition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,6 +80,7 @@ internal class RollNotices(seed: List<SpCameraShot>) {
             if (shot.id == reviewedId && shot.phase != SpShotPhase.RETAIN_FAILED) continue
             val (level, label) = when {
                 shot.phase == SpShotPhase.RETAIN_FAILED -> 4 to R.string.studio_camera_original_failed
+                shot.phase == SpShotPhase.FAILED && shot.retainOnlyRaw -> 3 to R.string.camera_proof_raw_retained
                 shot.phase == SpShotPhase.FAILED -> 3 to R.string.spcam_develop_failed
                 shot.failed -> 2 to R.string.studio_camera_recipe_failed
                 shot.phase == SpShotPhase.APP_ONLY -> 1 to R.string.studio_camera_saved_private
@@ -157,21 +166,41 @@ internal fun CameraStatus(
         hints -> stringResource(R.string.camera_drive_camera_hint)
         else -> stringResource(R.string.spcam_preview_raw)
     }
+    val reduce = LocalSpReduceMotion.current
+    val pillEnter = if (reduce) EnterTransition.None else fadeIn(SpMotion.easeOut(140)) + expandHorizontally(SpMotion.smooth028())
+    val pillExit = if (reduce) ExitTransition.None else fadeOut(SpMotion.easeOut(100)) + shrinkHorizontally(SpMotion.smooth028())
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        SpPill(status, modifier = Modifier.weight(1f, fill = false))
-        if (sensor != null && sensor.index != 0) {
-            SpPill(
-                stringResource(R.string.camera_drive_sensor_badge, formatSensorEv(sensor.ev)),
-                accent = true,
-                modifier = Modifier.widthIn(max = 124.dp),
-                description = stringResource(R.string.camera_drive_sensor_reset),
-                onClick = onResetSensor,
-            )
+        AnimatedContent(
+            targetState = status,
+            modifier = Modifier.weight(1f, fill = false),
+            transitionSpec = spSwapTransition(reduce),
+            label = "cameraStatus",
+        ) { currentStatus ->
+            SpPill(currentStatus)
         }
-        if (filmEv != 0f && !dragging) {
+        AnimatedVisibility(
+            visible = sensor != null && sensor.index != 0,
+            enter = pillEnter,
+            exit = pillExit,
+        ) {
+            if (sensor != null) {
+                SpPill(
+                    stringResource(R.string.camera_drive_sensor_badge, formatSensorEv(sensor.ev)),
+                    accent = true,
+                    modifier = Modifier.widthIn(max = 124.dp),
+                    description = stringResource(R.string.camera_drive_sensor_reset),
+                    onClick = onResetSensor,
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = filmEv != 0f && !dragging,
+            enter = pillEnter,
+            exit = pillExit,
+        ) {
             SpPill(
                 stringResource(R.string.spcam_ev_badge, formatEv(filmEv)),
                 accent = true,

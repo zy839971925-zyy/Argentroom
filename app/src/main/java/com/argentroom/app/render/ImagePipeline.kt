@@ -91,11 +91,14 @@ class DecodeTimings {
     var usedNativeIngress: Boolean = false
     /** True only when an accepted wide-gamut bitmap reached linear ProPhoto without the sRGB bridge. */
     var preservedWideGamut: Boolean = false
+    /** True when an API 34+ Ultra HDR gainmap was reconstructed into scene-linear ProPhoto RGB. */
+    var reconstructedHdrGainMap: Boolean = false
     /** Framework numeric ID only. Never log user-provided ICC names or source paths. */
     internal var bitmapProfileId: Int? = null
 
     internal fun diagnostics(): String {
         val route = when {
+            reconstructedHdrGainMap -> "ultrahdr-gainmap"
             preservedWideGamut -> "profile-rgb8"
             usedNativeIngress -> "srgb-rgb8"
             else -> "platform-srgb"
@@ -398,6 +401,10 @@ fun bitmapToLinearProPhoto(
             return image
         }
         // Start again at row zero. A rejected band may have written preceding pixels.
+        val extractedGain = if (Build.VERSION.SDK_INT >= 34 && src.hasGainmap()) {
+            tryExtractGainMap(src)
+        } else null
+        timings?.reconstructedHdrGainMap = extractedGain != null
         val f = buf.asFloatBuffer()
         val rowPix = IntArray(w * bandRows)
         // Converted band, written with one bulk put: the per-sample indexed put on a direct
@@ -412,17 +419,35 @@ fun bitmapToLinearProPhoto(
             src.getPixels(rowPix, 0, w, 0, y, w, rows)
             getPixelsNs += System.nanoTime() - t0
             val n = w * rows
-            var k = 0
-            var o = 0
-            while (k < n) {
-                val argb = rowPix[k++]
-                val rl = lut[(argb shr 16) and 0xFF]
-                val gl = lut[(argb shr 8) and 0xFF]
-                val bl = lut[argb and 0xFF]
-                band[o] = m[0] * rl + m[1] * gl + m[2] * bl
-                band[o + 1] = m[3] * rl + m[4] * gl + m[5] * bl
-                band[o + 2] = m[6] * rl + m[7] * gl + m[8] * bl
-                o += 3
+            if (extractedGain != null) {
+                convertSdrBandWithGainMap(
+                    rowPix = rowPix,
+                    width = w,
+                    rows = rows,
+                    yStart = y,
+                    totalHeight = h,
+                    gainPixels = extractedGain.pixels,
+                    gw = extractedGain.width,
+                    gh = extractedGain.height,
+                    singleChannel = extractedGain.singleChannel,
+                    params = extractedGain.params,
+                    srgbLut = lut,
+                    srgbToProPhoto = m,
+                    outBand = band,
+                )
+            } else {
+                var k = 0
+                var o = 0
+                while (k < n) {
+                    val argb = rowPix[k++]
+                    val rl = lut[(argb shr 16) and 0xFF]
+                    val gl = lut[(argb shr 8) and 0xFF]
+                    val bl = lut[argb and 0xFF]
+                    band[o] = m[0] * rl + m[1] * gl + m[2] * bl
+                    band[o + 1] = m[3] * rl + m[4] * gl + m[5] * bl
+                    band[o + 2] = m[6] * rl + m[7] * gl + m[8] * bl
+                    o += 3
+                }
             }
             f.position(y * w * 3)
             f.put(band, 0, n * 3)
@@ -576,7 +601,12 @@ private fun decodeDownscaled(ctx: Context, uri: Uri, maxEdge: Int = MAX_EDGE_PX)
         decoded, (decoded.width * scale).toInt().coerceAtLeast(1),
         (decoded.height * scale).toInt().coerceAtLeast(1), true
     )
-    if (scaled !== decoded) decoded.recycle()
+    if (scaled !== decoded) {
+        if (Build.VERSION.SDK_INT >= 34 && decoded.hasGainmap()) {
+            decoded.gainmap?.let { scaled.gainmap = it }
+        }
+        decoded.recycle()
+    }
     return scaled
 }
 

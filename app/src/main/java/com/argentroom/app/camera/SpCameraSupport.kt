@@ -141,9 +141,30 @@ internal fun formatEv(ev: Float): String {
     return sign + String.format(Locale.ROOT, "%.1f", abs(ev))
 }
 
-internal fun formatZoom(ratio: Float): String {
-    val r = (ratio * 10f).let { kotlin.math.round(it) } / 10f
-    val text = if (r == r.toInt().toFloat()) r.toInt().toString() else String.format(Locale.ROOT, "%.1f", r)
+/**
+ * Format a zoom ratio for display without misrepresenting non-1x framing as native 1x.
+ * - While [dragging], show two decimal places so fine adjustments remain visible.
+ * - At rest, show up to two decimal places with trailing zeros trimmed (e.g. 1×, 2×, 2.35×, .6×).
+ * - If a non-1x value would round to "1×" (e.g. 1.003×), render "≈1×" so the user never
+ *   mistakes a cropped JPEG shot for native 1× RAW. RAW eligibility never reads this string.
+ */
+internal fun formatZoom(ratio: Float, dragging: Boolean = false): String {
+    if (!ratio.isFinite() || ratio <= 0f) return "1\u00D7"
+    if (dragging) {
+        val rounded = kotlin.math.round(ratio * 100f) / 100f
+        if (ratio != 1f && rounded == 1f) return "\u22481.00\u00D7"
+        val formatted = String.format(Locale.ROOT, "%.2f", rounded)
+        val trimmedLeading = if (formatted.startsWith("0.")) formatted.removePrefix("0") else formatted
+        return "$trimmedLeading\u00D7"
+    }
+    val rounded = kotlin.math.round(ratio * 100f) / 100f
+    if (ratio != 1f && rounded == 1f) return "\u22481\u00D7"
+    val whole = rounded.toInt()
+    val text = when {
+        rounded == whole.toFloat() -> whole.toString()
+        kotlin.math.round(rounded * 10f) / 10f == rounded -> String.format(Locale.ROOT, "%.1f", rounded)
+        else -> String.format(Locale.ROOT, "%.2f", rounded)
+    }
     return text.removePrefix("0") + "\u00D7"
 }
 

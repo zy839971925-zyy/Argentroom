@@ -292,6 +292,7 @@ struct Ctx {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
     uint32_t queueFamily = 0;
+    VkPipelineCache pipelineCache = VK_NULL_HANDLE;
     VkPhysicalDeviceProperties properties{};
     VkPhysicalDeviceMemoryProperties memoryProperties{};
     bool ok = false;
@@ -454,9 +455,27 @@ struct Ctx {
         vkGetPhysicalDeviceQueueFamilyProperties(phys, &nq, nullptr);
         std::vector<VkQueueFamilyProperties> qprops(nq);
         vkGetPhysicalDeviceQueueFamilyProperties(phys, &nq, qprops.data());
+        // Prefer a dedicated async compute queue when the driver exposes one
+        // (avoids head-of-line blocking against UI graphics commands on
+        // Qualcomm Adreno / ARM Mali-Immortalis drivers that split queues).
+        // Compute queues implicitly support TRANSFER copy operations per spec.
         bool found = false;
         for (uint32_t i = 0; i < nq; ++i) {
-            if (qprops[i].queueFlags & VK_QUEUE_COMPUTE_BIT) { queueFamily = i; found = true; break; }
+            if ((qprops[i].queueFlags & VK_QUEUE_COMPUTE_BIT) &&
+                !(qprops[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+                queueFamily = i;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            for (uint32_t i = 0; i < nq; ++i) {
+                if (qprops[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
+                    queueFamily = i;
+                    found = true;
+                    break;
+                }
+            }
         }
         if (!found) return false;
 
@@ -502,6 +521,10 @@ struct Ctx {
                             prioExt != nullptr ? prioExt : "no global_priority extension");
 #endif
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
+        VkPipelineCacheCreateInfo pcci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+        if (vkCreatePipelineCache(device, &pcci, nullptr, &pipelineCache) != VK_SUCCESS) {
+            pipelineCache = VK_NULL_HANDLE;
+        }
         ok = true;
         return true;
     }
@@ -1055,7 +1078,7 @@ bool build_scan_pipeline(Ctx& c, Ctx::Kernel& s, const uint32_t* spv, size_t spv
     cpci.stage.module = s.shader;
     cpci.stage.pName = "main";
     cpci.layout = s.pl;
-    if (vkCreateComputePipelines(c.device, VK_NULL_HANDLE, 1, &cpci, nullptr, &s.pipe) != VK_SUCCESS) return false;
+    if (vkCreateComputePipelines(c.device, c.pipelineCache, 1, &cpci, nullptr, &s.pipe) != VK_SUCCESS) return false;
 
     VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4};
     VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -1311,7 +1334,7 @@ bool build_pointwise_pipelines(Ctx& c, PointwiseChainDiagnostics& diagnostics) {
         pipelineInfo.stage.module = s.shaders[stage];
         pipelineInfo.stage.pName = "main";
         pipelineInfo.layout = s.pipelineLayouts[stage];
-        if (vkCreateComputePipelines(c.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr,
+        if (vkCreateComputePipelines(c.device, c.pipelineCache, 1, &pipelineInfo, nullptr,
                                      &s.pipelines[stage]) != VK_SUCCESS) {
             return false;
         }
@@ -1839,7 +1862,7 @@ bool cctf_encode_srgb(float* data, size_t n) {
         cpci.stage.module = shader;
         cpci.stage.pName = "main";
         cpci.layout = pl;
-        if (vkCreateComputePipelines(c.device, VK_NULL_HANDLE, 1, &cpci, nullptr, &pipe) != VK_SUCCESS) break;
+        if (vkCreateComputePipelines(c.device, c.pipelineCache, 1, &cpci, nullptr, &pipe) != VK_SUCCESS) break;
 
         VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
         VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -3924,16 +3947,16 @@ bool fft_convolve(const FftConvolveRequest& r, double* out,
         // the only comparison this phone's ~30% between-capture drift does not
         // swamp.
         // SPK_FFT_TRANSPOSE=0 restores the naive scatter in the SAME binary, so
-        // the two can be interleaved on one cooled device. The transpose is ~half
-        // the 2-D transform (see the derivation in fft_convolve.comp), which makes
-        // it the one pass most worth an A/B.
-        bool tiled_transpose = true;
+        // the two can be interleaved on one cooled device. Guard shared-memory
+        // size defensively for compact mobile GPUs.
+        bool tiled_transpose = c.properties.limits.maxComputeSharedMemorySize >= 16384u;
         if (const char* tv = std::getenv("SPK_FFT_TRANSPOSE")) tiled_transpose = tv[0] != '0';
-        // SPK_FFT_RADIX16=0 drops back to radix 4 in the SAME binary. Sixteen
-        // values live per thread is real register pressure, and a spill would
-        // hand back exactly the global traffic the radix exists to remove, so
-        // this one is measured rather than assumed.
-        bool radix16 = true;
+        // SPK_FFT_RADIX16=0/1 overrides the vendor default in the SAME binary.
+        // Sixteen complex values live per thread puts heavy register pressure on
+        // ARM Mali / Immortalis (vendor 0x13B5) Valhall/5th-Gen shader cores
+        // (narrower register file -> thread-local memory spill), while Qualcomm
+        // Adreno (0x5143) benefits from radix-16's reduced global pass count.
+        bool radix16 = (c.properties.vendorID != 0x13B5u);
         if (const char* r16 = std::getenv("SPK_FFT_RADIX16")) radix16 = r16[0] != '0';
         bool use_radix4 = true;
         if (const char* rv = std::getenv("SPK_FFT_RADIX"))
@@ -4339,7 +4362,7 @@ bool build_halation_pipeline(Ctx& c, Ctx::HalationKernel& k) {
     cpci.stage.module = k.shader;
     cpci.stage.pName = "main";
     cpci.layout = k.pl;
-    if (vkCreateComputePipelines(c.device, VK_NULL_HANDLE, 1, &cpci, nullptr, &k.pipe) != VK_SUCCESS) return false;
+    if (vkCreateComputePipelines(c.device, c.pipelineCache, 1, &cpci, nullptr, &k.pipe) != VK_SUCCESS) return false;
     VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5u * kHalSetCount};
     VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dpci.maxSets = kHalSetCount;

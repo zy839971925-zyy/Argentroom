@@ -46,6 +46,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     fun enqueue(request: Request) {
         val properties = Properties().apply {
+            setProperty("version", JOURNAL_VERSION.toString())
             setProperty("film", request.film)
             setProperty("metering", request.metering)
             setProperty("exposureEv", request.exposureEv.toString())
@@ -86,7 +87,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     fun original(useDng: Boolean): File = File(directory, if (useDng) dng.name else jpeg.name)
 
-    fun keepOriginal(useDng: Boolean): File {
+    fun keepOriginal(useDng: Boolean, retainBackupDng: Boolean = false): File {
         // A process can die between the rename and journal removal. Prefer the existing final
         // original in that case rather than overwriting it.
         val retained = listOf(original(useDng), original(!useDng)).firstOrNull { it.length() > 0L }
@@ -96,9 +97,39 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             if (source.length() <= 0L) throw IOException("camera original missing")
             original(takeDng).also { move(source, it) }
         }
+        // When RAW decode failed (e.g. OOM or memory budget denial) and we fell back to
+        // developing the JPEG, preserve the valid DNG privately rather than discarding it,
+        // while keeping `destination` (and recipes/ledger) bound to the developed JPEG.
+        if (retainBackupDng && !useDng && dng.length() > 0L && original(true).length() <= 0L) {
+            runCatching { move(dng, original(true)) }
+        }
         SpCaptureShotExif.retain(directory, destination, jpeg)
         discard()
         return destination
+    }
+
+    /** Retain only the completed DNG in private storage when JPEG failed/timed out. */
+    fun retainDngOnly(): File {
+        val existing = original(true).takeIf { it.length() > 0L }
+        val destination = existing ?: run {
+            if (dng.length() <= 0L) throw IOException("camera DNG missing")
+            original(true).also { move(dng, it) }
+        }
+        SpCaptureShotExif.retain(directory, destination, jpeg)
+        discard()
+        return destination
+    }
+
+    /** Crash-recovery salvage for staged files without a complete/valid journal. */
+    fun retainAvailablePrivate(): File? {
+        return when {
+            dng.length() > 0L -> retainDngOnly()
+            jpeg.length() > 0L -> keepOriginal(useDng = false)
+            else -> {
+                discard()
+                null
+            }
+        }
     }
 
     fun discard() {
@@ -111,6 +142,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     companion object {
         private const val STAGING = "staging"
+        private const val JOURNAL_VERSION = 2
 
         /** Private originals only. Never expose a journal, an in-flight capture or a zero-byte file. */
         fun retainedOriginals(directory: File, prefix: String): List<File> {

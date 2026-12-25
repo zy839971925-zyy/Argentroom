@@ -70,8 +70,16 @@ unsigned read_uint_file(const char* path) {
 }
 #endif
 
-// Classify cores by cpuinfo_max_freq and build the "big" mask. Computed once:
-// the topology cannot change under us, and this is sysfs I/O we must not do per
+// Default big-core classification ratio when SPK_BIG_CORE_RATIO is unset.
+// 0.72 keeps Qualcomm Snapdragon 8 Elite (including overclocked 4.47-4.61 GHz
+// Prime + 3.53-3.63 GHz Oryon Performance clusters, ~0.79x fmax) intact while
+// still excluding efficiency clusters (Cortex-A510/A520 ~0.58-0.69x fmax) on
+// Snapdragon 8 Gen 2/3/8s Gen 3 and MediaTek Dimensity 8300/9200/9300/9400+.
+constexpr double kDefaultBigCoreRatio = 0.72;
+
+// Classify cores by cpuinfo_max_freq (falling back to EAS cpu_capacity when
+// cpufreq sysfs is unreadable) and build the "big" mask. Computed once: the
+// topology cannot change under us, and this is sysfs I/O we must not do per
 // render. Returns the number of big cores; fills `mask` when non-null.
 int detect_big_cores(
 #if defined(__linux__)
@@ -81,10 +89,9 @@ int detect_big_cores(
 #endif
 ) {
 #if defined(__linux__)
-    // The ratio is a knob so the on-device run can sweep it: 0.80 keeps prime +
-    // performance on the usual 3-cluster ARM parts and drops the efficiency
-    // cluster; 1.0 would keep only the prime core.
-    double ratio = 0.80;
+    // The ratio is a knob so on-device runs can sweep it; 1.0 keeps only the
+    // prime core.
+    double ratio = kDefaultBigCoreRatio;
     if (const char* rv = std::getenv("SPK_BIG_CORE_RATIO")) {
         const double r = std::atof(rv);
         if (r > 0.0 && r <= 1.0) ratio = r;
@@ -92,24 +99,34 @@ int detect_big_cores(
     const int ncpu = static_cast<int>(std::thread::hardware_concurrency());
     if (ncpu <= 1) return 0;
 
-    std::vector<unsigned> freq(static_cast<size_t>(ncpu), 0u);
+    std::vector<unsigned> metric(static_cast<size_t>(ncpu), 0u);
     unsigned fmax = 0;
     char path[128];
     for (int c = 0; c < ncpu; ++c) {
         std::snprintf(path, sizeof(path),
                       "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
-        freq[static_cast<size_t>(c)] = read_uint_file(path);
-        if (freq[static_cast<size_t>(c)] > fmax) fmax = freq[static_cast<size_t>(c)];
+        metric[static_cast<size_t>(c)] = read_uint_file(path);
+        if (metric[static_cast<size_t>(c)] > fmax) fmax = metric[static_cast<size_t>(c)];
     }
-    // No cpufreq data at all (common on x86 hosts and emulators) — every core is
-    // equal as far as we can tell, so there is no "big" set to pin to.
+    // Fallback to Linux EAS cpu_capacity on locked-down kernels where cpufreq
+    // sysfs is unreadable by app UIDs.
+    if (fmax == 0) {
+        for (int c = 0; c < ncpu; ++c) {
+            std::snprintf(path, sizeof(path),
+                          "/sys/devices/system/cpu/cpu%d/cpu_capacity", c);
+            metric[static_cast<size_t>(c)] = read_uint_file(path);
+            if (metric[static_cast<size_t>(c)] > fmax) fmax = metric[static_cast<size_t>(c)];
+        }
+    }
+    // No cpufreq or capacity data at all (common on x86 hosts and emulators) —
+    // every core is equal as far as we can tell, so there is no "big" set to pin.
     if (fmax == 0) return 0;
 
     const unsigned threshold = static_cast<unsigned>(ratio * fmax);
     int nbig = 0;
     if (mask) CPU_ZERO(mask);
     for (int c = 0; c < ncpu; ++c) {
-        if (freq[static_cast<size_t>(c)] >= threshold) {
+        if (metric[static_cast<size_t>(c)] >= threshold) {
             if (mask) CPU_SET(c, mask);
             ++nbig;
         }
@@ -191,7 +208,7 @@ CpuTopology parallel_cpu_topology() {
         if (f > t.max_khz) t.max_khz = f;
     }
     if (t.max_khz == 0) return t;
-    const unsigned threshold = static_cast<unsigned>(0.80 * t.max_khz);
+    const unsigned threshold = static_cast<unsigned>(kDefaultBigCoreRatio * t.max_khz);
     for (unsigned f : freq) if (f >= threshold) ++t.big_cores;
 #endif
     return t;
@@ -300,9 +317,11 @@ thread_local bool t_pool_worker = false;
 struct PoolJob {
     spk::detail::PoolTask task;
     int nchunks = 0;
-    int next = 0;          // next unclaimed chunk (pool mutex)
-    int finished = 0;      // chunks that ran or were skipped (job mutex)
-    bool stop = false;     // early stop requested by the owner (pool mutex)
+    int max_concurrent = 1;  // task-level concurrency cap (pool mutex)
+    int in_flight = 0;       // chunks currently executing across owner + workers (pool mutex)
+    int next = 0;            // next unclaimed chunk (pool mutex)
+    int finished = 0;        // chunks that ran or were skipped (job mutex)
+    bool stop = false;       // early stop requested by the owner (pool mutex)
     std::mutex done_mutex;
     std::condition_variable done_cv;
 };
@@ -318,18 +337,41 @@ public:
 
     int workers() const { return static_cast<int>(threads_.size()); }
 
-    void submit(PoolJob* job) {
+    // Enqueue `job` and, when `owner_claims` is set, atomically reserve chunk 0
+    // for the owner before waking at most the remaining concurrency budget of
+    // background workers. Returns the owner's first chunk index, or -1.
+    int submit(PoolJob* job, bool owner_claims) {
+        int owner_chunk = -1;
+        int wake = 0;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             jobs_.push_back(job);
+            if (owner_claims && !job->stop && job->next < job->nchunks &&
+                job->in_flight < job->max_concurrent) {
+                owner_chunk = job->next++;
+                ++job->in_flight;
+            }
+            const int rem_chunks = job->nchunks - job->next;
+            const int rem_slots = job->max_concurrent - job->in_flight;
+            wake = std::max(0, std::min(rem_chunks, rem_slots));
         }
-        cv_.notify_all();
+        if (wake >= static_cast<int>(threads_.size())) {
+            cv_.notify_all();
+        } else {
+            for (int i = 0; i < wake; ++i) cv_.notify_one();
+        }
+        return owner_chunk;
     }
 
-    // Claim one chunk of `job` for the calling thread; -1 when none is left.
+    // Claim one chunk of `job` for the calling thread while staying within
+    // `max_concurrent`; -1 when none is left or all concurrency slots are full.
     int claim(PoolJob* job) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (job->stop || job->next >= job->nchunks) return -1;
+        if (job->stop || job->next >= job->nchunks ||
+            job->in_flight >= job->max_concurrent) {
+            return -1;
+        }
+        ++job->in_flight;
         return job->next++;
     }
 
@@ -360,8 +402,17 @@ public:
         }
     }
 
-    static void run_chunk(PoolJob* job, int index) {
+    void run_chunk(PoolJob* job, int index, bool wake_on_release) {
         job->task.fn(job->task.ctx, index);
+        bool notify_worker = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            --job->in_flight;
+            notify_worker = (wake_on_release || jobs_.size() > 1) &&
+                            !job->stop && job->next < job->nchunks &&
+                            job->in_flight < job->max_concurrent;
+        }
+        if (notify_worker) cv_.notify_one();
         {
             std::lock_guard<std::mutex> lock(job->done_mutex);
             ++job->finished;
@@ -407,9 +458,11 @@ private:
                 std::unique_lock<std::mutex> lock(mutex_);
                 cv_.wait(lock, [this, &job, &chunk]() {
                     for (PoolJob* j : jobs_) {
-                        if (!j->stop && j->next < j->nchunks) {
+                        if (!j->stop && j->next < j->nchunks &&
+                            j->in_flight < j->max_concurrent) {
                             job = j;
                             chunk = j->next++;
+                            ++j->in_flight;
                             return true;
                         }
                     }
@@ -420,7 +473,7 @@ private:
             // per-thread latch makes this one predicted branch when it has not.
             spk::parallel_pin_to_big_cores();
             apply_worker_nice();
-            run_chunk(job, chunk);
+            run_chunk(job, chunk, /*wake_on_release=*/false);
         }
     }
 
@@ -474,7 +527,7 @@ namespace detail {
 
 bool pool_worker_thread() noexcept { return t_pool_worker; }
 
-bool pool_run(int nchunks, PoolTask task, bool owner_claims,
+bool pool_run(int nchunks, int max_concurrent, PoolTask task, bool owner_claims,
               bool (*poll)(void*), void* poll_ctx) {
     if (nchunks < 1 || !task.fn) return false;
     if (t_pool_worker || !parallel_pool_enabled()) return false;
@@ -484,18 +537,19 @@ bool pool_run(int nchunks, PoolTask task, bool owner_claims,
     PoolJob job;
     job.task = task;
     job.nchunks = nchunks;
-    pool->submit(&job);
+    job.max_concurrent = std::max(1, std::min(max_concurrent, nchunks));
+    int index = pool->submit(&job, owner_claims);
 
     bool stopped = false;
     if (owner_claims) {
-        for (;;) {
-            const int index = pool->claim(&job);
-            if (index < 0) break;
-            ParallelPool::run_chunk(&job, index);
+        while (index >= 0) {
+            pool->run_chunk(&job, index, /*wake_on_release=*/false);
             if (poll && !stopped && poll(poll_ctx)) {
                 stopped = true;
                 pool->request_stop(&job);
+                break;
             }
+            index = pool->claim(&job);
         }
     }
     // Wait for the workers' chunks. With a poll callback, keep sampling from the

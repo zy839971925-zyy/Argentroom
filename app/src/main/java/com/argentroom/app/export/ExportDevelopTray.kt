@@ -27,9 +27,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -172,18 +175,29 @@ private fun trayCopyOf(source: Bitmap): Bitmap? = acquirePreviewLease(source)?.u
 /**
  * The tray for the photo on screen when the export started, or null when it cannot run
  * (below API 33, animations off, no preview, or a shader compile failure).
+ *
+ * Copies the preview bitmap (under its read lease) and compiles the AGSL shader off the
+ * main thread so pressing Export renders its first mask frame without UI jank on 120 Hz
+ * displays. Captures only the snapshot present when this export mask mounts, so a preview
+ * refresh never rebuilds the shader mid-export.
  */
 @Composable
 internal fun rememberDevelopTray(source: Bitmap?): DevelopTray? {
     val context = LocalContext.current
+    val app = context.applicationContext
     val reduced = LocalSpReduceMotion.current
-    return remember(reduced) {
-        if (reduced || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || source == null || !animationsOn(context)) {
-            null
-        } else {
+    val snapshot = remember { source }
+    var tray by remember(reduced) { mutableStateOf<DevelopTray?>(null) }
+    LaunchedEffect(reduced) {
+        if (reduced || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || snapshot == null) {
+            tray = null
+            return@LaunchedEffect
+        }
+        val built = withContext(ProcessDispatchers.default) {
+            if (!animationsOn(app)) return@withContext null
             runCatching {
-                trayCopyOf(source)?.let { photo ->
-                    val print = if (AppSettings.from(context).darkroomAnimation) {
+                trayCopyOf(snapshot)?.let { photo ->
+                    val print = if (AppSettings.from(app).darkroomAnimation) {
                         runCatching { RuntimeShader(DARKROOM_PRINT_AGSL) }
                             .onFailure { Diag.w("wet print unavailable: $it") }.getOrNull()
                     } else null
@@ -191,7 +205,9 @@ internal fun rememberDevelopTray(source: Bitmap?): DevelopTray? {
                 }
             }.onFailure { Diag.w("export develop tray unavailable: $it") }.getOrNull()
         }
+        if (isActive) tray = built
     }
+    return tray
 }
 
 /** Draws [tray] fitted into [modifier]'s bounds, developing until it leaves composition. */

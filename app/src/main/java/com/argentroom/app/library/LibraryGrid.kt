@@ -16,7 +16,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.heightIn
+import com.argentroom.app.silverphase.spSwapTransition
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
@@ -403,25 +406,38 @@ private fun LibraryDayHeader(
         }
     }
     val count = section.entries.size
+    val reduceMotion = LocalSpReduceMotion.current
     Row(
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 8.dp)
+            .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)
+            .heightIn(min = 36.dp)
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        if (selecting) {
-            TextButton(onClick = onToggleDay) {
-                Text(stringResource(if (daySelected) R.string.library_clear_day else R.string.library_select_day))
+        AnimatedContent(
+            targetState = selecting to daySelected,
+            transitionSpec = spSwapTransition(reduceMotion),
+            label = "libraryDayAction",
+        ) { (isSelecting, isDaySelected) ->
+            if (isSelecting) {
+                TextButton(
+                    onClick = onToggleDay,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                ) {
+                    Text(stringResource(if (isDaySelected) R.string.library_clear_day else R.string.library_select_day))
+                }
+            } else {
+                Text(
+                    pluralStringResource(R.plurals.library_day_count, count, count),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                )
             }
-        } else {
-            Text(
-                pluralStringResource(R.plurals.library_day_count, count, count),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

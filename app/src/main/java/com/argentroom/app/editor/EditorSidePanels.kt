@@ -429,7 +429,13 @@ internal fun SourcePanel(
  * editor stays usable.
  */
 @Composable
-internal fun ExportMask(runId: Long, onCancel: () -> Unit, photo: Bitmap? = null) {
+internal fun ExportMask(
+    runId: Long,
+    onCancel: () -> Unit,
+    photo: Bitmap? = null,
+    photoSlot: (@Composable (Modifier) -> Unit)? = null,
+    photoAspectOverride: Float? = null,
+) {
     // This overlay swallows every pointer event, so Back is the only system gesture that
     // can reach anything while it is up. Without a handler of its own it would fall
     // through to the editor root, where Back leaves the app -- so a stray Back during a
@@ -438,10 +444,24 @@ internal fun ExportMask(runId: Long, onCancel: () -> Unit, photo: Bitmap? = null
     BackHandler(enabled = true) { }
     // API 33+: the photo develops in a darkroom tray while the export runs (ExportDevelopTray.kt).
     // Null below 33, with animations off or without a preview: the plain scrim and indicator.
-    val tray = rememberDevelopTray(photo)
-    val darkroom = tray != null
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
+    val tray = if (photoSlot == null) rememberDevelopTray(photo) else null
+    val darkroom = tray != null || photoSlot != null
+    val resolvedAspect = when {
+        photoAspectOverride != null -> photoAspectOverride
+        tray != null && tray.photo.height > 0 -> tray.photo.width.toFloat() / tray.photo.height
+        photo != null && !photo.isRecycled && photo.height > 0 -> photo.width.toFloat() / photo.height
+        else -> null
+    }
+    val resolvedPhoto: (@Composable (Modifier) -> Unit)? = when {
+        photoSlot != null -> photoSlot
+        tray != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> { area ->
+            DevelopTrayImage(tray, area)
+        }
+        else -> null
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
             .background(if (darkroom) SpektraBrand.darkroomScrim else MaterialTheme.colorScheme.surface.copy(alpha = .94f))
             .pointerInput(Unit) {
                 awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -449,26 +469,26 @@ internal fun ExportMask(runId: Long, onCancel: () -> Unit, photo: Bitmap? = null
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center,
     ) {
-        val landscape = maxWidth >= 520.dp && maxWidth > maxHeight * 1.2f
-        val sideWidth = (maxWidth * .4f).coerceIn(240.dp, 360.dp)
-        val tight = maxHeight < 480.dp
-        val controls: @Composable () -> Unit = {
-            Column(
-                Modifier.widthIn(max = 400.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = if (tight) 10.dp else 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (tight) 8.dp else 14.dp),
-            ) {
-                ExportProgressPill(onDarkroom = darkroom, showUnavailable = true)
+        ExportPrintLayout(
+            photoAspect = resolvedAspect,
+            darkroom = darkroom,
+            photo = resolvedPhoto,
+            stage = {
                 ExportStageSignal(
                     runId = runId,
                     color = if (darkroom) SpektraBrand.onDarkroom else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
                 )
+            },
+            progress = {
+                ExportProgressPill(onDarkroom = darkroom, showUnavailable = true)
+            },
+            cancel = {
                 if (darkroom) {
                     androidx.compose.material3.OutlinedButton(
                         onClick = onCancel,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp, SpektraBrand.onDarkroom.copy(alpha = 0.28f),
                         ),
@@ -477,38 +497,14 @@ internal fun ExportMask(runId: Long, onCancel: () -> Unit, photo: Bitmap? = null
                         ),
                     ) { Text(stringResource(R.string.editor_export_cancel)) }
                 } else {
-                    androidx.compose.material3.FilledTonalButton(onClick = onCancel) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onCancel,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.editor_export_cancel))
                     }
                 }
-            }
-        }
-        val print: @Composable (Modifier) -> Unit = { area ->
-            if (tray != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                DevelopTrayImage(
-                    tray,
-                    area.drawWithCache {
-                        val halo = Brush.radialGradient(
-                            SpektraBrand.proofGlow,
-                            radius = (size.minDimension * .78f).coerceAtLeast(1f),
-                        )
-                        onDrawBehind { drawRect(halo) }
-                    }.padding(if (tight) 12.dp else 22.dp),
-                )
-            }
-        }
-        // Measure the controls first. The print can shrink to zero in split screen
-        // without covering the status or intercepting a press on Cancel.
-        when {
-            !darkroom -> controls()
-            landscape -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                print(Modifier.weight(1f).fillMaxHeight())
-                Box(Modifier.width(sideWidth)) { controls() }
-            }
-            else -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                print(Modifier.weight(1f).fillMaxWidth())
-                controls()
-            }
-        }
+            },
+        )
     }
 }

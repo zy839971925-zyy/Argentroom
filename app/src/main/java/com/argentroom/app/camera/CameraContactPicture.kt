@@ -57,6 +57,22 @@ internal fun CameraContactPicture(
     val uri = shot.resultUri
     var point by remember(shot.id, identity, uri) { mutableStateOf<Offset?>(null) }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
+    // Keep the 384 px thumbnail instant on entry, then upgrade to a memory-bounded
+    // sharp preview (up to 1440 px) for the currently viewed developed print.
+    // Leaving or switching shots cancels the decode and drops the sharp bitmap.
+    val app = LocalContext.current.applicationContext
+    var sharpPreview by remember(shot.id, originalSelected, uri) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(shot.id, originalSelected, shot.phase, uri, bounds) {
+        sharpPreview = null
+        if (originalSelected || shot.phase != SpShotPhase.DONE || uri == null) return@LaunchedEffect
+        val targetEdge = maxOf(bounds.width, bounds.height).coerceIn(384, 1440)
+        if (targetEdge <= maxOf(photo.width, photo.height)) return@LaunchedEffect
+        val decoded = withContext(ProcessDispatchers.io) {
+            if (!isActive) null else SpCameraDevelop.decodeThumb(app, uri, edge = targetEdge)
+        }
+        if (isActive && decoded != null) sharpPreview = decoded
+    }
+    val displayPhoto = sharpPreview ?: photo
     val hit = with(LocalDensity.current) { SpDesign.hitSize.roundToPx() }
     val canInspect = identity != null && uri != null && minOf(bounds.width, bounds.height) >= hit
     val location = point.takeIf { canInspect }
@@ -65,7 +81,7 @@ internal fun CameraContactPicture(
     val exit = stringResource(R.string.camera_proof_whole)
     val toggle = if (location == null) detail else exit
     val label = if (location == null) caption else detail
-    val thumbnailSize = IntSize(photo.width, photo.height)
+    val thumbnailSize = IntSize(displayPhoto.width, displayPhoto.height)
     fun select(position: Offset?) {
         if (point != position) haptics.select()
         point = position
@@ -94,7 +110,7 @@ internal fun CameraContactPicture(
     ) {
         if (location == null || identity == null || uri == null) {
             Crossfade(
-                photo,
+                displayPhoto,
                 Modifier.fillMaxSize(),
                 if (reduced) tween(0) else tween(185, easing = SpMotion.EaseOut),
                 label = "contactSheetPrint",

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.argentroom.app.camera
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpCameraSessionPolicyTest {
+    @Test
+    fun sessionPlanSeparatesCapabilityPreferenceBindAndDevelopSource() {
+        val unityRaw = planCameraSession(
+            frontCamera = false, rawSupported = true, prefersRaw = true, rawBindRefused = false,
+            requestedRatio = 1f, confirmedRatio = 1f, zoomConfirmed = true, zoomAdjusting = false,
+        )
+        assertTrue(unityRaw.rawSupported)
+        assertEquals(CameraCaptureFormat.RAW_JPEG, unityRaw.boundFormat)
+        assertEquals(CameraDevelopSource.RAW_DNG, unityRaw.developSource)
+        assertEquals("unity_raw", unityRaw.reason)
+
+        val twoX = planCameraSession(
+            frontCamera = false, rawSupported = true, prefersRaw = true, rawBindRefused = false,
+            requestedRatio = 2f, confirmedRatio = 2f, zoomConfirmed = true, zoomAdjusting = false,
+        )
+        assertTrue(twoX.rawSupported)
+        assertEquals(CameraCaptureFormat.RAW_JPEG, twoX.boundFormat)
+        assertEquals(CameraDevelopSource.CAMERA_JPEG, twoX.developSource)
+        assertEquals("non_unity_zoom_jpeg", twoX.reason)
+
+        val refused = planCameraSession(
+            frontCamera = false, rawSupported = true, prefersRaw = true, rawBindRefused = true,
+            requestedRatio = 1f, confirmedRatio = 1f, zoomConfirmed = true, zoomAdjusting = false,
+        )
+        // Device capability remains true so user keeps format entry even if one bind failed.
+        assertTrue(refused.rawSupported)
+        assertEquals(CameraCaptureFormat.JPEG, refused.boundFormat)
+        assertEquals(CameraDevelopSource.CAMERA_JPEG, refused.developSource)
+        assertEquals("raw_bind_refused", refused.reason)
+
+        val userJpeg = planCameraSession(
+            frontCamera = false, rawSupported = true, prefersRaw = false, rawBindRefused = false,
+            requestedRatio = 2f, confirmedRatio = 2f, zoomConfirmed = true, zoomAdjusting = false,
+        )
+        assertEquals(CameraCaptureFormat.JPEG, userJpeg.boundFormat)
+        assertEquals("user_jpeg", userJpeg.reason)
+    }
+
+    @Test
+    fun zoomCommandTrackerInvalidatesTimedOutAndSupersededCallbacks() {
+        val tracker = ZoomCommandTracker(initialRatio = 2f)
+        assertFalse(tracker.atUnity(2f))
+        assertFalse(tracker.atUnity(1f))
+
+        val first = tracker.start(1f)
+        assertTrue(tracker.pending)
+        assertFalse(tracker.atUnity(1f))
+
+        // Timeout invalidates `first`: a late completion must NOT confirm unity.
+        assertTrue(tracker.timeout())
+        assertFalse(tracker.pending)
+        assertFalse(tracker.complete(first, 1f, ok = true))
+        assertFalse(tracker.atUnity(1f))
+
+        // Out-of-order completion: second request supersedes third only if newer.
+        val second = tracker.start(2f)
+        val third = tracker.start(1f)
+        assertFalse(tracker.complete(second, 2f, ok = true))
+        assertTrue(tracker.pending)
+        assertTrue(tracker.complete(third, 1f, ok = true))
+        assertFalse(tracker.pending)
+        assertTrue(tracker.atUnity(1f))
+
+        // Dragging gates unity RAW eligibility until release.
+        tracker.setDragging(true)
+        assertFalse(tracker.atUnity(1f))
+        tracker.setDragging(false)
+        assertTrue(tracker.atUnity(1f))
+    }
+
+    @Test
+    fun formatZoomNeverDisguisesNonUnityAsPlainOneX() {
+        assertEquals("1×", formatZoom(1f))
+        assertEquals("2×", formatZoom(2f))
+        assertEquals(".6×", formatZoom(0.6f))
+        assertEquals("2.35×", formatZoom(2.35f))
+        assertEquals("1.03×", formatZoom(1.03f))
+        assertEquals("≈1×", formatZoom(1.003f))
+        assertEquals("≈1×", formatZoom(0.997f))
+        // Dragging always displays 2 decimals for responsive micro-adjustment.
+        assertEquals("1.00×", formatZoom(1f, dragging = true))
+        assertEquals("2.35×", formatZoom(2.35f, dragging = true))
+        assertEquals("≈1.00×", formatZoom(1.003f, dragging = true))
+    }
+
+    @Test
+    fun zoomCommandTrackerCoalescesBurstsToOneInFlightPlusTail() {
+        val tracker = ZoomCommandTracker(initialRatio = 1f)
+        val first = requireNotNull(tracker.enqueue(1.5f))
+        assertTrue(tracker.pending)
+        assertFalse(tracker.atUnity(1f))
+
+        // Rapid 120-240 Hz pinch events coalesce into a single latest tail.
+        assertEquals(null, tracker.enqueue(2.0f))
+        assertEquals(null, tracker.enqueue(2.4f))
+        assertEquals(null, tracker.enqueue(1.0f))
+        assertEquals(1.0f, tracker.desiredRatio, 0f)
+        assertFalse(tracker.atUnity(1f))
+
+        assertTrue(tracker.complete(first, 1.5f, ok = true))
+        val tail = requireNotNull(tracker.takeQueued())
+        assertEquals(1.0f, tail, 0f)
+        assertEquals(null, tracker.takeQueued())
+
+        val second = tracker.start(tail)
+        assertFalse(tracker.atUnity(1f))
+        assertTrue(tracker.complete(second, 1.0f, ok = true))
+        assertTrue(tracker.atUnity(1f))
+
+        // Timeout and close must clear any pending tail so nothing replays.
+        val third = requireNotNull(tracker.enqueue(2.5f))
+        assertEquals(null, tracker.enqueue(3.0f))
+        assertTrue(tracker.timeout())
+        assertFalse(tracker.pending)
+        assertEquals(null, tracker.takeQueued())
+        assertFalse(tracker.complete(third, 2.5f, ok = true))
+
+        val fourth = requireNotNull(tracker.enqueue(1.8f))
+        assertEquals(null, tracker.enqueue(1.0f))
+        tracker.close()
+        assertFalse(tracker.pending)
+        assertEquals(null, tracker.takeQueued())
+        assertFalse(tracker.complete(fourth, 1.8f, ok = true))
+    }
+}

@@ -296,8 +296,12 @@ private fun SpCameraContent(
     var streaming by remember { mutableStateOf(false) }
     var cameraOpen by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf<ZoomState?>(null) }
-    /** The bound camera can deliver RAW+JPEG (whether or not the user prefers it). */
-    var rawAvailable by remember { mutableStateOf(false) }
+    /** Device capability: the selected back camera advertises RAW+JPEG. */
+    var rawSupported by remember { mutableStateOf(false) }
+    /** Session result: RAW+JPEG bind was refused for this combination. */
+    var rawBindRefused by remember { mutableStateOf(false) }
+    /** Preserve user zoom across a format toggle rebind (e.g. RAW+JPEG <-> JPEG). */
+    var pendingZoomAfterRebind by remember { mutableStateOf<Float?>(null) }
     val displayRotation = view.display?.rotation ?: Surface.ROTATION_0
     var deviceRotation by remember(view) { mutableIntStateOf(displayRotation) }
 
@@ -335,11 +339,12 @@ private fun SpCameraContent(
             ImageCapture.OUTPUT_FORMAT_RAW_JPEG in
                 ImageCapture.getImageCaptureCapabilities(prov.getCameraInfo(selector)).supportedOutputFormats
         }.getOrDefault(false)
-        rawAvailable = rawCapable
+        rawSupported = rawCapable
+        var bindRefused = false
         fun bind(c: ImageCapture) = runCatching { prov.bindToLifecycle(lifecycleOwner, selector, preview, c) }
         val primary = runCatching { buildCapture(rawCapable && prefersRaw) }.getOrNull()
         val fallback = if (primary == null && rawCapable && prefersRaw) {
-            rawAvailable = false
+            bindRefused = true
             runCatching { buildCapture(false) }.getOrNull()
         } else null
         var capture = primary ?: fallback ?: run {
@@ -348,9 +353,10 @@ private fun SpCameraContent(
         }
         var bound = bind(capture)
         if (bound.isFailure && capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
-            // Advertised but refused with this preview/resolution: shoot JPEG rather than nothing.
+            // Advertised but refused with this preview/resolution: shoot JPEG rather than nothing,
+            // while keeping `rawSupported` intact so the format entry isn't lost for the session.
             Diag.w("camera: RAW+JPEG bind refused (${bound.exceptionOrNull()?.javaClass?.simpleName}); JPEG only")
-            rawAvailable = false
+            bindRefused = true
             runCatching { prov.unbind(preview, capture) }
             capture = runCatching { buildCapture(false) }.getOrNull() ?: run {
                 cameraIssue = true
@@ -358,7 +364,16 @@ private fun SpCameraContent(
             }
             bound = bind(capture)
         }
+        rawBindRefused = bindRefused
         val cam = bound.getOrNull()
+        if (cam != null) {
+            val prevRes = preview.resolutionInfo?.resolution
+            val capRes = capture.resolutionInfo?.resolution
+            Diag.i(
+                "camera bound front=$useFront format=${if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) "RAW_JPEG" else "JPEG"} " +
+                    "preview=${prevRes?.width}x${prevRes?.height} capture=${capRes?.width}x${capRes?.height}",
+            )
+        }
         camera = cam
         imageCapture = if (cam != null) capture else null
         cameraIssue = cam == null
@@ -450,6 +465,27 @@ private fun SpCameraContent(
         if (session != null && streaming && resumed) CameraLens(session, previewView) else null
     }
     DisposableEffect(lens) { onDispose { lens?.close() } }
+    // Restore preserved zoom ratio after a format rebind (e.g. toggling RAW+JPEG <-> JPEG)
+    // once the new camera session is open and reports its real zoom bounds.
+    LaunchedEffect(lens, cameraOpen, zoom?.minZoomRatio, zoom?.maxZoomRatio) {
+        val wanted = pendingZoomAfterRebind ?: return@LaunchedEffect
+        val activeLens = lens ?: return@LaunchedEffect
+        val range = zoom ?: return@LaunchedEffect
+        if (!cameraOpen) return@LaunchedEffect
+        pendingZoomAfterRebind = null
+        val clamped = wanted.coerceIn(range.minZoomRatio, range.maxZoomRatio)
+        if (clamped != range.zoomRatio) activeLens.zoom(clamped)
+    }
+    val sessionPlan = planCameraSession(
+        frontCamera = useFront,
+        rawSupported = rawSupported,
+        prefersRaw = prefersRaw,
+        rawBindRefused = rawBindRefused,
+        requestedRatio = lens?.desiredZoom ?: zoom?.zoomRatio ?: 1f,
+        confirmedRatio = zoom?.zoomRatio,
+        zoomConfirmed = lens?.zoomConfirmedUnity == true,
+        zoomAdjusting = lens?.adjusting == true,
+    )
     LaunchedEffect(lens?.issue) {
         lens?.issue?.let {
             feedback.say(it)
@@ -644,9 +680,14 @@ private fun SpCameraContent(
                     grid = grid, level = showLevel, enabled = adjustable, rotation = controlRotation,
                     onGrid = { grid = it; prefs.grid = it; studioTouch.select() },
                     onLevel = { showLevel = it; prefs.level = it; studioTouch.select() },
-                    raw = if (rawAvailable) prefersRaw else null,
-                    onRaw = { prefersRaw = it; prefs.prefersRaw = it; studioTouch.select() },
-                    nativeFraming = rawAvailable && prefersRaw && zoom?.zoomRatio == 1f && lens?.atUnityZoom() == true,
+                    raw = if (sessionPlan.rawSupported) prefersRaw else null,
+                    onRaw = {
+                        pendingZoomAfterRebind = zoom?.zoomRatio
+                        prefersRaw = it
+                        prefs.prefersRaw = it
+                        studioTouch.select()
+                    },
+                    nativeFraming = sessionPlan.usesRawDevelop,
                 )
                 CameraTimerButton(timer, adjustable, controlRotation) {
                     timer = timer.next()
@@ -693,6 +734,7 @@ private fun SpCameraContent(
                             enabled = hasFront && hasBack && adjustable && camera != null,
                             rotation = controlRotation,
                         ) {
+                            pendingZoomAfterRebind = null
                             wantFront = !useFront
                             prefs.front = wantFront
                             studioTouch.select()
@@ -706,6 +748,7 @@ private fun SpCameraContent(
                                 enabled = adjustable && lens != null && resumed && streaming && cameraOpen && !issue,
                                 rotation = controlRotation, reduceMotion = reduceMotion,
                                 onTick = { studioTouch.select() },
+                                onDraggingChange = { lens?.setZoomDragging(it) },
                                 onZoom = { lens?.zoom(it) },
                             )
                         }

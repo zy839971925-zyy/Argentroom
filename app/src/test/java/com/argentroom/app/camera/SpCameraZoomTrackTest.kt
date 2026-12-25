@@ -27,26 +27,36 @@ class SpCameraZoomTrackTest {
         assertEquals(2f, track.nearest(track.shortcuts(4), 1.45f))
     }
 
-    @Test fun movementIsRelativeToFingerNotRepeatedZoomAcknowledgements() {
+    @Test fun movementIsContinuousWithoutSnappingWhileHapticTicksUseHysteresis() {
         val track = SpZoomTrack.from(.5f, 8f)!!
         val drag = track.Gesture(1f)
         assertNull(drag.drain())
-        repeat(55) { drag.move(1f) }
-        assertEquals(2f, drag.drain())
-        assertNull(drag.drain())
-        drag.move(-55f)
-        assertEquals(1f, drag.drain())
-        assertTrue(drag.tick)
-        drag.move(1f)
+        // Continuous movement from 1x must immediately move above 1x (no sticky detent).
+        val firstStep = drag.move(1f)
+        assertTrue("Expected continuous >1x, got $firstStep", firstStep > 1f)
         assertFalse(drag.tick)
+        assertEquals(firstStep, drag.drain())
         assertNull(drag.drain())
-        drag.move(2.4f)
-        assertTrue(drag.requested > 1f)
-        drag.move(-3.4f)
+        // Dragging smoothly through 2x crosses the 2x haptic detent once without sticking to 2.0f.
+        var ticks = 0
+        repeat(60) {
+            drag.move(1f)
+            if (drag.tick) ticks++
+        }
+        assertEquals(1, ticks)
+        val pastTwo = requireNotNull(drag.drain())
+        assertTrue("Expected continuous ratio past 2x, got $pastTwo", pastTwo > 2f && pastTwo != 2f)
+        // Dragging back through 1x ticks once cleanly.
+        val back = drag.move(-61f)
+        assertEquals(1f, back, 1e-4f)
         assertTrue(drag.tick)
-        assertEquals(1f, drag.requested)
-        // Opposite changes before one presentation need no CameraX request.
-        assertNull(drag.drain())
+        // Small wobble near 1x does not re-buzz, yet requested stays continuous.
+        val wobble = drag.move(1f)
+        assertFalse(drag.tick)
+        assertTrue(wobble > 1f)
+        // Opposite changes before one presentation cancel cleanly.
+        drag.move(-1f)
+        assertEquals(back, drag.requested, 1e-4f)
     }
 
     @Test fun saturatesAtTheRealLimitsAndImmediatelyReverses() {

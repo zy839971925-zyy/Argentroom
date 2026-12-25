@@ -18,6 +18,7 @@ import com.argentroom.app.*
 import com.argentroom.app.library.*
 import com.argentroom.app.look.*
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -282,28 +283,31 @@ fun EnhancedSlider(
  */
 @Composable
 private fun ValuePill(text: String, modifier: Modifier = Modifier, modified: Boolean = false) {
+    val reduce = com.argentroom.app.silverphase.LocalSpReduceMotion.current
+    val spec = if (reduce) com.argentroom.app.silverphase.SpMotion.snap<androidx.compose.ui.graphics.Color>()
+        else com.argentroom.app.silverphase.SpMotion.easeOut(160)
+    val bgColor by animateColorAsState(
+        if (modified) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+        spec, label = "valuePillBg",
+    )
+    val borderColor by animateColorAsState(
+        if (modified) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+        spec, label = "valuePillBorder",
+    )
+    val textColor by animateColorAsState(
+        if (modified) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+        spec, label = "valuePillText",
+    )
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = if (modified) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        },
-        border = if (modified) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (modified) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            },
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = textColor,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }

@@ -3,16 +3,26 @@ package com.argentroom.app.camera
 
 import com.argentroom.app.silverphase.controlLens
 import com.argentroom.app.silverphase.lensBounds
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,14 +65,16 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Tap a mark or roll the ring with one thumb. The amber mark tracks the
- * requested ratio during a drag. Resting text always follows the device,
- * never a speculative capture value. Finger travel stays out of the finder.
+ * Tap a shortcut mark for an exact jump, or slide anywhere on the dial for
+ * continuous zoom. The dial shows subtle ruler ticks even at rest so users can
+ * tell continuous scrubbing is available, keeps each shortcut's own label intact,
+ * and shows a live continuous readout while adjusting or off-shortcut.
  */
 @Composable
 internal fun CameraZoomRing(
     low: Float, high: Float, ratio: Float, enabled: Boolean, rotation: Float,
     reduceMotion: Boolean, onTick: () -> Unit, modifier: Modifier = Modifier,
+    onDraggingChange: (Boolean) -> Unit = {},
     onZoom: (Float) -> Unit,
 ) {
     val track = remember(low, high) { SpZoomTrack.from(low, high) } ?: return
@@ -75,32 +87,56 @@ internal fun CameraZoomRing(
     val request by rememberUpdatedState(onZoom)
     val tactile by rememberUpdatedState(onTick)
     val active by rememberUpdatedState(enabled)
+    val dragNotify by rememberUpdatedState(onDraggingChange)
     var intent by remember(track) { mutableStateOf<Float?>(null) }
+    val dragging = intent != null
     val shown = intent ?: ratio
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val slots = (maxWidth / SpDesign.hitSize).toInt().coerceIn(1, 4)
         val marks = remember(track, slots) { track.shortcuts(slots) }
         val nearest = track.nearest(marks, shown)
+        val exactMatch = marks.any { abs(log2(shown / it)) < 0.01f }
         val target = marks.indexOf(nearest).toFloat()
         val position by animateFloatAsState(
-            target, if (reduceMotion) tween(0) else SpMotion.easeOut(120), label = "lensIndex",
+            target, if (reduceMotion) tween(0) else SpMotion.smooth028(), label = "lensIndex",
         )
         val open by animateFloatAsState(
-            if (intent == null) 0f else 1f,
-            if (reduceMotion) tween(0) else SpMotion.easeOut(110), label = "lensRing",
+            if (dragging) 1f else 0f,
+            if (reduceMotion) tween(0) else SpMotion.smooth028(), label = "lensRing",
         )
         val width = minOf(maxWidth, SpDesign.hitSize * marks.size.coerceAtLeast(2))
+        // Floating independent live readout when resting off-shortcut so shortcut buttons
+        // always stay honest without expanding the optics row height or shifting the finder.
+        AnimatedVisibility(
+            visible = !dragging && !exactMatch,
+            modifier = Modifier.align(Alignment.TopCenter).offset(y = (-26).dp),
+            enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(SpMotion.easeOut(120)) + scaleIn(SpMotion.smooth028(), initialScale = 0.92f),
+            exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(SpMotion.easeOut(90)) + scaleOut(SpMotion.smooth028(), targetScale = 0.92f),
+        ) {
+            Text(
+                formatZoom(ratio),
+                style = SpDesign.badge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = SpStyle.accent,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(SpStyle.ink.copy(alpha = 0.72f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                    .rotate(rotation)
+                    .clearAndSetSemantics {},
+            )
+        }
         Box(
             Modifier.width(width).height(SpDesign.hitSize)
                 .spChromeSurface(radius = 24.dp)
                 .controlLens {
                     val offset = (position - (marks.size - 1) / 2f) * size.width / marks.size * sign
-                    val w = (38f + 17f * open).dp.toPx()
+                    val w = (38f + 22f * open).dp.toPx()
                     lensBounds(center.x + offset * (1f - open), center.y, w, (38f + 4f * open).dp.toPx())
                 }
                 .semantics {
                     contentDescription = label
-                    stateDescription = formatZoom(shown)
+                    stateDescription = formatZoom(shown, dragging = dragging)
                     progressBarRangeInfo = ProgressBarRangeInfo(shown, low..high)
                     if (enabled) setProgress { next ->
                         if (!next.isFinite() || !active) return@setProgress false
@@ -110,7 +146,9 @@ internal fun CameraZoomRing(
                         true
                     }
                 }
-                .pointerInput(track, enabled, rtl, rotation, width) {
+                // Never key pointerInput on animated `rotation`, otherwise rotating
+                // the phone cancels an active zoom drag on every animation frame.
+                .pointerInput(track, enabled, rtl, width) {
                     if (!enabled) return@pointerInput
                     coroutineScope {
                         var gesture: SpZoomTrack.Gesture? = null
@@ -119,14 +157,17 @@ internal fun CameraZoomRing(
                             frame?.cancel()
                             frame = null
                             if (commit && active) gesture?.drain()?.let { request(it) }
+                            val wasDragging = gesture != null || intent != null
                             gesture = null
                             intent = null
+                            if (wasDragging) dragNotify(false)
                         }
                         try {
                             detectHorizontalDragGestures(
                                 onDragStart = {
                                     gesture = track.Gesture(current)
                                     intent = current
+                                    dragNotify(true)
                                 },
                                 onDragEnd = { end(true) },
                                 onDragCancel = { end(false) },
@@ -153,19 +194,27 @@ internal fun CameraZoomRing(
             val step = log2(shown)
             Canvas(Modifier.fillMaxSize()) {
                 val cx = size.width / 2
-                if (open > 0f) {
-                    val pitch = 5.dp.toPx()
-                    val phase = if (reduceMotion) 0f else step * 16f
-                    for (i in phase.toInt() - 21..phase.toInt() + 21) {
-                        val x = cx + (i - phase) * pitch * sign
-                        val edge = (1f - abs(x - cx) / cx).coerceIn(0f, 1f)
-                        if (edge <= .1f) continue
-                        val length = (if (i % 4 == 0) 6.dp else 3.dp).toPx()
-                        val top = 5.dp.toPx()
-                        drawLine(silver, Offset(x, top), Offset(x, top + length), 1.dp.toPx(), alpha = edge * open)
-                    }
-                    drawLine(amber, Offset(cx, size.height - 4.dp.toPx()), Offset(cx, size.height - 10.dp.toPx()), 2.dp.toPx(), alpha = open)
+                // Subtle resting ruler ticks hint at continuous horizontal scrubbing;
+                // expand to full opacity during an active drag.
+                val rulerAlpha = 0.24f + 0.76f * open
+                val pitch = 5.dp.toPx()
+                val phase = if (reduceMotion) 0f else step * 16f
+                for (i in phase.toInt() - 21..phase.toInt() + 21) {
+                    val x = cx + (i - phase) * pitch * sign
+                    val edge = (1f - abs(x - cx) / cx).coerceIn(0f, 1f)
+                    if (edge <= .1f) continue
+                    val length = (if (i % 4 == 0) (3.dp + 3.dp * open) else (1.5.dp + 1.5.dp * open)).toPx()
+                    val top = 3.dp.toPx()
+                    drawLine(silver, Offset(x, top), Offset(x, top + length), 1.dp.toPx(), alpha = edge * rulerAlpha)
                 }
+                val indexHeight = (3.dp + 3.dp * open).toPx()
+                drawLine(
+                    amber,
+                    Offset(cx, size.height - 3.dp.toPx()),
+                    Offset(cx, size.height - 3.dp.toPx() - indexHeight),
+                    2.dp.toPx(),
+                    alpha = 0.45f + 0.55f * open,
+                )
             }
             val style = SpDesign.label.copy(
                 fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum",
@@ -174,25 +223,26 @@ internal fun CameraZoomRing(
             Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - open }) {
                 for (mark in marks) {
                     val isCurrent = mark == nearest
+                    val markLabel = formatZoom(mark)
                     Box(
                         Modifier.weight(1f).height(SpDesign.hitSize)
                             .spClickable(enabled = enabled) {
                                 if (active) { request(mark); tactile() }
                             }
-                            .semantics { selected = isCurrent; contentDescription = formatZoom(mark) },
+                            .semantics { selected = isCurrent; contentDescription = markLabel },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            formatZoom(if (isCurrent) ratio else mark),
+                            markLabel,
                             style = style, color = if (isCurrent) amber else silver,
                             maxLines = 1, softWrap = false, modifier = Modifier.rotate(rotation),
                         )
                     }
                 }
             }
-            if (intent != null || open > 0f) {
+            if (dragging || open > 0f) {
                 Text(
-                    formatZoom(shown), style = style, color = amber, maxLines = 1,
+                    formatZoom(shown, dragging = true), style = style, color = amber, maxLines = 1,
                     modifier = Modifier.graphicsLayer { alpha = open }.rotate(rotation).clearAndSetSemantics {},
                 )
             }

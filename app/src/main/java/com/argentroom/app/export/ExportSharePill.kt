@@ -68,6 +68,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -332,32 +335,50 @@ internal fun ExportProgressPill(
             .heightIn(min = 40.dp)
             .clip(CircleShape)
             .background(track)
-            .drawBehind {
-                val progress = activeExportFraction(shown)
-                if (!onDarkroom) {
-                    drawProgressFill(progress, fill)
-                } else {
-                    val rtl = layoutDirection == LayoutDirection.Rtl
-                    val w = size.width * progress
-                    val edge = if (rtl) size.width - w else w
-                    if (w > 0f) {
-                        val amber = SpektraBrand.proofAmber
-                        drawRect(
-                            Brush.horizontalGradient(
-                                if (rtl) listOf(amber, fill) else listOf(fill, amber),
-                                startX = if (rtl) edge else 0f, endX = if (rtl) size.width else edge,
-                            ),
-                            topLeft = Offset(if (rtl) edge else 0f, 0f), size = Size(w, size.height),
-                        )
-                        // A thin developing front tied directly to the reported meter.
-                        val tip = size.height * .20f
-                        drawLine(SpektraBrand.proofFront, Offset(edge, 0f), Offset(edge, tip), 1.dp.toPx())
-                        drawLine(SpektraBrand.proofFront, Offset(edge, size.height - tip), Offset(edge, size.height), 1.dp.toPx())
-                    }
-                    for (mark in 1..19) {
-                        val x = size.width * mark / 20f
-                        val h = if (mark % 5 == 0) 5.dp.toPx() else 2.5.dp.toPx()
-                        drawLine(text.copy(alpha = .33f), Offset(x, size.height - h), Offset(x, size.height), 1.dp.toPx())
+            .drawWithCache {
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                val amber = SpektraBrand.proofAmber
+                val gradientColors = if (rtl) listOf(amber, fill) else listOf(fill, amber)
+                val glowColors = listOf(Color.Transparent, SpektraBrand.proofFront.copy(alpha = 0.42f), Color.Transparent)
+                val tickColor = text.copy(alpha = .33f)
+                val lineStroke = 1.dp.toPx()
+                val majorTick = 5.dp.toPx()
+                val minorTick = 2.5.dp.toPx()
+                val glowHalfWidth = 10.dp.toPx()
+                onDrawBehind {
+                    val progress = activeExportFraction(shown)
+                    if (!onDarkroom) {
+                        drawProgressFill(progress, fill)
+                    } else {
+                        val w = size.width * progress
+                        val edge = if (rtl) size.width - w else w
+                        if (w > 0f) {
+                            drawRect(
+                                Brush.horizontalGradient(
+                                    gradientColors,
+                                    startX = if (rtl) edge else 0f, endX = if (rtl) size.width else edge,
+                                ),
+                                topLeft = Offset(if (rtl) edge else 0f, 0f), size = Size(w, size.height),
+                            )
+                            // Optical developing-front beam: soft feather glow + hairline edge.
+                            drawRect(
+                                Brush.horizontalGradient(
+                                    glowColors,
+                                    startX = edge - glowHalfWidth,
+                                    endX = edge + glowHalfWidth,
+                                ),
+                                topLeft = Offset((edge - glowHalfWidth).coerceAtLeast(0f), 0f),
+                                size = Size(glowHalfWidth * 2f, size.height),
+                            )
+                            val tip = size.height * .22f
+                            drawLine(SpektraBrand.proofFront, Offset(edge, 0f), Offset(edge, tip), lineStroke)
+                            drawLine(SpektraBrand.proofFront, Offset(edge, size.height - tip), Offset(edge, size.height), lineStroke)
+                        }
+                        for (mark in 1..19) {
+                            val x = size.width * mark / 20f
+                            val h = if (mark % 5 == 0) majorTick else minorTick
+                            drawLine(tickColor, Offset(x, size.height - h), Offset(x, size.height), lineStroke)
+                        }
                     }
                 }
             }
@@ -377,8 +398,8 @@ internal fun ExportProgressPill(
                 style = if (unknown) MaterialTheme.typography.labelLarge else type,
             )
         } else {
-            // Animate only the changed wheels. Keep percentage signs and spacing
-            // stationary and expose a single complete localized value to TalkBack.
+            // Animate only the changed wheels with spring-damped motion so digits roll
+            // smoothly like a mechanical counter while keeping TalkBack atomic.
             Row(inset.clearAndSetSemantics {
                 this.text = AnnotatedString(caption)
             }) {
@@ -390,8 +411,9 @@ internal fun ExportProgressPill(
                             AnimatedContent(
                                 targetState = ch, modifier = Modifier.clipToBounds(),
                                 transitionSpec = {
-                                    (slideInVertically(tween(148)) { it } + fadeIn(tween(100)))
-                                        .togetherWith(slideOutVertically(tween(128)) { -it } + fadeOut(tween(88)))
+                                    val slide = com.argentroom.app.silverphase.SpMotion.smooth028(IntOffset.VisibilityThreshold)
+                                    (slideInVertically(slide) { it } + fadeIn(tween(110)))
+                                        .togetherWith(slideOutVertically(slide) { -it } + fadeOut(tween(90)))
                                         .using(null)
                                 },
                                 label = "exportWheel",

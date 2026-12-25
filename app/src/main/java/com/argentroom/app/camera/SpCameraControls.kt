@@ -20,9 +20,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -138,11 +144,8 @@ internal fun SpCamButton(
 
 @Composable
 internal fun FlashButton(mode: Int, enabled: Boolean, rotation: Float, onClick: () -> Unit) {
-    val glyph = when (mode) {
-        ImageCapture.FLASH_MODE_ON -> SpCamGlyph.BOLT
-        ImageCapture.FLASH_MODE_AUTO -> SpCamGlyph.BOLT_AUTO
-        else -> SpCamGlyph.BOLT_SLASH
-    }
+    val reduce = LocalSpReduceMotion.current
+    val palette = glassPalette()
     val value = stringResource(
         when (mode) {
             ImageCapture.FLASH_MODE_ON -> R.string.spcam_flash_on
@@ -151,11 +154,38 @@ internal fun FlashButton(mode: Int, enabled: Boolean, rotation: Float, onClick: 
         },
     )
     val title = stringResource(R.string.spcam_flash)
-    Box(Modifier.semantics { stateDescription = value }) {
-        SpCamButton(
-            title = title, glyph = glyph, enabled = enabled, rotation = rotation,
-            selected = mode != ImageCapture.FLASH_MODE_OFF, onClick = onClick,
-        )
+    val selected = mode != ImageCapture.FLASH_MODE_OFF
+    val color = when {
+        !enabled -> palette.ink.copy(alpha = .38f)
+        selected -> palette.accent
+        else -> palette.ink.copy(alpha = 0.9f)
+    }
+    Box(
+        Modifier
+            .size(SpDesign.hitSize)
+            .spClickable(enabled = enabled, onClick = onClick)
+            .semantics {
+                contentDescription = title
+                stateDescription = value
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                else (scaleIn(SpMotion.pop(), initialScale = 0.82f) + fadeIn(SpMotion.easeOut(120)))
+                    .togetherWith(scaleOut(SpMotion.easeOut(90), targetScale = 0.85f) + fadeOut(SpMotion.easeOut(90)))
+            },
+            label = "flashGlyph",
+        ) { currentMode ->
+            val glyph = when (currentMode) {
+                ImageCapture.FLASH_MODE_ON -> SpCamGlyph.BOLT
+                ImageCapture.FLASH_MODE_AUTO -> SpCamGlyph.BOLT_AUTO
+                else -> SpCamGlyph.BOLT_SLASH
+            }
+            SpCamGlyphIcon(glyph, color, Modifier.size(SpDesign.glyphSize).rotate(rotation))
+        }
     }
 }
 

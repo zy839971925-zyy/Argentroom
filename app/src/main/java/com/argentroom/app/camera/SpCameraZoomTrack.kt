@@ -41,8 +41,12 @@ internal class SpZoomTrack private constructor(val low: Float, val high: Float) 
             private set
         private var sent = requested
 
-        /** Small detents retain unrounded distance; reverse at an end
-         * immediately rather than dragging back through overshoot. */
+        /**
+         * Continuous log2 drag without snapping the output value: precision jumps
+         * belong to shortcut taps, while dragging returns the exact continuous ratio.
+         * Hysteresis applies ONLY to the tactile detent tick when passing stops so
+         * the motor buzzes once without distorting or sticking the zoom ratio.
+         */
         fun move(dp: Float): Float {
             tick = false
             if (!dp.isFinite()) return requested
@@ -60,7 +64,7 @@ internal class SpZoomTrack private constructor(val low: Float, val high: Float) 
                     ?: nearest(marks, raw).takeIf { abs(log2(it / raw)) <= .033f }
             }
             tick = notch != null && previous != notch
-            requested = notch ?: raw
+            requested = raw
             return requested
         }
 

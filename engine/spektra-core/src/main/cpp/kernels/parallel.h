@@ -230,13 +230,15 @@ struct PoolTask {
 bool pool_worker_thread() noexcept;
 
 // Run `task` for every chunk index in [0, nchunks) on the pool plus, when
-// `owner_claims` is set, on the calling thread; return once every claimed chunk
+// `owner_claims` is set, on the calling thread, capping concurrent execution of
+// this job to at most `max_concurrent` threads (preserving dynamic chunking and
+// big-core / background-export thread budgets). Return once every claimed chunk
 // has finished. `poll` (optional) runs on the calling thread while it waits and
 // returns true to request an early stop: unclaimed chunks are then skipped and
 // claimed ones drain. Returns false WITHOUT running anything when the pool is
 // unavailable for this call (disabled, nested, or no worker could be created), in
 // which case the caller falls back to the per-call dispatcher.
-bool pool_run(int nchunks, PoolTask task, bool owner_claims,
+bool pool_run(int nchunks, int max_concurrent, PoolTask task, bool owner_claims,
               bool (*poll)(void*), void* poll_ctx);
 
 // Number of pooled chunks for a dispatch that would otherwise use nthreads
@@ -327,7 +329,7 @@ void parallel_dispatch(int begin, int end, int nthreads, const Body& body) {
                 x->failure->capture_current();
             }
         }};
-        if (pool_run(nchunks, task, /*owner_claims=*/true, nullptr, nullptr)) {
+        if (pool_run(nchunks, nthreads, task, /*owner_claims=*/true, nullptr, nullptr)) {
             pool_failure.rethrow_if_captured();
             return;
         }
@@ -435,7 +437,7 @@ void parallel_dispatch_cancellable(int begin, int end, int nthreads,
             }
             return false;
         };
-        if (pool_run(nchunks, task, /*owner_claims=*/true, poll, &poll_ctx)) {
+        if (pool_run(nchunks, nthreads, task, /*owner_claims=*/true, poll, &poll_ctx)) {
             pfailure.rethrow_if_captured();
             if (pstop.load(std::memory_order_relaxed) || parallel_cancellation_latched()) {
                 throw ParallelCancelled{};
@@ -641,7 +643,7 @@ void parallel_dispatch_dynamic(int nthreads, const Worker& worker) {
             }
             return false;
         };
-        if (pool_run(nthreads, task, /*owner_claims=*/!cancellable, poll, &poll_ctx)) {
+        if (pool_run(nthreads, nthreads, task, /*owner_claims=*/!cancellable, poll, &poll_ctx)) {
             pfailure.rethrow_if_captured();
             if (cancellable && (pstop.load(std::memory_order_acquire) ||
                                 parallel_cancellation_latched())) {

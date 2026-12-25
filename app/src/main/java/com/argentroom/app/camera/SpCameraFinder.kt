@@ -117,8 +117,12 @@ internal fun BoxScope.CameraFinder(
                     if (dragging) { dragging = false; onDragging(false) }
                     film.release()
                     pinch.release()
+                    lens?.setZoomDragging(false)
                 },
-                onZoom = { onZoom(it, pinch) },
+                onZoom = {
+                    lens?.setZoomDragging(true)
+                    onZoom(it, pinch)
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {

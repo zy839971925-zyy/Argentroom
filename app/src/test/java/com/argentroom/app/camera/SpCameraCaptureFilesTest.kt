@@ -119,5 +119,40 @@ class SpCameraCaptureFilesTest {
         assertEquals(masked, capture.readInterrupted())
     }
 
+    @Test
+    fun jpegFallbackCanPreserveBackupDngWithoutRebindingPrimaryOriginal() = withCapture { capture ->
+        capture.jpeg.writeBytes(byteArrayOf(11))
+        capture.dng.writeBytes(byteArrayOf(22))
+        capture.enqueue(request)
+        capture.start()
+        val primary = capture.keepOriginal(useDng = false, retainBackupDng = true)
+        assertEquals("jpg", primary.extension)
+        assertEquals(11.toByte(), primary.readBytes().single())
+        val backupDng = capture.original(true)
+        assertEquals(true, backupDng.isFile)
+        assertEquals(22.toByte(), backupDng.readBytes().single())
+        assertEquals(false, capture.jpeg.exists())
+        assertEquals(false, capture.dng.exists())
+        assertNull(capture.readInterrupted())
+    }
+
+    @Test
+    fun retainDngOnlyAndOrphanSalvageKeepValidDngWithoutJpeg() = withCapture { capture ->
+        capture.dng.writeBytes(byteArrayOf(33))
+        val retained = capture.retainDngOnly()
+        assertEquals("dng", retained.extension)
+        assertEquals(33.toByte(), retained.readBytes().single())
+        assertEquals(false, capture.dng.exists())
+        // Idempotent if called again after restart.
+        assertEquals(retained, capture.retainDngOnly())
+
+        val dir = retained.parentFile!!
+        val orphan = SpCameraCaptureFiles(dir, "Argentroom_20261115_214244_001").apply { prepare() }
+        orphan.dng.writeBytes(byteArrayOf(44))
+        val salvaged = checkNotNull(orphan.retainAvailablePrivate())
+        assertEquals("dng", salvaged.extension)
+        assertEquals(44.toByte(), salvaged.readBytes().single())
+    }
+
     private val request = SpCameraCaptureFiles.Request("kodak_portra_400", "MATRIX", -0.5f, true)
 }

@@ -129,9 +129,21 @@ internal object SpCameraIntake {
                 ImageFormat.RAW_SENSOR -> SavedImage.DNG to target.dng
                 else -> return
             }
+            if (format == SavedImage.JPEG && file.length() > 0L) {
+                logSavedJpegBounds(file, raw)
+            }
             val prior = pair.input
             if (prior != null) {
-                if (prior == Input.FAILED || (prior == Input.JPEG && format == SavedImage.DNG)) file.delete()
+                when {
+                    prior == Input.FAILED && file.length() > 0L -> {
+                        // A valid original arrived after timeout/failure: salvage privately
+                        // instead of deleting the user's only surviving file, never double-publishing.
+                        SpCameraDevelop.retainLateOriginal(app, target, recipe, format == SavedImage.DNG)
+                    }
+                    prior == Input.JPEG && format == SavedImage.DNG -> file.delete()
+                    prior == Input.RETAIN_RAW_ONLY && format == SavedImage.JPEG -> file.delete()
+                    prior == Input.FAILED -> file.delete()
+                }
                 return
             }
             finish(if (file.length() > 0L) pair.saved(format) else pair.error())
@@ -147,13 +159,27 @@ internal object SpCameraIntake {
             timeout?.cancel()
             var id: Long? = null
             try {
-                if (input == Input.FAILED) {
-                    target.discard()
-                    return
+                when (input) {
+                    Input.FAILED -> {
+                        target.discard()
+                        return
+                    }
+                    Input.RETAIN_RAW_ONLY -> {
+                        mutable.update { it.filing(token) }
+                        SpCameraDevelop.retainRawOnly(app, target, recipe)
+                        mutable.update { it.retained(token) }
+                        return
+                    }
+                    Input.JPEG -> {
+                        mutable.update { it.filing(token) }
+                        target.dng.delete()
+                        id = SpCameraDevelop.submit(app, target, recipe, useDng = false, appOnly = privateShot)
+                    }
+                    Input.RAW -> {
+                        mutable.update { it.filing(token) }
+                        id = SpCameraDevelop.submit(app, target, recipe, useDng = true, appOnly = privateShot)
+                    }
                 }
-                mutable.update { it.filing(token) }
-                if (input == Input.JPEG) target.dng.delete()
-                id = SpCameraDevelop.submit(app, target, recipe, input == Input.RAW, privateShot)
                 // A failed recipe journal with a retained original is
                 // reported by the roll. Don't overwrite it with "not taken".
                 if (id == null) mutable.update { it.retained(token) }
@@ -161,6 +187,23 @@ internal object SpCameraIntake {
                 Diag.w("camera queue failed: ${failure.javaClass.simpleName}")
             } finally {
                 mutable.update { it.finish(token, id) }
+            }
+        }
+
+        private fun logSavedJpegBounds(file: File, dualRawSession: Boolean) {
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, opts)
+                val orient = runCatching {
+                    ExifInterface(file).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    )
+                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                Diag.i(
+                    "camera saved jpeg ${opts.outWidth}x${opts.outHeight} bytes=${file.length()} " +
+                        "orient=$orient dualRaw=$dualRawSession",
+                )
             }
         }
     }

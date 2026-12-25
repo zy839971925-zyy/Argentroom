@@ -52,11 +52,36 @@ class SpCameraCaptureResultTest {
     }
 
     @Test
-    fun callbackTimeoutWithoutAFinishedJpegFailsOnce() {
+    fun callbackTimeoutWithCompletedDngRetainsRawPrivatelyInsteadOfFailing() {
         val capture = SpCameraCaptureResult(expectsDng = true, useDng = true)
         assertNull(capture.saved(SavedImage.DNG))
-        assertEquals(Input.FAILED, capture.timeout())
+        assertEquals(Input.RETAIN_RAW_ONLY, capture.timeout())
         assertNull(capture.saved(SavedImage.JPEG))
         assertNull(capture.timeout())
+    }
+
+    @Test
+    fun jpegErrorWithCompletedDngSettlesImmediatelyToRetainRawOnlyInEitherOrder() {
+        val dngFirst = SpCameraCaptureResult(expectsDng = true, useDng = false)
+        assertNull(dngFirst.saved(SavedImage.DNG))
+        assertEquals(Input.RETAIN_RAW_ONLY, dngFirst.error())
+        assertNull(dngFirst.timeout())
+
+        val errorFirst = SpCameraCaptureResult(expectsDng = true, useDng = true)
+        assertNull(errorFirst.error())
+        assertEquals(Input.RETAIN_RAW_ONLY, errorFirst.saved(SavedImage.DNG))
+        assertNull(errorFirst.saved(SavedImage.JPEG))
+    }
+
+    @Test
+    fun dualErrorsOrEmptyTimeoutFailOnce() {
+        val bothFailed = SpCameraCaptureResult(expectsDng = true, useDng = true)
+        assertNull(bothFailed.error())
+        assertEquals(Input.FAILED, bothFailed.error())
+        assertNull(bothFailed.timeout())
+
+        val timedOutEmpty = SpCameraCaptureResult(expectsDng = true, useDng = true)
+        assertEquals(Input.FAILED, timedOutEmpty.timeout())
+        assertNull(timedOutEmpty.timeout())
     }
 }
