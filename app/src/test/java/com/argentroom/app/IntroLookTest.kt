@@ -212,7 +212,10 @@ class IntroLookTest {
         val frame = label("frame").fetchSemanticsNode().boundsInRoot
         val pages = label("pages").fetchSemanticsNode().boundsInRoot
         label("start_screen").performScrollTo().assertIsDisplayed()
-        text(R.string.start_screen_camera).performClick().assertIsSelected()
+        compose.onNode(
+            hasText(res.getString(R.string.start_screen_camera)) and
+                hasAnyAncestor(hasTestTag("first_light.start_screen")),
+        ).performClick().assertIsSelected()
         assertEquals(listOf(StartScreen.CAMERA), picked)
         assertEquals(frame, label("frame").fetchSemanticsNode().boundsInRoot)
         assertEquals(pages, label("pages").fetchSemanticsNode().boundsInRoot)
