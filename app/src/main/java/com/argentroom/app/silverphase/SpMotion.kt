@@ -200,14 +200,14 @@ internal fun Modifier.spPressFeedback(
     val down = pressed && enabled
     val p by animateFloatAsState(
         if (down) 1f else 0f,
-        if (glass && reduce) SpMotion.snap() else if (down) SpMotion.pressIn() else SpMotion.pressRelease(0.001f),
+        if (reduce) SpMotion.snap() else if (down) SpMotion.pressIn() else SpMotion.pressRelease(0.001f),
         label = "spPress",
     )
     graphicsLayer {
         val k = p
         val s = if (reduce) 1f else 1f - (1f - pressedScale) * k * if (glass) .62f else 1f
         scaleX = s; scaleY = s
-        val activeAlpha = if (glass) .82f else SpMotion.PRESS_ALPHA
+        val activeAlpha = if (glass) .82f else .86f
         alpha = 1f - (1f - activeAlpha) * k.coerceIn(0f, 1f)
     }
 }
@@ -258,7 +258,10 @@ internal fun Modifier.spPressable(
         this.liquidControl(src, enabled).then(feedback)
             .clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick)
     } else {
-        this.clickable(enabled = enabled, role = role, onClick = onClick)
+        val src = remember { MutableInteractionSource() }
+        this.clickable(interactionSource = src, indication = LocalIndication.current,
+            enabled = enabled, role = role, onClick = onClick)
+            .spPressFeedback(src, enabled, pressedScale)
     }
 }
 

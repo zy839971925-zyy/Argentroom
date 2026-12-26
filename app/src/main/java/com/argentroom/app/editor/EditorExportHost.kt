@@ -189,7 +189,7 @@ internal fun EditorExportSheetHost(
             it.matches(exportUi.options, exportUi.keepGps)
         }?.name
         val settings = AppSettings.from(ctx)
-        val globalFrame = settings.exportFrameSpec
+        val globalFrame = state.cameraOutputFrame ?: settings.exportFrameSpec
         val confirmation = rememberEditorExportConfirmation(
             owner = exportSourceIdentity,
             open = exportUi.sheetOpen,
@@ -200,7 +200,7 @@ internal fun EditorExportSheetHost(
                 val form = exportVm.current
                 val currentSettings = AppSettings.from(ctx)
                 EditorExportSelection(
-                    options = form.options.resolveFrameDefault(currentSettings.exportFrameSpec),
+                    options = form.options.resolveFrameDefault(state.cameraOutputFrame ?: currentSettings.exportFrameSpec),
                     keepGps = form.keepGps,
                     colorSpace = state.outputColorSpace,
                     cctf = state.savingCctfEncoding,
@@ -226,7 +226,10 @@ internal fun EditorExportSheetHost(
             },
             onDeletePreset = { name -> exportPresetVm.delete(name) },
             options = exportUi.options,
-            onOptionsChange = { exportVm.onAction(ExportAction.SetOptions(it)) },
+            onOptionsChange = { options ->
+                if (state.cameraOutputFrame != null && !options.useGlobalFrame) state.cameraOutputFrame = options.frameSpec
+                exportVm.onAction(ExportAction.SetOptions(options))
+            },
             colorSpace = state.outputColorSpace,
             onColorSpaceChange = { state.outputColorSpace = it },
             cctf = state.savingCctfEncoding,

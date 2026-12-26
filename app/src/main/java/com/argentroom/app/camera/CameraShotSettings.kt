@@ -22,19 +22,29 @@ internal data class CameraShotSettings(
     val keepGps: Boolean,
     val fastRender: Boolean,
     val fastNoise: Boolean,
+    val outputPreset: CameraOutputPreset? = null,
 ) {
     fun applyDefaults(state: ParamsState, availableProfiles: List<String>) {
         colourIntent.applyTo(state)
         state.outputColorSpace = colorSpace
-        if (defaultFilm.isNotBlank() && defaultFilm in availableProfiles) state.filmProfile = defaultFilm
+        if (defaultFilm.isNotBlank() && defaultFilm in availableProfiles) {
+            state.filmProfile = defaultFilm
+            state.scanFilm = defaultFilm == com.argentroom.app.look.NEW_PHOTO_DEFAULT_FILM
+        }
         if (defaultPrint.isNotBlank() && defaultPrint in availableProfiles) state.printProfile = defaultPrint
         if (SilverPrint.isMismatched(state.filmProfile, state.printProfile) &&
             SilverPrint.MULTIGRADE in availableProfiles
         ) state.printProfile = SilverPrint.MULTIGRADE
     }
 
+    fun withOutputPreset(preset: CameraOutputPreset?): CameraShotSettings =
+        if (preset == null) this else copy(frame = preset.outputFrame(), outputPreset = preset)
+
+    fun forShutter(seed: Int): CameraShotSettings =
+        if (outputPreset == null) this else copy(outputPreset = outputPreset.copy(frameSeed = seed))
+
     fun encode(): String = JSONObject().apply {
-        put("version", 1)
+        put("version", 2)
         put("film", defaultFilm)
         put("print", defaultPrint)
         put("intent", colourIntent.name)
@@ -45,6 +55,7 @@ internal data class CameraShotSettings(
         put("keepGps", keepGps)
         put("fastRender", fastRender)
         put("fastNoise", fastNoise)
+        put("outputPreset", outputPreset?.encode() ?: JSONObject.NULL)
     }.toString()
 
     companion object {
@@ -53,7 +64,13 @@ internal data class CameraShotSettings(
         fun decode(encoded: String): CameraShotSettings? = runCatching {
             require(encoded.length <= 16_384)
             val json = JSONObject(encoded)
-            require(json.getInt("version") == 1)
+            val version = json.getInt("version")
+            require(version in 1..2)
+            val outputPreset = if (version == 1) null else {
+                require(json.has("outputPreset"))
+                if (json.isNull("outputPreset")) null else
+                    CameraOutputPreset.decode(json.getJSONObject("outputPreset")) ?: return null
+            }
             val quality = json.getInt("quality")
             require(quality in 1..100)
             val intent = ColourIntent.valueOf(json.getString("intent"))
@@ -63,7 +80,8 @@ internal data class CameraShotSettings(
                 ColorSpace.valueOf(json.getString("space")), quality,
                 FrameSpec(FilmBorder.valueOf(json.getString("border")), FrameLook.fromJson(json.getJSONObject("frame"))),
                 json.getBoolean("keepGps"), json.getBoolean("fastRender"), json.getBoolean("fastNoise"),
-            )
+                outputPreset,
+            ).also { require(outputPreset == null || outputPreset.outputFrame() == it.frame) }
         }.getOrNull()
     }
 }

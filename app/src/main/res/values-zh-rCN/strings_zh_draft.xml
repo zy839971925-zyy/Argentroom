@@ -82,7 +82,7 @@
     <string name="screen_settings_draft_auto_off_note">已关闭：使用下方的尺寸。自动将从 %1$d px 开始。</string>
     <string name="screen_settings_update_view">查看新功能</string>
     <string name="screen_settings_auto_update">自动检查更新</string>
-    <string name="screen_settings_auto_update_note">每天最多一次，在打开应用时。只向 GitHub 查询最新版本，不会发送任何关于你或你的照片的信息。</string>
+    <string name="screen_settings_auto_update_note">每次冷启动查询一次 GitHub 正式版本，不发送照片与编辑记录。</string>
     <string name="update_dialog_title">%1$s 的新功能</string>
     <string name="update_dialog_current">你当前使用的是 %1$s。</string>
     <string name="update_no_notes">此版本没有更新说明。</string>

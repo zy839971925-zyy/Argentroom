@@ -58,10 +58,12 @@ internal object SpCameraIntake {
         val app = context.applicationContext
         // The roll can advance before the next UI frame after a fast handoff.
         if (SpCameraDevelop.shots.value.count { it.phase.inProgress } >= CAMERA_QUEUE_LIMIT) return false
-        val shutterRecipe = recipe.copy(shotSettings = recipe.shotSettings ?: AppSettings.from(app).cameraShotSettings())
+        val settings = recipe.shotSettings ?: AppSettings.from(app).cameraShotSettings()
         val previous = mutable.value
         val request = previous.issue() ?: return false
         if (!mutable.compareAndSet(previous, request)) return false
+        val shutterRecipe = recipe.copy(shotSettings =
+            settings.forShutter(kotlin.random.Random.nextInt(1, 1000000)))
         val time = System.currentTimeMillis()
         val raw = capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
         val token = request.serial

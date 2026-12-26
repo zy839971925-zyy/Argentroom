@@ -1,7 +1,7 @@
 <resources>
     <string name="github_update_heading">软件更新</string>
     <string name="github_update_size">GitHub 官方发行包 · %1$s</string>
-    <string name="github_update_privacy">打开应用时，最多每天向 GitHub 查询一次正式版本；不发送照片或编辑记录。默认关闭。</string>
+    <string name="github_update_privacy">每次冷启动在后台向 GitHub 查询一次正式版；取景和编辑不等待网络。默认开启，可关闭；不发送照片或编辑记录。</string>
     <string name="github_update_auto_download">非计费网络自动准备更新</string>
     <string name="github_update_auto_download_note">提前下载并验证官方安装包。最后一步始终由你在 Android 中确认。</string>
     <string name="github_update_ready">安装包已验证，可覆盖更新；照片和设置将保留。</string>
@@ -9,4 +9,7 @@
     <string name="github_update_install">安装已验证的更新</string>
     <string name="github_update_allow_source_note">Android 需要你允许此应用请求安装更新。你可以保持关闭，或使用官方发布页。允许后回到这里，再点安装即可。</string>
     <string name="github_update_source_settings">打开系统设置</string>
+    <string name="github_update_official_source">GitHub 官方发布</string>
+    <string name="github_update_notes_cached">这是先前读取的同版本更新日志，可能不是 GitHub 上最新编辑的内容。</string>
+    <string name="github_update_notes_unavailable">暂时未能读取更新日志。可在有网络时查看官方发布页或重新检查。</string>
 </resources>

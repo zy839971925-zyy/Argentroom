@@ -690,12 +690,18 @@ internal object SpCameraDevelop {
             if (newPrint != oldPrint) s.printProfile = newPrint
         }
         // Silverphase: a positive (slide) film is scanned directly, never printed.
-        if (SpCatalog.stock(context, film)?.isPositive == true) s.scanFilm = true
+        s.scanFilm = SpCatalog.stock(context, film)?.isPositive == true || film == com.argentroom.app.look.NEW_PHOTO_DEFAULT_FILM
         val method = recipe.metering.method
         s.autoExposure = method != null
         if (method != null) s.autoExposureMethod = method
         s.exposureCompensationEv = recipe.exposureEv.coerceIn(EV_MIN, EV_MAX)
         applyCameraDisplayLook(s, recipe.filmicLc)
+        // Both fallback decodes use the admitted shot's same choices, including the
+        // generated edge seed. The recipe's output frame is separate from engine pixels.
+        recipe.shotSettings?.let { snapshot ->
+            s.cameraOutputFrame = snapshot.frame
+            snapshot.outputPreset?.applyTo(s)
+        }
         return edit
     }
 

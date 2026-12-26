@@ -338,7 +338,7 @@ class AppSettings private constructor(
         if (previewMaxSizeAuto) autoPreviewEdges().previewEdge else previewMaxSize
 
     override var defaultFilmProfile: String
-        get() = store[KEY_FILM] ?: ""
+        get() = store[KEY_FILM]?.takeIf { it.isNotBlank() } ?: NEW_PHOTO_DEFAULT_FILM
         set(v) { store.edit { it[KEY_FILM] = v } }
 
     override var defaultPrintProfile: String
@@ -396,7 +396,7 @@ class AppSettings private constructor(
     internal fun cameraShotSettings(): CameraShotSettings {
         val prefs = store.data.value
         return CameraShotSettings(
-            defaultFilm = prefs[KEY_FILM].orEmpty(),
+            defaultFilm = prefs[KEY_FILM]?.takeIf { it.isNotBlank() } ?: NEW_PHOTO_DEFAULT_FILM,
             defaultPrint = prefs[KEY_PRINT].orEmpty(),
             colourIntent = ColourIntent.forNewEdit(prefs[KEY_COLOUR_INTENT]),
             colorSpace = runCatching { ColorSpace.valueOf(prefs[KEY_OUTPUT_CS] ?: ColorSpace.SRGB.name) }
@@ -427,8 +427,12 @@ class AppSettings private constructor(
         // The interactive preview always takes the Fast route (ParamsState.fastRender
         // defaults ON); Exact export governs full-resolution exports only (forAppExport).
         state.fastRender = true
-        if (defaultFilmProfile.isNotBlank() && defaultFilmProfile in availableProfiles) {
-            state.filmProfile = defaultFilmProfile
+        freshFilmId(defaultFilmProfile, availableProfiles)?.let { film ->
+            state.filmProfile = film
+            // A reversal stock is normally viewed as a direct positive; the saved
+            // print profile remains available if the photographer switches modes.
+            state.scanFilm = film == NEW_PHOTO_DEFAULT_FILM ||
+                com.argentroom.app.silverphase.SpCatalog.stock(appContext, film)?.isPositive == true
         }
         if (defaultPrintProfile.isNotBlank() && defaultPrintProfile in availableProfiles) {
             state.printProfile = defaultPrintProfile

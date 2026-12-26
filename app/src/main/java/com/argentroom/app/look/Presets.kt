@@ -154,7 +154,9 @@ object Presets {
             remove("cropSize")
             remove("straighten")
         }
-        fromJson(look, into)
+        look.optJSONObject("camera")?.remove("captureOutputFrame")
+        val captureFrame = into.cameraOutputFrame
+        try { fromJson(look, into) } finally { into.cameraOutputFrame = captureFrame }
     }
 
     /**
@@ -459,6 +461,12 @@ object Presets {
                 put("rolloff", s.sceneLatitudeRolloff.toDouble())
                 put("maxLift", s.sceneLatitudeMaxLift.toDouble())
             })
+            s.cameraOutputFrame?.let { outputFrame ->
+                put("captureOutputFrame", JSONObject().apply {
+                    put("style", outputFrame.style.name)
+                    put("look", outputFrame.look.toJson())
+                })
+            }
             put("filmEdge", JSONObject().apply {
                 val edge = s.filmEdge
                 put("active", edge.active)
@@ -679,6 +687,7 @@ object Presets {
     }
 
     private fun applyJson(o: JSONObject, s: ParamsState) {
+        if (o.has("filmProfile")) s.cameraOutputFrame = null
         s.filmProfile = o.optString("filmProfile", s.filmProfile)
         s.printProfile = o.optString("printProfile", s.printProfile)
         // A whole older recipe means standard development. A category-only
@@ -761,6 +770,11 @@ object Presets {
                 s.sceneLatitudeRolloff = sl.f("rolloff", s.sceneLatitudeRolloff)
                 s.sceneLatitudeMaxLift = sl.f("maxLift", s.sceneLatitudeMaxLift)
             }
+            if (c.has("captureOutputFrame")) {
+                val frame = c.getJSONObject("captureOutputFrame")
+                s.cameraOutputFrame = FrameSpec(FilmBorder.valueOf(frame.getString("style")),
+                    FrameLook.fromJson(frame.getJSONObject("look")))
+            }
             c.optJSONObject("filmEdge")?.let { json ->
                 val edge = s.filmEdge
                 s.filmEdge = edge.copy(
@@ -827,6 +841,7 @@ object Presets {
         // selected later. Section patches are overlays, not documents.
         if (o.has("filmProfile")) {
             val output = o.optJSONObject("output")
+            if (output?.has("scanFilm") != true) s.scanFilm = false
             if (output?.has("inputGamutCompress") != true) s.inputGamutCompress = InputGamutCompress.OFF
             if (output?.has("outputGamutCompress") != true) s.outputGamutCompress = OutputGamutCompress.LEGACY_CLIP
         }

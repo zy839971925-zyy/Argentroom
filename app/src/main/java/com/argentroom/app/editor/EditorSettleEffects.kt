@@ -60,7 +60,7 @@ internal fun EditorSettleEffects(
     // Presets.toJsonString already SERIALIZES them, so the recipe content was
     // right — but a grade-only edit never fired this effect, so it was not
     // persisted until some other change happened to save it along the way.
-    LaunchedEffect(snapshot.value, state.filmEdge, recipeKey, recipeReady, defaultsJson, rotation,
+    LaunchedEffect(snapshot.value, state.filmEdge, state.cameraOutputFrame, recipeKey, recipeReady, defaultsJson, rotation,
         recipeAccess,
         state.rawWhiteBalance, state.rawTemperature, state.rawTint,
         state.rawHotPixels, state.rawChromaNoise, state.straightenDegrees,

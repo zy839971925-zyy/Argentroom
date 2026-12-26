@@ -418,7 +418,7 @@ internal fun Shutter(
     }
     val travel by animateFloatAsState(
         when { reduceMotion -> 1f; down -> .925f; busy -> .97f; else -> 1f },
-        if (reduceMotion) tween(0) else SpMotion.easeOut(if (down) 80 else 170),
+        if (reduceMotion) tween(0) else if (down) SpMotion.pressIn() else SpMotion.pressRelease(.001f),
         label = "driveTravel",
     )
     Box(

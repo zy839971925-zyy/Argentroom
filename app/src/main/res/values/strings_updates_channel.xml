@@ -1,7 +1,7 @@
 <resources>
     <string name="github_update_heading">Software updates</string>
     <string name="github_update_size">Official GitHub release · %1$s</string>
-    <string name="github_update_privacy">When the app is open, ask GitHub for new releases at most daily. Photos and edits are never sent. Off by default.</string>
+    <string name="github_update_privacy">Check GitHub once in the background on each cold start, without delaying the camera or editor. On by default; you can turn it off. Photos and edits are never sent.</string>
     <string name="github_update_auto_download">Prepare updates on unmetered networks</string>
     <string name="github_update_auto_download_note">Download and verify the official APK in advance. Installation always requires your confirmation.</string>
     <string name="github_update_ready">Verified and ready to install. Your photos and settings stay in place.</string>
@@ -9,4 +9,7 @@
     <string name="github_update_install">Install verified update</string>
     <string name="github_update_allow_source_note">Android requires your permission for this app to request an update. You can leave it off or use the official release page. Return here and tap Install when ready.</string>
     <string name="github_update_source_settings">Android settings</string>
+    <string name="github_update_official_source">Official GitHub release</string>
+    <string name="github_update_notes_cached">Previously fetched notes for this version; they may not include later edits on GitHub.</string>
+    <string name="github_update_notes_unavailable">The release notes could not be loaded. Open the official release page or check again when connected.</string>
 </resources>

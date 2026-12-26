@@ -269,6 +269,8 @@ private fun SpCameraContent(
     // Session-only. Preserve the photographer's normal format across restarts.
     var quick by remember { mutableStateOf(false) }
     var exposureEv by remember { mutableFloatStateOf(0f) }
+    var outputPreset by remember { mutableStateOf(prefs.outputPreset) }
+    var presetOpen by remember { mutableStateOf(false) }
 
     // --- camera runtime ----------------------------------------------------------------------
     val previewView = remember(ctx) {
@@ -561,10 +563,10 @@ private fun SpCameraContent(
     }
     var inspecting by remember(proof?.id, session, resumed) { mutableStateOf(false) }
     val reviewing = inspecting && proof != null
-    val adjustable = !busy && !armed && !reviewing
+    val adjustable = !busy && !armed && !reviewing && !presetOpen
     val canShoot = cameraCanExpose(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
-        reviewing || issue || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
+        reviewing || presetOpen || issue || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
     )
     fun cancelTimer() {
         scheduled = null
@@ -574,6 +576,7 @@ private fun SpCameraContent(
         val capture = imageCapture ?: return
         if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
         val recipe = cameraSelection(filmId, metering, exposureEv, square, preset = filmicLc).copy(
+            shotSettings = AppSettings.from(app).cameraShotSettings().withOutputPreset(outputPreset),
             checkRawMeter = OnePlusRawMeter.eligible(
                 android.os.Build.BRAND, android.os.Build.MODEL, lens.exposure?.index,
                 exposureEv, metering.method, square,
@@ -628,8 +631,8 @@ private fun SpCameraContent(
             currentTake(destination)
         }
     }
-    BackHandler(enabled = reviewing || armed || filmsOpen) {
-        if (reviewing) inspecting = false else if (armed) cancelTimer() else filmsOpen = false
+    BackHandler(enabled = presetOpen || reviewing || armed || filmsOpen) {
+        if (presetOpen) presetOpen = false else if (reviewing) inspecting = false else if (armed) cancelTimer() else filmsOpen = false
     }
 
     val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
@@ -750,6 +753,14 @@ private fun SpCameraContent(
                         studioTouch.select()
                     },
                 )
+                SpCamButton(
+                    title = stringResource(R.string.camera_output_title), glyph = SpCamGlyph.OUTPUT,
+                    enabled = adjustable, rotation = controlRotation, selected = outputPreset != null,
+                ) {
+                    filmsOpen = false
+                    presetOpen = true
+                    studioTouch.select()
+                }
                 CameraTimerButton(timer, adjustable, controlRotation) {
                     timer = timer.next()
                     studioTouch.select()
@@ -905,6 +916,14 @@ private fun SpCameraContent(
             },
         )
 
+        if (presetOpen) {
+            CameraOutputDialog(outputPreset, onDismiss = { presetOpen = false }) { chosen ->
+                prefs.outputPreset = chosen
+                outputPreset = chosen
+                presetOpen = false
+                studioTouch.select()
+            }
+        }
         val picture = latest?.latent
         val eligible = spShowContact(drive, since, latest?.id, resumed, reduceMotion) &&
             latest?.phase != SpShotPhase.RETAIN_FAILED

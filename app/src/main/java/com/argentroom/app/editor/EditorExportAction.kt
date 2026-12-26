@@ -91,7 +91,7 @@ internal fun startEditorExport(
     val e = requireNotNull(engine) // established by the shared gate above
     val trace = EditorExportTrace(Diag::i) { SystemClock.elapsedRealtime() }
     val chosenOptions = exportVm.current.options
-    val exportOptions = chosenOptions.resolveFrameDefault(AppSettings.from(ctx).exportFrameSpec)
+    val exportOptions = chosenOptions.resolveFrameDefault(state.cameraOutputFrame ?: AppSettings.from(ctx).exportFrameSpec)
     val exportKeepGps = exportVm.current.keepGps
     // The next sheet opens with this preset (or with none, if the choices
     // no longer match one).

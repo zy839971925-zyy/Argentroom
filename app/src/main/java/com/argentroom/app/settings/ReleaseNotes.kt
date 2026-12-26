@@ -23,9 +23,9 @@ internal sealed interface NoteBlock {
 
 internal object ReleaseNotes {
     private val HEADING = Regex("""^#{1,6}\s+(.*)$""")
-    private val BULLET = Regex("""^(\s*)[-*+]\s+(.*)$""")
+    private val BULLET = Regex("""^(\s*)(?:[-*+]|[0-9]{1,4}[.)])\s+(.*)$""")
     private val RULE = Regex("""^\s*([-*_])(\s*\1){2,}\s*$""")
-    private val LINK = Regex("""\[([^\]]*)]\([^)]*\)""")
+    private val LINK = Regex("""!?\[([^\]]*)]\([^)]*\)""")
 
     fun parse(markdown: String): List<NoteBlock> {
         val blocks = mutableListOf<NoteBlock>()

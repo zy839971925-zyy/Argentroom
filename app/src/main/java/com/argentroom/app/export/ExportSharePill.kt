@@ -32,6 +32,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.spSwapTransition
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -158,6 +162,7 @@ internal fun ExportSharePill(
     fractions: StateFlow<Float> = ExportWorkRuntime.progress,
 ) {
     val motion = MaterialTheme.motionScheme
+    val reduce = LocalSpReduceMotion.current
     val scheme = MaterialTheme.colorScheme
     val exportInteraction = remember { MutableInteractionSource() }
     val shareInteraction = remember { MutableInteractionSource() }
@@ -165,16 +170,17 @@ internal fun ExportSharePill(
     val sharePressed by shareInteraction.collectIsPressedAsState()
     val shareWidth by animateDpAsState(
         when {
+            reduce -> SHARE_WIDTH
             sharePressed -> SHARE_WIDTH + 8.dp
             exportPressed -> SHARE_WIDTH - 4.dp
             else -> SHARE_WIDTH
         },
-        motion.fastSpatialSpec(),
+        if (reduce) snap() else motion.fastSpatialSpec(),
         label = "shareWidth",
     )
     val exportGrow by animateDpAsState(
-        if (exportPressed) 4.dp else 0.dp,
-        motion.fastSpatialSpec(),
+        if (exportPressed && !reduce) 4.dp else 0.dp,
+        if (reduce) snap() else motion.fastSpatialSpec(),
         label = "exportGrow",
     )
     val fraction = if (exporting) {
@@ -262,21 +268,27 @@ internal fun ExportSharePill(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        if (showCheck && !exporting) SpectraIcons.Check else SpectraIcons.Export,
-                        contentDescription = null,
+                    AnimatedContent(
+                        targetState = showCheck && !exporting,
                         modifier = Modifier.size(18.dp),
-                    )
-                    // The label keeps its width while the percentage shows, so the pill
-                    // never jumps as the export starts and ends. Icon-only: the fill alone.
+                        transitionSpec = {
+                            if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            else (scaleIn(SpMotion.pop(), initialScale = .72f) + fadeIn(SpMotion.easeOut(110)))
+                                togetherWith (scaleOut(SpMotion.easeOut(90), targetScale = .9f) + fadeOut(SpMotion.easeOut(90)))
+                        }, label = "exportSuccessGlyph",
+                    ) { check ->
+                        Icon(if (check) SpectraIcons.Check else SpectraIcons.Export,
+                            contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    // The invisible sizing label is not exposed to TalkBack. Only the
+                    // actual running/idle state transitions; numeric progress stays direct.
                     if (labelled) Box(contentAlignment = Alignment.Center) {
-                        Text(exportLabel, modifier = Modifier.alpha(if (exporting) 0f else 1f))
-                        if (exporting) {
-                            Text(
-                                percent.runningExportLabel(fraction),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
+                        Text(exportLabel, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+                        AnimatedContent(
+                            targetState = exporting to if (exporting) percent.runningExportLabel(fraction) else exportLabel,
+                            contentKey = { it.first }, transitionSpec = spSwapTransition(reduce),
+                            label = "exportActionState",
+                        ) { value -> Text(value.second, textAlign = TextAlign.Center) }
                     }
                 }
             }

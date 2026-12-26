@@ -29,6 +29,7 @@ internal enum class SpCamGlyph {
     METERING,      // camera.metering.center.weighted
     SUN,           // sun.max.fill
     LOCK,          // lock.fill
+    OUTPUT,        // film-edge output preset
 }
 
 @Composable
@@ -48,6 +49,16 @@ internal fun SpCamGlyphIcon(glyph: SpCamGlyph, color: Color, modifier: Modifier)
             if (fill) drawPath(bp, color) else drawPath(bp, color, style = stroke)
         }
         when (glyph) {
+            SpCamGlyph.OUTPUT -> {
+                drawRoundRect(color, p(2f, 3f), androidx.compose.ui.geometry.Size(16f * u, 14f * u),
+                    androidx.compose.ui.geometry.CornerRadius(2f * u), style = stroke)
+                drawRoundRect(color, p(6f, 6f), androidx.compose.ui.geometry.Size(8f * u, 8f * u),
+                    androidx.compose.ui.geometry.CornerRadius(1f * u), style = stroke)
+                for (y in listOf(6f, 10f, 14f)) {
+                    drawCircle(color, .7f * u, p(4f, y))
+                    drawCircle(color, .7f * u, p(16f, y))
+                }
+            }
             SpCamGlyph.BOLT -> bolt(fill = true)
             SpCamGlyph.BOLT_SLASH -> {
                 bolt(fill = false)

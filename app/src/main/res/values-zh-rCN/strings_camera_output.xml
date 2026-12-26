@@ -1,0 +1,16 @@
+<resources>
+  <string name="camera_output_title">出片预设</string>
+  <string name="camera_output_next_shot">下一次快门即生效</string>
+  <string name="camera_output_description">拍完直接按预设显影出片。取景器仍为实时原生预览，保留原片和可编辑配方。</string>
+  <string name="camera_output_format_note">胶片片边按真实片幅几何模拟，这不是传感器裁切或输出画幅比例开关。</string>
+  <string name="camera_output_stamp_title">日期与拍摄参数</string>
+  <string name="camera_output_both">日期及参数</string>
+  <string name="camera_output_pano_note">此类宽幅胶片边当前不支持原生日期背。</string>
+  <string name="camera_output_rebate_note">按实际拍摄时间及可读取的 EXIF，在胶片边或照片上印字；缺失数据不编造。</string>
+  <string name="camera_output_footer_note">关闭胶片边时，拍摄参数使用白底相纸，日期仍可印在照片内；缺失参数不编造。</string>
+  <string name="camera_output_glow_title">光晕与漏光</string>
+  <string name="camera_output_override_halo">自定义胶片光晕强度</string>
+  <string name="camera_output_headroom">800T 高光红晕 EV</string>
+  <string name="camera_output_inherit">改用应用默认出片设置</string>
+  <string name="camera_output_apply">应用至后续拍摄</string>
+</resources>

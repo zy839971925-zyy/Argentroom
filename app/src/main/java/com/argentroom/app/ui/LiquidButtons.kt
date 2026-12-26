@@ -1,6 +1,8 @@
 /* Argentroom — native actions inside the Liquid Glass presentation. SPDX-License-Identifier: GPL-3.0-only */
 package com.argentroom.app.ui
 
+import com.argentroom.app.silverphase.spPressFeedback
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -39,8 +41,10 @@ internal fun StudioIconAction(
     if (!LocalStudioChrome.current.glass) {
         IconButton(
             onClick = onClick, modifier = modifier.liquidControl(input, enabled), enabled = enabled,
-            interactionSource = input, content = content,
-        )
+            interactionSource = input,
+        ) {
+            Box(Modifier.spPressFeedback(input, enabled, .91f), contentAlignment = Alignment.Center) { content() }
+        }
         return
     }
     Box(
@@ -67,9 +71,9 @@ internal fun StudioButton(
     val input = remember { MutableInteractionSource() }
     if (!LocalStudioChrome.current.glass) {
         if (primary) {
-            Button(onClick, modifier.liquidControl(input, enabled), enabled = enabled, shape = shape, contentPadding = contentPadding, interactionSource = input, content = content)
+            Button(onClick, modifier.liquidControl(input, enabled).spPressFeedback(input, enabled, .965f), enabled = enabled, shape = shape, contentPadding = contentPadding, interactionSource = input, content = content)
         } else {
-            FilledTonalButton(onClick, modifier.liquidControl(input, enabled), enabled = enabled, shape = shape, contentPadding = contentPadding, interactionSource = input, content = content)
+            FilledTonalButton(onClick, modifier.liquidControl(input, enabled).spPressFeedback(input, enabled, .965f), enabled = enabled, shape = shape, contentPadding = contentPadding, interactionSource = input, content = content)
         }
         return
     }
@@ -103,7 +107,7 @@ internal fun StudioQuietButton(
 ) {
     val input = remember { MutableInteractionSource() }
     if (!LocalStudioChrome.current.glass) {
-        TextButton(onClick = onClick, modifier = modifier.liquidControl(input, enabled), enabled = enabled, interactionSource = input, content = content)
+        TextButton(onClick = onClick, modifier = modifier.liquidControl(input, enabled).spPressFeedback(input, enabled, .975f), enabled = enabled, interactionSource = input, content = content)
     } else {
         StudioButton(
             onClick = onClick,

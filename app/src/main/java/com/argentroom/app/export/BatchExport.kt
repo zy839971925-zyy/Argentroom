@@ -376,7 +376,9 @@ private suspend fun exportBatchPhoto(
     ).also { ColorManagement.requireIccBytes(app, it) }
     val cctf = descriptor.engineCctfEncoding ?: false
     val longEdge = options.targetLongEdge()
-    val border = options.effectiveFrame(engineFilmEdge = state.filmEdge.active)
+    val border = (if (options.useGlobalFrame && state.cameraOutputFrame != null)
+        options.resolveFrameDefault(requireNotNull(state.cameraOutputFrame)) else options)
+        .effectiveFrame(engineFilmEdge = state.filmEdge.active)
     val sharpen = options.effectiveSharpen()
     val baseName = batchExportBaseName(
         options.customName,

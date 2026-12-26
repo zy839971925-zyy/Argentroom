@@ -70,7 +70,11 @@ internal interface UpdatePrefs {
     var lastAttemptMillis: Long
     var skippedTag: String?
     var prepared: PreparedRelease?
+    // Only material from a validated official release; no URL, credentials, or photo data.
+    var savedNotes: SavedReleaseNotes?
 }
+
+internal data class SavedReleaseNotes(val tag: String, val notes: String)
 
 internal interface UpdateBackend {
     fun currentVersion(): String?
@@ -89,12 +93,9 @@ internal interface UpdateBackend {
 }
 
 internal object UpdateCheckPolicy {
-    const val AUTO_INTERVAL_MS = 24L * 60 * 60 * 1000
     const val RETRY_MS = 30L * 60 * 1000
     fun due(now: Long, last: Long, interval: Long) =
         last <= 0L || now < last || now - last >= interval
-    fun autoCheckDue(enabled: Boolean, nowMillis: Long, lastMillis: Long): Boolean =
-        enabled && due(nowMillis, lastMillis, AUTO_INTERVAL_MS)
 }
 
 internal class UpdateController(
@@ -102,7 +103,8 @@ internal class UpdateController(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow(UpdateUiState(enabled = backend.canSelfUpdate(),
-        currentVersion = backend.currentVersion(), autoCheck = prefs.autoCheck, autoDownload = prefs.autoDownload))
+        currentVersion = backend.currentVersion(), autoCheck = backend.canSelfUpdate() && prefs.autoCheck,
+        autoDownload = backend.canSelfUpdate() && prefs.autoDownload))
     val state = _state.asStateFlow()
     private var latest: UpdateInfo? = null
     private var stage: UpdateStage = UpdateStage.Offer
@@ -112,6 +114,9 @@ internal class UpdateController(
     private var automaticCheck = false
     private var manualRequested = false
     private var restoreAttempted = false
+    // Controller lives in its activity ViewModel: resuming after permission, a picker,
+    // rotation or camera navigation cannot trigger redundant cold-start queries.
+    private var launchCheckAttempted = false
     @Volatile private var epoch = 0L
     private var cleanup: Job? = null
     private var lastPrepareAttempt = 0L
@@ -144,7 +149,10 @@ internal class UpdateController(
                         (if (latest == null) UpdateStatus.IDLE else UpdateStatus.AVAILABLE) else it.status) }
                 }
                 syncPrefs()
-                if (action.enabled) check(manual = false)
+                if (action.enabled) {
+                    launchCheckAttempted = false
+                    check(manual = false)
+                }
             }
             is UpdateAction.SetAutoDownload -> {
                 prefs.autoDownload = action.enabled && prefs.autoCheck
@@ -153,7 +161,7 @@ internal class UpdateController(
                 if (prefs.autoDownload) maybePrepare(force = true)
             }
             UpdateAction.ShowOffer -> latest?.let { info ->
-                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, info.apk != null)) }
+                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, info.isNewer && info.apk != null)) }
             }
             UpdateAction.NoticeShown -> _state.update { it.copy(notice = null) }
             UpdateAction.Install -> if (_state.value.offer != null && stage != UpdateStage.Installing) transfer(user = true)
@@ -185,10 +193,9 @@ internal class UpdateController(
         }
         val current = _state.value.currentVersion ?: return
         val now = clock()
-        val shouldFetch = manual || (_state.value.offer == null && prefs.autoCheck &&
-            UpdateCheckPolicy.autoCheckDue(true, now, prefs.lastAutoCheckMillis) &&
-            UpdateCheckPolicy.due(now, prefs.lastAttemptMillis, UpdateCheckPolicy.RETRY_MS))
+        val shouldFetch = manual || (_state.value.offer == null && prefs.autoCheck && !launchCheckAttempted)
         if (!shouldFetch && restoreAttempted) { maybePrepare(); return }
+        if (shouldFetch) launchCheckAttempted = true
         automaticCheck = !manual
         manualRequested = manual
         checkJob = scope.launch {
@@ -200,28 +207,50 @@ internal class UpdateController(
                 // Restore from app-private storage only. Never fetch bytes merely to rebuild UI.
                 if (info != null && info.latestTag != prefs.skippedTag && info.apk != null &&
                     backend.cached(info.latestTag, info.apk) != null) {
-                    remember(info)
+                    remember(withCachedNotes(info.copy(notesAvailable = false, completeMetadata = false, cachedAssetOnly = true)))
                     setStage(UpdateStage.Ready)
                     if (prefs.autoCheck) _state.update { it.copy(notice = info.latestTag) }
-                } else if (saved != null) { clearFiles(); cleanup?.join() }
+                } else {
+                    if (saved != null) { clearFiles(); cleanup?.join() }
+                    val notes = prefs.savedNotes
+                    if (notes != null && AppUpdater.validTag(notes.tag) &&
+                        (notes.tag.removePrefix("v") == current.removePrefix("v") || AppUpdater.isNewer(current, notes.tag))) {
+                        remember(UpdateInfo(notes.tag, current, AppUpdater.releasePageUrl(notes.tag),
+                            AppUpdater.isNewer(current, notes.tag), notes.notes,
+                            notesCached = true, completeMetadata = false))
+                    }
+                }
             }
             if (!shouldFetch) { maybePrepare(); return@launch }
             if (!manual) prefs.lastAttemptMillis = now
             _state.update { it.copy(status = UpdateStatus.CHECKING) }
-            val info = backend.fetchLatest(current)
+            val fetched = backend.fetchLatest(current)
             val showManual = manual || manualRequested
             manualRequested = false
-            if (info == null) {
-                _state.update { it.copy(status = if (latest != null) UpdateStatus.AVAILABLE
+            if (fetched == null) {
+                _state.update { it.copy(status = if (latest?.isNewer == true) UpdateStatus.AVAILABLE
                     else if (showManual) UpdateStatus.FAILED else UpdateStatus.IDLE) }
-                if (showManual && latest != null) onAction(UpdateAction.ShowOffer)
+                if (showManual && latest?.isNewer == true) onAction(UpdateAction.ShowOffer)
                 return@launch
             }
             prefs.lastAutoCheckMillis = now
+            if (fetched.notesAvailable) prefs.savedNotes = SavedReleaseNotes(fetched.latestTag, fetched.notes)
+            var info = withCachedNotes(fetched)
+            // A partial web fallback must not discard an already downloaded, verified
+            // package of the SAME release. It can only keep that private cached package,
+            // never authorize a fresh transfer without fresh size+digest metadata.
+            if (!info.completeMetadata && info.apk == null && info.isNewer &&
+                stage == UpdateStage.Ready && latest?.latestTag == info.latestTag &&
+                prefs.prepared?.tag == info.latestTag) {
+                val previous = latest?.apk
+                if (previous != null && backend.cached(info.latestTag, previous) != null)
+                    info = info.copy(apk = previous, cachedAssetOnly = true)
+            }
             if (!info.isNewer) {
-                latest = null; setStage(UpdateStage.Offer); clearFiles()
-                _state.update { it.copy(status = UpdateStatus.UP_TO_DATE, offer = null,
-                    latestTag = info.latestTag, notice = null) }
+                setStage(UpdateStage.Offer)
+                if (prefs.prepared != null) clearFiles()
+                remember(info)
+                _state.update { it.copy(status = UpdateStatus.UP_TO_DATE, offer = null, notice = null) }
                 return@launch
             }
             if (latest?.latestTag != info.latestTag || latest?.apk != info.apk) {
@@ -235,13 +264,21 @@ internal class UpdateController(
             }
         }
     }
+    private fun withCachedNotes(info: UpdateInfo): UpdateInfo {
+        val stored = prefs.savedNotes
+        return if (!info.notesAvailable && stored?.tag == info.latestTag)
+            info.copy(notes = stored.notes, notesAvailable = true, notesCached = true)
+        else info
+    }
     private fun remember(info: UpdateInfo) {
         latest = info
-        _state.update { it.copy(status = UpdateStatus.AVAILABLE, latestTag = info.latestTag,
-            offer = it.offer?.let { UpdateOffer(info, stage, info.apk != null) }) }
+        _state.update { it.copy(
+            status = if (info.isNewer) UpdateStatus.AVAILABLE else UpdateStatus.UP_TO_DATE,
+            latestTag = info.latestTag,
+            offer = it.offer?.let { UpdateOffer(info, stage, info.isNewer && info.apk != null) }) }
     }
     private fun maybePrepare(force: Boolean = false) {
-        if (!prefs.autoCheck || !prefs.autoDownload || latest?.latestTag == prefs.skippedTag ||
+        if (!prefs.autoCheck || !prefs.autoDownload || latest?.isNewer != true || latest?.latestTag == prefs.skippedTag ||
             stage != UpdateStage.Offer || _state.value.offer != null) return
         val now = clock()
         if (!force && !UpdateCheckPolicy.due(now, lastPrepareAttempt, UpdateCheckPolicy.RETRY_MS)) return
@@ -250,7 +287,7 @@ internal class UpdateController(
         transfer(user = false)
     }
     private fun transfer(user: Boolean) {
-        val info = latest ?: return
+        val info = latest?.takeIf { it.isNewer } ?: return
         val asset = info.apk ?: return
         if (!UpdateDownloadPolicy.isAllowedStart(asset, info.latestTag)) return
         if (transfer?.isActive == true || stage == UpdateStage.Installing) return
@@ -261,6 +298,12 @@ internal class UpdateController(
             cleanup?.join()
             var file = backend.cached(info.latestTag, asset)
             if (file == null) {
+                // The only retained asset without fresh verification metadata was restored
+                // from a prepared private file. If that file disappeared, check again.
+                if (info.cachedAssetOnly) {
+                    setStage(UpdateStage.Failed(UpdateProblem.DOWNLOAD_FAILED))
+                    return@launch
+                }
                 setStage(UpdateStage.Downloading(0f))
                 val result = backend.download(info.latestTag, asset, unmetered = !user) { bytes ->
                     // Runs on I/O; snapshots are atomic and old/cancelled callbacks cannot alter a new job.

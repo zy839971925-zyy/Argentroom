@@ -1,8 +1,9 @@
 # Argentroom / darkroom refinement development notes
 
-This is an independent, unmerged development line based on main
-`fca8a86f9ee648bc48c3f09e494e953792422b40` (v1.4.3 / 42). It does not
-change the released APK, signing, version, or any film/paper asset.
+This development line is based on main
+`fca8a86f9ee648bc48c3f09e494e953792422b40` (v1.4.3 / 42), prepared
+for v1.4.4 / 43. Existing released APKs, the original signing identity,
+and film/paper assets remain unchanged.
 
 **中文摘要：** 本开发分支重做 Material 3 图库底栏和文件导入动线，
 增加显影测光选项、简洁模式黑色色阶和显式深暗部恢复，
@@ -193,3 +194,74 @@ assuming native Compose code attains that rate. The new Android host
 regression cases cover compact navigation, target separation, tabs,
 shutter snapshot, malformed recovery and thermal cadence; compilation and
 successful execution are separate from authoring a test.
+
+## Update channel and motion follow-up
+
+- The marked official GitHub distribution checks in the background once per
+  cold controller lifetime, rather than once per day or on every resume.
+  Explicit prior opt-out is retained; auto-download is still opt-in and
+  constrained to a validated unmetered network. Offline and Play channels do
+  not gain permissions. A current release can be opened to read notes.
+- The primary official REST response reports the release body and asset SHA.
+  The inspected v1.4.3 JSON contains both Chinese and English notes, one APK
+  (47,713,343 bytes) and SHA-256
+  `876ef898140a230f90fe41ec8a5fe25cf223543234c0024ec38ff1e8259337ae`.
+  Current GitHub Atom output contains matching rendered Chinese/English body;
+  its official expanded-assets fragment repeats the same SHA in that APK's
+  row. The bounded fallback uses only the canonical stable tag, exact matching
+  body and digest, and a confirmed exact HTTPS asset length. It never trusts
+  a third-party mirror or executes HTML. The notes cache cannot choose another
+  version or download. A validated private APK is rehashed and reverified
+  before user-confirmed Android installation. On the development host, an
+  actual canonical APK HEAD returned 302 to the allowlisted GitHub asset host,
+  then 200 with the same exact 47,713,343-byte length; the website latest route
+  also experienced a timeout. Reachability without VPN is not guaranteed on
+  networks that restrict GitHub.
+- The updater/parser/controller/download-policy/signature-fact unit suite was
+  compiled with Kotlin 2.4.21 and executed on the Linux JVM: 43 tests passed.
+  The test harness stubs only unused Android-context boundaries and the
+  controller fake backend; this is not an Android package manager or install test.
+- The floating home dock is preserved. Reuse the native state/gesture owners:
+  shared MD3 buttons and row feedback, responsive photo grid/menu actions,
+  spring shutter return, value-pill contact and a pressure-responsive track,
+  transitions for discrete settings/update labels and export success/control
+  states, a one-shot update notice entrance. Live slider values and percent
+  counters are not artificially delayed or used to animate every text update;
+  export progress comes from genuine worker events. Reduced motion disables
+  spatial movement in the new controls. No web runtime, full-scene sampling,
+  perpetual idle animation or new camera/renderer IO dependency.
+- README adds four owner-provided REDMI K80 Ultra photographs captured in
+  Argentroom. Public WebP copies preserve composition and apparent colour,
+  with 1440px maximum dimension and no inherited personal metadata.
+
+## Camera output preset
+
+The camera's new film-edge button opens a draft-only configuration; the
+finder stays live and no render or sensor rebind runs while adjusting it.
+Apply persists the camera's independent settings, or restore the existing
+app export defaults. The native ten-format rebate library is used (not a
+fake filter overlay or sensor-ratio switch). Border fog, leaks, halation
+strength and 800T headroom are real existing renderer controls. Native
+date/data/both modes respect the supported gate geometry; wide panoramic
+rebates lack the native date back, while no rebate can use the existing
+white EXIF proof footer and independent in-frame date. Metadata is read
+from the real same-shot source; missing fields are not invented.
+
+Every admitted shutter uses an immutable, versioned output preset and one
+frame seed. The same values survive queued RAW/JPEG fallback and recovery.
+The native film edge and halation remain editable in the original recipe;
+the per-negative post-render frame default is included in the recipe
+payload, kept when switching sources, ignored when pasting a look, and
+overridden by an explicit editor frame choice. The old snapshot schema
+still decodes, and a malformed new snapshot fails closed to private recovery.
+Camera preset persistence, per-shutter differentiation, date-mode support,
+recipe round-trip and prior-snapshot compatibility have focused regression
+cases; a focused Kotlin JVM harness compiled the actual CameraOutputPreset and CameraShotSettings sources with inert UI state boundaries and passed ten-format two-shutter round trips, field mapping, footer, unsupported wide-date and v1 snapshot checks. The full Android recipe, preference UI and real camera verification are separate.
+
+New photographs and the initial camera roll now select the actual
+`fujifilm_velvia_100` profile when no personal preference is set. The
+upstream catalogue identifies it as a positive material; its starting
+output is direct positive scan. User-chosen defaults, saved camera film,
+old confirmed recipes, other stock curves, and the legacy serialized
+ParamsState baseline are not rewritten. The old preset decoder still
+defaults missing legacy scan flags to the former print behavior.

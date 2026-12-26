@@ -40,6 +40,7 @@ internal suspend fun CoroutineScope.runRecipeRestore(
     recipeAccessState: MutableState<EditorRecipeAccess>,
     statusState: MutableState<String>,
     offerPreviousEdit: suspend () -> Unit = {},
+    onCameraFrameRestored: (FrameSpec) -> Unit = {},
 ) {
     val snackbarHost = screen.snackbarHost
     val hasRecipeState = screen.hasRecipeState
@@ -107,6 +108,7 @@ internal suspend fun CoroutineScope.runRecipeRestore(
             hasRecipe = true
             if (!preserveSessionCursor) {
                 Presets.decode(restored.document.params, state)
+                state.cameraOutputFrame?.let(onCameraFrameRestored)
                 rotation = SourceRotation.fromDegrees(restored.document.manualRotationDeg)
                 previewTick++
                 snackbarHost.currentSnackbarData?.dismiss()

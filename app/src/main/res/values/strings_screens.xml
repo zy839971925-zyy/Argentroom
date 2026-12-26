@@ -200,14 +200,14 @@
     <string name="screen_settings_keep_gps_note">Off: strip GPS from exports (recommended). Other EXIF (camera, exposure, date) is always kept.</string>
     <string name="screen_settings_updates_heading">Updates &amp; diagnostics</string>
     <string name="screen_settings_checking">Checking…</string>
-    <string name="screen_settings_update_check_failed">Couldn\'t check (no connection?).</string>
+    <string name="screen_settings_update_check_failed">Couldn\'t reach GitHub. Try again on a different connection.</string>
     <string name="screen_settings_update_available_tag">Update available: %1$s</string>
     <string name="screen_settings_up_to_date">Up to date (%1$s).</string>
     <string name="screen_settings_check_updates">Check for updates</string>
     <string name="screen_settings_diagnostics_logs">Diagnostics &amp; logs</string>
     <string name="screen_settings_update_view">See what\'s new</string>
     <string name="screen_settings_auto_update">Check for updates automatically</string>
-    <string name="screen_settings_auto_update_note">At most once a day, when the app opens. Asks GitHub for the latest release; nothing about you or your photos is sent.</string>
+    <string name="screen_settings_auto_update_note">Check GitHub once per cold start. Photos and edits are never sent.</string>
     <string name="update_dialog_title">What\'s new in %1$s</string>
     <string name="update_dialog_current">You\'re on %1$s.</string>
     <string name="update_no_notes">This release has no notes.</string>
