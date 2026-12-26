@@ -487,7 +487,7 @@ internal fun LibraryFolderAndAlbums(
                             .onSizeChanged { size ->
                                 homeDockHeight = with(density) { size.height.toDp() }
                             }
-                            .padding(horizontal = 12.dp, bottom = 10.dp),
+                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         LibraryHomeBar(tab, onTab, onOpenCamera)
