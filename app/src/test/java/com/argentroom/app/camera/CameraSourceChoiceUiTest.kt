@@ -33,6 +33,8 @@ class CameraSourceChoiceUiTest {
     @get:Rule(order = 1) val compose = createComposeRule()
     private val choices = mutableListOf<Boolean>()
     private var raw by mutableStateOf<Boolean?>(true)
+    private var quick by mutableStateOf(false)
+    private var monitor by mutableStateOf(false)
     private var atUnity by mutableStateOf(true)
     private var enabled by mutableStateOf(true)
     private var grid by mutableStateOf(GridMode.THIRDS)
@@ -61,10 +63,31 @@ class CameraSourceChoiceUiTest {
                     CompositionMenu(grid, level, enabled, 0f, { grid = it }, { level = it }, raw, {
                         choices += it
                         raw = it
-                    }, atUnity)
+                        quick = false
+                    }, atUnity, quick = quick, onQuick = { quick = !quick },
+                        monitor = monitor, onMonitor = { monitor = !monitor })
                 }
             }
         }
+    }
+
+    @Test fun quickJpegAndMeterAreIndependentAndDoNotReplaceTheSavedFormat() {
+        mount()
+        gate().performClick()
+        text(R.string.cam_quick).assertIsNotSelected().performClick()
+        gate().assert(hasStateDescription(label(R.string.cam_quick))).performClick()
+        text(R.string.spcam_prefer_raw).assertIsNotSelected()
+        text(R.string.camera_source_jpeg).assertIsNotSelected()
+        text(R.string.cam_quick).assertIsSelected()
+        text(R.string.cam_meter_toggle).performScrollTo().performClick()
+        compose.runOnIdle {
+            assertTrue(monitor && quick && raw == true)
+            assertTrue(choices.isEmpty())
+        }
+        gate().performClick()
+        text(R.string.spcam_prefer_raw).performScrollTo().performClick()
+        gate().assert(hasStateDescription(label(R.string.spcam_prefer_raw)))
+        compose.runOnIdle { assertTrue(monitor && !quick) }
     }
 
     @Test fun aDifferentCropUpdatesTheExpectedSourceButDoesNotRewriteThePreference() {
