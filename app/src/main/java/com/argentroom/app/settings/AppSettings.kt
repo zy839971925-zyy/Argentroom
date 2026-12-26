@@ -14,6 +14,7 @@
 package com.argentroom.app.settings
 
 import com.argentroom.app.R
+import com.argentroom.app.camera.CameraShotSettings
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
@@ -389,6 +390,28 @@ class AppSettings private constructor(
 
     /** Waits up to [timeoutMs] for queued writes to reach disk; see [SettingsDataStore.flush]. */
     fun flush(timeoutMs: Long): Boolean = store.flush(timeoutMs)
+
+    /** Read one immutable Preferences revision so a queued camera capture never gets half
+     * of a later frame/colour change, or a more permissive location policy mid-development. */
+    internal fun cameraShotSettings(): CameraShotSettings {
+        val prefs = store.data.value
+        return CameraShotSettings(
+            defaultFilm = prefs[KEY_FILM].orEmpty(),
+            defaultPrint = prefs[KEY_PRINT].orEmpty(),
+            colourIntent = ColourIntent.forNewEdit(prefs[KEY_COLOUR_INTENT]),
+            colorSpace = runCatching { ColorSpace.valueOf(prefs[KEY_OUTPUT_CS] ?: ColorSpace.SRGB.name) }
+                .getOrDefault(ColorSpace.SRGB),
+            quality = (prefs[KEY_EXPORT_Q] ?: 95).coerceIn(1, 100),
+            frame = FrameSpec(
+                FilmBorder.parse(prefs[KEY_EXPORT_BORDER]),
+                runCatching { FrameLook.fromJson(prefs[KEY_EXPORT_FRAME]?.let(::JSONObject)) }
+                    .getOrDefault(FrameLook()),
+            ),
+            keepGps = prefs[KEY_EXPORT_KEEP_GPS] ?: false,
+            fastRender = !exactExportOrDefault(prefs[KEY_EXACT_EXPORT]),
+            fastNoise = prefs[KEY_FAST_EXPORT_NOISE] ?: true,
+        )
+    }
 
     /**
      * Seed a freshly constructed [state] with the saved app defaults. Profile defaults

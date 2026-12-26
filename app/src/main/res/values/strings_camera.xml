@@ -12,13 +12,13 @@
     <string name="spcam_flash_off">Off</string>
     <string name="spcam_flash_auto">Auto</string>
     <string name="spcam_flash_on">On</string>
-    <string name="spcam_metering">Metering Mode</string>
+    <string name="spcam_metering">Develop metering</string>
     <string name="spcam_metering_center_weighted">Center weighted</string>
     <string name="spcam_metering_matrix">Matrix</string>
     <string name="spcam_metering_highlight">Highlight weighted</string>
     <string name="spcam_metering_average">Average</string>
     <string name="spcam_metering_off">Film auto exposure off</string>
-    <string name="spcam_metering_note">The film engine meters the shot when it develops. Off keeps the camera\'s own exposure.</string>
+    <string name="spcam_metering_note">The live viewfinder uses the camera\'s own exposure. Develop metering is a separate film-engine calculation. Off skips only the film auto exposure; the film look and your manual compensation still apply.</string>
     <string name="spcam_composition">Composition aids</string>
     <string name="spcam_grid_off">No grid</string>
     <string name="spcam_grid_thirds">Rule of thirds</string>

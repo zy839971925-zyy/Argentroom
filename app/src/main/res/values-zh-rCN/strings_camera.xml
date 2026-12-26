@@ -11,13 +11,13 @@
     <string name="spcam_flash_off">关闭</string>
     <string name="spcam_flash_auto">自动</string>
     <string name="spcam_flash_on">开启</string>
-    <string name="spcam_metering">测光模式</string>
+    <string name="spcam_metering">显影测光</string>
     <string name="spcam_metering_center_weighted">中央加权</string>
     <string name="spcam_metering_matrix">矩阵测光</string>
     <string name="spcam_metering_highlight">高光加权</string>
     <string name="spcam_metering_average">平均测光</string>
     <string name="spcam_metering_off">关闭胶片自动测光</string>
-    <string name="spcam_metering_note">显影时由胶片引擎测光；关闭后保留相机自身的曝光。</string>
+    <string name="spcam_metering_note">取景画面使用相机自身曝光，显影测光则由胶片引擎独立计算。关闭仅停用胶片自动曝光，胶片风格与手动显影曝光补偿仍会生效。</string>
     <string name="spcam_composition">构图辅助</string>
     <string name="spcam_grid_off">无网格</string>
     <string name="spcam_grid_thirds">三分网格</string>

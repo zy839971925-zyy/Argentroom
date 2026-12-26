@@ -26,6 +26,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
         val square: Boolean = false,
         val filmicLc: Boolean = false,
         val checkRawMeter: Boolean = false,
+        val shotSettings: CameraShotSettings? = null,
     )
 
     private val staging = File(directory, STAGING)
@@ -53,7 +54,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     fun enqueue(request: Request) {
         val properties = Properties().apply {
-            setProperty("version", JOURNAL_VERSION.toString())
+            setProperty("version", if (request.shotSettings == null) "3" else JOURNAL_VERSION.toString())
             setProperty("film", request.film)
             setProperty("metering", request.metering)
             setProperty("exposureEv", request.exposureEv.toString())
@@ -62,6 +63,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             if (request.square) setProperty("square", "true")
             if (request.checkRawMeter) setProperty("checkRawMeter", "true")
             if (request.filmicLc) setProperty("displayLook", com.argentroom.app.look.FilmicLcStandard.ID)
+            request.shotSettings?.let { setProperty("shotSettings", it.encode()) }
         }
         try {
             temporary.outputStream().use {
@@ -85,14 +87,18 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
         // A truncated Properties stream can still parse. Never infer permission
         // to publish from an unknown version or incomplete request.
         val version = properties.getProperty("version")?.toIntOrNull()
-        if (version != 2 && version != JOURNAL_VERSION) return null
+        if (version != 2 && version != 3 && version != JOURNAL_VERSION) return null
         if (properties.getProperty("film").isNullOrBlank() ||
             properties.getProperty("metering").isNullOrBlank() ||
             properties.getProperty("exposureEv")?.toFloatOrNull()?.isFinite() != true ||
             properties.getProperty("useDng")?.toBooleanStrictOrNull() == null ||
-            (version == JOURNAL_VERSION && properties.getProperty("appOnly")?.toBooleanStrictOrNull() == null) ||
+            (version != 2 && properties.getProperty("appOnly")?.toBooleanStrictOrNull() == null) ||
             (properties.containsKey("appOnly") && properties.getProperty("appOnly").toBooleanStrictOrNull() == null)
         ) return null
+        val snapshot = if (version == JOURNAL_VERSION) {
+            val encoded = properties.getProperty("shotSettings") ?: return null
+            CameraShotSettings.decode(encoded) ?: return null
+        } else null
         Request(
             film = properties.getProperty("film").orEmpty(),
             metering = properties.getProperty("metering").orEmpty(),
@@ -102,6 +108,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             square = properties.getProperty("square") == "true",
             checkRawMeter = properties.getProperty("checkRawMeter") == "true",
             filmicLc = properties.getProperty("displayLook") == com.argentroom.app.look.FilmicLcStandard.ID,
+            shotSettings = snapshot,
         )
     }.getOrNull()
 
@@ -165,7 +172,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     companion object {
         private const val STAGING = "staging"
-        private const val JOURNAL_VERSION = 3
+        private const val JOURNAL_VERSION = 4
 
         /** Private originals only. Never expose a journal, an in-flight capture or a zero-byte file. */
         fun retainedOriginals(directory: File, prefix: String): List<File> {

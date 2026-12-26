@@ -260,12 +260,13 @@ internal suspend fun runBatchExport(
     progress: BatchExportProgress,
     onDecodeFailure: ((Throwable) -> Unit)? = null,
     onImageDecoded: ((ParamsState, Float) -> Unit)? = null,
+    fastNoiseOverride: Boolean? = null,
 ): ExportTerminalOutcome {
     require(batchSupports(options)) { "batch export does not support ${options.format}" }
     val total = sources.size
     check(progress.total == total && !progress.pair)
     val settings = AppSettings.from(context)
-    val fastNoise = settings.fastExportNoise
+    val fastNoise = fastNoiseOverride ?: settings.fastExportNoise
     val fastRender = options.renderMode.fast(settings.fastRender)
     val resolvedOptions = options.resolveFrameDefault(settings.exportFrameSpec)
     var done = 0

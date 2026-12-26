@@ -10,6 +10,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.ProcessDispatchers
+import com.argentroom.app.settings.AppSettings
 import com.argentroom.app.camera.SpCameraCaptureResult.Input
 import com.argentroom.app.camera.SpCameraCaptureResult.SavedImage
 import com.argentroom.app.diagnostics.Diag
@@ -57,6 +58,7 @@ internal object SpCameraIntake {
         val app = context.applicationContext
         // The roll can advance before the next UI frame after a fast handoff.
         if (SpCameraDevelop.shots.value.count { it.phase.inProgress } >= CAMERA_QUEUE_LIMIT) return false
+        val shutterRecipe = recipe.copy(shotSettings = recipe.shotSettings ?: AppSettings.from(app).cameraShotSettings())
         val previous = mutable.value
         val request = previous.issue() ?: return false
         if (!mutable.compareAndSet(previous, request)) return false
@@ -66,7 +68,7 @@ internal object SpCameraIntake {
         worker.launch {
             try {
                 val files = SpCameraStorage.newCapture(app, time)
-                val handler = Save(app, token, files, recipe, raw, atUnityZoom, appOnly)
+                val handler = Save(app, token, files, shutterRecipe, raw, atUnityZoom, appOnly)
                 withContext(Dispatchers.Main.immediate) {
                     // Preparation may have overlapped a permission/lifecycle change.
                     if (!stillActive()) {
