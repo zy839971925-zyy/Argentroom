@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.geometry.Offset
 import java.io.File
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -45,6 +46,7 @@ class LibraryStudioUiTest {
     private val requests = mutableListOf<Request>()
     private val folders = mutableListOf<String>()
     private var pickerUnavailable = false
+    private var cameraOpens = 0
     private val opened = mutableListOf<Pair<Uri, List<LibraryEntry>>>()
     private val owner = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -63,6 +65,7 @@ class LibraryStudioUiTest {
         fontScale: Float = 1.5f,
         access: GalleryAccess = GalleryAccess.NONE,
         galleryLister: GalleryLister = GalleryLister { error("Must not list without access") },
+        dark: Boolean = false,
     ) {
         val library = LibraryViewModel(
             object : LibraryFolderStore {
@@ -82,7 +85,7 @@ class LibraryStudioUiTest {
         )
         compose.setContent {
             val density = LocalDensity.current.density
-            SpektraTheme(dark = false, dynamicColor = false, studioStyle = style) {
+            SpektraTheme(dark = dark, dynamicColor = false, studioStyle = style) {
                 CompositionLocalProvider(
                     LocalActivityResultRegistryOwner provides owner,
                     LocalDensity provides Density(density, fontScale),
@@ -91,7 +94,7 @@ class LibraryStudioUiTest {
                     LibraryDestination(
                         library, albums, gallery, sharedIn = null, onSharedInTaken = {},
                         currentUri = null, onBack = {}, onOpen = { uri, frames -> opened += uri to frames },
-                        onOpenCamera = {}, onOpenSettings = {},
+                        onOpenCamera = { cameraOpens++ }, onOpenSettings = {},
                     )
                 }
             }
@@ -214,28 +217,87 @@ class LibraryStudioUiTest {
         start(StudioStyle.MATERIAL)
         val gallery = compose.onNodeWithTag("ar_library_tab_gallery")
         val album = compose.onNodeWithTag("ar_library_tab_albums")
+        val folder = compose.onNodeWithTag("ar_library_tab_folder")
         val camera = compose.onNodeWithTag("ar_library_camera")
         val add = compose.onNodeWithTag("ar_library_add")
         gallery.assertIsSelected().assertIsDisplayed()
         album.assertIsDisplayed()
+        folder.assertIsDisplayed()
         camera.assertHasClickAction().assertIsDisplayed()
         add.assertHasClickAction().assertIsDisplayed()
         val surface = compose.onNodeWithTag("ar_library_home_surface", useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val group = compose.onNodeWithTag("ar_library_home_group", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals("Combined dock is centred in the safe content", root.center.x, group.center.x, 1f)
+        assertEquals("Outer margins mirror one another", group.left - root.left, root.right - group.right, 1f)
         val minMargin = with(compose.density) { 8.dp.toPx() }
         assertTrue("Dock must float within the window horizontally", surface.left >= root.left + minMargin - .5f)
         assertTrue("Dock must not be a full-width fixed bar", surface.right <= root.right - minMargin + .5f)
         assertTrue("Dock must live at the bottom of the content", surface.top > root.center.y)
         val hit = with(compose.density) { 48.dp.toPx() }
         assertTrue(gallery.fetchSemanticsNode().touchBoundsInRoot.height >= hit - .5f)
-        assertFalse(camera.fetchSemanticsNode().touchBoundsInRoot.overlaps(album.fetchSemanticsNode().touchBoundsInRoot))
-        assertFalse(add.fetchSemanticsNode().touchBoundsInRoot.overlaps(camera.fetchSemanticsNode().touchBoundsInRoot))
+        val cameraBounds = camera.fetchSemanticsNode().touchBoundsInRoot
+        assertFalse(cameraBounds.overlaps(surface))
+        assertFalse(cameraBounds.overlaps(album.fetchSemanticsNode().touchBoundsInRoot))
+        assertFalse(cameraBounds.overlaps(folder.fetchSemanticsNode().touchBoundsInRoot))
+        assertFalse(add.fetchSemanticsNode().touchBoundsInRoot.overlaps(cameraBounds))
+        assertEquals("Camera is an equal-height round control", surface.height, cameraBounds.height, 1f)
+        assertEquals("Capsule and camera share the same optical centreline", surface.center.y, cameraBounds.center.y, 1f)
+        assertEquals(cameraBounds.height, cameraBounds.width, 1f)
+        assertTrue("Independent buttons have a real gap", cameraBounds.left - surface.right >= minMargin - 1f)
+        assertTrue(cameraBounds.right <= root.right - minMargin + .5f)
+        camera.performClick()
+        compose.runOnIdle { assertEquals(1, cameraOpens) }
+        gallery.assertIsSelected()
         album.performClick()
         album.assertIsSelected()
         gallery.performClick()
         gallery.assertIsSelected()
         assertTrue(requests.isEmpty())
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val dir = File("build/reports/desk-proofs").apply { mkdirs() }
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            dir.resolve("gallery-dual-dock-light.png").outputStream().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactDarkHomeDockRetainsAllThreeDestinationsAtLargeTextAndDrag() {
+        start(StudioStyle.MATERIAL, fontScale = 2f, dark = true)
+        val gallery = compose.onNodeWithTag("ar_library_tab_gallery")
+        val album = compose.onNodeWithTag("ar_library_tab_albums")
+        val folder = compose.onNodeWithTag("ar_library_tab_folder")
+        val camera = compose.onNodeWithTag("ar_library_camera")
+        gallery.assertIsDisplayed().assertIsSelected()
+        album.assertIsDisplayed()
+        folder.assertIsDisplayed()
+        camera.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        val surface = compose.onNodeWithTag("ar_library_home_surface", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val cameraBounds = camera.fetchSemanticsNode().touchBoundsInRoot
+        assertEquals(surface.height, cameraBounds.height, 1f)
+        assertFalse(surface.overlaps(cameraBounds))
+        // A real drag on the gallery bar, not an injected selected-state property.
+        compose.onNodeWithTag("ar_library_bottom_dock", useUnmergedTree = true).performTouchInput {
+            swipe(Offset(width / 6f, centerY), Offset(width * 5f / 6f, centerY), durationMillis = 500)
+        }
+        folder.assertIsSelected()
+        assertEquals(0, cameraOpens)
+        gallery.performClick()
+        gallery.assertIsSelected()
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val dir = File("build/reports/desk-proofs").apply { mkdirs() }
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            dir.resolve("gallery-dual-dock-dark.png").outputStream().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
     }
 
     @Test fun decliningBrowseStillLeavesAPicker() {

@@ -24,7 +24,7 @@
     <string name="cam_quick">빠른 촬영 · JPEG</string>
     <string name="cam_save_busy">카메라 사진 %1$d장 처리 중입니다. 완료 후 다시 저장하세요.</string>
     <string name="camera_source_fallback">현재 배율은 JPEG · RAW 우선</string>
-    <string name="camera_source_note">RAW 우선은 1×에서만 DNG를 사용합니다. 다른 배율이거나 DNG를 읽지 못하면 JPEG를 사용합니다. 어느 원본이든 필름을 한 번만 적용합니다.</string>
+    <string name="camera_source_note">기본 구도 또는 확인된 고정 RAW 화각에서는 DNG로 현상합니다. 그 외에는 이미 구도가 적용된 JPEG를 사용하고 센서 원본을 보존합니다.</string>
     <string name="spcam_prefer_raw">RAW 우선</string>
     <string name="cam_meter_toggle">히스토그램 · 윤곽 · 필름</string>
     <string name="cam_meter_scope">하이라이트 / 윤곽</string>

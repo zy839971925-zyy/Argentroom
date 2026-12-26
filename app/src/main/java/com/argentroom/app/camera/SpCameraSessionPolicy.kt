@@ -32,6 +32,7 @@ internal fun planCameraSession(
     confirmedRatio: Float?,
     zoomConfirmed: Boolean,
     zoomAdjusting: Boolean,
+    fixedRawFieldOfView: Boolean = false,
 ): CameraSessionPlan {
     val capable = !frontCamera && rawSupported
     val preferred = if (capable && prefersRaw) CameraCaptureFormat.RAW_JPEG else CameraCaptureFormat.JPEG
@@ -50,6 +51,8 @@ internal fun planCameraSession(
         zoomAdjusting || !zoomConfirmed || confirmedRatio == null ||
             kotlin.math.abs(requestedRatio - confirmedRatio) > 0.0001f ||
             (requestedRatio == 1f) != (confirmedRatio == 1f) -> CameraDevelopSource.CAMERA_JPEG to "zoom_unconfirmed"
+        !unityConfirmed && fixedRawFieldOfView && confirmedRatio!! in 1f..100f ->
+            CameraDevelopSource.RAW_DNG to "linear_raw_crop"
         !unityConfirmed -> CameraDevelopSource.CAMERA_JPEG to "non_unity_zoom_jpeg"
         else -> CameraDevelopSource.RAW_DNG to "unity_raw"
     }

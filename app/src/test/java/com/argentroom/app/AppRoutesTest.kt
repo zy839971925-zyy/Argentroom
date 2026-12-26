@@ -3,6 +3,8 @@ package com.argentroom.app
 import com.argentroom.app.settings.StartScreen
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppRoutesTest {
@@ -30,6 +32,28 @@ class AppRoutesTest {
         val print = PrintCurvesRoute.serializer().descriptor
         assertEquals(listOf("profileId", "displayName"), (0 until print.elementsCount).map(print::getElementName))
         EditorRoute.serializer()
+    }
+
+    @Test fun cameraRouteAloneOwnsImmersiveBarsEvenDuringTransitionsAndExternalEntry() {
+        for (route in listOf(
+            EditorRoute, LibraryRoute, SettingsRoute, AboutRoute, HowToRoute,
+            DiagnosticsRoute, FilmCurvesRoute("film", "Film"), PrintCurvesRoute("paper", "Paper"),
+        )) {
+            assertFalse(immersiveCameraRoute(route, false, false))
+        }
+        assertTrue(immersiveCameraRoute(CameraRoute, false, false))
+        assertFalse(immersiveCameraRoute(CameraRoute, true, false))
+        assertFalse(immersiveCameraRoute(CameraRoute, false, true))
+        assertFalse(immersiveCameraRoute(null, false, false))
+        // The current route, not the outgoing/predictive entry, determines behavior.
+        val stack = mutableListOf(EditorRoute as androidx.navigation3.runtime.NavKey, LibraryRoute, CameraRoute)
+        assertTrue(immersiveCameraRoute(stack.last(), false, false))
+        stack.removeAt(stack.lastIndex)
+        assertFalse(immersiveCameraRoute(stack.last(), false, false))
+        stack += CameraRoute
+        assertTrue(immersiveCameraRoute(stack.last(), false, false))
+        stack.clear(); stack += EditorRoute
+        assertFalse(immersiveCameraRoute(stack.last(), false, false))
     }
 
     @Test fun resolveHomeScreenFallsBackToLibraryWithoutCameraHardware() {

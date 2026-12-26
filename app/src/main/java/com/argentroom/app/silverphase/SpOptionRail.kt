@@ -52,10 +52,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.glassPalette
+
+/** Home dock geometry shared by its destinations and independent camera action.
+ * The label grows with system font scaling; 26dp glyph + 2dp gap + 10dp padding.
+ */
+internal fun homeRailHeight(textHeight: Dp): Dp = maxOf(58.dp, textHeight + 38.dp)
 
 /**
  * Used in the Library, Settings and the Film inspector. Allow the whole label to scroll into
@@ -106,9 +112,9 @@ internal fun <T> SpOptionRail(
         maxOf(SpDesign.hitSize.roundToPx(), longest + 8.dp.roundToPx())
     }
     val textHeight = with(density) { labelSizes.maxOf { it.height }.toDp() }
-    val showGlyph = (floatingDock || homeNavigation) && glyph != null && textHeight <= 24.dp
+    val showGlyph = glyph != null && (homeNavigation || floatingDock && textHeight <= 24.dp)
     val railHeight = when {
-        homeNavigation -> maxOf(62.dp, textHeight + if (showGlyph) 39.dp else 16.dp)
+        homeNavigation -> homeRailHeight(textHeight)
         showGlyph -> maxOf(56.dp, textHeight + 34.dp)
         floatingDock -> maxOf(52.dp, textHeight + 16.dp)
         else -> maxOf(SpDesign.hitSize, textHeight + 16.dp)
@@ -167,18 +173,18 @@ internal fun <T> SpOptionRail(
             )
             Row(
                 Modifier.fillMaxHeight()
+                    .then(if (homeNavigation) Modifier.align(Alignment.Center) else Modifier)
                     .then(if (overflow) Modifier.clip(pill).horizontalScroll(scroll) else Modifier)
                     .selectableGroup().then(
                         if (homeNavigation) Modifier.drawBehind {
                             if (selectedIndex >= 0 || spring.page != null) {
-                                val iw = (if (showGlyph) minOf(width.toFloat() - 8.dp.toPx(), 58.dp.toPx())
-                                    else width.toFloat() - 8.dp.toPx()).coerceAtLeast(1f)
-                                val ih = if (showGlyph) 31.dp.toPx() else (size.height - 10.dp.toPx()).coerceAtLeast(1f)
+                                val iw = (width.toFloat() - 8.dp.toPx()).coerceAtLeast(1f)
+                                val ih = (size.height - 8.dp.toPx()).coerceAtLeast(1f)
                                 val center = left() + width * .5f
                                 val physical = if (rtl) size.width - center else center
                                 drawRoundRect(
-                                    colors.secondaryContainer.copy(alpha = if (enabled) 1f else .45f),
-                                    topLeft = Offset(physical - iw * .5f, if (showGlyph) 4.dp.toPx() else 5.dp.toPx()),
+                                    colors.surfaceContainerHighest.copy(alpha = if (enabled) .78f else .45f),
+                                    topLeft = Offset(physical - iw * .5f, 4.dp.toPx()),
                                     size = Size(iw, ih),
                                     cornerRadius = CornerRadius(ih * .5f),
                                 )
@@ -204,7 +210,7 @@ internal fun <T> SpOptionRail(
                     val isSelected = item == current
                     val isPressed = enabled && spring.pressedSlot == index
                     val slotPress by animateFloatAsState(
-                        if (isPressed && !reduce) 1f else 0f,
+                        if (isPressed && (!reduce || homeNavigation)) 1f else 0f,
                         if (reduce) SpMotion.snap() else spring(dampingRatio = .72f, stiffness = 900f),
                         label = "slotPress",
                     )
@@ -216,7 +222,8 @@ internal fun <T> SpOptionRail(
                         when {
                             !enabled -> colors.onSurface.copy(alpha = .38f)
                             index != (spring.page ?: selectedIndex) -> colors.onSurfaceVariant
-                            chrome.glass && !homeNavigation -> palette.accent
+                            homeNavigation -> colors.primary
+                            chrome.glass -> palette.accent
                             else -> colors.onSecondaryContainer
                         },
                         if (reduce) SpMotion.snap() else SpMotion.easeOut(105),
@@ -266,31 +273,31 @@ internal fun <T> SpOptionRail(
                     ) {
                         fun ink() = tint?.value ?: lerp(
                             if (chrome.glass && !homeNavigation) palette.ink else colors.onSurfaceVariant,
-                            if (chrome.glass && !homeNavigation) palette.accent else colors.onSecondaryContainer,
+                            if (homeNavigation) colors.primary else if (chrome.glass) palette.accent else colors.onSecondaryContainer,
                             dock.coverage(index, width.toFloat()),
                         )
                         // Feedback is strictly owned by the physically pressed slot, never by lens coverage.
                         val pressScale = Modifier.graphicsLayer {
-                            val s = 1f - 0.055f * slotPress
+                            val s = if (reduce) 1f else 1f - 0.055f * slotPress
                             scaleX = s
                             scaleY = s
+                            if (homeNavigation && reduce) alpha = 1f - .14f * slotPress
                         }
                         Column(
-                            Modifier.then(pressScale)
-                                .then(if (homeNavigation && showGlyph) Modifier.fillMaxHeight().padding(top = 4.dp) else Modifier),
+                            Modifier.then(pressScale),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             if (showGlyph) {
                                 val painter = rememberVectorPainter(glyph(item))
                                 Box(
-                                    Modifier.height(if (homeNavigation) 31.dp else 20.dp),
+                                    Modifier.height(if (homeNavigation) 26.dp else 20.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Canvas(Modifier.size(if (homeNavigation) 22.dp else 20.dp)) {
+                                    Canvas(Modifier.size(if (homeNavigation) 26.dp else 20.dp)) {
                                         with(painter) { draw(size, colorFilter = ColorFilter.tint(ink())) }
                                     }
                                 }
-                                Spacer(Modifier.height(if (homeNavigation) 3.dp else 1.dp))
+                                Spacer(Modifier.height(if (homeNavigation) 2.dp else 1.dp))
                             }
                             BasicText(
                                 label,

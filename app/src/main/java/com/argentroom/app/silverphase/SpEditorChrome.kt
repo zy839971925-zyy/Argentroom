@@ -458,6 +458,7 @@ internal fun SpPhoneEditorBody(
 ) {
     SpText.bind(LocalContext.current.resources)
     val simple = LocalEditorWorkspace.current?.simple == true
+    val tabsHeight = processDockHeight(simple)
     val density = LocalDensity.current
     val overlayMorph = rememberSpMorphState(reduceMotion, menu = true)
     val overlay = remember(overlayMorph) { SpOverlayController(overlayMorph) }
@@ -533,9 +534,11 @@ internal fun SpPhoneEditorBody(
         val workspacePx = remember { androidx.compose.runtime.mutableIntStateOf(0) }
         StudioDockStack(
             modifier = Modifier.fillMaxSize().background(SpStyle.canvas),
-            enabled = LocalStudioChrome.current.glass,
+            // The editor may host a SurfaceView/GLES image. Do not record the native image
+            // into a Compose backdrop layer; the dock uses a local translucent material.
+            enabled = false,
             scene = {
-                val tabsZone = SpDesign.tabsHeight + SpDesign.gutter * 2
+                val tabsZone = tabsHeight + SpDesign.gutter * 2
                 // Fit the photo inside the space left by the open editor panel.
                 Box(
                     Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -562,7 +565,7 @@ internal fun SpPhoneEditorBody(
             },
             overlay = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val tabsZone = SpDesign.tabsHeight + SpDesign.gutter * 2
+            val tabsZone = tabsHeight + SpDesign.gutter * 2
             val secondaryWidth = (maxWidth * .36f).coerceIn(96.dp, 136.dp)
             val captionFits = maxWidth >= 352.dp * density.fontScale.coerceAtLeast(1f)
             Column(Modifier.fillMaxSize().then(chrome)) {
@@ -597,7 +600,7 @@ internal fun SpPhoneEditorBody(
                     // Everything below that depends on the panel height reads [fraction] only in
                     // layout / draw lambdas (panelHeightPx()), so dragging the height re-lays out
                     // the panel without recomposing the editor (no per-frame recomposition).
-                    val layout0 = SpPhoneLayout.of(maxWidth, maxHeight, 0.42f, showsPhotos = false)
+                    val layout0 = SpPhoneLayout.of(maxWidth, maxHeight, 0.42f, showsPhotos = false, tabsHeight = tabsHeight)
                     val hPx = with(density) { maxHeight.toPx() }
                     val wPx = with(density) { maxWidth.toPx() }
                     val g = with(density) { SpDesign.gutter.toPx() }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Argentroom v1.4.5 (versionCode 44)
+
+- Refined floating frosted gallery and editor docks; immersive window behavior only on the camera route.
+- Physical-camera selection and conservative scene-linear RAW zoom crop, editable original retention, explicit real-pixel camera print ceilings.
+- Profile-aware software fallback for compatible wide-gamut imported photos; low-resolution film-mark coverage; actual updater transfer speed.
+- Includes the source changes of the withdrawn v1.4.4. Independent Camera2 maximum-sensor-mode capture and on-phone validation are still open. See [release notes](docs/releases/v1.4.5.md) and [camera handoff](docs/PRODUCT_145_CAMERA_HANDOFF.md).
+
 ## Argentroom v1.4.4 (versionCode 43)
 
 - Start fresh photos and the camera with Fujifilm Velvia 100 direct positive scan when no personal film is set; preserve old recipes/preferences.

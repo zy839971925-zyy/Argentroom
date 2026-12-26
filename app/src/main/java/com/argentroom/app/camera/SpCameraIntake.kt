@@ -51,7 +51,7 @@ internal object SpCameraIntake {
         capture: ImageCapture,
         recipe: SpCameraRecipe,
         front: Boolean,
-        atUnityZoom: Boolean,
+        useRawDevelop: Boolean,
         appOnly: Boolean,
         stillActive: () -> Boolean,
     ): Boolean {
@@ -70,7 +70,7 @@ internal object SpCameraIntake {
         worker.launch {
             try {
                 val files = SpCameraStorage.newCapture(app, time)
-                val handler = Save(app, token, files, shutterRecipe, raw, atUnityZoom, appOnly)
+                val handler = Save(app, token, files, shutterRecipe, raw, useRawDevelop, appOnly)
                 withContext(Dispatchers.Main.immediate) {
                     // Preparation may have overlapped a permission/lifecycle change.
                     if (!stillActive()) {
@@ -93,10 +93,10 @@ internal object SpCameraIntake {
         private val target: SpCameraCaptureFiles,
         private val recipe: SpCameraRecipe,
         private val raw: Boolean,
-        private val atUnityZoom: Boolean,
+        private val useRawDevelop: Boolean,
         private val privateShot: Boolean,
     ) : ImageCapture.OnImageSavedCallback {
-        private val pair = SpCameraCaptureResult(expectsDng = raw, useDng = raw && atUnityZoom)
+        private val pair = SpCameraCaptureResult(expectsDng = raw, useDng = raw && useRawDevelop)
         private var timeout: Job? = null
 
         @MainThread
@@ -145,12 +145,12 @@ internal object SpCameraIntake {
                         SpCameraDevelop.retainLateOriginal(app, target, recipe, format == SavedImage.DNG)
                     }
                     prior == Input.JPEG && format == SavedImage.DNG -> {
-                        if (atUnityZoom) {
+                        if (raw) {
                             // The JPEG already owns the single develop job. Keep a late
                             // native original without adding a duplicate shot to the roll.
                             runCatching { target.retainCompleted(true) }
                                 .onFailure { Diag.w("camera late RAW still staged") }
-                        } else file.delete() // uncropped sidecar of a zoomed JPEG
+                        }
                     }
                     prior == Input.FAILED -> file.delete()
                 }
@@ -184,7 +184,10 @@ internal object SpCameraIntake {
                     }
                     Input.JPEG -> {
                         mutable.update { it.filing(token) }
-                        if (pair.awaitingDng) target.deferDng() else target.dng.delete()
+                        // Never discard an actual sensor original merely because the
+                        // companion JPEG was chosen for this print.
+                        if (pair.awaitingDng) target.deferDng()
+                        else if (target.dng.length() > 0L) target.retainCompleted(true)
                         id = SpCameraDevelop.submit(app, target, recipe, useDng = false, appOnly = privateShot)
                     }
                     Input.RAW -> {

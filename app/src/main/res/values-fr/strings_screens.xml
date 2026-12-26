@@ -340,4 +340,10 @@
         <item quantity="many">Exporter %1$d photos</item>
         <item quantity="other">Exporter %1$d photos</item>
     </plurals>
+    <string name="screen_about_contact_heading">Contact</string>
+    <string name="screen_about_contact_body">Signalez un bug, suggérez une amélioration ou participez aux tests bêta.</string>
+    <string name="screen_about_open_email">Écrire au développeur</string>
+    <string name="screen_about_email_unavailable">Aucune application de messagerie disponible. Vous pouvez copier l’adresse ci-dessus.</string>
+    <string name="studio_reduce_transparency">Réduire la transparence</string>
+    <string name="studio_reduce_transparency_note">Utiliser des surfaces de navigation opaques plutôt que des effets dépolis.</string>
 </resources>

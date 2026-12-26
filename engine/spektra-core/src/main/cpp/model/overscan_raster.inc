@@ -104,8 +104,12 @@ bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov,
     h = std::clamp(int(std::ceil(bottom + pad)), 0, int(L.canvas_h)) - y0;
     if (w <= 0 || h <= 0) return false;
     cov.assign(size_t(w) * h, 0);
-    // Scanline even-odd fill. Four subrows and exact horizontal interval
-    // coverage are enough to retain subpixel holes and narrow DX marks.
+    // Scanline even-odd fill with exact horizontal interval coverage.
+    // On a small sensor crop the narrow glyph strokes/DX marks occupy very few
+    // pixels. Supersample only these vector masks (not the photograph), at the
+    // final film pitch. Keep the established 4-subrow normal/high-res route.
+    const int subrows = L.px > 0.025 ? 16 : (L.px > 0.0125 ? 8 : 4);
+    const float sample_weight = 1.0f / float(subrows);
     std::vector<double> hits;
     std::vector<float> coverage(w);
     for (const auto& shape : shapes) {
@@ -115,8 +119,8 @@ bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov,
             const int hi = std::min(x0 + w, int(std::ceil(shape.right)));
             if (hi <= lo) continue;
             std::fill(coverage.begin() + (lo - x0), coverage.begin() + (hi - x0), 0);
-            for (int sub = 0; sub < 4; ++sub) {
-                const double sy = y + (sub + 0.5) / 4;
+            for (int sub = 0; sub < subrows; ++sub) {
+                const double sy = y + (sub + 0.5) / subrows;
                 hits.clear();
                 for (const auto& contour : shape.contours) {
                     if (contour.size() < 3) continue;
@@ -131,7 +135,7 @@ bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov,
                 for (size_t j = 1; j < hits.size(); j += 2) {
                     const double a = hits[j - 1], b = hits[j];
                     for (int x = std::max(lo, int(std::floor(a))); x < std::min(hi, int(std::ceil(b))); ++x)
-                        coverage[x - x0] += float(std::min(b, x + 1.0) - std::max(a, double(x))) * 0.25f;
+                        coverage[x - x0] += float(std::min(b, x + 1.0) - std::max(a, double(x))) * sample_weight;
                 }
             }
             for (int x = lo; x < hi; ++x) {

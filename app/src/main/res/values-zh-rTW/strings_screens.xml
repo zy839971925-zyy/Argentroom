@@ -5,4 +5,10 @@
     <string name="screen_welcome_start_screen">開啟應用程式時預設進入</string>
     <string name="start_screen_library">相簿</string>
     <string name="start_screen_camera">相機</string>
+    <string name="screen_about_contact_heading">聯絡方式</string>
+    <string name="screen_about_contact_body">回報錯誤、提出建議，或加入內測，共同打磨 Argentroom。</string>
+    <string name="screen_about_open_email">傳送電子郵件</string>
+    <string name="screen_about_email_unavailable">找不到電子郵件應用程式。你可以複製上方的電子郵件地址。</string>
+    <string name="studio_reduce_transparency">減少透明效果</string>
+    <string name="studio_reduce_transparency_note">使用不透明的導覽表面，關閉磨砂效果。</string>
 </resources>

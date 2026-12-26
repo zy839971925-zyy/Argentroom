@@ -48,9 +48,11 @@ private val cameraFormats = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CameraOutputDialog(current: CameraOutputPreset?, onDismiss: () -> Unit,
-    onApply: (CameraOutputPreset?) -> Unit) {
+internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: CameraPixelLimit, availablePixels: Long,
+    separatelyAdvertisedRawPixels: Long? = null,
+    onDismiss: () -> Unit, onApply: (CameraOutputPreset?, CameraPixelLimit) -> Unit) {
     var draft by remember(current) { mutableStateOf(current ?: CameraOutputPreset()) }
+    var limit by remember(pixelLimit) { mutableStateOf(pixelLimit) }
     val reduce = LocalSpReduceMotion.current
 
     fun edgeChange(value: CameraOutputPreset) {
@@ -68,6 +70,24 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, onDismiss: () -> U
                             style = MaterialTheme.typography.titleSmall)
                         Text(stringResource(R.string.camera_output_description), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Text(stringResource(R.string.camera_output_pixels), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.camera_output_pixels_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                separatelyAdvertisedRawPixels?.let {
+                    Text(stringResource(R.string.camera_independent_sensor_mode, it / 1_000_000),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (choice in (CameraPixelLimit.available(availablePixels) + limit).distinct().sortedBy { it.ordinal }) {
+                        FilterChip(selected = choice == limit, onClick = { limit = choice },
+                            label = { Text(when (choice) {
+                                CameraPixelLimit.MP12 -> "12 MP"
+                                CameraPixelLimit.MP24 -> "24 MP"
+                                CameraPixelLimit.MP48 -> "48 MP"
+                                CameraPixelLimit.MAX -> stringResource(R.string.camera_output_highest)
+                            }) })
                     }
                 }
                 CaptureOutputSwitch(stringResource(R.string.sp_edge_show), draft.filmEdge) {
@@ -128,10 +148,10 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, onDismiss: () -> U
                     EnhancedSlider(stringResource(R.string.camera_output_headroom), ev, 0f..8f,
                         { draft = draft.copy(headroomEv = it) }, step = 0f, decimals = 2, default = 4f)
                 }
-                StudioQuietButton(onClick = { onApply(null) }) { Text(stringResource(R.string.camera_output_inherit)) }
+                StudioQuietButton(onClick = { onApply(null, limit) }) { Text(stringResource(R.string.camera_output_inherit)) }
             }
         },
-        confirmButton = { StudioButton(onClick = { onApply(draft) }, enabled = draft.valid()) {
+        confirmButton = { StudioButton(onClick = { onApply(draft, limit) }, enabled = draft.valid()) {
             Text(stringResource(R.string.camera_output_apply))
         } },
         dismissButton = { StudioQuietButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) } },

@@ -186,6 +186,18 @@ private fun StageLine(stage: UpdateStage) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = live,
             )
+            if (stage.total > 0) Text(
+                stringResource(R.string.update_download_bytes,
+                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, stage.received),
+                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, stage.total)),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            stage.bytesPerSecond?.let { rate ->
+                Text(stringResource(R.string.update_download_rate,
+                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, rate)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
         }
         UpdateStage.Verifying -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

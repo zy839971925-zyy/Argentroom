@@ -3,6 +3,21 @@ package com.argentroom.app.silverphase
 
 import kotlin.math.round
 
+/** Kept separate from the old refractive theme and from animation settings. */
+internal data class FrostDockPolicy(val translucent: Boolean, val blur: Boolean)
+
+internal fun frostDockPolicy(
+    sdk: Int, hardware: Boolean, lowRam: Boolean,
+    reduceTransparency: Boolean, highContrast: Boolean, inspecting: Boolean,
+): FrostDockPolicy {
+    val translucent = !lowRam && !reduceTransparency && !highContrast
+    return FrostDockPolicy(translucent, translucent && sdk >= 31 && hardware && !inspecting)
+}
+
+/** Dark and light materials retain enough opacity to make small foreground labels legible. */
+internal fun dockFrostTintAlpha(light: Boolean): Float = if (light) .82f else .76f
+
+
 /** At most ~1.3 MiB for a 32-bit target, plus bounded local optical overscan. */
 internal data class DockSample(val width: Int, val height: Int, val pad: Int) {
     val extentX get() = width + pad * 2

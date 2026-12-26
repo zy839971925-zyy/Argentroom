@@ -71,6 +71,11 @@ internal class SpCameraPrefs(context: Context) {
             p.edit { putString("output_preset_v1", value?.encode()?.toString()) }
         }
 
+    var pixelLimit: CameraPixelLimit
+        get() = CameraPixelLimit.entries.firstOrNull { it.name == p.getString("pixel_limit", null) }
+            ?: CameraPixelLimit.MP12
+        set(value) = p.edit { putString("pixel_limit", value.name) }
+
     var flash: Int
         get() = p.getInt("flash", ImageCapture.FLASH_MODE_OFF).takeIf {
             it == ImageCapture.FLASH_MODE_OFF || it == ImageCapture.FLASH_MODE_AUTO || it == ImageCapture.FLASH_MODE_ON

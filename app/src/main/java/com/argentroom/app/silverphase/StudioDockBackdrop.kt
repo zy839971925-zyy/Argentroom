@@ -3,6 +3,7 @@ package com.argentroom.app.silverphase
 
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -56,10 +59,14 @@ internal fun hasStudioDockSource(): Boolean = LocalStudioDockSource.current != n
 internal fun StudioDockStack(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** MD3 frost is independent of the old refraction theme. */
+    frosted: Boolean = false,
     scene: @Composable BoxScope.() -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
 ) {
-    if (!enabled || !LocalStudioChrome.current.refract || LocalSpReduceMotion.current) {
+    val chrome = LocalStudioChrome.current
+    val capture = if (frosted) chrome.blurDock else chrome.refract && !LocalSpReduceMotion.current
+    if (!enabled || !capture) {
         Box(modifier) {
             scene()
             CompositionLocalProvider(LocalStudioDockSource provides null) { overlay() }
@@ -87,6 +94,72 @@ internal fun StudioDockStack(
         CompositionLocalProvider(LocalStudioDockSource provides source) { overlay() }
     }
 }
+
+/**
+ * Real MD3 frost: replay just this capsule's bounded background rectangle, then blur the
+ * pixels with RenderEffect on capable Android hardware. No live bitmap, readback, reflection,
+ * zoom, dispersion, duplicate icon layer or full-window blur. Parent clips to its own pill.
+ *
+ * The editor owns a native surface and reserves its dock's safe area. It deliberately does
+ * not record that surface; [allowUnsampledTransparency] permits a stable translucent tint
+ * there, without claiming a blur of GLES pixels. If a gallery sample cannot be admitted,
+ * use the opaque material (never put text over busy unblurred imagery).
+ */
+@Composable
+internal fun Modifier.studioFrostedDock(allowUnsampledTransparency: Boolean = false): Modifier {
+    val chrome = LocalStudioChrome.current
+    val source = LocalStudioDockSource.current
+    val colors = MaterialTheme.colorScheme
+    val foundation = colors.surface
+    val light = foundation.luminance() > .5f
+    val tintAlpha = dockFrostTintAlpha(light)
+    val origin = remember { mutableStateOf(Offset.Unspecified) }
+    return then(Modifier.onGloballyPositioned { origin.value = it.positionInRoot() }.drawWithCache {
+        val px = 1.dp.toPx()
+        val bounds = if (source != null && chrome.blurDock)
+            DockSample.fitting(size.width.roundToInt(), size.height.roundToInt(), 16f * px) else null
+        val effect = if (bounds != null && Build.VERSION.SDK_INT >= 31)
+            runCatching { frostEffect((8f * px).coerceIn(2f, 24f)) }.getOrNull() else null
+        val layer = if (effect != null) obtainGraphicsLayer().also {
+            it.clip = true
+            it.renderEffect = effect
+        } else null
+        var failed = false
+        onDrawWithContent {
+            val src = source?.origin?.value
+            val dst = origin.value
+            var sampled = false
+            if (!failed && layer != null && bounds != null && source != null &&
+                source.drawn && src != null && src.isSpecified && dst.isSpecified &&
+                drawContext.canvas.nativeCanvas.isHardwareAccelerated
+            ) {
+                sampled = runCatching {
+                    val margin = bounds.pad.toFloat()
+                    val shift = src - dst + Offset(margin, margin)
+                    // Bounded overscan prevents dark transparent edge halos from the filter.
+                    layer.record(size = IntSize(bounds.extentX, bounds.extentY)) {
+                        drawRect(foundation)
+                        translate(shift.x, shift.y) { drawLayer(source.scene) }
+                    }
+                    translate(-margin, -margin) { drawLayer(layer) }
+                    drawRect(foundation.copy(alpha = tintAlpha))
+                }.isSuccess
+                if (!sampled) failed = true
+            }
+            if (!sampled) {
+                drawRect(
+                    if (allowUnsampledTransparency && chrome.translucentDock)
+                        colors.surfaceContainerHigh.copy(alpha = .88f) else colors.surfaceContainerHigh,
+                )
+            }
+            drawContent()
+        }
+    })
+}
+
+@RequiresApi(31)
+private fun frostEffect(radius: Float): androidx.compose.ui.graphics.RenderEffect =
+    RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP).asComposeRenderEffect()
 
 /**
  * Draws the live refracted backdrop first. Foreground labels are always direct and never refracted.

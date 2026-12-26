@@ -334,4 +334,10 @@
         <item quantity="one">%1$d Foto exportieren</item>
         <item quantity="other">%1$d Fotos exportieren</item>
     </plurals>
+    <string name="screen_about_contact_heading">Kontakt</string>
+    <string name="screen_about_contact_body">Fehler melden, Verbesserungen vorschlagen oder am Betatest teilnehmen.</string>
+    <string name="screen_about_open_email">E-Mail an den Entwickler</string>
+    <string name="screen_about_email_unavailable">Keine E-Mail-App verfügbar. Die Adresse kann oben kopiert werden.</string>
+    <string name="studio_reduce_transparency">Transparenz reduzieren</string>
+    <string name="studio_reduce_transparency_note">Undurchsichtige Navigationsflächen statt Milchglaseffekten verwenden.</string>
 </resources>

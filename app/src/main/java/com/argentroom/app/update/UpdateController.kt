@@ -8,6 +8,7 @@ package com.argentroom.app.update
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +20,8 @@ internal enum class UpdateStatus { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, FAILED
 internal enum class UpdateProblem { DOWNLOAD_FAILED, SIGNER_MISMATCH, VERIFY_FAILED, INSTALL_FAILED }
 internal sealed interface UpdateStage {
     data object Offer : UpdateStage
-    data class Downloading(val fraction: Float) : UpdateStage
+    data class Downloading(val fraction: Float, val received: Long = 0, val total: Long = 0,
+        val bytesPerSecond: Long? = null) : UpdateStage
     data object Verifying : UpdateStage
     data object Ready : UpdateStage
     data object NeedsPermission : UpdateStage
@@ -304,14 +306,30 @@ internal class UpdateController(
                     setStage(UpdateStage.Failed(UpdateProblem.DOWNLOAD_FAILED))
                     return@launch
                 }
-                setStage(UpdateStage.Downloading(0f))
-                val result = backend.download(info.latestTag, asset, unmetered = !user) { bytes ->
-                    // Runs on I/O; snapshots are atomic and old/cancelled callbacks cannot alter a new job.
-                    val fraction = (bytes.toDouble() / asset.sizeBytes).toFloat().coerceIn(0f, 1f)
+                setStage(UpdateStage.Downloading(0f, total = asset.sizeBytes))
+                val speed = TransferMeter(asset.sizeBytes)
+                fun publish(sample: TransferMeter.Sample) {
+                    // Runs on I/O or the transfer's own timer; snapshots are atomic,
+                    // stale/cancelled callbacks cannot alter a new job.
                     _state.update { ui -> val old = ui.offer
                         if (ticket == epoch && old?.stage is UpdateStage.Downloading &&
-                            (old.stage.fraction * 100).toInt() != (fraction * 100).toInt())
-                            ui.copy(offer = old.copy(stage = UpdateStage.Downloading(fraction))) else ui }
+                            sample.received >= old.stage.received)
+                            ui.copy(offer = old.copy(stage = UpdateStage.Downloading(
+                                sample.fraction, sample.received, sample.total, sample.bytesPerSecond,
+                            ))) else ui }
+                }
+                val idleTicker = launch {
+                    while (true) {
+                        delay(500)
+                        speed.pollIdle()?.let(::publish)
+                    }
+                }
+                val result = try {
+                    backend.download(info.latestTag, asset, unmetered = !user) { bytes ->
+                        speed.record(bytes)?.let(::publish)
+                    }
+                } finally {
+                    idleTicker.cancel()
                 }
                 file = (result as? DownloadResult.Ok)?.file
             }

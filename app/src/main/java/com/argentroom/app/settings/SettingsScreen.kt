@@ -201,15 +201,7 @@ internal fun SettingsScreen(
                         onCheckedChange = { onAction(SettingsAction.SetDynamicColor(it)) },
                     )
                 }
-                add {
-                    SettingToggleRow(
-                        title = stringResource(R.string.screen_settings_full_screen),
-                        icon = MaterialSymbols.Fullscreen,
-                        note = stringResource(R.string.screen_settings_full_screen_note),
-                        checked = state.fullScreenEditing,
-                        onCheckedChange = { onAction(SettingsAction.SetFullScreenEditing(it)) },
-                    )
-                }
+                // The camera alone owns immersive mode; no hidden toggle for the editor.
                 // Per-app language lives in the system (Android 13+); this row only opens it.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && appLanguageChoiceAvailable(ctx)) add {
                     NavRow(
@@ -245,6 +237,15 @@ internal fun SettingsScreen(
         SettingsGroup(
             stringResource(R.string.studio_feedback),
             buildList<@Composable () -> Unit> {
+                add {
+                    SettingToggleRow(
+                        title = stringResource(R.string.studio_reduce_transparency),
+                        icon = MaterialSymbols.Contrast,
+                        note = stringResource(R.string.studio_reduce_transparency_note),
+                        checked = state.reduceTransparency,
+                        onCheckedChange = { onAction(SettingsAction.SetReduceTransparency(it)) },
+                    )
+                }
                 add {
                     SettingToggleRow(
                         title = stringResource(R.string.studio_pulses),

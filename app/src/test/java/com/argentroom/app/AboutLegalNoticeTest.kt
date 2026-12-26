@@ -35,6 +35,8 @@ class AboutLegalNoticeTest {
         assertEquals("$canonicalRoot/releases", Links.RELEASES)
         assertEquals("$canonicalRoot/issues", Links.ISSUES)
         assertEquals("$canonicalRoot/issues/new", Links.NEW_ISSUE)
+        assertEquals("https://github.com/zy839971925-zyy", Links.AUTHOR_GITHUB)
+        assertEquals("zy839971925@gmail.com", Links.SUPPORT_EMAIL)
         assertEquals("https://github.com/thetechgeekko/Spektrafilm-android", Links.UPSTREAM_ANDROID)
         assertEquals("https://github.com/andreavolpato/spektrafilm", Links.SPEKTRAFILM)
         assertTrue(Links.LIBRAW_SOURCE == "https://github.com/LibRaw/LibRaw")

@@ -242,6 +242,9 @@ internal fun CompositionMenu(
     onQuick: (() -> Unit)? = null,
     monitor: Boolean = false,
     onMonitor: (() -> Unit)? = null,
+    lenses: List<CameraHardwareLens> = emptyList(),
+    selectedLens: CameraHardwareLens? = null,
+    onLens: (CameraHardwareLens?) -> Unit = {},
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
     val aids = grid != GridMode.OFF || level || monitor
@@ -292,6 +295,26 @@ internal fun CompositionMenu(
                     modifier = Modifier.semantics { selected = monitor },
                     onClick = { open = false; if (enabled) onMonitor() },
                 )
+                HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
+            }
+            if (lenses.isNotEmpty()) {
+                Text(stringResource(R.string.camera_lenses), style = SpDesign.help,
+                    color = glassPalette().ink.copy(alpha = .74f),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                for (choice in listOf<CameraHardwareLens?>(null) + lenses) {
+                    val label = when {
+                        choice == null -> stringResource(R.string.camera_lens_auto)
+                        choice.equivalentMm != null -> stringResource(R.string.camera_lens_mm,
+                            choice.equivalentMm, choice.physicalId ?: choice.logicalId)
+                        else -> stringResource(R.string.camera_lens_id, choice.physicalId ?: choice.logicalId)
+                    }
+                    DropdownMenuItem(
+                        text = { Text(label, style = SpDesign.parameter, color = glassPalette().ink) },
+                        leadingIcon = { CheckSlot(choice == selectedLens) },
+                        modifier = Modifier.semantics { selected = choice == selectedLens },
+                        onClick = { open = false; if (enabled && choice != selectedLens) onLens(choice) },
+                    )
+                }
                 HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
             }
             val options = listOf(

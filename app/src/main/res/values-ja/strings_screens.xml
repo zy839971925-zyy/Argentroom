@@ -328,4 +328,10 @@
     <plurals name="library_export_title">
         <item quantity="other">%1$d 枚の写真を書き出す</item>
     </plurals>
+    <string name="screen_about_contact_heading">お問い合わせ</string>
+    <string name="screen_about_contact_body">不具合の報告、改善提案、ベータテストへの参加にご利用ください。</string>
+    <string name="screen_about_open_email">開発者にメール</string>
+    <string name="screen_about_email_unavailable">メールアプリが見つかりません。上記のアドレスをコピーできます。</string>
+    <string name="studio_reduce_transparency">透明度を下げる</string>
+    <string name="studio_reduce_transparency_note">すりガラス効果を使わず、不透明なナビゲーションにします。</string>
 </resources>

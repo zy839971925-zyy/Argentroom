@@ -199,6 +199,12 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun atUnityZoom() = zoomTracker.atUnity(device.cameraInfo.zoomState.value?.zoomRatio)
 
+    /** Read actual hardware state at shutter admission, not a prior composition frame. */
+    fun confirmedRatio(): Float? = device.cameraInfo.zoomState.value?.zoomRatio?.takeIf {
+        zoomTracker.confirmed && !zoomTracker.pending && !zoomTracker.dragging &&
+            it.isFinite() && it > 0f && kotlin.math.abs(it - zoomTracker.desiredRatio) <= .0001f
+    }
+
     var desiredZoom by mutableFloatStateOf(zoomTracker.desiredRatio)
         private set
     var zoomConfirmed by mutableStateOf(zoomTracker.confirmed)

@@ -208,6 +208,16 @@ internal fun AppRoot(
         initialHomeRoutes(settings.startScreen, hasCamera, firstRun, hasPendingEntry)
     }
     val backStack = key(navigationProcessKey) { rememberNavBackStack(*initialRoutes) }
+    // Own the platform bars from the route authority, before the first-camera early
+    // return or editor restoration gate. Animated outgoing entries never change them.
+    ImmersiveSystemBars(
+        enabled = immersiveCameraRoute(
+            backStack.lastOrNull(),
+            coveredByModal = showSetup || showGuide || updateUi.offer != null,
+            externalEntryPending = incomingImageIntent.value != null ||
+                incomingShareBatch.value != null || launcherShortcut.value != null,
+        ),
+    )
     var cameraEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
     fun openCameraFrame(uri: Uri, originals: List<Uri>) {
         val roll = if (uri in originals) originals else listOf(uri)
@@ -634,9 +644,6 @@ internal fun AppRoot(
                         }
                     } else key(editorCompositionGeneration) {
                         Darkroom {
-                            // Full screen editing: system bars hide while the editor is on top
-                            // and come back on any other screen.
-                            ImmersiveSystemBars(enabled = settingsUi.fullScreenEditing)
                             EditorScreen(
                                 dispatchers = dispatchers,
                                 editorVm = editorVm,

@@ -300,8 +300,8 @@ class AppSettings private constructor(
         set(v) { store.edit { it[KEY_DYNAMIC_COLOR] = v } }
 
     /**
-     * Full screen editing: the editor hides the status and navigation bars so the photo gets
-     * the whole display; a swipe in from an edge shows them for a moment. Defaults ON.
+     * Legacy preference retained for old settings documents. Route-owned camera-only system
+     * bars no longer use this setting or expose it as an editor toggle.
      */
     override var fullScreenEditing: Boolean
         get() = store[KEY_FULL_SCREEN] ?: true

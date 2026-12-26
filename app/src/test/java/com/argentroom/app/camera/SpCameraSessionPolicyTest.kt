@@ -17,6 +17,15 @@ class SpCameraSessionPolicyTest {
         assertFalse(plan(1f).usesRawDevelop)
     }
 
+    @Test fun confirmedFixedLensUsesRawCropButLogicalSwitchAndStaleZoomDoNot() {
+        val fixed = planCameraSession(false, true, true, false, 2f, 2f, true, false, true)
+        assertTrue(fixed.usesRawDevelop)
+        assertEquals("linear_raw_crop", fixed.reason)
+        assertFalse(planCameraSession(false, true, true, false, 2f, 1f, true, false, true).usesRawDevelop)
+        assertFalse(planCameraSession(false, true, true, false, .6f, .6f, true, false, true).usesRawDevelop)
+        assertFalse(planCameraSession(false, true, true, false, 2f, 2f, true, false, false).usesRawDevelop)
+    }
+
     @Test
     fun sessionPlanSeparatesCapabilityPreferenceBindAndDevelopSource() {
         val unityRaw = planCameraSession(

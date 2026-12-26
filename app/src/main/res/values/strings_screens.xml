@@ -31,7 +31,7 @@
     <string name="screen_welcome_start_screen">Open app to</string>
     <string name="start_screen_library">Gallery</string>
     <string name="start_screen_camera">Camera</string>
-    <string name="screen_welcome_author_links" translatable="false">Akshay · instagram.com/akshay.pool · youtube.com/@Akshayishere</string>
+    <string name="screen_welcome_author_links" translatable="false">折鸢 · github.com/zy839971925-zyy</string>
 
     <!-- About -->
     <string name="screen_about_title">About</string>
@@ -41,9 +41,12 @@
     <string name="screen_about_thanks_heading">Thanks</string>
     <string name="screen_about_thanks_body">Film modeling powered by spektrafilm (Andrea Volpato). Colour math from colour-science. RAW decoding via LibRaw.</string>
     <string name="screen_about_author_heading">Author</string>
-    <string name="screen_about_author_name" translatable="false">Akshay</string>
-    <string name="screen_link_instagram" translatable="false">Instagram</string>
-    <string name="screen_link_youtube" translatable="false">YouTube</string>
+    <string name="screen_about_author_name" translatable="false">折鸢</string>
+    <string name="screen_about_author_github" translatable="false">GitHub</string>
+    <string name="screen_about_contact_heading">Get in touch</string>
+    <string name="screen_about_contact_body">Report a bug, suggest an improvement, or join the beta testing community.</string>
+    <string name="screen_about_open_email">Email the developer</string>
+    <string name="screen_about_email_unavailable">No email app available. You can copy the address above.</string>
     <string name="screen_about_license_heading">License &amp; source</string>
     <string name="screen_about_license_body">App code is free software released under GPL-3.0-only.</string>
     <string name="screen_about_reuse_heading">Using this code</string>
@@ -482,4 +485,6 @@
         <item quantity="one">%1$d deleted, %2$d could not be deleted</item>
         <item quantity="other">%1$d deleted, %2$d could not be deleted</item>
     </plurals>
+    <string name="studio_reduce_transparency">Reduce transparency</string>
+    <string name="studio_reduce_transparency_note">Use solid navigation surfaces instead of frosted effects.</string>
 </resources>

@@ -2,7 +2,7 @@
  * Argentroom for Android — About section. GPLv3.
  * Film modeling powered by spektrafilm.
  *
- * The dedication, credits/thanks, author links, version, license and source, as its own
+ * Credits, author/contact links, version, license and source, as its own
  * scrollable screen (AboutScreen), reached from the editor menu and the About row in
  * Settings. Links open via Links.open(). Self-contained Material3, no new dependency.
  */
@@ -189,13 +189,6 @@ private fun AboutContent(onOpenHowTo: () -> Unit) {
         }
     }
 
-    AboutSection(stringResource(R.string.screen_about_dedication_heading)) {
-        Text(
-            stringResource(R.string.screen_dedication_pixls),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-
     AboutSection(stringResource(R.string.screen_about_thanks_heading)) {
         Text(
             stringResource(R.string.screen_about_thanks_body),
@@ -210,10 +203,29 @@ private fun AboutContent(onOpenHowTo: () -> Unit) {
     }
 
     AboutSection(stringResource(R.string.screen_about_author_heading)) {
-        Text(stringResource(R.string.screen_about_author_name), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.screen_about_author_name), style = MaterialTheme.typography.titleMedium)
+        LinkChip(stringResource(R.string.screen_about_author_github), Links.AUTHOR_GITHUB)
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        Text(stringResource(R.string.screen_about_contact_heading), style = MaterialTheme.typography.titleSmall)
+        Text(
+            stringResource(R.string.screen_about_contact_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SelectionContainer {
+            Text(Links.SUPPORT_EMAIL, style = MaterialTheme.typography.bodyMedium)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LinkChip(stringResource(R.string.screen_link_instagram), Links.AUTHOR_INSTAGRAM)
-            LinkChip(stringResource(R.string.screen_link_youtube), Links.AUTHOR_YOUTUBE)
+            val editMail = stringResource(R.string.screen_about_open_email)
+            AssistChip(
+                onClick = {
+                    if (!Links.openSupportEmail(ctx)) android.widget.Toast.makeText(
+                        ctx, R.string.screen_about_email_unavailable, android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                },
+                label = { Text(editMail) },
+            )
+            LinkChip(stringResource(R.string.screen_report_issue), Links.ISSUES)
         }
     }
 
