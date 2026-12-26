@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.opticalRailEnabled
+import com.argentroom.app.silverphase.frostDockPolicy
 
 /** Local, not process-global: previews, activities and editor destinations never share mutable chrome. */
 @Immutable
@@ -24,6 +25,9 @@ internal data class StudioChrome(
     val style: StudioStyle = StudioStyle.MATERIAL,
     val opaque: Boolean = true,
     val refract: Boolean = false,
+    // Independent frosted navigation material in MD3; never enables Liquid Glass.
+    val translucentDock: Boolean = false,
+    val blurDock: Boolean = false,
 ) {
     val glass get() = style == StudioStyle.GLASS
 }
@@ -35,7 +39,7 @@ internal fun rememberStudioChrome(style: StudioStyle, reduceTransparency: Boolea
     val ctx = LocalContext.current
     val glass = style == StudioStyle.GLASS
     val inspected = LocalInspectionMode.current
-    val highContrast = glass && !inspected && Build.VERSION.SDK_INT >= 34 && raisedContrast()
+    val highContrast = !inspected && Build.VERSION.SDK_INT >= 34 && raisedContrast()
     val opaque = !glass || reduceTransparency || highContrast
     val lowMemory = remember(ctx) {
         ctx.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
@@ -48,7 +52,13 @@ internal fun rememberStudioChrome(style: StudioStyle, reduceTransparency: Boolea
         reducedMotion = LocalSpReduceMotion.current,
         inspecting = inspected,
     )
-    return remember(style, opaque, lens) { StudioChrome(style, opaque, lens) }
+    val frost = frostDockPolicy(
+        Build.VERSION.SDK_INT, LocalView.current.isHardwareAccelerated, lowMemory,
+        reduceTransparency, highContrast, inspected,
+    )
+    return remember(style, opaque, lens, frost) {
+        StudioChrome(style, opaque, lens, frost.translucent, frost.blur)
+    }
 }
 
 @RequiresApi(34)

@@ -2,4 +2,16 @@
 <!-- Argentroom for Android. GPLv3. -->
 <resources>
     <string name="app_name">Argentroom</string>
+    <string name="update_download_bytes">%1$s / %2$s</string>
+    <string name="update_download_rate">%1$s/s</string>
+    <string name="camera_lenses">Camera lenses</string>
+    <string name="camera_lens_auto">Auto · system camera</string>
+    <string name="camera_lens_mm">%1$d mm equivalent · %2$s</string>
+    <string name="camera_lens_id">Camera %1$s</string>
+    <string name="camera_lens_refused">This lens cannot be bound; returned to system camera.</string>
+    <string name="camera_linear_crop">linear crop</string>
+    <string name="camera_output_pixels">Developed image size</string>
+    <string name="camera_output_pixels_note">Ceiling for the saved print. Actual capture and crop may contain fewer pixels; no enlargement.</string>
+    <string name="camera_output_highest">Highest available</string>
+    <string name="camera_independent_sensor_mode">The device advertises a separate %1$d MP RAW sensor mode; it is not the current CameraX stream.</string>
 </resources>

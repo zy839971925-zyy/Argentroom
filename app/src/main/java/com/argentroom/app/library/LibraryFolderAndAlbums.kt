@@ -193,7 +193,7 @@ internal fun LibraryFolderAndAlbums(
     // footprint, not a second system-bar inset, so the last row can scroll clear.
     val homeDock = !selecting && !gallerySelecting
     val density = LocalDensity.current
-    var homeDockHeight by remember { mutableStateOf(78.dp) }
+    var homeDockHeight by remember { mutableStateOf(58.dp + LibraryDockBottomInset) }
     val galleryShown = { applyLibraryQuery(galleryState.entries, query) }
     val requestOriginalShare = rememberOriginalShareRequest { frames ->
         onExport(frames) {
@@ -413,7 +413,8 @@ internal fun LibraryFolderAndAlbums(
     ) {
         StudioDockStack(
             modifier = Modifier.fillMaxSize(),
-            enabled = false,
+            enabled = homeDock,
+            frosted = true,
             scene = {
                 CompositionLocalProvider(LocalLibraryHomeDockHeight provides homeDockHeight.takeIf { homeDock }) {
                     Column(Modifier.fillMaxSize()) {
@@ -487,7 +488,7 @@ internal fun LibraryFolderAndAlbums(
                             .onSizeChanged { size ->
                                 homeDockHeight = with(density) { size.height.toDp() }
                             }
-                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                            .padding(start = 12.dp, end = 12.dp, bottom = LibraryDockBottomInset),
                         contentAlignment = Alignment.Center,
                     ) {
                         LibraryHomeBar(tab, onTab, onOpenCamera)

@@ -284,7 +284,7 @@
     <string name="editor_input_gated_colorspace">The engine renders every input as linear ProPhoto RGB — other input color spaces aren\'t wired yet.</string>
     <string name="editor_input_color_space">Input color space</string>
     <string name="editor_input_cctf">Apply CCTF decoding</string>
-    <string name="editor_input_cctf_tooltip">Apply the inverse cctf transfer function of the color space</string>
+    <string name="editor_input_cctf_tooltip">Advanced creative override. Imported JPEG/HEIF and RAW are already converted to linear input; leave off for correct normal processing. Existing recipes retain this setting.</string>
     <string name="editor_wb_eyedropper">Eyedropper — tap a neutral to set white balance</string>
     <string name="editor_input_gated_upsampling">MALLETT2019 isn\'t implemented yet — both options currently render as HANATOS2025.</string>
     <string name="editor_input_spectral_upsampling">Spectral upsampling</string>

@@ -46,6 +46,14 @@ internal val NavKey.screen: Screen
         else -> error("unknown route $this")
     }
 
+/** Only the actually visible camera may hide system bars. Do not inherit immersive mode from
+ * a still-composed outgoing or predictive-back destination, setup, update or external entry. */
+internal fun immersiveCameraRoute(
+    route: NavKey?,
+    coveredByModal: Boolean,
+    externalEntryPending: Boolean,
+): Boolean = route == CameraRoute && !coveredByModal && !externalEntryPending
+
 /** Resolves the effective home destination for a normal launcher start (ACTION_MAIN). */
 internal fun resolveHomeScreen(startScreen: StartScreen, hasCamera: Boolean): StartScreen =
     if (startScreen == StartScreen.CAMERA && hasCamera) StartScreen.CAMERA else StartScreen.LIBRARY

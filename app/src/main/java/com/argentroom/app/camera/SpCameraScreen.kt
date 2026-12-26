@@ -20,10 +20,9 @@
  *
  * RAW (C05, Silverphase "Prefer RAW capture", on by default): when the back camera reports
  * OUTPUT_FORMAT_RAW_JPEG, ImageCapture is bound in that format and every shot writes a DNG
- * beside its JPEG. A shot at 1x develops from the DNG (SpCameraDevelop); a zoomed shot keeps
- * only the JPEG, since the DNG is the whole, uncropped sensor (iOS likewise refuses Bayer RAW
- * at any zoom other than 1). A device or lens without RAW, or a bind that refuses it, simply
- * captures JPEG.
+ * beside its JPEG. A confirmed, fixed RAW field of view may develop a digital zoom
+ * from a scene-linear crop of the full DNG. Logical-camera lens switching is not inferred
+ * from zoom alone; an ambiguous framing uses the already-framed JPEG, retaining the DNG.
  */
 package com.argentroom.app.camera
 
@@ -271,6 +270,10 @@ private fun SpCameraContent(
     var exposureEv by remember { mutableFloatStateOf(0f) }
     var outputPreset by remember { mutableStateOf(prefs.outputPreset) }
     var presetOpen by remember { mutableStateOf(false) }
+    var outputPixels by remember { mutableStateOf(prefs.pixelLimit) }
+    var lensChoice by remember { mutableStateOf<CameraHardwareLens?>(null) }
+    var lensExplicitlyChosen by remember { mutableStateOf(false) }
+    var lensRefused by remember { mutableStateOf(false) }
 
     // --- camera runtime ----------------------------------------------------------------------
     val previewView = remember(ctx) {
@@ -296,6 +299,18 @@ private fun SpCameraContent(
     val noLens = provider != null && !hasBack && !hasFront
     val useFront = (wantFront && hasFront) || (!hasBack && hasFront)
 
+    val hardwareLenses by produceState<List<CameraHardwareLens>?>(null, provider) {
+        value = null
+        val p = provider ?: return@produceState
+        value = withContext(ProcessDispatchers.io) {
+            runCatching { cameraHardwareCatalog(app, p) }.getOrDefault(emptyList())
+        }
+    }
+    val lensChoices = hardwareLenses.orEmpty().filter { it.front == useFront }
+    val selectedHardware = lensChoice?.takeIf { it.front == useFront && it in lensChoices }
+        ?: lensChoices.singleOrNull { it.mainMatch && prefersRaw && !useFront && !lensExplicitlyChosen && !quick }
+    var fixedRawGeometry by remember { mutableStateOf<Pair<List<Pair<Int, Int>>, Float?>?>(null) }
+
     var camera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var streaming by remember { mutableStateOf(false) }
@@ -313,24 +328,36 @@ private fun SpCameraContent(
 
     var monitor by remember { mutableStateOf(false) }
     var meterRefused by remember { mutableStateOf(false) }
-    val samples = remember(provider, useFront, lifecycleOwner, retry, prefersRaw, quick, monitor) {
+    val samples = remember(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor) {
         mutableStateOf<MeterSample?>(null)
     }
-    DisposableEffect(provider, useFront, lifecycleOwner, retry, prefersRaw, quick, monitor) {
+    DisposableEffect(provider, hardwareLenses, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor) {
         val prov = provider
-        if (prov == null || noLens) return@DisposableEffect onDispose { }
-        val selector = if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        if (prov == null || noLens || hardwareLenses == null) return@DisposableEffect onDispose { }
+        val explicitSelector = runCatching { selectedHardware?.selector() }.getOrNull()
+        if (selectedHardware != null && explicitSelector == null) {
+            lensRefused = true
+            lensExplicitlyChosen = true
+            lensChoice = null
+            return@DisposableEffect onDispose { }
+        }
+        val selector = explicitSelector
+            ?: if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        fixedRawGeometry = cameraFixedRawGeometry(app, prov, selector, selectedHardware)
         val fourThree = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
         val preview = Preview.Builder()
             .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(fourThree).build())
             .build()
         preview.setSurfaceProvider(previewView.surfaceProvider)
-        // ~12 MP, as Silverphase's default (prefers12MP): a full-resolution develop of a 50-200 MP
-        // sensor's remosaic output would take minutes and the export decode caps the edge anyway.
-        // C05: aim at 4000x3000 and prefer the nearest size AT OR ABOVE it. The old rule
-        // (4032x3024, closest lower first) skipped the 4080x3072 binned output many sensors
-        // offer and fell to an 8 MP (3264x2448) or smaller frame -- the soft, low-resolution
-        // shots seen when the camera was pulled in C04.
+        // RAW uses the largest *normal* stream the CameraX session can bind. High-res
+        // normal-map selection is NOT Camera2 maximum-resolution sensor pixel mode.
+        // JPEG uses quality mode with a real resolution request (Quick is latency-first).
+        val targetSize = when (outputPixels) {
+            CameraPixelLimit.MP12 -> Size(4000, 3000)
+            CameraPixelLimit.MP24 -> Size(5656, 4242)
+            CameraPixelLimit.MP48 -> Size(8000, 6000)
+            CameraPixelLimit.MAX -> null
+        }
         fun buildCapture(raw: Boolean): ImageCapture = ImageCapture.Builder()
             .setCaptureMode(
                 if (quick && !raw) ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
@@ -341,8 +368,12 @@ private fun SpCameraContent(
             .setResolutionSelector(
                 ResolutionSelector.Builder()
                     .setAspectRatioStrategy(fourThree)
+                    .setAllowedResolutionMode(if (raw || !quick)
+                        ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE
+                        else ResolutionSelector.PREFER_CAPTURE_RATE_OVER_HIGHER_RESOLUTION)
                     .setResolutionStrategy(
-                        ResolutionStrategy(Size(4000, 3000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
+                        if (raw || targetSize == null) ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
+                        else ResolutionStrategy(targetSize, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
                     )
                     .build(),
             )
@@ -403,12 +434,19 @@ private fun SpCameraContent(
             val capRes = capture.resolutionInfo?.resolution
             Diag.i(
                 "camera bound front=$useFront format=${if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) "RAW_JPEG" else "JPEG"} " +
-                    "preview=${prevRes?.width}x${prevRes?.height} capture=${capRes?.width}x${capRes?.height}",
+                    "preview=${prevRes?.width}x${prevRes?.height} capture=${capRes?.width}x${capRes?.height} " +
+                    "lens=${selectedHardware?.id ?: "auto"} ordinaryRaw=${fixedRawGeometry?.first} " +
+                    "maxModeRaw=${selectedHardware?.maximumModeRaw}",
             )
         }
         camera = cam
         imageCapture = if (cam != null) capture else null
         cameraIssue = cam == null
+        if (cam == null && selectedHardware != null) {
+            lensRefused = true
+            lensExplicitlyChosen = true
+            lensChoice = null
+        }
         val stateObserver = Observer<CameraState> { st ->
             cameraOpen = st.type == CameraState.Type.OPEN
             cameraIssue = st.error?.type == CameraState.ErrorType.CRITICAL
@@ -527,7 +565,24 @@ private fun SpCameraContent(
         confirmedRatio = zoom?.zoomRatio,
         zoomConfirmed = lens?.zoomConfirmed == true,
         zoomAdjusting = pendingZoomAfterRebind != null || lens?.settingZoom == true || lens?.zoomingGesture == true,
+        fixedRawFieldOfView = fixedRawGeometry != null,
     )
+    LaunchedEffect(lensRefused) {
+        if (lensRefused) { feedback.say(R.string.camera_lens_refused); lensRefused = false }
+    }
+    val advertisedPixels = remember(selectedHardware, sessionPlan.usesRawDevelop, fixedRawGeometry,
+        imageCapture, zoom?.zoomRatio) {
+        val boundSize = imageCapture?.resolutionInfo?.resolution
+        // Auto logical lens may switch; don't advertise an unrelated lens's
+        // maximum. This is a ceiling choice based on actual bound/advertised
+        // route, not a guarantee of the DNG or JPEG's real detail.
+        val sourcePixels = if (sessionPlan.usesRawDevelop)
+            fixedRawGeometry?.first?.maxOfOrNull { it.first.toLong() * it.second }
+                ?: boundSize?.let { it.width.toLong() * it.height } ?: 0L
+        else selectedHardware?.largestJpeg ?: boundSize?.let { it.width.toLong() * it.height } ?: 0L
+        val factor = if (sessionPlan.reason == "linear_raw_crop") (zoom?.zoomRatio ?: 1f).toDouble() else 1.0
+        (sourcePixels / (factor * factor)).toLong()
+    }
     LaunchedEffect(lens?.issue) {
         lens?.issue?.let {
             feedback.say(it)
@@ -575,15 +630,27 @@ private fun SpCameraContent(
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
         if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
+        val geometry = fixedRawGeometry
+        val confirmed = lens.confirmedRatio()
+        val shotPlan = planCameraSession(
+            useFront, rawSupported, prefersRaw && !quick,
+            rawBindRefused || capture.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG,
+            lens.desiredZoom, confirmed, confirmed != null, lens.adjusting, geometry != null,
+        )
         val recipe = cameraSelection(filmId, metering, exposureEv, square, preset = filmicLc).copy(
-            shotSettings = AppSettings.from(app).cameraShotSettings().withOutputPreset(outputPreset),
+            shotSettings = AppSettings.from(app).cameraShotSettings().withOutputPreset(outputPreset).copy(
+                pixelLimit = outputPixels,
+                rawFraming = geometry?.takeIf { shotPlan.reason == "linear_raw_crop" }?.let {
+                    CameraRawFraming(requireNotNull(shotPlan.confirmedRatio), it.first, it.second)
+                } ?: CameraRawFraming(),
+            ),
             checkRawMeter = OnePlusRawMeter.eligible(
                 android.os.Build.BRAND, android.os.Build.MODEL, lens.exposure?.index,
                 exposureEv, metering.method, square,
             ),
         )
         val accepted = SpCameraIntake.take(
-            app, capture, recipe, useFront, lens.atUnityZoom(),
+            app, capture, recipe, useFront, shotPlan.usesRawDevelop,
             appOnly = destination == CameraSaveChoice.APP_ONLY,
         ) {
             attached.get() && !inspecting && resumed && streaming && cameraOpen && !cameraIssue && !lens.adjusting && imageCapture === capture &&
@@ -732,6 +799,10 @@ private fun SpCameraContent(
                     onRaw = {
                         pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
                         pendingExposure = lens?.exposure?.ev
+                        if (selectedHardware != null) {
+                            lensChoice = selectedHardware
+                            lensExplicitlyChosen = true
+                        } else lensExplicitlyChosen = true
                         quick = false
                         prefersRaw = it
                         prefs.prefersRaw = it
@@ -742,8 +813,20 @@ private fun SpCameraContent(
                     onQuick = {
                         pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
                         pendingExposure = lens?.exposure?.ev
+                        if (selectedHardware != null) lensChoice = selectedHardware
+                        lensExplicitlyChosen = true
                         quick = !quick
                         studioTouch.select()
+                    },
+                    lenses = lensChoices, selectedLens = selectedHardware,
+                    onLens = { choice ->
+                        if (choice != selectedHardware) {
+                            pendingZoomAfterRebind = null
+                            pendingExposure = null
+                            lensExplicitlyChosen = true
+                            lensChoice = choice
+                            studioTouch.select()
+                        }
                     },
                     monitor = monitor,
                     onMonitor = {
@@ -775,7 +858,8 @@ private fun SpCameraContent(
                         quick -> stringResource(R.string.cam_quick)
                         !sessionPlan.rawSupported -> null
                         sessionPlan.reason == "zoom_unconfirmed" -> "…"
-                        sessionPlan.usesRawDevelop -> "1×  ·  DNG"
+                        sessionPlan.usesRawDevelop -> formatZoom(sessionPlan.confirmedRatio ?: 1f) + "  ·  DNG" +
+                            (if (sessionPlan.reason == "linear_raw_crop") " / " + stringResource(R.string.camera_linear_crop) else "")
                         !prefersRaw -> stringResource(R.string.camera_source_jpeg)
                         rawBindRefused -> stringResource(R.string.camera_source_fallback)
                         else -> formatZoom(sessionPlan.confirmedRatio ?: 1f) + "  ·  JPEG"
@@ -828,6 +912,8 @@ private fun SpCameraContent(
                         ) {
                             pendingZoomAfterRebind = null
                             pendingExposure = null
+                            lensChoice = null
+                            lensExplicitlyChosen = false
                             wantFront = !useFront
                             prefs.front = wantFront
                             studioTouch.select()
@@ -917,9 +1003,18 @@ private fun SpCameraContent(
         )
 
         if (presetOpen) {
-            CameraOutputDialog(outputPreset, onDismiss = { presetOpen = false }) { chosen ->
+            CameraOutputDialog(outputPreset, outputPixels, advertisedPixels,
+                selectedHardware?.maximumModeRaw?.let { it.width.toLong() * it.height }
+                    ?.takeIf { it > (selectedHardware?.largestRaw ?: 0L) },
+                onDismiss = { presetOpen = false }) { chosen, pixels ->
                 prefs.outputPreset = chosen
                 outputPreset = chosen
+                if (outputPixels != pixels) {
+                    pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
+                    pendingExposure = lens?.exposure?.ev
+                    prefs.pixelLimit = pixels
+                    outputPixels = pixels
+                }
                 presetOpen = false
                 studioTouch.select()
             }

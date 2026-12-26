@@ -23,6 +23,8 @@
 
 [**125** 款胶片配置 · **13** 种印放介质](docs/films-and-papers.md)　／　[**125** 组起始配方](docs/PRESETS.md)　／　[版本记录](https://github.com/zy839971925-zyy/Argentroom/releases)
 
+> **RAW / JPEG 导入：** DNG、CR2/CR3、NEF/NRW、ARW、RAF、ORF、RW2、PEF、3FR、IIQ 等相机 RAW 通过当前 LibRaw 路线按设备及编码支持；并非每一款相机/压缩格式都受支持。JPEG/HEIF 是已经过相机或编辑器处理的照片，应用会按可用 ICC/传递函数与 Ultra HDR 增益图转换，不把它们冒充未处理传感器 RAW。完整计划见 [1.4.5 开发交接](docs/PRODUCT_145_CAMERA_HANDOFF.md)。
+
 ## 从取景器走到街头
 
 **REDMI K80 Ultra · Argentroom 内置相机直出**

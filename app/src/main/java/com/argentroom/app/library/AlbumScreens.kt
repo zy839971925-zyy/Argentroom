@@ -102,14 +102,10 @@ internal fun LibraryTabs(
     homeNavigation: Boolean = false,
 ) {
     SpOptionRail(
-        options = listOf(
-            LibraryTab.GALLERY to stringResource(R.string.library_tab_gallery),
-            LibraryTab.ALBUMS to stringResource(R.string.library_tab_albums),
-            LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
-        ),
+        options = libraryTabOptions(),
         current = tab,
         modifier = if (floatingDock || homeNavigation) modifier else modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        labelStyle = MaterialTheme.typography.labelLarge
+        labelStyle = if (homeNavigation) libraryDockLabelStyle() else MaterialTheme.typography.labelLarge
             .copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
         glyph = {
             when (it) {

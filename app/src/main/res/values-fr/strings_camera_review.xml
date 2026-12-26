@@ -24,7 +24,7 @@
     <string name="cam_quick">Instantané JPEG</string>
     <string name="cam_save_busy">Appareil photo · %1$d photos en attente. Réessayez ensuite.</string>
     <string name="camera_source_fallback">JPEG à ce zoom · préférence RAW</string>
-    <string name="camera_source_note">DNG à 1× uniquement. À un autre zoom ou si le DNG est illisible, le JPEG est utilisé. Le film est appliqué une seule fois à l’original.</string>
+    <string name="camera_source_note">DNG avec cadrage natif ou champ RAW fixe confirmé. Sinon, le JPEG déjà cadré est utilisé ; les originaux du capteur sont conservés.</string>
     <string name="spcam_prefer_raw">Préférer le RAW</string>
     <string name="cam_meter_toggle">Histogramme · contours · film</string>
     <string name="cam_meter_scope">Hautes lumières / contours</string>

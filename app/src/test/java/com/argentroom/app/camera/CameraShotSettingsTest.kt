@@ -80,6 +80,15 @@ class CameraShotSettingsTest {
         assertNull(CameraShotSettings.decode(JSONObject(frozen.encode()).apply { remove("outputPreset") }.toString()))
     }
 
+    @Test fun capturedRawFramingAndOutputCeilingRoundTripAndLegacyIsUncapped() {
+        val shot = frozen.copy(pixelLimit = CameraPixelLimit.MP24,
+            rawFraming = CameraRawFraming(2f, listOf(8192 to 6144), 6.4f))
+        assertEquals(shot, CameraShotSettings.decode(shot.encode()))
+        val old = JSONObject(frozen.encode()).put("version", 2)
+        assertEquals(frozen, CameraShotSettings.decode(old.toString()))
+        assertNull(CameraShotSettings.decode(JSONObject(shot.encode()).apply { remove("rawSizes") }.toString()))
+    }
+
     @Test fun newDefaultIsVelvia100DirectPositiveButExplicitPortraIsPreserved() {
         val available = listOf(NEW_PHOTO_DEFAULT_FILM, "kodak_portra_400", "kodak_2383")
         assertEquals("fujifilm_velvia_100", freshFilmId("", available))

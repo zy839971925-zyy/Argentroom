@@ -3,11 +3,9 @@
  * MobileStage (SilverphaseApp.swift) and CompactProcessTabs / ProcessSegmentsHost
  * (CompactPhoneEditor.swift).
  *
- * iOS hosts custom labels inside a native toolbar UISegmentedControl whose glass lens UIKit
- * draws and tracks. Android has no such control, so this is the visual/gesture equivalent the
- * handoff calls for: seven equal segments in a 56dp glass capsule, an orange label on the
- * selected one, a lens that follows the finger across segments, select on lift, and a tap on
- * the already-selected segment re-sends it (the iOS repeatedTap path).
+ * The compact process rail uses the same frosted MD3 material and equal vertical glyph/label
+ * rhythm as the library. It retains its independent scrubbing, repeated-tap and accessibility
+ * contracts; the editor's native image surface is never sampled by the Compose optical layer.
  */
 package com.argentroom.app.silverphase
 
@@ -22,6 +20,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -74,6 +78,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -105,6 +110,24 @@ internal enum class SpStage(
     }
 }
 
+private val processDockLabelStyle = TextStyle(
+    fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold,
+    textAlign = TextAlign.Center, letterSpacing = 0.sp,
+)
+
+/** Measured from actual labels, so the panel/photo safe area grows with Android text size. */
+@Composable
+internal fun processDockHeight(simple: Boolean): Dp {
+    val stages = if (simple) simpleStages else SpStage.entries
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val labels = stages.map { spS(it.labelOnDesk(simple, short = true)) }
+    val textHeight = with(density) {
+        labels.maxOf { label -> measurer.measure(label, processDockLabelStyle, maxLines = 1).size.height }.toDp()
+    }
+    return homeRailHeight(textHeight)
+}
+
 @Composable
 internal fun SpProcessTabs(
     stage: SpStage?,
@@ -120,22 +143,18 @@ internal fun SpProcessTabs(
     val stages = if (simple) simpleStages else SpStage.entries
     // Simple reorders and omits stages. Its segment index is NOT an enum ordinal.
     val selectedIndex = stage?.let { stages.indexOf(it).takeIf { index -> index >= 0 } }
-    val glass = LocalStudioChrome.current.glass
     val colors = MaterialTheme.colorScheme
-    val palette = glassPalette()
     val currentSelect by rememberUpdatedState(onSelect)
     val density = LocalDensity.current
-    val textStyle = TextStyle(
-        fontSize = if (simple) 12.sp else 11.5.sp,
-        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, letterSpacing = 0.sp,
-    )
+    val textStyle = processDockLabelStyle
     val labels = stages.map { spS(it.labelOnDesk(simple, short = true)) }
     val measurer = rememberTextMeasurer()
     val labelSizes = remember(labels, density, measurer) {
         labels.map { measurer.measure(it, textStyle, maxLines = 1).size }
     }
-    val inline = with(density) { labelSizes.maxOf { it.height }.toDp() > 25.dp }
-    val minWidth = with(density) { labelSizes.maxOf { it.width }.toDp() } + if (inline) 44.dp else 14.dp
+    val railHeight = homeRailHeight(with(density) { labelSizes.maxOf { it.height }.toDp() })
+    val minWidth = with(density) { labelSizes.maxOf { it.width }.toDp() } + 8.dp
+    val shape = RoundedCornerShape(percent = 50)
     val scroll = rememberScrollState()
     val spring = remember(stages) { PageSpring() }
     // The segment under the finger while tracking (the moving lens), else null.
@@ -159,7 +178,7 @@ internal fun SpProcessTabs(
     }
     BoxWithConstraints(
         modifier
-            .fillMaxWidth().height(SpDesign.tabsHeight)
+            .fillMaxWidth().height(railHeight)
             .pullReadout(spring, labels, reduceMotion)
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
     ) {
@@ -184,35 +203,29 @@ internal fun SpProcessTabs(
             spring, stages.size, selectedIndex, pitch, scrollable, scroll = readScroll,
             repeatTap = true, choose = { currentSelect(stages[it]) },
         )
-        val useBackdrop = glass && hasStudioDockSource()
         val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Box(
-            Modifier.fillMaxSize().then(input).elasticShell(dock),
+            Modifier.fillMaxSize().then(input),
         ) {
             Box(
-                Modifier.matchParentSize().then(
-                    if (useBackdrop) Modifier.studioDockBackdrop(
-                        focusX = { span ->
-                            (dock.left() + pitch * .5f - readScroll()).let { if (rtl) span - it else it }
-                        },
-                        pull = { dock.strain() },
-                        segmentPx = pitch,
-                        lift = { dock.lift() },
-                        stretch = { dock.stretch() },
-                    ) else Modifier.spChromeSurface(radius = 28.dp),
-                ),
+                Modifier.matchParentSize().shadow(4.dp, shape).clip(shape)
+                    .studioFrostedDock(allowUnsampledTransparency = true),
             )
             Row(
-                Modifier.fillMaxHeight().then(gestures).then(if (scrollable) Modifier else Modifier.fillMaxWidth())
-                    .selectableGroup()
-                    .studioLens(
-                        segment = segW, refract = !useBackdrop, stretch = { dock.stretch() },
-                        positionPx = { if (reduceMotion) pitch * (lensIndex ?: lastLens) else dock.left() },
-                        opacity = { lensAlpha.value }, expansion = {
-                            if (!lensVisible) lensScale.value else 1f + .16f * dock.lift()
-                        },
-                        tension = { dock.strain() },
-                    ),
+                Modifier.fillMaxHeight().clip(shape).then(gestures)
+                    .then(if (scrollable) Modifier else Modifier.fillMaxWidth()).selectableGroup()
+                    .drawBehind {
+                        // Single neutral moving capsule; its labels do not reflow when selected.
+                        val w = (pitch - 8.dp.toPx()).coerceAtLeast(1f)
+                        val h = ((size.height - 8.dp.toPx()) * lensScale.value.coerceAtMost(1f)).coerceAtLeast(1f)
+                        val x = (if (reduceMotion) pitch * (lensIndex ?: lastLens) else dock.left()) + pitch * .5f
+                        val cx = if (rtl) size.width - x else x
+                        drawRoundRect(
+                            colors.surfaceContainerHighest.copy(alpha = .78f * lensAlpha.value),
+                            topLeft = Offset(cx - w * .5f, (size.height - h) * .5f),
+                            size = Size(w, h), cornerRadius = CornerRadius(h * .5f),
+                        )
+                    },
             ) {
                 for ((index, s) in stages.withIndex()) {
                     val focusSource = remember { MutableInteractionSource() }
@@ -220,7 +233,7 @@ internal fun SpProcessTabs(
                     val active = s == stage
                     val isSlotPressed = enabled && spring.pressedSlot == index
                     val slotPress by animateFloatAsState(
-                        if (isSlotPressed && !reduceMotion) 1f else 0f,
+                        if (isSlotPressed) 1f else 0f,
                         if (reduceMotion) SpMotion.snap() else spring(dampingRatio = .72f, stiffness = 900f),
                         label = "tabSlotPress",
                     )
@@ -228,15 +241,14 @@ internal fun SpProcessTabs(
                     val follow = !reduceMotion && lensVisible
                     val color = if (follow) null else androidx.compose.animation.animateColorAsState(
                         when {
-                            !glass -> if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
-                            highlighted -> palette.accent
-                            else -> palette.ink
+                            highlighted -> colors.primary
+                            else -> colors.onSurfaceVariant
                         },
                         if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(105), label = "tabColor",
                     )
                     fun tabInk() = color?.value ?: lerp(
-                        if (glass) palette.ink else colors.onSurfaceVariant,
-                        if (glass) palette.accent else colors.onSecondaryContainer,
+                        colors.onSurfaceVariant,
+                        colors.primary,
                         dock.coverage(index, pitch),
                     )
                     val commit = { studioTouch.select(); currentSelect(s) }
@@ -244,7 +256,7 @@ internal fun SpProcessTabs(
                         Modifier.width(segW)
                             .selectable(
                                 selected = active, enabled = enabled, role = Role.Tab,
-                                interactionSource = focusSource, indication = if (glass) null else LocalIndication.current,
+                                interactionSource = focusSource, indication = LocalIndication.current,
                                 onClick = commit,
                             )
                             .semantics { contentDescription = spS(s.labelOnDesk(simple)) }
@@ -271,20 +283,19 @@ internal fun SpProcessTabs(
                     Box(
                         target.fillMaxHeight()
                             .spControlId(if (s == SpStage.GEOMETRY) "ar_composition_tab" else null)
-                            .spOriginOf({ onSegmentOrigin(s, it) }, radiusPx = with(density) { 24.dp.toPx() })
-                            .then(if (focused && !glass) Modifier.background(SpStyle.well, RoundedCornerShape(24.dp)) else Modifier),
+                            .spOriginOf({ onSegmentOrigin(s, it) }, radiusPx = with(density) { (railHeight * .5f).toPx() })
+                            .then(if (focused) Modifier.background(colors.onSurface.copy(alpha = .08f), shape) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         // Strictly bind press feedback to the physically pressed slot, never to lens coverage.
                         val pressScale = Modifier.graphicsLayer {
-                            val s = 1f - 0.055f * slotPress
-                            scaleX = s
-                            scaleY = s
+                            val scale = if (reduceMotion) 1f else 1f - 0.055f * slotPress
+                            scaleX = scale
+                            scaleY = scale
+                            if (reduceMotion) alpha = 1f - .14f * slotPress
                         }
                         val icon: @Composable () -> Unit = {
-                            if (glass) {
-                                SpGlyphIcon(s.glyph, Modifier.size(20.dp)) { tabInk() }
-                            } else Icon(s.materialIcon, null, Modifier.size(22.dp), tint = tabInk())
+                            Icon(s.materialIcon, null, Modifier.size(26.dp), tint = tabInk())
                         }
                         val label: @Composable () -> Unit = {
                             BasicText(
@@ -292,16 +303,12 @@ internal fun SpProcessTabs(
                                 modifier = Modifier.clearAndSetSemantics {}, maxLines = 1,
                             )
                         }
-                        if (inline) {
-                            Row(pressScale, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                icon()
-                                label()
-                            }
-                        } else {
-                            Column(pressScale, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                icon()
-                                label()
-                            }
+                        Column(
+                            pressScale, horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            icon()
+                            label()
                         }
                     }
                 }

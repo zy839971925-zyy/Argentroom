@@ -23,8 +23,8 @@ object Links {
     const val NEW_ISSUE = "https://github.com/$REPOSITORY/issues/new"
     /** The Android app Argentroom derives from (GPLv3 §7(b) attribution). */
     const val UPSTREAM_ANDROID = "https://github.com/thetechgeekko/Spektrafilm-android"
-    const val AUTHOR_INSTAGRAM = "https://www.instagram.com/akshay.pool/"
-    const val AUTHOR_YOUTUBE = "https://www.youtube.com/@Akshayishere/videos"
+    const val AUTHOR_GITHUB = "https://github.com/zy839971925-zyy"
+    const val SUPPORT_EMAIL = "zy839971925@gmail.com"
     const val SPEKTRAFILM = "https://github.com/andreavolpato/spektrafilm"
     const val COLOUR_SCIENCE = "https://www.colour-science.org/"
     const val LIBRAW = "https://www.libraw.org/"
@@ -32,6 +32,14 @@ object Links {
     const val LIBRAW_0222_ARCHIVE = "https://www.libraw.org/data/LibRaw-0.22.2.tar.gz"
     const val PIXLS = "https://pixls.us/"
     const val GPLV3 = "https://www.gnu.org/licenses/gpl-3.0.html"
+
+    /** A deliberate click opens a local mail composer; no photo, log, message or
+     * attachment is collected or sent by Argentroom. The owner sends it in their client. */
+    fun openSupportEmail(ctx: Context): Boolean = runCatching {
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", SUPPORT_EMAIL, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(intent)
+    }.isSuccess
 
     /** Open [url] in an external browser/handler. Safe to call from the UI thread. */
     fun open(ctx: Context, url: String) {

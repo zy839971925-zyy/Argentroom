@@ -2,4 +2,16 @@
 <!-- Simplified Chinese. Translation by q8987308-design (https://github.com/q8987308-design/Spektrafilm-android, GPLv3). -->
 <resources>
     <string name="app_name">Argentroom</string>
+    <string name="update_download_bytes">已下载 %1$s / %2$s</string>
+    <string name="update_download_rate">实时速度 %1$s/s</string>
+    <string name="camera_lenses">物理镜头</string>
+    <string name="camera_lens_auto">自动 · 系统相机</string>
+    <string name="camera_lens_mm">等效 %1$d mm · %2$s</string>
+    <string name="camera_lens_id">镜头 %1$s</string>
+    <string name="camera_lens_refused">设备拒绝该镜头组合，已返回系统相机。</string>
+    <string name="camera_linear_crop">线性裁切</string>
+    <string name="camera_output_pixels">出片像素</string>
+    <string name="camera_output_pixels_note">设置显影成片的像素上限。实际捕获或裁切像素更少时保持真实尺寸，不插值放大。</string>
+    <string name="camera_output_highest">实际最高</string>
+    <string name="camera_independent_sensor_mode">设备还声明了独立的 %1$d MP RAW 传感器模式；它不是当前 CameraX 输出流。</string>
 </resources>

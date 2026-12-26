@@ -1,10 +1,9 @@
 /*
- * Argentroom for Android — full screen editing and camera-cutout-aware chrome. GPLv3.
+ * Argentroom for Android — camera immersive mode and cutout-aware chrome. GPLv3.
  * Film modeling powered by spektrafilm.
  *
  * Two platform features the M3 skill does not cover (tagged "Outside the skill" on the Pen
- * board): hiding the system bars while editing, and laying the app bar out around the front
- * camera cutout once the status bar is gone.
+ * board): camera-only immersive mode and laying app bars out around the front camera cutout.
  */
 package com.argentroom.app.library
 
@@ -40,22 +39,42 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
-/**
- * While composed with [enabled], hides the status and navigation bars. A swipe in from an
- * edge shows them for a moment (transient bars), so nothing becomes unreachable. Leaving
- * composition, or turning [enabled] off, brings them back.
- */
+/** One authoritative route effect owns platform bars. Non-camera routes restore the default
+ * behavior as well as visibility, so ordinary Home gestures never need a second swipe. */
 @Composable
 internal fun ImmersiveSystemBars(enabled: Boolean) {
     val view = LocalView.current
-    DisposableEffect(view, enabled) {
-        val window = view.context.findActivity()?.window
-        if (window == null || !enabled) return@DisposableEffect onDispose { }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(view, lifecycle, enabled) {
+        val window = view.context.findActivity()?.window ?: return@DisposableEffect onDispose { }
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+        fun visible() {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+        fun applyRoute() {
+            if (enabled && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else visible()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> applyRoute()
+                Lifecycle.Event.ON_PAUSE -> visible()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        applyRoute()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            visible()
+        }
     }
 }
 

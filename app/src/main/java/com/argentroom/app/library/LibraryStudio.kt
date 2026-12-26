@@ -32,6 +32,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.homeRailHeight
+import com.argentroom.app.silverphase.studioFrostedDock
 import com.argentroom.app.silverphase.SpCover
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
@@ -66,11 +72,24 @@ internal fun libraryActionClearance(): Dp =
     LocalLibraryHomeDockHeight.current ?: (80.dp + LocalLibraryDockClearance.current)
 
 /**
- * A single compact floating MD3 dock, above the grid rather than spanning the window.
- * The three destinations share a pill and a moving active indicator; the camera is an
- * independently accessible action. Use a solid surface so changing photographs cannot
- * wash out the controls. The parent measures the actual footprint and owns system insets.
+ * The photographer's three destinations are one capsule; the shutter shortcut is an
+ * independent round action. Both share the same material, elevation and outer height,
+ * without an enclosing second pill. The parent owns safe-area and final-row clearance.
  */
+@Composable
+internal fun libraryTabOptions(): List<Pair<LibraryTab, String>> = listOf(
+    LibraryTab.GALLERY to stringResource(R.string.library_tab_gallery),
+    LibraryTab.ALBUMS to stringResource(R.string.library_tab_albums),
+    LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
+)
+
+@Composable
+internal fun libraryDockLabelStyle(): TextStyle = MaterialTheme.typography.labelMedium.copy(
+    fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = 0.sp,
+)
+
+internal val LibraryDockBottomInset = 10.dp
+
 @Composable
 internal fun LibraryHomeBar(
     tab: LibraryTab,
@@ -79,41 +98,58 @@ internal fun LibraryHomeBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.widthIn(max = 520.dp).fillMaxWidth().spControlId("ar_library_home_surface"),
-        shape = RoundedCornerShape(percent = 50),
-        color = colors.surfaceContainerHigh,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .8f)),
-        shadowElevation = 6.dp,
+    val labels = libraryTabOptions()
+    val labelStyle = libraryDockLabelStyle()
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    // Use precisely the same metrics as the rail, including the Android user's text scale.
+    // A Row with intrinsic height cannot be used here: the rail uses BoxWithConstraints.
+    val textHeight = with(density) {
+        labels.maxOf { (_, label) -> measurer.measure(label, labelStyle, maxLines = 1).size.height }.toDp()
+    }
+    val height = homeRailHeight(textHeight)
+    val pill = RoundedCornerShape(percent = 50)
+    Row(
+        modifier = modifier.widthIn(max = 416.dp).fillMaxWidth().spControlId("ar_library_home_group"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            modifier = Modifier.weight(1f).spControlId("ar_library_home_surface"),
+            shape = pill,
+            color = Color.Transparent,
+            shadowElevation = 4.dp,
         ) {
-            LibraryTabs(
-                tab, onTab,
-                modifier = Modifier.weight(1f).spControlId("ar_library_bottom_dock"),
-                homeNavigation = true,
-            )
-            if (onOpenCamera != null) {
-                val touch = rememberSpHaptics()
-                val press = remember { MutableInteractionSource() }
-                // The camera belongs beside the destinations, but is not a fourth tab.
-                FilledIconButton(
-                    onClick = { touch.select(); onOpenCamera() },
-                    modifier = Modifier.size(52.dp).spControlId("ar_library_camera"),
-                    interactionSource = press,
-                    shape = RoundedCornerShape(percent = 50),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                    ),
+            // Each capsule samples its own background; no enclosing translucent pill.
+            Box(Modifier.clip(pill).studioFrostedDock()) {
+                LibraryTabs(
+                    tab, onTab,
+                    modifier = Modifier.spControlId("ar_library_bottom_dock"),
+                    homeNavigation = true,
+                )
+            }
+        }
+        if (onOpenCamera != null) {
+            val touch = rememberSpHaptics()
+            val press = remember { MutableInteractionSource() }
+            val description = stringResource(R.string.spcam_entry)
+            Surface(
+                onClick = { touch.select(); onOpenCamera() },
+                modifier = Modifier.size(height).spControlId("ar_library_camera")
+                    .semantics { role = Role.Button; contentDescription = description },
+                shape = pill,
+                color = Color.Transparent,
+                contentColor = colors.onSurface,
+                shadowElevation = 4.dp,
+                interactionSource = press,
+            ) {
+                Box(
+                    Modifier.fillMaxSize().clip(pill).studioFrostedDock(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    val description = stringResource(R.string.spcam_entry)
                     SpGlyphIcon(
-                        SpGlyph.CAMERA, colors.onPrimary,
-                        Modifier.size(24.dp).spPressFeedback(press).semantics { contentDescription = description },
+                        SpGlyph.CAMERA, colors.onSurface,
+                        Modifier.size(28.dp).spPressFeedback(press),
                     )
                 }
             }

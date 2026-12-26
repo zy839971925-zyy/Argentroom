@@ -165,12 +165,19 @@ internal data class SpCameraShot(
  * A RAW failure happens before the decoded-frame callback. Its JPEG fallback therefore
  * uses the same choice but gets its own actual dimensions, not a second Settings read.
  * Only this one develop job owns the mutable edit; it never points at the live editor. */
+internal class CameraRawFramingMismatch : IllegalStateException("RAW does not match advertised sensor field of view")
+
 internal class CameraDevelopPlan(private val edit: BatchPhotoEdit, private val square: Boolean) {
+    private var rawFraming = CameraRawFraming()
+    fun selectSource(framing: CameraRawFraming, aspect: Float?) {
+        rawFraming = framing
+        applyCameraFilmFormat(edit.state, aspect, square, framing)
+    }
     val source = BatchEditSource.OwnEdits { edit }
 
     fun decoded(state: ParamsState, aspect: Float) {
         check(state === edit.state)
-        applyCameraFilmFormat(state, aspect, square)
+        applyCameraFilmFormat(state, aspect, square, rawFraming)
     }
 
     fun recipeJson(): String = Presets.toJsonString(edit.state)
@@ -476,7 +483,12 @@ internal object SpCameraDevelop {
             val key = checkNotNull(Recipes.keyFor(SpCameraStorage.uriFor(app, planned)))
             val profiles = withContext(io) { EngineHolder.get(app).listProfiles() }
             val aspect = withContext(io) { captureAspect(app, SpCameraStorage.uriFor(app, p.capture.jpeg)) }
-            val json = Presets.toJsonString(cameraEdit(app, p.recipe, profiles, settings, aspect).state)
+            val state = cameraEdit(app, p.recipe, profiles, settings, aspect).state
+            // For a private original the user can still open the same crop. The actual
+            // decoded aspect is unknown here, use the same-shutter JPEG approximation.
+            if (p.useDng) applyCameraFilmFormat(state, aspect, p.recipe.square,
+                p.recipe.shotSettings?.rawFraming ?: CameraRawFraming())
+            val json = Presets.toJsonString(state)
             check(RecipeWorkRuntime.submit { app.appContainer.recipes.saveJson(key, json, planned.name) }.await())
         }.onFailure {
             if (it is CancellationException) throw it
@@ -602,12 +614,17 @@ internal object SpCameraDevelop {
                 CameraPrintLedger(app).prepare(original, plan.recipeJson(), length, sha)
             }.onFailure { Diag.w("camera receipt preparation failed: ${it.javaClass.simpleName}") }.getOrNull()
         }
-        suspend fun develop(source: BatchExportSource, onDecodeFailure: ((Throwable) -> Unit)? = null) =
-            runBatchExport(
-                app, engine, listOf(source.copy(onPrepared = ::prepared)), plan.source, options, keepGps, started,
+        suspend fun develop(source: BatchExportSource, onDecodeFailure: ((Throwable) -> Unit)? = null): ExportTerminalOutcome {
+            // JPEG already contains the camera's zoom crop; applying it a second time
+            // on fallback would select a different photograph.
+            plan.selectSource(if (source.kind == SourceKind.RAW) shotSettings.rawFraming else CameraRawFraming(), aspect)
+            return runBatchExport(
+                app, engine, listOf(source.copy(onPrepared = ::prepared,
+                    cameraPixelLimit = shotSettings.pixelLimit.pixels)), plan.source, options, keepGps, started,
                 progress = progress, onDecodeFailure = onDecodeFailure, onImageDecoded = plan::decoded,
                 fastNoiseOverride = shotSettings.fastNoise,
             )
+        }
         suspend fun developJpeg() = develop(BatchExportSource(jpeg, p.capture.jpeg.name, SourceKind.PHOTO))
 
         val outcome = if (p.useDng) {
@@ -615,8 +632,25 @@ internal object SpCameraDevelop {
             var decodeFailure: Throwable? = null
             val source = BatchExportSource(
                 raw, p.capture.dng.name, SourceKind.RAW, metadataUri = jpeg,
-                onRawDecoded = if (!p.recipe.checkRawMeter) null else { state, image ->
-                    checkCameraRawMeter(state, image, p.capture.jpeg) { engine.meterExposureEv(image, it) }
+                onRawDecoded = { state, image ->
+                    val framing = shotSettings.rawFraming
+                    if (framing.zoom > 1f) {
+                        val focal = runCatching {
+                            androidx.exifinterface.media.ExifInterface(p.capture.dng)
+                                .getAttributeDouble(androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH, Double.NaN)
+                                .toFloat().takeIf { it.isFinite() && it > 0f }
+                        }.getOrNull()
+                        if (!framing.matchesFullFrame(image.width, image.height) || !framing.matchesFocalLength(focal)) {
+                            // The actual DNG disagrees with the advertised full sensor.
+                            // A framed JPEG plus untouched DNG is safer than a double crop.
+                            throw CameraRawFramingMismatch()
+                        }
+                    }
+                    // Same-shutter JPEG describes only the zoom crop. The OnePlus
+                    // full-frame meter comparison is not a valid comparison at 2×.
+                    if (p.recipe.checkRawMeter && framing.zoom == 1f) checkCameraRawMeter(state, image, p.capture.jpeg) {
+                        engine.meterExposureEv(image, it)
+                    }
                 },
             )
             val rawOutcome = develop(source) {
@@ -763,15 +797,18 @@ internal fun applyCameraDisplayLook(state: ParamsState, enabled: Boolean) {
 }
 
 /** Set [state]'s film format for a camera shot of [aspect] (null: unknown, taken as 4:3). */
-internal fun applyCameraFilmFormat(state: ParamsState, aspect: Float?, square: Boolean = false) {
+internal fun applyCameraFilmFormat(state: ParamsState, aspect: Float?, square: Boolean = false,
+    framing: CameraRawFraming = CameraRawFraming()) {
     // Grain/halation scale is a property of the whole film gate, not the mask over it.
     // Re-evaluate at decode: a DNG and its fallback JPEG may not have the same aspect.
     val a = aspect?.takeIf { it.isFinite() && it > 0f } ?: (4f / 3f)
     state.filmFormatMm = cameraFilmFormatMm(a)
-    if (!square) return
-    // engineCropBox uses fractions of the *long* edge for both dimensions.
-    val side = minOf(a, 1f / a)
-    state.crop = side < 1f
-    state.cropCenter = .5f to .5f
-    state.cropSize = side to side
+    // The engine crops scene-linear RGB before exposing the film. Keep this geometry
+    // in the editable camera recipe, never alter the sensor DNG or crop a JPEG twice.
+    val extent = framing.extent(a, square)
+    state.crop = framing.zoom > 1f || (square && minOf(a, 1f / a) < 1f)
+    if (state.crop) {
+        state.cropCenter = .5f to .5f
+        state.cropSize = extent
+    }
 }

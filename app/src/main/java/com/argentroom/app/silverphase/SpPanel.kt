@@ -62,9 +62,9 @@ internal data class SpPhoneLayout(
     val panelBottom: Dp,
 ) {
     companion object {
-        fun of(w: Dp, h: Dp, fraction: Float, showsPhotos: Boolean): SpPhoneLayout {
+        fun of(w: Dp, h: Dp, fraction: Float, showsPhotos: Boolean, tabsHeight: Dp = SpDesign.tabsHeight): SpPhoneLayout {
             val gap = SpDesign.gutter
-            val tabsTop = maxOf(gap, h - SpDesign.tabsHeight - gap)
+            val tabsTop = maxOf(gap, h - tabsHeight - gap)
             val mediaH = if (showsPhotos) (if (h < 480.dp) 84.dp else SpDesign.browserHeight) else 0.dp
             val mediaTop = tabsTop - gap - mediaH
             val bottom = (if (showsPhotos) mediaTop else tabsTop) - gap

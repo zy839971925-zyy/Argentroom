@@ -420,8 +420,15 @@ fun bitmapToLinearProPhoto(
                 if (i / 768 == i % 3) transfer.applyAsDouble((i / 3 % 256) / 255.0).toFloat() else 0f
             }
         } else null
-        if (linearTerms != null) timings?.preservedWideGamut = true
-        val rowPix = IntArray(if (linearTerms == null) w * bandRows else 0)
+        // A failed native lock must not turn a known Display P3/Adobe RGB photo
+        // into clipped sRGB. getColor returns the actual bitmap profile rather
+        // than the sRGB Ints from getPixels. Only use this slower route for
+        // recognised opaque SDR RGB8; the fast native path remains preferred.
+        val softwareProfile = if (Build.VERSION.SDK_INT >= 30 && extractedGain == null &&
+            wide && src.config == Bitmap.Config.ARGB_8888 && !src.hasAlpha()
+        ) BitmapInputProfile.table(src.colorSpace) else null
+        if (linearTerms != null || softwareProfile != null) timings?.preservedWideGamut = true
+        val rowPix = IntArray(if (linearTerms == null && softwareProfile == null) w * bandRows else 0)
         // Converted band, written with one bulk put: the per-sample indexed put on a direct
         // FloatBuffer was the other half of the old per-pixel cost. Same float expressions in
         // the same order, so the stored values are the ones the per-sample loop produced.
@@ -449,6 +456,17 @@ fun bitmapToLinearProPhoto(
                         band[i++] = linearTerms[(channel * 256 + code) * 3 + channel]
                     }
                 }
+            } else if (Build.VERSION.SDK_INT >= 30 && softwareProfile != null) {
+                var i = 0
+                for (row in y until y + rows) for (x in 0 until w) {
+                    val color = src.getColor(x, row)
+                    val r = (color.red() * 255f + .5f).toInt().coerceIn(0, 255)
+                    val g = (color.green() * 255f + .5f).toInt().coerceIn(0, 255)
+                    val b = (color.blue() * 255f + .5f).toInt().coerceIn(0, 255)
+                    for (c in 0..2) band[i++] =
+                        softwareProfile[3 * r + c] + softwareProfile[3 * (256 + g) + c] +
+                            softwareProfile[3 * (512 + b) + c]
+                }
             } else {
                 src.getPixels(rowPix, 0, w, 0, y, w, rows)
             }
@@ -471,7 +489,7 @@ fun bitmapToLinearProPhoto(
                     linearBase = linearTerms != null,
                     outBand = band,
                 )
-            } else {
+            } else if (softwareProfile == null) {
                 var k = 0
                 var o = 0
                 while (k < n) {

@@ -83,6 +83,25 @@ class NativeBitmapIngressTest {
         reject(Bitmap.createBitmap(17, 13, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) })
     }
 
+    @Test fun missingJniKeepsTheActualDisplayP3Primaries() {
+        val src = opaque(space = ColorSpace.Named.DISPLAY_P3)
+        // Paint a saturated P3 green in its own component space. The fallback
+        // must give the same linear result as the profile table, not clipped sRGB.
+        android.graphics.Canvas(src).drawColor(android.graphics.Color.pack(0f, 1f, 0f, 1f, src.colorSpace!!))
+        val terms = requireNotNull(com.argentroom.app.render.BitmapInputProfile.table(src.colorSpace))
+        val timings = DecodeTimings()
+        bitmapToLinearProPhoto(src, timings = timings).use { image ->
+            image.acquireDataLease().use { lease ->
+                val actual = FloatArray(3)
+                lease.data.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer().get(actual)
+                val expected = FloatArray(3) { c -> terms[c] + terms[(256 + 255) * 3 + c] + terms[512 * 3 + c] }
+                assertArrayEquals(expected, actual, 0.0001f)
+            }
+        }
+        assertTrue(timings.preservedWideGamut)
+        assertFalse(timings.usedNativeIngress)
+    }
+
     @Test fun missingJniFallsBackToTheOriginalSrgbPrimaryMatrix() {
         val src = Bitmap.createBitmap(3, 1, Bitmap.Config.ARGB_8888).apply {
             setHasAlpha(false)

@@ -247,4 +247,10 @@
     <string name="help_zoom_title">放大</string>
     <string name="help_zoom_body">双指捏合缩放，点按查看细节。</string>
     <string name="screen_about_derivative">Silverphase 与 Spektrafilm for Android 的非官方衍生版，未获原作者背书。胶片建模来自 spektrafilm（Andrea Volpato）。</string>
+    <string name="screen_about_contact_heading">联系方式</string>
+    <string name="screen_about_contact_body">反馈 Bug、提出建议，或加入内测，共同打磨 Argentroom。</string>
+    <string name="screen_about_open_email">发送邮件</string>
+    <string name="screen_about_email_unavailable">未找到邮件应用。你可以复制上方的邮箱地址。</string>
+    <string name="studio_reduce_transparency">减少透明效果</string>
+    <string name="studio_reduce_transparency_note">使用不透明的导航表面，关闭磨砂效果。</string>
 </resources>

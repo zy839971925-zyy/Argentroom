@@ -219,7 +219,7 @@
     <string name="editor_input_gated_colorspace">引擎将所有输入按线性 ProPhoto RGB 渲染 — 其他输入色彩空间尚未接入。</string>
     <string name="editor_input_color_space">输入色彩空间</string>
     <string name="editor_input_cctf">应用 CCTF 解码</string>
-    <string name="editor_input_cctf_tooltip">应用色彩空间的逆 CCTF 传递函数</string>
+    <string name="editor_input_cctf_tooltip">高级创意覆盖。导入的 JPEG/HEIF 与 RAW 已转换为线性输入，正常成像请保持关闭，避免二次解码。历史配方保留此选项。</string>
     <string name="editor_wb_eyedropper">吸管 — 点按中性色设置白平衡</string>
     <string name="editor_input_gated_upsampling">MALLETT2019 尚未实现 — 两个选项目前均按 HANATOS2025 渲染。</string>
     <string name="editor_input_spectral_upsampling">光谱上采样</string>

@@ -65,6 +65,8 @@ internal data class BatchExportSource(
     val onPrepared: ((Long, String) -> Unit)? = null,
     /** Shot-local metering, before render. The borrowed frame must not escape this call. */
     val onRawDecoded: ((ParamsState, LinearImage) -> Unit)? = null,
+    /** A camera print-only pixel ceiling. The retained original and editor are uncapped. */
+    val cameraPixelLimit: Long? = null,
 )
 
 /**
@@ -434,7 +436,12 @@ private suspend fun exportBatchPhoto(
     var adjustments: List<LocalAdjustment> = emptyList()
     val res = try {
         onImageDecoded?.invoke(state, image.width.toFloat() / image.height)
-        if (source.kind == SourceKind.RAW) source.onRawDecoded?.invoke(state, image)
+        if (source.kind == SourceKind.RAW) try {
+            source.onRawDecoded?.invoke(state, image)
+        } catch (mismatch: com.argentroom.app.camera.CameraRawFramingMismatch) {
+            onDecodeFailure?.invoke(mismatch)
+            throw mismatch
+        }
         val renderParams = state.toParams().forAppExport(fastNoise, fastRender)
         val params = if (descriptor.engineColorSpace == null) renderParams
             else descriptor.applyTo(renderParams)
@@ -472,11 +479,21 @@ private suspend fun exportBatchPhoto(
                 )
                 bitmap = full
                 val prepared = res.finishPackedBitmap(descriptor) { gainSource ->
+                    val renderedWidth = full.width
+                    val renderedHeight = full.height
                     val photoEdge = longEdge?.let { edge ->
                         FilmBorderGeometry.photoLongEdgeFor(border, full.width, full.height, edge, frameCaption)
                     }
-                    val sized = photoEdge?.let { edge ->
-                        scaleBitmapToLongEdge(full, edge).also { scaled ->
+                    val cameraEdge = source.cameraPixelLimit?.let { cap ->
+                        val (w, h) = com.argentroom.app.camera.cameraPrintDimensions(full.width, full.height, cap)
+                        maxOf(w, h)
+                    }
+                    val targetEdge = listOfNotNull(photoEdge, cameraEdge).minOrNull()
+                    val sized = targetEdge?.let { edge ->
+                        val (w, h) = scaledDimensions(full.width, full.height, edge)
+                        val (cw, ch) = com.argentroom.app.camera.cameraPrintDimensions(w, h, source.cameraPixelLimit)
+                        (if (cw == full.width && ch == full.height) full
+                        else Bitmap.createScaledBitmap(full, cw, ch, true)).also { scaled ->
                             if (scaled !== full) {
                                 bitmap = scaled
                                 runCatching { full.recycle() }
@@ -491,12 +508,18 @@ private suspend fun exportBatchPhoto(
                         frameNumber,
                         frameCaption,
                     )
+                    val photoWidth = sized.width
+                    val photoHeight = sized.height
                     val framed = layout?.let { l ->
                         FilmBorderRenderer.render(sized, l).also {
                             bitmap = it
                             runCatching { sized.recycle() }
                         }
                     } ?: sized
+                    if (source.onPrepared != null) Diag.i(
+                        "camera print dimensions rendered=${renderedWidth}x${renderedHeight} " +
+                            "photo=${photoWidth}x${photoHeight} canvas=${framed.width}x${framed.height} cap=${source.cameraPixelLimit}",
+                    )
                     if (gainSource != null) {
                         requireGainmapAttachment {
                             attachRenderedGainmap(gainSource, framed, descriptor, layout, sceneTap)
