@@ -14,15 +14,18 @@ GPU 大缓冲区回收及后台预渲染热状态管理。现有胶片、原片�
 
 ## What changes for photographers
 
-- **Light table:** a fixed Material 3 navigation surface owns the safe area, with
-  Gallery / Albums / Folder as three destinations and a distinct camera action.
-  The previous floating scrim no longer covers the last row of photographs.
+- **Light table:** a compact floating Material 3 dock above the photos, with
+  Gallery / Albums / Folder as three labelled destinations and a distinct
+  camera action in the same shell. The grid reserves the dock's *measured*
+  footprint at its scroll end, without doubling the navigation-bar inset.
+  The solid, elevated surface keeps labels readable against light and dark
+  photos; it is not a separate glass-rendering mode or full-width fixed bar.
   Import lives in the app bar, with the same photo/file/batch/folder tray.
-  The bottom indicator moves with the existing single-owner tab gesture, with
-  independent press, keyboard and accessibility semantics; large type may
-  scroll long labels, and reduced motion snaps the visual indicator. The camera
-  remains an action, never a fourth selected destination. Search now has more
-  width, with slideshow in the labelled view/sort menu.
+  The selected indicator moves with the existing single-owner tab gesture;
+  independent keyboard and accessibility actions remain. Large type may scroll
+  long labels and reduced motion snaps the indicator. The camera remains an
+  action, never a fourth selected destination. Search now has more width,
+  with slideshow in the labelled view/sort menu.
 - **Camera:** develop metering is explicitly distinguished from live hardware
   exposure. Balanced and Protect shadows are available in addition to the
   existing methods; Center weighted remains the default. The camera's
@@ -177,8 +180,14 @@ a request to port web effects or resurrect Liquid Glass:
 - [Libraries.dev](https://libraries.dev/) — curated discovery rather than an
   implementation dependency.
 
-The fixed bar uses a single moving shape/ink transition, not animated
-thumbnails, global shaders, screenshots or continuously running shimmer.
+Apple's [tab bar guidance](https://developer.apple.com/design/human-interface-guidelines/tab-bars)
+and [WWDC25 tab views](https://developer.apple.com/videos/play/wwdc2025/323/)
+inform the floating, persistent, content-first placement, readable restrained
+icons, and separation between destinations and actions. We intentionally retain
+Material 3's opaque colour roles and accessible hit areas, not iOS optical
+effects or its scroll-to-minimize behavior. The dock uses a single moving
+shape/ink transition, not animated thumbnails, global shaders, screenshots
+or continuously running shimmer.
 At 120 Hz a frame has only about 8.33 ms; verify on a real phone rather than
 assuming native Compose code attains that rate. The new Android host
 regression cases cover compact navigation, target separation, tabs,

@@ -98,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -188,8 +189,11 @@ internal fun LibraryFolderAndAlbums(
     val galleryState by galleryVm.state.collectAsStateWithLifecycle()
     val gallerySelection by galleryVm.selection.collectAsStateWithLifecycle()
     val gallerySelecting = gallerySelection.isNotEmpty() && tab == LibraryTab.GALLERY
-    // The scaffold now reserves the navigation area; selection retains its contextual overlay.
-    val pinnedDock = !selecting && !gallerySelecting
+    // Float inside the scaffold's already-safe content. Reserve the actual measured
+    // footprint, not a second system-bar inset, so the last row can scroll clear.
+    val homeDock = !selecting && !gallerySelecting
+    val density = LocalDensity.current
+    var homeDockHeight by remember { mutableStateOf(78.dp) }
     val galleryShown = { applyLibraryQuery(galleryState.entries, query) }
     val requestOriginalShare = rememberOriginalShareRequest { frames ->
         onExport(frames) {
@@ -331,17 +335,16 @@ internal fun LibraryFolderAndAlbums(
             else -> onBack
         },
         closeNavigation = selecting || gallerySelecting,
-        bottomBar = { if (pinnedDock) LibraryHomeBar(tab, onTab, onOpenCamera) },
         // One host per state: beside an open album, the album's pane shows them.
         snackbarHost = {
             if (!albumOpen) {
-                SnackbarHost(snackbar, modifier = Modifier.padding(bottom = if (pinnedDock) 0.dp else 76.dp))
+                SnackbarHost(snackbar, modifier = Modifier.padding(bottom = if (homeDock) homeDockHeight else 76.dp))
             }
         },
         floatingActionButton = {},
         actions = {
             val controls: @Composable () -> Unit = {
-                if (pinnedDock) add()
+                if (homeDock) add()
                 if (!selecting && !gallerySelecting && onOpenSettings != null) {
                     StudioIconAction(onClick = onOpenSettings) {
                         Icon(
@@ -412,7 +415,7 @@ internal fun LibraryFolderAndAlbums(
             modifier = Modifier.fillMaxSize(),
             enabled = false,
             scene = {
-                CompositionLocalProvider(LocalLibraryPinnedBar provides pinnedDock) {
+                CompositionLocalProvider(LocalLibraryHomeDockHeight provides homeDockHeight.takeIf { homeDock }) {
                     Column(Modifier.fillMaxSize()) {
                         // A running export (and then its result) stays near the top; beside an
                         // open album, that pane shows it.
@@ -478,6 +481,18 @@ internal fun LibraryFolderAndAlbums(
                 }
             },
             overlay = {
+                if (homeDock) {
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .onSizeChanged { size ->
+                                homeDockHeight = with(density) { size.height.toDp() }
+                            }
+                            .padding(horizontal = 12.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LibraryHomeBar(tab, onTab, onOpenCamera)
+                    }
+                }
                 if (selecting) {
                     LibrarySelectionBar(
                         pasteEnabled = !running,

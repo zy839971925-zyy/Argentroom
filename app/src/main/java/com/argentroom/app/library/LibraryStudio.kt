@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.argentroom.app.ui.StudioButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -51,68 +52,69 @@ import com.argentroom.app.silverphase.spPressFeedback
 import com.argentroom.app.ui.SpectraIcons
 
 internal val LocalLibraryDockClearance = staticCompositionLocalOf { 0.dp }
-internal val LocalLibraryPinnedBar = staticCompositionLocalOf { false }
+/** Actual floating home dock footprint, measured inside the safe content area. */
+internal val LocalLibraryHomeDockHeight = staticCompositionLocalOf<Dp?> { null }
 
-/** The scaffold owns the fixed bar and its safe area. Do not reserve its space twice. */
 @Composable
 internal fun libraryGridBottomPadding(): Dp =
-    if (LocalLibraryPinnedBar.current) 12.dp
-    else 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-        LocalLibraryDockClearance.current
+    LocalLibraryHomeDockHeight.current?.let { it + 12.dp }
+        ?: (96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+            LocalLibraryDockClearance.current)
 
 @Composable
 internal fun libraryActionClearance(): Dp =
-    if (LocalLibraryPinnedBar.current) 0.dp else 80.dp + LocalLibraryDockClearance.current
+    LocalLibraryHomeDockHeight.current ?: (80.dp + LocalLibraryDockClearance.current)
 
 /**
- * Photo-first MD3 navigation. Destination tabs and the camera action are on one fixed
- * baseline, but the camera is an independently accessible button, never a selected tab.
- * No background sampling, floating scrim, or permanently running animation.
+ * A single compact floating MD3 dock, above the grid rather than spanning the window.
+ * The three destinations share a pill and a moving active indicator; the camera is an
+ * independently accessible action. Use a solid surface so changing photographs cannot
+ * wash out the controls. The parent measures the actual footprint and owns system insets.
  */
 @Composable
 internal fun LibraryHomeBar(
     tab: LibraryTab,
     onTab: (LibraryTab) -> Unit,
     onOpenCamera: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.surfaceContainer, tonalElevation = 0.dp) {
-        Column {
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .65f))
-            Box(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 3.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    Modifier.widthIn(max = 640.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        modifier = modifier.widthIn(max = 520.dp).fillMaxWidth().spControlId("ar_library_home_surface"),
+        shape = RoundedCornerShape(percent = 50),
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .8f)),
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LibraryTabs(
+                tab, onTab,
+                modifier = Modifier.weight(1f).spControlId("ar_library_bottom_dock"),
+                homeNavigation = true,
+            )
+            if (onOpenCamera != null) {
+                val touch = rememberSpHaptics()
+                val press = remember { MutableInteractionSource() }
+                // The camera belongs beside the destinations, but is not a fourth tab.
+                FilledIconButton(
+                    onClick = { touch.select(); onOpenCamera() },
+                    modifier = Modifier.size(52.dp).spControlId("ar_library_camera"),
+                    interactionSource = press,
+                    shape = RoundedCornerShape(percent = 50),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                    ),
                 ) {
-                    LibraryTabs(
-                        tab, onTab,
-                        modifier = Modifier.weight(1f).spControlId("ar_library_bottom_dock"),
-                        homeNavigation = true,
+                    val description = stringResource(R.string.spcam_entry)
+                    SpGlyphIcon(
+                        SpGlyph.CAMERA, colors.onPrimary,
+                        Modifier.size(24.dp).spPressFeedback(press).semantics { contentDescription = description },
                     )
-                    if (onOpenCamera != null) {
-                        val touch = rememberSpHaptics()
-                        val press = remember { MutableInteractionSource() }
-                        FilledIconButton(
-                            onClick = { touch.select(); onOpenCamera() },
-                            modifier = Modifier.size(56.dp).spControlId("ar_library_camera"),
-                            interactionSource = press,
-                            shape = RoundedCornerShape(18.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = colors.primary,
-                                contentColor = colors.onPrimary,
-                            ),
-                        ) {
-                            val description = stringResource(R.string.spcam_entry)
-                            SpGlyphIcon(
-                                SpGlyph.CAMERA, colors.onPrimary,
-                                Modifier.size(26.dp).spPressFeedback(press).semantics { contentDescription = description },
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -134,7 +136,6 @@ internal fun LibraryStudioScaffold(
     floatingActionButton: @Composable () -> Unit,
     snackbarHost: @Composable () -> Unit,
     dockClearance: Dp = 0.dp,
-    bottomBar: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -145,7 +146,6 @@ internal fun LibraryStudioScaffold(
             { Box(Modifier.padding(bottom = dockClearance)) { floatingActionButton() } }
         } else floatingActionButton,
         snackbarHost = snackbarHost,
-        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 title = {

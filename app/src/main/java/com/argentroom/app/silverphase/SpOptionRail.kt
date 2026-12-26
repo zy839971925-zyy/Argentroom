@@ -78,7 +78,7 @@ internal fun <T> SpOptionRail(
     pageNavigation: Boolean = false,
     repeatSelection: Boolean = false,
     floatingDock: Boolean = false,
-    /** Solid MD3 home bar: a compact indicator behind the glyph, not an elastic capsule. */
+    /** Floating solid MD3 home bar: a compact indicator behind the glyph, not a refractive capsule. */
     homeNavigation: Boolean = false,
     controlId: (T) -> String? = { null },
     glyph: ((T) -> ImageVector)? = null,
