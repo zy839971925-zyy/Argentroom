@@ -46,12 +46,15 @@ internal fun BoxScope.CameraFinder(
     onDragging: (Boolean) -> Unit, onZoom: (Float, LensPinch) -> Unit,
     onBounds: (Rect) -> Unit, onRetry: () -> Unit,
     countdown: Int, onCancel: () -> Unit, curtain: Long?,
-    square: Boolean = false, preview: @Composable () -> Unit,
+    square: Boolean = false, instruments: @Composable BoxScope.() -> Unit = {}, preview: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val studioTouch = rememberSpHaptics()
     var frame by remember { mutableStateOf(IntSize.Zero) }
     var dragging by remember { mutableStateOf(false) }
+    // Route once per gesture. Never switch exposure domains while the
+    // focus timer expires or CameraX acknowledges a compensation request.
+    var sensorDrag by remember(lens) { mutableStateOf<Float?>(null) }
     val film = remember(lens) { FilmDrag() }
     val pinch = remember(lens) { LensPinch() }
     fun setEv(value: Float) {
@@ -77,7 +80,8 @@ internal fun BoxScope.CameraFinder(
     val label = stringResource(R.string.spcam_preview_raw)
     val value = stringResource(R.string.spcam_ev_badge, formatEv(ev))
     val reading = lens?.reading
-    LaunchedEffect(lens, lens?.focusSequence, reading) {
+    LaunchedEffect(lens, lens?.focusSequence, reading, sensorDrag != null) {
+        if (sensorDrag != null) return@LaunchedEffect
         if (reading == FocusReading.SEARCHING) {
             delay(6000)
             lens.expireSearch()
@@ -109,12 +113,42 @@ internal fun BoxScope.CameraFinder(
                     if (lens?.reading == FocusReading.HELD) lens.release() else meter(it, false)
                 },
                 onLongPress = { meter(it, true) },
-                onDrag = { dy ->
+                onDragStart = { down ->
+                    val p = lens?.point
+                    val sensor = lens?.exposure
+                    if (p != null && sensor != null && reading != FocusReading.HELD) with(density) {
+                        val margin = 30.dp.toPx()
+                        val x = p.x.coerceIn(margin, maxOf(margin, frame.width - margin))
+                        val y = p.y.coerceIn(margin, maxOf(margin, frame.height - margin))
+                        val sun = x + if (x > frame.width - 56.dp.toPx() * 1.1f) -40.dp.toPx() else 40.dp.toPx()
+                        if (frame.width >= 112.dp.toPx() && kotlin.math.abs(down.x - sun) <= 24.dp.toPx() &&
+                            kotlin.math.abs(down.y - y) <= 46.dp.toPx()
+                        ) {
+                            sensorDrag = sensor.index.toFloat()
+                            lens?.updateMeterDrag(true)
+                            studioTouch.select()
+                        }
+                    }
+                },
+                onDrag = drag@{ dy ->
+                    val cursor = sensorDrag
+                    val hardware = lens?.exposure
+                    if (cursor != null) {
+                        if (hardware != null && lens != null) {
+                            val next = (cursor - dy / with(density) { 90.dp.toPx() } / hardware.step)
+                                .coerceIn(hardware.first.toFloat(), hardware.last.toFloat())
+                            sensorDrag = next
+                            if (next.roundToInt() != cursor.roundToInt()) lens.setExposure(next.roundToInt())
+                        }
+                        return@drag
+                    }
                     if (!dragging) { dragging = true; onDragging(true) }
                     film.notch(ev, -dy / with(density) { 90.dp.toPx() })?.let { setEv(it) }
                 },
                 onDragEnd = {
                     if (dragging) { dragging = false; onDragging(false) }
+                    sensorDrag = null
+                    lens?.updateMeterDrag(false)
                     film.release()
                     pinch.release()
                     lens?.setZoomDragging(false)
@@ -128,12 +162,15 @@ internal fun BoxScope.CameraFinder(
     ) {
         if (!noLens) preview()
         if (streaming && !noLens && !issue) {
+            instruments()
             GridOverlay(grid)
             if (showLevel) LevelOverlay(rotation)
             FocusOverlay(
                 lens?.point ?: if (dragging) centre() else null,
                 reading ?: FocusReading.METERED, frame,
                 lens?.focusSequence ?: 0, dragging, ev, rotation, reduce,
+                sensorEv = if (!dragging && lens?.point != null) lens.exposure?.ev else null,
+                adjustingSensor = sensorDrag != null,
             )
         }
         when {

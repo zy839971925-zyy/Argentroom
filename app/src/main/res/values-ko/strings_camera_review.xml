@@ -21,7 +21,13 @@
     <string name="camera_proof_unavailable">사진을 확인할 수 없습니다. 탭하여 돌아가세요.</string>
     <string name="camera_source_title">원본 및 구도</string>
     <string name="camera_source_jpeg">카메라 JPEG</string>
+    <string name="cam_quick">빠른 촬영 · JPEG</string>
+    <string name="cam_save_busy">카메라 사진 %1$d장 처리 중입니다. 완료 후 다시 저장하세요.</string>
     <string name="camera_source_fallback">현재 배율은 JPEG · RAW 우선</string>
     <string name="camera_source_note">RAW 우선은 1×에서만 DNG를 사용합니다. 다른 배율이거나 DNG를 읽지 못하면 JPEG를 사용합니다. 어느 원본이든 필름을 한 번만 적용합니다.</string>
     <string name="spcam_prefer_raw">RAW 우선</string>
+    <string name="cam_meter_toggle">히스토그램 · 윤곽 · 필름</string>
+    <string name="cam_meter_scope">하이라이트 / 윤곽</string>
+    <string name="cam_meter_proof">필름 미리보기</string>
+    <string name="cam_meter_unavailable">분석 불가</string>
 </resources>

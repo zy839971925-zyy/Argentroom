@@ -61,8 +61,9 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
         private set
     var dragging: Boolean = false
         private set
-    var confirmedUnity: Boolean = initialRatio == 1f
+    var confirmed: Boolean = initialRatio != null && initialRatio.isFinite() && initialRatio > 0f
         private set
+    val confirmedUnity: Boolean get() = confirmed && desiredRatio == 1f
     var desiredRatio: Float = initialRatio ?: 1f
         private set
 
@@ -77,7 +78,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
         }
         val changed = desiredRatio != reported || confirmedUnity != (reported == 1f)
         desiredRatio = reported
-        confirmedUnity = reported == 1f
+        confirmed = true
         return changed
     }
 
@@ -87,7 +88,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
         if (pending) {
             queuedRatio = ratio
             desiredRatio = ratio
-            confirmedUnity = false
+            confirmed = false
             return null
         }
         return start(ratio)
@@ -102,7 +103,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
     fun start(ratio: Float): Long {
         hasRequestedZoom = true
         desiredRatio = ratio
-        confirmedUnity = false
+        confirmed = false
         pending = true
         return token.next()
     }
@@ -111,7 +112,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
     fun complete(id: Long, ratio: Float, ok: Boolean): Boolean {
         if (!token.accepts(id)) return false
         pending = false
-        confirmedUnity = ok && ratio == 1f
+        confirmed = ok && ratio == desiredRatio && queuedRatio == null
         return true
     }
 
@@ -121,7 +122,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
         token.next()
         queuedRatio = null
         pending = false
-        confirmedUnity = false
+        confirmed = false
         return true
     }
 
@@ -130,7 +131,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
         queuedRatio = null
         pending = false
         dragging = false
-        confirmedUnity = false
+        confirmed = false
     }
 
     fun atUnity(reported: Float?): Boolean =
@@ -157,12 +158,16 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         private set
     var zoomingGesture by mutableStateOf(false)
         private set
-    val adjusting: Boolean get() = settingZoom || settingExposure || zoomingGesture
+    private var meterDragging by mutableStateOf(false)
+    fun updateMeterDrag(value: Boolean) { meterDragging = value }
+    private var queuedExposure: Int? = null
+    val adjusting: Boolean get() = settingZoom || settingExposure || zoomingGesture || meterDragging
     private val timer = Handler(Looper.getMainLooper())
     private val expireExposure = Runnable {
         if (settingExposure) {
             // Advance token so a late exposure future cannot overwrite state after timeout.
             exposureToken.next()
+            queuedExposure = null
             settingExposure = false
             exposure = readExposure()
             issue = R.string.camera_drive_sensor_unavailable
@@ -196,12 +201,12 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     var desiredZoom by mutableFloatStateOf(zoomTracker.desiredRatio)
         private set
-    var zoomConfirmedUnity by mutableStateOf(zoomTracker.confirmedUnity)
+    var zoomConfirmed by mutableStateOf(zoomTracker.confirmed)
         private set
 
     private fun syncZoomState() {
         desiredZoom = zoomTracker.desiredRatio
-        zoomConfirmedUnity = zoomTracker.confirmedUnity
+        zoomConfirmed = zoomTracker.confirmed
     }
 
     fun observeZoom(reported: Float?) {
@@ -210,7 +215,12 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun setExposure(index: Int) {
         val before = exposure ?: return
-        if (settingExposure || !before.accepts(index)) return
+        if (index !in before.first..before.last) return
+        if (settingExposure) {
+            queuedExposure = index
+            return
+        }
+        if (!before.accepts(index)) return
         val token = exposureToken.next()
         settingExposure = true
         // One callback per setting, not one per touch packet. Accept late
@@ -226,6 +236,9 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
                 exposure = readExposure()
                 issue = R.string.camera_drive_sensor_unavailable
             }
+            val next = queuedExposure
+            queuedExposure = null
+            if (next != null) setExposure(next)
         }
         runCatching {
             val task = device.cameraControl.setExposureCompensationIndex(index)
@@ -321,6 +334,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         focusToken.close()
         zoomTracker.close()
         syncZoomState()
+        queuedExposure = null
         exposureToken.close()
     }
 }

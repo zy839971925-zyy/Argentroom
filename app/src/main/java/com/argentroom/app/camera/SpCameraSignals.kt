@@ -147,6 +147,7 @@ internal fun CameraStatus(
     drive: SpDriveState, pending: Int, active: SpCameraShot?, progress: Float?,
     sensor: SensorExposure?, filmEv: Float, dragging: Boolean, hints: Boolean,
     onResetSensor: (() -> Unit)?, onResetFilm: (() -> Unit)?, reviewHint: Boolean = false,
+    sourceLabel: String? = null,
 ) {
     val percent = drive.processPercent
     val status = when {
@@ -154,17 +155,17 @@ internal fun CameraStatus(
         drive.busy && percent != null -> stringResource(R.string.camera_drive_processing, percent)
         drive.busy -> stringResource(R.string.camera_drive_exposing)
         pending >= CAMERA_QUEUE_LIMIT -> stringResource(R.string.camera_drive_queue_full)
+        pending > 1 -> stringResource(R.string.camera_drive_queue_count, pending)
         active != null -> {
             val stage = stringResource(exportStageLabel(active.exportId))
             if (progress == null) stage else stringResource(
                 R.string.export_stage_percent, stage, rememberExportPercentFormat().runningExportLabel(progress),
             )
         }
-        pending > 1 -> stringResource(R.string.camera_drive_queue_count, pending)
         pending > 0 -> stringResource(R.string.spcam_developing)
         reviewHint -> stringResource(R.string.camera_drive_inspect_hint)
         hints -> stringResource(R.string.camera_drive_camera_hint)
-        else -> stringResource(R.string.spcam_preview_raw)
+        else -> sourceLabel ?: stringResource(R.string.spcam_preview_raw)
     }
     val reduce = LocalSpReduceMotion.current
     val pillEnter = if (reduce) EnterTransition.None else fadeIn(SpMotion.easeOut(140)) + expandHorizontally(SpMotion.smooth028())
@@ -174,12 +175,22 @@ internal fun CameraStatus(
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         AnimatedContent(
-            targetState = status,
+            // Carry the old and new keys with their text. Percentages and zoom
+            // update in place, but a change of stage still gets a transition.
+            targetState = when {
+                drive.busy -> drive.phase
+                pending > 1 -> "queue"
+                active != null -> exportStageLabel(active.exportId)
+                pending > 0 -> "waiting"
+                reviewHint || hints -> status
+                else -> "format"
+            } to status,
+            contentKey = { it.first },
             modifier = Modifier.weight(1f, fill = false),
             transitionSpec = spSwapTransition(reduce),
             label = "cameraStatus",
         ) { currentStatus ->
-            SpPill(currentStatus)
+            SpPill(currentStatus.second)
         }
         AnimatedVisibility(
             visible = sensor != null && sensor.index != 0,

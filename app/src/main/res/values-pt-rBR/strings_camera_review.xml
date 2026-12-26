@@ -21,7 +21,13 @@
     <string name="camera_proof_unavailable">Não foi possível verificar a cópia. Toque para voltar.</string>
     <string name="camera_source_title">Original e composição</string>
     <string name="camera_source_jpeg">JPEG da câmera</string>
+    <string name="cam_quick">Captura rápida · JPEG</string>
+    <string name="cam_save_busy">Câmera · %1$d fotos pendentes. Tente salvar novamente depois.</string>
     <string name="camera_source_fallback">JPEG neste zoom · preferência por RAW</string>
     <string name="camera_source_note">DNG apenas em 1×. Em outro zoom ou se o DNG estiver ilegível, será usado o JPEG. O filme é aplicado uma única vez ao original.</string>
     <string name="spcam_prefer_raw">Preferir RAW</string>
+    <string name="cam_meter_toggle">Histograma · contornos · filme</string>
+    <string name="cam_meter_scope">Luzes / bordas</string>
+    <string name="cam_meter_proof">Prova de filme</string>
+    <string name="cam_meter_unavailable">Sem análise</string>
 </resources>

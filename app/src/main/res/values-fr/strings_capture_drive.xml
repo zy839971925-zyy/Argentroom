@@ -41,5 +41,5 @@
     <string name="camera_drive_camera_thumb">Prise de vue</string>
     <string name="camera_drive_print_thumb">Tirage</string>
     <string name="camera_drive_inspect">Voir la dernière photo</string>
-    <string name="camera_drive_inspect_hint">Appui long sur la vignette</string>
+    <string name="camera_drive_inspect_hint">Touchez la vignette pour voir la photo</string>
 </resources>

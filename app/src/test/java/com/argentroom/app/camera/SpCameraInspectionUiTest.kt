@@ -289,7 +289,7 @@ class SpCameraInspectionUiTest {
         assertEquals(Presets.toJsonString(fallback.state), Presets.toJsonString(recorded))
     }
 
-    @Test fun thumbnailTapReviewsOnlyPendingPixelsAndNeverAutoOpensWhenDevelopmentFinishes() {
+    @Test fun thumbnailTapAlwaysReviewsAvailablePixelsAndNeverAutoOpensWhenDevelopmentFinishes() {
         var inspections = 0
         var taps = 0
         compose.setContent {
@@ -321,8 +321,8 @@ class SpCameraInspectionUiTest {
         button.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
             app.getString(R.string.camera_proof_private))).performClick()
         compose.runOnIdle {
-            assertEquals(1, inspections)
-            assertEquals(2, taps)
+            assertEquals(2, inspections)
+            assertEquals(1, taps)
         }
     }
 

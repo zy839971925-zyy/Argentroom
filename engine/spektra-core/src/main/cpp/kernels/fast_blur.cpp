@@ -213,10 +213,13 @@ void fir_multi_strip(const float* src, int w, int h, float alpha,
                     }
                     const int r = k.r;
                     const float* Kp = k.k.data();
-                    // vertical
+                    // Write the vertical convolution into the padded row's
+                    // interior. Only the two reflected margins need copying.
+                    float* pp = pad.data();
+                    float* inner = pp + r;
                     {
                         const float* s0 = src + static_cast<size_t>(reflect(y - r, h)) * w;
-                        float* v = vt.data();
+                        float* v = inner;
                         const float k0 = Kp[0];
                         for (int x = 0; x < w; ++x) v[x] = k0 * s0[x];
                         for (int q = 1; q <= 2 * r; ++q) {
@@ -225,16 +228,14 @@ void fir_multi_strip(const float* src, int w, int h, float alpha,
                             for (int x = 0; x < w; ++x) v[x] += kq * sq[x];
                         }
                     }
-                    // horizontal into pad
-                    float* pp = pad.data();
-                    std::memcpy(pp + r, vt.data(), sizeof(float) * static_cast<size_t>(w));
+
                     for (int j = 0; j < r; ++j) {
-                        pp[j] = vt[static_cast<size_t>(reflect(j - r, w))];
-                        pp[r + w + j] = vt[static_cast<size_t>(reflect(w + j, w))];
+                        pp[j] = inner[static_cast<size_t>(reflect(j - r, w))];
+                        pp[r + w + j] = inner[static_cast<size_t>(reflect(w + j, w))];
                     }
                     const float wt = k.wt;
                     // acc = sum_q K[q] * pp[x+q], then orow += wt * acc
-                    float* v = vt.data();  // reuse as horizontal accumulator
+                    float* v = vt.data();  // disjoint horizontal accumulator
                     {
                         const float k0 = Kp[0];
                         for (int x = 0; x < w; ++x) v[x] = k0 * pp[x];

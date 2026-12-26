@@ -158,6 +158,12 @@ internal data class LibraryQuery(
  */
 internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery): List<LibraryEntry> {
     val words = query.text.lowercase(Locale.ROOT).split(' ', '\t').filter { it.isNotEmpty() }
+    // Normalize each identity at most once per query, including search
+    // and tie-breaks. A date-only browse need not normalize distinct dates.
+    val names = java.util.IdentityHashMap<LibraryEntry, String>(
+        if (query.sort == LibrarySort.NAME || words.isNotEmpty()) entries.size else 16,
+    )
+    fun key(entry: LibraryEntry) = names.getOrPut(entry) { entry.name.lowercase(Locale.ROOT) }
     val shown = if (!query.narrows) entries else entries.filter { entry ->
         val kept = when (query.filter) {
             null -> true
@@ -166,9 +172,9 @@ internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery)
             LibraryFilter.EDITED -> entry.edited
             LibraryFilter.NOT_EDITED -> !entry.edited
         }
-        kept && (words.isEmpty() || entry.name.lowercase(Locale.ROOT).let { name -> words.all(name::contains) })
+        kept && (words.isEmpty() || key(entry).let { name -> words.all(name::contains) })
     }
-    val byName = compareBy<LibraryEntry> { it.name.lowercase(Locale.ROOT) }.thenBy { it.documentUri }
+    val byName = compareBy<LibraryEntry> { key(it) }.thenBy { it.documentUri }
     val primary: Comparator<LibraryEntry> = when (query.sort) {
         LibrarySort.DATE -> compareBy { it.modifiedMs }
         LibrarySort.NAME -> byName

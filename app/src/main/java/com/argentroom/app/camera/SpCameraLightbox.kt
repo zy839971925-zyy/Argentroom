@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -201,7 +205,23 @@ internal fun CameraLightbox(
                 color = if (shot.failed || shot.phase == SpShotPhase.FAILED) SpStyle.accent else SpStyle.primary.copy(.82f),
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            // Slide one continuous selection surface under the stationary
+            // labels. The indicator lives in draw, never in the image layout.
+            val slide by animateFloatAsState(
+                if (usingOriginal) 0f else 1f,
+                if (reduced) tween(0) else SpMotion.smooth028(), label = "proofSelector",
+            )
+            val accent = SpStyle.accent
+            Row(Modifier.fillMaxWidth().selectableGroup().drawWithCache {
+                val inset = 3.dp.toPx()
+                val radius = CornerRadius(12.dp.toPx())
+                val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                onDrawBehind {
+                    val x = (if (rtl) 1f - slide else slide) * size.width * .5f
+                    drawRoundRect(accent.copy(.13f), Offset(x, inset),
+                        Size(size.width * .5f, (size.height - inset * 2).coerceAtLeast(0f)), radius)
+                }
+            }, verticalAlignment = Alignment.CenterVertically) {
                 for (source in listOf(true, false)) {
                     val label = stringResource(if (source) R.string.camera_drive_camera_thumb else R.string.camera_drive_print_thumb)
                     val enabled = if (source) original != null else print != null
@@ -209,7 +229,6 @@ internal fun CameraLightbox(
                     Box(
                         Modifier.weight(1f).padding(vertical = 3.dp).heightIn(min = SpDesign.hitSize)
                             .clip(RoundedCornerShape(12.dp))
-                            .background((if (selected) SpStyle.accent else SpStyle.primary).copy(if (selected) .094f else 0f))
                             .selectable(selected = selected, enabled = enabled, role = Role.Tab) {
                                 if (source != usingOriginal) haptic.select()
                                 originalSelected = source

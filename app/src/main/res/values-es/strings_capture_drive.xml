@@ -41,5 +41,5 @@
     <string name="camera_drive_camera_thumb">Captura</string>
     <string name="camera_drive_print_thumb">Revelado</string>
     <string name="camera_drive_inspect">Ver la última toma</string>
-    <string name="camera_drive_inspect_hint">Mantén pulsada la miniatura</string>
+    <string name="camera_drive_inspect_hint">Toca la miniatura para revisar</string>
 </resources>

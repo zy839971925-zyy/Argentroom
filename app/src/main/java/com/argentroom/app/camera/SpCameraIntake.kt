@@ -89,7 +89,7 @@ internal object SpCameraIntake {
         private val target: SpCameraCaptureFiles,
         private val recipe: SpCameraRecipe,
         private val raw: Boolean,
-        atUnityZoom: Boolean,
+        private val atUnityZoom: Boolean,
         private val privateShot: Boolean,
     ) : ImageCapture.OnImageSavedCallback {
         private val pair = SpCameraCaptureResult(expectsDng = raw, useDng = raw && atUnityZoom)
@@ -135,13 +135,19 @@ internal object SpCameraIntake {
             val prior = pair.input
             if (prior != null) {
                 when {
-                    prior == Input.FAILED && file.length() > 0L -> {
+                    (prior == Input.FAILED || (prior == Input.RETAIN_RAW_ONLY && format == SavedImage.JPEG)) && file.length() > 0L -> {
                         // A valid original arrived after timeout/failure: salvage privately
                         // instead of deleting the user's only surviving file, never double-publishing.
                         SpCameraDevelop.retainLateOriginal(app, target, recipe, format == SavedImage.DNG)
                     }
-                    prior == Input.JPEG && format == SavedImage.DNG -> file.delete()
-                    prior == Input.RETAIN_RAW_ONLY && format == SavedImage.JPEG -> file.delete()
+                    prior == Input.JPEG && format == SavedImage.DNG -> {
+                        if (atUnityZoom) {
+                            // The JPEG already owns the single develop job. Keep a late
+                            // native original without adding a duplicate shot to the roll.
+                            runCatching { target.retainCompleted(true) }
+                                .onFailure { Diag.w("camera late RAW still staged") }
+                        } else file.delete() // uncropped sidecar of a zoomed JPEG
+                    }
                     prior == Input.FAILED -> file.delete()
                 }
                 return
@@ -161,18 +167,20 @@ internal object SpCameraIntake {
             try {
                 when (input) {
                     Input.FAILED -> {
-                        target.discard()
+                        // CameraX may already have written bytes before its callback.
+                        // A late callback or next-process recovery owns those files.
                         return
                     }
                     Input.RETAIN_RAW_ONLY -> {
                         mutable.update { it.filing(token) }
-                        SpCameraDevelop.retainRawOnly(app, target, recipe)
-                        mutable.update { it.retained(token) }
+                        if (SpCameraDevelop.retainRawOnly(app, target, recipe) != null) {
+                            mutable.update { it.retained(token) }
+                        }
                         return
                     }
                     Input.JPEG -> {
                         mutable.update { it.filing(token) }
-                        target.dng.delete()
+                        if (pair.awaitingDng) target.deferDng() else target.dng.delete()
                         id = SpCameraDevelop.submit(app, target, recipe, useDng = false, appOnly = privateShot)
                     }
                     Input.RAW -> {

@@ -406,7 +406,22 @@ fun bitmapToLinearProPhoto(
         } else null
         timings?.reconstructedHdrGainMap = extractedGain != null
         val f = buf.asFloatBuffer()
-        val rowPix = IntArray(w * bandRows)
+        // getPixels converts to sRGB. For an opaque wide RGB8 base, read the
+        // native channels in their original primaries instead. Gain comes
+        // before the matrix, especially for a three-channel gain map.
+        val wideMatrix = if (Build.VERSION.SDK_INT >= 34 && extractedGain != null && wide &&
+            src.config == Bitmap.Config.ARGB_8888 && !src.hasAlpha()
+        ) BitmapInputProfile.table(src.colorSpace)?.let { terms ->
+            FloatArray(9) { i -> terms[((i % 3) * 256 + 255) * 3 + i / 3] }
+        } else null
+        val linearTerms = if (Build.VERSION.SDK_INT >= 34 && wideMatrix != null) {
+            val transfer = (src.colorSpace as android.graphics.ColorSpace.Rgb).eotf
+            FloatArray(3 * 256 * 3) { i ->
+                if (i / 768 == i % 3) transfer.applyAsDouble((i / 3 % 256) / 255.0).toFloat() else 0f
+            }
+        } else null
+        if (linearTerms != null) timings?.preservedWideGamut = true
+        val rowPix = IntArray(if (linearTerms == null) w * bandRows else 0)
         // Converted band, written with one bulk put: the per-sample indexed put on a direct
         // FloatBuffer was the other half of the old per-pixel cost. Same float expressions in
         // the same order, so the stored values are the ones the per-sample loop produced.
@@ -416,7 +431,27 @@ fun bitmapToLinearProPhoto(
             if (isCancelled()) throw CancellationException("bitmap conversion cancelled")
             val rows = minOf(bandRows, h - y)
             val t0 = System.nanoTime()
-            src.getPixels(rowPix, 0, w, 0, y, w, rows)
+            val profileRead = if (linearTerms == null) false else try {
+                SpektraEngine.unpackSrgbBand(src, buf, w, h, y, rows, linearTerms)
+            } catch (_: LinkageError) {
+                false
+            }
+            if (profileRead) {
+                f.position(y * w * 3)
+                f.get(band, 0, rows * w * 3)
+            } else if (Build.VERSION.SDK_INT >= 34 && linearTerms != null) {
+                // No working NDK lock. getColor preserves the original space.
+                var i = 0
+                for (row in y until y + rows) for (x in 0 until w) {
+                    val color = src.getColor(x, row)
+                    for (channel in 0..2) {
+                        val code = (color.getComponent(channel) * 255f + .5f).toInt().coerceIn(0, 255)
+                        band[i++] = linearTerms[(channel * 256 + code) * 3 + channel]
+                    }
+                }
+            } else {
+                src.getPixels(rowPix, 0, w, 0, y, w, rows)
+            }
             getPixelsNs += System.nanoTime() - t0
             val n = w * rows
             if (extractedGain != null) {
@@ -432,7 +467,8 @@ fun bitmapToLinearProPhoto(
                     singleChannel = extractedGain.singleChannel,
                     params = extractedGain.params,
                     srgbLut = lut,
-                    srgbToProPhoto = m,
+                    srgbToProPhoto = wideMatrix ?: m,
+                    linearBase = linearTerms != null,
                     outBand = band,
                 )
             } else {

@@ -191,6 +191,59 @@ internal fun AppRoot(
         startupRead = EditorStartupRead(sessionRead, restoreLatestSourceAccess(appContext))
     }
 
+    // Keep the navigation stack (and any shared photo) intact behind a modal first-use page.
+    var firstRun by remember { mutableStateOf(!settings.seenOnboarding) }
+    var reviewAccess by rememberSaveable { mutableStateOf(false) }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
+    val showSetup = firstRun || reviewAccess
+    val heldShortcut = remember { mutableStateOf<LauncherShortcut?>(null) }
+    // The More menu offers help on demand. A first-use guide never opens
+    // another modal on top of the first photograph.
+    val quickHelp = remember { QuickHelpState() }
+    val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    val initialRoutes = remember(navigationProcessKey) {
+        val hasPendingEntry = incomingImageIntent.value != null ||
+            incomingShareBatch.value != null ||
+            launcherShortcut.value != null
+        initialHomeRoutes(settings.startScreen, hasCamera, firstRun, hasPendingEntry)
+    }
+    val backStack = key(navigationProcessKey) { rememberNavBackStack(*initialRoutes) }
+    var cameraEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
+    fun openCameraFrame(uri: Uri, originals: List<Uri>) {
+        val roll = if (uri in originals) originals else listOf(uri)
+        PhotoBrowse.frames = roll.map {
+            BrowseFrame(it.toString(), com.argentroom.app.camera.SpCameraStorage.isDng(ctx, it))
+        }
+        cameraEditorUri = uri.toString()
+        incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri)
+    }
+    // The camera owns no editor document. Mount it once on direct entry and
+    // keep this host until departure, even if restoration finishes mid-shot.
+    // External entries, setup and every editor render still pass the restore gate.
+    val firstCamera = remember { mutableStateOf(backStack.lastOrNull() == CameraRoute && !showSetup) }
+    if (firstCamera.value && backStack.lastOrNull() == CameraRoute && !showSetup && !showGuide &&
+        incomingImageIntent.value == null && incomingShareBatch.value == null && launcherShortcut.value == null
+    ) {
+        StudioBarContrast(dark = true)
+        Darkroom {
+            val originals = com.argentroom.app.camera.rememberCameraRoll()
+            com.argentroom.app.camera.SpCameraScreen(
+                onClose = {
+                    firstCamera.value = false
+                    if (backStack.lastOrNull() == CameraRoute) backStack.removeAt(backStack.lastIndex)
+                },
+                previousOriginal = originals.firstOrNull(),
+                onOpenInEditor = { uri ->
+                    firstCamera.value = false
+                    openCameraFrame(uri, originals)
+                    while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                },
+            )
+        }
+        return
+    }
+    SideEffect { if (firstCamera.value) firstCamera.value = false }
+
     // A session document can contain several megabytes of bounded undo state. Read it from
     // no-backup storage off-main before constructing the editor; rendering defaults and then
     // replaying the restored cursor would publish a wrong-source/default frame in between.
@@ -355,23 +408,6 @@ internal fun AppRoot(
             }
         }
     }
-    // Keep the navigation stack (and any shared photo) intact behind a modal first-use page.
-    var firstRun by remember { mutableStateOf(!settings.seenOnboarding) }
-    var reviewAccess by rememberSaveable { mutableStateOf(false) }
-    var showGuide by rememberSaveable { mutableStateOf(false) }
-    val showSetup = firstRun || reviewAccess
-    val heldShortcut = remember { mutableStateOf<LauncherShortcut?>(null) }
-    // The More menu offers help on demand. A first-use guide never opens
-    // another modal on top of the first photograph.
-    val quickHelp = remember { QuickHelpState() }
-    val hasCamera = remember(ctx) { ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
-    val initialRoutes = remember(navigationProcessKey) {
-        val hasPendingEntry = incomingImageIntent.value != null ||
-            incomingShareBatch.value != null ||
-            launcherShortcut.value != null
-        initialHomeRoutes(settings.startScreen, hasCamera, firstRun, hasPendingEntry)
-    }
-    val backStack = key(navigationProcessKey) { rememberNavBackStack(*initialRoutes) }
     val currentRoute = backStack.lastOrNull() ?: LibraryRoute
     val updatesHome = currentRoute == LibraryRoute
     var galleryLaunch by remember { mutableIntStateOf(0) }
@@ -628,7 +664,13 @@ internal fun AppRoot(
                                 activeCategoryState = editorCategory,
                                 onOpenSettings = { push(SettingsRoute) },
                                 onOpenAbout = { push(AboutRoute) },
-                                onOpenLibrary = { push(LibraryRoute) },
+                                onOpenLibrary = { cameraEditorUri = null; push(LibraryRoute) },
+                                onLeavePhoto = { uri ->
+                                    val returnToCamera = uri != null && uri.toString() == cameraEditorUri && hasCamera
+                                    cameraEditorUri = null
+                                    push(LibraryRoute)
+                                    if (returnToCamera) push(CameraRoute)
+                                },
                                 onProfileGroups = { f, p -> settingsFilmGroups = f; settingsPrintGroups = p },
                                 onOpenFilmCurves = { id, name ->
                                     FilmCurvesRoute(id, name).let { lastFilmCurves = it; push(it) }
@@ -738,11 +780,7 @@ internal fun AppRoot(
                             onClose = { pop() },
                             previousOriginal = originals.firstOrNull(),
                             onOpenInEditor = { uri ->
-                                val roll = if (uri in originals) originals else listOf(uri)
-                                PhotoBrowse.frames = roll.map {
-                                    BrowseFrame(it.toString(), com.argentroom.app.camera.SpCameraStorage.isDng(ctx, it))
-                                }
-                                incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri)
+                                openCameraFrame(uri, originals)
                                 growIntoEditor = true
                                 popToEditor()
                             },

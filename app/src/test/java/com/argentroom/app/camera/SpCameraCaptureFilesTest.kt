@@ -167,5 +167,62 @@ class SpCameraCaptureFilesTest {
         assertEquals(44.toByte(), salvaged.readBytes().single())
     }
 
+    @Test fun orphanKeepsBothAndMalformedJournalCannotPublish() = withCapture { capture ->
+        capture.jpeg.writeBytes(byteArrayOf(11, 12))
+        capture.dng.writeBytes(byteArrayOf(13))
+        capture.jpeg.resolveSibling(capture.jpeg.nameWithoutExtension + ".pending").writeText("version=3")
+        assertNull(capture.readQueued())
+        assertEquals(capture.original(false), capture.retainAvailablePrivate())
+        assertEquals(2L, capture.original(false).length())
+        assertEquals(1L, capture.original(true).length())
+    }
+
+    @Test fun lateCallbacksOnlyMoveTheCompletedMember() = withCapture { capture ->
+        capture.jpeg.writeBytes(byteArrayOf(11))
+        capture.dng.writeBytes(byteArrayOf(12))
+        assertEquals(capture.original(true), capture.retainDngOnly())
+        assertEquals(1L, capture.jpeg.length())
+        assertEquals(capture.original(false), capture.retainCompleted(false))
+        assertEquals(1L, capture.original(true).length())
+    }
+
+    @Test fun backupFailurePreservesStagingAndInterruptedMarker() = withCapture { capture ->
+        capture.jpeg.writeBytes(byteArrayOf(1))
+        capture.dng.writeBytes(byteArrayOf(2))
+        capture.enqueue(request)
+        capture.start()
+        check(capture.original(true).mkdir())
+        val attempt = runCatching { capture.keepOriginal(false, retainBackupDng = true) }
+        assertEquals(true, attempt.isFailure)
+        assertEquals(1L, capture.dng.length())
+        assertEquals(1L, capture.original(false).length())
+        assertEquals(request, capture.readInterrupted())
+        check(capture.original(true).delete())
+        capture.retainAvailablePrivate()
+        assertEquals(1L, capture.original(true).length())
+        assertNull(capture.readInterrupted())
+    }
+
+    @Test fun interruptedMarkerPreventsReplayingEvenAWellFormedQueue() = withCapture { capture ->
+        capture.enqueue(request)
+        capture.start()
+        capture.enqueue(request)
+        assertNull(capture.readQueued())
+        assertEquals(request, capture.readInterrupted())
+    }
+
+    @Test fun earlyJpegDoesNotMoveOrRemoveRawBeingWritten() = withCapture { capture ->
+        capture.jpeg.writeBytes(byteArrayOf(1))
+        capture.dng.writeBytes(byteArrayOf(2))
+        capture.deferDng()
+        capture.enqueue(request.copy(useDng = false))
+        capture.start()
+        assertEquals(capture.original(false), capture.keepOriginal(false, retainBackupDng = true))
+        assertEquals(1L, capture.dng.length())
+        assertNull(capture.readInterrupted())
+        capture.dng.appendBytes(byteArrayOf(3))
+        assertEquals(2L, capture.retainCompleted(true)?.length())
+    }
+
     private val request = SpCameraCaptureFiles.Request("kodak_portra_400", "MATRIX", -0.5f, true)
 }

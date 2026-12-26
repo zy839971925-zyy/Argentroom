@@ -36,10 +36,15 @@ class SpCameraCaptureResultTest {
     }
 
     @Test
-    fun zoomedDualCaptureUsesJpegAndStillDrainsBothCallbacks() {
+    fun zoomedDualCaptureReleasesJpegWithoutWaitingForUnusedRaw() {
         val capture = SpCameraCaptureResult(expectsDng = true, useDng = false)
-        assertNull(capture.saved(SavedImage.JPEG))
-        assertEquals(Input.JPEG, capture.saved(SavedImage.DNG))
+        assertEquals(Input.JPEG, capture.saved(SavedImage.JPEG))
+        assertEquals(true, capture.awaitingDng)
+        assertNull(capture.saved(SavedImage.DNG))
+        val rawFirst = SpCameraCaptureResult(expectsDng = true, useDng = false)
+        assertNull(rawFirst.saved(SavedImage.DNG))
+        assertEquals(Input.JPEG, rawFirst.saved(SavedImage.JPEG))
+        assertEquals(false, rawFirst.awaitingDng)
     }
 
     @Test

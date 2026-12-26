@@ -233,6 +233,8 @@ internal fun BoxScope.FocusOverlay(
     ev: Float,
     rotation: Float,
     reduceMotion: Boolean,
+    sensorEv: Float? = null,
+    adjustingSensor: Boolean = false,
 ) {
     val tap = point ?: return
     if (frame.width <= 0 || frame.height <= 0 || !tap.x.isFinite() || !tap.y.isFinite()) return
@@ -280,11 +282,11 @@ internal fun BoxScope.FocusOverlay(
             .splitReticle(tint, locked),
     ) {
         if (!locked && frame.width >= 2f * boxPx) {
-            // The sun handle rides the actual film EV. Swing to the inside
+            // Use physical exposure when supported. Swing to the inside
             // of the gate near its right edge, even in an RTL interface.
             val atStart = (p.x > frame.width - boxPx * 1.1f) != rtl
             val travel = if (ev >= 0f) SpCameraDevelop.EV_MAX else -SpCameraDevelop.EV_MIN
-            val offsetDp = (-(ev / travel) * 22f).dp
+            val offsetDp = (-((sensorEv ?: ev) / travel).coerceIn(-1f, 1f) * 22f).dp
             SpCamGlyphIcon(
                 SpCamGlyph.SUN, SpStyle.accent,
                 Modifier
@@ -295,6 +297,7 @@ internal fun BoxScope.FocusOverlay(
         }
     }
     val badge = when {
+        adjustingSensor && sensorEv != null -> stringResource(R.string.camera_drive_sensor_badge, formatSensorEv(sensorEv))
         dragging -> stringResource(R.string.spcam_ev_badge, formatEv(ev))
         locked -> stringResource(R.string.camera_drive_held)
         reading == FocusReading.REJECTED -> stringResource(R.string.camera_drive_focus_rejected)
@@ -369,9 +372,11 @@ internal fun Modifier.finderGestures(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
     onZoom: (Float) -> Unit,
+    onDragStart: (Offset) -> Unit = {},
 ): Modifier {
     val tap by rememberUpdatedState(onTap)
     val hold by rememberUpdatedState(onLongPress)
+    val beginDrag by rememberUpdatedState(onDragStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onDragEnd)
     val zoom by rememberUpdatedState(onZoom)
@@ -450,6 +455,7 @@ internal fun Modifier.finderGestures(
                     total += delta
                     if (mode == 0 && total.getDistance() > slop) {
                         mode = if (abs(total.y) > abs(total.x)) 1 else 3
+                        if (mode == 1) beginDrag(down.position)
                     }
                     if (mode == 1) {
                         drag(delta.y)
