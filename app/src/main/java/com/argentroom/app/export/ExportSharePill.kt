@@ -274,7 +274,7 @@ internal fun ExportSharePill(
                         transitionSpec = {
                             if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             else (scaleIn(SpMotion.pop(), initialScale = .72f) + fadeIn(SpMotion.easeOut(110)))
-                                togetherWith (scaleOut(SpMotion.easeOut(90), targetScale = .9f) + fadeOut(SpMotion.easeOut(90)))
+                                .togetherWith(scaleOut(SpMotion.easeOut(90), targetScale = .9f) + fadeOut(SpMotion.easeOut(90)))
                         }, label = "exportSuccessGlyph",
                     ) { check ->
                         Icon(if (check) SpectraIcons.Check else SpectraIcons.Export,
