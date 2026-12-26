@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deep_shadow_enable">开启深暗部恢复</string>
+    <string name="deep_shadow_enable_help">可选的场景线性宽容度映射，仅提亮深暗部，不开启高光压缩。无法恢复已经剪裁为纯黑的像素或传感器未捕获的细节。</string>
+    <string name="deep_shadow_room_help">数值越大，保留的暗部范围越宽；较小的非零数值会更强地提亮深暗部。0 为关闭暗部压缩，最大提亮档数用于限制提升幅度。</string>
+    <string name="library_share_original_title">分享原始文件？</string>
+    <string name="library_share_original_body">原始文件将原样分享，可能包含拍摄参数、位置等嵌入信息。若需遵循导出隐私设置的显影照片，请改用导出。</string>
+    <string name="library_share_original_confirm">分享原文件</string>
+    <string name="library_share_original_export">改为导出</string>
+</resources>

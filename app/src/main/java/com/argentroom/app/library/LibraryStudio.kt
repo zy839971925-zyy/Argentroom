@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.argentroom.app.ui.StudioButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,10 +45,79 @@ import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
-import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.silverphase.spControlId
+import com.argentroom.app.silverphase.rememberSpHaptics
+import com.argentroom.app.silverphase.spPressFeedback
 import com.argentroom.app.ui.SpectraIcons
 
 internal val LocalLibraryDockClearance = staticCompositionLocalOf { 0.dp }
+internal val LocalLibraryPinnedBar = staticCompositionLocalOf { false }
+
+/** The scaffold owns the fixed bar and its safe area. Do not reserve its space twice. */
+@Composable
+internal fun libraryGridBottomPadding(): Dp =
+    if (LocalLibraryPinnedBar.current) 12.dp
+    else 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+        LocalLibraryDockClearance.current
+
+@Composable
+internal fun libraryActionClearance(): Dp =
+    if (LocalLibraryPinnedBar.current) 0.dp else 80.dp + LocalLibraryDockClearance.current
+
+/**
+ * Photo-first MD3 navigation. Destination tabs and the camera action are on one fixed
+ * baseline, but the camera is an independently accessible button, never a selected tab.
+ * No background sampling, floating scrim, or permanently running animation.
+ */
+@Composable
+internal fun LibraryHomeBar(
+    tab: LibraryTab,
+    onTab: (LibraryTab) -> Unit,
+    onOpenCamera: (() -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(color = colors.surfaceContainer, tonalElevation = 0.dp) {
+        Column {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .65f))
+            Box(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LibraryTabs(
+                        tab, onTab,
+                        modifier = Modifier.weight(1f).spControlId("ar_library_bottom_dock"),
+                        homeNavigation = true,
+                    )
+                    if (onOpenCamera != null) {
+                        val touch = rememberSpHaptics()
+                        val press = remember { MutableInteractionSource() }
+                        FilledIconButton(
+                            onClick = { touch.select(); onOpenCamera() },
+                            modifier = Modifier.size(56.dp).spControlId("ar_library_camera"),
+                            interactionSource = press,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary,
+                            ),
+                        ) {
+                            val description = stringResource(R.string.spcam_entry)
+                            SpGlyphIcon(
+                                SpGlyph.CAMERA, colors.onPrimary,
+                                Modifier.size(26.dp).spPressFeedback(press).semantics { contentDescription = description },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Keep the home bar to one line. Browsing controls belong beside the search field, not in a
@@ -63,9 +134,9 @@ internal fun LibraryStudioScaffold(
     floatingActionButton: @Composable () -> Unit,
     snackbarHost: @Composable () -> Unit,
     dockClearance: Dp = 0.dp,
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val glass = LocalStudioChrome.current.glass
     val colors = MaterialTheme.colorScheme
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -74,6 +145,7 @@ internal fun LibraryStudioScaffold(
             { Box(Modifier.padding(bottom = dockClearance)) { floatingActionButton() } }
         } else floatingActionButton,
         snackbarHost = snackbarHost,
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 title = {
@@ -82,7 +154,8 @@ internal fun LibraryStudioScaffold(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (home && glass) SpGlyphIcon(SpGlyph.APERTURE, colors.primary, Modifier.size(23.dp))
+                        if (home && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360)
+                            SpGlyphIcon(SpGlyph.APERTURE, colors.primary, Modifier.size(23.dp))
                         Text(
                             if (home) stringResource(R.string.app_name) else title,
                             style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-.3).sp),
@@ -127,7 +200,7 @@ internal fun StudioStart(
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Reserve space outside the scroller. The FAB must never sit over the only way
         // to open a file, even on a small phone with display size and text enlarged.
-        val clearFab = 80.dp + LocalLibraryDockClearance.current
+        val clearFab = libraryActionClearance()
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
         val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
         Column(

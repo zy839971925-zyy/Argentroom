@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deep_shadow_enable">Enable deep-shadow recovery</string>
+    <string name="deep_shadow_enable_help">Optional scene-linear compression lifts the deep part of the image without enabling highlight compression. It cannot reconstruct clipped black pixels or lost sensor detail.</string>
+    <string name="deep_shadow_room_help">Keep more shadow latitude with a larger value, or lift the deeper shadows more strongly with a smaller non-zero value. Zero turns shadow compression off. Maximum lift limits how far it can brighten.</string>
+    <string name="library_share_original_title">Share original files?</string>
+    <string name="library_share_original_body">Original files are shared unchanged, including any embedded shooting, location or other metadata. For a developed copy with your export privacy settings, use Export instead.</string>
+    <string name="library_share_original_confirm">Share originals</string>
+    <string name="library_share_original_export">Export instead</string>
+</resources>
