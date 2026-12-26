@@ -5094,6 +5094,7 @@ void spk_set_parallel_chunks_per_worker(int n) { spk::parallel_set_chunks_per_wo
 int spk_big_core_count(void) { return spk::parallel_big_core_count(); }
 
 int spk_gpu_release_resources(void) { return spk::gpu::release_resources() ? 1 : 0; }
+int spk_gpu_trim_idle_buffers(void) { return spk::gpu::trim_idle_buffers() ? 1 : 0; }
 
 int spk_cpu_topology(long long* out, int n) {
     if (!out || n <= 0) return 0;

@@ -11,6 +11,7 @@
 
 #include "gpu/tests/pointwise_chain_oracle.h"
 #include "gpu/vulkan_compute.h"
+#include "runtime/memory_budget.h"
 
 namespace {
 int failures = 0;
@@ -236,6 +237,25 @@ int main() {
     }
     check(repeatsOk,
           "100 warm dispatches are byte-deterministic with zero resource churn");
+
+    // Simulate the normal app's post-export retirement, not a device-loss
+    // recovery: all image/table reservations disappear but the next render
+    // must not compile any new pipelines or trust stale table uploads.
+    check(trim_idle_buffers(), "normal GPU trim completed");
+    const auto budget = spk::memory::process_memory_budget().snapshot();
+    check(budget.domains[static_cast<size_t>(spk::memory::MemoryDomain::GpuHost)].current_bytes == 0 &&
+          budget.domains[static_cast<size_t>(spk::memory::MemoryDomain::GpuDevice)].current_bytes == 0,
+          "normal GPU trim returns every tracked byte");
+    std::vector<float> afterTrim(input.size(), -99.f);
+    PointwiseChainOutput trimOutput{afterTrim.data(), afterTrim.size()};
+    PointwiseChainDiagnostics trimDiagnostics{};
+    const bool trimOk = render_pointwise_chain(request, &trimOutput, &trimDiagnostics);
+    check(trimOk && trimDiagnostics.engaged &&
+          std::memcmp(cold.data(), afterTrim.data(), cold.size() * sizeof(float)) == 0,
+          "after trim output is byte-identical");
+    check(trimDiagnostics.pipeline_creates == 0 && trimDiagnostics.buffer_allocations > 0 &&
+          trimDiagnostics.static_upload_bytes > 0,
+          "after trim buffers and tables are rebuilt while pipelines remain warm");
 
     float changedTc[12];
     for (size_t i = 0; i < 12; ++i) {

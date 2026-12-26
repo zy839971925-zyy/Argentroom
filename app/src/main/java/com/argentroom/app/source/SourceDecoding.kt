@@ -215,7 +215,7 @@ internal suspend fun decodeSourceRequest(
                 } catch (refused: RawDecodeException) {
                     if (refused.status != DecodeStatus.NO_MEMORY) throw refused
                     Diag.w("raw export decode refused for memory (${refused.message}); reclaiming and retrying once")
-                    releaseGpuAfterFullResRender("raw export decode")
+                    releaseGpuAfterFullResRender("raw export decode", hard = true)
                     Runtime.getRuntime().gc()
                     admitted()
                 }

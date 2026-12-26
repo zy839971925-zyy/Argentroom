@@ -159,6 +159,11 @@ std::string device_info();
 // created, has no device, or a resident frame is open. Thread-safe.
 bool release_resources();
 
+// Return all budget-tracked buffers after a normal completed render while
+// retaining lightweight pipeline state. Full teardown remains available for
+// pressure/failure; a failed command-pool reset falls back to it automatically.
+bool trim_idle_buffers();
+
 /** True when the compute queue runs at VK_QUEUE_GLOBAL_PRIORITY_LOW (#270). */
 bool low_priority_queue();
 

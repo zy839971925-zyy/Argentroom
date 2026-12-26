@@ -313,6 +313,8 @@ void residency_case() {
         return;
     }
     check(spk::gpu::frame_active(w, h), "frame_active reports the open frame");
+    check(!spk::gpu::trim_idle_buffers(), "normal trim refuses a live resident frame");
+    check(spk::gpu::frame_active(w, h), "refused trim keeps the resident frame intact");
     check(!spk::gpu::frame_active(w + 1, h), "frame_active rejects a different geometry");
 
     spk::gpu::FilmingStageDiagnostics d1{};

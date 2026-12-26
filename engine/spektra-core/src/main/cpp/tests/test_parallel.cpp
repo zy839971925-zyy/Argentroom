@@ -34,6 +34,10 @@
 #include <thread>
 #include <vector>
 
+#if defined(__linux__)
+#include <sched.h>
+#endif
+#include "kernels/parallel.h"
 #include "runtime/stage_timer.h"
 #include "spektra.h"
 
@@ -409,6 +413,41 @@ int main(int argc, char** argv) {
     base.preview_max_size = 640;
 
     bool ok = true;
+#if defined(__linux__)
+    // Test the actual process affinity contract, then restore before any
+    // engine worker or Vulkan context is created. Restricted CI kernels may
+    // deny sched_setaffinity; distinguish a skip from a successful test.
+    cpu_set_t oldMask;
+    if (sched_getaffinity(0, sizeof(oldMask), &oldMask) == 0 && CPU_COUNT(&oldMask) > 1) {
+        cpu_set_t single;
+        CPU_ZERO(&single);
+        for (int i = 0; i < CPU_SETSIZE; ++i) if (CPU_ISSET(i, &oldMask)) {
+            CPU_SET(i, &single);
+            break;
+        }
+        if (sched_setaffinity(0, sizeof(single), &single) == 0) {
+            const char* env = std::getenv("SPK_NUM_THREADS");
+            const bool had = env != nullptr;
+            const std::string saved = had ? env : "";
+            unsetenv("SPK_NUM_THREADS");
+            spk_set_big_cores(0);
+            const int bounded = spk::parallel_num_threads();
+            setenv("SPK_NUM_THREADS", "3", 1);
+            const int explicitOverride = spk::parallel_num_threads();
+            if (had) setenv("SPK_NUM_THREADS", saved.c_str(), 1); else unsetenv("SPK_NUM_THREADS");
+            spk_set_big_cores(-1);
+            if (sched_setaffinity(0, sizeof(oldMask), &oldMask) != 0) return 2;
+            const bool affinityOk = bounded == 1 && explicitOverride == 3;
+            std::printf("[real affinity cap] allowed=1 workers=%d override=%d -> %s\n",
+                        bounded, explicitOverride, affinityOk ? "PASS" : "FAIL");
+            ok &= affinityOk;
+        } else {
+            std::printf("[real affinity cap] SKIP: kernel refused test mask\n");
+        }
+    } else {
+        std::printf("[real affinity cap] SKIP: no multi-core mask available\n");
+    }
+#endif
     std::vector<float> r1, r8;
 
     // 0) Render-local diagnostics: overlapping callers must never reset or

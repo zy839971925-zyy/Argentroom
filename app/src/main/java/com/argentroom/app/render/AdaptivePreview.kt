@@ -24,7 +24,7 @@ internal data class DeviceRenderProfile(
     /** `Build.VERSION.MEDIA_PERFORMANCE_CLASS` (API 31+), 0 when undeclared. */
     val mediaPerformanceClass: Int,
     val cpuCores: Int,
-    /** Cores within 80% of the fastest core's max clock (NDK sysfs probe). */
+    /** Cores at or above 72% of the fastest core's max clock (NDK sysfs probe). */
     val bigCores: Int,
     /** Sum of every core's max clock in kHz (NDK sysfs probe). */
     val aggregateMaxKHz: Long,

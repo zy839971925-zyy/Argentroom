@@ -415,6 +415,17 @@ void run_release_resources_contract(spk_engine* eng, bool gpu_present) {
     const std::uint64_t held = gpu_reserved_bytes();
     std::printf("info: gpu reserved before release=%llu bytes\n",
                 static_cast<unsigned long long>(held));
+    const int trimmed = spk_gpu_trim_idle_buffers();
+    if (gpu_present) {
+        check(trimmed == 1 && gpu_reserved_bytes() == 0,
+              "trim_idle_buffers: normal retirement returns all tracked buffers");
+        std::vector<float> trimmedPrev, trimmedExp;
+        if (!render(eng, p, true, &trimmedPrev) || !render(eng, ex, false, &trimmedExp)) return;
+        check(bytes_eq(prev_a, trimmedPrev) && bytes_eq(exp_a, trimmedExp),
+              "trim_idle_buffers: preview and export byte-identical after reallocation");
+    } else {
+        check(trimmed == 0, "trim_idle_buffers: harmless no-op without GPU");
+    }
     const int released = spk_gpu_release_resources();
     if (!gpu_present) {
         check(released == 0, "release_resources: no-op (0) without a GPU");
