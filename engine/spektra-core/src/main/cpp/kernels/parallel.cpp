@@ -77,6 +77,25 @@ unsigned read_uint_file(const char* path) {
 // Snapdragon 8 Gen 2/3/8s Gen 3 and MediaTek Dimensity 8300/9200/9300/9400+.
 constexpr double kDefaultBigCoreRatio = 0.72;
 
+#if defined(__linux__)
+// Never mix EAS capacity units with kHz. A partial frequency table
+// underestimates throughput and can exclude every unreported core.
+static bool read_cluster_metrics(std::vector<unsigned>& values, bool& khz) {
+    for (bool frequency : {true, false}) {
+        bool complete = true;
+        char path[128];
+        for (size_t c = 0; c < values.size(); ++c) {
+            std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%zu/%s", c,
+                          frequency ? "cpufreq/cpuinfo_max_freq" : "cpu_capacity");
+            values[c] = read_uint_file(path);
+            if (!values[c]) { complete = false; break; }
+        }
+        if (complete) { khz = frequency; return true; }
+    }
+    return false;
+}
+#endif
+
 // Classify cores by cpuinfo_max_freq (falling back to EAS cpu_capacity when
 // cpufreq sysfs is unreadable) and build the "big" mask. Computed once: the
 // topology cannot change under us, and this is sysfs I/O we must not do per
@@ -100,28 +119,9 @@ int detect_big_cores(
     if (ncpu <= 1) return 0;
 
     std::vector<unsigned> metric(static_cast<size_t>(ncpu), 0u);
-    unsigned fmax = 0;
-    char path[128];
-    for (int c = 0; c < ncpu; ++c) {
-        std::snprintf(path, sizeof(path),
-                      "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
-        metric[static_cast<size_t>(c)] = read_uint_file(path);
-        if (metric[static_cast<size_t>(c)] > fmax) fmax = metric[static_cast<size_t>(c)];
-    }
-    // Fallback to Linux EAS cpu_capacity on locked-down kernels where cpufreq
-    // sysfs is unreadable by app UIDs.
-    if (fmax == 0) {
-        for (int c = 0; c < ncpu; ++c) {
-            std::snprintf(path, sizeof(path),
-                          "/sys/devices/system/cpu/cpu%d/cpu_capacity", c);
-            metric[static_cast<size_t>(c)] = read_uint_file(path);
-            if (metric[static_cast<size_t>(c)] > fmax) fmax = metric[static_cast<size_t>(c)];
-        }
-    }
-    // No cpufreq or capacity data at all (common on x86 hosts and emulators) —
-    // every core is equal as far as we can tell, so there is no "big" set to pin.
-    if (fmax == 0) return 0;
-
+    bool khz = false;
+    if (ncpu > CPU_SETSIZE || !read_cluster_metrics(metric, khz)) return 0;
+    const unsigned fmax = *std::max_element(metric.begin(), metric.end());
     const unsigned threshold = static_cast<unsigned>(ratio * fmax);
     int nbig = 0;
     if (mask) CPU_ZERO(mask);
@@ -198,17 +198,14 @@ CpuTopology parallel_cpu_topology() {
 #if defined(__linux__)
     if (t.cores <= 0) return t;
     std::vector<unsigned> freq(static_cast<size_t>(t.cores), 0u);
-    char path[128];
-    for (int c = 0; c < t.cores; ++c) {
-        std::snprintf(path, sizeof(path),
-                      "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
-        const unsigned f = read_uint_file(path);
-        freq[static_cast<size_t>(c)] = f;
-        t.sum_max_khz += f;
-        if (f > t.max_khz) t.max_khz = f;
+    bool khz = false;
+    if (!read_cluster_metrics(freq, khz)) return t;
+    const unsigned maximum = *std::max_element(freq.begin(), freq.end());
+    if (khz) {
+        t.max_khz = maximum;
+        for (unsigned f : freq) t.sum_max_khz += f;
     }
-    if (t.max_khz == 0) return t;
-    const unsigned threshold = static_cast<unsigned>(kDefaultBigCoreRatio * t.max_khz);
+    const unsigned threshold = static_cast<unsigned>(kDefaultBigCoreRatio * maximum);
     for (unsigned f : freq) if (f >= threshold) ++t.big_cores;
 #endif
     return t;

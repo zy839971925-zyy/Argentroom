@@ -86,7 +86,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,6 +126,7 @@ internal data class SpCameraRecipe(
     val square: Boolean = false,
     /** Fixed at exposure, never retroactively picked up from another shot. */
     val filmicLc: Boolean = false,
+    val checkRawMeter: Boolean = false,
 )
 
 internal enum class SpShotPhase { WAITING, DEVELOPING, DONE, FAILED, APP_ONLY, RETAIN_FAILED }
@@ -226,11 +226,11 @@ internal object SpCameraDevelop {
             capture.enqueue(
                 SpCameraCaptureFiles.Request(
                     recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly,
-                    square = recipe.square, filmicLc = recipe.filmicLc,
+                    square = recipe.square, filmicLc = recipe.filmicLc, checkRawMeter = recipe.checkRawMeter,
                 ),
             )
         } catch (failure: Exception) {
-            val retained = runCatching { capture.keepOriginal(useDng) }.getOrNull() ?: throw failure
+            val retained = runCatching { capture.keepOriginal(useDng, retainBackupDng = true) }.getOrNull() ?: throw failure
             val phase = if (appOnly) SpShotPhase.APP_ONLY else SpShotPhase.FAILED
             addShot(app, retained, recipe, phase, failed = true)
             Diag.w("camera journal failed: ${failure.javaClass.simpleName}")
@@ -280,12 +280,17 @@ internal object SpCameraDevelop {
     ) {
         val app = context.applicationContext
         val retained = runCatching {
-            if (isDng) capture.retainDngOnly() else capture.keepOriginal(useDng = false)
+            capture.retainCompleted(isDng)
         }.onFailure {
             Diag.w("camera late retain failed: ${it.javaClass.simpleName}")
         }.getOrNull() ?: return
         Diag.w("camera salvaged late ${if (isDng) "DNG" else "JPEG"} privately (${retained.name})")
-        addShot(app, retained, recipe, SpShotPhase.FAILED, failed = true, retainOnlyRaw = isDng)
+        // Both callbacks run on the same serial intake lane. The first one
+        // owns the notice. The second file is still available in private storage.
+        val stem = retained.nameWithoutExtension
+        if (shots.value.none { it.name.substringBeforeLast('.') == stem }) {
+            addShot(app, retained, recipe, SpShotPhase.FAILED, failed = true, retainOnlyRaw = isDng)
+        }
     }
 
     /** Restore only work from the prior process. A running job may already have published. */
@@ -298,11 +303,13 @@ internal object SpCameraDevelop {
                 val interrupted = capture.readInterrupted()
                 when {
                     interrupted != null -> {
-                        val original = capture.keepOriginal(interrupted.useDng, retainBackupDng = true)
+                        val original = capture.retainAvailablePrivate() ?: return@runCatching
                         addShot(app, original, interrupted.recipe(), phase = SpShotPhase.FAILED)
                     }
-                    queued != null && capture.jpeg.length() > 0L ->
+                    queued != null && capture.jpeg.length() > 0L -> {
+                        if (!queued.useDng && capture.dng.length() > 0L) capture.retainCompleted(true)
                         enqueue(app, capture, queued.recipe(), useDng = queued.useDng, appOnly = queued.appOnly)
+                    }
                     queued != null && capture.dng.length() > 0L -> {
                         val original = capture.retainDngOnly()
                         addShot(app, original, queued.recipe(), phase = SpShotPhase.FAILED, failed = true, retainOnlyRaw = true)
@@ -319,7 +326,7 @@ internal object SpCameraDevelop {
     }
 
     private fun SpCameraCaptureFiles.Request.recipe(): SpCameraRecipe =
-        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square, filmicLc)
+        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square, filmicLc, checkRawMeter)
 
     private fun enqueue(
         app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe,
@@ -376,6 +383,7 @@ internal object SpCameraDevelop {
                     // A cancelled child operation must not kill a live roll.
                     currentCoroutineContext().ensureActive()
                     Diag.w("camera develop interrupted: ${failure.javaClass.simpleName}")
+                    pending.preserveBackupDng = true
                     val retained = keepOriginal(pending)
                     val phase = if (retained != null) SpShotPhase.FAILED else SpShotPhase.RETAIN_FAILED
                     setShot(pending.id) { it.copy(phase = phase, failed = true) }
@@ -411,6 +419,7 @@ internal object SpCameraDevelop {
     }
 
     private suspend fun finishDevelop(p: Pending, outcome: ExportTerminalOutcome) {
+        if (outcome !is ExportTerminalOutcome.Success && p.useDng) p.preserveBackupDng = true
         val retained = keepOriginal(p)
         val published = (outcome as? ExportTerminalOutcome.Success)?.publishedUri?.let(Uri::parse)
         val intent = p.printIntent
@@ -535,7 +544,6 @@ internal object SpCameraDevelop {
             if (runId == null) {
                 // Another export (the editor's, a Library batch) is rendering: wait for it.
                 ExportWorkRuntime.state.first { it !is ExportRuntimeState.Running }
-                delay(200)
                 continue
             }
             // Ours is the run now (a wait for an editor export stays WAITING).
@@ -595,7 +603,13 @@ internal object SpCameraDevelop {
         val outcome = if (p.useDng) {
             val raw = SpCameraStorage.uriFor(app, p.capture.dng)
             var decodeFailure: Throwable? = null
-            val rawOutcome = develop(BatchExportSource(raw, p.capture.dng.name, SourceKind.RAW, metadataUri = jpeg)) {
+            val source = BatchExportSource(
+                raw, p.capture.dng.name, SourceKind.RAW, metadataUri = jpeg,
+                onRawDecoded = if (!p.recipe.checkRawMeter) null else { state, image ->
+                    checkCameraRawMeter(state, image, p.capture.jpeg) { engine.meterExposureEv(image, it) }
+                },
+            )
+            val rawOutcome = develop(source) {
                 decodeFailure = it
             }
             if (rawOutcome is ExportTerminalOutcome.Failure && decodeFailure != null) {

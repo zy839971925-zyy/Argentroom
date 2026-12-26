@@ -24,8 +24,14 @@
     <string name="camera_proof_dimensions" translatable="false">100%% · %1$d × %2$d</string>
     <string name="camera_source_title">Original &amp; composition</string>
     <string name="camera_source_jpeg">Camera JPEG</string>
+    <string name="cam_quick">Quick JPEG</string>
+    <string name="cam_save_busy">Camera queue · %1$d photos. Retry saving when free.</string>
     <string name="camera_source_fallback">JPEG at this zoom · RAW preferred</string>
     <string name="camera_source_note">Prefer RAW uses DNG at 1×. Other zoom settings or a DNG read failure use JPEG. Either original gets one film pass.</string>
     <string name="camera_badge_raw" translatable="false">RAW</string>
     <string name="camera_badge_jpg" translatable="false">JPG</string>
+    <string name="cam_meter_toggle">Histogram · edges · film proof</string>
+    <string name="cam_meter_scope">Highlights / edges</string>
+    <string name="cam_meter_proof">Film preview</string>
+    <string name="cam_meter_unavailable">Meter unavailable</string>
 </resources>

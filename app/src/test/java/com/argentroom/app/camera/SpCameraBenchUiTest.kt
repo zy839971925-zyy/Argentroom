@@ -203,7 +203,7 @@ class SpCameraBenchUiTest {
 
     private fun control(id: Int) = compose.onNodeWithContentDescription(app.getString(id))
 
-    @Test fun longPressReviewsOnlyAvailableFramesAndReturnsToTheSameComposition() {
+    @Test fun pressReviewsDuringDevelopmentThenLongPressEditsTheFinishedOriginal() {
         mount()
         control(R.string.spcam_latest).assertIsNotEnabled()
         compose.runOnIdle { shots = 1 }
@@ -232,8 +232,8 @@ class SpCameraBenchUiTest {
             assertEquals(1, shots)
             assertEquals(0, dismissals)
         }
-        control(R.string.spcam_latest).performClick()
-        compose.runOnIdle { assertEquals(1, dismissals) }
+        control(R.string.spcam_latest).performTouchInput { longClick() }
+        compose.runOnIdle { assertFalse(reviewing); assertEquals(1, dismissals) }
     }
 
     @Test @Config(qualifiers = "zh-rCN-w600dp-h320dp-land-mdpi")
@@ -241,7 +241,7 @@ class SpCameraBenchUiTest {
         shots = 1
         printReady = true
         mount()
-        control(R.string.spcam_latest).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        control(R.string.spcam_latest).performClick()
         compose.onNodeWithText(app.getString(R.string.camera_drive_print_thumb)).assertIsDisplayed().assertIsSelected()
         compose.onNodeWithText(app.getString(R.string.camera_drive_camera_thumb)).assertIsDisplayed().performClick().assertIsSelected()
         compose.onRoot().performTouchInput { click(Offset(6f, centerY)) }

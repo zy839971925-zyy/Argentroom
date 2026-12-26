@@ -128,6 +128,7 @@ internal fun EditorScreen(
     onOpenFilmCurves: (id: String, name: String) -> Unit,
     onOpenPrintCurves: (id: String, name: String) -> Unit,
     onSettingsAction: (SettingsAction) -> Unit,
+    onLeavePhoto: (android.net.Uri?) -> Unit = { onOpenLibrary() },
 ) {
     val ctx = LocalContext.current.applicationContext
     // Editor-local UI waiters are cancelled when this destination leaves composition. Durable
@@ -1635,7 +1636,7 @@ internal fun EditorScreen(
                     state, recipeKey, recipeReady, recipeAccess, defaultsJson,
                     rotation, sourceName, hasRecipe, recipeRepo,
                 )
-                onOpenLibrary()
+                onLeavePhoto(sourceUri)
             },
             exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
             exportEnabled = !exportInFlight,

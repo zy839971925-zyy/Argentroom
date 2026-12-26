@@ -13,6 +13,7 @@ internal class SpCameraCaptureResult(private val expectsDng: Boolean, private va
 
     private var jpegSaved = false
     private var dngSaved = false
+    val awaitingDng: Boolean get() = expectsDng && !dngSaved
     private var errorCount = 0
     var input: Input? = null
         private set
@@ -24,7 +25,7 @@ internal class SpCameraCaptureResult(private val expectsDng: Boolean, private va
             SavedImage.DNG -> dngSaved = true
         }
         val complete = when {
-            !expectsDng -> jpegSaved
+            !expectsDng || (jpegSaved && !useDng) -> jpegSaved
             jpegSaved && dngSaved -> true
             (jpegSaved || dngSaved) && errorCount > 0 -> true
             else -> false

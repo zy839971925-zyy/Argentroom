@@ -41,5 +41,5 @@
     <string name="camera_drive_camera_thumb">Camera preview</string>
     <string name="camera_drive_print_thumb">Print preview</string>
     <string name="camera_drive_inspect">Preview latest shot</string>
-    <string name="camera_drive_inspect_hint">Hold thumbnail to review</string>
+    <string name="camera_drive_inspect_hint">Tap thumbnail to review</string>
 </resources>

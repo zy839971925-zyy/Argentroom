@@ -345,6 +345,10 @@ internal fun ExportProgressPill(
                 val majorTick = 5.dp.toPx()
                 val minorTick = 2.5.dp.toPx()
                 val glowHalfWidth = 10.dp.toPx()
+                // Cache both shaders. Move the optical edge by translation
+                // without allocating new gradient brushes on every frame.
+                val wash = Brush.horizontalGradient(gradientColors, 0f, size.width.coerceAtLeast(1f))
+                val glint = Brush.horizontalGradient(glowColors, 0f, glowHalfWidth * 2f)
                 onDrawBehind {
                     val progress = activeExportFraction(shown)
                     if (!onDarkroom) {
@@ -353,23 +357,24 @@ internal fun ExportProgressPill(
                         val w = size.width * progress
                         val edge = if (rtl) size.width - w else w
                         if (w > 0f) {
-                            drawRect(
-                                Brush.horizontalGradient(
-                                    gradientColors,
-                                    startX = if (rtl) edge else 0f, endX = if (rtl) size.width else edge,
-                                ),
-                                topLeft = Offset(if (rtl) edge else 0f, 0f), size = Size(w, size.height),
-                            )
-                            // Optical developing-front beam: soft feather glow + hairline edge.
-                            drawRect(
-                                Brush.horizontalGradient(
-                                    glowColors,
-                                    startX = edge - glowHalfWidth,
-                                    endX = edge + glowHalfWidth,
-                                ),
-                                topLeft = Offset((edge - glowHalfWidth).coerceAtLeast(0f), 0f),
-                                size = Size(glowHalfWidth * 2f, size.height),
-                            )
+                            run {
+                                val origin = if (rtl) edge else 0f
+                                drawContext.canvas.save()
+                                try {
+                                    drawContext.canvas.translate(origin, 0f)
+                                    drawContext.canvas.scale(w / size.width, 1f)
+                                    drawRect(wash)
+                                } finally {
+                                    drawContext.canvas.restore()
+                                }
+                                drawContext.canvas.save()
+                                try {
+                                    drawContext.canvas.translate(edge - glowHalfWidth, 0f)
+                                    drawRect(glint, size = Size(glowHalfWidth * 2f, size.height))
+                                } finally {
+                                    drawContext.canvas.restore()
+                                }
+                            }
                             val tip = size.height * .22f
                             drawLine(SpektraBrand.proofFront, Offset(edge, 0f), Offset(edge, tip), lineStroke)
                             drawLine(SpektraBrand.proofFront, Offset(edge, size.height - tip), Offset(edge, size.height), lineStroke)
@@ -390,7 +395,7 @@ internal fun ExportProgressPill(
     ) {
         val caption = if (unknown) stringResource(R.string.export_estimate_unavailable)
             else percent.runningExportLabel(fraction)
-        val type = MaterialTheme.typography.titleMedium.copy(fontFamily = ProofFace, fontWeight = FontWeight.Bold)
+        val type = MaterialTheme.typography.titleMedium.copy(fontFamily = ProofFace, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
         val inset = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
         if (unknown || LocalSpReduceMotion.current) {
             Text(

@@ -25,6 +25,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
         val appOnly: Boolean = false,
         val square: Boolean = false,
         val filmicLc: Boolean = false,
+        val checkRawMeter: Boolean = false,
     )
 
     private val staging = File(directory, STAGING)
@@ -34,6 +35,12 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
     private val running = File(staging, "$stem.running")
     private val temporary = File(staging, "$stem.tmp")
     private val staged = listOf(jpeg, dng, pending, running, temporary)
+
+    // Set once on the callback lane, before handing the capture to the worker.
+    // Only CameraX's DNG callback (or recovery in the next process) owns this file.
+    var deferDngCleanup = false
+        private set
+    fun deferDng() { deferDngCleanup = true }
 
     fun prepare() {
         if (!staging.isDirectory && !staging.mkdirs() && !staging.isDirectory) {
@@ -51,8 +58,9 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             setProperty("metering", request.metering)
             setProperty("exposureEv", request.exposureEv.toString())
             setProperty("useDng", request.useDng.toString())
-            if (request.appOnly) setProperty("appOnly", "true")
+            setProperty("appOnly", request.appOnly.toString())
             if (request.square) setProperty("square", "true")
+            if (request.checkRawMeter) setProperty("checkRawMeter", "true")
             if (request.filmicLc) setProperty("displayLook", com.argentroom.app.look.FilmicLcStandard.ID)
         }
         try {
@@ -68,12 +76,23 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     fun start() = move(pending, running)
 
-    fun readQueued(): Request? = read(pending)
+    fun readQueued(): Request? = if (running.exists()) null else read(pending)
 
     fun readInterrupted(): Request? = read(running)
 
     private fun read(marker: File): Request? = if (!marker.isFile) null else runCatching {
         val properties = Properties().apply { marker.inputStream().use { load(it) } }
+        // A truncated Properties stream can still parse. Never infer permission
+        // to publish from an unknown version or incomplete request.
+        val version = properties.getProperty("version")?.toIntOrNull()
+        if (version != 2 && version != JOURNAL_VERSION) return null
+        if (properties.getProperty("film").isNullOrBlank() ||
+            properties.getProperty("metering").isNullOrBlank() ||
+            properties.getProperty("exposureEv")?.toFloatOrNull()?.isFinite() != true ||
+            properties.getProperty("useDng")?.toBooleanStrictOrNull() == null ||
+            (version == JOURNAL_VERSION && properties.getProperty("appOnly")?.toBooleanStrictOrNull() == null) ||
+            (properties.containsKey("appOnly") && properties.getProperty("appOnly").toBooleanStrictOrNull() == null)
+        ) return null
         Request(
             film = properties.getProperty("film").orEmpty(),
             metering = properties.getProperty("metering").orEmpty(),
@@ -81,6 +100,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             useDng = properties.getProperty("useDng") == "true",
             appOnly = properties.getProperty("appOnly") == "true",
             square = properties.getProperty("square") == "true",
+            checkRawMeter = properties.getProperty("checkRawMeter") == "true",
             filmicLc = properties.getProperty("displayLook") == com.argentroom.app.look.FilmicLcStandard.ID,
         )
     }.getOrNull()
@@ -90,46 +110,49 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
     fun keepOriginal(useDng: Boolean, retainBackupDng: Boolean = false): File {
         // A process can die between the rename and journal removal. Prefer the existing final
         // original in that case rather than overwriting it.
-        val retained = listOf(original(useDng), original(!useDng)).firstOrNull { it.length() > 0L }
-        val destination = retained ?: run {
-            val takeDng = useDng && dng.length() > 0L
-            val source = if (takeDng) dng else jpeg
-            if (source.length() <= 0L) throw IOException("camera original missing")
-            original(takeDng).also { move(source, it) }
+        if (deferDngCleanup) {
+            check(!useDng)
+            val photo = retainCompleted(false) ?: throw IOException("camera JPEG missing")
+            clearJournal()
+            return photo
         }
+        val destination = retainCompleted(useDng) ?: retainCompleted(!useDng)
+            ?: throw IOException("camera original missing")
         // When RAW decode failed (e.g. OOM or memory budget denial) and we fell back to
         // developing the JPEG, preserve the valid DNG privately rather than discarding it,
         // while keeping `destination` (and recipes/ledger) bound to the developed JPEG.
-        if (retainBackupDng && !useDng && dng.length() > 0L && original(true).length() <= 0L) {
-            runCatching { move(dng, original(true)) }
+        if (retainBackupDng) {
+            // Keep the marker and the failed backup for the next process.
+            retainCompleted(destination == original(false))
         }
-        SpCaptureShotExif.retain(directory, destination, jpeg)
-        discard()
+        if (retainBackupDng) clearJournal() else discard()
         return destination
     }
 
-    /** Retain only the completed DNG in private storage when JPEG failed/timed out. */
-    fun retainDngOnly(): File {
-        val existing = original(true).takeIf { it.length() > 0L }
-        val destination = existing ?: run {
-            if (dng.length() <= 0L) throw IOException("camera DNG missing")
-            original(true).also { move(dng, it) }
-        }
-        SpCaptureShotExif.retain(directory, destination, jpeg)
-        discard()
-        return destination
+    // A callback owns only its own file. Its sibling may still be open in CameraX.
+    fun retainCompleted(raw: Boolean): File? {
+        val file = original(raw)
+        if (file.isFile && file.length() > 0L) return file
+        val source = if (raw) dng else jpeg
+        if (!source.isFile || source.length() <= 0L) return null
+        move(source, file)
+        SpCaptureShotExif.retain(directory, file, jpeg)
+        return file
     }
 
-    /** Crash-recovery salvage for staged files without a complete/valid journal. */
+    fun retainDngOnly(): File = retainCompleted(true) ?: throw IOException("camera DNG missing")
+
+    private fun clearJournal() {
+        for (file in listOf(pending, running, temporary)) file.delete()
+    }
+
+    /** No successful decode to prefer. Keep BOTH candidates privately. A
+     * partial DNG cannot displace the processed shot or authorize publication. */
     fun retainAvailablePrivate(): File? {
-        return when {
-            dng.length() > 0L -> retainDngOnly()
-            jpeg.length() > 0L -> keepOriginal(useDng = false)
-            else -> {
-                discard()
-                null
-            }
-        }
+        val raw = retainCompleted(true)
+        val photo = retainCompleted(false)
+        clearJournal()
+        return photo ?: raw
     }
 
     fun discard() {
@@ -142,7 +165,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     companion object {
         private const val STAGING = "staging"
-        private const val JOURNAL_VERSION = 2
+        private const val JOURNAL_VERSION = 3
 
         /** Private originals only. Never expose a journal, an in-flight capture or a zero-byte file. */
         fun retainedOriginals(directory: File, prefix: String): List<File> {

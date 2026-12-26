@@ -10,6 +10,8 @@
 package com.argentroom.app.editor
 
 import com.argentroom.app.R
+import com.argentroom.app.camera.SpCameraDevelop
+import com.argentroom.app.camera.inProgress
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.export.*
@@ -66,7 +68,10 @@ internal fun startEditorExport(
     fun reject(reason: Int) {
         exportVm.onAction(ExportAction.CloseSheet)
         if (exportVm.current.shareWhenDone) exportVm.onAction(ExportAction.ShareHandled)
-        val message = ctx.getString(reason)
+        val pending = if (reason == R.string.editor_status_export_running)
+            SpCameraDevelop.shots.value.count { it.phase.inProgress } else 0
+        val message = if (pending > 0) ctx.getString(R.string.cam_save_busy, pending)
+            else ctx.getString(reason)
         setStatus(message)
         scope.showEditorMessage(snackbarHost, message)
     }

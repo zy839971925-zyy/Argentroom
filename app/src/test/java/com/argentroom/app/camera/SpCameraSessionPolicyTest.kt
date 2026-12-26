@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpCameraSessionPolicyTest {
+    @Test fun confirmedZoomIsDistinctFromUnityAndRequiresMatchingReport() {
+        val tracker = ZoomCommandTracker(1f)
+        val token = tracker.start(2f)
+        assertTrue(tracker.complete(token, 2f, true))
+        fun plan(ratio: Float) = planCameraSession(false, true, true, false, 2f, ratio, tracker.confirmed, false)
+        assertEquals("non_unity_zoom_jpeg", plan(2f).reason)
+        assertEquals("zoom_unconfirmed", plan(1f).reason)
+        assertFalse(plan(1f).usesRawDevelop)
+    }
+
     @Test
     fun sessionPlanSeparatesCapabilityPreferenceBindAndDevelopSource() {
         val unityRaw = planCameraSession(

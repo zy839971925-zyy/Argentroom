@@ -5,6 +5,7 @@ import com.argentroom.app.render.GainMapParams
 import com.argentroom.app.render.convertSdrBandWithGainMap
 import com.argentroom.app.render.reconstructHdrChannel
 import com.argentroom.app.render.sampleBilinearGain
+import com.argentroom.app.render.unpackAlphaGain
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +32,23 @@ class UltraHdrInputTest {
         displayFullHdr: Float = 4f,
         minTransition: Float = 1f,
     ) = GainMapParams(ratioMin, ratioMax, gamma, epsSdr, epsHdr, displayFullHdr, minTransition)
+
+    @Test fun paddedRowsAndProfiledChannelsRespectAndroidGainMapOrder() {
+        val packed = unpackAlphaGain(byteArrayOf(0, 64, -1, -1, -128, -1, 3, 7), 2, 2, 4)
+        assertEquals(listOf(0, 64, 128, 255), packed.map { it ushr 24 })
+        val band = floatArrayOf(.1f, .2f, .3f)
+        val matrix = floatArrayOf(.8f, .2f, 0f, .2f, .8f, 0f, 0f, 0f, 1f)
+        val p = params(gamma = floatArrayOf(2f, 1f, .5f))
+        convertSdrBandWithGainMap(
+            intArrayOf(), 1, 1, 0, 1, intArrayOf(0xff400040.toInt()), 1, 1,
+            false, p, srgbLut, matrix, band, linearBase = true,
+        )
+        val red = .1 * 4.0.pow((64.0 / 255).pow(2))
+        assertEquals(.8 * red + .04, band[0].toDouble(), 1e-5)
+        assertEquals(.2 * red + .16, band[1].toDouble(), 1e-5)
+        assertEquals(.3 * 4.0.pow(kotlin.math.sqrt(64.0 / 255)), band[2].toDouble(), 1e-5)
+        assertFalse(params(ratioMin = floatArrayOf(1f)).isUsable())
+    }
 
     @Test fun neutralVsPlusTwoEvGainMapProducesExactFourXLinearProPhoto() {
         val w = 4
@@ -59,17 +77,17 @@ class UltraHdrInputTest {
 
     @Test fun threeChannelGainMapGammaAndEpsilonsReconstructAccurately() {
         val sdr = 0.25f
-        val g = 0.25f // gamma=2.0 -> invGamma=0.5 -> g^0.5 = 0.5 -> midway in log2(1..4)=1 -> 2x boost
+        val g = 0.25f
         val boosted = reconstructHdrChannel(
             sdrLinear = sdr,
             gainSample01 = g,
             logMin = 0f,
             logMax = 2f,
-            invGamma = 0.5f,
+            gamma = 2f,
             epsSdr = 0.05f,
             epsHdr = 0.02f,
         )
-        assertEquals((0.25f + 0.05f) * 2f - 0.02f, boosted, 1e-5f)
+        assertEquals((.30 * 4.0.pow(.25 * .25) - .02).toFloat(), boosted, 1e-5f)
 
         // Packed RGB gainmap pixel: R=255 (4x), G=0 (1x), B=255 (4x)
         val w = 1

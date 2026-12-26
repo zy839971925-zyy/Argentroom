@@ -24,16 +24,12 @@ internal data class GainMapParams(
     val displayRatioForFullHdr: Float,
     val minDisplayRatioForHdrTransition: Float,
 ) {
-    val logMin: FloatArray = FloatArray(3) { c ->
+    val logMin: FloatArray = FloatArray(ratioMin.size) { c ->
         (ln(ratioMin[c].toDouble()) / LN2).toFloat()
     }
-    val logMax: FloatArray = FloatArray(3) { c ->
+    val logMax: FloatArray = FloatArray(ratioMax.size) { c ->
         (ln(ratioMax[c].toDouble()) / LN2).toFloat()
     }
-    val invGamma: FloatArray = FloatArray(3) { c ->
-        if (gamma[c] > 0f && gamma[c].isFinite()) 1f / gamma[c] else 1f
-    }
-
     fun isUsable(): Boolean {
         if (ratioMin.size != 3 || ratioMax.size != 3 || gamma.size != 3 ||
             epsilonSdr.size != 3 || epsilonHdr.size != 3
@@ -73,12 +69,13 @@ internal fun reconstructHdrChannel(
     gainSample01: Float,
     logMin: Float,
     logMax: Float,
-    invGamma: Float,
+    gamma: Float,
     epsSdr: Float,
     epsHdr: Float,
 ): Float {
     val g = gainSample01.coerceIn(0f, 1f)
-    val recovered = if (invGamma == 1f) g else g.toDouble().pow(invGamma.toDouble()).toFloat()
+    // Android Gainmap.getGamma() is already the decoding exponent (W = 1).
+    val recovered = if (gamma == 1f) g else g.toDouble().pow(gamma.toDouble()).toFloat()
     val logBoost = logMin * (1f - recovered) + logMax * recovered
     val boost = 2.0.pow(logBoost.toDouble()).toFloat()
     return (((sdrLinear.coerceAtLeast(0f) + epsSdr) * boost) - epsHdr).coerceIn(0f, 64f)
@@ -151,10 +148,12 @@ internal fun convertSdrBandWithGainMap(
     srgbLut: FloatArray,
     srgbToProPhoto: FloatArray,
     outBand: FloatArray,
+    // Optional native linear RGB in the source primaries, overwritten in place.
+    linearBase: Boolean = false,
 ) {
     val logMin = params.logMin
     val logMax = params.logMax
-    val invGamma = params.invGamma
+    val gamma = params.gamma
     val epsSdr = params.epsilonSdr
     val epsHdr = params.epsilonHdr
     val invW = 1f / width
@@ -166,20 +165,29 @@ internal fun convertSdrBandWithGainMap(
         val v = (yStart + yOffset + 0.5f) * invH
         for (x in 0 until width) {
             val u = (x + 0.5f) * invW
-            val argb = rowPix[k++]
-            val rl = srgbLut[(argb shr 16) and 0xFF]
-            val gl = srgbLut[(argb shr 8) and 0xFF]
-            val bl = srgbLut[argb and 0xFF]
+            val argb = if (linearBase) 0 else rowPix[k++]
+            val rl = if (linearBase) outBand[o + 0] else srgbLut[(argb shr 16) and 0xFF]
+            val gl = if (linearBase) outBand[o + 1] else srgbLut[(argb shr 8) and 0xFF]
+            val bl = if (linearBase) outBand[o + 2] else srgbLut[argb and 0xFF]
             sampleBilinearGain(gainPixels, gw, gh, singleChannel, u, v, gainSample)
-            val hr = reconstructHdrChannel(rl, gainSample[0], logMin[0], logMax[0], invGamma[0], epsSdr[0], epsHdr[0])
-            val hg = reconstructHdrChannel(gl, gainSample[1], logMin[1], logMax[1], invGamma[1], epsSdr[1], epsHdr[1])
-            val hb = reconstructHdrChannel(bl, gainSample[2], logMin[2], logMax[2], invGamma[2], epsSdr[2], epsHdr[2])
+            val hr = reconstructHdrChannel(rl, gainSample[0], logMin[0], logMax[0], gamma[0], epsSdr[0], epsHdr[0])
+            val hg = reconstructHdrChannel(gl, gainSample[1], logMin[1], logMax[1], gamma[1], epsSdr[1], epsHdr[1])
+            val hb = reconstructHdrChannel(bl, gainSample[2], logMin[2], logMax[2], gamma[2], epsSdr[2], epsHdr[2])
             outBand[o] = srgbToProPhoto[0] * hr + srgbToProPhoto[1] * hg + srgbToProPhoto[2] * hb
             outBand[o + 1] = srgbToProPhoto[3] * hr + srgbToProPhoto[4] * hg + srgbToProPhoto[5] * hb
             outBand[o + 2] = srgbToProPhoto[6] * hr + srgbToProPhoto[7] * hg + srgbToProPhoto[8] * hb
             o += 3
         }
     }
+}
+
+internal fun unpackAlphaGain(bytes: ByteArray, width: Int, height: Int, stride: Int): IntArray {
+    require(width > 0 && height > 0 && stride >= width && height <= bytes.size / stride)
+    val pixels = IntArray(width * height)
+    for (row in 0 until height) for (x in 0 until width) {
+        pixels[row * width + x] = bytes[row * stride + x].toInt() shl 24
+    }
+    return pixels
 }
 
 /** Extract gainmap metadata and pixel array from an API 34+ Ultra HDR Bitmap, or null if absent/unusable. */
@@ -205,10 +213,10 @@ internal fun tryExtractGainMap(src: Bitmap): ExtractedGainMap? = runCatching {
     if (pixelCount > 64 * 1024 * 1024) return null
 
     if (contents.config == Bitmap.Config.ALPHA_8) {
-        val buf = ByteBuffer.allocate(pixelCount)
+        val buf = ByteBuffer.allocate(contents.byteCount)
         contents.copyPixelsToBuffer(buf)
         val bytes = buf.array()
-        val pixels = IntArray(pixelCount) { (bytes[it].toInt() and 0xFF) shl 24 }
+        val pixels = unpackAlphaGain(bytes, gw, gh, contents.rowBytes)
         ExtractedGainMap(pixels, gw, gh, singleChannel = true, params = params)
     } else {
         val soft = if (contents.config == Bitmap.Config.HARDWARE) {

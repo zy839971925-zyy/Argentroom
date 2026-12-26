@@ -238,9 +238,13 @@ internal fun CompositionMenu(
     onRaw: (Boolean) -> Unit = {},
     /** A live prediction, not a promise; the proof table shows the actual decode. */
     nativeFraming: Boolean = false,
+    quick: Boolean = false,
+    onQuick: (() -> Unit)? = null,
+    monitor: Boolean = false,
+    onMonitor: (() -> Unit)? = null,
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
-    val aids = grid != GridMode.OFF || level
+    val aids = grid != GridMode.OFF || level || monitor
     StudioMenuAnchor {
         if (raw == null) {
             SpCamButton(
@@ -248,14 +252,14 @@ internal fun CompositionMenu(
                 rotation = rotation, selected = aids,
             ) { open = true }
         } else {
-            CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation) { open = true }
+            CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation, quick) { open = true }
         }
         StudioDropdown(expanded = open && enabled, onDismissRequest = { open = false }) {
             if (raw != null) {
                 // Choosing the active setting must not rebuild the capture session
                 // (and potentially lose a manual focus or zoom).
                 for (choice in listOf(true, false)) {
-                    val checked = choice == raw
+                    val checked = !quick && choice == raw
                     val label = if (choice) R.string.spcam_prefer_raw else R.string.camera_source_jpeg
                     DropdownMenuItem(
                         text = { Text(stringResource(label), style = SpDesign.parameter, color = glassPalette().ink) },
@@ -270,6 +274,23 @@ internal fun CompositionMenu(
                 Text(
                     stringResource(R.string.camera_source_note), style = SpDesign.help, color = glassPalette().ink.copy(alpha = .74f),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 248.dp),
+                )
+                HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
+            }
+            if (onQuick != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.cam_quick), style = SpDesign.parameter, color = glassPalette().ink) },
+                    leadingIcon = { CheckSlot(quick) },
+                    modifier = Modifier.semantics { selected = quick },
+                    onClick = { open = false; if (enabled && (!quick || raw == null)) onQuick() },
+                )
+            }
+            if (onMonitor != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.cam_meter_toggle), style = SpDesign.parameter, color = glassPalette().ink) },
+                    leadingIcon = { CheckSlot(monitor) },
+                    modifier = Modifier.semantics { selected = monitor },
+                    onClick = { open = false; if (enabled) onMonitor() },
                 )
                 HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
             }
@@ -302,11 +323,12 @@ internal fun CompositionMenu(
 @Composable
 private fun CameraOriginalGate(
     preferRaw: Boolean, nativeFraming: Boolean, aids: Boolean, enabled: Boolean,
-    rotation: Float, onClick: () -> Unit,
+    rotation: Float, quick: Boolean, onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.camera_source_title)
     val state = stringResource(
         when {
+            quick -> R.string.cam_quick
             !preferRaw -> R.string.camera_source_jpeg
             nativeFraming -> R.string.spcam_prefer_raw
             else -> R.string.camera_source_fallback
@@ -457,10 +479,11 @@ internal fun LatestShot(
     }
     // While the original is moving, a tap may inspect an existing thumbnail
     // but must never race the file handoff or schedule an automatic open.
-    val pendingReview = onInspect?.takeIf { shot?.phase?.inProgress == true }
+    val review = onInspect?.takeUnless { shot?.phase == SpShotPhase.RETAIN_FAILED }
     val inspectLabel = if (onInspect != null) stringResource(R.string.camera_drive_inspect) else null
+    val canEdit = review != null && shot != null && !shot.phase.inProgress
     val tapLabel = when {
-        pendingReview != null -> inspectLabel
+        review != null -> inspectLabel
         shot?.phase?.inProgress == true || shot?.phase == SpShotPhase.RETAIN_FAILED -> null
         shot != null || hasPrevious -> stringResource(R.string.camera_proof_edit)
         else -> null
@@ -470,8 +493,9 @@ internal fun LatestShot(
             .size(56.dp)
             .combinedClickable(
                 enabled = shot != null || hasPrevious, role = Role.Button,
-                onLongClickLabel = inspectLabel, onLongClick = onInspect,
-                onClickLabel = tapLabel, onClick = pendingReview ?: onClick,
+                onLongClickLabel = if (canEdit) stringResource(R.string.camera_proof_edit) else inspectLabel,
+                onLongClick = if (canEdit) onClick else onInspect,
+                onClickLabel = tapLabel, onClick = review ?: onClick,
             )
             .semantics {
                 contentDescription = title

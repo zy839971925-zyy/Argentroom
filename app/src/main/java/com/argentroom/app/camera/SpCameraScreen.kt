@@ -9,10 +9,9 @@
  * (silverphase/SpDesign.kt: #181818 canvas, #FF9F0A accent, ChromeSurface glass) are reused so
  * the camera reads as part of the same app.
  *
- * The viewfinder is the camera preview, not a film simulation: this port has no real-time engine path
- * for camera frames (the GPU LUT loupe is editor-only and off by default), and a stand-in
- * colour filter would misrepresent the film. The film look appears when the shot develops
- * through the real engine (SpCameraDevelop), which the thumbnail shows as it lands.
+ * The finder remains a live unfiltered preview. An optional separate analysis
+ * inset shows display luma and edge cues, or an approximate engine proof per
+ * film selection. Only the saved source goes through full development.
  *
  * Capture: CameraX ImageCapture writes the JPEG straight into app storage with its EXIF
  * orientation set from the device orientation (OrientationEventListener -> targetRotation);
@@ -117,6 +116,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.argentroom.app.ProcessDispatchers
 import com.argentroom.app.R
 import com.argentroom.app.look.LcPreset
+import kotlin.math.roundToInt
 import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.settings.AppSettings
 import com.argentroom.app.silverphase.SpChromeButton
@@ -262,9 +262,12 @@ private fun SpCameraContent(
     var showLevel by remember { mutableStateOf(prefs.level) }
     var square by remember { mutableStateOf(prefs.square) }
     // Deliberately not a global or saved preference. New sessions start clean.
+    var filmicLc by remember { mutableStateOf(false) }
     var metering by remember { mutableStateOf(prefs.metering) }
     var wantFront by remember { mutableStateOf(prefs.front) }
     var prefersRaw by remember { mutableStateOf(prefs.prefersRaw) }
+    // Session-only. Preserve the photographer's normal format across restarts.
+    var quick by remember { mutableStateOf(false) }
     var exposureEv by remember { mutableFloatStateOf(0f) }
 
     // --- camera runtime ----------------------------------------------------------------------
@@ -301,11 +304,17 @@ private fun SpCameraContent(
     /** Session result: RAW+JPEG bind was refused for this combination. */
     var rawBindRefused by remember { mutableStateOf(false) }
     /** Preserve user zoom across a format toggle rebind (e.g. RAW+JPEG <-> JPEG). */
+    var pendingExposure by remember { mutableStateOf<Float?>(null) }
     var pendingZoomAfterRebind by remember { mutableStateOf<Float?>(null) }
     val displayRotation = view.display?.rotation ?: Surface.ROTATION_0
     var deviceRotation by remember(view) { mutableIntStateOf(displayRotation) }
 
-    DisposableEffect(provider, useFront, lifecycleOwner, retry, prefersRaw) {
+    var monitor by remember { mutableStateOf(false) }
+    var meterRefused by remember { mutableStateOf(false) }
+    val samples = remember(provider, useFront, lifecycleOwner, retry, prefersRaw, quick, monitor) {
+        mutableStateOf<MeterSample?>(null)
+    }
+    DisposableEffect(provider, useFront, lifecycleOwner, retry, prefersRaw, quick, monitor) {
         val prov = provider
         if (prov == null || noLens) return@DisposableEffect onDispose { }
         val selector = if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -321,7 +330,10 @@ private fun SpCameraContent(
         // offer and fell to an 8 MP (3264x2448) or smaller frame -- the soft, low-resolution
         // shots seen when the camera was pulled in C04.
         fun buildCapture(raw: Boolean): ImageCapture = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setCaptureMode(
+                if (quick && !raw) ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+                else ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY,
+            )
             .setFlashMode(flashMode)
             .setTargetRotation(deviceRotation)
             .setResolutionSelector(
@@ -341,9 +353,27 @@ private fun SpCameraContent(
         }.getOrDefault(false)
         rawSupported = rawCapable
         var bindRefused = false
-        fun bind(c: ImageCapture) = runCatching { prov.bindToLifecycle(lifecycleOwner, selector, preview, c) }
-        val primary = runCatching { buildCapture(rawCapable && prefersRaw) }.getOrNull()
-        val fallback = if (primary == null && rawCapable && prefersRaw) {
+        var analysis: androidx.camera.core.ImageAnalysis? = null
+        meterRefused = false
+        fun bind(c: ImageCapture): Result<Camera> {
+            // Optional analysis must never downgrade RAW or prevent capture.
+            if (monitor && !meterRefused) {
+                val result = runCatching {
+                    val meter = meterStream(useFront) { samples.value = it }
+                    analysis = meter
+                    prov.bindToLifecycle(lifecycleOwner, selector, preview, c, meter)
+                }
+                if (result.isSuccess) return result
+                analysis?.let { it.clearAnalyzer(); runCatching { prov.unbind(it) } }
+                analysis = null
+                meterRefused = true
+                runCatching { prov.unbind(preview, c) }
+                Diag.w("camera meter stream refused; preserving capture format")
+            }
+            return runCatching { prov.bindToLifecycle(lifecycleOwner, selector, preview, c) }
+        }
+        val primary = runCatching { buildCapture(rawCapable && prefersRaw && !quick) }.getOrNull()
+        val fallback = if (primary == null && rawCapable && prefersRaw && !quick) {
             bindRefused = true
             runCatching { buildCapture(false) }.getOrNull()
         } else null
@@ -390,6 +420,7 @@ private fun SpCameraContent(
             cam?.cameraInfo?.cameraState?.removeObserver(stateObserver)
             cam?.cameraInfo?.zoomState?.removeObserver(zoomObserver)
             previewView.previewStreamState.removeObserver(streamObserver)
+            analysis?.let { it.clearAnalyzer(); runCatching { prov.unbind(it) } }
             runCatching { prov.unbind(preview, capture) }
             camera = null
             streaming = false
@@ -461,7 +492,7 @@ private fun SpCameraContent(
         movableContentOf { AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize()) }
     }
     val session = camera
-    val lens = remember(session, streaming, resumed) {
+    val lens = remember(session, imageCapture, streaming, resumed) {
         if (session != null && streaming && resumed) CameraLens(session, previewView) else null
     }
     DisposableEffect(lens) { onDispose { lens?.close() } }
@@ -476,18 +507,24 @@ private fun SpCameraContent(
         val range = zoom ?: return@LaunchedEffect
         if (!cameraOpen) return@LaunchedEffect
         pendingZoomAfterRebind = null
+        val wantedEv = pendingExposure
+        pendingExposure = null
+        val sensor = activeLens.exposure
+        if (sensor != null && wantedEv != null) {
+            activeLens.setExposure((wantedEv / sensor.step).roundToInt().coerceIn(sensor.first, sensor.last))
+        }
         val clamped = wanted.coerceIn(range.minZoomRatio, range.maxZoomRatio)
         if (clamped != range.zoomRatio) activeLens.zoom(clamped)
     }
     val sessionPlan = planCameraSession(
         frontCamera = useFront,
         rawSupported = rawSupported,
-        prefersRaw = prefersRaw,
+        prefersRaw = prefersRaw && !quick,
         rawBindRefused = rawBindRefused,
         requestedRatio = lens?.desiredZoom ?: zoom?.zoomRatio ?: 1f,
         confirmedRatio = zoom?.zoomRatio,
-        zoomConfirmed = lens?.zoomConfirmedUnity == true,
-        zoomAdjusting = lens?.adjusting == true,
+        zoomConfirmed = lens?.zoomConfirmed == true,
+        zoomAdjusting = pendingZoomAfterRebind != null || lens?.settingZoom == true || lens?.zoomingGesture == true,
     )
     LaunchedEffect(lens?.issue) {
         lens?.issue?.let {
@@ -527,7 +564,7 @@ private fun SpCameraContent(
     val adjustable = !busy && !armed && !reviewing
     val canShoot = cameraCanExpose(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
-        reviewing || issue || lens == null || lens.adjusting, busy, film != null, developing,
+        reviewing || issue || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
     )
     fun cancelTimer() {
         scheduled = null
@@ -536,7 +573,12 @@ private fun SpCameraContent(
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
         if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
-        val recipe = cameraSelection(filmId, metering, exposureEv, square, preset = false)
+        val recipe = cameraSelection(filmId, metering, exposureEv, square, preset = filmicLc).copy(
+            checkRawMeter = OnePlusRawMeter.eligible(
+                android.os.Build.BRAND, android.os.Build.MODEL, lens.exposure?.index,
+                exposureEv, metering.method, square,
+            ),
+        )
         val accepted = SpCameraIntake.take(
             app, capture, recipe, useFront, lens.atUnityZoom(),
             appOnly = destination == CameraSaveChoice.APP_ONLY,
@@ -672,7 +714,7 @@ private fun SpCameraContent(
                     studioTouch.select()
                 }
                 MeteringMenu(
-                    metering, enabled = adjustable, rotation = controlRotation,
+                    metering, enabled = adjustable && pendingZoomAfterRebind == null, rotation = controlRotation,
                     sensor = lens?.exposure, changing = lens?.settingExposure == true,
                     onSensor = { lens?.setExposure(it) },
                 ) {
@@ -680,17 +722,33 @@ private fun SpCameraContent(
                     prefs.metering = it
                 }
                 CompositionMenu(
-                    grid = grid, level = showLevel, enabled = adjustable, rotation = controlRotation,
+                    grid = grid, level = showLevel, enabled = adjustable && lens?.adjusting == false && pendingZoomAfterRebind == null, rotation = controlRotation,
                     onGrid = { grid = it; prefs.grid = it; studioTouch.select() },
                     onLevel = { showLevel = it; prefs.level = it; studioTouch.select() },
                     raw = if (sessionPlan.rawSupported) prefersRaw else null,
                     onRaw = {
-                        pendingZoomAfterRebind = zoom?.zoomRatio
+                        pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
+                        pendingExposure = lens?.exposure?.ev
+                        quick = false
                         prefersRaw = it
                         prefs.prefersRaw = it
                         studioTouch.select()
                     },
                     nativeFraming = sessionPlan.usesRawDevelop,
+                    quick = quick,
+                    onQuick = {
+                        pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
+                        pendingExposure = lens?.exposure?.ev
+                        quick = !quick
+                        studioTouch.select()
+                    },
+                    monitor = monitor,
+                    onMonitor = {
+                        pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
+                        pendingExposure = lens?.exposure?.ev
+                        monitor = !monitor
+                        studioTouch.select()
+                    },
                 )
                 CameraTimerButton(timer, adjustable, controlRotation) {
                     timer = timer.next()
@@ -701,6 +759,16 @@ private fun SpCameraContent(
                 CameraStatus(
                     drive, developing, active, cameraProgress(active), lens?.exposure, exposureEv, draggingEv, hints,
                     reviewHint = reviewHint,
+                    sourceLabel = when {
+                        !streaming -> null
+                        quick -> stringResource(R.string.cam_quick)
+                        !sessionPlan.rawSupported -> null
+                        sessionPlan.reason == "zoom_unconfirmed" -> "…"
+                        sessionPlan.usesRawDevelop -> "1×  ·  DNG"
+                        !prefersRaw -> stringResource(R.string.camera_source_jpeg)
+                        rawBindRefused -> stringResource(R.string.camera_source_fallback)
+                        else -> formatZoom(sessionPlan.confirmedRatio ?: 1f) + "  ·  JPEG"
+                    },
                     onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
                         { lens.setExposure(0) }
                     } else null,
@@ -723,6 +791,16 @@ private fun SpCameraContent(
                     onCancel = { cancelTimer() },
                     curtain = if (currentEvent && drive.started) drive.serial else null,
                     square = square, preview = preview,
+                    instruments = {
+                        if (monitor && streaming && resumed && !busy && !reviewing && !armed) {
+                            CameraMonitor(
+                                app, samples,
+                                if (filmsOpen && developing == 0 && film != null && !draggingEv)
+                                    cameraSelection(filmId, metering, exposureEv, square, filmicLc) else null,
+                                meterRefused,
+                            )
+                        }
+                    },
                 )
             },
             optics = {
@@ -738,6 +816,7 @@ private fun SpCameraContent(
                             rotation = controlRotation,
                         ) {
                             pendingZoomAfterRebind = null
+                            pendingExposure = null
                             wantFront = !useFront
                             prefs.front = wantFront
                             studioTouch.select()
@@ -772,10 +851,19 @@ private fun SpCameraContent(
                     exit = if (reduceMotion) fadeOut(tween(0)) else shrinkVertically(SpMotion.smooth028()) + fadeOut(SpMotion.smooth028()),
                 ) {
                     FilmStrip(
-                        films, filmId, enabled = adjustable,
+                        films, filmId, filmicLc = filmicLc, enabled = adjustable,
                         favorites = book.favorites, recent = recentRolls,
+                        onLook = {
+                            if (adjustable) {
+                                filmicLc = true
+                                filmId = LcPreset.BASE
+                                prefs.loaded(LcPreset.CARD)
+                                studioTouch.select()
+                            }
+                        },
                     ) { stock ->
                         if (adjustable) {
+                            filmicLc = false
                             filmId = stock.id
                             prefs.loaded(stock.id)
                             studioTouch.select()
@@ -807,7 +895,7 @@ private fun SpCameraContent(
             shutter = { Shutter(canShoot || armed, busy, countdown, reduceMotion, ::shoot) },
             film = {
                 FilmButton(
-                    stock = film,
+                    stock = film, filmicLc = filmicLc,
                     open = filmsOpen, enabled = films.isNotEmpty() && adjustable, rotation = controlRotation,
                 ) {
                     // Do not reorder an open shelf out from under a finger.
