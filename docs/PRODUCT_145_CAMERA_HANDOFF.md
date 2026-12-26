@@ -1,8 +1,8 @@
 # Argentroom 1.4.5 · 相机、底栏与 JPEG/RAW 候选交接 / development only
 
 基线：`e1e4d2b01c1acb90e886565754fb746e7eb0b6df`（v1.4.4 源码；该版 Release 已撤回）。
-分支：`product/polished-camera-dock-1.4.5`。**未合并、未发版、未正式签名**。
-下一版应使用 1.4.5 / versionCode 44，不复用已撤回 v1.4.4 的发布标签及固定树签名工作流。
+分支：`product/polished-camera-dock-1.4.5`。本文记录开发阶段的实际证据；最新发布状态以 GitHub Releases 和对应 Actions 运行记录为准。
+本候选使用 1.4.5 / versionCode 44，原 v1.4.4 的发布标签及固定树签名工作流不得复用。
 没有 K80 Ultra/其他物理手机；不能把 JVM、Linux native 或设计预览误报为真实相机实拍。
 
 ## 已实现
@@ -30,7 +30,7 @@ Android 12+ 如声明 `ULTRA_HIGH_RESOLUTION_SENSOR`，读取 `SCALER_STREAM_CON
 5. 避免 50MP full float + 第二次全幅拷贝。研究 native LibRaw `cropbox`（CFA 相位/黑电平/光学黑边/去马赛克 guard margin、Fujifilm X-Trans 与相机的 DefaultCrop/旋转）在 unpack 后、demosaic 前的可验证 ROI；若不能证明 CFA crop 的正确性，保持本分支的 scene-linear crop before filming。后者**不是 Bayer 原始裁切**，且当前 upstream auto-exposure 仍按完整帧测光再对 crop 应用同一个全局 gain；相机专用裁切域测光需要有明确基线，不能重新改历史配方。为像素上限保留抗混叠 downsample；当前 direct photo cap 在 render 后执行，尚未降低 LibRaw 50MP 全帧 decode 的峰值。
 6. 先交替测试 1×/2×/物理超广/长焦、横竖、焦点与 AE、square、RAW-only 和正常 paired、取消/超时/切后台/进程重启、OOM、重开编辑。不改变正式签名和版本发布流程。
 
-公开 API：  
+公开 API：
 - [Camera2 SENSOR_PIXEL_MODE](https://developer.android.com/reference/android/hardware/camera2/CaptureRequest#SENSOR_PIXEL_MODE)
 - [Maximum-resolution stream map](https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics#SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
 - [OutputConfiguration.addSensorPixelModeUsed](https://developer.android.com/reference/android/hardware/camera2/params/OutputConfiguration#addSensorPixelModeUsed(int))
@@ -65,7 +65,7 @@ JPEG/HEIF 不是无损反变换可恢复 RAW 的数据。消费相机已做 AWB�
 | Android compile/coverage/安装 | 本地无 SDK/Gradle/设备，等待分支编译证据 | 先跑无签名 ARM64 build，仅在最终受审 SHA 上；镜头组件 API 和 Compose/HDR instrumentation 编译，真机覆盖安装留最终发布 |
 
 测试主机 Kotlin 2.4.21，JUnit 4.13.2；Linux native g++ C++17 O2 四请求 worker，实际 native 当前源码。
-所有 UI 预览、调试构建和测试数据都不是正式签名 APK。不要在没有用户批准新版发布时触发 v144 发布工作流。
+所有 UI 预览、调试构建和开发测试数据都不是正式签名 APK。经用户批准发布 1.4.5 时使用独立 v145 正式工作流，绝不触发 v144。
 
 ## 下一位 Agent 的最小交接
 
