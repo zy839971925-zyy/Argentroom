@@ -536,7 +536,12 @@ private fun SpCameraContent(
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
         if (inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
-        val recipe = cameraSelection(filmId, metering, exposureEv, square, preset = false)
+        val recipe = cameraSelection(filmId, metering, exposureEv, square, preset = false).copy(
+            checkRawMeter = OnePlusRawMeter.eligible(
+                android.os.Build.BRAND, android.os.Build.MODEL, lens.exposure?.index,
+                exposureEv, metering.method, square,
+            ),
+        )
         val accepted = SpCameraIntake.take(
             app, capture, recipe, useFront, lens.atUnityZoom(),
             appOnly = destination == CameraSaveChoice.APP_ONLY,

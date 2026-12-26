@@ -40,6 +40,7 @@ import android.net.Uri
 import android.os.Build
 import com.argentroom.app.masks.LocalAdjustment
 import com.argentroom.engine.AppRenderOutcome
+import com.argentroom.engine.LinearImage
 import com.argentroom.engine.RenderKind
 import com.argentroom.engine.SimResult
 import com.argentroom.engine.SpektraEngine
@@ -62,6 +63,8 @@ internal data class BatchExportSource(
     val metadataUri: Uri = uri,
     /** Camera-only reservation, after final JPEG metadata but before publication. */
     val onPrepared: ((Long, String) -> Unit)? = null,
+    /** Shot-local metering, before render. The borrowed frame must not escape this call. */
+    val onRawDecoded: ((ParamsState, LinearImage) -> Unit)? = null,
 )
 
 /**
@@ -428,6 +431,7 @@ private suspend fun exportBatchPhoto(
     var adjustments: List<LocalAdjustment> = emptyList()
     val res = try {
         onImageDecoded?.invoke(state, image.width.toFloat() / image.height)
+        if (source.kind == SourceKind.RAW) source.onRawDecoded?.invoke(state, image)
         val renderParams = state.toParams().forAppExport(fastNoise, fastRender)
         val params = if (descriptor.engineColorSpace == null) renderParams
             else descriptor.applyTo(renderParams)

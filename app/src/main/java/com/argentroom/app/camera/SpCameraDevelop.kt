@@ -127,6 +127,7 @@ internal data class SpCameraRecipe(
     val square: Boolean = false,
     /** Fixed at exposure, never retroactively picked up from another shot. */
     val filmicLc: Boolean = false,
+    val checkRawMeter: Boolean = false,
 )
 
 internal enum class SpShotPhase { WAITING, DEVELOPING, DONE, FAILED, APP_ONLY, RETAIN_FAILED }
@@ -226,7 +227,7 @@ internal object SpCameraDevelop {
             capture.enqueue(
                 SpCameraCaptureFiles.Request(
                     recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly,
-                    square = recipe.square, filmicLc = recipe.filmicLc,
+                    square = recipe.square, filmicLc = recipe.filmicLc, checkRawMeter = recipe.checkRawMeter,
                 ),
             )
         } catch (failure: Exception) {
@@ -319,7 +320,7 @@ internal object SpCameraDevelop {
     }
 
     private fun SpCameraCaptureFiles.Request.recipe(): SpCameraRecipe =
-        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square, filmicLc)
+        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square, filmicLc, checkRawMeter)
 
     private fun enqueue(
         app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe,
@@ -595,7 +596,13 @@ internal object SpCameraDevelop {
         val outcome = if (p.useDng) {
             val raw = SpCameraStorage.uriFor(app, p.capture.dng)
             var decodeFailure: Throwable? = null
-            val rawOutcome = develop(BatchExportSource(raw, p.capture.dng.name, SourceKind.RAW, metadataUri = jpeg)) {
+            val source = BatchExportSource(
+                raw, p.capture.dng.name, SourceKind.RAW, metadataUri = jpeg,
+                onRawDecoded = if (!p.recipe.checkRawMeter) null else { state, image ->
+                    checkCameraRawMeter(state, image, p.capture.jpeg) { engine.meterExposureEv(image, it) }
+                },
+            )
+            val rawOutcome = develop(source) {
                 decodeFailure = it
             }
             if (rawOutcome is ExportTerminalOutcome.Failure && decodeFailure != null) {

@@ -225,6 +225,40 @@ class SpCameraInspectionUiTest {
         }
     }
 
+    @Test fun guardedRawUsesSameMeterOnReopenAndNeverAddsFilmEv() {
+        val jpeg = File.createTempFile("paired", ".jpg", app.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.rgb(118, 118, 118))
+            jpeg.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            bitmap.recycle()
+            val profiles = listOf("kodak_portra_400", "kodak_portra_endura")
+            val edit = ownEditFor(null, profiles) { state, _ ->
+                state.filmProfile = profiles.first()
+                state.printProfile = profiles.last()
+                state.autoExposure = true
+                state.autoExposureMethod = "center_weighted"
+            }
+            val plan = CameraDevelopPlan(edit, false)
+            plan.decoded(edit.state, 4f / 3f)
+            val bytes = java.nio.ByteBuffer.allocateDirect(12).order(java.nio.ByteOrder.nativeOrder())
+            bytes.asFloatBuffer().put(floatArrayOf(.01f, .01f, .01f))
+            com.argentroom.engine.LinearImage(bytes, 1, 1).use { image ->
+                checkCameraRawMeter(edit.state, image, jpeg) {
+                    if (it.camera.autoExposureMethod == "center") 3.9638 else 2.0240
+                }
+                val recorded = ParamsState()
+                Presets.decode(Presets.parseImportJson(plan.recipeJson()), recorded)
+                assertEquals("center", recorded.autoExposureMethod)
+                assertEquals(0f, recorded.exposureCompensationEv, 0f)
+                checkCameraRawMeter(recorded, image, jpeg) { throw AssertionError("metered twice") }
+                assertEquals("center", recorded.toParams().camera.autoExposureMethod)
+            }
+        } finally {
+            jpeg.delete()
+        }
+    }
+
     @Test fun rawFailureAndJpegFallbackShareOneLookAndTheSidecarRecordsActualDimensions() {
         val raw = BatchExportSource(shot.original, "7.dng", SourceKind.RAW)
         val jpg = BatchExportSource(Uri.parse("content://camera/capture/7.jpg"), "7.jpg", SourceKind.PHOTO)

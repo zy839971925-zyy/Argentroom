@@ -7,6 +7,19 @@ import java.nio.file.Files
 
 class SpCameraCaptureFilesTest {
     @Test
+    fun rawMeterOptInSurvivesQueueAndDoesNotApplyToOlderRequests() = withCapture { capture ->
+        capture.enqueue(request)
+        assertEquals(false, capture.readQueued()?.checkRawMeter)
+        capture.discard()
+        capture.prepare()
+        val guarded = request.copy(metering = "CENTER_WEIGHTED", exposureEv = 0f, checkRawMeter = true)
+        capture.enqueue(guarded)
+        assertEquals(guarded, capture.readQueued())
+        capture.start()
+        assertEquals(guarded, capture.readInterrupted())
+    }
+
+    @Test
     fun retainedRollSurvivesRestartAndDoesNotExposeStagingOrUnrelatedFiles() = withCapture { capture ->
         val dir = capture.original(false).parentFile!!
         capture.jpeg.writeBytes(byteArrayOf(12))
