@@ -870,6 +870,9 @@ class SpektraEngine private constructor(
          */
         @JvmStatic fun releaseGpuResources(): Boolean = nativeReleaseGpuResources()
 
+        /** Normal retirement keeps compiled pipelines while returning every tracked buffer. */
+        @JvmStatic fun trimIdleGpuBuffers(): Boolean = nativeTrimIdleGpuBuffers()
+
         /**
          * Raw CPU topology for device-capability heuristics (adaptive preview size,
          * #299): `[cores, bigCores, fastestCoreMaxKHz, sumOfAllCoresMaxKHz]`, 0 where
@@ -938,6 +941,7 @@ class SpektraEngine private constructor(
         @JvmStatic private external fun nativeExportProgress(): Float
         @JvmStatic private external fun nativeExportProgressSerial(): Long
         @JvmStatic private external fun nativeReleaseGpuResources(): Boolean
+        @JvmStatic private external fun nativeTrimIdleGpuBuffers(): Boolean
         @JvmStatic private external fun nativeCpuTopology(): LongArray
         @JvmStatic private external fun nativeUnpackSrgbBand(
             bitmap: android.graphics.Bitmap,

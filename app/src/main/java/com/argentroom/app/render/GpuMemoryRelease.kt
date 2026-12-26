@@ -15,23 +15,25 @@ import com.argentroom.engine.SpektraEngine
  * they have seen. On SM-S948W one 12.5 MP export left ~1.1 GiB of gpu_host reserved
  * afterwards, leaving the 1.5 GiB budget ~380 MiB for everything that followed, and a
  * later export in the same session failed with "native allocation failed". Releasing
- * is output-neutral (test_gpu_host gates byte-identity across a release); the cost is
- * rebuilding pipelines on the next GPU call, paid once after an export rather than on
- * every preview.
+ * is output-neutral (test_gpu_host gates byte-identity across a release). Normal
+ * retirement now keeps idle compiled pipelines; actual allocation failure still
+ * performs a hard release to maximize available memory.
  *
  * Call from a background thread: it waits for the GPU lock if a render holds it.
  */
-internal fun releaseGpuAfterFullResRender(reason: String) {
-    // perf r5: releasing tears down the whole GPU context (pipelines included), which the next
-    // GPU call rebuilds. When the budget shows no GPU-domain bytes there is nothing to give back,
-    // so keep the context warm instead of destroying and recomputing it for no memory.
+internal fun releaseGpuAfterFullResRender(reason: String, hard: Boolean = false) {
+    // Normal trim returns all tracked GPU-domain bytes without recompiling pipelines.
+    // Hard reclaim drops even untracked pipeline resources; a zero budget does not mean
+    // there is no compiled driver state left to reclaim.
     val snapshot = runCatching { SpektraEngine.memoryBudgetSnapshotJson() }.getOrNull()
-    if (!gpuReleaseWorthwhile(snapshot)) {
+    if (!hard && !gpuReleaseWorthwhile(snapshot)) {
         Diag.i("gpu release skipped before/after $reason: no gpu-domain bytes held")
         return
     }
-    runCatching { SpektraEngine.releaseGpuResources() }
-        .onSuccess { released -> if (released) Diag.i("gpu resources released after $reason") }
+    runCatching { if (hard) SpektraEngine.releaseGpuResources() else SpektraEngine.trimIdleGpuBuffers() }
+        .onSuccess { released ->
+            if (released) Diag.i(if (hard) "gpu hard reclaim after $reason" else "gpu idle storage retired after $reason")
+        }
         .onFailure { Diag.w("gpu resource release after $reason failed: ${it.message}") }
 }
 
@@ -84,7 +86,7 @@ internal fun memoryBudgetSnapshotForLog(): String =
 internal suspend fun <T> retryOnceAfterMemoryReclaim(
     reason: String,
     reclaim: () -> Unit = {
-        releaseGpuAfterFullResRender("$reason out of memory")
+        releaseGpuAfterFullResRender("$reason out of memory", hard = true)
         Runtime.getRuntime().gc()
     },
     log: (String) -> Unit = { Diag.w(it) },

@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.argentroom.app.R
 import com.argentroom.app.editor.LocalEditorWorkspace
 import com.argentroom.app.look.LiveContact
+import com.argentroom.app.editor.PARAM_DEFAULTS
 import com.argentroom.app.look.StockCatalog
 import com.argentroom.app.look.cineStillHalo
 import com.argentroom.app.look.restoreCineStillHalo
@@ -63,6 +64,33 @@ internal fun SpSimpleLight(
     }
     SimpleDial(host, R.string.sp_shadows, R.string.sp_help_camera_tone, s.cameraToneShadows, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) {
         s.cameraToneShadows = it
+    }
+    // The original Shadows response deliberately fades out towards the black endpoint.
+    // Expose Blacks and the existing opt-in scene-linear latitude mapping without
+    // redefining the tone of any old photo or stock.
+    SimpleDial(host, R.string.sp_blacks, R.string.sp_help_camera_tone, s.cameraToneBlacks,
+        dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) { s.cameraToneBlacks = it }
+    if (!s.sceneLatitudeActive && s.sceneLatitudeShadowRoom == 0f &&
+        s.sceneLatitudeHighlightRoom == PARAM_DEFAULTS.sceneLatitudeHighlightRoom
+    ) {
+        SpTextAction(spS(R.string.deep_shadow_enable), host.enabled) {
+            // An EXPLICIT shadow-only request must not activate the latent default
+            // highlight compression. Existing/custom latitude configurations are untouched.
+            s.sceneLatitudeHighlightRoom = 0f
+            s.sceneLatitudeShadowRoom = 2f
+            s.sceneLatitudeActive = true
+        }
+        SpHelp(spS(R.string.deep_shadow_enable_help))
+    }
+    if (s.sceneLatitudeActive) {
+        SimpleDial(host, R.string.editor_sim_scene_latitude_shadow_room,
+            R.string.deep_shadow_room_help, s.sceneLatitudeShadowRoom,
+            0.0, 8.0, step = .25, digits = 2) { s.sceneLatitudeShadowRoom = it }
+        if (s.sceneLatitudeShadowRoom > 0f) {
+            SimpleDial(host, R.string.editor_sim_scene_latitude_max_lift,
+                R.string.deep_shadow_room_help, s.sceneLatitudeMaxLift,
+                .5, 8.0, reset = 4.0, step = .25, digits = 2) { s.sceneLatitudeMaxLift = it }
+        }
     }
     SimpleDial(host, R.string.sp_grade_contrast, R.string.sp_help_grade_contrast, s.contrast) {
         s.contrast = it

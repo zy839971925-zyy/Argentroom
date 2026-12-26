@@ -23,6 +23,25 @@
 
 [**125** 款胶片配置 · **13** 种印放介质](docs/films-and-papers.md)　／　[**125** 组起始配方](docs/PRESETS.md)　／　[版本记录](https://github.com/zy839971925-zyy/Argentroom/releases)
 
+## 从取景器走到街头
+
+**REDMI K80 Ultra · Argentroom 内置相机直出**
+
+真实光线，真实街景。以下四张样片由仓库所有者提供，均为软件内拍摄出片，
+而非生成图或实验室标定样张。
+
+<p align="center">
+  <a href="docs/images/camera-samples/late-afternoon.webp"><img src="docs/images/camera-samples/late-afternoon.webp" width="47%" alt="落日与城市长影"></a>
+  <a href="docs/images/camera-samples/metro-exhibit.webp"><img src="docs/images/camera-samples/metro-exhibit.webp" width="47%" alt="轨道交通展品"></a>
+</p>
+
+<p align="center">
+  <a href="docs/images/camera-samples/sunset-platform.webp"><img src="docs/images/camera-samples/sunset-platform.webp" width="47%" alt="站台落日"></a>
+  <a href="docs/images/camera-samples/blue-sky.webp"><img src="docs/images/camera-samples/blue-sky.webp" width="47%" alt="蓝天下的建筑"></a>
+</p>
+
+<p align="center"><sub>实拍作品 · 无额外调色或裁切 · 网页缩略版本，最长边 1440px · <a href="docs/images/camera-samples/README.md">来源与说明</a></sub></p>
+
 ## 同一个清晨，两种印象
 
 清晨六点半，路灯把湿漉漉的街道照成了金色。用 CineStill 800T 试印，先看车灯在柏油路上留下的碎光。换成 Fujifilm Velvia 100，把目光移到树梢上方，那片蓝和灯下的暖色拉开了距离。
@@ -74,6 +93,8 @@
 
 ## 第一张试印
 
+未指定个人默认胶片时，新照片默认使用 **Fujifilm Velvia 100**，按正片直接扫描。既有个人偏好与历史配方保持原样。内置相机可以独立保存胶片边、漏光及日期/拍摄参数出片预设。
+
 从 [GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases/latest) 的 **Assets** 下载正式 APK。需 **Android 7.0（API 24）或更高版本、ARM64 系统**。首次打开可以跳过授权，用系统照片选择器只打开一张照片。
 
 1. **取景或导入**　选一张熟悉的照片，或在应用里轻点测光后拍摄。支持的 RAW / DNG 可通过 LibRaw 解码。取景器显示拍摄画面，冲印在按下快门后进行。
@@ -84,7 +105,7 @@
 [拍摄与底片](docs/CAMERA_DRIVE.md) · [编辑与历史记录](docs/editing.md) · [试片说明](docs/films-and-papers.md#try-your-own-frame) · [常见问题](docs/faq.md)
 
 > **本地处理与更新**  
-> 照片处理无需账号或网络。默认离线构建移除更新相关权限。官方 GitHub 发行包可联网检查更新，可选每日检查和提前下载，安装由 Android 确认。升级需要签名一致且版本代码更高。测试包可能使用不同签名，卸载前请备份原片与作品，应用私有数据会被删除。[更新说明](docs/releases/v1.3.10.md)
+> 照片处理无需账号或网络。默认离线构建移除更新相关权限。官方 GitHub 发行包可联网检查更新，默认冷启动后台检查（可关闭），可选提前下载，安装由 Android 确认。升级需要签名一致且版本代码更高。测试包可能使用不同签名，卸载前请备份原片与作品，应用私有数据会被删除。[更新说明](docs/DIRECT_UPDATES.md)
 
 ![概念插画，透光台上的胶片](site/negative.webp)
 
@@ -307,7 +328,7 @@ $$
 | 分块边界 | 每块除了最终写出的中心区域，还要读取滤波半径覆盖的邻域。支持的 DIR 金字塔以整张画布为采样原点 | 相邻块对同一条亮边采用一致的采样相位，减少接缝 |
 | 颗粒回退 | 在支持的 Fast Noise 分块路线中，若已有块使用设备颗粒，后续设备请求却被拒绝，引擎会丢弃未发布结果，从首行固定用 CPU 生成颗粒，最多重试一次 | 避免一张照片的上下部分使用两套颗粒采样器。用户取消时优先停止 |
 
-[RAW 解码](docs/MAINTAINERS.md#raw-decoding) · [分块调度](engine/spektra-core/src/main/cpp/spektra.cpp) · [性能与画质复测](docs/PERF_EDGE_EXPORT.md)
+[RAW 解码](docs/MAINTAINERS.md#raw-decoding) · [分块调度](engine/spektra-core/src/main/cpp/spektra.cpp) · [性能与画质复测](docs/PERF_EDGE_EXPORT.md) · [独立开发分支的改进与验证](docs/ULTRA_PRODUCT_REFINEMENT.md)
 
 </details>
 

@@ -2105,6 +2105,19 @@ JNI(jboolean, nativeReleaseGpuResources)(JNIEnv* env, jclass /*clazz*/) try {
     return JNI_FALSE;
 }
 
+JNI(jboolean, nativeTrimIdleGpuBuffers)(JNIEnv* env, jclass /*clazz*/) try {
+    return spk_gpu_trim_idle_buffers() != 0 ? JNI_TRUE : JNI_FALSE;
+} catch (const std::bad_alloc&) {
+    throw_native_oom(env);
+    return JNI_FALSE;
+} catch (const std::exception& e) {
+    throw_cpp_exception(env, e);
+    return JNI_FALSE;
+} catch (...) {
+    throw_unknown_cpp_exception(env);
+    return JNI_FALSE;
+}
+
 // Input stays private until the complete band sequence succeeds. On a miss
 // ImagePipeline overwrites all rows with the original color-managed path.
 JNI(jboolean, nativeUnpackSrgbBand)(JNIEnv* env, jclass /*clazz*/,

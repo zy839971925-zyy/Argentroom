@@ -292,15 +292,16 @@ internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp =
     }
 }
 
-/** Keep Android touch feedback in Material; glass uses an illuminated contact point. */
+/** Single pointer owner: Material ripple plus bounded tactile settle; glass keeps its contact point. */
 internal fun Modifier.spClickable(enabled: Boolean = true, role: Role = Role.Button, onClick: () -> Unit): Modifier =
     composed {
         val press = remember { MutableInteractionSource() }
+        val glass = LocalStudioChrome.current.glass
         liquidControl(press, enabled).clickable(
             interactionSource = press,
-            indication = if (LocalStudioChrome.current.glass) null else LocalIndication.current,
+            indication = if (glass) null else LocalIndication.current,
             enabled = enabled, role = role, onClick = onClick,
-        )
+        ).then(if (glass) Modifier else Modifier.spPressFeedback(press, enabled, .95f))
     }
 
 /** Fixed inks for the original material covers. They represent packaging,

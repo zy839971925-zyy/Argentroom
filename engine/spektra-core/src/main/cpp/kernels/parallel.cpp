@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <condition_variable>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -229,13 +230,21 @@ void parallel_set_worker_nice(int nice) {
 
 namespace {
 // Applies g_worker_nice to the calling pool worker (see parallel.h). The latch
-// moves only on success: on a kernel that refuses to raise a niced thread back
-// up (RLIMIT_NICE), the worker retries before each chunk -- one cheap syscall --
-// and the refusal is logged once per process rather than per chunk.
+// records the requested policy as well as the actual successful application.
+// On a kernel that refuses to raise a niced thread back up (RLIMIT_NICE), one
+// refusal per worker/policy transition is enough. Retrying on every chunk
+// does not improve authority and adds thousands of unnecessary syscalls.
 void apply_worker_nice() {
 #if defined(__linux__)
-    static thread_local int applied = 0;  // every thread starts at its creator's nice: 0
+    static thread_local int applied = [] {
+        errno = 0;
+        const int inherited = getpriority(PRIO_PROCESS, 0);
+        return errno == 0 ? inherited : 0;
+    }();
     const int want = g_worker_nice.load(std::memory_order_relaxed);
+    static thread_local int attempted = std::numeric_limits<int>::min();
+    if (attempted == want) return;
+    attempted = want;
     if (applied == want) return;
     const pid_t tid = static_cast<pid_t>(syscall(SYS_gettid));
     if (setpriority(PRIO_PROCESS, static_cast<id_t>(tid), want) == 0) {
@@ -589,13 +598,26 @@ int parallel_num_threads() {
     // function of (count, nthreads) and every worker count is byte-identical.
     const int nbig = parallel_big_core_count();
     const unsigned hw = std::thread::hardware_concurrency();
-    int count = nbig > 0 ? nbig : (hw == 0 ? 1 : static_cast<int>(hw));
+    int available = hw == 0 ? 1 : static_cast<int>(hw);
+#if defined(__linux__)
+    // hardware_concurrency is a topology count, not the set of CPUs that the
+    // scheduler actually permits this render owner to use. Mobile cpusets can
+    // change between interactive/export/background work. Query independently of
+    // brand, and never pin a core or guess a frequency. Keep the physical pool
+    // capacity unchanged so a later foreground render can regain concurrency.
+    cpu_set_t affinity;
+    if (sched_getaffinity(0, sizeof(affinity), &affinity) == 0) {
+        const int allowed = CPU_COUNT(&affinity);
+        if (allowed > 0) available = std::min(available, allowed);
+    }
+#endif
+    int count = nbig > 0 ? std::min(nbig, available) : available;
 #if defined(__ANDROID__)
     // The app marks export workers at background priority. Leave scheduling
     // room for input and the foreground app on large devices. Keep previews
     // and the explicitly configured host harness unchanged.
-    if (g_worker_nice.load(std::memory_order_relaxed) > 0 && hw >= 6)
-        count = std::min(count, static_cast<int>(hw) - 2);
+    if (g_worker_nice.load(std::memory_order_relaxed) > 0 && available >= 6)
+        count = std::min(count, available - 2);
 #endif
     return count;
 }

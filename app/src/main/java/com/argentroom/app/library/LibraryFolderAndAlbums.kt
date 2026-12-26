@@ -9,8 +9,6 @@ import com.argentroom.app.silverphase.spControlId
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.layout.windowInsetsPadding
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
@@ -100,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -190,11 +189,19 @@ internal fun LibraryFolderAndAlbums(
     val galleryState by galleryVm.state.collectAsStateWithLifecycle()
     val gallerySelection by galleryVm.selection.collectAsStateWithLifecycle()
     val gallerySelecting = gallerySelection.isNotEmpty() && tab == LibraryTab.GALLERY
-    val floatingDock = !selecting && !gallerySelecting &&
-        localConfigurationHeightDp() >= 380
-    // The normal 80dp FAB allowance now covers both controls on a single baseline.
-    val dockClearance = if (floatingDock) (12f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 16f).dp else 0.dp
+    // Float inside the scaffold's already-safe content. Reserve the actual measured
+    // footprint, not a second system-bar inset, so the last row can scroll clear.
+    val homeDock = !selecting && !gallerySelecting
+    val density = LocalDensity.current
+    var homeDockHeight by remember { mutableStateOf(78.dp) }
     val galleryShown = { applyLibraryQuery(galleryState.entries, query) }
+    val requestOriginalShare = rememberOriginalShareRequest { frames ->
+        onExport(frames) {
+            vm.clearSelection()
+            galleryVm.clearSelection()
+        }
+    }
+
     BackHandler(enabled = selecting) { vm.clearSelection() }
     BackHandler(enabled = gallerySelecting) { galleryVm.clearSelection() }
     // C03: the phone's photos are the home tab; Back from another tab returns there.
@@ -307,6 +314,7 @@ internal fun LibraryFolderAndAlbums(
                 onImportFiles = { launchPicker { importFiles.launch(arrayOf("*/*")) } },
                 onChooseFolder = choose,
                 changingFolder = state.treeUri != null,
+                compact = true,
             )
         }
     }
@@ -327,25 +335,16 @@ internal fun LibraryFolderAndAlbums(
             else -> onBack
         },
         closeNavigation = selecting || gallerySelecting,
-        dockClearance = dockClearance,
         // One host per state: beside an open album, the album's pane shows them.
         snackbarHost = {
             if (!albumOpen) {
-                SnackbarHost(snackbar, modifier = Modifier.padding(bottom = if (floatingDock) 76.dp else 0.dp))
+                SnackbarHost(snackbar, modifier = Modifier.padding(bottom = if (homeDock) homeDockHeight else 76.dp))
             }
         },
-        floatingActionButton = { if (!floatingDock) add() },
+        floatingActionButton = {},
         actions = {
             val controls: @Composable () -> Unit = {
-                if (!selecting && !gallerySelecting && onOpenCamera != null) {
-                    StudioIconAction(onClick = onOpenCamera) {
-                        com.argentroom.app.silverphase.SpGlyphIcon(
-                            com.argentroom.app.silverphase.SpGlyph.CAMERA,
-                            MaterialTheme.colorScheme.onSurface,
-                            Modifier.size(22.dp).semantics { contentDescription = res.getString(R.string.spcam_entry) },
-                        )
-                    }
-                }
+                if (homeDock) add()
                 if (!selecting && !gallerySelecting && onOpenSettings != null) {
                     StudioIconAction(onClick = onOpenSettings) {
                         Icon(
@@ -414,11 +413,10 @@ internal fun LibraryFolderAndAlbums(
     ) {
         StudioDockStack(
             modifier = Modifier.fillMaxSize(),
-            enabled = floatingDock,
+            enabled = false,
             scene = {
-                CompositionLocalProvider(LocalLibraryDockClearance provides dockClearance) {
+                CompositionLocalProvider(LocalLibraryHomeDockHeight provides homeDockHeight.takeIf { homeDock }) {
                     Column(Modifier.fillMaxSize()) {
-                        if (!floatingDock && !selecting && !gallerySelecting) LibraryTabs(tab, onTab)
                         // A running export (and then its result) stays near the top; beside an
                         // open album, that pane shows it.
                         if (!albumOpen) {
@@ -483,26 +481,16 @@ internal fun LibraryFolderAndAlbums(
                 }
             },
             overlay = {
-                if (floatingDock) {
-                    val surface = MaterialTheme.colorScheme.surface
-                    // Quiet the grid softly so thumbnails remain visible and refract naturally
-                    // through the floating glass dock without sacrificing label readability.
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp + dockClearance)
-                        .background(Brush.verticalGradient(
-                            0f to surface.copy(alpha = 0f), .52f to surface.copy(alpha = .22f),
-                            1f to surface.copy(alpha = .68f),
-                        )))
-                    Row(
-                        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)
-                            .widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (homeDock) {
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .onSizeChanged { size ->
+                                homeDockHeight = with(density) { size.height.toDp() }
+                            }
+                            .padding(horizontal = 12.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        LibraryTabs(
-                            tab = tab, onTab = onTab, floatingDock = true,
-                            modifier = Modifier.weight(1f).spControlId("ar_library_bottom_dock"),
-                        )
-                        add()
+                        LibraryHomeBar(tab, onTab, onOpenCamera)
                     }
                 }
                 if (selecting) {
@@ -511,7 +499,7 @@ internal fun LibraryFolderAndAlbums(
                         onPaste = { vm.pasteLookFrom(currentUri) },
                         onShare = {
                             val picked = vm.visibleEntries().filter { it.documentUri in selection }
-                            shareLibraryFrames(ctx, picked)
+                            requestOriginalShare(picked)
                         },
                         onExport = {
                             onExport(vm.visibleEntries().filter { it.documentUri in selection }, vm::clearSelection)
@@ -546,7 +534,7 @@ internal fun LibraryFolderAndAlbums(
                             onExport(galleryShown().filter { it.documentUri in gallerySelection }, galleryVm::clearSelection)
                         }
                         LibraryBarAction(SpectraIcons.Share, R.string.library_share, true) {
-                            shareLibraryFrames(ctx, galleryShown().filter { it.documentUri in gallerySelection })
+                            requestOriginalShare(galleryShown().filter { it.documentUri in gallerySelection })
                         }
                         LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true) {
                             deleter.request(galleryShown().filter { it.documentUri in gallerySelection })

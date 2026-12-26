@@ -14,6 +14,7 @@
 package com.argentroom.app.settings
 
 import com.argentroom.app.R
+import com.argentroom.app.camera.CameraShotSettings
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
@@ -337,7 +338,7 @@ class AppSettings private constructor(
         if (previewMaxSizeAuto) autoPreviewEdges().previewEdge else previewMaxSize
 
     override var defaultFilmProfile: String
-        get() = store[KEY_FILM] ?: ""
+        get() = store[KEY_FILM]?.takeIf { it.isNotBlank() } ?: NEW_PHOTO_DEFAULT_FILM
         set(v) { store.edit { it[KEY_FILM] = v } }
 
     override var defaultPrintProfile: String
@@ -390,6 +391,28 @@ class AppSettings private constructor(
     /** Waits up to [timeoutMs] for queued writes to reach disk; see [SettingsDataStore.flush]. */
     fun flush(timeoutMs: Long): Boolean = store.flush(timeoutMs)
 
+    /** Read one immutable Preferences revision so a queued camera capture never gets half
+     * of a later frame/colour change, or a more permissive location policy mid-development. */
+    internal fun cameraShotSettings(): CameraShotSettings {
+        val prefs = store.data.value
+        return CameraShotSettings(
+            defaultFilm = prefs[KEY_FILM]?.takeIf { it.isNotBlank() } ?: NEW_PHOTO_DEFAULT_FILM,
+            defaultPrint = prefs[KEY_PRINT].orEmpty(),
+            colourIntent = ColourIntent.forNewEdit(prefs[KEY_COLOUR_INTENT]),
+            colorSpace = runCatching { ColorSpace.valueOf(prefs[KEY_OUTPUT_CS] ?: ColorSpace.SRGB.name) }
+                .getOrDefault(ColorSpace.SRGB),
+            quality = (prefs[KEY_EXPORT_Q] ?: 95).coerceIn(1, 100),
+            frame = FrameSpec(
+                FilmBorder.parse(prefs[KEY_EXPORT_BORDER]),
+                runCatching { FrameLook.fromJson(prefs[KEY_EXPORT_FRAME]?.let(::JSONObject)) }
+                    .getOrDefault(FrameLook()),
+            ),
+            keepGps = prefs[KEY_EXPORT_KEEP_GPS] ?: false,
+            fastRender = !exactExportOrDefault(prefs[KEY_EXACT_EXPORT]),
+            fastNoise = prefs[KEY_FAST_EXPORT_NOISE] ?: true,
+        )
+    }
+
     /**
      * Seed a freshly constructed [state] with the saved app defaults. Profile defaults
      * are only applied when they appear in [availableProfiles] (so a stale id can't make
@@ -404,8 +427,12 @@ class AppSettings private constructor(
         // The interactive preview always takes the Fast route (ParamsState.fastRender
         // defaults ON); Exact export governs full-resolution exports only (forAppExport).
         state.fastRender = true
-        if (defaultFilmProfile.isNotBlank() && defaultFilmProfile in availableProfiles) {
-            state.filmProfile = defaultFilmProfile
+        freshFilmId(defaultFilmProfile, availableProfiles)?.let { film ->
+            state.filmProfile = film
+            // A reversal stock is normally viewed as a direct positive; the saved
+            // print profile remains available if the photographer switches modes.
+            state.scanFilm = film == NEW_PHOTO_DEFAULT_FILM ||
+                com.argentroom.app.silverphase.SpCatalog.stock(appContext, film)?.isPositive == true
         }
         if (defaultPrintProfile.isNotBlank() && defaultPrintProfile in availableProfiles) {
             state.printProfile = defaultPrintProfile

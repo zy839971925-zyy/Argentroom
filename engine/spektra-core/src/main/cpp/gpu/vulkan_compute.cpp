@@ -83,6 +83,7 @@ bool render_pointwise_chain(const PointwiseChainRequest&, PointwiseChainOutput*,
 bool available() { return false; }
 std::string device_info() { return "vulkan disabled in this build"; }
 bool release_resources() { return false; }
+bool trim_idle_buffers() { return false; }
 bool low_priority_queue() { return false; }
 bool cctf_encode_srgb(float*, size_t) { return false; }
 bool scan_spectral(const float*, float*, uint32_t, const float*, const float*, const float*) { return false; }
@@ -531,8 +532,8 @@ struct Ctx {
 
     void destroyBuf(Buf& b) {
         if (b.mapped) { vkUnmapMemory(device, b.mem); b.mapped = nullptr; }
-        if (b.mem) { vkFreeMemory(device, b.mem, nullptr); b.mem = VK_NULL_HANDLE; }
         if (b.buf) { vkDestroyBuffer(device, b.buf, nullptr); b.buf = VK_NULL_HANDLE; }
+        if (b.mem) { vkFreeMemory(device, b.mem, nullptr); b.mem = VK_NULL_HANDLE; }
         b.cap = 0;
         b.reservation.reset();
     }
@@ -795,6 +796,49 @@ struct Ctx {
         const std::uint64_t after = gpu_reserved_bytes_locked();
         if (after >= before) return false;
         note_scoped_reclaim(before - after);
+        return true;
+    }
+
+    // Normal render retirement: return every tracked image/staging/table
+    // allocation, but keep the already compiled pipelines and layouts. This
+    // is distinct from hard reclaim after allocation failure.
+    bool trimIdleBuffers() {
+        if (!device || frame.open || vkDeviceWaitIdle(device) != VK_SUCCESS) return false;
+        // Retire recorded references before destroying their buffers. Each
+        // kernel rewrites its descriptors when buffers are re-created (grain,
+        // halation and pointwise do so every call). A failed reset selects
+        // the earlier full teardown instead of retaining an uncertain state.
+        auto reset = [&](VkCommandPool pool) {
+            return !pool || vkResetCommandPool(device, pool, VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT) == VK_SUCCESS;
+        };
+        Kernel* kernels[] = {&scanFused, &scanLin, &grainK, &glareK, &maskK, &fftK, &filmK};
+        for (Kernel* k : kernels) if (!reset(k->cpool)) return false;
+        if (!reset(frame.cpool) || !reset(halation.cpool) || !reset(pointwise.commandPool)) return false;
+        for (Kernel* k : kernels) {
+            destroyBuf(k->in);
+            destroyBuf(k->out);
+            destroyBuf(k->dyeB);
+            destroyBuf(k->cmfB);
+            k->externalBindings = true;
+        }
+        destroyGrainLayers();
+        for (ResidentBuf& b : fftWork) destroyResidentBuf(b);
+        for (ResidentBuf& b : frame.plane) destroyResidentBuf(b);
+        destroyBuf(frame.staging);
+        frame.width = frame.height = 0;
+        frame.front = 0;
+        frame.owner = {};
+        destroyBuf(halation.staging);
+        destroyBuf(halation.frame);
+        for (ResidentBuf& b : halation.work) destroyResidentBuf(b);
+        destroyResidentBuf(pointwise.frameStaging);
+        for (ResidentBuf& b : pointwise.ping) destroyResidentBuf(b);
+        destroyResidentBuf(pointwise.staticStaging);
+        for (ResidentBuf& b : pointwise.tables) destroyResidentBuf(b);
+        // The old table identity is invalid even if new buffers happen to
+        // reuse the old driver's address.
+        pointwise.cachedTableKey = 0;
+        pointwise.cachedTableBytes = {};
         return true;
     }
 
@@ -1784,6 +1828,14 @@ bool reclaim_for_budget() noexcept {
 
 bool release_resources() {
     std::lock_guard<GpuMutex> lk(gpu_mutex());
+    return release_resources_locked();
+}
+
+bool trim_idle_buffers() {
+    std::lock_guard<GpuMutex> lk(gpu_mutex());
+    Ctx* c = g_ctx;
+    if (!c || !c->ok || !c->device || c->frame.open) return false;
+    if (c->trimIdleBuffers()) return true;
     return release_resources_locked();
 }
 

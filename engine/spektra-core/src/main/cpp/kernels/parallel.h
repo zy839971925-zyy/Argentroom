@@ -54,8 +54,8 @@
 namespace spk {
 
 // Worker count for parallel_for. Honours the SPK_NUM_THREADS environment
-// override (clamped to >= 1) when set; otherwise std::thread::hardware_concurrency()
-// (falling back to 1 when the platform reports 0). Read fresh each call so tests
+// override (clamped to >= 1) when set; otherwise std::thread::hardware_concurrency() bounded by the owner's Linux
+// affinity mask where accessible (falling back to 1 when unknown). Read fresh each call so tests
 // can vary it via setenv to assert thread-count invariance.
 int parallel_num_threads();
 
@@ -64,7 +64,7 @@ int parallel_num_threads();
 // chunk: one worker on a 2.0 GHz little core stalls the join for everyone, so the
 // whole map runs at little-core speed no matter how many big cores are idle. This
 // pins the calling thread to the cores whose cpuinfo_max_freq is at least
-// SPK_BIG_CORE_RATIO (default 0.80) of the fastest core's. Spawned workers INHERIT
+// SPK_BIG_CORE_RATIO (default 0.72) of the fastest core's. Spawned workers INHERIT
 // the mask on Linux, so one syscall per thread covers the pool.
 //
 // OFF unless SPK_BIG_CORES is 1/on/true — an untouched build is bit-for-bit and
@@ -89,7 +89,7 @@ int parallel_big_core_count();
 // only reads sysfs, never touches affinity or the pool, so it cannot change any
 // render output. Fields are 0 where the platform does not expose them.
 //   cores        hardware_concurrency()
-//   big_cores    cores whose cpuinfo_max_freq >= 0.80 * the fastest core's
+//   big_cores    cores whose cpuinfo_max_freq >= 0.72 * the fastest core's
 //   max_khz      the fastest core's cpuinfo_max_freq
 //   sum_max_khz  sum of every core's cpuinfo_max_freq (aggregate clock)
 struct CpuTopology {

@@ -99,6 +99,7 @@ internal fun LibraryTabs(
     onTab: (LibraryTab) -> Unit,
     modifier: Modifier = Modifier,
     floatingDock: Boolean = false,
+    homeNavigation: Boolean = false,
 ) {
     SpOptionRail(
         options = listOf(
@@ -107,7 +108,7 @@ internal fun LibraryTabs(
             LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
         ),
         current = tab,
-        modifier = if (floatingDock) modifier else modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = if (floatingDock || homeNavigation) modifier else modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         labelStyle = MaterialTheme.typography.labelLarge
             .copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
         glyph = {
@@ -119,6 +120,7 @@ internal fun LibraryTabs(
         },
         pageNavigation = true,
         floatingDock = floatingDock,
+        homeNavigation = homeNavigation,
         controlId = { "ar_library_tab_${it.name.lowercase(java.util.Locale.ROOT)}" },
         onSelect = onTab,
     )
@@ -142,7 +144,7 @@ internal fun AlbumsTab(albums: List<Album>, onOpenAlbum: (String) -> Unit, onNew
             start = 16.dp,
             end = 16.dp,
             top = 14.dp,
-            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp + LocalLibraryDockClearance.current,
+            bottom = libraryGridBottomPadding(),
         ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -351,6 +353,7 @@ internal fun AlbumDetail(
     val albumQuery = query.copy(filter = null, text = "")
     val shown = remember(entries, albumQuery) { entries?.let { applyLibraryQuery(it, albumQuery) } }
     val selecting = selection.isNotEmpty()
+    val requestOriginalShare = rememberOriginalShareRequest { frames -> onExport(frames, vm::clearSelection) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     BackHandler { if (selecting) vm.clearSelection() else onBack() }
     NavScaffold(
@@ -461,7 +464,7 @@ internal fun AlbumDetail(
                         onExport(shown.filter { it.documentUri in selection }, vm::clearSelection)
                     }
                     LibraryBarAction(SpectraIcons.Share, R.string.library_share, true) {
-                        shareLibraryFrames(ctx, shown.filter { it.documentUri in selection })
+                        requestOriginalShare(shown.filter { it.documentUri in selection })
                     }
                     LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true) {
                         vm.selectAll(shown.map { it.documentUri })

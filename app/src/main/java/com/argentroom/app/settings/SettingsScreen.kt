@@ -15,6 +15,15 @@ package com.argentroom.app.settings
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import com.argentroom.app.silverphase.spPressFeedback
+import com.argentroom.app.silverphase.spSwapTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.stateDescription
@@ -151,7 +160,7 @@ internal fun SettingsScreen(
                             enabled = updateUi.status != UpdateStatus.CHECKING,
                             onClick = { onUpdateAction(UpdateAction.CheckNow) })
                     }
-                    if (updateUi.status == UpdateStatus.AVAILABLE) add {
+                    if (updateUi.latestTag != null && updateUi.status != UpdateStatus.CHECKING) add {
                         NavRow(title = stringResource(R.string.screen_settings_update_view),
                             icon = MaterialSymbols.Info, onClick = { onUpdateAction(UpdateAction.ShowOffer) })
                     }
@@ -655,16 +664,20 @@ private fun NavRow(
     /** Trailing hint: chevron for a choice or sub-screen, open-in-new for a link. */
     trailing: ImageVector? = null,
 ) {
+    val reduce = LocalSpReduceMotion.current
+    val contact = remember { MutableInteractionSource() }
+    val rowFill by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        if (reduce) SpMotion.snap() else SpMotion.easeOut(150), label = "settingsSelection",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(
-                if (selected) {
-                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
-                } else Modifier,
-            )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .background(rowFill)
+            .clickable(interactionSource = contact, indication = LocalIndication.current,
+                enabled = enabled, role = Role.Button, onClick = onClick)
+            .spPressFeedback(contact, enabled, .985f)
             .semantics { if (selected) this.selected = true }
             .then(modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -678,14 +691,14 @@ private fun NavRow(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
         )
         if (supporting != null) {
-            Text(
-                supporting,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = if (supportingLive) {
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                } else Modifier,
-            )
+            AnimatedContent(targetState = supporting, transitionSpec = spSwapTransition(reduce),
+                modifier = if (supportingLive) Modifier.clearAndSetSemantics {
+                    text = AnnotatedString(supporting)
+                    liveRegion = LiveRegionMode.Polite
+                } else Modifier, label = "settingsValue") { value ->
+                Text(value, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         }
         if (trailing != null) {
@@ -788,7 +801,12 @@ private fun SettingToggleRow(
             value = checked, role = Role.Switch, interactionSource = press, indication = null,
             onValueChange = onCheckedChange,
         )
-    } else Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+    } else {
+        val press = remember { MutableInteractionSource() }
+        Modifier.toggleable(value = checked, role = Role.Switch, interactionSource = press,
+            indication = LocalIndication.current, onValueChange = onCheckedChange)
+            .spPressFeedback(press, pressedScale = .985f)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()

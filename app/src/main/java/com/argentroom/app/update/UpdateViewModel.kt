@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 /** SharedPreferences-backed [UpdatePrefs]; its own file, never in the backup allowlist. */
 internal class SharedUpdatePrefs(private val prefs: SharedPreferences) : UpdatePrefs {
     override var autoCheck: Boolean
-        get() = prefs.getBoolean(KEY_AUTO, false)
+        get() = prefs.getBoolean(KEY_AUTO, true)
         set(v) { prefs.edit().putBoolean(KEY_AUTO, v).apply() }
     override var lastAutoCheckMillis: Long
         get() = prefs.getLong(KEY_LAST, 0L)
@@ -48,6 +48,19 @@ internal class SharedUpdatePrefs(private val prefs: SharedPreferences) : UpdateP
         }
         set(v) { prefs.edit().putString("github_verified_asset_v2",
             v?.let { "${it.tag}|${it.size}|${it.sha}" }).apply() }
+
+    override var savedNotes: SavedReleaseNotes?
+        get() {
+            val tag = prefs.getString("github_notes_tag_v1", null)?.takeIf(AppUpdater::validTag) ?: return null
+            val text = prefs.getString("github_notes_text_v1", null)
+                ?.takeIf { it.length <= AppUpdater.MAX_NOTES_CHARS + 2 } ?: return null
+            return SavedReleaseNotes(tag, text)
+        }
+        set(value) {
+            if (value != null && (!AppUpdater.validTag(value.tag) || value.notes.length > AppUpdater.MAX_NOTES_CHARS + 2)) return
+            prefs.edit().putString("github_notes_tag_v1", value?.tag)
+                .putString("github_notes_text_v1", value?.notes).apply()
+        }
 
     companion object {
         const val FILE = "updater_state_v1"

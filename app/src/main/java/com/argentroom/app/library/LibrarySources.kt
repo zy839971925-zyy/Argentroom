@@ -51,6 +51,8 @@ internal fun LibraryFabMenu(
     onImportFiles: () -> Unit,
     onChooseFolder: () -> Unit,
     changingFolder: Boolean,
+    /** Fixed home navigation owns the bottom edge; keep the import tray in the app bar. */
+    compact: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val title = stringResource(R.string.library_sources_add)
@@ -69,7 +71,15 @@ internal fun LibraryFabMenu(
         if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(.01f),
         label = "importMenu",
     )
-    if (LocalStudioChrome.current.glass) {
+    if (compact) {
+        IconButton(onClick = open, modifier = label, interactionSource = press) {
+            Icon(
+                MaterialSymbols.Add, contentDescription = null,
+                tint = colors.primary, modifier = Modifier.size(26.dp).spPressFeedback(press)
+                    .graphicsLayer { rotationZ = angle.value },
+            )
+        }
+    } else if (LocalStudioChrome.current.glass) {
         Box(
             label.size(56.dp)
                 .liquidControl(press, selected = expanded, face = true).studioPressLight(press)

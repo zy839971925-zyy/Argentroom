@@ -1,5 +1,20 @@
 # Changelog
 
+## Argentroom v1.4.4 (versionCode 43)
+
+- Start fresh photos and the camera with Fujifilm Velvia 100 direct positive scan when no personal film is set; preserve old recipes/preferences.
+- Rework the Library's compact floating MD3 navigation, import and browsing hierarchy; unify native interaction and motion for editor, camera, settings and export state changes.
+- Add reusable independent camera output presets with native film edges, leak/fog/halo, actual date/data print options, and per-negative frame continuity.
+- Add optional develop metering and explicit shadow-only scene latitude; snapshot shutter-time recipe/export settings, preserve staged originals, and disclose metadata on original sharing.
+- Default to one asynchronous official-GitHub check per cold start, preserve opt-out, support current/versioned release notes and bounded official metadata fallbacks; keep signed, same-package user-confirmed ARM64 updates.
+- Respect CPU affinity, retain compiled Vulkan pipelines across idle buffer retirement, and refine speculative thermal/headroom checks. Existing film assets and recipes remain unchanged.
+- [Release notes / 中文说明](docs/releases/v1.4.4.md) · [Implementation and evidence](docs/ULTRA_PRODUCT_REFINEMENT.md)
+
+## Argentroom v1.4.3 (versionCode 42)
+
+- Added Quick JPEG, camera preview tools and separate sensor compensation; refined capture recovery, RAW metering guard and Ultra HDR/fast filter paths.
+- [Release notes / 中文说明](docs/releases/v1.4.3.md)
+
 ## Argentroom v1.4.2 (versionCode 41)
 
 - **Camera original retention & continuous zoom**:

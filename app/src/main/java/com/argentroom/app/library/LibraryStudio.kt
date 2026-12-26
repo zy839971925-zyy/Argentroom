@@ -9,6 +9,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.argentroom.app.ui.StudioButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,10 +46,80 @@ import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
-import com.argentroom.app.ui.LocalStudioChrome
+import com.argentroom.app.silverphase.spControlId
+import com.argentroom.app.silverphase.rememberSpHaptics
+import com.argentroom.app.silverphase.spPressFeedback
 import com.argentroom.app.ui.SpectraIcons
 
 internal val LocalLibraryDockClearance = staticCompositionLocalOf { 0.dp }
+/** Actual floating home dock footprint, measured inside the safe content area. */
+internal val LocalLibraryHomeDockHeight = staticCompositionLocalOf<Dp?> { null }
+
+@Composable
+internal fun libraryGridBottomPadding(): Dp =
+    LocalLibraryHomeDockHeight.current?.let { it + 12.dp }
+        ?: (96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+            LocalLibraryDockClearance.current)
+
+@Composable
+internal fun libraryActionClearance(): Dp =
+    LocalLibraryHomeDockHeight.current ?: (80.dp + LocalLibraryDockClearance.current)
+
+/**
+ * A single compact floating MD3 dock, above the grid rather than spanning the window.
+ * The three destinations share a pill and a moving active indicator; the camera is an
+ * independently accessible action. Use a solid surface so changing photographs cannot
+ * wash out the controls. The parent measures the actual footprint and owns system insets.
+ */
+@Composable
+internal fun LibraryHomeBar(
+    tab: LibraryTab,
+    onTab: (LibraryTab) -> Unit,
+    onOpenCamera: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.widthIn(max = 520.dp).fillMaxWidth().spControlId("ar_library_home_surface"),
+        shape = RoundedCornerShape(percent = 50),
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .8f)),
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LibraryTabs(
+                tab, onTab,
+                modifier = Modifier.weight(1f).spControlId("ar_library_bottom_dock"),
+                homeNavigation = true,
+            )
+            if (onOpenCamera != null) {
+                val touch = rememberSpHaptics()
+                val press = remember { MutableInteractionSource() }
+                // The camera belongs beside the destinations, but is not a fourth tab.
+                FilledIconButton(
+                    onClick = { touch.select(); onOpenCamera() },
+                    modifier = Modifier.size(52.dp).spControlId("ar_library_camera"),
+                    interactionSource = press,
+                    shape = RoundedCornerShape(percent = 50),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                    ),
+                ) {
+                    val description = stringResource(R.string.spcam_entry)
+                    SpGlyphIcon(
+                        SpGlyph.CAMERA, colors.onPrimary,
+                        Modifier.size(24.dp).spPressFeedback(press).semantics { contentDescription = description },
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * Keep the home bar to one line. Browsing controls belong beside the search field, not in a
@@ -65,7 +138,6 @@ internal fun LibraryStudioScaffold(
     dockClearance: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
-    val glass = LocalStudioChrome.current.glass
     val colors = MaterialTheme.colorScheme
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -82,7 +154,8 @@ internal fun LibraryStudioScaffold(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (home && glass) SpGlyphIcon(SpGlyph.APERTURE, colors.primary, Modifier.size(23.dp))
+                        if (home && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360)
+                            SpGlyphIcon(SpGlyph.APERTURE, colors.primary, Modifier.size(23.dp))
                         Text(
                             if (home) stringResource(R.string.app_name) else title,
                             style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-.3).sp),
@@ -127,7 +200,7 @@ internal fun StudioStart(
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Reserve space outside the scroller. The FAB must never sit over the only way
         // to open a file, even on a small phone with display size and text enlarged.
-        val clearFab = 80.dp + LocalLibraryDockClearance.current
+        val clearFab = libraryActionClearance()
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
         val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
         Column(

@@ -60,6 +60,17 @@ internal class SpCameraPrefs(context: Context) {
         }
     }
 
+    /** null keeps the app's existing export defaults for users who have not set up a camera preset. */
+    var outputPreset: CameraOutputPreset?
+        get() = runCatching {
+            p.getString("output_preset_v1", null)?.takeIf { it.length <= 4096 }
+                ?.let { CameraOutputPreset.decode(org.json.JSONObject(it)) }
+        }.getOrNull()
+        set(value) {
+            require(value == null || value.valid())
+            p.edit { putString("output_preset_v1", value?.encode()?.toString()) }
+        }
+
     var flash: Int
         get() = p.getInt("flash", ImageCapture.FLASH_MODE_OFF).takeIf {
             it == ImageCapture.FLASH_MODE_OFF || it == ImageCapture.FLASH_MODE_AUTO || it == ImageCapture.FLASH_MODE_ON
@@ -91,12 +102,12 @@ internal class SpCameraPrefs(context: Context) {
 
 internal const val CAPTURE_CALLBACK_TIMEOUT_MS = 15_000L
 
-/** Saved film, else the user's default film, else Portra 400 (Silverphase's default), else the first. */
+/** Saved film, else the user's default film, else Fujifilm Velvia 100, else the first. */
 internal fun initialFilm(prefs: SpCameraPrefs, defaultFilm: String, films: List<SpStock>): String {
     val ids = films.mapTo(HashSet()) { it.id }
     return prefs.film?.takeIf { it in ids }
         ?: defaultFilm.takeIf { it in ids }
-        ?: "kodak_portra_400".takeIf { it in ids }
+        ?: com.argentroom.app.look.NEW_PHOTO_DEFAULT_FILM.takeIf { it in ids }
         ?: films.firstOrNull()?.id
         ?: ""
 }

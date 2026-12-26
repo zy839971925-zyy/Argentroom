@@ -6,9 +6,9 @@
 
 **设置 → 软件更新**位于设置页面顶部。直接点「检查更新」只执行本次查询，不会代你开启任何开关。
 
-- 自动检查默认关闭。开启后，每次回到前台会判断是否需要查询，成功后最多每天一次。没有驻留后台的周期服务。离线不会弹错，自动失败至少隔 30 分钟再试；手动检查不受冷却限制。
+- 自动检查默认开启，已有明确关闭的用户设置会保留。每次冷启动在后台查询一次，不在重新组合、回到前台或返回系统安装授权界面时重复查询；没有驻留后台的周期服务。取景和编辑不等待网络。离线不会弹窗打断，仍可随时手动重试。
 - 「非计费网络自动准备更新」默认关闭，需先开启自动检查。开启后仅在 Android 标记为已验证、非计费的网络下载。下载绑定到所选网络；掉线不自动切换到流量。私有暂存包可跨重启使用，最多保留一个版本。
-- 发现更新时只在图库提供提示，不弹窗打断编辑或取景。详细页显示目标版本、安装包大小和发布说明；可稍后再看、跳过，也可去官方发布页。
+- 发现更新时只在图库提供提示，不弹窗打断编辑或取景。详细页显示目标版本、安装包大小与 GitHub 正式发布正文，已是最新版也可查看日志。REST API 不可用时，先严格验证 GitHub 官网 latest 跳转，再读取同一正式版本的 Atom 日志；同版本的历史日志可离线查看，并标明缓存。若 GitHub 暂时无法提供日志，明确显示无法读取而非声称没有日志。可稍后再看、跳过，也可去官方发布页。
 - 下载、SHA-256 与签名验证都不能自行安装。点「安装」后，如 Android 要求先授权「允许来自此来源」，可保持关闭、稍后再来或前往发布页。允许后回到应用再次点安装，最后由 Android 确认覆盖更新。不会安装其他软件，不会要求卸载。
 - 请求仅用于固定仓库的正式发布元数据和 APK；不发送照片、编辑记录、设备标识或遥测。GitHub 作为 HTTPS 端点会看到连接的 IP 和基本 HTTP 头。胶片、相机及导出仍完全在本机运行。
 
@@ -18,8 +18,10 @@
 
 The higher-priority release manifest contributes a private channel marker and precisely `INTERNET`, `ACCESS_NETWORK_STATE`, and `REQUEST_INSTALL_PACKAGES`. Runtime additionally requires the expected package, current published signing certificate, all three permissions and a non-Play install. Unknown installer metadata errors fail closed; a legitimately absent installer name is a normal sideload. A future certificate rotation needs explicit review. Check the *merged/built APK*, not just the source manifest.
 
-Only a stable, non-draft release from `zy839971925-zyy/Argentroom` with one canonical APK, bounded size and a valid GitHub SHA-256 digest is eligible. No archive/page URL is accepted from user input. A missing or invalid digest leaves the release-page option only. APK downloads verify HTTPS redirect hosts, byte count and SHA-256. Before hand-off, validate the package, higher versionCode, tag/versionName, current signing identity, actual packaged ARM64 ELF files and device ABI. A cached APK is rehashed and reverified on every installation attempt. Starting a session never selects silent install; Android 12+ explicitly requires user action.
+Only a stable, non-draft release from `zy839971925-zyy/Argentroom` with one canonical APK, bounded size and a valid GitHub SHA-256 digest is eligible. No archive/page URL is accepted from user input. When the REST route is unavailable, the canonical GitHub latest redirect determines the stable tag; the same-tag Atom body supplies text, and GitHub’s own expanded-assets fragment may supply the canonical APK digest. An allowlisted canonical HTTPS HEAD route must confirm the exact content length before that fallback offers download. Changed page markup, a missing digest, or missing exact length leaves the release-page option only (a previously verified private same-tag APK may still be used). A fallback or cached body does not relax the cryptographic install gate. APK downloads verify HTTPS redirect hosts, byte count and SHA-256. Before hand-off, validate the package, higher versionCode, tag/versionName, current signing identity, actual packaged ARM64 ELF files and device ABI. A cached APK is rehashed and reverified on every installation attempt. Starting a session never selects silent install; Android 12+ explicitly requires user action.
 
-Platform references: [Android manifest merge priorities](https://developer.android.com/build/manage-manifests), [PackageInstaller.SessionParams](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams), [Google Play sensitive-permissions policy](https://support.google.com/googleplay/android-developer/answer/16558241).
+Connectivity is determined by the device's actual route. No VPN is required by Argentroom itself, but GitHub API/web/asset-host reachability differs by network. It cannot guarantee checks or downloads when the provider blocks all relevant official hosts. No third-party accelerators, embedded GitHub tokens, custom TLS trust, cleartext fallback or proxy is used. The APK is streamed into a private cache and Android confirmation remains mandatory.
+
+Platform references: [GitHub releases REST API](https://docs.github.com/en/rest/releases/releases), [Android manifest merge priorities](https://developer.android.com/build/manage-manifests), [PackageInstaller.SessionParams](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams), [Google Play sensitive-permissions policy](https://support.google.com/googleplay/android-developer/answer/16558241).
 
 The installer callback is explicit and not exported. On operating systems that restrict background activity launches, the receiver does not start any UI: a one-shot system confirmation is delivered only to the matching install session's resumed, visible update dialog. Cancelling the system install keeps the verified package available.

@@ -2,6 +2,11 @@ package com.argentroom.app.camera
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import com.argentroom.app.look.ColourIntent
+import com.argentroom.app.look.FilmBorder
+import com.argentroom.app.look.FrameLook
+import com.argentroom.app.look.FrameSpec
+import com.argentroom.engine.ColorSpace
 import org.junit.Test
 import java.nio.file.Files
 
@@ -222,6 +227,31 @@ class SpCameraCaptureFilesTest {
         assertNull(capture.readInterrupted())
         capture.dng.appendBytes(byteArrayOf(3))
         assertEquals(2L, capture.retainCompleted(true)?.length())
+    }
+
+    @Test fun shutterSnapshotSurvivesQueueAndCorruptionNeverGrantsPublication() = withCapture { capture ->
+        val snapshot = CameraShotSettings(
+            "kodak_portra_400", "kodak_2383", ColourIntent.BALANCED, ColorSpace.SRGB, 91,
+            FrameSpec(FilmBorder.PRINT_WHITE, FrameLook(width = .05f)),
+            keepGps = false, fastRender = false, fastNoise = false,
+        )
+        val frozen = request.copy(shotSettings = snapshot)
+        capture.jpeg.writeBytes(byteArrayOf(15))
+        capture.dng.writeBytes(byteArrayOf(25))
+        capture.enqueue(frozen)
+        assertEquals(frozen, capture.readQueued())
+        capture.start()
+        assertEquals(frozen, capture.readInterrupted())
+        // A malformed v4 settings marker must never fall back to current public settings.
+        val journal = capture.jpeg.resolveSibling(capture.jpeg.nameWithoutExtension + ".running")
+        val props = java.util.Properties().apply { journal.inputStream().use { load(it) } }
+        props.setProperty("shotSettings", "{}")
+        journal.outputStream().use { props.store(it, null) }
+        assertNull(capture.readInterrupted())
+        assertNull(capture.readQueued())
+        assertEquals(capture.original(false), capture.retainAvailablePrivate())
+        assertEquals(15.toByte(), capture.original(false).readBytes().single())
+        assertEquals(25.toByte(), capture.original(true).readBytes().single())
     }
 
     private val request = SpCameraCaptureFiles.Request("kodak_portra_400", "MATRIX", -0.5f, true)

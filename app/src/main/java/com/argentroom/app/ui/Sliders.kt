@@ -10,6 +10,7 @@ package com.argentroom.app.ui
 import com.argentroom.app.silverphase.controlLens
 import com.argentroom.app.silverphase.lensBounds
 import com.argentroom.app.silverphase.thumbPressure
+import com.argentroom.app.silverphase.spPressFeedback
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.argentroom.app.silverphase.rememberSpHaptics
@@ -132,6 +133,7 @@ fun EnhancedSlider(
             )
             val enterLabel = stringResource(R.string.widget_value_pill_enter_exact, label)
             val resetLabel = stringResource(R.string.widget_value_pill_reset_default, label)
+            val valueContact = remember { MutableInteractionSource() }
             ValuePill(
                 formatted,
                 modified = modified,
@@ -155,13 +157,14 @@ fun EnhancedSlider(
                         },
                     )
                     .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = valueContact,
                         indication = null,
                         onClickLabel = enterLabel,
                         role = Role.Button,
                         onClick = { editing = true },
                         onDoubleClick = reset,
                     )
+                    .spPressFeedback(valueContact, pressedScale = .94f)
                     .semantics {
                         contentDescription = pillDescription
                         if (reset != null) {
@@ -218,6 +221,7 @@ fun EnhancedSlider(
                     value = clamped,
                     range = range,
                     anchor = sliderAnchor(default, range),
+                    pressure = { pressure.value },
                 )
             },
             // Announce "<label>, <value>" rather than a bare percentage. The semantics come
@@ -655,6 +659,7 @@ private fun AnchoredSliderTrack(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     anchor: Float,
+    pressure: () -> Float = { 0f },
 ) {
     val inactive = MaterialTheme.colorScheme.surfaceContainerHighest
     val active = MaterialTheme.colorScheme.primary
@@ -665,9 +670,11 @@ private fun AnchoredSliderTrack(
             .fillMaxWidth()
             .height(SLIDER_TRACK_HEIGHT),
     ) {
-        val h = size.height
+        val h = size.height * (.76f + .24f * pressure().coerceIn(0f, 1f))
+        val top = (size.height - h) * .5f
         val r = CornerRadius(h / 2f)
-        drawRoundRect(color = inactive, cornerRadius = r)
+        drawRoundRect(color = inactive, topLeft = Offset(0f, top),
+            size = Size(size.width, h), cornerRadius = r)
         // The Slider mirrors thumb and drag in RTL, so the track must mirror too.
         val rtl = layoutDirection == LayoutDirection.Rtl
         fun x(f: Float) = (if (rtl) 1f - f else f) * size.width
@@ -678,14 +685,14 @@ private fun AnchoredSliderTrack(
         if (right - left > 0.5f) {
             drawRoundRect(
                 color = active,
-                topLeft = Offset(left, 0f),
+                topLeft = Offset(left, top),
                 size = Size(right - left, h),
                 cornerRadius = r,
             )
         }
         if (centred) {
             val d = 4.dp.toPx()
-            drawCircle(color = mark, radius = d / 2f, center = Offset(a, h / 2f))
+            drawCircle(color = mark, radius = d / 2f, center = Offset(a, size.height / 2f))
         }
     }
 }

@@ -170,7 +170,7 @@
     <string name="screen_settings_keep_gps_note">关闭：从导出文件移除 GPS（推荐）。其他 EXIF（相机、曝光、日期）始终保留。</string>
     <string name="screen_settings_updates_heading">更新与诊断</string>
     <string name="screen_settings_checking">正在检查…</string>
-    <string name="screen_settings_update_check_failed">无法检查（可能未联网）。</string>
+    <string name="screen_settings_update_check_failed">暂时无法连接 GitHub，请更换网络后重试。</string>
     <string name="screen_settings_update_available_tag">有可用更新：%1$s</string>
     <string name="screen_settings_up_to_date">已是最新版本（%1$s）。</string>
     <string name="screen_settings_check_updates">检查更新</string>

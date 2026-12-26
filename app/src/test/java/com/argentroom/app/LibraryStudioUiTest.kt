@@ -210,6 +210,34 @@ class LibraryStudioUiTest {
         assertTrue(requests.single().contract is ActivityResultContracts.RequestMultiplePermissions)
     }
 
+    @Test fun floatingMaterialHomeBarSeparatesCameraAndDestinationsWithoutOverlappingImport() {
+        start(StudioStyle.MATERIAL)
+        val gallery = compose.onNodeWithTag("ar_library_tab_gallery")
+        val album = compose.onNodeWithTag("ar_library_tab_albums")
+        val camera = compose.onNodeWithTag("ar_library_camera")
+        val add = compose.onNodeWithTag("ar_library_add")
+        gallery.assertIsSelected().assertIsDisplayed()
+        album.assertIsDisplayed()
+        camera.assertHasClickAction().assertIsDisplayed()
+        add.assertHasClickAction().assertIsDisplayed()
+        val surface = compose.onNodeWithTag("ar_library_home_surface", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val minMargin = with(compose.density) { 8.dp.toPx() }
+        assertTrue("Dock must float within the window horizontally", surface.left >= root.left + minMargin - .5f)
+        assertTrue("Dock must not be a full-width fixed bar", surface.right <= root.right - minMargin + .5f)
+        assertTrue("Dock must live at the bottom of the content", surface.top > root.center.y)
+        val hit = with(compose.density) { 48.dp.toPx() }
+        assertTrue(gallery.fetchSemanticsNode().touchBoundsInRoot.height >= hit - .5f)
+        assertFalse(camera.fetchSemanticsNode().touchBoundsInRoot.overlaps(album.fetchSemanticsNode().touchBoundsInRoot))
+        assertFalse(add.fetchSemanticsNode().touchBoundsInRoot.overlaps(camera.fetchSemanticsNode().touchBoundsInRoot))
+        album.performClick()
+        album.assertIsSelected()
+        gallery.performClick()
+        gallery.assertIsSelected()
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun decliningBrowseStillLeavesAPicker() {
         start(StudioStyle.MATERIAL)
         press(R.string.studio_gallery_request)

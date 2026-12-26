@@ -260,12 +260,13 @@ internal suspend fun runBatchExport(
     progress: BatchExportProgress,
     onDecodeFailure: ((Throwable) -> Unit)? = null,
     onImageDecoded: ((ParamsState, Float) -> Unit)? = null,
+    fastNoiseOverride: Boolean? = null,
 ): ExportTerminalOutcome {
     require(batchSupports(options)) { "batch export does not support ${options.format}" }
     val total = sources.size
     check(progress.total == total && !progress.pair)
     val settings = AppSettings.from(context)
-    val fastNoise = settings.fastExportNoise
+    val fastNoise = fastNoiseOverride ?: settings.fastExportNoise
     val fastRender = options.renderMode.fast(settings.fastRender)
     val resolvedOptions = options.resolveFrameDefault(settings.exportFrameSpec)
     var done = 0
@@ -375,7 +376,9 @@ private suspend fun exportBatchPhoto(
     ).also { ColorManagement.requireIccBytes(app, it) }
     val cctf = descriptor.engineCctfEncoding ?: false
     val longEdge = options.targetLongEdge()
-    val border = options.effectiveFrame(engineFilmEdge = state.filmEdge.active)
+    val border = (if (options.useGlobalFrame && state.cameraOutputFrame != null)
+        options.resolveFrameDefault(requireNotNull(state.cameraOutputFrame)) else options)
+        .effectiveFrame(engineFilmEdge = state.filmEdge.active)
     val sharpen = options.effectiveSharpen()
     val baseName = batchExportBaseName(
         options.customName,

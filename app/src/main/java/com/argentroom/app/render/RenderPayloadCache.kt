@@ -317,6 +317,12 @@ internal object RenderPayloads {
     /** How long the editor must sit still before speculating a full-resolution render. */
     const val IDLE_DEBOUNCE_MS = 5_000L
 
+    // Android's Thermal API recommends avoiding frequent forecast requests.
+    // The two memory readings live only three seconds apart; a fresh second
+    // query can return NaN and erase a useful first measurement.
+    private val thermalHeadroom = ThermalHeadroomCache()
+
+
     /**
      * Whether speculative work is appropriate right now. A pre-render costs ~6 s of all-core
      * engine time and ~1.5 GB of peak RSS for an export the user may never ask for, so it is
@@ -333,7 +339,9 @@ internal object RenderPayloads {
             } else 0,
             // Forecast 10 s ahead: about one pre-render. NaN when unsupported.
             thermalHeadroom = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                runCatching { power?.getThermalHeadroom(10) ?: Float.NaN }.getOrDefault(Float.NaN)
+                thermalHeadroom.read(android.os.SystemClock.elapsedRealtime()) {
+                    runCatching { power?.getThermalHeadroom(10) ?: Float.NaN }.getOrDefault(Float.NaN)
+                }
             } else Float.NaN,
             batteryPercent = battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 ?: -1,
@@ -461,14 +469,26 @@ internal object RenderPayloads {
     )
 }
 
+/** Keep sampling cadence independent of edit storms and the memory-recheck interval.
+ * Current thermal status remains uncached; an unsupported forecast stays unknown. */
+internal class ThermalHeadroomCache(private val minimumIntervalMs: Long = 10_000L) {
+    private var lastAt: Long? = null
+    private var lastValue = Float.NaN
+
+    @Synchronized
+    fun read(now: Long, sample: () -> Float): Float {
+        val previous = lastAt
+        if (previous != null && now >= previous && now - previous < minimumIntervalMs) return lastValue
+        lastAt = now
+        lastValue = sample()
+        return lastValue
+    }
+}
+
 /**
- * perf r5: the device-state half of the idle pre-render gate, as plain values so it is JVM
- * testable. The pre-render is speculative (~6 s of all-core engine time and a large peak RSS),
- * so it stands down whenever the device is already paying for something: power saving, any
- * thermal throttling above LIGHT or a forecast close to it, or a low battery that is not
- * charging. Memory pressure / lmkd risk stays with the two MemAvailable readings in
- * [RenderPayloads.shouldPrerender] (lastTrimLevel was considered and rejected: it is sticky
- * after the app was backgrounded, which would stand the pre-render down for good).
+ * Device-state half of the speculative pre-render gate. Current status, battery and
+ * free-memory observations remain fresh even when the thermal forecast is cached.
+ * A forecast alone cannot establish that a device is actually throttling.
  */
 internal data class PrerenderConditions(
     val powerSave: Boolean,

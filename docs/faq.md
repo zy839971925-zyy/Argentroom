@@ -4,7 +4,7 @@
 
 Use [Argentroom on GitHub Releases](https://github.com/zy839971925-zyy/Argentroom/releases/latest).
 Check the version and supported processor in the release notes. Download the APK, not a source
-archive. Android 7.0 or newer is required. The app has no automatic update checker or installer.
+archive. Android 7.0 or newer on ARM64 is required. Official direct-distribution GitHub builds check once per cold start (disable in Settings), can download a verified update within the app, and always request Android confirmation for installation. Offline builds have no network or installer permission.
 
 **Android says “App not installed”.** Check space, processor architecture, version and signing
 source. A development build can share the same package name but use a different key. Never

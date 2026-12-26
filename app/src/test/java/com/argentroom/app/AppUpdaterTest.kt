@@ -250,6 +250,33 @@ class AppUpdaterTest {
         assertNull(AppUpdater.evaluateLatestRedirect("1.3.14", 302, null))
     }
 
+    @Test fun officialFeedFallbackKeepsMarkdownStructureOnlyForExactTagAndRejectsExternalEntities() {
+        val tag = "v0.9.1"
+        val url = AppUpdater.releasePageUrl(tag)
+        val entry = """<entry><link rel="alternate" href="$url"/><content type="html">&lt;h2&gt;中文&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;修复 &amp;amp; 性能&lt;/li&gt;&lt;/ul&gt;</content></entry>"""
+        val xml = """<feed xmlns="http://www.w3.org/2005/Atom">$entry</feed>"""
+        val notes = ReleaseWebFallback.atomNotes(xml,tag)!!
+        assertTrue(notes.contains("## 中文")); assertTrue(notes.contains("- 修复 & 性能"))
+        assertNull(ReleaseWebFallback.atomNotes(xml,"v0.9.2"))
+        assertNull(ReleaseWebFallback.atomNotes(xml.replace(url,"https://evil.test/other"),tag))
+        assertNull(ReleaseWebFallback.atomNotes("""<!DOCTYPE feed SYSTEM "file:///etc/passwd">$xml""",tag))
+        assertNull(ReleaseWebFallback.atomNotes(xml.replace(entry,entry+entry),tag))
+    }
+
+    @Test fun webAssetFallbackRequiresUniqueExactLinkAndDigestInTheSameAssetRow() {
+        val tag="v0.9.1"
+        val path=java.net.URI(AppUpdater.apkDownloadUrl(tag)).rawPath
+        val a="a".repeat(64); val b="b".repeat(64)
+        val good="""<li><a href="$path">APK</a><span>sha256:$a</span><clipboard-copy value="sha256:$a"/></li>"""
+        assertEquals(a, ReleaseWebFallback.assetDigest(good,tag))
+        assertNull(ReleaseWebFallback.assetDigest(good+good,tag))
+        assertNull(ReleaseWebFallback.assetDigest(good.replace(path,"https://evil.test/fake.apk"),tag))
+        assertNull(ReleaseWebFallback.assetDigest(good.replace("value=\"sha256:$a", "value=\"sha256:$b"),tag))
+        assertNull(ReleaseWebFallback.assetDigest("""<li><a href="$path">APK</a></li><li>sha256:$a</li>""",tag))
+        assertNotNull(AppUpdater.evaluateLatestRedirect("0.9.0",302,
+            "/zy839971925-zyy/Argentroom/releases/tag/v0.9.1"))
+    }
+
     private fun apkAsset(
         name: String = "Argentroom-v0.9.1.apk",
         url: String = "https://github.com/zy839971925-zyy/Argentroom/releases/download/v0.9.1/Argentroom-v0.9.1.apk",

@@ -260,7 +260,7 @@ internal fun EditorScreen(
     val displacedNotice by remember(exportUiState) { derivedStateOf { exportUiState.value.displacedNotice } }
     val exportDone by remember(exportUiState) { derivedStateOf { exportUiState.value.done } }
     val exportLastShare by remember(exportUiState) { derivedStateOf { exportUiState.value.lastShare } }
-    val defaultExportFrame = settings.exportFrameSpec
+    val defaultExportFrame = state.cameraOutputFrame ?: settings.exportFrameSpec
     val exportOptions by remember(exportUiState, defaultExportFrame) {
         derivedStateOf { exportUiState.value.options.resolveFrameDefault(defaultExportFrame) }
     }
@@ -778,6 +778,14 @@ internal fun EditorScreen(
             recipeAccessState = recipeAccessState,
             statusState = statusState,
             offerPreviousEdit = { offerPreviousEdit() },
+            onCameraFrameRestored = { frame ->
+                if (!exportVm.current.inFlight) {
+                    // New negative, not a continuation of the old editor's export sheet.
+                    exportVm.onAction(ExportAction.SetOptions(exportVm.current.options.copy(
+                        border = frame.style, frame = frame.look, useGlobalFrame = true,
+                    )))
+                }
+            },
         )
     }
 
@@ -1245,7 +1253,10 @@ internal fun EditorScreen(
             resetEditorCursorForSourceChange = ::resetEditorCursorForSourceChange,
             reconcileVisibleSourceAfterFailure = ::reconcileVisibleSourceAfterFailure,
             exportOptions = exportOptions,
-            onExportOptionsChange = { exportVm.onAction(ExportAction.SetOptions(it)) },
+            onExportOptionsChange = { options ->
+                if (state.cameraOutputFrame != null && !options.useGlobalFrame) state.cameraOutputFrame = options.frameSpec
+                exportVm.onAction(ExportAction.SetOptions(options))
+            },
             frameCaption = frameCaption,
         )
     }

@@ -1,0 +1,16 @@
+<resources>
+  <string name="camera_output_title">Capture output</string>
+  <string name="camera_output_next_shot">Ready for the next shutter</string>
+  <string name="camera_output_description">Develop with these choices after capture. The finder stays live and unfiltered; the original and editable recipe are retained.</string>
+  <string name="camera_output_format_note">Rebate geometry follows the selected film gate; this is not a sensor crop or output aspect-ratio switch.</string>
+  <string name="camera_output_stamp_title">Date back &amp; shooting data</string>
+  <string name="camera_output_both">Date + data</string>
+  <string name="camera_output_pano_note">The native panoramic rebates do not support a date back.</string>
+  <string name="camera_output_rebate_note">Print the actual capture date and available EXIF onto the selected film rebate. Missing values are omitted.</string>
+  <string name="camera_output_footer_note">With no film rebate, shooting data uses the white metadata paper; the date remains an in-frame imprint.</string>
+  <string name="camera_output_glow_title">Light &amp; halo</string>
+  <string name="camera_output_override_halo">Adjust film halo strength</string>
+  <string name="camera_output_headroom">800T highlight halo EV</string>
+  <string name="camera_output_inherit">Use app export defaults</string>
+  <string name="camera_output_apply">Apply to following shots</string>
+</resources>

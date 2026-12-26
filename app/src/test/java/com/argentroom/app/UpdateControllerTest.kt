@@ -21,6 +21,7 @@ class UpdateControllerTest {
         override var autoCheck = false; override var autoDownload = false
         override var lastAutoCheckMillis = 0L; override var lastAttemptMillis = 0L
         override var skippedTag: String? = null; override var prepared: PreparedRelease? = null
+        override var savedNotes: SavedReleaseNotes? = null
     }
     private inner class Fake : UpdateBackend {
         var enabled = true; var latest: UpdateInfo? = info; var permission = true
@@ -53,27 +54,28 @@ class UpdateControllerTest {
         override fun consumeInstallEvent() { installEvents.value = null }
     }
     private fun create(b: Fake) = UpdateController(scope, b, prefs) { now }
-    @Test fun defaultNeverContactsGitHubAndManualCheckDoesNotChangeConsent() {
+    @Test fun explicitOptOutNeverContactsGitHubAndManualCheckDoesNotChangeConsent() {
         val b=Fake(); val c=create(b); c.onAction(UpdateAction.AutoCheck)
         assertEquals(0,b.fetches); c.onAction(UpdateAction.CheckNow)
         assertEquals(1,b.fetches); assertEquals(tag,c.state.value.offer!!.info.latestTag)
         assertFalse(c.state.value.autoCheck); assertFalse(c.state.value.autoDownload)
         assertEquals(0,b.downloads)
     }
-    @Test fun onResumeChecksAtMostDailyAndNeverPutsAModalOverTheEditor() {
-        val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
+    @Test fun checksOncePerColdControllerAndNeverPutsAModalOverTheEditor() {
+        val b=Fake(); prefs.autoCheck=true
+        val c=create(b); c.onAction(UpdateAction.AutoCheck)
         assertNull(c.state.value.offer); assertEquals(tag,c.state.value.notice)
         c.onAction(UpdateAction.NoticeShown); assertNull(c.state.value.notice)
-        c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.fetches)
-        now += UpdateCheckPolicy.AUTO_INTERVAL_MS-1; c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.fetches)
-        now++; c.onAction(UpdateAction.AutoCheck); assertEquals(2,b.fetches)
-        now-=2*UpdateCheckPolicy.AUTO_INTERVAL_MS; c.onAction(UpdateAction.AutoCheck); assertEquals(3,b.fetches)
+        repeat(4) { now += 24L*60*60*1000; c.onAction(UpdateAction.AutoCheck) }
+        assertEquals(1,b.fetches)
+        val next=create(b); next.onAction(UpdateAction.AutoCheck)
+        assertEquals(2,b.fetches); assertNull(next.state.value.offer)
     }
     @Test fun skippedTagStaysQuietButManualCheckCanReopenTheRelease() {
         val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
         c.onAction(UpdateAction.ShowOffer); c.onAction(UpdateAction.SkipVersion)
-        now+=UpdateCheckPolicy.AUTO_INTERVAL_MS; c.onAction(UpdateAction.AutoCheck)
-        assertNull(c.state.value.notice); assertNull(c.state.value.offer)
+        val next=create(b); next.onAction(UpdateAction.AutoCheck)
+        assertNull(next.state.value.notice); assertNull(next.state.value.offer)
         c.onAction(UpdateAction.SetAutoDownload(true)); assertEquals(0,b.downloads)
         c.onAction(UpdateAction.CheckNow); assertNotNull(c.state.value.offer)
     }
@@ -87,8 +89,9 @@ class UpdateControllerTest {
         val b=Fake().apply{online=false}; val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true))
         assertEquals(UpdateStatus.IDLE,c.state.value.status); assertNull(c.state.value.notice)
         c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.fetches)
-        now+=UpdateCheckPolicy.RETRY_MS; c.onAction(UpdateAction.AutoCheck); assertEquals(2,b.fetches)
-        c.onAction(UpdateAction.CheckNow); assertEquals(UpdateStatus.FAILED,c.state.value.status)
+        now+=UpdateCheckPolicy.RETRY_MS; c.onAction(UpdateAction.AutoCheck); assertEquals(1,b.fetches)
+        c.onAction(UpdateAction.CheckNow); assertEquals(2,b.fetches)
+        assertEquals(UpdateStatus.FAILED,c.state.value.status)
         b.online=true; c.onAction(UpdateAction.CheckNow); assertNotNull(c.state.value.offer)
     }
     @Test fun optInDownloadsOnceOnUnmeteredButNeverStartsInstallationOrPermissionUi() {
@@ -142,6 +145,29 @@ class UpdateControllerTest {
         c.onAction(UpdateAction.SetAutoCheck(false)); assertFalse(c.state.value.autoDownload)
         b.wait!!.complete(Unit); late(99); assertNull(prefs.prepared); assertEquals(0,b.verifies+b.installs)
     }
+    @Test fun currentReleaseNotesAreReadableWithoutMakingItInstallable() {
+        prefs.autoCheck=true
+        val b=Fake().apply { latest = info.copy(latestTag="v1.3.10",isNewer=false,
+            releaseUrl=AppUpdater.releasePageUrl("v1.3.10"),apk=null) }
+        val c=create(b); c.onAction(UpdateAction.AutoCheck)
+        assertEquals(UpdateStatus.UP_TO_DATE,c.state.value.status)
+        c.onAction(UpdateAction.ShowOffer); assertEquals("Notes",c.state.value.offer!!.info.notes)
+        assertFalse(c.state.value.offer!!.canInstallInApp)
+        c.onAction(UpdateAction.Install); assertEquals(0,b.downloads+b.installs)
+    }
+
+    @Test fun partialWebResponseKeepsSameTagCachedNotesAndPreparedVerifiedFile() {
+        val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.SetAutoDownload(true))
+        assertTrue(c.state.value.ready)
+        b.latest=info.copy(notes="",apk=null,notesAvailable=false,completeMetadata=false)
+        val next=create(b); next.onAction(UpdateAction.AutoCheck); next.onAction(UpdateAction.ShowOffer)
+        val offer=next.state.value.offer!!
+        assertEquals("Notes",offer.info.notes); assertTrue(offer.info.notesCached)
+        assertEquals(UpdateStage.Ready,offer.stage); assertTrue(offer.info.cachedAssetOnly)
+        b.hasCache=false; next.onAction(UpdateAction.Install)
+        assertEquals(1,b.downloads); assertEquals(0,b.installs)
+    }
+
     @Test fun missingDigestFallsBackToReleasePageWithoutInstalling() {
         val b=Fake().apply { latest=info.copy(apk=null) }; val c=create(b)
         c.onAction(UpdateAction.CheckNow); assertFalse(c.state.value.offer!!.canInstallInApp)

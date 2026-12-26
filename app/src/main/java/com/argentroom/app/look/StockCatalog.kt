@@ -33,6 +33,14 @@ data class StockEntry(
 /** A catalog group (category) with a human title and sort order. */
 data class StockGroup(val id: String, val title: String, val order: Int)
 
+/** Product default for new photographs, not a change to the historical ParamsState
+ * or native engine defaults used to restore old recipe schemas. */
+internal const val NEW_PHOTO_DEFAULT_FILM = "fujifilm_velvia_100"
+
+internal fun freshFilmId(preferred: String, available: Collection<String>): String? =
+    preferred.takeIf { it.isNotBlank() && it in available }
+        ?: NEW_PHOTO_DEFAULT_FILM.takeIf { it in available }
+
 /** True when this entry is a colour-reversal (slide) film — the "view as positive" stocks. */
 fun StockEntry.isReversal(): Boolean = groupId == StockCatalog.GROUP_COLOR_REVERSAL
 

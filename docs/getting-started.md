@@ -49,7 +49,7 @@ control at a time, and tap its EV badge to reset before trying the other.
 
 ## Make one deliberate change
 
-1. Choose **Portra 400** for a portrait. For a monochrome print, choose **Tri-X 400**.
+1. New photos start with **Fujifilm Velvia 100** (direct positive scan) unless you have chosen a personal default. Choose **Portra 400** for a portrait. For a monochrome print, choose **Tri-X 400**.
 2. In **Camera**, adjust exposure for your subject rather than the brightest light in the frame.
 3. Open the comparison control. Move the divider across a face, a window or a hard shadow.
    Zoom in before judging grain. A small preview cannot show every particle in a full-size export.

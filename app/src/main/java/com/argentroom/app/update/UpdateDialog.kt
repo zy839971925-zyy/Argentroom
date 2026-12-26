@@ -2,8 +2,8 @@
  * Argentroom for Android — "What's new" / update dialog. GPLv3.
  * Film modeling powered by spektrafilm.
  *
- * Shown over the whole app whenever [UpdateUiState.offer] is set: by the launch-time auto
- * check or by Settings' "Check for updates". Lists the release notes and offers Update
+ * Shown when the photographer explicitly opens an offer from the Library notice or
+ * Settings. Lists the release notes and offers Update
  * (download + system install confirmation), Later, and Skip this version.
  */
 package com.argentroom.app.update
@@ -12,7 +12,21 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.spSwapTransition
+import com.argentroom.app.ui.MaterialSymbols
+import com.argentroom.app.ui.StudioButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,38 +89,65 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                offer.info.apk?.let { asset ->
-                    Text(stringResource(R.string.github_update_size,
-                        android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, asset.sizeBytes)),
-                        style = MaterialTheme.typography.labelMedium)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(MaterialSymbols.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(offer.info.latestTag, style = MaterialTheme.typography.titleMedium.copy(
+                                fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
+                            val asset = offer.info.apk
+                            Text(
+                                if (asset != null && offer.info.isNewer) stringResource(R.string.github_update_size,
+                                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, asset.sizeBytes))
+                                else stringResource(R.string.github_update_official_source),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
+                if (offer.info.notesCached) Text(stringResource(R.string.github_update_notes_cached),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 ReleaseNotesView(
-                    offer.info.notes,
-                    Modifier.heightIn(max = 360.dp).fillMaxWidth(),
+                    offer.info.notes, offer.info.notesAvailable,
+                    Modifier.heightIn(max = 280.dp).fillMaxWidth(),
                 )
-                StageLine(stage)
+                val reduce = LocalSpReduceMotion.current
+                AnimatedContent(
+                    targetState = stage, contentKey = { it::class },
+                    transitionSpec = spSwapTransition(reduce), label = "updateStage",
+                ) { value -> StageLine(value) }
             }
         },
         confirmButton = {
             when {
+                !offer.info.isNewer -> StudioButton(onClick = { onAction(UpdateAction.OpenReleasePage) }) {
+                    Text(stringResource(R.string.update_open_release_page))
+                }
                 stage is UpdateStage.Downloading || stage is UpdateStage.Verifying -> Unit
                 stage is UpdateStage.Installing -> Unit
-                stage == UpdateStage.NeedsPermission -> Button(onClick = { onAction(UpdateAction.OpenInstallSettings) }) {
+                stage == UpdateStage.NeedsPermission -> StudioButton(onClick = { onAction(UpdateAction.OpenInstallSettings) }) {
                     Text(stringResource(R.string.github_update_source_settings))
                 }
-                stage == UpdateStage.Ready -> Button(onClick = { onAction(UpdateAction.Install) }) {
+                stage == UpdateStage.Ready -> StudioButton(onClick = { onAction(UpdateAction.Install) }) {
                     Text(stringResource(R.string.github_update_install))
                 }
                 stage is UpdateStage.Failed && (stage.problem == UpdateProblem.DOWNLOAD_FAILED ||
                     stage.problem == UpdateProblem.INSTALL_FAILED) ->
-                    Button(onClick = { onAction(UpdateAction.Install) }) {
+                    StudioButton(onClick = { onAction(UpdateAction.Install) }) {
                         Text(stringResource(R.string.update_try_again))
                     }
                 stage is UpdateStage.Failed || !offer.canInstallInApp ->
-                    Button(onClick = { onAction(UpdateAction.OpenReleasePage) }) {
+                    StudioButton(onClick = { onAction(UpdateAction.OpenReleasePage) }) {
                         Text(stringResource(R.string.update_open_release_page))
                     }
-                else -> Button(onClick = { onAction(UpdateAction.Install) }) {
+                else -> StudioButton(onClick = { onAction(UpdateAction.Install) }) {
                     Text(stringResource(R.string.update_now))
                 }
             }
@@ -119,7 +159,7 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     TextButton(onClick = { onAction(UpdateAction.OpenReleasePage) }) {
                         Text(stringResource(R.string.update_open_release_page))
                     }
-                } else if (!busy && stage !is UpdateStage.Installing) {
+                } else if (offer.info.isNewer && !busy && stage !is UpdateStage.Installing) {
                     TextButton(onClick = { onAction(UpdateAction.SkipVersion) }) {
                         Text(stringResource(R.string.update_skip_version))
                     }
@@ -170,10 +210,11 @@ private fun StageLine(stage: UpdateStage) {
 }
 
 @Composable
-private fun ReleaseNotesView(notes: String, modifier: Modifier = Modifier) {
+private fun ReleaseNotesView(notes: String, available: Boolean, modifier: Modifier = Modifier) {
     val blocks = remember(notes) { ReleaseNotes.parse(notes) }
     if (blocks.isEmpty()) {
-        Text(stringResource(R.string.update_no_notes), style = MaterialTheme.typography.bodyMedium, modifier = modifier)
+        Text(stringResource(if (available) R.string.update_no_notes else R.string.github_update_notes_unavailable),
+            style = MaterialTheme.typography.bodyMedium, modifier = modifier)
         return
     }
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
@@ -220,8 +261,14 @@ internal fun UpdateLibraryNotice(tag: String, onAction: (UpdateAction) -> Unit, 
         kotlinx.coroutines.delay(timeout)
         onAction(UpdateAction.NoticeShown)
     }
+    val reduce = LocalSpReduceMotion.current
+    val entrance = remember(tag, reduce) { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(entrance) { if (!reduce) entrance.animateTo(1f, SpMotion.smooth030(.001f)) }
     androidx.compose.material3.Snackbar(
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            alpha = entrance.value.coerceIn(0f, 1f)
+            translationY = -10.dp.toPx() * (1f - entrance.value)
+        },
         action = { TextButton(onClick = { onAction(UpdateAction.ShowOffer) }) {
             Text(stringResource(R.string.screen_settings_update_view))
         } },

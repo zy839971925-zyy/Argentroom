@@ -104,6 +104,8 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal enum class SpCameraMetering(val method: String?, val labelRes: Int) {
     CENTER_WEIGHTED("center_weighted", R.string.spcam_metering_center_weighted),
+    BALANCED("balanced", R.string.sp_balanced),
+    PROTECT_SHADOWS("protect_shadows", R.string.sp_protect_shadows),
     MATRIX("matrix", R.string.spcam_metering_matrix),
     HIGHLIGHT_WEIGHTED("highlight_weighted", R.string.spcam_metering_highlight),
     AVERAGE("average", R.string.spcam_metering_average),
@@ -127,6 +129,7 @@ internal data class SpCameraRecipe(
     /** Fixed at exposure, never retroactively picked up from another shot. */
     val filmicLc: Boolean = false,
     val checkRawMeter: Boolean = false,
+    val shotSettings: CameraShotSettings? = null,
 )
 
 internal enum class SpShotPhase { WAITING, DEVELOPING, DONE, FAILED, APP_ONLY, RETAIN_FAILED }
@@ -227,6 +230,7 @@ internal object SpCameraDevelop {
                 SpCameraCaptureFiles.Request(
                     recipe.filmId, recipe.metering.name, recipe.exposureEv, useDng, appOnly,
                     square = recipe.square, filmicLc = recipe.filmicLc, checkRawMeter = recipe.checkRawMeter,
+                    shotSettings = recipe.shotSettings,
                 ),
             )
         } catch (failure: Exception) {
@@ -326,7 +330,7 @@ internal object SpCameraDevelop {
     }
 
     private fun SpCameraCaptureFiles.Request.recipe(): SpCameraRecipe =
-        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square, filmicLc, checkRawMeter)
+        SpCameraRecipe(film, SpCameraMetering.parse(metering), exposureEv, square, filmicLc, checkRawMeter, shotSettings)
 
     private fun enqueue(
         app: Context, capture: SpCameraCaptureFiles, recipe: SpCameraRecipe,
@@ -516,17 +520,21 @@ internal object SpCameraDevelop {
         val app = p.app
         val settings = AppSettings.from(app)
         settings.awaitLoaded()
+        // New jobs carry their immutable shutter settings. Old v2/v3 journals retain
+        // their previous semantics but use one consistent fallback revision here.
+        val shotSettings = p.recipe.shotSettings ?: settings.cameraShotSettings()
         val options = ExportOptions(
             format = ExportFormat.JPEG,
-            jpegQuality = settings.exportQuality,
+            jpegQuality = shotSettings.quality,
             size = ExportSize.FULL,
             customLongEdge = 0,
             // e.g. Argentroom_20261115_124401_382_Kodak_Portra_400 (ExportOptions.exportBaseName).
             customName = "{name}_{film}",
-            border = settings.exportBorder,
-            frame = settings.exportFrame,
+            border = shotSettings.frame.style,
+            frame = shotSettings.frame.look,
+            renderMode = if (shotSettings.fastRender) ExportRenderMode.FAST else ExportRenderMode.EXACT,
         )
-        val keepGps = settings.exportKeepGps
+        val keepGps = shotSettings.keepGps && settings.exportKeepGps
         while (true) {
             val started = System.currentTimeMillis()
             val result = CompletableDeferred<ExportTerminalOutcome>()
@@ -535,7 +543,7 @@ internal object SpCameraDevelop {
             ) { progress ->
                 try {
                     withContext(ProcessDispatchers.io) { p.capture.start() }
-                    developWork(app, p, settings, options, keepGps, started, progress).also { result.complete(it) }
+                    developWork(app, p, settings, shotSettings, options, keepGps && settings.exportKeepGps, started, progress).also { result.complete(it) }
                 } catch (failure: Throwable) {
                     result.completeExceptionally(failure)
                     throw failure
@@ -572,6 +580,7 @@ internal object SpCameraDevelop {
         app: Context,
         p: Pending,
         settings: AppSettings,
+        shotSettings: CameraShotSettings,
         options: ExportOptions,
         keepGps: Boolean,
         started: Long,
@@ -584,7 +593,7 @@ internal object SpCameraDevelop {
         // Use the JPEG header if the develop is interrupted before a full decode. The
         // successfully decoded image supplies the actual frame dimensions.
         val aspect = withContext(io) { captureAspect(app, jpeg) }
-        val plan = CameraDevelopPlan(cameraEdit(app, p.recipe, profiles, settings, aspect), p.recipe.square)
+        val plan = CameraDevelopPlan(cameraEdit(app, p.recipe.copy(shotSettings = shotSettings), profiles, settings, aspect), p.recipe.square)
         fun prepared(length: Long, sha: String) {
             // Resolve after any DNG → JPEG fallback. A bookkeeping error must not turn a
             // completed render into a failed save or make a later retry publish it twice.
@@ -597,6 +606,7 @@ internal object SpCameraDevelop {
             runBatchExport(
                 app, engine, listOf(source.copy(onPrepared = ::prepared)), plan.source, options, keepGps, started,
                 progress = progress, onDecodeFailure = onDecodeFailure, onImageDecoded = plan::decoded,
+                fastNoiseOverride = shotSettings.fastNoise,
             )
         suspend fun developJpeg() = develop(BatchExportSource(jpeg, p.capture.jpeg.name, SourceKind.PHOTO))
 
@@ -648,7 +658,17 @@ internal object SpCameraDevelop {
         /** The capture's width / height (either orientation), or null when unknown (4:3). */
         captureAspect: Float? = null,
     ): BatchPhotoEdit {
-        val edit = ownEditFor(null, profiles, settings::applyDefaultsTo)
+        val edit = ownEditFor(null, profiles) { state, installed ->
+            val snapshot = recipe.shotSettings
+            if (snapshot == null) settings.applyDefaultsTo(state, installed) else {
+                snapshot.applyDefaults(state, installed)
+                // Hardware route and preview edge are runtime policy, not photographic choices.
+                state.previewMaxSize = settings.effectivePreviewMaxSize()
+                state.gpuEngine = settings.gpuEngine
+                state.gpuExport = settings.gpuExportEngine
+                state.fastRender = true
+            }
+        }
         val s = edit.state
         applyCameraFilmFormat(s, captureAspect, recipe.square)
         val film = recipe.filmId
@@ -670,12 +690,18 @@ internal object SpCameraDevelop {
             if (newPrint != oldPrint) s.printProfile = newPrint
         }
         // Silverphase: a positive (slide) film is scanned directly, never printed.
-        if (SpCatalog.stock(context, film)?.isPositive == true) s.scanFilm = true
+        s.scanFilm = SpCatalog.stock(context, film)?.isPositive == true || film == com.argentroom.app.look.NEW_PHOTO_DEFAULT_FILM
         val method = recipe.metering.method
         s.autoExposure = method != null
         if (method != null) s.autoExposureMethod = method
         s.exposureCompensationEv = recipe.exposureEv.coerceIn(EV_MIN, EV_MAX)
         applyCameraDisplayLook(s, recipe.filmicLc)
+        // Both fallback decodes use the admitted shot's same choices, including the
+        // generated edge seed. The recipe's output frame is separate from engine pixels.
+        recipe.shotSettings?.let { snapshot ->
+            s.cameraOutputFrame = snapshot.frame
+            snapshot.outputPreset?.applyTo(s)
+        }
         return edit
     }
 

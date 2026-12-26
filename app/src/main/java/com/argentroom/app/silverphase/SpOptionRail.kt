@@ -26,6 +26,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.graphicsLayer
@@ -74,6 +78,8 @@ internal fun <T> SpOptionRail(
     pageNavigation: Boolean = false,
     repeatSelection: Boolean = false,
     floatingDock: Boolean = false,
+    /** Floating solid MD3 home bar: a compact indicator behind the glyph, not a refractive capsule. */
+    homeNavigation: Boolean = false,
     controlId: (T) -> String? = { null },
     glyph: ((T) -> ImageVector)? = null,
     actionLabel: (T) -> String? = { null },
@@ -100,8 +106,9 @@ internal fun <T> SpOptionRail(
         maxOf(SpDesign.hitSize.roundToPx(), longest + 8.dp.roundToPx())
     }
     val textHeight = with(density) { labelSizes.maxOf { it.height }.toDp() }
-    val showGlyph = floatingDock && glyph != null && textHeight <= 24.dp
+    val showGlyph = (floatingDock || homeNavigation) && glyph != null && textHeight <= 24.dp
     val railHeight = when {
+        homeNavigation -> maxOf(62.dp, textHeight + if (showGlyph) 39.dp else 16.dp)
         showGlyph -> maxOf(56.dp, textHeight + 34.dp)
         floatingDock -> maxOf(52.dp, textHeight + 16.dp)
         else -> maxOf(SpDesign.hitSize, textHeight + 16.dp)
@@ -134,16 +141,17 @@ internal fun <T> SpOptionRail(
             if (!overflow || selectedIndex < 0) return@LaunchedEffect
             if (reduce) scroll.scrollTo(center) else scroll.animateScrollTo(center, SpMotion.smooth028(.5f))
         }
-        val useBackdrop = chrome.glass && floatingDock && hasBackdrop
+        val useBackdrop = !homeNavigation && chrome.glass && floatingDock && hasBackdrop
         Box(
             Modifier.fillMaxWidth().height(railHeight)
-                .then(if (pageNavigation || overflow) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
+                .then(if (!homeNavigation && (pageNavigation || overflow)) Modifier.pullReadout(spring, options.map { it.second }, reduce) else Modifier)
                 .then(input)
-                .elasticShell(dock),
+                .then(if (homeNavigation) Modifier else Modifier.elasticShell(dock)),
         ) {
             Box(
                 Modifier.matchParentSize().then(
-                    if (useBackdrop) Modifier.studioDockBackdrop(
+                    if (homeNavigation) Modifier
+                    else if (useBackdrop) Modifier.studioDockBackdrop(
                         focusX = { span ->
                             (left() + width * .5f - readScroll()).let {
                                 if (rtl) span - it else it
@@ -160,20 +168,36 @@ internal fun <T> SpOptionRail(
             Row(
                 Modifier.fillMaxHeight()
                     .then(if (overflow) Modifier.clip(pill).horizontalScroll(scroll) else Modifier)
-                    .selectableGroup().studioLens(
-                        segment,
-                        positionPx = left,
-                        refract = !useBackdrop,
-                        stretch = { dock.stretch() },
-                        expansion = { 1f + .16f * dock.lift() },
-                        tension = { dock.strain() },
-                        opacity = {
-                            when {
-                                selectedIndex < 0 && spring.page == null -> 0f
-                                !enabled -> .45f
-                                else -> 1f
+                    .selectableGroup().then(
+                        if (homeNavigation) Modifier.drawBehind {
+                            if (selectedIndex >= 0 || spring.page != null) {
+                                val iw = (if (showGlyph) minOf(width.toFloat() - 8.dp.toPx(), 58.dp.toPx())
+                                    else width.toFloat() - 8.dp.toPx()).coerceAtLeast(1f)
+                                val ih = if (showGlyph) 31.dp.toPx() else (size.height - 10.dp.toPx()).coerceAtLeast(1f)
+                                val center = left() + width * .5f
+                                val physical = if (rtl) size.width - center else center
+                                drawRoundRect(
+                                    colors.secondaryContainer.copy(alpha = if (enabled) 1f else .45f),
+                                    topLeft = Offset(physical - iw * .5f, if (showGlyph) 4.dp.toPx() else 5.dp.toPx()),
+                                    size = Size(iw, ih),
+                                    cornerRadius = CornerRadius(ih * .5f),
+                                )
                             }
-                        },
+                        } else Modifier.studioLens(
+                            segment,
+                            positionPx = left,
+                            refract = !useBackdrop,
+                            stretch = { dock.stretch() },
+                            expansion = { 1f + .16f * dock.lift() },
+                            tension = { dock.strain() },
+                            opacity = {
+                                when {
+                                    selectedIndex < 0 && spring.page == null -> 0f
+                                    !enabled -> .45f
+                                    else -> 1f
+                                }
+                            },
+                        ),
                     ),
             ) {
                 options.forEachIndexed { index, (item, label) ->
@@ -192,7 +216,7 @@ internal fun <T> SpOptionRail(
                         when {
                             !enabled -> colors.onSurface.copy(alpha = .38f)
                             index != (spring.page ?: selectedIndex) -> colors.onSurfaceVariant
-                            chrome.glass -> palette.accent
+                            chrome.glass && !homeNavigation -> palette.accent
                             else -> colors.onSecondaryContainer
                         },
                         if (reduce) SpMotion.snap() else SpMotion.easeOut(105),
@@ -241,8 +265,8 @@ internal fun <T> SpOptionRail(
                         contentAlignment = Alignment.Center,
                     ) {
                         fun ink() = tint?.value ?: lerp(
-                            if (chrome.glass) palette.ink else colors.onSurfaceVariant,
-                            if (chrome.glass) palette.accent else colors.onSecondaryContainer,
+                            if (chrome.glass && !homeNavigation) palette.ink else colors.onSurfaceVariant,
+                            if (chrome.glass && !homeNavigation) palette.accent else colors.onSecondaryContainer,
                             dock.coverage(index, width.toFloat()),
                         )
                         // Feedback is strictly owned by the physically pressed slot, never by lens coverage.
@@ -251,19 +275,33 @@ internal fun <T> SpOptionRail(
                             scaleX = s
                             scaleY = s
                         }
-                        Column(Modifier.then(pressScale), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            Modifier.then(pressScale)
+                                .then(if (homeNavigation && showGlyph) Modifier.fillMaxHeight().padding(top = 4.dp) else Modifier),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             if (showGlyph) {
                                 val painter = rememberVectorPainter(glyph(item))
-                                Canvas(Modifier.size(20.dp)) {
-                                    with(painter) { draw(size, colorFilter = ColorFilter.tint(ink())) }
+                                Box(
+                                    Modifier.height(if (homeNavigation) 31.dp else 20.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Canvas(Modifier.size(if (homeNavigation) 22.dp else 20.dp)) {
+                                        with(painter) { draw(size, colorFilter = ColorFilter.tint(ink())) }
+                                    }
                                 }
-                                Spacer(Modifier.height(1.dp))
+                                Spacer(Modifier.height(if (homeNavigation) 3.dp else 1.dp))
                             }
                             BasicText(
                                 label,
                                 style = labelStyle,
                                 maxLines = 1,
-                                color = ColorProducer { ink() },
+                                color = ColorProducer {
+                                    if (homeNavigation && showGlyph)
+                                        if (follow) lerp(colors.onSurfaceVariant, colors.primary, dock.coverage(index, width.toFloat()))
+                                        else if (isSelected) colors.primary else colors.onSurfaceVariant
+                                    else ink()
+                                },
                             )
                         }
                     }

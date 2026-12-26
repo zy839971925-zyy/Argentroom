@@ -87,6 +87,8 @@ class ParamsState {
     private val sceneLatitudeGroup = mutableStateOf(SceneLatitudeUiParams())
     private val dateStampGroup = mutableStateOf(DateStampUiParams())
     var filmEdge by mutableStateOf(FilmEdgeParams())
+    /** Per-negative camera output choice; not a native parameter or a look to paste. */
+    internal var cameraOutputFrame by mutableStateOf<FrameSpec?>(null)
     internal var filmEdgeCapture by mutableStateOf(FilmEdgeCapture())
     private val enlargerGroup = mutableStateOf(EnlargerUiParams())
     private val preflashGroup = mutableStateOf(PreflashUiParams())

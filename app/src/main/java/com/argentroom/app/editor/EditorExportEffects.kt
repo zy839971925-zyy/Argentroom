@@ -364,6 +364,9 @@ internal suspend fun CoroutineScope.runSpeculativePrerender(
         Triple(store, key, store.holds(key))
     }
     if (RenderPayloads.reusePolicy.suppressIdle(key) || held) return
+    // A weak content provider may take seconds to hash a full RAW; thermal,
+    // battery and free-memory conditions can change during that read.
+    if (!withContext(dispatchers.io) { RenderPayloads.shouldPrerender(app, sourcePixels) }) return
     val startedMs = System.currentTimeMillis()
     // #270: the render runs as a tracked flight, not as this effect's child, so an
     // export of this very edit can join it instead of throwing it away (see

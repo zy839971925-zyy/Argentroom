@@ -29,7 +29,9 @@ class UpdatePermissionUiTest {
         val prefFile=app.getSharedPreferences(SharedUpdatePrefs.FILE,0)
         prefFile.edit().clear().putBoolean("auto_check",true).commit() // unrelated legacy bit must not opt in
         val prefs=SharedUpdatePrefs.create(app)
-        assertFalse(prefs.autoCheck); assertFalse(prefs.autoDownload)
+        assertTrue(prefs.autoCheck); assertFalse(prefs.autoDownload)
+        prefs.autoCheck=false // explicit choice survives restart rather than being overwritten by the new default
+        assertFalse(SharedUpdatePrefs.create(app).autoCheck)
         val tag="v1.3.11"
         val asset=ApkAsset(AppUpdater.apkName(tag),AppUpdater.apkDownloadUrl(tag),1024,"c".repeat(64))
         val info=UpdateInfo(tag,"1.3.10",com.argentroom.app.settings.Links.RELEASES+"/tag/"+tag,true,"## 测试说明",asset)

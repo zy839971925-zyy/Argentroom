@@ -21,6 +21,25 @@ Shoot, develop and print photographs on Android. Argentroom brings film selectio
 
 [**125** film profiles · **13** print media](docs/films-and-papers.md)　/　[**125 built-in presets**](docs/PRESETS.md)　/　[Release history](https://github.com/zy839971925-zyy/Argentroom/releases)
 
+## Through the Argentroom viewfinder
+
+**REDMI K80 Ultra · captured directly in Argentroom**
+
+Four real photographs supplied by the repository owner, taken with the in-app
+camera rather than generated images or controlled laboratory benchmarks.
+
+<p align="center">
+  <a href="docs/images/camera-samples/late-afternoon.webp"><img src="docs/images/camera-samples/late-afternoon.webp" width="47%" alt="Long shadows at late afternoon"></a>
+  <a href="docs/images/camera-samples/metro-exhibit.webp"><img src="docs/images/camera-samples/metro-exhibit.webp" width="47%" alt="Metro exhibit"></a>
+</p>
+
+<p align="center">
+  <a href="docs/images/camera-samples/sunset-platform.webp"><img src="docs/images/camera-samples/sunset-platform.webp" width="47%" alt="Sunset through a platform"></a>
+  <a href="docs/images/camera-samples/blue-sky.webp"><img src="docs/images/camera-samples/blue-sky.webp" width="47%" alt="Architecture against a blue sky"></a>
+</p>
+
+<p align="center"><sub>Real photographs · no added grading or crop · web copies at 1440px max edge · <a href="docs/images/camera-samples/README.md">Credits and notes</a></sub></p>
+
 ## One morning, two prints
 
 At half past six the streetlights are still on. Start with CineStill 800T and follow the broken reflections on the wet asphalt. Switch to Fujifilm Velvia 100 and look up. A strip of blue above the trees stands out against the warm light below.
@@ -72,6 +91,8 @@ The [material catalogue](app/src/main/assets/silverphase/stock_catalog.json) lis
 
 ## Your first print
 
+New photos default to **Fujifilm Velvia 100**, directly scanned as a positive when the user has not saved another default film. Existing preferences and recipes are not reset. The camera can store its own film-edge and date/metadata output preset.
+
 Download the signed APK under **Assets** on the [official Release page](https://github.com/zy839971925-zyy/Argentroom/releases/latest). Use an **ARM64 system running Android 7.0 (API 24) or later**. You can skip setup permissions and open a single frame with the system photo picker.
 
 1. **Choose a frame**　Open a familiar photograph or tap to meter and shoot in the app. LibRaw decodes supported RAW and DNG files. The finder shows the scene. Development starts after capture.
@@ -82,7 +103,7 @@ Download the signed APK under **Assets** on the [official Release page](https://
 [Camera and negatives](docs/CAMERA_DRIVE.md) · [Editing and history](docs/editing.md) · [Proofs](docs/films-and-papers.md#try-your-own-frame) · [FAQ](docs/faq.md)
 
 > **Local processing and updates**  
-> Editing requires no account or connection. The default offline build strips update permissions. Official GitHub builds can check online for updates, with optional daily checks and advance downloads. Android asks before installation. Upgrades require a matching signature and higher version code. Test builds can use a different key. Back up originals and edits before uninstalling, which clears private app data. [Update details](docs/releases/v1.3.10.md)
+> Editing requires no account or connection. The default offline build strips update permissions. Official GitHub builds can check online for updates, with one background check per cold start (can be disabled) and optional advance downloads. Android asks before installation. Upgrades require a matching signature and higher version code. Test builds can use a different key. Back up originals and edits before uninstalling, which clears private app data. [Update details](docs/DIRECT_UPDATES.md)
 
 ![Illustration of film on a light table](site/negative.webp)
 
@@ -330,7 +351,7 @@ The same three-stop reduction affected much more of the daylight frame. These CP
 
 **CPU and Vulkan determine where it runs**　Fast can dispatch suitable work to a compatible GPU. Driver support, memory limits and recipe choices can keep a stage on the CPU. Some noise recipes deliberately run the film stage on the CPU to avoid round trips. Eligible large exports share exposure and halation results across bands before adding grain. With less memory, bands can recompute them independently.
 
-**Where did the time go?** After a single save, open **Settings → Diagnostics and error logs → Show breakdown**. Separate reading, rendering, encoding and writing. Reusing a saved file tells you little about fresh render time. [Formats and metadata](docs/exporting.md) · [800T band tests](docs/PERF_EDGE_EXPORT.md) · [Phone timing protocol](docs/RELEASE_CHECKLIST.md#measure-a-phone)
+**Where did the time go?** After a single save, open **Settings → Diagnostics and error logs → Show breakdown**. Separate reading, rendering, encoding and writing. Reusing a saved file tells you little about fresh render time. [Formats and metadata](docs/exporting.md) · [800T band tests](docs/PERF_EDGE_EXPORT.md) · [Phone timing protocol](docs/RELEASE_CHECKLIST.md#measure-a-phone) · [Development refinement notes](docs/ULTRA_PRODUCT_REFINEMENT.md)
 
 <details>
 <summary><strong>03　Large frames · How much memory does a 50 MP image need?</strong></summary>

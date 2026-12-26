@@ -84,7 +84,7 @@ internal fun CameraBench(
         val side = maxWidth >= 470.dp && maxWidth > maxHeight
         val typeScale = LocalDensity.current.fontScale
         val showIndex = maxHeight >= 300.dp
-        val actionWidth = SpDesign.hitSize * 5
+        val actionWidth = SpDesign.hitSize * 6
         val legendWidth = maxWidth - actionWidth - 40.dp
         val headerRoom = legendWidth >= 48.dp * typeScale
         val titleRoom = legendWidth >= 94.dp * typeScale
@@ -117,7 +117,7 @@ internal fun CameraBench(
         } else {
             val short = maxHeight < 560.dp
             val narrow = maxWidth < 304.dp
-            val scrollTools = maxWidth < actionWidth + 8.dp
+            val scrollTools = maxWidth < actionWidth + (if (narrow) 8.dp else 32.dp)
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = if (narrow) 4.dp else 12.dp).padding(top = 4.dp),

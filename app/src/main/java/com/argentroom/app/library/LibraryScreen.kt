@@ -362,7 +362,7 @@ internal fun LibraryFindBar(
     Column(Modifier.fillMaxWidth()) {
         val searchLabel = stringResource(R.string.library_search_hint)
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextField(
@@ -380,7 +380,7 @@ internal fun LibraryFindBar(
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = TextFieldDefaults.colors(
                     focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                     unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -392,10 +392,7 @@ internal fun LibraryFindBar(
             )
             LiquidToolbarRow(alignment = Alignment.CenterVertically) {
                 LibraryViewToggle(query, onChange)
-                LibrarySortMenu(query, onChange)
-                if (onSlideshow != null) StudioIconAction(onClick = onSlideshow, enabled = hasFrames) {
-                    Icon(SpectraIcons.Slideshow, contentDescription = stringResource(R.string.slideshow))
-                }
+                LibrarySortMenu(query, onChange, onSlideshow = onSlideshow, hasFrames = hasFrames)
             }
         }
         Row(
@@ -403,7 +400,7 @@ internal fun LibraryFindBar(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             LIBRARY_FILTER_CHIPS.forEach { (filter, label) ->
                 val selected = query.filter == filter
@@ -457,11 +454,16 @@ internal fun LibraryViewToggle(query: LibraryQuery, onChange: (LibraryQuery) -> 
 
 /** The app bar's Sort button: what to sort by, then which way. Ticks mark the current pick. */
 @Composable
-internal fun LibrarySortMenu(query: LibraryQuery, onChange: (LibraryQuery) -> Unit) {
+internal fun LibrarySortMenu(
+    query: LibraryQuery,
+    onChange: (LibraryQuery) -> Unit,
+    onSlideshow: (() -> Unit)? = null,
+    hasFrames: Boolean = true,
+) {
     var open by remember { mutableStateOf(false) }
     StudioMenuAnchor {
         StudioIconAction(onClick = { open = true }) {
-            Icon(SpectraIcons.Sort, contentDescription = stringResource(R.string.library_sort))
+            Icon(SpectraIcons.Sort, contentDescription = stringResource(if (onSlideshow == null) R.string.library_sort else R.string.library_view_actions))
         }
         StudioDropdown(expanded = open, onDismissRequest = { open = false }) {
             val tick: @Composable (Boolean) -> Unit = { on ->
@@ -497,6 +499,15 @@ internal fun LibrarySortMenu(query: LibraryQuery, onChange: (LibraryQuery) -> Un
                     trailingIcon = { tick(on) },
                     modifier = Modifier.semantics { selected = on },
                     onClick = { open = false; onChange(query.copy(descending = descending)) },
+                )
+            }
+            if (onSlideshow != null) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.slideshow)) },
+                    leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
+                    enabled = hasFrames,
+                    onClick = { open = false; onSlideshow() },
                 )
             }
         }
@@ -590,7 +601,7 @@ internal fun shareLibraryFrames(ctx: android.content.Context, frames: List<Libra
 @Composable
 internal fun LibraryMessage(title: String, body: String, action: String, onAction: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(bottom = 80.dp + LocalLibraryDockClearance.current).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().padding(bottom = libraryActionClearance()).verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
