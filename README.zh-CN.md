@@ -307,7 +307,7 @@ $$
 | 分块边界 | 每块除了最终写出的中心区域，还要读取滤波半径覆盖的邻域。支持的 DIR 金字塔以整张画布为采样原点 | 相邻块对同一条亮边采用一致的采样相位，减少接缝 |
 | 颗粒回退 | 在支持的 Fast Noise 分块路线中，若已有块使用设备颗粒，后续设备请求却被拒绝，引擎会丢弃未发布结果，从首行固定用 CPU 生成颗粒，最多重试一次 | 避免一张照片的上下部分使用两套颗粒采样器。用户取消时优先停止 |
 
-[RAW 解码](docs/MAINTAINERS.md#raw-decoding) · [分块调度](engine/spektra-core/src/main/cpp/spektra.cpp) · [性能与画质复测](docs/PERF_EDGE_EXPORT.md)
+[RAW 解码](docs/MAINTAINERS.md#raw-decoding) · [分块调度](engine/spektra-core/src/main/cpp/spektra.cpp) · [性能与画质复测](docs/PERF_EDGE_EXPORT.md) · [独立开发分支的改进与验证](docs/ULTRA_PRODUCT_REFINEMENT.md)
 
 </details>
 

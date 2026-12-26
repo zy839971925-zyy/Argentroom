@@ -330,7 +330,7 @@ The same three-stop reduction affected much more of the daylight frame. These CP
 
 **CPU and Vulkan determine where it runs**　Fast can dispatch suitable work to a compatible GPU. Driver support, memory limits and recipe choices can keep a stage on the CPU. Some noise recipes deliberately run the film stage on the CPU to avoid round trips. Eligible large exports share exposure and halation results across bands before adding grain. With less memory, bands can recompute them independently.
 
-**Where did the time go?** After a single save, open **Settings → Diagnostics and error logs → Show breakdown**. Separate reading, rendering, encoding and writing. Reusing a saved file tells you little about fresh render time. [Formats and metadata](docs/exporting.md) · [800T band tests](docs/PERF_EDGE_EXPORT.md) · [Phone timing protocol](docs/RELEASE_CHECKLIST.md#measure-a-phone)
+**Where did the time go?** After a single save, open **Settings → Diagnostics and error logs → Show breakdown**. Separate reading, rendering, encoding and writing. Reusing a saved file tells you little about fresh render time. [Formats and metadata](docs/exporting.md) · [800T band tests](docs/PERF_EDGE_EXPORT.md) · [Phone timing protocol](docs/RELEASE_CHECKLIST.md#measure-a-phone) · [Development refinement notes](docs/ULTRA_PRODUCT_REFINEMENT.md)
 
 <details>
 <summary><strong>03　Large frames · How much memory does a 50 MP image need?</strong></summary>

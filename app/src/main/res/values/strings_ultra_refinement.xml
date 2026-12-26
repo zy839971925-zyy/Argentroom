@@ -7,4 +7,5 @@
     <string name="library_share_original_body">Original files are shared unchanged, including any embedded shooting, location or other metadata. For a developed copy with your export privacy settings, use Export instead.</string>
     <string name="library_share_original_confirm">Share originals</string>
     <string name="library_share_original_export">Export instead</string>
+    <string name="library_view_actions">View and sort options</string>
 </resources>

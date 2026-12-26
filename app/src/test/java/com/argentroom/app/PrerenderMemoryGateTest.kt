@@ -13,6 +13,19 @@ class PrerenderMemoryGateTest {
     private val mib = 1_048_576L
     private val threshold = 216L * mib  // the SM-S948W's reported low-memory threshold
 
+    @Test fun thermalForecastDoesNotForgetKnownHeadroomDuringRecheck() {
+        val cache = ThermalHeadroomCache()
+        var calls = 0
+        fun read(at: Long) = cache.read(at) { calls++; if (calls == 1) .82f else Float.NaN }
+        assertTrue(read(1_000) == .82f)
+        assertTrue(read(4_000) == .82f)
+        assertTrue(calls == 1)
+        assertTrue(read(11_000).isNaN())
+        assertTrue(calls == 2)
+        assertTrue(read(12_000).isNaN())
+        assertTrue(calls == 2)
+    }
+
     @Test
     fun aLargeRawWithTheMemoryMeasuredAtOpenSkipsThePrerender() {
         // Opening the 41 MP panorama with ~3 GB available: the pre-render on top of the

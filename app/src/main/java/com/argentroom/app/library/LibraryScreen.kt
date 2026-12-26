@@ -463,7 +463,7 @@ internal fun LibrarySortMenu(
     var open by remember { mutableStateOf(false) }
     StudioMenuAnchor {
         StudioIconAction(onClick = { open = true }) {
-            Icon(SpectraIcons.Sort, contentDescription = stringResource(R.string.library_sort))
+            Icon(SpectraIcons.Sort, contentDescription = stringResource(if (onSlideshow == null) R.string.library_sort else R.string.library_view_actions))
         }
         StudioDropdown(expanded = open, onDismissRequest = { open = false }) {
             val tick: @Composable (Boolean) -> Unit = { on ->
