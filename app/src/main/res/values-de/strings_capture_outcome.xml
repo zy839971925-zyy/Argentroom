@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_rejected_geometry">RAW-Bildausschnitt oder Brennweite nicht bestätigt · Original behalten, kein JPEG entwickelt</string>
+    <string name="capture_rejected_memory">RAW-Dekodierung: Speicherlimit erreicht · Original behalten, kein JPEG entwickelt</string>
+    <string name="capture_rejected_decoder">RAW-Dekodierung nicht abgeschlossen · Original behalten, kein JPEG entwickelt</string>
+    <string name="capture_requested_title">Aufgezeichnete Aufnahmeanforderung</string>
+    <string name="capture_requested_disclosure">Für dieses Original liegt kein überprüfter Entwicklungsbeleg vor. Gezeigt werden Aufnahmeanforderung und Archivdateityp, nicht der tatsächlich verwendete Sensor, dekodierte Maße oder ein Entwicklungsnachweis.</string>
+    <string name="capture_requested_file_kind">Dateityp des archivierten Originals</string>
+</resources>

@@ -921,7 +921,7 @@ private fun SpCameraContent(
                     !target.sameShot(current)||current?.original!=source) return@launch
                 galleryReview = CameraGalleryReview(source, shot?.name ?: source.lastPathSegment.orEmpty(),
                     shot?.developed ?: shot?.captureProof ?: shot?.latent,
-                    if (available) R.string.camera_gallery_original_kept else R.string.camera_drive_temp_unavailable,
+                    shot.retainedReviewMessage(available),
                     allowEdit = available)
             } finally { checking = false }
         }

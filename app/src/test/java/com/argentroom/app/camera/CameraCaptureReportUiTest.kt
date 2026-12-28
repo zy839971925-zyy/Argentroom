@@ -191,4 +191,80 @@ class CameraCaptureReportUiTest {
         text(R.string.spcam_back).assertHasClickAction().performClick()
         compose.onNode(isDialog()).assertDoesNotExist()
     }
+
+    @Test fun rejectedRawWithImageAndNoImageExplainsSameActualReasonAtLargeText(){
+        RuntimeEnvironment.setFontScale(2f)
+        val sample=Bitmap.createBitmap(122,164,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.DKGRAY)}
+        val source=Uri.parse("content://capture/original.dng")
+        val shot=SpCameraShot(9L,source,"original.dng","Velvia 100",SpShotPhase.FAILED,sample.asImageBitmap(),
+            null,null,failed=true,retainOnlyRaw=true,rawRejection=CaptureRawRejection.GEOMETRY)
+        val state=mutableStateOf(shot)
+        val opened=mutableStateOf(false)
+        var editorSource:Uri?=null
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalSpReduceMotion provides true,LocalDensity provides Density(1f,2f)){
+                    Box(Modifier.fillMaxSize()){
+                        val current=state.value
+                        if(current.latent!=null)CameraLightbox(current,true,onClose={},onEditOriginal={})
+                        else if(!opened.value)CameraGalleryReviewDialog(CameraGalleryReview(current.original,
+                            current.name,null,current.retainedReviewMessage(true),allowEdit=true),
+                            onClose={opened.value=true},onEdit={editorSource=it;opened.value=true})
+                    }
+                }
+            }
+        }
+        text(R.string.capture_rejected_geometry).assertIsDisplayed()
+        text(R.string.capture_evidence_title).assertDoesNotExist()
+        text(R.string.capture_evidence_geometry).assertDoesNotExist() // not legacy JPEG fallback
+        if(System.getenv("ARGENTROOM_CAPTURE_EVIDENCE_PROOFS")=="1"){
+            val image=compose.onRoot().captureToImage().asAndroidBitmap()
+            File("build/reports/capture-evidence").also{it.mkdirs()}.resolve("rejected-raw-lightbox-large.png").outputStream().use{
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        compose.runOnIdle{state.value=shot.copy(latent=null,rawRejection=CaptureRawRejection.MEMORY)}
+        text(R.string.capture_rejected_geometry).assertDoesNotExist()
+        text(R.string.capture_rejected_memory).performScrollTo().assertIsDisplayed()
+        if(System.getenv("ARGENTROOM_CAPTURE_EVIDENCE_PROOFS")=="1"){
+            val image=compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+            File("build/reports/capture-evidence").also{it.mkdirs()}.resolve("rejected-no-image-large.png").outputStream().use{
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        text(R.string.camera_proof_edit).performScrollTo().assertHasClickAction().performClick()
+        compose.runOnIdle{assertEquals(source,editorSource)}
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test fun archivedRequestUsesRequestedMaximumButNeverInventsStillGeometryOrPrintAtLargeText(){
+        RuntimeEnvironment.setFontScale(2f)
+        val request=CameraRequestedCapture(report().choice!!.copy(plan=CapturePlanRoute.MAX_NATIVE),
+            CameraPixelLimit.MAX,CaptureActualInput.JPEG)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalSpReduceMotion provides true,LocalDensity provides Density(1f,2f)){
+                    com.argentroom.app.library.PhotoInfoContent(
+                        com.argentroom.app.library.PhotoInfo(emptyMap(),null,false,captureRequest=request))
+                }
+            }
+        }
+        text(R.string.capture_requested_title).performScrollTo().assertIsDisplayed()
+        text(R.string.capture_requested_disclosure).performScrollTo().assertIsDisplayed()
+        text(R.string.capture_evidence_requested_max).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(res.getString(R.string.capture_evidence_requested_max)) and
+            hasText("8192 × 6144 (50.3 MP)")).assertIsDisplayed()
+        text(R.string.capture_requested_file_kind).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(res.getString(R.string.capture_requested_file_kind)) and hasText("JPEG")).assertIsDisplayed()
+        text(R.string.capture_evidence_actual_input).assertDoesNotExist()
+        text(R.string.capture_evidence_native_camera).assertDoesNotExist()
+        text(R.string.capture_evidence_decoded).assertDoesNotExist()
+        text(R.string.capture_evidence_encoded).assertDoesNotExist()
+        if(System.getenv("ARGENTROOM_CAPTURE_EVIDENCE_PROOFS")=="1"){
+            val image=compose.onRoot().captureToImage().asAndroidBitmap()
+            File("build/reports/capture-evidence").also{it.mkdirs()}.resolve("archived-request-not-actual-large.png").outputStream().use{
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+    }
 }

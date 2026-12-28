@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_rejected_geometry">RAW 화각 또는 초점 거리 미확인 · 원본 보존, JPEG 미현상</string>
+    <string name="capture_rejected_memory">RAW 디코딩 메모리 부족 또는 한도 초과 · 원본 보존, JPEG 미현상</string>
+    <string name="capture_rejected_decoder">RAW 디코딩 미완료 · 원본 보존, JPEG 미현상</string>
+    <string name="capture_requested_title">기록된 촬영 요청</string>
+    <string name="capture_requested_disclosure">이 원본에는 검증된 현상 완료 기록이 없습니다. 촬영 요청과 보관된 파일 형식만 표시하며, 실제 센서나 디코딩 크기 또는 결과 이미지의 증거가 아닙니다.</string>
+    <string name="capture_requested_file_kind">보관된 원본 파일 형식</string>
+</resources>

@@ -134,6 +134,44 @@ internal data class CameraNativeEvidence(
 internal enum class CaptureActualInput{DNG,JPEG}
 internal enum class CaptureFallback{NONE,RAW_PAIR_UNAVAILABLE,RAW_GEOMETRY,RAW_MEMORY,RAW_DECODE}
 
+/** An observed RAW rejection is NOT a JPEG fallback. Only the original
+ * attempt may report its own typed decode failure, and an unprinted
+ * request after process death cannot reconstruct this transient cause. */
+internal enum class CaptureRawRejection(val legacyFallback:CaptureFallback){
+    GEOMETRY(CaptureFallback.RAW_GEOMETRY),
+    MEMORY(CaptureFallback.RAW_MEMORY),
+    DECODE(CaptureFallback.RAW_DECODE);
+    companion object{
+        fun from(cause:Throwable):CaptureRawRejection=when(cause){
+            is CameraRawFramingMismatch->GEOMETRY
+            is OutOfMemoryError->MEMORY
+            is com.argentroom.libraw.RawDecodeException->
+                if(cause.status==com.argentroom.libraw.DecodeStatus.NO_MEMORY)MEMORY else DECODE
+            else->DECODE
+        }
+    }
+}
+
+/** Read-only request facts, not proof that a print was published or a
+ * particular sensor was actually used. Reuse the exact existing retained
+ * shutter identity; no new receipt, decode, thumbnail, or file hash. */
+internal data class CameraRequestedCapture(
+    val choice:CameraShutterEvidence,
+    val pixelLimit:CameraPixelLimit,
+    val archivedFileKind:CaptureActualInput,
+){
+    companion object{
+        fun read(context:android.content.Context,original:android.net.Uri):CameraRequestedCapture?{
+            val request=SpCameraStorage.retainedShutter(context,original)?:return null
+            val settings=request.shotSettings?:return null
+            val choice=settings.shutterEvidence?:return null
+            return CameraRequestedCapture(choice,settings.pixelLimit,
+                if(SpCameraStorage.isDng(context,original))CaptureActualInput.DNG else CaptureActualInput.JPEG)
+        }
+    }
+}
+
+
 internal data class CaptureDecodedGeometry(val decoded:CaptureExtent,val linearCrop:CaptureExtent){
     init{require(linearCrop.width<=decoded.width&&linearCrop.height<=decoded.height)}
 }

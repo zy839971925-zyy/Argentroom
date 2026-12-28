@@ -55,16 +55,9 @@ internal fun CaptureFallback.label():Int?=when(this){
 }
 
 @Composable
-internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface:Boolean=false){
-    val primary=if(cameraSurface)SpStyle.primary else MaterialTheme.colorScheme.onSurface
-    val secondary=if(cameraSurface)SpStyle.secondaryText else MaterialTheme.colorScheme.onSurfaceVariant
-    val accent=if(cameraSurface)SpStyle.accent else MaterialTheme.colorScheme.primary
-    val well=if(cameraSurface)SpStyle.well else MaterialTheme.colorScheme.surfaceContainerHigh
-    val input=if(report.input==CaptureActualInput.DNG)"DNG" else "JPEG"
-    val choice=report.choice
+private fun shutterRequestRows(choice:CameraShutterEvidence?):List<Pair<String,String>>{
     val rows=mutableListOf<Pair<String,String>>()
     fun add(label:String,value:String?){if(!value.isNullOrBlank())rows+=label to value}
-    add(stringResource(R.string.capture_evidence_actual_input),input)
     choice?.let{
         add(stringResource(R.string.capture_evidence_shutter_mode),when{
             it.quickJpeg->stringResource(R.string.capture_evidence_quick)
@@ -84,6 +77,56 @@ internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface
             add(stringResource(R.string.capture_evidence_requested_ev),"${formatEv(exposure.ev.toFloat())} EV")
         }
     }
+    return rows
+}
+
+internal fun CaptureRawRejection.retainedLabel():Int=when(this){
+    CaptureRawRejection.GEOMETRY->R.string.capture_rejected_geometry
+    CaptureRawRejection.MEMORY->R.string.capture_rejected_memory
+    CaptureRawRejection.DECODE->R.string.capture_rejected_decoder
+}
+
+/** This file's immutable request only. Never fabricate actual geometry,
+ * source decode, hardware exposure, or successful publication. */
+@Composable
+internal fun CameraRequestedCaptureContent(request:CameraRequestedCapture){
+    val colors=MaterialTheme.colorScheme
+    val input=if(request.archivedFileKind==CaptureActualInput.DNG)"DNG" else "JPEG"
+    val rows=shutterRequestRows(request.choice)+listOf(
+        stringResource(R.string.capture_requested_file_kind) to input,
+        stringResource(R.string.capture_evidence_cap) to
+            (request.pixelLimit.pixels?.let{"≤ ${it/1_000_000} MP"}
+                ?:stringResource(R.string.capture_evidence_no_cap))
+    )
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(stringResource(R.string.capture_requested_title),color=colors.onSurface,
+            style=MaterialTheme.typography.titleMedium,modifier=Modifier.semantics{heading()})
+        Text(stringResource(R.string.capture_requested_disclosure),color=colors.onSurfaceVariant,
+            style=MaterialTheme.typography.bodyMedium)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceContainerHigh).padding(horizontal=12.dp,vertical=4.dp)){
+            rows.forEach{(label,value)->
+                Column(Modifier.fillMaxWidth().padding(vertical=7.dp).semantics(mergeDescendants=true){}){
+                    Text(label,color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelMedium)
+                    Text(value,color=colors.onSurface,style=MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface:Boolean=false){
+    val primary=if(cameraSurface)SpStyle.primary else MaterialTheme.colorScheme.onSurface
+    val secondary=if(cameraSurface)SpStyle.secondaryText else MaterialTheme.colorScheme.onSurfaceVariant
+    val accent=if(cameraSurface)SpStyle.accent else MaterialTheme.colorScheme.primary
+    val well=if(cameraSurface)SpStyle.well else MaterialTheme.colorScheme.surfaceContainerHigh
+    val input=if(report.input==CaptureActualInput.DNG)"DNG" else "JPEG"
+    val choice=report.choice
+    val rows=mutableListOf<Pair<String,String>>()
+    fun add(label:String,value:String?){if(!value.isNullOrBlank())rows+=label to value}
+    add(stringResource(R.string.capture_evidence_actual_input),input)
+    rows+=shutterRequestRows(choice)
     report.nativeCapture?.let{native->
         add(stringResource(R.string.capture_evidence_native_camera),
             if(native.physicalId!=null)"${native.cameraId} / ${native.physicalId}" else native.cameraId)

@@ -174,6 +174,8 @@ internal data class SpCameraShot(
     /** Source and initial recipe are already durable; the encoded print
      * can still be publishing. This is not a claim the public row exists. */
     val editorReady:Boolean=false,
+    /** Actual decode rejection, only for this unprinted, retained RAW. */
+    val rawRejection:CaptureRawRejection?=null,
 )
 
 /** One immutable choice of stock, paper and defaults for both the print and its sidecar.
@@ -943,23 +945,18 @@ internal object SpCameraDevelop {
             val rawOutcome = develop(source) {
                 decodeFailure = it
             }
-            if (rawOutcome is ExportTerminalOutcome.Failure && decodeFailure != null && !p.dedicatedRawOnly) {
+            if (rawOutcome is ExportTerminalOutcome.Failure && decodeFailure != null) {
                 // Do NOT delete the DNG: decode failure can be OOM or memory-budget refusal
-                // rather than file corruption. Keep the DNG privately as a backup while
-                // binding this developed print's original/recipe/ledger to the JPEG.
-                fallback=when(val failed=decodeFailure){
-                    is CameraRawFramingMismatch->CaptureFallback.RAW_GEOMETRY
-                    is OutOfMemoryError->CaptureFallback.RAW_MEMORY
-                    is com.argentroom.libraw.RawDecodeException->if(failed.status==com.argentroom.libraw.DecodeStatus.NO_MEMORY)
-                        CaptureFallback.RAW_MEMORY else CaptureFallback.RAW_DECODE
-                    else->CaptureFallback.RAW_DECODE
-                }
+                // rather than file corruption. The exact typed reason is useful even for
+                // dedicated sensor captures that have no companion JPEG at all.
+                val rejection=CaptureRawRejection.from(requireNotNull(decodeFailure))
+                fallback=rejection.legacyFallback
                 p.preserveBackupDng = true
-                if (shotSettings.requiresRawOriginal()) {
+                if (shotSettings.requiresRawOriginal(p.dedicatedRawOnly)) {
                     // New RAW shutters never publish a vendor JPEG without
                     // consent. The genuine DNG remains the editable original.
-                    Diag.w("camera RAW rejected (${decodeFailure.javaClass.simpleName}); both originals kept, no JPEG print")
-                    setShot(p.id) { it.copy(retainOnlyRaw=true) }
+                    Diag.w("camera RAW rejected (${decodeFailure.javaClass.simpleName}); original preserved, no JPEG print")
+                    setShot(p.id) { it.copy(retainOnlyRaw=true,rawRejection=rejection) }
                     rawOutcome
                 } else {
                     // Old queue journals predate explicit source selection;

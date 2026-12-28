@@ -68,11 +68,22 @@ internal fun SpCameraShot.reviewStatus(): Int = when (phase) {
     }
     SpShotPhase.FAILED -> when {
         rawUnavailable -> R.string.camera_raw_companion_kept
+        rawRejection!=null -> rawRejection.retainedLabel()
         retainOnlyRaw -> R.string.camera_proof_raw_retained
         else -> R.string.camera_proof_failed
     }
     SpShotPhase.APP_ONLY -> if (failed) R.string.camera_proof_partial else R.string.camera_proof_private
     SpShotPhase.RETAIN_FAILED -> R.string.studio_camera_original_failed
+}
+
+/** A no-bitmap review still shows the actual terminal outcome, not a
+ * generic "kept" that hides this shot's decode rejection. */
+internal fun SpCameraShot?.retainedReviewMessage(available:Boolean):Int=when{
+    !available->R.string.camera_drive_temp_unavailable
+    this==null->R.string.camera_gallery_original_kept
+    phase==SpShotPhase.FAILED||phase==SpShotPhase.RETAIN_FAILED||
+        (phase==SpShotPhase.DONE||phase==SpShotPhase.APP_ONLY)&&failed->reviewStatus()
+    else->R.string.camera_gallery_original_kept
 }
 
 /**
@@ -203,7 +214,7 @@ internal fun CameraLightbox(
                     .padding(horizontal = 4.dp, vertical = 5.dp),
                 style = SpDesign.label, textAlign = TextAlign.Center,
                 color = if (shot.failed || shot.phase == SpShotPhase.FAILED) SpStyle.accent else SpStyle.primary.copy(.82f),
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                maxLines = if(shot.rawRejection!=null)4 else 2, overflow = TextOverflow.Ellipsis,
             )
             if(shot.captureReport!=null){
                 Box(Modifier.fillMaxWidth().heightIn(min=SpDesign.hitSize).clip(RoundedCornerShape(12.dp))

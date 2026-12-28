@@ -98,6 +98,7 @@ internal class RollNotices(seed: List<SpCameraShot>) {
                 shot.phase == SpShotPhase.RETAIN_FAILED -> 4 to R.string.studio_camera_original_failed
                 shot.phase == SpShotPhase.FAILED && shot.meterUnavailable -> 3 to R.string.camera_spot_unreliable
                 shot.phase == SpShotPhase.FAILED && shot.rawUnavailable -> 3 to R.string.camera_raw_companion_kept
+                shot.phase == SpShotPhase.FAILED && shot.rawRejection!=null -> 3 to shot.rawRejection.retainedLabel()
                 shot.phase == SpShotPhase.FAILED && shot.retainOnlyRaw -> 3 to R.string.camera_proof_raw_retained
                 shot.phase == SpShotPhase.FAILED -> 3 to R.string.spcam_develop_failed
                 shot.failed -> 2 to R.string.studio_camera_recipe_failed

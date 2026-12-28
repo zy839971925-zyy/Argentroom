@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_rejected_geometry">RAW framing or focal evidence did not match · original kept, no JPEG developed</string>
+    <string name="capture_rejected_memory">RAW decode ran out of memory or was refused · original kept, no JPEG developed</string>
+    <string name="capture_rejected_decoder">RAW decode did not complete · original kept, no JPEG developed</string>
+    <string name="capture_requested_title">Recorded capture request</string>
+    <string name="capture_requested_disclosure">No verified completed-development receipt is available for this original. These are the shutter request and archive file type, not the actual sensor, decoded dimensions, or proof of a print.</string>
+    <string name="capture_requested_file_kind">Archived original file type</string>
+</resources>

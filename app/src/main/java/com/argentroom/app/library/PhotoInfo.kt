@@ -54,6 +54,7 @@ internal data class PhotoInfo(
     val sizeBytes: Long?,
     val hasLocation: Boolean,
     val captureReport:com.argentroom.app.camera.CameraCaptureReport?=null,
+    val captureRequest:com.argentroom.app.camera.CameraRequestedCapture?=null,
 )
 
 internal object PhotoInfoFormat {
@@ -205,6 +206,7 @@ internal fun readPhotoInfo(
     ).let{info->
         val report=if(isCurrent()&&com.argentroom.app.camera.SpCameraStorage.isRetainedOriginal(context,uri))
             com.argentroom.app.camera.CameraPrintLedger(context).latestCaptureReportForOriginal(uri,isCurrent)else null
-        info.copy(captureReport=report)
+        val request=if(report==null&&isCurrent()) com.argentroom.app.camera.CameraRequestedCapture.read(context,uri) else null
+        info.copy(captureReport=report.takeIf{isCurrent()},captureRequest=request.takeIf{isCurrent()})
     }
 }

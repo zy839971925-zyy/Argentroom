@@ -129,9 +129,12 @@ internal fun PhotoInfoContent(info: PhotoInfo) {
                 }
             }
         }
-        info.captureReport?.let{
+        val report=info.captureReport
+        val request=info.captureRequest
+        if(report!=null||request!=null){
             androidx.compose.foundation.layout.Spacer(Modifier.padding(top=20.dp))
-            com.argentroom.app.camera.CameraCaptureReportContent(it)
+            if(report!=null) com.argentroom.app.camera.CameraCaptureReportContent(report)
+            else if(request!=null) com.argentroom.app.camera.CameraRequestedCaptureContent(request)
         }
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_rejected_geometry">RAW 取景或焦距未获验证 · 保留原片，未显影 JPEG</string>
+    <string name="capture_rejected_memory">RAW 解码内存不足或超限 · 保留原片，未显影 JPEG</string>
+    <string name="capture_rejected_decoder">RAW 解码未完成 · 保留原片，未显影 JPEG</string>
+    <string name="capture_requested_title">拍摄请求记录</string>
+    <string name="capture_requested_disclosure">此原片没有可核实的完整显影凭据。以下仅为拍摄请求和归档文件类型，不能证明实际传感器、解码尺寸或成片。</string>
+    <string name="capture_requested_file_kind">归档原片文件类型</string>
+</resources>

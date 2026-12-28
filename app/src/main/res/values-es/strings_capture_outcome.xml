@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_rejected_geometry">Encuadre o focal RAW sin verificar · original conservado, sin revelar JPEG</string>
+    <string name="capture_rejected_memory">Memoria insuficiente o límite en la decodificación RAW · original conservado, sin revelar JPEG</string>
+    <string name="capture_rejected_decoder">Decodificación RAW incompleta · original conservado, sin revelar JPEG</string>
+    <string name="capture_requested_title">Solicitud de captura registrada</string>
+    <string name="capture_requested_disclosure">No hay un comprobante de revelado completo verificado para este original. Se muestran la solicitud de captura y el tipo de archivo archivado, no el sensor real, las dimensiones decodificadas ni la prueba de una imagen revelada.</string>
+    <string name="capture_requested_file_kind">Tipo de archivo original archivado</string>
+</resources>
