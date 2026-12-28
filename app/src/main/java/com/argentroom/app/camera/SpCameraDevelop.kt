@@ -1175,7 +1175,9 @@ internal fun applyCameraFilmFormat(state: ParamsState, aspect: Float?, square: B
     // in the editable camera recipe, never alter the sensor DNG or crop a JPEG twice.
     val extent = framing.extent(a, square)
     state.crop = framing.zoom > 1f || (square && minOf(a, 1f / a) < 1f)
-    if (state.crop) {
+    if (state.crop || square) {
+        // An explicit square at an already-square source is a full gate.
+        // Do not retain the previous non-square frame's dormant extent.
         state.cropCenter = .5f to .5f
         state.cropSize = extent
     }
@@ -1193,7 +1195,7 @@ private fun SpCameraCaptureFiles.currentSource(raw:Boolean):File? =
 internal fun applyPrivateRawFrame(state:ParamsState,recovered:PrivateRawFrame,fallbackAspect:Float?,square:Boolean){
     val aspect=recovered.actualAspect?:fallbackAspect
     applyCameraFilmFormat(state,aspect,square&&recovered.actualAspect!=null,recovered.framing)
-    if(!state.crop){
+    if(!state.crop&&!(square&&recovered.actualAspect!=null)){
         // Same inactive sentinel as the existing Clear crop action.
         state.cropCenter=.5f to .5f
         state.cropSize=.1f to .1f

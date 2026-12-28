@@ -157,4 +157,13 @@ class CameraPrivateRecipeRecoveryTest {
         applyPrivateRawFrame(state,valid,null,true)
         assertTrue(state.crop);assertEquals(.75f to .75f,state.cropSize)
     }
+    @Test fun explicitSquareAlreadySquarePrivateSourceKeepsFullGate(){
+        val state=ParamsState()
+        applyCameraFilmFormat(state,4f/3f,true,CameraRawFraming(2f,listOf(4032 to 3024)))
+        assertTrue(state.crop)
+        applyPrivateRawFrame(state,PrivateRawFrame(1f,CameraRawFraming()),null,true)
+        assertFalse(state.crop)
+        assertEquals(1f to 1f,state.cropSize)
+        assertEquals(.5f to .5f,state.cropCenter)
+    }
 }
