@@ -35,7 +35,11 @@ private fun CameraShotSettings.journalRawIntent():String = shutterEvidence?.let 
 } ?: "legacy"
 
 /** A capture is staged until its selected original is kept for the editor. */
-internal class SpCameraCaptureFiles(private val directory: File, private val stem: String) {
+internal class SpCameraCaptureFiles(
+    private val directory:File,private val stem:String,
+    private val originalPromotion:CameraOriginalPromotion=CameraOriginalPromotion(cameraOriginalIo()),
+) {
+    private val retentionGate get()=retentionGates[(File(directory,stem).absolutePath.hashCode() and Int.MAX_VALUE)%retentionGates.size]
     data class Request(
         val film: String, val metering: String, val exposureEv: Float, val useDng: Boolean,
         val appOnly: Boolean = false,
@@ -216,14 +220,15 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     fun original(useDng: Boolean): File = File(directory, if (useDng) dng.name else jpeg.name)
 
-    fun keepOriginal(useDng: Boolean, retainBackupDng: Boolean = false): File {
-        // A process can die between the rename and journal removal. Prefer the existing final
-        // original in that case rather than overwriting it.
+    fun keepOriginal(useDng: Boolean, retainBackupDng: Boolean = false): File = synchronized(retentionGate) {
+        // A process can die after publishing an archive name but before
+        // removing the staging link or journal. The same inode can recover;
+        // a different same-named original must never be substituted.
         if (deferDngCleanup) {
             check(!useDng)
             val photo = retainCompleted(false) ?: throw IOException("camera JPEG missing")
             clearJournal()
-            return photo
+            return@synchronized photo
         }
         val destination = retainCompleted(useDng) ?: retainCompleted(!useDng)
             ?: throw IOException("camera original missing")
@@ -236,19 +241,17 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             retainCompleted(destination == original(false))
         }
         if (retainBackupDng) clearJournal() else discard()
-        return destination
+        destination
     }
 
     // A callback owns only its own file. Its sibling may still be open in CameraX.
-    fun retainCompleted(raw: Boolean): File? {
-        val file = original(raw)
-        if (file.isFile && file.length() > 0L) return file
-        val source = if (raw) dng else jpeg
-        if (!source.isFile || source.length() <= 0L) return null
-        java.io.RandomAccessFile(source, "rw").use { it.fd.sync() }
-        move(source, file)
-        SpCaptureShotExif.retain(directory, file, jpeg)
-        return file
+    fun retainCompleted(raw: Boolean): File? = synchronized(retentionGate) {
+        val file=original(raw)
+        val source=if(raw)dng else jpeg
+        val hadStage=source.isFile
+        val retained=originalPromotion.retain(source,file)?:return@synchronized null
+        if(hadStage)SpCaptureShotExif.retain(directory,retained,jpeg)
+        retained
     }
 
     fun retainDngOnly(): File = retainCompleted(true) ?: throw IOException("camera DNG missing")
@@ -259,14 +262,18 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     /** No successful decode to prefer. Keep BOTH candidates privately. A
      * partial DNG cannot displace the processed shot or authorize publication. */
-    fun retainAvailablePrivate(preferRaw: Boolean = false): File? {
+    fun retainAvailablePrivate(preferRaw: Boolean = false): File? = synchronized(retentionGate) {
         val raw = retainCompleted(true)
         val photo = retainCompleted(false)
         clearJournal()
-        return if (preferRaw) raw ?: photo else photo ?: raw
+        if (preferRaw) raw ?: photo else photo ?: raw
     }
 
-    fun discard() {
+    fun discard() = synchronized(retentionGate) {
+        // Even a later callback/cleanup must not erase contradictory source
+        // bytes merely because a same-named retained original already exists.
+        originalPromotion.requireDiscardSafe(jpeg,original(false))
+        originalPromotion.requireDiscardSafe(dng,original(true))
         for (file in staged) file.delete()
         discardUncapturedShutter()
     }
@@ -278,6 +285,10 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
     companion object {
         private const val STAGING = "staging"
         private const val JOURNAL_VERSION = 5
+        // Bounded locks shared by all reopened capture handles. The filename
+        // allocator and closed callback owners never share an active writer.
+        private val retentionGates=Array(64){Any()}
+
 
         /** Private originals only. Never expose a journal, an in-flight capture or a zero-byte file. */
         fun retainedOriginals(directory: File, prefix: String,checkpoint:()->Unit={}): List<File> {
