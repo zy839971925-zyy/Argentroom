@@ -1,5 +1,7 @@
 # ARM64 release preparation and retry
 
+> Historical reusable full-qualification workflow. The current official version-specific distribution contract is the [release checklist](RELEASE_CHECKLIST.md). Do not dispatch the generic older workflow as a new version release or reuse its old tag/asset layout without an exact reviewed binding.
+
 The release UI has two phases. Both phases must use the official repository's
 reviewed `main` at the **same exact commit** and version. This design keeps
 reusable evidence outside normal PR/build caches.

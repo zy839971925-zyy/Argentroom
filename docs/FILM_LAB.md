@@ -211,10 +211,17 @@ is listed as a separate material.
 
 In either editor, open the film or print curves and expand **Model source**.
 For example, 800T identifies its Spektrafilm/Silverphase lineage and
-VISION3 500T model reference. This does not assert a manufacturer
-relationship. The community LC look is applied after scanning; its
-film link deliberately shows the underlying material, not a fictitious
-LC emulsion.
+VISION3 500T model reference. This is an ungraded derived model (`U`):
+the parent spectral and characteristic curves and neutral print filters stay
+unchanged; the model changes the backing/reflection behaviour. It does not
+assert that all measured properties of the two processed films are equal,
+or a manufacturer relationship between this app and any film maker.
+[CineStill's product/processing FAQ](https://cinestillfilm.com/collections/for-beginners-gift-guide/products/800tungsten-c41-36exp-35mm-high-speed-color-negative-135) and
+[exposure-index guidance](https://help.cinestillfilm.com/hc/en-us/articles/360028874632-How-do-I-rate-CineStill-800Tungsten) distinguish C-41 and ECN-2
+contrast/density and effective EI. No independently measured 800T C-41
+sensitometric curve is present here. The community LC look is applied after
+scanning; its film link deliberately shows the underlying material, not a
+fictitious LC emulsion.
 
 B, C and D describe **how the model was built**, not how attractive it is
 or how a particular photo will reproduce. Imported U records are ungraded

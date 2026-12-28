@@ -175,7 +175,7 @@
       "area": "android-extensions",
       "upstream": "—",
       "status": "extension",
-      "evidence": "CineStill 800T (`cinestill_800t`) expands Silverphase v1.2.5's product alias of the refit `kodak_vision3_500t`. No independent spectral data: use=still, antihalation=no (back reflection), target_print=kodak_2383 inherited from 500T. The profile copies 500T's neutral packs. See tools/upstream/derive_profiles.py --check, DerivedProfilesTest and tests/test_profile_catalog.py."
+      "evidence": "CineStill 800T (`cinestill_800t`) expands Silverphase v1.2.5's product alias of the refit `kodak_vision3_500t`. No independent spectral data: use=still, antihalation=no (back reflection), target_print=kodak_2383 inherited from 500T. The profile copies 500T's neutral packs and sensitometry; no independent 800T C-41 response has been measured in this model (C-41 and ECN-2 processing differ in density/contrast; see docs/FILM_LAB.md). See tools/upstream/derive_profiles.py --check, DerivedProfilesTest and tests/test_profile_catalog.py."
     },
     {
       "id": "ext-bw-stocks",

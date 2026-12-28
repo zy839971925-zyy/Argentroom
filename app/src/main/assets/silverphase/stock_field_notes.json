@@ -214,8 +214,8 @@
    "url": "https://125px.com/docs/film/fuji/sensia_400_datasheet.pdf"
   },
   "cine": {
-   "title": "CineStill · Film FAQ, 800Tungsten",
-   "url": "https://cinestillfilm.com/pages/frequently-asked-questions"
+   "title": "CineStill · 800Tungsten product and processing FAQ",
+   "url": "https://cinestillfilm.com/collections/for-beginners-gift-guide/products/800tungsten-c41-36exp-35mm-high-speed-color-negative-135"
   },
   "f200": {
    "title": "Fujifilm · FUJIFILM 200",
@@ -452,8 +452,8 @@
   "cinestill_800t": {
    "basis": "stock",
    "source": "cine",
-   "zh": "800T 把灯光型电影负片带进 C‑41 照片冲洗。缺少原来的防光晕背层时，极亮的点光源可能回染红边；不是整片加红。",
-   "en": "800T brought a tungsten cinema-derived negative to still-photo C‑41 processing. Without the original anti-halation backing, intense points of light can bloom red locally."
+   "zh": "800T 源自灯光型电影负片。无防晕背层时，过曝点光源周围易出现红晕；实片 C‑41 相较 ECN‑2 的密度与反差不同。本模型沿用 VISION3 500T 的色谱和感光曲线，另模拟背面反射，尚无独立的 800T C‑41 感光曲线标定。",
+   "en": "800T is a tungsten cinema-derived negative; without its anti-halation backing, intense point lights may glow red. C-41 and ECN-2 differ in density and contrast. This model inherits VISION3 500T spectral and characteristic curves with back-reflection; no independent 800T C-41 sensitometry is claimed."
   },
   "kodak_tri_x_400": {
    "basis": "stock",

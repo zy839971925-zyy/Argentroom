@@ -26,7 +26,7 @@ $$
 
 Wavelengths here are in nanometres. Filters and the adaptation window affect $W_c$. For fixed conditions, each grid point can hold three responses for interpolation in place of 81 spectral samples. Two actual spectra that produced identical RGB remain indistinguishable.
 
-**Why does the wall change?** Back reflection lets a bright area affect a nearby shadow. The 800T profile adapts Vision3 500T with different backing and halation settings. Headroom changes the highlight range available to the model. Recorded highlights can still glow at 0 EV. Set strength to zero for the control.
+**Why does the wall change?** Back reflection lets a bright area affect a nearby shadow. The 800T profile adapts Vision3 500T with different backing and halation settings; it retains the parent characteristic curves and is not an independently measured 800T C-41 response. Headroom estimates the highlight range available to the model; it does not recover missing sensor radiance. Recorded highlights can still glow at 0 EV. Set strength to zero for the control.
 
 **What happens during development?** Characteristic curves map exposure to density. A 3 × 3 DIR matrix models inhibition within and between layers. A change in strength can affect both leaves and shadows. In the AgX reference model, a Poisson population with mean $\mu$ and independent development probability $p$ gives a developed Poisson count with mean $\mu p$. Fast grain approximates density statistics. Keep film format and output dimensions fixed and compare fluctuations and texture scale on a uniform patch.
 
@@ -99,7 +99,7 @@ A direct buffer views native memory. A `DataLease` keeps the allocation alive. O
 
 Rendered 32F TIFF retains the look and selected ICC profile. Scene-linear input TIFF preserves decoded primaries, bypasses the look and carries no ICC tag. Supply the input colour space separately so the recipient can interpret those values correctly.
 
-[Publication](MAINTAINERS.md#storage-and-publication) · [Formats and metadata](exporting.md) · [HDR handoff](OUTPUT_HANDOFF.md)
+[Publication](MAINTAINERS.md#storage-and-publication) · [Formats and metadata](exporting.md) · [HDR handoff](OUTPUT_VERIFICATION.md)
 
 ## 08　Reproduce a result
 

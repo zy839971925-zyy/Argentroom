@@ -1,7 +1,7 @@
 # Argentroom · source of truth
 
-Start at the [photographer's guide](README.md) for the app or the [release handoff](../RELEASE_HANDOFF.md)
-for a source archive. This page describes this tree, not a claim that a build has shipped.
+Start at the [photographer's guide](README.md) for the app or the [release checklist](RELEASE_CHECKLIST.md)
+for the maintained distribution procedure. This page describes this tree, not a claim that a build has shipped.
 
 ## Where to check a claim
 
@@ -21,13 +21,13 @@ for a source archive. This page describes this tree, not a claim that a build ha
 
 | Component | Source setting |
 | :--- | :--- |
-| App | `1.4.6` / versionCode `45` · `com.argentroom.app` |
+| App | `2.0.0` / versionCode `49` · `com.argentroom.app` |
 | SDK | min 24, target 36, compile 37 |
 | Build tools | Android `36.0.0`, JDK 21, JVM target 17 |
 | Build system | AGP `9.5.0`, Kotlin `2.4.21`, Gradle `9.6.1` |
 | Native | NDK `28.2.13676358`, CMake `3.22.1` |
 | RAW | Patched LibRaw `0.22.2`. Upstream archive verified by SHA-256. |
-| Engine table | 58 cases per leg + 1 Linux-only GNU ld refusal probe (59 on CI), `-O2` and `-O3 -ffast-math -fno-finite-math-only`. Read the logs for conditional skips. |
+| Engine table | 62 cases per leg + 1 Linux-only GNU ld refusal probe (63 on Linux CI), `-O2` and `-O3 -ffast-math -fno-finite-math-only`. Read the logs for conditional skips. |
 | ABI | Optimized test build: `arm64-v8a`. Release candidate: `arm64-v8a`. API 35 smoke translates ARM64 on its x86_64 guest. |
 
 The Android build needs platforms 37.0 and 36, platform tools, the pinned native tools and a

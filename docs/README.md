@@ -25,12 +25,13 @@
 | 核查全宽裁剪是否复用曝光 | [Full-width crop](FULL_WIDTH_CROP.md) |
 | 核对上游和数据格式 | [Profile sources](UPSTREAM_PARITY.md) · [Mask schema](MASK_JSON_SCHEMA.md) |
 | 验证渲染和性能 | [Pipeline checks](ANDROID_PIPELINE_CHECKS.md) · [800T measurements](PERF_EDGE_EXPORT.md) · [裁剪](FULL_WIDTH_CROP.md) · [蒙版](MASK_ROWS.md) · [Device protocol](RELEASE_CHECKLIST.md#measure-a-phone) |
-| 构建签名包和发布 | [中文交接](../RELEASE_HANDOFF.md) · [Release checklist](RELEASE_CHECKLIST.md) · [GitHub Actions](../.github/workflows/README.md) |
+| 构建签名包和发布 | [发布流程](RELEASE_PREPARATION.md) · [Release checklist](RELEASE_CHECKLIST.md) · [GitHub Actions](../.github/workflows/README.md) |
 | 核查许可、署名、源码包 | [Licensing](LICENSING.md) · [Notices](../NOTICE.md) · [LibRaw](dependencies/LIBRAW.md) |
 
 [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md)
 
 ## 历史资料 · Archive
 
+- Historical development records (immutable public snapshots, not current release instructions): [1.4.5](https://github.com/zy839971925-zyy/Argentroom/blob/e676cb017f88639a4e84a575ba26bddfecd799b3/docs/PRODUCT_145_CAMERA_HANDOFF.md), [1.4.6](https://github.com/zy839971925-zyy/Argentroom/blob/e676cb017f88639a4e84a575ba26bddfecd799b3/docs/PRODUCT_146_STUDIO_HANDOFF.md), [old 1.3.10 procedure](https://github.com/zy839971925-zyy/Argentroom/blob/89edfddeeca7ec0d8362cb693882141b8ecf4e09/RELEASE_HANDOFF.md).
 - [R5](history/PERF_R5_REPORT.md) and [R6](history/PERF_R6_REPORT.md) record earlier host benchmarks.
 - The [upstream production plan](PRODUCTION_READINESS_PLAN.md) records the original project’s milestones.

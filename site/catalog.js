@@ -2,7 +2,7 @@
 // sRGB8: neutral, pine, leaf, emerald, yellow-green. Order: classic, balanced, studio, observer.
 const chartInput = '767676 2f653e 508b35 35a66e 95bd38';
 const materials = [
-  {"id":"cinestill_800t","name":"CineStill 800T","type":"彩色负片","print":"kodak_2383","speed":"ISO 800","description":"800T 把灯光型电影负片带进 C‑41 照片冲洗。缺少原来的防光晕背层时，极亮的点光源可能回染红边；不是整片加红。","chips":["727373 234f1e 647000 5c9769 ae9500","727373 244f1f 657017 5c976a aa9824","727373 254f20 656f17 5d976a a99823","727373 28501b 6c7216 619864 b09821"]},
+  {"id":"cinestill_800t","name":"CineStill 800T","type":"彩色负片","print":"kodak_2383","speed":"ISO 800","description":"800T 源自灯光型电影负片。无防晕背层时，过曝点光源周围易出现红晕；实片 C‑41 相较 ECN‑2 的密度与反差不同。本模型沿用 VISION3 500T 的色谱和感光曲线，另模拟背面反射，尚无独立的 800T C‑41 感光曲线标定。","chips":["727373 234f1e 647000 5c9769 ae9500","727373 244f1f 657017 5c976a aa9824","727373 254f20 656f17 5d976a a99823","727373 28501b 6c7216 619864 b09821"]},
   {"id":"fujifilm_c200","name":"Fujifilm C200","type":"彩色负片","print":"fujifilm_crystal_archive_typeii","speed":"ISO 200","description":"C200 是富士日光型家用彩负，原本面向冲印照片。目录把它与后来包装直接写 200 的产品分开，不假定配方相同。","chips":["737474 005d23 4a920b 00b178 bcbb00","737474 085a2e 509025 2dad7d babb31","737474 12592e 538f28 3cac7e babb33","737474 0a5a2c 5a9425 35ad76 bdbe30"]},
   {"id":"fujifilm_crystal_archive_typeii","name":"Fujifilm Crystal Archive Type II","type":"印材","description":"Crystal Archive Type II 让同一类卤化银相纸接纳模拟与数字印相机；这是最终纸面材料，不是扫描查找表。"},
   {"id":"fujifilm_neopan_acros_100_ii","name":"Fujifilm Neopan 100 Acros II","type":"黑白负片","print":"ilford_multigrade_iv_rc","speed":"ISO 100","description":"ACROS II 延续富士 ACROS 的黑白细颗粒路线；这是第二代材料，不能把旧 ACROS 的每份曲线都当作它的曲线。"},

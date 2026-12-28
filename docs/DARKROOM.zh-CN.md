@@ -99,7 +99,7 @@ flowchart TD
 
 要交给其他软件继续调整，区分两种 32F TIFF。渲染版带有胶片效果和所选 ICC 配置。场景线性输入版保留解码输入的原色定义，绕过胶片效果，且不嵌入 ICC。交接后者时，另附输入色彩空间，避免对方按默认 sRGB 解读。
 
-[内存与发布](MAINTAINERS.md#storage-and-publication) · [格式和元数据](exporting.md) · [HDR 交接](OUTPUT_HANDOFF.md)
+[内存与发布](MAINTAINERS.md#storage-and-publication) · [格式和元数据](exporting.md) · [HDR 交接](OUTPUT_VERIFICATION.md)
 
 ## 08　复测前先写下问题
 

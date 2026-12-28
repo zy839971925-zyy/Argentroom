@@ -6,8 +6,13 @@
 | [CI](ci.yml) | Manual | Host parity on two compiler settings, software Vulkan, offline contracts, JVM tests, Android 35 smoke. No publication. |
 | [Release](release.yml) | Manual on the official `main` branch | Default: unsigned preflight only. `sign_only` signs and verifies the exact candidate, then retains its public asset set as a short-lived Actions artifact; the owner can publish it through the authenticated GitHub CLI without a separate publication token. `publish` uses the protected in-workflow publisher. |
 
-See [the release handoff](../../RELEASE_HANDOFF.md) and [checklist](../../docs/RELEASE_CHECKLIST.md)
-for prerequisites. Never upload a test APK as a stable release. Never commit production signing files.
+The repository retains the generic full-qualification [Release](release.yml) workflow as a
+maintenance/reference route. Current official per-version distribution uses a separately
+reviewed exact-source version binding, the protected original production signer, and a
+single APK; see [release checklist](../../docs/RELEASE_CHECKLIST.md) and the
+[actual previous official run](https://github.com/zy839971925-zyy/Argentroom/actions/runs/52189431994).
+Never reuse an old version workflow for a new release. Never upload a test APK as a stable release. Never commit production signing files.
+Historical version-locked 1.4.6/1.4.7 research recipes are archived in their respective source revisions. Current native, camera and V2 research evidence workflows remain available, alongside the regular qualification and official release workflows.
 The Gradle wrapper, action commits and Android tool versions are pinned. Changes to those pins
 need review together with the [source checks](../../tools/ci/source_checks.sh).
 
@@ -28,11 +33,14 @@ need review together with the [source checks](../../tools/ci/source_checks.sh).
   from a different run or commit is never reusable.
 - The signing job never runs Gradle. It checks the production certificate, aligns the candidate
   and verifies the exact installed base APK against the signed artifact. The API 35 guest must advertise ARM64 and actually install/run the ARM64 build over the pinned previous official APK. A native-bridge run is a compatibility check, not a measurement of ARM64 phone performance.
-- Public Release assets are limited to the app APK, LibRaw source/relink bundle, two SPDX
-  documents and a checksum list. Do not put device logs, instrumentation, signing files or
-  debugging symbols in the public Release. Workflow artifacts in a public repository can also
-  be readable: generate evidence from synthetic data only. The `public-...` artifact is the exact public asset set for CLI publication; do not use the separate
-  internal `signed-release-...` artifact for a Release.
+- The current approved public Release asset inventory is one signed ARM64 APK;
+  necessary LibRaw corresponding source/relink, SPDX documents and checksum list
+  remain verified public compliance companions linked from an immutable
+  release-support commit. The older reusable workflow's own artifact inventory
+  is not a license to add files to a future Release. Workflow artifacts can
+  also be readable: use authorized public or synthetic test sources only.
+  Never publish test APKs, instrumentation, signing files, local device logs
+  or internal artifacts.
 
 ### GitHub direct-release channel
 

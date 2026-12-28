@@ -5,10 +5,12 @@ Argentroom for Android, GPLv3. Film modeling powered by spektrafilm.
 
 A derived stock carries no measured data of its own: its spectral arrays and curves are
 a byte-for-byte copy of a bundled base profile, and only a few
-``info`` tags change. The one case today is CineStill 800T, which is Kodak Vision3 500T
-(5219) with its rem-jet anti-halation backing removed and sold for still cameras. The
-missing backing is the stock's only physical difference, and argentroom already models
-it: ``info.antihalation = "no"`` selects the strongest halation preset upstream defines.
+``info`` tags change. The case today is a CineStill 800T interpretation derived from
+Kodak Vision3 500T (5219). Argentroom models the absent anti-halation backing via
+``info.antihalation = "no"``. This is not an independently measured CineStill C-41
+profile: the maker documents different density/contrast and effective exposure
+index when using C-41 rather than ECN-2. Those chemistry changes require their own
+sensitometry, not an undocumented adjustment to the parent film's arrays.
 The idea comes from the SpektraLab macOS port (alias profiles, GPLv3, by Hanze Qiu); this
 script builds it our way, as plain profile files the engine and app read unchanged.
 

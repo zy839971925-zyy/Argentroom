@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CURRENT_DOCS = (
     ROOT / "README.md",
     ROOT / "README.zh-CN.md",
-    ROOT / "RELEASE_HANDOFF.md",
+    ROOT / "docs" / "RELEASE_PREPARATION.md",
     ROOT / ".github" / "workflows" / "README.md",
     # Root-level docs a contributor lands on first. These were added later and
     # were never link-checked, so a dead relative link in CONTRIBUTING.md would

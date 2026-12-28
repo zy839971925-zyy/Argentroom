@@ -21,7 +21,7 @@
 ARGENTROOM_STUDIO_PROOFS=1 ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest --tests '*StudioComparisonTest' --rerun
 ```
 
-[返回工程交接与验证](PRODUCT_146_STUDIO_HANDOFF.md)
+[返回工程交接与验证](https://github.com/zy839971925-zyy/Argentroom/blob/e676cb017f88639a4e84a575ba26bddfecd799b3/docs/PRODUCT_146_STUDIO_HANDOFF.md)
 
 ## 读图记录
 

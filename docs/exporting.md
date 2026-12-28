@@ -46,7 +46,7 @@ and [check a saved file](../tools/baseline/README.md#check-a-saved-file) separat
 
 The gain map follows the chosen anti-halation backing. On 800T, **Follow film**
 uses a wider reflection than the generic **High** override, which is a different
-model. See [gain maps and location-safe sharing](OUTPUT_HANDOFF.md) for the
+model. See [gain maps and location-safe sharing](OUTPUT_VERIFICATION.md) for the
 approximation and repeatable checks.
 
 ### What the file keeps
