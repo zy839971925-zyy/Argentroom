@@ -86,9 +86,15 @@ internal class SpCameraCaptureFiles(
 
     // Set once on the callback lane, before handing the capture to the worker.
     // Only CameraX's DNG callback (or recovery in the next process) owns this file.
-    var deferDngCleanup = false
-        private set
-    fun deferDng() { deferDngCleanup = true }
+    private var deferDngCleanup = false
+    fun deferDng() = synchronized(retentionGate) { deferDngCleanup = true }
+
+    // With an early JPEG, the develop worker and the late CameraX callback
+    // finish in either order. Both need the original claim for ordinary
+    // promotion. A missing callback leaves it for next-process recovery.
+    // Access only under retentionGate.
+    private var deferredDngRetained = false
+    private var jpegJournalCleared = false
 
     fun prepare() {
         if (!staging.isDirectory && !staging.mkdirs() && !staging.isDirectory) {
@@ -305,6 +311,10 @@ internal class SpCameraCaptureFiles(
         val retained=(if(compatibility) originalPromotion.retainClaimedOrdinary(source,file)
             else originalPromotion.retain(source,file))?:return@synchronized null
         if(hadStage)SpCaptureShotExif.retain(directory,retained,jpeg)
+        if (raw && deferDngCleanup) {
+            deferredDngRetained = true
+            if (jpegJournalCleared) claim.delete()
+        }
         retained
     }
 
@@ -315,7 +325,9 @@ internal class SpCameraCaptureFiles(
     fun retainDngOnly(): File = retainCompleted(true) ?: throw IOException("camera DNG missing")
 
     private fun clearJournal() {
-        for (file in listOf(pending,running,temporary,claim)) file.delete()
+        for (file in listOf(pending,running,temporary)) file.delete()
+        jpegJournalCleared = true
+        if (!deferDngCleanup || deferredDngRetained) claim.delete()
     }
 
     /** No successful decode to prefer. Keep BOTH candidates privately. A

@@ -411,4 +411,19 @@ class SpCameraInspectionUiTest {
         assertEquals(R.string.spcam_develop_failed,
             pair.read(listOf(failed, other.copy(phase = SpShotPhase.DONE)), reviewedId = other.id))
     }
+
+    @Test fun experimentalFinderHasImmediateOrdinaryReturnActionWithoutASecondShutter(){
+        val app=org.robolectric.RuntimeEnvironment.getApplication()
+        var reset=0
+        compose.setContent{
+            com.argentroom.app.ui.SpektraTheme(dark=true,dynamicColor=false){
+                CameraStatus(SpDriveState(),0,null,null,null,0f,false,false,null,null,
+                    sourceLabel="RAW",onReturnOrdinary={reset++})
+            }
+        }
+        val ordinary=compose.onNodeWithText(app.getString(R.string.camera_compat_experiments_reset))
+        ordinary.assertIsDisplayed().assertHasClickAction().performClick()
+        compose.runOnIdle{org.junit.Assert.assertEquals(1,reset)}
+    }
+
 }

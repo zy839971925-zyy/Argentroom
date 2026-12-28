@@ -10,4 +10,11 @@
     <string name="camera_compat_restore">Não foi possível restaurar o zoom ou a exposição anterior. O visor atual está pronto.</string>
     <string name="camera_compat_meter_saved">Salvo com revelação de medição ponderada ao centro. A medição escolhida estava indisponível.</string>
     <string name="camera_compat_both_saved">JPEG salvo com medição ponderada ao centro; RAW e a medição escolhida estavam indisponíveis.</string>
+    <string name="camera_compat_experiments_title">Experimentos do sensor</string>
+    <string name="camera_compat_experiments_selection">Atual: %1$s</string>
+    <string name="camera_compat_experiments_body">Experimente outra leitura real do sensor somente ao escolher. A captura normal continua disponível; a saída máxima por si só não inicia o experimento.</string>
+    <string name="camera_compat_experiments_reset">Voltar à captura normal</string>
+    <string name="camera_compat_experiments_open">Expandido</string>
+    <string name="camera_compat_experiments_closed">Recolhido</string>
+    <string name="camera_compat_basic_label">JPEG · Conexão compatível</string>
 </resources>

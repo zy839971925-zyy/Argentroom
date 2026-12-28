@@ -181,6 +181,7 @@ internal fun CameraStatus(
     sensor: SensorExposure?, filmEv: Float, dragging: Boolean, hints: Boolean,
     onResetSensor: (() -> Unit)?, onResetFilm: (() -> Unit)?, reviewHint: Boolean = false,
     sourceLabel: String? = null,
+    onReturnOrdinary: (() -> Unit)? = null,
     lensControl: @Composable () -> Unit = {},
 ) {
     val percent = drive.processPercent
@@ -256,6 +257,13 @@ internal fun CameraStatus(
             }.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A user testing an optional sensor session can always return to
+        // ordinary capture without opening or scrolling through settings.
+        if(onReturnOrdinary!=null)TextButton(onClick=onReturnOrdinary,
+            modifier=Modifier.heightIn(min=SpDesign.hitSize)){
+            Text(stringResource(R.string.camera_compat_experiments_reset),color=SpStyle.accent,
+                style=SpDesign.label)
+        }
         lensControl()
         AnimatedContent(
             // Carry the old and new keys with their text. Percentages and zoom

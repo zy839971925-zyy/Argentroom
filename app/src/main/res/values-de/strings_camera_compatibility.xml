@@ -10,4 +10,11 @@
     <string name="camera_compat_restore">Vorheriger Zoom oder Belichtung konnte nicht wiederhergestellt werden. Der aktuelle Sucher ist bereit.</string>
     <string name="camera_compat_meter_saved">Mit mittenbetonter Entwicklung gespeichert. Die gewählte Messung war nicht verfügbar.</string>
     <string name="camera_compat_both_saved">JPEG mit mittenbetonter Entwicklung gespeichert; RAW und die gewählte Messung waren nicht verfügbar.</string>
+    <string name="camera_compat_experiments_title">Sensorexperimente</string>
+    <string name="camera_compat_experiments_selection">Aktuell: %1$s</string>
+    <string name="camera_compat_experiments_body">Andere echte Sensorauslesung nur auf Wunsch. Normale Aufnahme bleibt verfügbar; höchste Ausgabe allein startet kein Experiment.</string>
+    <string name="camera_compat_experiments_reset">Zur normalen Aufnahme</string>
+    <string name="camera_compat_experiments_open">Ausgeklappt</string>
+    <string name="camera_compat_experiments_closed">Eingeklappt</string>
+    <string name="camera_compat_basic_label">JPEG · Kompatible Verbindung</string>
 </resources>

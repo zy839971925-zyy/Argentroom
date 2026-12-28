@@ -10,4 +10,11 @@
     <string name="camera_compat_restore">이전 줌 또는 노출을 복원할 수 없습니다. 현재 뷰파인더에서 촬영할 수 있습니다.</string>
     <string name="camera_compat_meter_saved">선택한 측광을 사용할 수 없어 중앙 중점 측광으로 현상해 저장했습니다.</string>
     <string name="camera_compat_both_saved">RAW와 선택한 측광을 사용할 수 없어 JPEG를 중앙 중점 측광으로 현상해 저장했습니다.</string>
+    <string name="camera_compat_experiments_title">센서 실험</string>
+    <string name="camera_compat_experiments_selection">현재: %1$s</string>
+    <string name="camera_compat_experiments_body">직접 선택한 경우에만 실제 센서 읽기를 시도합니다. 일반 촬영은 계속 사용할 수 있으며 최대 출력만 선택해도 실험이 시작되지 않습니다.</string>
+    <string name="camera_compat_experiments_reset">일반 촬영으로 돌아가기</string>
+    <string name="camera_compat_experiments_open">펼침</string>
+    <string name="camera_compat_experiments_closed">접힘</string>
+    <string name="camera_compat_basic_label">JPEG · 호환 연결</string>
 </resources>

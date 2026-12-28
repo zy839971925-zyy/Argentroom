@@ -14,6 +14,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.argentroom.app.silverphase.spSwapTransition
 import com.argentroom.libraw.WhiteBalance
@@ -33,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -43,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +58,9 @@ import com.argentroom.app.R
 import com.argentroom.app.camera.maxraw.RawSize
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.SpReveal
+import com.argentroom.app.silverphase.spControlId
+import com.argentroom.app.ui.MaterialSymbols
 import com.argentroom.app.ui.EnhancedSlider
 import com.argentroom.app.ui.StudioButton
 import com.argentroom.app.ui.StudioQuietButton
@@ -96,6 +105,9 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     var nativeDraft by remember(nativeRawMode){mutableStateOf(nativeRawMode)}
     var freshDraft by remember(freshRawMode){mutableStateOf(freshRawMode)}
     var nightDraft by remember(nightRawMode){mutableStateOf(nightRawMode)}
+    var experimentsExpanded by remember(nativeRawMode,freshRawMode,nightRawMode,selectedMaxRaw) {
+        mutableStateOf(nativeRawMode||freshRawMode||nightRawMode||selectedMaxRaw!=null||nativeReadoutForced)
+    }
     val selectedReadout = if(nightDraft)null else maxReadoutDraft?.takeIf { it in maxRawChoices }
     val chooseNative = selectedReadout == null && nativeReadoutEnabled &&
         (nativeReadoutForced || nativeDraft || nightDraft)
@@ -104,6 +116,11 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     val effectiveAvailable = selectedReadout?.let { cameraCropPixels(it.width,it.height,rawCropFactor,squareCapture) }
         ?: nativeOffer?.estimatedPrintPixels ?: availablePixels
     val selectablePixels = nativeOffer?.limitChoicePixels ?: effectiveAvailable
+    val experimentChoices=onNativeRawModeChange!=null||onFreshRawModeChange!=null||onNightRawModeChange!=null||
+        (onMaxRawChange!=null&&(maxRawChoices.isNotEmpty()||separatelyAdvertisedRawPixels!=null))
+    val experimentalDraft=nativeDraft||freshDraft||nightDraft||selectedReadout!=null
+    fun clearMaxReadout(){maxReadoutDraft=null;sensorExplicit=true}
+    fun ordinaryDraft(){nativeDraft=false;freshDraft=false;nightDraft=false;clearMaxReadout()}
     val reduce = LocalSpReduceMotion.current
     var naming by rememberSaveable { mutableStateOf(false) }
     var setupName by rememberSaveable { mutableStateOf("") }
@@ -187,44 +204,6 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                     Text(stringResource(R.string.camera_independent_sensor_mode, it / 1_000_000),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (onMaxRawChange != null && maxRawChoices.isEmpty() && separatelyAdvertisedRawPixels != null) {
-                    Text(stringResource(if (maxRawUnavailableReason == "grouped_cfa")
-                        R.string.camera_max_raw_grouped else R.string.camera_max_raw_unavailable),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (onMaxRawChange != null && maxRawChoices.isNotEmpty()) {
-                    Text(stringResource(R.string.camera_max_raw_title), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.camera_compat_max_note), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (maxRawMixedChoices.isNotEmpty()) Text(stringResource(R.string.camera_max_raw_remosaic_note),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = selectedReadout == null, onClick = { maxReadoutDraft = null; sensorExplicit=true },
-                            label = { Text(stringResource(R.string.camera_max_raw_normal)) })
-                        for (choice in maxRawChoices) FilterChip(
-                            selected = selectedReadout == choice, onClick = { maxReadoutDraft = choice; sensorExplicit=true;nightDraft=false },
-                            label = { Text("${choice.width} × ${choice.height} · ${choice.pixels / 1_000_000} MP") },
-                        )
-                    }
-                }
-                if(onNativeRawModeChange!=null){
-                    CaptureOutputSwitch(stringResource(R.string.camera_native_raw_title),nativeDraft){nativeDraft=it;if(it){freshDraft=false;nightDraft=false}}
-                    Text(stringResource(R.string.camera_native_raw_note),style=MaterialTheme.typography.bodySmall,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if(onFreshRawModeChange!=null){
-                    CaptureOutputSwitch(stringResource(R.string.camera_fresh_raw_title),freshDraft){freshDraft=it;if(it){nativeDraft=false;nightDraft=false}}
-                    Text(stringResource(R.string.camera_fresh_raw_note),style=MaterialTheme.typography.bodySmall,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if(onNightRawModeChange!=null){
-                    CaptureOutputSwitch(stringResource(R.string.camera_night_raw_title),nightDraft){
-                        nightDraft=it
-                        if(it){nativeDraft=false;freshDraft=false;maxReadoutDraft=null;sensorExplicit=true}
-                    }
-                    Text(stringResource(R.string.camera_night_raw_note),style=MaterialTheme.typography.bodySmall,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (choice in (CameraPixelLimit.available(selectablePixels) + limit).distinct().sortedBy { it.ordinal }) {
                         FilterChip(selected = choice == limit, onClick = { limit = choice },
@@ -234,6 +213,82 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                                 CameraPixelLimit.MP48 -> "48 MP"
                                 CameraPixelLimit.MAX -> stringResource(R.string.camera_output_highest)
                             }) })
+                    }
+                }
+
+                // Sensor experimentation is deliberate and independent of
+                // routine output, composition and the ordinary shutter.
+                if(experimentChoices){
+                    val summary=when{
+                        nightDraft->stringResource(R.string.camera_night_raw_title)
+                        selectedReadout!=null->"${selectedReadout.width} × ${selectedReadout.height} · ${selectedReadout.pixels/1_000_000} MP"
+                        nativeDraft->stringResource(R.string.camera_native_raw_title)
+                        freshDraft->stringResource(R.string.camera_fresh_raw_title)
+                        else->stringResource(R.string.camera_max_raw_normal)
+                    }
+                    val disclosed=stringResource(if(experimentsExpanded)R.string.camera_compat_experiments_open else R.string.camera_compat_experiments_closed)
+                    val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
+                    Surface(onClick={experimentsExpanded=!experimentsExpanded},
+                        shape=RoundedCornerShape(17.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier=Modifier.fillMaxWidth().spControlId("ar_camera_experiments")
+                            .semantics{stateDescription=disclosed}) {
+                        Row(Modifier.padding(horizontal=14.dp,vertical=12.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                Text(stringResource(R.string.camera_compat_experiments_title),
+                                    style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                                Text(stringResource(R.string.camera_compat_experiments_selection,summary),style=MaterialTheme.typography.labelMedium,
+                                    color=if(experimentalDraft)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(MaterialSymbols.ChevronRight,contentDescription=null,
+                                modifier=Modifier.size(24.dp).graphicsLayer{rotationZ=if(experimentsExpanded)90f else if(rtl)180f else 0f})
+                        }
+                    }
+                    SpReveal(Unit.takeIf{experimentsExpanded},spacing=7.dp){
+                        Text(stringResource(R.string.camera_compat_experiments_body),style=MaterialTheme.typography.bodySmall,
+                            color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (onMaxRawChange != null && maxRawChoices.isEmpty() && separatelyAdvertisedRawPixels != null) {
+                            Text(stringResource(if (maxRawUnavailableReason == "grouped_cfa")
+                                R.string.camera_max_raw_grouped else R.string.camera_max_raw_unavailable),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (onMaxRawChange != null && maxRawChoices.isNotEmpty()) {
+                            Text(stringResource(R.string.camera_max_raw_title), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.camera_compat_max_note), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (maxRawMixedChoices.isNotEmpty()) Text(stringResource(R.string.camera_max_raw_remosaic_note),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = selectedReadout == null, onClick = { maxReadoutDraft = null; sensorExplicit=true },
+                                    label = { Text(stringResource(R.string.camera_max_raw_normal)) })
+                                for (choice in maxRawChoices) FilterChip(
+                                    selected = selectedReadout == choice, onClick = { maxReadoutDraft = choice; sensorExplicit=true;nightDraft=false;nativeDraft=false;freshDraft=false },
+                                    label = { Text("${choice.width} × ${choice.height} · ${choice.pixels / 1_000_000} MP") },
+                                )
+                            }
+                        }
+                        if(onNativeRawModeChange!=null){
+                            CaptureOutputSwitch(stringResource(R.string.camera_native_raw_title),nativeDraft){nativeDraft=it;if(it){freshDraft=false;nightDraft=false;clearMaxReadout()}}
+                            Text(stringResource(R.string.camera_native_raw_note),style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if(onFreshRawModeChange!=null){
+                            CaptureOutputSwitch(stringResource(R.string.camera_fresh_raw_title),freshDraft){freshDraft=it;if(it){nativeDraft=false;nightDraft=false;clearMaxReadout()}}
+                            Text(stringResource(R.string.camera_fresh_raw_note),style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if(onNightRawModeChange!=null){
+                            CaptureOutputSwitch(stringResource(R.string.camera_night_raw_title),nightDraft){
+                                nightDraft=it
+                                if(it){nativeDraft=false;freshDraft=false;maxReadoutDraft=null;sensorExplicit=true}
+                            }
+                            Text(stringResource(R.string.camera_night_raw_note),style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if(experimentalDraft)StudioQuietButton(onClick=::ordinaryDraft,
+                            modifier=Modifier.fillMaxWidth().spControlId("ar_camera_experiments_reset")){
+                            Text(stringResource(R.string.camera_compat_experiments_reset))
+                        }
                     }
                 }
                 CaptureOutputSwitch(stringResource(R.string.sp_edge_show), draft.filmEdge) {

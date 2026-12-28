@@ -10,4 +10,11 @@
     <string name="camera_compat_restore">Previous zoom or exposure could not be restored. The current finder is ready.</string>
     <string name="camera_compat_meter_saved">Saved using center-weighted development. The selected measurement was unavailable.</string>
     <string name="camera_compat_both_saved">JPEG saved using center-weighted development; RAW and the selected measurement were unavailable.</string>
+    <string name="camera_compat_experiments_title">Sensor experiments</string>
+    <string name="camera_compat_experiments_selection">Current: %1$s</string>
+    <string name="camera_compat_experiments_body">Try a different real sensor readout only by choice. Normal camera capture stays available; highest output alone does not start an experiment.</string>
+    <string name="camera_compat_experiments_reset">Return to ordinary capture</string>
+    <string name="camera_compat_experiments_open">Expanded</string>
+    <string name="camera_compat_experiments_closed">Collapsed</string>
+    <string name="camera_compat_basic_label">JPEG · Compatible connection</string>
 </resources>

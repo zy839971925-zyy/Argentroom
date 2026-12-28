@@ -1,7 +1,7 @@
 name: V2 actual Android virtual-camera shutter
 on:
   push:
-    branches: ['research/v2-camera-compatibility-round2']
+    branches: ['research/v2-camera-shutter-round3']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +38,12 @@ jobs:
           ./gradlew :app:assembleDebug -Pspk.abis=x86_64 --stacktrace
           # Test-only architecture; never create a release asset or access signing credentials.
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E "package:|native-code:"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: disposable-x86_64-avd-apk-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Boot Android and exercise real camera UI, storage, development and editor
         run: |
           set -euo pipefail
@@ -52,6 +58,10 @@ jobs:
           done
           test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb -s emulator-5554 shell input keyevent 82
+          # Wait for boot-complete PackageManager and launcher/home startup.
+          # This is an emulator-only condition, not an application bypass.
+          timeout 60 adb -s emulator-5554 shell pm path android | grep -q "^package:"
+          sleep 8
           adb -s emulator-5554 shell settings put global animator_duration_scale 0
           adb -s emulator-5554 shell settings put global window_animation_scale 0
           adb -s emulator-5554 shell settings put global transition_animation_scale 0

@@ -137,3 +137,17 @@ internal fun cameraRestoreZoom(wanted:Float,minimum:Float?,maximum:Float?,report
         maximum<minimum||reported !in minimum..maximum)return null
     return wanted.coerceIn(minimum,maximum)
 }
+
+/** One smaller ordinary preview+JPEG configuration is permitted after actual
+ * stream rejection (or an explicit retry of a stalled/failed finder). Never
+ * change a configured experimental RAW contract, active shutter, or pause.
+ * A subsequent manual retry can reopen the same basic configuration, but an
+ * automatic failure cannot oscillate between the two configurations. */
+internal enum class CameraSessionRecovery { BASIC_JPEG, RETRY, WAIT }
+internal fun cameraSessionRecovery(ordinary:Boolean,basic:Boolean,streamConfigRejected:Boolean,
+    finderFailed:Boolean,manual:Boolean,busy:Boolean,resumed:Boolean):CameraSessionRecovery=when {
+    busy||!resumed -> CameraSessionRecovery.WAIT
+    ordinary&&!basic&&(streamConfigRejected||(manual&&finderFailed)) -> CameraSessionRecovery.BASIC_JPEG
+    manual -> CameraSessionRecovery.RETRY
+    else -> CameraSessionRecovery.WAIT
+}

@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 PACKAGE = "com.argentroom.app"
 ROOT = "files/camera"
 PUBLIC = "/sdcard/Pictures/Argentroom"
+TEST_LAUNCHER = "com.google.android.apps.nexuslauncher"
 STEM = re.compile(r"Argentroom_\d{8}_\d{6}_\d{3}(?:_\d+)?\.(?:jpg|dng)$", re.I)
 
 
@@ -27,6 +28,7 @@ class Smoke:
         self.out = directory
         self.out.mkdir(parents=True, exist_ok=True)
         self.results = []
+        self.cleared_launcher_anr = False
 
     def adb(self, *args, check=True, timeout=35):
         p = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True,
@@ -61,6 +63,27 @@ class Smoke:
         except ET.ParseError as e:
             raise RuntimeError(f"uiautomator not ready: {diagnostic[-300:]}") from e
         (self.out / "latest-window.xml").write_bytes(xml)
+        # A previous official Google APIs AVD boot produced a genuine Pixel
+        # Launcher ANR, obscuring an already-resumed foreground Argentroom
+        # activity. Clear only this *unrelated* test environment failure;
+        # never suppress an Argentroom ANR, error or permission dialog.
+        close_launcher = next((n for n in root.iter("node")
+            if n.get("package") == "android" and
+            n.get("resource-id") == "android:id/aerr_close"), None)
+        if close_launcher is not None and not self.cleared_launcher_anr:
+            window = self.shell("dumpsys", "window", "windows")
+            if any("mCurrentFocus=" in line and
+                   "Application Not Responding: " + TEST_LAUNCHER in line
+                   for line in window.splitlines()):
+                self.out.joinpath("launcher-anr-window.xml").write_bytes(xml)
+                self.out.joinpath("launcher-anr-window.txt").write_text(window)
+                bounds = self.bounds(close_launcher)
+                if bounds:
+                    self.cleared_launcher_anr = True
+                    x1, y1, x2, y2 = bounds
+                    self.shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                    self.shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+                    raise RuntimeError("unrelated Pixel Launcher ANR dismissed on disposable AVD")
         return root
 
     @staticmethod

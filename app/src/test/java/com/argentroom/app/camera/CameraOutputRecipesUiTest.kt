@@ -20,6 +20,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.argentroom.app.ComposeHostActivityRule
@@ -41,6 +43,11 @@ class CameraOutputRecipesUiTest {
     @get:Rule(order=0) val host=ComposeHostActivityRule()
     @get:Rule(order=1) val compose=createComposeRule()
 
+    private fun openExperiments(){
+        compose.onNodeWithTag("ar_camera_experiments").performScrollTo().assertIsDisplayed()
+            .assertHasClickAction().performClick()
+    }
+
     @Test fun highestOutputIsNotAnImplicitExperimentalSensorSwitch() {
         val app=RuntimeEnvironment.getApplication()
         var opened by mutableStateOf(true)
@@ -58,6 +65,9 @@ class CameraOutputRecipesUiTest {
         compose.onNodeWithText(app.getString(R.string.camera_output_highest)).performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle { assertEquals(CameraPixelLimit.MAX,applied);assertTrue(sensorChanges.isEmpty());opened=true }
+        compose.onNodeWithText("8160 × 6120 · 49 MP").assertDoesNotExist()
+        proof("camera-routine-output-collapsed")
+        openExperiments()
         compose.onNodeWithText("8160 × 6120 · 49 MP").performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle { assertEquals(listOf(raw),sensorChanges) }
@@ -141,10 +151,13 @@ class CameraOutputRecipesUiTest {
             }
         }
         val title=app.getString(R.string.camera_native_raw_title)
+        compose.onNodeWithText(title).assertDoesNotExist()
+        openExperiments()
         compose.onNodeWithText(title).performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.runOnIdle{assertFalse(native);assertTrue(applied.isEmpty())}
         compose.onNodeWithText(app.getString(R.string.editor_cancel)).performClick()
         compose.runOnIdle{assertFalse(native);assertTrue(applied.isEmpty());open=true}
+        openExperiments()
         compose.onNodeWithText(title).performScrollTo().assertIsOff().performClick()
         compose.onNodeWithText(app.getString(R.string.camera_native_raw_note)).performScrollTo().assertIsDisplayed()
         proof("camera-native-raw-opt-in")
@@ -167,6 +180,7 @@ class CameraOutputRecipesUiTest {
         }
         val nativeLabel=app.getString(R.string.camera_native_raw_title)
         val freshLabel=app.getString(R.string.camera_fresh_raw_title)
+        openExperiments()
         compose.onNodeWithText(freshLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.onNodeWithText(nativeLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.onNodeWithText(freshLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
@@ -174,6 +188,7 @@ class CameraOutputRecipesUiTest {
         compose.runOnIdle{assertFalse(independent);assertFalse(fresh)}
         compose.onNodeWithText(app.getString(R.string.editor_cancel)).performClick()
         compose.runOnIdle{assertFalse(independent);assertFalse(fresh);open=true}
+        openExperiments()
         compose.onNodeWithText(freshLabel).performScrollTo().assertIsOff().performClick()
         compose.onNodeWithText(app.getString(R.string.camera_fresh_raw_note)).performScrollTo().assertIsDisplayed()
         proof("camera-fresh-raw-opt-in")
@@ -218,6 +233,7 @@ class CameraOutputRecipesUiTest {
         }
         val control=app.getString(R.string.camera_native_raw_title)
         compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_crop_pending)).assertDoesNotExist()
+        openExperiments()
         compose.onNodeWithText(control).performScrollTo().performClick().assertIsOn()
         compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_crop_pending)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_dimensions,4080,3072)).performScrollTo().assertIsDisplayed()
@@ -262,6 +278,30 @@ class CameraOutputRecipesUiTest {
         proof("camera-night-raw-opt-in-large")
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle{assertTrue(night);assertFalse(native);assertFalse(fresh);assertTrue(maxApplied);assertNull(maximum)}
+    }
+
+
+    @Test fun oneExplicitDraftResetDisarmsEveryExperimentalReadoutBeforeNextShutter(){
+        val app=RuntimeEnvironment.getApplication()
+        val size=com.argentroom.app.camera.maxraw.RawSize(8000,6000)
+        var native by mutableStateOf(true)
+        var selected by mutableStateOf<com.argentroom.app.camera.maxraw.RawSize?>(size)
+        var applied=false
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CameraOutputDialog(null,CameraPixelLimit.MAX,12_000_000,maxRawChoices=listOf(size),
+                    selectedMaxRaw=selected,onMaxRawChange={selected=it},nativeRawMode=native,
+                    onNativeRawModeChange={native=it},onDismiss={}){_,_->applied=true}
+            }
+        }
+        val reset=compose.onNodeWithTag("ar_camera_experiments_reset").performScrollTo().assertIsDisplayed()
+        reset.performClick()
+        compose.runOnIdle{assertTrue(native);assertEquals(size,selected);assertFalse(applied)}
+        compose.onNodeWithText(app.getString(R.string.camera_native_raw_title)).performScrollTo().assertIsOff()
+        compose.onNodeWithTag("ar_camera_experiments").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.camera_native_raw_title)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle{assertFalse(native);assertNull(selected);assertTrue(applied)}
     }
 
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import com.argentroom.app.silverphase.spPressFeedback
+import com.argentroom.app.silverphase.spControlId
 import com.argentroom.app.silverphase.spSwapTransition
 import com.argentroom.app.silverphase.SpRevealWhen
 import com.argentroom.app.silverphase.spParagraphTransition
@@ -212,11 +213,11 @@ internal fun SettingsScreen(
                             enabled = updateUi.status != UpdateStatus.CHECKING,
                             onClick = { onUpdateAction(UpdateAction.CheckNow) })
                     }
-                    reveal(updateUi.status==UpdateStatus.AVAILABLE && updateUi.canDownload) {
-                        NavRow(title=stringResource(R.string.update_now),icon=MaterialSymbols.Download,
-                            supporting=updateUi.latestTag,onClick={onUpdateAction(UpdateAction.DownloadNow)})
+                    val directOffer=updateUi.status==UpdateStatus.AVAILABLE&&updateUi.canDownload
+                    reveal(directOffer) {
+                        DirectUpdateCard(updateUi,onUpdateAction)
                     }
-                    reveal(updateUi.latestTag != null && updateUi.status != UpdateStatus.CHECKING) {
+                    reveal(!directOffer&&updateUi.latestTag!=null&&updateUi.status!=UpdateStatus.CHECKING) {
                         NavRow(title = stringResource(R.string.screen_settings_update_view),
                             icon = MaterialSymbols.Info, onClick = { onUpdateAction(UpdateAction.ShowOffer) })
                     }
@@ -727,6 +728,41 @@ internal fun segmentShape(index: Int, count: Int): RoundedCornerShape {
 @Composable
 private fun RowBody(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { content() }
+}
+
+/** The actual updater's primary action, not a shortcut through release
+ * notes. Stacked buttons keep both paths reachable at maximum text scale. */
+@Composable
+private fun DirectUpdateCard(ui:UpdateUiState,onAction:(UpdateAction)->Unit){
+    val colors=MaterialTheme.colorScheme
+    Surface(color=colors.primaryContainer,contentColor=colors.onPrimaryContainer,
+        shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth().padding(12.dp)
+            .spControlId("ar_settings_update_card")){
+        Column(Modifier.padding(15.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Surface(shape=RoundedCornerShape(13.dp),color=colors.surface.copy(alpha=.55f),
+                    contentColor=colors.primary) {
+                    androidx.compose.foundation.layout.Box(Modifier.size(42.dp),contentAlignment=Alignment.Center){
+                        Icon(MaterialSymbols.SystemUpdate,contentDescription=null,modifier=Modifier.size(25.dp))
+                    }
+                }
+                Text(if(ui.latestTag=="v2.0.1")"Argentroom V2.0 · v2.0.1" else ui.latestTag.orEmpty(),
+                    style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,
+                    modifier=Modifier.weight(1f))
+            }
+            Text(stringResource(if(ui.ready)R.string.github_update_ready_tag else R.string.screen_settings_update_available_tag,
+                ui.latestTag.orEmpty()),style=MaterialTheme.typography.bodySmall)
+            StudioButton(onClick={onAction(UpdateAction.DownloadNow)},
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).spControlId("ar_settings_direct_update")){
+                Text(stringResource(R.string.update_now))
+            }
+            TextButton(onClick={onAction(UpdateAction.ShowOffer)},
+                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).spControlId("ar_settings_release_notes")){
+                Text(stringResource(R.string.screen_settings_update_view))
+            }
+        }
+    }
 }
 
 /**

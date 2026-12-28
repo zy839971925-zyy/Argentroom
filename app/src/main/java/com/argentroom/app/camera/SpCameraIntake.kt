@@ -256,7 +256,12 @@ internal object SpCameraIntake {
 
         override fun onError(exception: ImageCaptureException) {
             Diag.w("camera capture error ${exception.imageCaptureError}: ${exception.javaClass.simpleName}")
-            finish(pair.error())
+            // A rejected request has no independent second format to wait for.
+            // A per-file I/O failure can still have a successful companion.
+            finish(when (exception.imageCaptureError) {
+                ImageCapture.ERROR_INVALID_CAMERA, ImageCapture.ERROR_CAMERA_CLOSED -> pair.timeout()
+                else -> pair.error()
+            })
         }
 
         private fun finish(input: Input?) {

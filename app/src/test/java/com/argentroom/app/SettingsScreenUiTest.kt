@@ -17,6 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertHasClickAction
+import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.argentroom.engine.ColorSpace
@@ -240,6 +243,25 @@ class SettingsScreenUiTest {
         click(R.string.screen_settings_auto_update)
         assertEquals(listOf(UpdateAction.CheckNow, UpdateAction.ShowOffer, UpdateAction.SetAutoDownload(true),
             UpdateAction.SetAutoCheck(false)), calls.updates)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun availableOfficialUpdateHasDirectActionAndIndependentOptionalNotes(){
+        val calls=show(update=UpdateUiState(enabled=true,autoCheck=true,
+            status=UpdateStatus.AVAILABLE,currentVersion="2.0.0",latestTag="v2.0.1",canDownload=true))
+        val direct=compose.onNodeWithTag("ar_settings_direct_update").performScrollTo()
+            .assertIsDisplayed().assertHasClickAction()
+        if(System.getenv("ARGENTROOM_STUDIO_PROOFS")=="1"){
+            val dir=java.io.File("build/reports/studio").apply{mkdirs()}
+            dir.resolve("settings-direct-update-card.png").outputStream().use{
+                check(compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        direct.performClick()
+        assertEquals(listOf(UpdateAction.DownloadNow),calls.updates)
+        compose.onNodeWithTag("ar_settings_release_notes").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(listOf(UpdateAction.DownloadNow,UpdateAction.ShowOffer),calls.updates)
     }
 
     @Test fun directUpdateChannelOffersExplicitBetaChoiceAndWarning() {

@@ -10,4 +10,11 @@
     <string name="camera_compat_restore">以前の倍率または露出を復元できませんでした。現在のファインダーで撮影できます。</string>
     <string name="camera_compat_meter_saved">選択した測光を利用できませんでした。中央重点測光で現像し保存しました。</string>
     <string name="camera_compat_both_saved">RAW と選択した測光を利用できませんでした。JPEG を中央重点測光で現像し保存しました。</string>
+    <string name="camera_compat_experiments_title">センサー実験</string>
+    <string name="camera_compat_experiments_selection">現在：%1$s</string>
+    <string name="camera_compat_experiments_body">選択した場合にのみ実際のセンサー読み出しを試します。通常撮影は利用可能で、最大出力だけでは実験を開始しません。</string>
+    <string name="camera_compat_experiments_reset">通常撮影に戻す</string>
+    <string name="camera_compat_experiments_open">展開済み</string>
+    <string name="camera_compat_experiments_closed">折りたたみ済み</string>
+    <string name="camera_compat_basic_label">JPEG · 互換接続</string>
 </resources>

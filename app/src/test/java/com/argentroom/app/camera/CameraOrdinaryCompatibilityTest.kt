@@ -143,4 +143,21 @@ class CameraOrdinaryCompatibilityTest {
             assertNull(strict.readShutter())
         } finally { parent.deleteRecursively() }
     }
+
+    @Test fun actualStreamRejectionTriesOnlyOneBasicOrdinarySession() {
+        fun action(ordinary:Boolean=true,basic:Boolean=false,config:Boolean=true,failed:Boolean=false,
+            manual:Boolean=false,busy:Boolean=false,resumed:Boolean=true)=
+            cameraSessionRecovery(ordinary,basic,config,failed,manual,busy,resumed)
+        assertEquals(CameraSessionRecovery.BASIC_JPEG,action())
+        assertEquals(CameraSessionRecovery.WAIT,action(basic=true))
+        assertEquals(CameraSessionRecovery.RETRY,action(basic=true,manual=true))
+        assertEquals(CameraSessionRecovery.WAIT,action(ordinary=false))
+        assertEquals(CameraSessionRecovery.RETRY,action(ordinary=false,manual=true))
+        assertEquals(CameraSessionRecovery.WAIT,action(busy=true))
+        assertEquals(CameraSessionRecovery.WAIT,action(resumed=false,manual=true))
+        assertEquals(CameraSessionRecovery.WAIT,action(config=false,failed=true))
+        assertEquals(CameraSessionRecovery.BASIC_JPEG,action(config=false,failed=true,manual=true))
+        assertEquals(CameraSessionRecovery.RETRY,action(config=false,manual=true))
+    }
+
 }

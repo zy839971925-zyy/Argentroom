@@ -10,4 +10,11 @@
     <string name="camera_compat_restore">無法恢復先前的倍率或曝光；目前取景仍可拍攝。</string>
     <string name="camera_compat_meter_saved">所選測光無法可靠完成。已使用中央重點測光顯影儲存。</string>
     <string name="camera_compat_both_saved">RAW 和所選測光無法使用；已用實際 JPEG 及中央重點測光顯影儲存。</string>
+    <string name="camera_compat_experiments_title">感光元件實驗</string>
+    <string name="camera_compat_experiments_selection">目前：%1$s</string>
+    <string name="camera_compat_experiments_body">僅主動選擇時嘗試其他實際感光元件讀出。一般拍攝仍可用；僅選擇最高成片像素不會啟動實驗。</string>
+    <string name="camera_compat_experiments_reset">恢復一般拍攝</string>
+    <string name="camera_compat_experiments_open">已展開</string>
+    <string name="camera_compat_experiments_closed">已收合</string>
+    <string name="camera_compat_basic_label">JPEG · 相容連線</string>
 </resources>
