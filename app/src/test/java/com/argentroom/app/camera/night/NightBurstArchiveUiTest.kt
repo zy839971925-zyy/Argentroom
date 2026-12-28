@@ -113,18 +113,23 @@ class NightBurstArchiveUiTest{
             compose.waitUntil(10000){compose.onAllNodesWithTag("night.proof.merged").fetchSemanticsNodes().isNotEmpty()}
             compose.onNodeWithTag("night.proof.merged").performScrollTo().assertIsSelected()
             compose.onNodeWithTag("night.proof.reference").performScrollTo().performClick().assertIsSelected()
-            compose.onNodeWithTag("night.proof.overview").performScrollTo().performClick().assertIsSelected()
-            compose.onNodeWithTag("night.proof.image").performScrollTo()
+            compose.onNodeWithTag("night.proof.list").performScrollToNode(hasTestTag("night.proof.overview"))
+            compose.onNodeWithTag("night.proof.overview").assertIsDisplayed().performClick().assertIsSelected()
+            compose.onNodeWithTag("night.proof.list").performScrollToNode(hasTestTag("night.proof.image"))
+            compose.onNodeWithTag("night.proof.image").assertIsDisplayed()
                 .assertContentDescriptionEquals(app.getString(R.string.camera_night_compare_reference))
             if(System.getenv("ARGENTROOM_STUDIO_PROOFS")=="1"){
                 val bitmap=compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
                 File("build/reports/studio").apply{mkdirs()}.resolve("camera-night-real-pair-controls-large.png")
                     .outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
             }
-            compose.onNodeWithTag("night.proof.edit").performScrollTo().performClick()
+            compose.onNodeWithTag("night.proof.list").performScrollToNode(hasTestTag("night.proof.edit"))
+            compose.onNodeWithTag("night.proof.edit").assertIsDisplayed().performClick()
             assertEquals(0,selection.get())
-            compose.onNodeWithTag("night.proof.merged").performScrollTo().performClick().assertIsSelected()
-            compose.onNodeWithTag("night.proof.edit").performScrollTo().performClick()
+            compose.onNodeWithTag("night.proof.list").performScrollToNode(hasTestTag("night.proof.merged"))
+            compose.onNodeWithTag("night.proof.merged").assertIsDisplayed().performClick().assertIsSelected()
+            compose.onNodeWithTag("night.proof.list").performScrollToNode(hasTestTag("night.proof.edit"))
+            compose.onNodeWithTag("night.proof.edit").assertIsDisplayed().performClick()
             assertEquals(-1,selection.get())
         }finally{ /* Actual dialog disposal releases the owned pair. */ }
     }

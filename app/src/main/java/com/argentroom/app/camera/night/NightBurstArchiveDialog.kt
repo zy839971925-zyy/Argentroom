@@ -191,11 +191,26 @@ internal fun NightSourceProofDialog(id:UUID,onClose:()->Unit,vault:NightBurstVau
     val pair=proof
     AlertDialog(onDismissRequest=onClose,title={Text(stringResource(R.string.camera_night_compare),style=SpDesign.panelTitle)},
         text={
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                item{Text(stringResource(R.string.camera_night_compare_note),style=SpDesign.help,color=SpStyle.secondaryText)}
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp).testTag("night.proof.list"),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(pair==null){
+                    item{Text(stringResource(R.string.camera_night_compare_note),style=SpDesign.help,color=SpStyle.secondaryText)}
                     item{Text(stringResource(if(failed)R.string.camera_night_compare_failed else R.string.editor_loading))}
                 }else{
+                    // Do not bury the two essential comparison switches
+                    // beneath a tall image and multi-line explanation at 2x
+                    // font scale. The chosen source/region is spoken by AX.
+                    item{
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            ArchiveAction(R.string.camera_night_compare_reference,true,Modifier.weight(1f).testTag("night.proof.reference"),selected=!chooseMerged){chooseMerged=false}
+                            ArchiveAction(R.string.camera_night_archive_merged,true,Modifier.weight(1f).testTag("night.proof.merged"),selected=chooseMerged){chooseMerged=true}
+                        }
+                    }
+                    item{
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            ArchiveAction(R.string.camera_night_compare_overview,true,Modifier.weight(1f).testTag("night.proof.overview"),selected=!detail){detail=false}
+                            ArchiveAction(R.string.camera_night_compare_detail,true,Modifier.weight(1f).testTag("night.proof.detail"),selected=detail){detail=true}
+                        }
+                    }
                     val frame=if(chooseMerged)pair.merged else pair.reference
                     val bitmap=if(detail)frame.detail else frame.overview
                     item{
@@ -207,19 +222,10 @@ internal fun NightSourceProofDialog(id:UUID,onClose:()->Unit,vault:NightBurstVau
                         val h=if(detail)frame.detailBox.height else frame.crop.height
                         Text("$w × $h",style=SpDesign.caption,color=SpStyle.secondaryText)
                     }
-                    item{
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            ArchiveAction(R.string.camera_night_compare_reference,true,Modifier.weight(1f).testTag("night.proof.reference"),selected=!chooseMerged){chooseMerged=false}
-                            ArchiveAction(R.string.camera_night_archive_merged,true,Modifier.weight(1f).testTag("night.proof.merged"),selected=chooseMerged){chooseMerged=true}
-                        }
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            ArchiveAction(R.string.camera_night_compare_overview,true,Modifier.weight(1f).testTag("night.proof.overview"),selected=!detail){detail=false}
-                            ArchiveAction(R.string.camera_night_compare_detail,true,Modifier.weight(1f).testTag("night.proof.detail"),selected=detail){detail=true}
-                        }
-                    }
                     item{ArchiveAction(R.string.camera_proof_edit,true,Modifier.fillMaxWidth().testTag("night.proof.edit")){
                         onEdit(if(chooseMerged)null else pair.referenceIndex)
                     }}
+                    item{Text(stringResource(R.string.camera_night_compare_note),style=SpDesign.help,color=SpStyle.secondaryText)}
                 }
             }
         },confirmButton={TextButton(onClick=onClose){Text(stringResource(R.string.spcam_back))}})
