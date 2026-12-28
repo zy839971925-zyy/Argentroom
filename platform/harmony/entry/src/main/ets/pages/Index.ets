@@ -321,7 +321,10 @@ struct Index {
       this.original=stagedOriginal;stagedOriginal=undefined;
       this.developed=stagedOutput;stagedOutput=undefined;
       this.comparing=false;this.holdingReference=false;this.isRaw=doc.raw;
-      this.sourceName=doc.name+(doc.captureRecovered?' · 恢复后首次封存（旧拍摄未验证）':(doc.retainedCapture?' · 已保全相机原片':''));
+      this.sourceName=doc.name+(doc.captureRecovered?
+        (doc.captureRecoveryEvidence==='delivered-sha'?' · 中断恢复（交付原片 SHA 已核验）':
+         doc.captureRecoveryEvidence==='picker-target'?' · 恢复拍摄目标（首次来源哈希缺失）':
+         ' · 恢复后首次封存（旧拍摄未验证）'):(doc.retainedCapture?' · 已保全相机原片':''));
       this.applyNewRecipe(target);this.cap=doc.localPixelCeiling??12_000_000;
       this.referenceKey=this.referenceIdentity(this.recipe());
       const swapped=target.manualRotation===90||target.manualRotation===270;

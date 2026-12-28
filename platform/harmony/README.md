@@ -245,3 +245,38 @@ com.argentroom.app 2.0.0/49, default/tablet, actual ARM64 ELF
 and the BSD-2-Clause xxHash notice checked. No credentials/signing were
 used. It is **not** evidence of installing or starting on actual Huawei
 HarmonyOS NEXT, or of physical CameraKit RAW delivery.
+
+### Interrupted camera capture recovery
+
+A native camera delivery can establish complete buffer SHA and length
+before source writing. The vault records those values and the same
+creative intent in a synchronized private pending witness. A system
+CameraPicker has only its unique private target ID and requested creative
+intent before delivery; its incomplete prior state cannot prove a
+first-delivery hash. Explicit reopening of a nonempty target verifies the
+actual current bytes and labels **picker-target** recovery, as distinguished
+from **delivered-sha** recovery. The latter must match the actual full
+previously delivered SHA and size before promotion. Neither path silently
+replaces a conflicting expected identity, chooses a different recipe,
+or deletes/rewrites a nonempty camera source. Only an unused empty
+system-picker placeholder's own pending record can be retired.
+
+Actual production vault host test with the public 10,290,665 B iPhone XS
+DNG and 1,662,106 B Google HDR+ JPEG now includes:
+- full native source + preset retained across final-receipt interruption,
+  same-size source mutation (reject), wrong length, tampered/conflicting
+  pending witness (reject), actual system-picker-target-only recovery,
+  and exact empty-placeholder cancellation;
+- one actual separate host process exit(77) at final receipt rename,
+  followed by fresh-process recovery using only the durable original
+  and pending witness. Source SHA and original bytes preserved.
+
+The updated actual public API26 Beta HAP built locally in 23.649s
+(incremental from the preceding verified build: 28 executed, 5 up-to-date),
+34,731,848 B SHA256
+e43b76e8aa3f9a52d79517571ff60dca786a0bb57542732a5163c78b103cde32.
+Current Ark bytecode 477,892 B; the native ARM64 library, 159 asset SHAs,
+bundle/version, deviceTypes, CRC and BSD-2-Clause notice reverified.
+The actual native library is byte-identical to the preceding candidate.
+No physical CameraKit or Huawei NEXT installation claim. Host process
+interruption is not a device power-loss or flash durability benchmark.

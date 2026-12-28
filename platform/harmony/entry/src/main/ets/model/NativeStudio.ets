@@ -52,6 +52,7 @@ export interface Document {
   raw: boolean;
   retainedCapture: boolean;
   captureRecovered?:boolean;
+  captureRecoveryEvidence?:string;
   captureFormat?:string;
   captureDevelop?:CameraDevelopIntent;
   portable?: CameraProjectProjection;
@@ -185,9 +186,12 @@ export class NativeStudio {
     const dir = this.context.filesDir + '/camera-originals'; mkdir(dir);
     const name = 'Argentroom-' + Date.now() + '-' + util.generateRandomUUID() + '.jpg';
     const path = dir + '/' + name;
+    if(fileIo.accessSync(path)){throw new Error('相机原片标识冲突');}
     let blank = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     fileIo.closeSync(blank);
     try {
+      try{await this.captureVault.stageCameraIntent(name,name,frozen);}
+      catch(_e){console.warn('Argentroom could not stage picker metadata; preserving original');}
       const uri = fileUri.getUriFromPath(path);
       let result = await cameraPicker.pick(this.context, [cameraPicker.PickerMediaType.PHOTO],
         { cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK, saveUri: uri });
@@ -197,7 +201,9 @@ export class NativeStudio {
       return await this.copyOriginal(result.resultUri, true,frozen);
     } finally {
       // Delete an unused placeholder, never a nonempty camera original.
-      if (fileIo.accessSync(path) && fileIo.statSync(path).size === 0) { fileIo.unlinkSync(path); }
+      if (fileIo.accessSync(path) && fileIo.statSync(path).size === 0) {
+        fileIo.unlinkSync(path);try{await this.captureVault.discardEmptyIntent(name);}catch(_e){console.warn('Argentroom picker metadata retained');}
+      }
     }
   }
   private projectDocument(doc: PortableCameraDocument): Document {
@@ -250,7 +256,7 @@ export class NativeStudio {
   }
   private captureDocument(record:CapturedSource):Document{
     return {path:this.captureVault.path(record.id),name:record.name,sha256:record.sha256,
-      raw:record.raw,retainedCapture:true,captureRecovered:record.recovered,captureFormat:record.format,captureDevelop:record.develop};
+      raw:record.raw,retainedCapture:true,captureRecovered:record.recovered,captureRecoveryEvidence:record.recoveryEvidence,captureFormat:record.format,captureDevelop:record.develop};
   }
   async retainNativeCapture(data:ArrayBuffer,reportedName:string,develop?:CameraDevelopIntent):Promise<Document>{
     return this.captureDocument(await this.captureVault.retainBytes(data,reportedName,develop));
@@ -266,9 +272,15 @@ export class NativeStudio {
     // Keep camera originals distinguishable from disposable document snapshots.
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').substring(0, 90);
     let destination = dir + '/' + util.generateRandomUUID() + '-' + (safeName.length > 0 ? safeName : 'source');
+    if(fileIo.accessSync(destination)){throw new Error('原片标识冲突');}
     const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     let published = false;
     try {
+      if(retainedCapture){
+        const id=destination.substring(destination.lastIndexOf('/')+1);
+        try{await this.captureVault.stageCameraIntent(id,name,frozen);}
+        catch(_e){console.warn('Argentroom source metadata staging failed; preserving original');}
+      }
       const dst = fileIo.openSync(destination, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
       let md = cryptoFramework.createMd('SHA256'), total = 0;
       try {

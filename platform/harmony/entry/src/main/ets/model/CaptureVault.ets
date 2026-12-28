@@ -17,9 +17,13 @@ export interface CapturedSource {
   format:string;
   raw:boolean;
   recovered:boolean;
+  recoveryEvidence?:string; // delivered-sha vs picker-target, old absent
   develop?:CameraDevelopIntent; // optional creative shutter intent, not camera sensor metadata
 }
 interface Evidence{bytes:number;sha256:string;header:Uint8Array}
+interface PendingCaptureIntent{
+  version:number;id:string;name:string;expectedSHA:string;expectedBytes:number;develop?:CameraDevelopIntent
+}
 export interface CaptureFormat{format:string;extension:string;raw:boolean}
 function validID(id:string):boolean{
   return /^[A-Za-z0-9._-]{1,200}$/.test(id)&&id!=='.'&&id!=='..'&&!id.startsWith('.');
@@ -122,6 +126,7 @@ function validateReceipt(record:CapturedSource,id:string):void{
   if(record.version!==1||record.id!==id||!validID(id)||typeof record.name!=='string'||record.name.length<1||
       record.name.length>160||!validHash(record.sha256)||!Number.isInteger(record.bytes)||
       record.bytes<1||record.bytes>MAX_SOURCE||typeof record.raw!=='boolean'||typeof record.recovered!=='boolean'||
+      (record.recoveryEvidence!==undefined&&(!record.recovered||!['delivered-sha','picker-target'].includes(record.recoveryEvidence)))||
       !['jpeg','png','bmp','gif','webp','heif','avif','raw-container','unknown-container'].includes(record.format)){
     throw new Error('相机原片凭证无效');
   }
@@ -148,6 +153,81 @@ export class CaptureVault {
     // A malformed optional creative record must not erase the verified source.
     record.develop=snapshotCameraDevelop(record.develop);return record;
   }
+  private pendingPath(id:string):string{
+    if(!validID(id)){throw new Error('相机中断记录标识无效');}
+    return this.receipts+'/'+id+'.pending';
+  }
+  private async readPending(id:string):Promise<PendingCaptureIntent|undefined>{
+    const path=this.pendingPath(id);
+    if(!fileIo.accessSync(path)){return undefined;}
+    const bytes=await readSmall(path);
+    if(bytes.length<=65||bytes[64]!==10){throw new Error('相机中断记录无效');}
+    const expected=buffer.from(bytes.subarray(0,64)).toString('utf8'),payload=bytes.subarray(65);
+    if(!validHash(expected)||await hashBytes(payload)!==expected){throw new Error('相机中断记录 SHA 校验失败');}
+    const record=JSON.parse(buffer.from(payload).toString('utf8')) as PendingCaptureIntent;
+    if(!record||record.version!==1||record.id!==id||!validID(record.id)||typeof record.name!=='string'||
+      record.name.length<1||record.name.length>160||typeof record.expectedSHA!=='string'||!Number.isInteger(record.expectedBytes)||
+      !((record.expectedSHA===''&&record.expectedBytes===0)||
+        (validHash(record.expectedSHA)&&record.expectedBytes>0&&record.expectedBytes<=MAX_SOURCE))){
+      throw new Error('相机中断记录不匹配');
+    }
+    record.develop=snapshotCameraDevelop(record.develop);return record;
+  }
+  private samePending(a:PendingCaptureIntent,b:PendingCaptureIntent):boolean{
+    return a.version===b.version&&a.id===b.id&&a.name===b.name&&a.expectedSHA===b.expectedSHA&&
+      a.expectedBytes===b.expectedBytes&&sameCameraDevelop(a.develop,b.develop);
+  }
+  // A system picker target is a private, unique ID but cannot establish a
+  // first-shot hash before delivery. Native callback bytes can. Keep
+  // these two kinds of evidence distinct through interruption recovery.
+  async stageCameraIntent(id:string,name:string,develop?:CameraDevelopIntent,expectedSHA:string='',expectedBytes:number=0):Promise<void>{
+    const path=this.pendingPath(id);ensureDirectory(this.originals);ensureDirectory(this.receipts);
+    if(fileIo.accessSync(this.receiptPath(id))){throw new Error('相机原片已封存');}
+    if(!((expectedSHA===''&&expectedBytes===0)||(validHash(expectedSHA)&&Number.isInteger(expectedBytes)&&
+         expectedBytes>0&&expectedBytes<=MAX_SOURCE))){throw new Error('相机中断来源信息非法');}
+    const label=name.replace(/[\\/\u0000-\u001f]/g,'_').substring(0,160);
+    const record:PendingCaptureIntent={version:1,id:id,name:label.length>0?label:id,expectedSHA:expectedSHA,
+      expectedBytes:expectedBytes,develop:snapshotCameraDevelop(develop)};
+    const previous=await this.readPending(id);
+    if(previous){
+      if(!this.samePending(previous,record)){throw new Error('相机中断记录冲突');}return;
+    }
+    const data=new util.TextEncoder().encodeInto(JSON.stringify(record));
+    const prefix=new util.TextEncoder().encodeInto((await hashBytes(data))+'\n');
+    if(prefix.length+data.length>MAX_RECEIPT){throw new Error('相机中断记录超过上限');}
+    const part=this.receipts+'/'+util.generateRandomUUID()+'.part';
+    const fd=fileIo.openSync(part,fileIo.OpenMode.CREATE|fileIo.OpenMode.WRITE_ONLY|fileIo.OpenMode.TRUNC);
+    try{
+      try{writeAll(fd.fd,prefix);writeAll(fd.fd,data);fileIo.fsyncSync(fd.fd);}finally{fileIo.closeSync(fd);}
+      if(fileIo.accessSync(path)){
+        const current=await this.readPending(id);
+        if(!current||!this.samePending(current,record)){throw new Error('相机中断记录冲突');}
+        return;
+      }
+      fileIo.renameSync(part,path);
+      const committed=await this.readPending(id);
+      if(!committed||!this.samePending(committed,record)){throw new Error('相机中断记录提交失败');}
+    }finally{if(fileIo.accessSync(part)){fileIo.unlinkSync(part);}}
+  }
+  async discardEmptyIntent(id:string):Promise<void>{
+    // Never remove a nonempty delivered capture, a valid sealed record, or
+    // a different/corrupt witness. An unused unique picker placeholder is
+    // the only automatically retired capture intent.
+    const source=this.path(id);
+    if(fileIo.accessSync(this.receiptPath(id))||
+      (fileIo.accessSync(source)&&fileIo.lstatSync(source).size!==0)){return;}
+    const record=await this.readPending(id);
+    if(record&&record.expectedSHA===''&&record.expectedBytes===0){
+      const path=this.pendingPath(id);if(fileIo.accessSync(path)){fileIo.unlinkSync(path);}
+    }
+  }
+  private async removeMatchingPending(id:string,expected:PendingCaptureIntent|undefined):Promise<void>{
+    if(!expected){return;}
+    try{
+      const actual=await this.readPending(id);
+      if(actual&&this.samePending(actual,expected)){fileIo.unlinkSync(this.pendingPath(id));}
+    }catch(_e){console.warn('Argentroom retained pending camera metadata');}
+  }
   async open(id:string):Promise<CapturedSource>{
     const receipt=this.receiptPath(id);
     if(!fileIo.accessSync(receipt)){
@@ -161,7 +241,7 @@ export class CaptureVault {
     return record;
   }
   async seal(id:string,expected:string='',recovered:boolean=false,name:string=id,develop?:CameraDevelopIntent):Promise<CapturedSource>{
-    const frozen=snapshotCameraDevelop(develop);
+    let frozen=snapshotCameraDevelop(develop);
     const path=this.path(id),receipt=this.receiptPath(id);
     ensureDirectory(this.originals);ensureDirectory(this.receipts);
     if(fileIo.accessSync(receipt)){
@@ -170,7 +250,17 @@ export class CaptureVault {
       if(frozen!==undefined&&!sameCameraDevelop(saved.develop,frozen)){throw new Error('相机原片已绑定其他拍摄预设');}
       return saved;
     }
+    const staged=await this.readPending(id);
+    let expectedLength=0;
+    if(staged){
+      if(frozen!==undefined&&!sameCameraDevelop(staged.develop,frozen)){throw new Error('相机原片与中断预设不匹配');}
+      if(expected.length>0&&staged.expectedSHA.length>0&&expected!==staged.expectedSHA){throw new Error('相机原片与中断来源不匹配');}
+      if(staged.expectedSHA.length>0){expected=staged.expectedSHA;expectedLength=staged.expectedBytes;}
+      if(frozen===undefined){frozen=staged.develop;}
+      if(recovered){name=staged.name;}
+    }
     const actual=await evidence(path,true);
+    if(expectedLength>0&&actual.bytes!==expectedLength){throw new Error('相机原片与中断来源长度不匹配');}
     if(expected.length>0){
       if(!validHash(expected)||actual.sha256!==expected){throw new Error('相机原片来源校验失败');}
     }else{
@@ -179,7 +269,8 @@ export class CaptureVault {
     }
     const format=captureFormat(actual.header,name);
     const record:CapturedSource={version:1,id:id,name:displayName(name,format),bytes:actual.bytes,sha256:actual.sha256,
-      format:format.format,raw:format.raw,recovered:recovered,develop:frozen};
+      format:format.format,raw:format.raw,recovered:recovered,
+      recoveryEvidence:recovered&&staged?(staged.expectedSHA.length>0?'delivered-sha':'picker-target'):undefined,develop:frozen};
     validateReceipt(record,id);
     const payload=new util.TextEncoder().encodeInto(JSON.stringify(record));
     const prefix=new util.TextEncoder().encodeInto((await hashBytes(payload))+'\n');
@@ -199,7 +290,7 @@ export class CaptureVault {
       fileIo.renameSync(part,receipt);
       const committed=await this.read(id);
       if(committed.sha256!==record.sha256||!sameCameraDevelop(committed.develop,frozen)){throw new Error('相机凭证提交校验失败');}
-      return committed;
+      await this.removeMatchingPending(id,staged);return committed;
     }finally{if(fileIo.accessSync(part)){fileIo.unlinkSync(part);}}
   }
   async retainBytes(data:ArrayBuffer,name:string,develop?:CameraDevelopIntent):Promise<CapturedSource>{
@@ -209,18 +300,27 @@ export class CaptureVault {
     const format=captureFormat(new Uint8Array(data,0,Math.min(64,data.byteLength)),name);
     const id='Argentroom-'+Date.now()+'-'+util.generateRandomUUID()+'.'+format.extension;
     const path=this.path(id),md=cryptoFramework.createMd('SHA256');
+    if(fileIo.accessSync(path)){throw new Error('相机原片标识冲突');}
+    // The actual delivered buffer is known at this boundary: calculate the
+    // same SHA once *before* writing. This requires no second full-size
+    // allocation. If the buffer later changes, sealing rejects the disk
+    // bytes rather than misattributing a different picture.
+    for(let offset=0;offset<data.byteLength;offset+=1024*1024){
+      await md.update({data:new Uint8Array(data,offset,Math.min(1024*1024,data.byteLength-offset))});
+    }
+    const expected=hex((await md.digest()).data);
+    try{await this.stageCameraIntent(id,name,frozen,expected,data.byteLength);}
+    catch(_e){console.warn('Argentroom could not stage camera metadata; preserving original');}
     const fd=fileIo.openSync(path,fileIo.OpenMode.CREATE|fileIo.OpenMode.WRITE_ONLY|fileIo.OpenMode.TRUNC);
     try{
-      // The native camera owns the acquisition ArrayBuffer. Keep additional
-      // IO/digest allocations bounded rather than copying an entire 50MP DNG.
       for(let offset=0;offset<data.byteLength;offset+=1024*1024){
         const chunk=new Uint8Array(data,offset,Math.min(1024*1024,data.byteLength-offset));
-        await md.update({data:chunk});writeAll(fd.fd,chunk);
+        writeAll(fd.fd,chunk);
       }
       fileIo.fsyncSync(fd.fd);
     }finally{fileIo.closeSync(fd);}
-    // A non-empty capture remains available even if receipt creation fails.
-    return this.seal(id,hex((await md.digest()).data),false,name,frozen);
+    // A nonempty capture is preserved even if final receipt creation fails.
+    return this.seal(id,expected,false,name,frozen);
   }
   // The next-shot preference is intentionally independent of all original
   // receipts. Updating it must never rewrite an old photo's frozen intent.
