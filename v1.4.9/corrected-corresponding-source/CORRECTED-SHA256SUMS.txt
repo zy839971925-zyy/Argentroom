@@ -1,0 +1,3 @@
+0c32fa70b43a508983a04775f49c2c28b2bc10256ebd85bef0e0b7963e9da4cc  Argentroom-v1.4.9-libraw-source-relink-corrected.zip
+8232c921e55ba96b63933a0bfcc474fe36c2c40430af56721e75ec0c6be1b2b1  Argentroom-v1.4.9-libraw-corrected.spdx.json
+163337a3b7f87cd7b8714cbee45e8a47d6950342e446d1b40c287c26f73cdfef  v149-relink-completion.patch
