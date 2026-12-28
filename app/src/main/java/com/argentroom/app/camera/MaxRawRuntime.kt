@@ -16,6 +16,12 @@ import com.argentroom.app.camera.maxraw.NativeRawReceipt
 import com.argentroom.app.camera.maxraw.NativeExposureIntent
 import com.argentroom.app.camera.maxraw.nativeExposureAllowsDevelop
 import com.argentroom.app.camera.maxraw.NormalRawCamera
+import com.argentroom.app.camera.night.NightBurstPlan
+import com.argentroom.app.camera.night.NightBurstJournal
+import com.argentroom.app.camera.night.NightBurstFusion
+import com.argentroom.app.camera.night.NightBurstVault
+import com.argentroom.libraw.RawDecoder
+import com.argentroom.libraw.RawDecodeCancellation
 import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.render.JvmMemoryReservation
 import com.argentroom.app.render.AppMemoryBudget
@@ -40,6 +46,10 @@ internal object MaxRawRuntime {
     val normalNotice = mutableNormalNotice.asStateFlow()
     private val mutableNormalActive=MutableStateFlow(false)
     val normalActive=mutableNormalActive.asStateFlow()
+    private val mutableNightActive=MutableStateFlow(false)
+    val nightActive=mutableNightActive.asStateFlow()
+    private val mutableNightFusing=MutableStateFlow(false)
+    val nightFusing=mutableNightFusing.asStateFlow()
     private val mutableReceipt = MutableStateFlow<NativeRawReceipt?>(null)
     val receipt = mutableReceipt.asStateFlow()
     private var noticeSequence = 0L
@@ -47,6 +57,7 @@ internal object MaxRawRuntime {
     private class Flight {
         val cancelled = AtomicBoolean(false)
         var handle: MaxRawCapture.Handle? = null
+        var fusion:RawDecodeCancellation?=null
     }
     private var current: Flight? = null
 
@@ -55,7 +66,7 @@ internal object MaxRawRuntime {
     fun cancel() {
         current?.let {
             it.cancelled.set(true)
-            it.handle?.cancel()
+            it.handle?.cancel();it.fusion?.cancel()
         }
     }
 
@@ -63,21 +74,23 @@ internal object MaxRawRuntime {
      * zoom on rebind. Refusal never issues a hidden second exposure. */
     fun startNormal(
         context: Context, camera: Camera, mode: NativeRawMode.Normal, recipe: SpCameraRecipe,
-        appOnly: Boolean, flashOff: Boolean, exposureIntent: NativeExposureIntent?, developing: Int,
+        appOnly: Boolean, flashOff: Boolean, exposureIntent: NativeExposureIntent?, developing: Int, nightFrames:Int=0,
     ): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 28 || !flashOff || exposureIntent == null || developing != 0) return false
         val lens = mode.lens
+        if(nightFrames!=0&&(nightFrames!=3||exposureIntent.index!=0||lens.size.pixels>20_000_000L||
+                lens.size.width%2!=0||lens.size.height%2!=0))return false
         val snapshot = recipe.shotSettings ?: return false
         val evidence = snapshot.shutterEvidence ?: return false
         if (!evidence.requestedRaw || evidence.quickJpeg || evidence.confirmedZoom != mode.confirmedZoom ||
             evidence.requestedZoom?.let { kotlin.math.abs(it - mode.confirmedZoom) <= .0001f } != true) return false
         val framing = CameraRawFraming(mode.digitalCrop, listOf(lens.size.width to lens.size.height),
             lens.focalMm, strictFocalMatch = true,expectedOrientation=mode.exif)
-        val route = CapturePlanRoute.NATIVE_RAW
+        val route = if(nightFrames==0)CapturePlanRoute.NATIVE_RAW else CapturePlanRoute.NIGHT_BURST_RAW
         val frozen = recipe.copy(shotSettings = snapshot.copy(rawFraming = framing,
             shutterEvidence = evidence.copy(plan = route, requestedMaximum = null, previewFocalMm = lens.focalMm)))
         return startDedicated(context, camera, lens.cameraId, lens.physicalId, lens.focalMm,
-            lens.size, mode.exif, frozen, appOnly, mode, exposureIntent)
+            lens.size, mode.exif, frozen, appOnly, mode, exposureIntent,nightFrames)
     }
 
     fun start(
@@ -90,7 +103,7 @@ internal object MaxRawRuntime {
     private fun startDedicated(
         context: Context, camera: Camera, logicalId: String, physicalId: String?,
         focalMm: Float, size: RawSize, exifOrientation: Int, recipe: SpCameraRecipe,
-        appOnly: Boolean, mode: NativeRawMode, exposureIntent: NativeExposureIntent,
+        appOnly: Boolean, mode: NativeRawMode, exposureIntent: NativeExposureIntent,nightFrames:Int=0,
     ): Boolean {
         val notices = if (mode is NativeRawMode.Normal) mutableNormalNotice else mutableNotice
         if (current != null || !size.valid || focalMm <= 0f || !focalMm.isFinite()) return false
@@ -113,11 +126,13 @@ internal object MaxRawRuntime {
         current = owner
         mutableReceipt.value = null
         mutableNormalActive.value = mode is NativeRawMode.Normal
+        mutableNightActive.value=nightFrames>0;mutableNightFusing.value=false
         mutableBusy.value = true // Compose disposes its CameraX use cases.
         scope.launch {
             var reservation: JvmMemoryReservation? = null
             var target: SpCameraCaptureFiles? = null
             var submitted = false
+            var journal:NightBurstJournal?=null
             try {
                 // This is an actual CameraX camera-state observation, NOT the
                 // return from unbind. Keeping ownership while waiting also
@@ -172,6 +187,11 @@ internal object MaxRawRuntime {
                             error("storage")
                         it.recordShutter(SpCameraDevelop.shutterRequest(frozen, useDng = true, appOnly = appOnly,
                             dedicatedRawOnly = true), ::syncMaximumRawDirectory)
+                        if(nightFrames>0){
+                            val plan=NightBurstPlan(nightFrames,size.width,size.height,physicalId,focalMm,exifOrientation,logicalId)
+                            if(it.dng.parentFile!!.usableSpace<plan.diskBytes)error("storage")
+                            journal=NightBurstVault.create(app,plan,it)
+                        }
                     }
                 }
                 target = capture
@@ -179,10 +199,10 @@ internal object MaxRawRuntime {
                 if (owner.cancelled.get()) return@launch
                 val result = suspendCancellableCoroutine<MaxRawCapture.Outcome?> { continuation ->
                     owner.handle = MaxRawCapture.start(manager, MaxRawCapture.Request(
-                        cameraId = logicalId, size = size, destination = capture.dng.absoluteFile,
+                        cameraId = logicalId, size = size, destination = journal?.frame(0) ?: capture.dng.absoluteFile,
                         exifOrientation = exifOrientation, reservedBytes = reservation?.bytes ?: 0,
                         confirmedZoom = 1f, expectedFocalMm = focalMm, expectedActiveId = physicalId, mode = mode,
-                        exposureIntent = exposureIntent,
+                        exposureIntent = exposureIntent,night=journal,
                     ), onStalled = { reason ->
                         notices.value = ++noticeSequence to reason
                     }, onFinished = { outcome ->
@@ -194,6 +214,39 @@ internal object MaxRawRuntime {
                 // The adapter callback is the mandatory close/write fence.
                 // Release capturing memory BEFORE a queued full RAW develop.
                 reservation?.close(); reservation = null
+                if(nightFrames>0){
+                    val group=checkNotNull(journal)
+                    if(result?.nightComplete!=true||owner.cancelled.get()){
+                        notices.value=++noticeSequence to "night_originals_retained"
+                        return@launch
+                    }
+                    // The actual camera and its writer are closed; the
+                    // processor has a separate cancellation/budget owner.
+                    // Never publish a reference frame or JPEG if fusion fails.
+                    mutableNightFusing.value=true
+                    val token=RawDecoder.newCancellation()
+                    owner.fusion=token
+                    try{
+                        val merged=withContext(ProcessDispatchers.io){
+                            NightBurstFusion.fuse(app,group,reference=nightFrames/2,cancellation=token)
+                        }
+                        if(owner.cancelled.get())return@launch
+                        withContext(ProcessDispatchers.io){
+                            NightBurstVault.stageVerifiedDerivative(capture,group,merged){owner.cancelled.get()||token.isCancellationRequested}
+                        }
+                        if(owner.cancelled.get())return@launch
+                        // A multi-frame DNG has its own group receipt; no
+                        // single HAL frame is fabricated as its sensor result.
+                        submitted=withContext(ProcessDispatchers.io){
+                            SpCameraDevelop.submit(app,capture,frozen,useDng=true,appOnly=appOnly,dedicatedRawOnly=true)!=null
+                        }
+                        notices.value=++noticeSequence to if(submitted)"night_saved" else "night_originals_retained"
+                    }catch(failure:Throwable){
+                        Diag.w("night RAW fusion stopped: ${failure.javaClass.simpleName}")
+                        notices.value=++noticeSequence to "night_originals_retained"
+                    }finally{owner.fusion=null;token.close()}
+                    return@launch
+                }
                 if (result?.saved != null && result.saved == capture.dng.absoluteFile && capture.dng.length() > 0L) {
                     mutableReceipt.value = result.receipt
                     val verifiedFacts=result.receipt?.let(CameraNativeEvidence::from)
@@ -232,7 +285,7 @@ internal object MaxRawRuntime {
             } catch (failure: Throwable) {
                 Diag.w("dedicated RAW capture stopped: ${failure.javaClass.simpleName}")
                 val reason = failure.message?.takeIf { it in setOf("memory","memory_unknown","storage","no_camera_manager") }
-                notices.value = ++noticeSequence to (reason ?: "stopped")
+                notices.value = ++noticeSequence to (reason ?: if(nightFrames>0)"night_originals_retained" else "stopped")
             } finally {
                 runCatching { reservation?.close() }
                 // The target may already have a committed DNG even if the
@@ -253,7 +306,7 @@ internal object MaxRawRuntime {
                 } finally {
                     if (current === owner) {
                         current = null
-                        mutableNormalActive.value=false
+                        mutableNormalActive.value=false;mutableNightActive.value=false;mutableNightFusing.value=false
                         mutableBusy.value = false
                     }
                 }

@@ -105,6 +105,18 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     fun readShutter(): Request? = read(shutter)
 
+    /** A night-burst owns an independent copy of the exact frozen shutter
+     * record. The normal queue may remove an unused staging admission after
+     * restart; that must never erase the burst's source recipe. */
+    fun frozenShutterBytes(): ByteArray {
+        check(readShutter()?.dedicatedRawOnly==true&&shutter.length() in 1..524288 &&
+            !java.nio.file.Files.isSymbolicLink(shutter.toPath()))
+        return shutter.readBytes().also{check(it.isNotEmpty()&&it.size<=524288)}
+    }
+    fun readFrozenShutter(record:File): Request? =
+        if(record.isFile&&record.length() in 1..524288&&!java.nio.file.Files.isSymbolicLink(record.toPath()))
+            read(record)?.takeIf{it.dedicatedRawOnly&&it.useDng} else null
+
     fun discardUncapturedShutter() {
         if (!jpeg.exists() && !dng.exists() && !hasMaximumRawStaging() && !hasFreshPairStaging() &&
             !original(false).exists() && !original(true).exists()) shutter.delete()

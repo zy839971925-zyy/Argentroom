@@ -20,6 +20,7 @@
 
 #include "native_allocation_registry.h"
 #include "raw_decoder.h"
+#include "night_raw_fusion.h"
 #include "raw_decoder_jni_safety.h"
 #include "raw_preview.h"
 #include "raw_result_publication.h"
@@ -790,6 +791,66 @@ JNI(jobject, nativeDecodeFdArea)(JNIEnv* env, jobject, jint fd, jint wbMode, jdo
     jboolean halfSize, jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise,
     jlong cancellationToken, jint scratchFd, jlong admittedBytes) {
     return decodeFdImpl(env, fd, wbMode, temperatureK, tint, halfSize, maxLongEdge, hotPixels, chromaNoise, cancellationToken, scratchFd, admittedBytes, true);
+}
+
+
+JNI(void, nativeUnpackNightMosaic)(JNIEnv* env,jobject,jint in,jint snapshot,jint output,
+    jint width,jint height,jintArray cfa,jlong budget,jlong token) {
+    try {
+        const auto cancellation=acquireCancellation(env,token);
+        if(token!=0&&!cancellation) return;
+        if(isCancelled(cancellation)){throwCancelled(env);return;}
+        if(!cfa||env->GetArrayLength(cfa)!=4||budget<=0){
+            throwRawDecodeException(env,"invalid night mosaic contract",argentroom::SFRAW_ERR_INPUT,0);return;
+        }
+        jint pattern[4];env->GetIntArrayRegion(cfa,0,4,pattern);
+        if(env->ExceptionCheck())return;
+        argentroom::night::MosaicRequest request;
+        request.width=width;request.height=height;
+        for(size_t i=0;i<4;i++)request.cfa[i]=pattern[i];
+        argentroom::DecodeOptions options;options.inputScratchFd=snapshot;
+        options.admittedBytes=static_cast<uint64_t>(budget);options.cancelFlag=cancellation.get();
+        auto result=argentroom::night::unpackMosaicFromFd(in,output,request,options);
+        if(!result.ok)throwDecodeResult(env,result);
+        else if(isCancelled(cancellation))throwCancelled(env);
+    }catch(const std::bad_alloc&){throwCaught(env,true);}
+     catch(...){throwCaught(env,false);}
+}
+JNI(jlongArray, nativeFuseNightMosaics)(JNIEnv* env,jobject,jintArray inputs,jint output,
+    jint width,jint height,jintArray cfa,jfloatArray levels,jfloatArray noise,
+    jint reference,jint band,jlong budget,jlong token) {
+    try {
+        const auto cancellation=acquireCancellation(env,token);
+        if(token!=0&&!cancellation)return nullptr;
+        if(isCancelled(cancellation)){throwCancelled(env);return nullptr;}
+        const jsize count=inputs?env->GetArrayLength(inputs):0;
+        if(count<3||count>5||!cfa||env->GetArrayLength(cfa)!=4||
+           !levels||env->GetArrayLength(levels)!=5||!noise||env->GetArrayLength(noise)!=6||
+           reference<0||reference>=count||budget<=0){
+            throwRawDecodeException(env,"invalid night fusion contract",argentroom::SFRAW_ERR_INPUT,0);return nullptr;
+        }
+        jint fds[5],pattern[4];jfloat l[5],n[6];
+        env->GetIntArrayRegion(inputs,0,count,fds);env->GetIntArrayRegion(cfa,0,4,pattern);
+        env->GetFloatArrayRegion(levels,0,5,l);env->GetFloatArrayRegion(noise,0,6,n);
+        if(env->ExceptionCheck())return nullptr;
+        argentroom::night::FusionRequest request;request.mosaic.width=width;request.mosaic.height=height;
+        for(size_t i=0;i<4;i++){request.mosaic.cfa[i]=pattern[i];request.black[i]=l[i];}
+        for(size_t i=0;i<3;i++){request.slope[i]=n[2*i];request.offset[i]=n[2*i+1];}
+        request.white=l[4];request.reference=size_t(reference);request.bandCells=band;
+        request.admittedBytes=static_cast<uint64_t>(budget);request.cancelFlag=cancellation.get();
+        auto result=argentroom::night::fuseMosaics(std::vector<int>(fds,fds+count),output,request);
+        if(isCancelled(cancellation)){throwCancelled(env);return nullptr;}
+        if(!result.ok){
+            throwRawDecodeException(env,result.error.c_str(),argentroom::SFRAW_ERR_INPUT,0);return nullptr;
+        }
+        std::vector<jlong> values{static_cast<jlong>(result.supportedCells),static_cast<jlong>(result.totalCells)};
+        for(const auto& pair:result.shiftCells){values.push_back(pair[0]);values.push_back(pair[1]);}
+        auto out=env->NewLongArray(static_cast<jsize>(values.size()));
+        if(out)env->SetLongArrayRegion(out,0,static_cast<jsize>(values.size()),values.data());
+        return out;
+    }catch(const std::bad_alloc&){throwCaught(env,true);}
+     catch(...){throwCaught(env,false);}
+    return nullptr;
 }
 
 // Embedded camera JPEG for thumbnails/placeholders (raw_preview.h). Never

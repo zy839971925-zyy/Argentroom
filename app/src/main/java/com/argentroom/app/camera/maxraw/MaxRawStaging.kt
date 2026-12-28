@@ -68,12 +68,46 @@ internal class MaxRawStaging(
 
     /** The same writer that just sealed this part has exclusive ownership.
      * The recovery entry point instead revalidates the file's content. */
-    fun publish(): File {
+    fun publish(keepProof:Boolean=false): File {
         check(sealedByWriter && seal.isFile && part.isFile)
         Files.createLink(destination.toPath(), part.toPath())
         syncDirectory(directory)
-        clearProven()
+        // Ordinary one-frame captures retain their historical lifecycle.
+        // Burst files keep the writer's durable proof until a *separate*
+        // per-frame receipt was committed; process death between them must
+        // not create a complete but unrecognised photographer's original.
+        if(!keepProof)clearProven()
         return destination
+    }
+
+    internal data class RetainedProof(val file:File,val length:Long,val sha256:String)
+
+    /** Recovery only, with no live writer. Verify exact bytes before
+     * reconstructing a private retained original. Never grants fusion. */
+    fun recoverRetained(expectedSize:RawSize):RetainedProof?=runCatching{
+        val completion=readCompletion()?.takeIf{it.size==expectedSize}?:return null
+        if(Files.isSymbolicLink(destination.toPath())||Files.isSymbolicLink(part.toPath())||Files.isSymbolicLink(seal.toPath()))return null
+        if(destination.exists()){
+            if(!matches(destination,completion))return null
+            if(part.exists()&&!Files.isSameFile(destination.toPath(),part.toPath())&&!matches(part,completion))return null
+        }else{
+            if(!matches(part,completion))return null
+            Files.createLink(destination.toPath(),part.toPath())
+        }
+        syncDirectory(directory)
+        RetainedProof(destination,completion.length,completion.sha)
+    }.getOrNull()
+
+    /** Drop only redundant staging artifacts after an independently
+     * synced receipt agrees with this file. Unknown remnants stay private. */
+    fun confirmRetained(size:RawSize,length:Long,sha256:String){
+        val completion=checkNotNull(readCompletion())
+        check(completion.size==size&&completion.length==length&&completion.sha==sha256&&destination.isFile&&
+            !Files.isSymbolicLink(destination.toPath())&&destination.length()==length)
+        // Direct writer or recovery whose file was rehashed. No second large
+        // read in the normal successful path.
+        syncDirectory(directory)
+        clearProven()
     }
 
     /** Called only with a valid dedicated-RAW shutter admission and no live

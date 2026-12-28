@@ -283,6 +283,7 @@ endif ()
 add_library(sfraw SHARED
         native_allocation_registry.cpp
         raw_decoder.cpp
+        night_raw_fusion.cpp
         raw_decoder_jni.cpp
         raw_preview.cpp
         raw_result_publication.cpp

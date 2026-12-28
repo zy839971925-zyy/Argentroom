@@ -27,6 +27,7 @@
 #include "raw_inset_crop.h"
 #include "dng_illuminant_profile.h"
 #include "raw_exact_area_rows.h"
+#include "night_raw_fusion.h"
 
 #include <algorithm>
 #include <array>
@@ -3487,6 +3488,122 @@ DecodeResult decodeFromFd(int fd, const DecodeOptions& options) try {
     return result;
 }
 
+DecodeResult night::unpackMosaicFromFd(int sourceFd, int outputFd,
+                                     const MosaicRequest& expected,
+                                     const DecodeOptions& options) try {
+    const auto fail = [](const char* why, int status = SFRAW_ERR_INPUT) {
+        DecodeResult result;
+        result.status = status; result.error = why; return result;
+    };
+    const int w = expected.width, h = expected.height;
+    const auto c = expected.cfa;
+    if (w < 256 || h < 256 || w > 8192 || h > 8192 || w % 2 || h % 2 ||
+        uint64_t(w) * h > 20000000 ||
+        std::count(c.begin(), c.end(), 0) != 1 ||
+        std::count(c.begin(), c.end(), 1) != 2 ||
+        std::count(c.begin(), c.end(), 2) != 1 || c[0] + c[3] != 2)
+        return fail("night mosaic geometry or CFA");
+    struct stat a{}, b{}, scratchStat{};
+    if (::fstat(sourceFd,&a) != 0 || ::fstat(outputFd,&b) != 0 ||
+        ::fstat(options.inputScratchFd,&scratchStat) != 0 ||
+        !S_ISREG(a.st_mode) || a.st_size <= 0 || a.st_size > 512LL*1024*1024 ||
+        ::lseek(sourceFd,0,SEEK_CUR) != 0 ||
+        !S_ISREG(b.st_mode) || b.st_size != 0 || b.st_nlink != 0 ||
+        (a.st_dev == b.st_dev && a.st_ino == b.st_ino) ||
+        (scratchStat.st_dev == b.st_dev && scratchStat.st_ino == b.st_ino))
+        return fail("night mosaic requires distinct private scratch files");
+    const int flags = ::fcntl(outputFd,F_GETFL);
+    if (flags < 0 || (flags & O_ACCMODE) != O_RDWR || (flags & O_APPEND))
+        return fail("night mosaic output flags");
+    // Policy reserves the encoded input, conservative RAW store and extra
+    // decoder metadata. A distinct caller-held process budget is mandatory.
+    if (options.admittedBytes < uint64_t(a.st_size) + uint64_t(w)*h*6 + 64ULL*1024*1024)
+        return fail("night mosaic memory admission", SFRAW_ERR_NO_MEMORY);
+    if (cancellationRequested(options)) return cancellationFailure();
+    DecodeResult result;
+    RawInputSnapshot snapshot;
+    if (!snapshot.load(sourceFd, options.inputScratchFd, options, &result))
+        return result;
+    if (snapshot.size() != static_cast<uint64_t>(a.st_size))
+        return fail("night source length changed");
+    const auto* data = snapshot.data();
+    const size_t len = snapshot.size();
+    if (!preflightLibRawOpen(data,len,&result)) return result;
+    const auto meta = dngsniff::primaryImageInfoOf(data,len);
+    if (!meta.isDng || meta.metadataAmbiguous || meta.width != uint32_t(w) ||
+        meta.height != uint32_t(h) || meta.bitsPerSample != 16 ||
+        meta.sampleFormat != 1 || meta.samplesPerPixel != 1 ||
+        meta.photometric != 32803 || (meta.compression != 1 && meta.compression != 7) ||
+        meta.cfaLayout != 1 || meta.cfaPatternRows != 2 || meta.cfaPatternColumns != 2 ||
+        meta.cfaPatternCount != 4 || meta.linearizationCount != 0 ||
+        meta.hasBlackLevelDelta)
+        return fail("night primary RAW metadata");
+    for (size_t i=0;i<4;i++)
+        if (meta.cfaPattern[i] != c[i]) return fail("night CFA mismatch");
+    // No fractional-black normalization, demosaic, orientation, WB or colour
+    // processing: we require the stored sensor codes in physical coordinates.
+    auto owner = std::make_unique<DecodeLibRaw>(); auto& raw = *owner;
+    applyInputLimits(raw); applyCancellationHandler(raw,options);
+    int rc = raw.open_buffer(const_cast<uint8_t*>(data),len);
+    if (cancellationRequested(options) || rc == LIBRAW_CANCELLED_BY_CALLBACK)
+        return cancellationFailure(rc);
+    if (rc != LIBRAW_SUCCESS) return fail("night RAW open", SFRAW_ERR_OPEN);
+    auto layout = [&] {
+        const auto& z=raw.imgdata.sizes; const auto& id=raw.imgdata.idata;
+        return z.raw_width==w && z.raw_height==h && z.width==w && z.height==h &&
+            z.left_margin==0 && z.top_margin==0 && z.pixel_aspect==1.0 &&
+            id.filters>=1000 && id.colors==3 && id.dng_version!=0;
+    };
+    if (!layout()) return fail("night unsupported active geometry");
+    rc = raw.unpack();
+    if (cancellationRequested(options) || rc == LIBRAW_CANCELLED_BY_CALLBACK)
+        return cancellationFailure(rc);
+    if (rc != LIBRAW_SUCCESS || raw.error_count()!=0)
+        return fail("night RAW unpack", SFRAW_ERR_UNPACK);
+    const auto& z=raw.imgdata.sizes; const auto& r=raw.imgdata.rawdata;
+    const auto finalMeta=dngsniff::primaryImageInfoOf(data,len,z.raw_width,z.raw_height);
+    if (!layout() || finalMeta.metadataAmbiguous || finalMeta.selectedIfdOffset!=meta.selectedIfdOffset ||
+        !r.raw_image || r.color3_image || r.color4_image || r.float_image ||
+        r.float3_image || r.float4_image || z.raw_pitch != uint32_t(w*2))
+        return fail("night decoded single-plane geometry");
+    for (int y=0;y<8;y++) for (int x=0;x<8;x++) {
+        int actual=raw.COLOR(y,x);
+        if (actual==3) actual=1;
+        if (actual != c[(y%2)*2+x%2]) return fail("night decoded CFA mismatch");
+    }
+    // On failure never leave a seemingly complete native-code scratch.
+    struct ClearPartial {
+        int fd; bool keep=false;
+        ~ClearPartial(){if(!keep)(void)::ftruncate(fd,0);}
+    } partial{outputFd};
+    std::vector<uint8_t> bytes(size_t(w)*2);
+    for (int y=0;y<h;y++) {
+        if (cancellationRequested(options)) return cancellationFailure();
+        const auto* row = r.raw_image + size_t(y)*w;
+        for (int x=0;x<w;x++) {bytes[x*2]=uint8_t(row[x]);bytes[x*2+1]=uint8_t(row[x]>>8);}
+        size_t written=0;
+        while (written<bytes.size()) {
+            const ssize_t n=::pwrite(outputFd,bytes.data()+written,bytes.size()-written,
+                                     off_t(y)*w*2+written);
+            if (n<0 && errno==EINTR) continue;
+            if (n<=0) return fail("night mosaic write");
+            written+=size_t(n);
+        }
+    }
+    if (cancellationRequested(options)) return cancellationFailure();
+    if (::fsync(outputFd)!=0) return fail("night mosaic sync");
+    if (cancellationRequested(options)) return cancellationFailure();
+    if (::fstat(outputFd,&b)!=0 || b.st_size!=int64_t(w)*h*2)
+        return fail("night mosaic output length");
+    partial.keep=true;
+    result.ok=true; result.status=SFRAW_OK; result.width=w; result.height=h;
+    return result;
+} catch (const std::bad_alloc&) {
+    DecodeResult result; result.status=SFRAW_ERR_NO_MEMORY; result.error="night mosaic memory"; return result;
+} catch (...) {
+    DecodeResult result; result.status=SFRAW_ERR_UNKNOWN; result.error="night mosaic failed"; return result;
+}
+
 #else  // !SFRAW_HAVE_LIBRAW
 
 // Headerless fallback retained only for lightweight source-level tests that
@@ -3520,6 +3637,10 @@ DecodeResult decodeFromFd(int, const DecodeOptions& options) {
     result.status = SFRAW_ERR_UNKNOWN;
     result.error = "LibRaw unavailable in this non-production test build";
     return result;
+}
+
+DecodeResult night::unpackMosaicFromFd(int,int,const MosaicRequest&,const DecodeOptions&) {
+    DecodeResult r; r.status=SFRAW_ERR_UNKNOWN; r.error="LibRaw unavailable"; return r;
 }
 
 #endif  // SFRAW_HAVE_LIBRAW

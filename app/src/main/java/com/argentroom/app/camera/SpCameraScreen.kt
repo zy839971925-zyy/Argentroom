@@ -255,6 +255,8 @@ private fun SpCameraContent(
     val reduceMotion = LocalSpReduceMotion.current
     val maxBusy by MaxRawRuntime.busy.collectAsStateWithLifecycle()
     val normalActive by MaxRawRuntime.normalActive.collectAsStateWithLifecycle()
+    val nightActive by MaxRawRuntime.nightActive.collectAsStateWithLifecycle()
+    val nightFusing by MaxRawRuntime.nightFusing.collectAsStateWithLifecycle()
     val normalNotice by MaxRawRuntime.normalNotice.collectAsStateWithLifecycle()
     val maxNotice by MaxRawRuntime.notice.collectAsStateWithLifecycle()
 
@@ -286,6 +288,7 @@ private fun SpCameraContent(
     var outputPixels by remember { mutableStateOf(prefs.pixelLimit) }
     var lensChoice by remember { mutableStateOf<CameraHardwareLens?>(null) }
     var nativeRawMode by remember{mutableStateOf(false)}
+    var nightRawMode by remember{mutableStateOf(false)}
     var freshRawMode by remember{mutableStateOf(false)}
     val freshProof=remember(app){com.argentroom.app.camera.freshraw.FreshCameraXRawProof{id->
         runCatching{app.getSystemService(android.hardware.camera2.CameraManager::class.java)?.getCameraCharacteristics(id)}.getOrNull()
@@ -330,7 +333,7 @@ private fun SpCameraContent(
     val separateCameras=publicCameraLensChoices(lensChoices)
     val selectedHardware = lensChoice?.takeIf { it.front == useFront && it in separateCameras }
     val pinnedPhysicalRaw=selectedHardware?.physicalId!=null && prefersRaw && !quick && !useFront
-    val useNativeOrdinary=nativeRawMode||pinnedPhysicalRaw
+    val useNativeOrdinary=(nativeRawMode||pinnedPhysicalRaw||nightRawMode)&&!useFront
     val useFreshAuto=freshRawMode&&!useNativeOrdinary&&!useFront&&selectedHardware==null&&prefersRaw&&!quick&&android.os.Build.VERSION.SDK_INT>=26
     val nativeCandidates by produceState<List<NormalRawLens>>(emptyList(),lensChoices,useNativeOrdinary,presetOpen) {
         if((useNativeOrdinary||presetOpen)&&!useFront&&android.os.Build.VERSION.SDK_INT>=28) {
@@ -347,6 +350,7 @@ private fun SpCameraContent(
     val mainHardware = lensChoices.singleOrNull { it.mainMatch }
         ?: lensChoices.singleOrNull { it.id == observedMainId }
         ?: lensChoices.singleOrNull()?.takeIf { it.physicalId == null }
+    LaunchedEffect(useFront,prefersRaw,quick){if(useFront||!prefersRaw||quick)nightRawMode=false}
     val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, useFront) {
         value = null
         if (!useFront) mainHardware?.logicalId?.let { id ->
@@ -362,7 +366,7 @@ private fun SpCameraContent(
     // do not repeatedly restart an unavailable native capture.
     var selectedMaxRaw by remember(mainHardware?.logicalId, useFront) { mutableStateOf<RawSize?>(null) }
     var autoMaxBlocked by remember(mainHardware?.logicalId, useFront) { mutableStateOf(false) }
-    val effectiveMaxRaw = selectedMaxRaw ?: if(outputPixels==CameraPixelLimit.MAX && !autoMaxBlocked)
+    val effectiveMaxRaw = if(nightRawMode)null else selectedMaxRaw ?: if(outputPixels==CameraPixelLimit.MAX && !autoMaxBlocked)
         maxCatalog?.choices?.maxByOrNull{it.pixels} else null
     // Never display a stale requested child as the lens actually supplying pixels.
 
@@ -385,10 +389,10 @@ private fun SpCameraContent(
     var monitor by remember { mutableStateOf(false) }
     var meterRefused by remember { mutableStateOf(false) }
     var meterDelivery by remember { mutableStateOf<MeterSampleHandoff<MeterSample>?>(null) }
-    val samples = remember(provider, hardwareLenses, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,nativeRawMode,useFreshAuto) {
+    val samples = remember(provider, hardwareLenses, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto) {
         mutableStateOf<MeterSample?>(null)
     }
-    DisposableEffect(provider, hardwareLenses, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,nativeRawMode,useFreshAuto) {
+    DisposableEffect(provider, hardwareLenses, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto) {
         if (maxBusy) return@DisposableEffect onDispose { }
         val prov = provider
         if (prov == null || noLens || hardwareLenses == null) return@DisposableEffect onDispose { }
@@ -639,6 +643,8 @@ private fun SpCameraContent(
         if(notice.first==observedNormalNotice)return@LaunchedEffect
         observedNormalNotice=notice.first
         feedback.say(when(notice.second){
+            "night_saved"->R.string.camera_night_raw_saved
+            "night_originals_retained"->R.string.camera_night_raw_retained
             "saved"->R.string.camera_native_raw_saved
             "retained"->R.string.camera_max_raw_retained
             "exposure_unconfirmed_retained" -> R.string.camera_native_raw_ev_retained
@@ -907,6 +913,9 @@ private fun SpCameraContent(
             feedback.say(R.string.camera_spot_choose)
             return
         }
+        if(nightRawMode&&(!prefersRaw||quick||useFront||flashMode!=ImageCapture.FLASH_MODE_OFF||developing!=0)){
+            feedback.say(R.string.camera_night_raw_unavailable);return
+        }
         val confirmed = lens.confirmedRatio()
         val observed = opticalState
         val lensProof=physicalLensProof(selectedHardware,observed)
@@ -1028,12 +1037,17 @@ private fun SpCameraContent(
                     latestPreview.receivedNs,when(deviceRotation){Surface.ROTATION_90->90;Surface.ROTATION_180->180;Surface.ROTATION_270->270;else->0},
                     lens.desiredZoom,confirmed,requirePinnedResult=pinnedPhysicalRaw)}.getOrNull()else null
             if(mode!=null&&MaxRawRuntime.startNormal(app,session,mode,recipe,destination==CameraSaveChoice.APP_ONLY,
-                    flashMode==ImageCapture.FLASH_MODE_OFF,nativeExposure,developing)){
+                    flashMode==ImageCapture.FLASH_MODE_OFF,nativeExposure,developing,nightFrames=if(nightRawMode)3 else 0)){
                 pendingZoomAfterRebind=confirmed
                 pendingExposure=lens.exposure?.ev
                 filmsOpen=false
                 studioTouch.select()
                 return
+            }
+            if(nightRawMode){
+                // Never take an unrequested single frame or JPEG after a
+                // failed night admission; preserve the visibly chosen mode.
+                feedback.say(R.string.camera_night_raw_unavailable);return
             }
             if(!shotPlan.usesRawDevelop&&selectedHardware==null){
                 // Recommend the closest actual RAW optic covering the desired
@@ -1060,6 +1074,7 @@ private fun SpCameraContent(
         // and cache a DngCreator across exposures. Never save it as a
         // physical DNG. If the dedicated proven path cannot start, a user
         // must explicitly switch to another RAW route or to JPEG.
+        if(nightRawMode){feedback.say(R.string.camera_night_raw_unavailable);return}
         if(pinnedPhysicalRaw){
             feedback.say(R.string.camera_lens_raw_identity_unknown)
             return
@@ -1302,7 +1317,7 @@ private fun SpCameraContent(
                         }
                     },
                     sourceLabel = when {
-                        maxBusy -> stringResource(if(normalActive)R.string.camera_native_raw_busy else R.string.camera_max_raw_busy)
+                        maxBusy -> stringResource(if(nightActive){if(nightFusing)R.string.camera_night_raw_fusing else R.string.camera_night_raw_busy} else if(normalActive)R.string.camera_native_raw_busy else R.string.camera_max_raw_busy)
                         !streaming || sessionPlan.reason == "zoom_unconfirmed" -> "…"
                         selectedPhysicalProof==PhysicalLensProof.AWAITING ||
                             selectedPhysicalProof==PhysicalLensProof.CONTRADICTED -> stringResource(R.string.camera_lens_pending)
@@ -1473,17 +1488,24 @@ private fun SpCameraContent(
                 onMaxRawChange = { selectedMaxRaw = it; autoMaxBlocked = it == null },
                 nativeRawMode=nativeRawMode,
                 freshRawMode=freshRawMode,
+                nightRawMode=nightRawMode,
+                onNightRawModeChange=if(!useFront&&android.os.Build.VERSION.SDK_INT>=28&&
+                    (nightRawMode||nativeCandidates.any{it.size.pixels<=20_000_000L&&it.size.width%2==0&&it.size.height%2==0})){ enabled->
+                    pendingZoomAfterRebind=zoom?.zoomRatio?:1f;pendingExposure=lens?.exposure?.ev
+                    nightRawMode=enabled
+                    if(enabled){nativeRawMode=false;freshRawMode=false;selectedMaxRaw=null;autoMaxBlocked=true}
+                }else null,
                 onFreshRawModeChange=if(!useFront&&selectedHardware==null&&android.os.Build.VERSION.SDK_INT>=26){enabled->
                     pendingZoomAfterRebind=zoom?.zoomRatio?:1f
                     pendingExposure=lens?.exposure?.ev
                     freshRawMode=enabled
-                    if(enabled)nativeRawMode=false
+                    if(enabled){nativeRawMode=false;nightRawMode=false}
                 }else null,
                 onNativeRawModeChange=if(!useFront&&android.os.Build.VERSION.SDK_INT>=28){ enabled->
                     pendingZoomAfterRebind=zoom?.zoomRatio?:1f
                     pendingExposure=lens?.exposure?.ev
                     nativeRawMode=enabled
-                    if(enabled)freshRawMode=false
+                    if(enabled){freshRawMode=false;nightRawMode=false}
                     // An explicit physical lens remains selected whether or
                     // not the separate native RAW adapter is enabled.
                 }else null,

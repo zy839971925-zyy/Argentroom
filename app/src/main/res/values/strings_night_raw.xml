@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="camera_night_raw_title">Night RAW · 3 frames (experimental)</string>
+  <string name="camera_night_raw_note">Ordinary verified rear RAW only, flash off and camera EV 0. Hold steady while exposure, focus and white balance are locked. Unsupported calibration or motion leaves the original frames; there is no automatic JPEG or single-frame replacement.</string>
+  <string name="camera_night_raw_unavailable">This lens, framing, exposure setting or current resources cannot verify a night RAW burst. No exposure was started.</string>
+  <string name="camera_night_raw_busy">Capturing three verified RAW frames…</string>
+  <string name="camera_night_raw_fusing">Aligning and fusing actual RAW sensor samples…</string>
+  <string name="camera_night_raw_retained">Night RAW did not produce a verified fusion. Any captured originals, and any verified derivative, remain in Night RAW archive.</string>
+  <string name="camera_night_raw_saved">Verified multi-frame RAW prepared for development.</string>
+  <string name="capture_evidence_night_burst_route">Night RAW · sensor-code fusion</string>
+  <string name="capture_evidence_night_frame_route">Night RAW · selected sensor original</string>
+  <string name="camera_night_archive_title">Night RAW archive</string>
+  <string name="camera_night_archive_note">The untouched sensor frames are separate from the fused DNG. Opening creates a working copy with the original shutter recipe; copying exports the verified bytes.</string>
+  <string name="camera_night_archive_empty">No captured night RAW groups.</string>
+  <string name="camera_night_archive_plan">Planned sensor frames: %1$d</string>
+  <string name="camera_night_archive_inspect">Inspect verified originals</string>
+  <string name="camera_night_archive_verified">Verified original frames: %1$d / %2$d</string>
+  <string name="camera_night_archive_no_merge">No verified fused DNG. You can still edit or copy each verified sensor original.</string>
+  <string name="camera_night_archive_merged">Fused DNG · separate derivative</string>
+  <string name="camera_night_archive_frame">Original RAW frame %1$d</string>
+  <string name="camera_night_archive_failed">Could not verify or copy this file. Existing originals were not changed.</string>
+  <string name="camera_night_archive_recipe_unknown">The frozen recipe could not be verified. Original files remain available to copy and can be imported as new projects.</string>
+</resources>

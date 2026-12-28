@@ -397,6 +397,36 @@ object RawDecoder {
         }
     }
 
+    /**
+     * Narrow isolated burst API. No DNG radiometric metadata is inferred here:
+     * the caller must validate the actual sealed, same-camera original and
+     * confirm the SHA of this exact native snapshot before accepting its codes.
+     * Both scratch descriptors must be empty unlinked private regular files.
+     */
+    fun unpackNightMosaic(
+        input: ParcelFileDescriptor, snapshot: ParcelFileDescriptor,
+        output: ParcelFileDescriptor, width: Int, height: Int, cfa: IntArray,
+        admittedBytes: Long, cancellation: RawDecodeCancellation,
+    ) {
+        cancellation.throwIfCancellationRequested()
+        nativeUnpackNightMosaic(input.fd,snapshot.fd,output.fd,width,height,cfa,admittedBytes,cancellation.tokenForDecode())
+        cancellation.throwIfCancellationRequested()
+    }
+
+    /** All inputs must be verified native codes from a single frozen burst; no RGB/preview. */
+    fun fuseNightMosaics(
+        inputs: List<ParcelFileDescriptor>, output: ParcelFileDescriptor,
+        width: Int, height: Int, cfa: IntArray, levels: FloatArray,
+        noise: FloatArray, reference: Int, admittedBytes: Long,
+        cancellation: RawDecodeCancellation,
+    ): LongArray {
+        cancellation.throwIfCancellationRequested()
+        val result=nativeFuseNightMosaics(inputs.map{it.fd}.toIntArray(),output.fd,width,height,cfa,
+            levels,noise,reference,64,admittedBytes,cancellation.tokenForDecode())
+        cancellation.throwIfCancellationRequested()
+        return result
+    }
+
     /** Decode an InputStream with the 64 MiB in-memory encoded-input ceiling. */
     fun decodeToLinear(
         stream: InputStream,
@@ -555,6 +585,11 @@ object RawDecoder {
     ): NativeResult
 
     /** Embedded camera JPEG; outMeta = {status, width, height, flip}. See raw_preview.h. */
+    private external fun nativeUnpackNightMosaic(input:Int,snapshot:Int,output:Int,width:Int,height:Int,
+        cfa:IntArray,admittedBytes:Long,cancellationToken:Long)
+    private external fun nativeFuseNightMosaics(inputs:IntArray,output:Int,width:Int,height:Int,
+        cfa:IntArray,levels:FloatArray,noise:FloatArray,reference:Int,band:Int,admittedBytes:Long,
+        cancellationToken:Long):LongArray
     private external fun nativeExtractPreview(fd: Int, minLongEdge: Int, outMeta: IntArray): ByteArray?
 
     private const val PREVIEW_OK = 0

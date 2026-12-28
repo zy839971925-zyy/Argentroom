@@ -80,6 +80,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     onNativeRawModeChange:((Boolean)->Unit)?=null,
     freshRawMode:Boolean=false,
     onFreshRawModeChange:((Boolean)->Unit)?=null,
+    nightRawMode:Boolean=false,
+    onNightRawModeChange:((Boolean)->Unit)?=null,
     savedSetups: List<CameraSavedSetup> = emptyList(),
     onSavedSetupsChange: ((List<CameraSavedSetup>) -> Unit)? = null,
     onDismiss: () -> Unit, onApply: (CameraOutputPreset?, CameraPixelLimit) -> Unit) {
@@ -89,7 +91,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     var sensorExplicit by remember { mutableStateOf(false) }
     var nativeDraft by remember(nativeRawMode){mutableStateOf(nativeRawMode)}
     var freshDraft by remember(freshRawMode){mutableStateOf(freshRawMode)}
-    val selectedReadout = maxReadoutDraft?.takeIf { it in maxRawChoices }
+    var nightDraft by remember(nightRawMode){mutableStateOf(nightRawMode)}
+    val selectedReadout = if(nightDraft)null else maxReadoutDraft?.takeIf { it in maxRawChoices }
         ?: if(!sensorExplicit&&limit==CameraPixelLimit.MAX&&pixelLimit!=CameraPixelLimit.MAX)
             maxRawChoices.maxByOrNull{it.pixels} else null
     val effectiveAvailable = selectedReadout?.let { cameraCropPixels(it.width,it.height,rawCropFactor,squareCapture) } ?: availablePixels
@@ -184,19 +187,27 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         FilterChip(selected = selectedReadout == null, onClick = { maxReadoutDraft = null; sensorExplicit=true },
                             label = { Text(stringResource(R.string.camera_max_raw_normal)) })
                         for (choice in maxRawChoices) FilterChip(
-                            selected = selectedReadout == choice, onClick = { maxReadoutDraft = choice; sensorExplicit=true },
+                            selected = selectedReadout == choice, onClick = { maxReadoutDraft = choice; sensorExplicit=true;nightDraft=false },
                             label = { Text("${choice.width} × ${choice.height} · ${choice.pixels / 1_000_000} MP") },
                         )
                     }
                 }
                 if(onNativeRawModeChange!=null){
-                    CaptureOutputSwitch(stringResource(R.string.camera_native_raw_title),nativeDraft){nativeDraft=it;if(it)freshDraft=false}
+                    CaptureOutputSwitch(stringResource(R.string.camera_native_raw_title),nativeDraft){nativeDraft=it;if(it){freshDraft=false;nightDraft=false}}
                     Text(stringResource(R.string.camera_native_raw_note),style=MaterialTheme.typography.bodySmall,
                         color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if(onFreshRawModeChange!=null){
-                    CaptureOutputSwitch(stringResource(R.string.camera_fresh_raw_title),freshDraft){freshDraft=it;if(it)nativeDraft=false}
+                    CaptureOutputSwitch(stringResource(R.string.camera_fresh_raw_title),freshDraft){freshDraft=it;if(it){nativeDraft=false;nightDraft=false}}
                     Text(stringResource(R.string.camera_fresh_raw_note),style=MaterialTheme.typography.bodySmall,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if(onNightRawModeChange!=null){
+                    CaptureOutputSwitch(stringResource(R.string.camera_night_raw_title),nightDraft){
+                        nightDraft=it
+                        if(it){nativeDraft=false;freshDraft=false;maxReadoutDraft=null;sensorExplicit=true}
+                    }
+                    Text(stringResource(R.string.camera_night_raw_note),style=MaterialTheme.typography.bodySmall,
                         color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -296,10 +307,10 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                     EnhancedSlider(stringResource(R.string.camera_output_headroom), ev, 0f..8f,
                         { draft = draft.copy(headroomEv = it) }, step = 0f, decimals = 2, default = 4f)
                 }
-                StudioQuietButton(onClick = { onApply(null, limit); if(nativeDraft!=nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft); if(freshDraft!=freshRawMode)onFreshRawModeChange?.invoke(freshDraft); if(sensorExplicit) onMaxRawChange?.invoke(selectedReadout) }) { Text(stringResource(R.string.camera_output_inherit)) }
+                StudioQuietButton(onClick = { onApply(null, limit); if(nativeDraft!=nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft); if(freshDraft!=freshRawMode)onFreshRawModeChange?.invoke(freshDraft); if(sensorExplicit) onMaxRawChange?.invoke(selectedReadout); if(nightDraft!=nightRawMode)onNightRawModeChange?.invoke(nightDraft) }) { Text(stringResource(R.string.camera_output_inherit)) }
             }
         },
-        confirmButton = { StudioButton(onClick = { onApply(draft, limit); if(nativeDraft!=nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft); if(freshDraft!=freshRawMode)onFreshRawModeChange?.invoke(freshDraft); if(sensorExplicit) onMaxRawChange?.invoke(selectedReadout) }, enabled = draft.valid()) {
+        confirmButton = { StudioButton(onClick = { onApply(draft, limit); if(nativeDraft!=nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft); if(freshDraft!=freshRawMode)onFreshRawModeChange?.invoke(freshDraft); if(sensorExplicit) onMaxRawChange?.invoke(selectedReadout); if(nightDraft!=nightRawMode)onNightRawModeChange?.invoke(nightDraft) }, enabled = draft.valid()) {
             Text(stringResource(R.string.camera_output_apply))
         } },
         dismissButton = { StudioQuietButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) } },

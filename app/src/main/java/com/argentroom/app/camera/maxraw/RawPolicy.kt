@@ -31,7 +31,7 @@ internal class RawBarrier {
     fun connected() { opening = false; device = true }
     fun closed() { opening = false; device = false; stopping = true }
     fun stop() { stopping = true }
-    fun write() { check(device && !stopping && !writing); writing = true; stopping = true }
+    fun write(finalFrame:Boolean=true) { check(device && !stopping && !writing); writing = true; if(finalFrame)stopping = true }
     fun written() { check(writing); writing = false }
     fun takeCompletion(): Boolean {
         if (!stopping || delivered || opening || device || writing) return false

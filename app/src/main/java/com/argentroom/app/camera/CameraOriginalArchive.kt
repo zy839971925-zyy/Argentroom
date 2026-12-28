@@ -159,6 +159,7 @@ internal object CameraOriginalArchive {
 @Composable
 internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (Uri) -> Unit,
     onOpenRoll: ((Uri,List<CameraOriginalEntry>) -> Unit)? = null) {
+    var nightVault by rememberSaveable{mutableStateOf(false)}
     val app = LocalContext.current.applicationContext
     val worker = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
@@ -284,6 +285,12 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
         CameraProjectBatchRuntime.acknowledge(work.id)
         revision++;format="ALL";query="";selected=arrayListOf();selecting=false
     }
+    val archiveListState=androidx.compose.foundation.lazy.rememberLazyListState()
+    if(nightVault){
+        com.argentroom.app.camera.night.NightBurstArchiveDialog(onClose={nightVault=false;revision++},
+            onOpenEditor={source->nightVault=false;onOpenInEditor(source)})
+        return
+    }
     Dialog(onDismissRequest = {
         if(!busy&&!awaiting){
             if(batchFinished!=null)CameraProjectBatchRuntime.acknowledge(batchFinished.id)
@@ -323,7 +330,7 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
             val known=archive
             val shown=remember(known,format,query){known?.let{filterCameraOriginals(it.originals,format,query)}.orEmpty()}
             LazyColumn(Modifier.weight(1f,fill=false).fillMaxWidth().testTag("camera.archive.list"),
-                verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                state=archiveListState,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 item {
                     ArchiveAction(R.string.camera_project_import,!busy&&!awaiting,Modifier.fillMaxWidth()) {
                         runCatching { importProject.launch(arrayOf("*/*")) }.onFailure {
@@ -331,6 +338,7 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                         }
                     }
                     ArchiveAction(R.string.camera_restore_many,!busy&&!awaiting,Modifier.fillMaxWidth(),onClick=::chooseRestore)
+                    ArchiveAction(R.string.camera_night_archive_title,!busy&&!awaiting,Modifier.fillMaxWidth()){nightVault=true}
                     Spacer(Modifier.height(6.dp))
                     Text(stringResource(R.string.camera_archive_reminder),style=SpDesign.help,color=SpStyle.secondaryText)
                     TextButton(onClick={showDetails=!showDetails},modifier=Modifier.fillMaxWidth().testTag("camera.archive.about")){

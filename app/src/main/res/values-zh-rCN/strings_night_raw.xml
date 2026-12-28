@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="camera_night_raw_title">夜景 RAW · 3 帧（实验）</string>
+  <string name="camera_night_raw_note">仅支持已验证的后置普通 RAW、关闭闪光灯及拍摄 EV 0。拍摄时锁定曝光、对焦及白平衡，请保持稳定。标定不支持或运动过大时保留各原片，不自动改用 JPEG 或单帧。</string>
+  <string name="camera_night_raw_unavailable">当前镜头、构图、拍摄曝光设置或资源不能验证夜景 RAW 连拍。未开始曝光。</string>
+  <string name="camera_night_raw_busy">正在拍摄三张真实 RAW 原片…</string>
+  <string name="camera_night_raw_fusing">正在配准并融合真实传感器 RAW 码值…</string>
+  <string name="camera_night_raw_retained">未得到可验证的夜景融合图。已捕获原片及已验证的衍生 DNG 均保留在夜景原片组。</string>
+  <string name="camera_night_raw_saved">多帧 RAW 验证完成，已进入显影。</string>
+  <string name="capture_evidence_night_burst_route">夜景 RAW · 传感器码值融合</string>
+  <string name="capture_evidence_night_frame_route">夜景 RAW · 明确选择的原始帧</string>
+  <string name="camera_night_archive_title">夜景原片组</string>
+  <string name="camera_night_archive_note">各张传感器原片与融合 DNG 独立保存。打开会按原拍摄配方新建工作副本；复制导出经过校验的原始字节。</string>
+  <string name="camera_night_archive_empty">还没有夜景 RAW 原片组。</string>
+  <string name="camera_night_archive_plan">计划捕获 %1$d 帧</string>
+  <string name="camera_night_archive_inspect">查看已验证原片</string>
+  <string name="camera_night_archive_verified">已验证原片 %1$d / %2$d</string>
+  <string name="camera_night_archive_no_merge">没有已验证的融合 DNG，仍可编辑或复制各张已验证的真实原片。</string>
+  <string name="camera_night_archive_merged">融合 DNG · 独立衍生文件</string>
+  <string name="camera_night_archive_frame">RAW 原片第 %1$d 帧</string>
+  <string name="camera_night_archive_failed">无法验证或复制此文件，已有原片未被改动。</string>
+  <string name="camera_night_archive_recipe_unknown">无法验证原拍摄配方。真实原片仍可复制，随后可从文件新建工程。</string>
+</resources>

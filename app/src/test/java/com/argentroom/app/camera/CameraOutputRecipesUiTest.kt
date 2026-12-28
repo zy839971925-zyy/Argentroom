@@ -159,4 +159,43 @@ class CameraOutputRecipesUiTest {
         compose.runOnIdle{assertTrue(fresh);assertFalse(independent)}
     }
 
+    @Test fun nightRawIsAnExplicitMutuallyExclusiveDraftWithNoHiddenMaximumRequest(){
+        val app=RuntimeEnvironment.getApplication()
+        var open by mutableStateOf(true)
+        var night by mutableStateOf(false)
+        var native by mutableStateOf(true)
+        var fresh by mutableStateOf(false)
+        var maximum:com.argentroom.app.camera.maxraw.RawSize?=null
+        var maxApplied=false
+        val size=com.argentroom.app.camera.maxraw.RawSize(8000,6000)
+        RuntimeEnvironment.setFontScale(2f)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
+                    if(open)CameraOutputDialog(null,CameraPixelLimit.MAX,20_000_000,maxRawChoices=listOf(size),
+                        selectedMaxRaw=size,onMaxRawChange={maximum=it;maxApplied=true},
+                        nativeRawMode=native,onNativeRawModeChange={native=it},
+                        freshRawMode=fresh,onFreshRawModeChange={fresh=it},
+                        nightRawMode=night,onNightRawModeChange={night=it},
+                        onDismiss={open=false}){_,_->open=false}
+                }
+            }
+        }
+        val label=app.getString(R.string.camera_night_raw_title)
+        val ordinary=app.getString(R.string.camera_native_raw_title)
+        val sameFrame=app.getString(R.string.camera_fresh_raw_title)
+        compose.onNodeWithText(label).performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(ordinary).performScrollTo().assertIsOff()
+        compose.onNodeWithText(sameFrame).performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithText(label).performScrollTo().assertIsOff()
+        compose.runOnIdle{assertFalse(night);assertTrue(native);assertFalse(fresh);assertFalse(maxApplied)}
+        compose.onNodeWithText(app.getString(R.string.editor_cancel)).performClick()
+        compose.runOnIdle{assertFalse(night);assertTrue(native);assertFalse(fresh);assertFalse(maxApplied);open=true}
+        compose.onNodeWithText(label).performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(app.getString(R.string.camera_night_raw_note)).performScrollTo().assertIsDisplayed()
+        proof("camera-night-raw-opt-in-large")
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle{assertTrue(night);assertFalse(native);assertFalse(fresh);assertTrue(maxApplied);assertNull(maximum)}
+    }
+
 }
