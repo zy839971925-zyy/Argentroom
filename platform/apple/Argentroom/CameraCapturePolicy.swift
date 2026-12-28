@@ -16,6 +16,38 @@ struct CameraSessionGate:Equatable {
     var mayRetry:Bool{wanted && !interrupted && (runtimeFailure || !running) && !capturePending && !exposurePending}
 }
 
+/// Immutable visible shutter admission. A pick/size/AE event may already be
+/// queued when the shutter is tapped. Never capture a different optic or
+/// source silently just because the camera's serial queue later changed.
+struct CameraShutterIntent:Equatable,Sendable{
+    let generation:UInt64
+    let lensID:String
+    let source:String
+    let maximum:CameraPhotoSize?
+    let exposure:Float?
+    let angle:Double
+    var valid:Bool{!lensID.isEmpty && !source.isEmpty && Self.normalAngle(angle) != nil &&
+        (maximum?.valid ?? true) && (exposure?.isFinite ?? true)}
+    func matches(generation:UInt64,lensID:String?,source:String,maximum:CameraPhotoSize?,exposure:Float?)->Bool{
+        guard valid,self.generation==generation,self.lensID==lensID,self.source==source,self.maximum==maximum else{return false}
+        switch (self.exposure,exposure){
+        case (nil,nil):return true
+        case let (a?,b?):return a.isFinite && b.isFinite && abs(a-b)<=0.001
+        default:return false
+        }
+    }
+    static func normalAngle(_ angle:Double)->Double?{
+        guard angle.isFinite,angle>=0,angle<=360 else{return nil}
+        return angle==360 ? 0:angle
+    }
+    var rotationCandidates:[Double]{
+        guard let exact=Self.normalAngle(angle) else{return []}
+        let quarter=(exact/90).rounded()*90
+        let fallback=quarter==360 ? 0:quarter
+        return exact==fallback ? [exact]:[exact,fallback]
+    }
+}
+
 /// A maximum is only a request. Actual dimensions come from the callback,
 /// and the decoded source independently identifies its effective pixels.
 struct CameraPhotoSize:Codable,Hashable,Identifiable,Sendable{
@@ -71,14 +103,21 @@ struct CameraCaptureEvidence:Codable,Equatable,Sendable{
     let requestedMaximum:CameraPhotoSize?
     let resolved:CameraPhotoSize?
     let exposureTarget:Float?
+    let rotationDegrees:Double?
+    init(requestedMaximum:CameraPhotoSize?,resolved:CameraPhotoSize?,exposureTarget:Float?,rotationDegrees:Double?=nil){
+        self.requestedMaximum=requestedMaximum;self.resolved=resolved;self.exposureTarget=exposureTarget
+        self.rotationDegrees=rotationDegrees
+    }
     var valid:Bool{
-        (requestedMaximum?.valid ?? true) && (resolved?.valid ?? true) && (exposureTarget?.isFinite ?? true)
+        (requestedMaximum?.valid ?? true) && (resolved?.valid ?? true) && (exposureTarget?.isFinite ?? true) &&
+        (rotationDegrees.map{$0.isFinite && $0>=0 && $0<360} ?? true)
     }
     var description:String{
         var parts=[String]()
         if let requestedMaximum{parts.append("请求上限 \(requestedMaximum.exact)")}
         if let resolved{parts.append("相机实际回调 \(resolved.exact)")}
         if let exposureTarget{parts.append("拍摄测光补偿 \(CameraExposureRange.label(exposureTarget))")}
+        if let rotationDegrees{parts.append("实际拍摄旋转 \(String(format:"%.1f",rotationDegrees))°")}
         return parts.joined(separator:" · ")
     }
 }

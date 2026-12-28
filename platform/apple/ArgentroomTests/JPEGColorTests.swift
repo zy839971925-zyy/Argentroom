@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 final class JPEGColorTests: XCTestCase {
     // Left red, right midgray. EXIF 6 rotates clockwise, putting red on top.
-    private func fixture(_ name: CFString) throws -> Data {
+    static func fixture(_ name: CFString) throws -> Data {
         let cs = try XCTUnwrap(CGColorSpace(name: name))
         var rgba = [UInt8]()
         for _ in 0..<48 {
@@ -29,6 +29,8 @@ final class JPEGColorTests: XCTestCase {
         XCTAssertTrue(CGImageDestinationFinalize(dst))
         return out as Data
     }
+
+    private func fixture(_ name:CFString)throws->Data{try Self.fixture(name)}
 
     func testP3OrientationAndTransfer() throws {
         let data = try fixture(CGColorSpace.displayP3)
@@ -61,6 +63,20 @@ final class JPEGColorTests: XCTestCase {
         }
     }
 
+    func testEvictedWideGamutReferenceCannotBeRenderedAsSource() async throws {
+        let data=try Self.fixture(CGColorSpace.displayP3)
+        let source=try Raster.decode(data,pixelCeiling:4608,edgeCeiling:96)
+        XCTAssertTrue(source.usesBorrowedLinearBuffer)
+        let reference=source.referenceOnly()
+        XCTAssertEqual(reference.pixels,source.pixels)
+        XCTAssertEqual(reference.width,source.width);XCTAssertEqual(reference.height,source.height)
+        XCTAssertNotNil(reference.image)
+        XCTAssertFalse(reference.usesBorrowedLinearBuffer);XCTAssertFalse(reference.renderInputAvailable)
+        let dir=try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("spektra"))
+        let renderer=try NativeRenderer(directory:dir)
+        do{_ = try await renderer.render(reference,recipe:Recipe());XCTFail("reference was rendered as source")}
+        catch{XCTAssertTrue(error.localizedDescription.contains("仅供比较"))}
+    }
     func testActualJPEGDevelopment() async throws {
         let dir = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("spektra"))
         let renderer = try NativeRenderer(directory: dir)

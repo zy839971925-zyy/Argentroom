@@ -101,6 +101,13 @@ struct CameraArchiveEntry:Identifiable,Sendable {
     let receipt:CameraArchiveReceipt?
     let state:CameraArchiveState
     var canOpen:Bool{state != .unavailable && container != .unknown}
+    /// An unexpected JPEG (or unidentified RAW flag) is still a private
+    /// original. It must not automatically become the requested RAW workflow.
+    var autoOpenMatchesShutter:Bool{
+        guard canOpen,let receipt,state == .sealed else{return false}
+        return receipt.requested.isRaw ? (receipt.providerRaw && container == .rawContainer) :
+            (!receipt.providerRaw && container == .jpeg)
+    }
     var detail:String {
         switch state {
         case .sealed:return "保存时已封存 · 打开时再次核验"

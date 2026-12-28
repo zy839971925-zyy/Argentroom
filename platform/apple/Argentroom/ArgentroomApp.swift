@@ -274,7 +274,7 @@ struct StudioView:View {
         }.tint(.primary).preferredColorScheme(.dark)
             .sensoryFeedback(.selection,trigger:studio.recipe.film)
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)){_ in
-                studio.releaseIdleRawProxy()
+                studio.releaseIdlePreviewStorage()
             }
     }
     private func replaceIfNeeded(_ action:@escaping ()->Void){

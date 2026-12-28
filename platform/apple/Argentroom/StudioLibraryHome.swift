@@ -4,6 +4,7 @@ import CryptoKit
 import UIKit
 import PhotosUI
 import Foundation
+import ImageIO
 
 /// The developed thumbnail is a disposable visualization, never a source or
 /// recipe. Its key includes the complete saved revision and original hash.
@@ -13,20 +14,38 @@ import Foundation
         FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first?
             .appendingPathComponent("Argentroom/ProjectPreviews",isDirectory:true)
     }
-    private static func key(_ p:StudioProject)->String? {
+    // Include the actual rendering/decoder generation. A major change
+    // to LibRaw, the ingress bridge or the physical look advances this
+    // cache schema rather than misrepresenting an old thumbnail.
+    static let didStore=Notification.Name("Argentroom.ProjectPreviewDidStore")
+    static func key(_ p:StudioProject)->String? {
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
         guard let recipe=try? encoder.encode(p.recipe) else{return nil}
         let digest=SHA256.hash(data:recipe).map{String(format:"%02x",$0)}.joined()
-        return p.id.uuidString+"-"+p.sourceHash+"-"+String(p.modified.timeIntervalSinceReferenceDate.bitPattern,radix:16)+"-"+digest+".jpg"
+        return [p.id.uuidString,p.sourceHash,String(p.modified.timeIntervalSinceReferenceDate.bitPattern,radix:16),digest,
+            String(p.pixelCeiling),p.isRaw ? "raw0222" : "managed-image","preview2"].joined(separator:"-")+".jpg"
     }
-    static func load(_ p:StudioProject)->UIImage? {
-        guard let name=key(p),let u=root()?.appendingPathComponent(name),
+    nonisolated private static func read(_ u:URL)->Data?{
+        guard !Task.isCancelled,
               let v=try? u.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
-              v.isRegularFile==true,v.isSymbolicLink != true,let size=v.fileSize,size>0,size<=1_048_576 else{return nil}
-        return UIImage(contentsOfFile:u.path)
+              v.isRegularFile==true,v.isSymbolicLink != true,let size=v.fileSize,size>0,size<=1_048_576,
+              let data=try? Data(contentsOf:u),data.count==size,
+              let image=CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
+              let properties=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
+              let w=properties[kCGImagePropertyPixelWidth] as? Int,
+              let h=properties[kCGImagePropertyPixelHeight] as? Int,
+              w>0,h>0,w<=320,h<=320,!Task.isCancelled else{return nil}
+        return data
     }
-    static func save(_ image:UIImage,for project:StudioProject) {
-        guard let root=root(),let name=key(project),image.size.width>0,image.size.height>0 else{return}
+    static func load(_ p:StudioProject,directory:URL?=nil) async->UIImage? {
+        guard let name=key(p),let url=(directory ?? root())?.appendingPathComponent(name) else{return nil}
+        let task=Task.detached(priority:.utility){Self.read(url)}
+        let data=await withTaskCancellationHandler(operation:{await task.value},onCancel:{task.cancel()})
+        guard !Task.isCancelled,let data else{return nil}
+        return UIImage(data:data)
+    }
+    static func save(_ image:UIImage,for project:StudioProject,directory:URL?=nil,afterAtomicWrite:(()->Void)?=nil) {
+        guard let root=directory ?? root(),let name=key(project),image.size.width>0,image.size.height>0 else{return}
         let scale=min(1,320/max(image.size.width,image.size.height))
         let size=CGSize(width:max(1,image.size.width*scale),height:max(1,image.size.height*scale))
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
@@ -39,6 +58,11 @@ import Foundation
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
             let url=root.appendingPathComponent(name)
             try jpeg.write(to:url,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+            // The exact saved key is the notification identity. Once the
+            // write succeeds, do not suppress its signal merely because
+            // a scrolling task was concurrently canceled.
+            afterAtomicWrite?()
+            NotificationCenter.default.post(name:didStore,object:name)
             // Only app-owned cache siblings of this exact UUID. The actual
             // immutable RAW/project store is separate and never touched.
             for candidate in try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)
@@ -211,8 +235,16 @@ struct StudioLibraryHome: View {
 
 private struct StudioProjectTile:View{
     let project:StudioProject
-    @State private var preview:UIImage?
+    private struct Loaded{let key:String;let image:UIImage}
+    private struct LoadID:Hashable{let key:String?;let revision:Int}
+    @State private var loaded:Loaded?
+    @State private var revision=0
     var body:some View{
+        let key=StudioPreviewCache.key(project)
+        // A reused cell never displays another source/recipe, even before
+        // SwiftUI starts its replacement task. Same exact content remains
+        // visible during a refresh without flashing the placeholder.
+        let preview=loaded.flatMap{$0.key==key ? $0.image:nil}
         VStack(alignment:.leading,spacing:7){
             ZStack(alignment:.bottomLeading){
                 Rectangle().fill(Color.white.opacity(0.055)).aspectRatio(1,contentMode:.fit)
@@ -229,7 +261,13 @@ private struct StudioProjectTile:View{
             }.clipShape(RoundedRectangle(cornerRadius:9))
             Text(project.name).font(.subheadline.weight(.medium)).lineLimit(2)
             Text(project.modified,style:.date).font(.caption).foregroundStyle(.secondary)
-        }.task(id:project.modified){preview=StudioPreviewCache.load(project)}
-          .accessibilityElement(children:.combine)
+        }.task(id:LoadID(key:key,revision:revision)){
+            guard let key else{return}
+            let image=await StudioPreviewCache.load(project)
+            guard !Task.isCancelled,let image else{return}
+            loaded=Loaded(key:key,image:image)
+        }.onReceive(NotificationCenter.default.publisher(for:StudioPreviewCache.didStore)){note in
+            if let name=note.object as? String,name==key{revision &+= 1}
+        }.accessibilityElement(children:.combine)
     }
 }

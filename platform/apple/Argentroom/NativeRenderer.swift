@@ -146,13 +146,22 @@ struct Raster: Sendable {
     let width: Int
     let height: Int
     private(set) var jpegInput: JPEGInput? = nil
+    private(set) var isReferenceOnly=false
     var isManagedLinearInput:Bool{jpegInput != nil}
     var renderInputAvailable:Bool{
+        guard !isReferenceOnly else{return false}
         if case let .linear(frame)?=jpegInput{return frame.available}
         return true
     }
     var usesBorrowedLinearBuffer:Bool{
         if case .linear(_)?=jpegInput{return true};return false
+    }
+    /// Retain the exact display pixels, not the wide-gamut ingress buffer.
+    /// Explicitly mark this as reference-only, so even a future caller cannot
+    /// accidentally submit an already clipped comparison raster for development.
+    func referenceOnly()->Raster{
+        var result=Raster(pixels:pixels,width:width,height:height)
+        result.isReferenceOnly=true;return result
     }
     var image: CGImage? {
         guard width>0,height>0,width<=24_000_000/height,
@@ -707,6 +716,7 @@ actor NativeRenderer {
     }
 
     private func renderNow(_ input: Raster, recipe: Recipe,disposable:Bool,flag: CancellationFlag) throws -> Raster {
+        guard input.renderInputAvailable else{throw StudioError.native("仅供比较的原图代理不能用于显影，请重新读取原始文件。")}
         var image = ARImage()
         defer{ar_image_free(&image)}
         let result: Int32 = try recipe.withNativeOptions{opts in

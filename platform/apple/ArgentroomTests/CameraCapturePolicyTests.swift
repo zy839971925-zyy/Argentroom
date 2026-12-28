@@ -39,6 +39,24 @@ final class CameraCapturePolicyTests:XCTestCase{
         XCTAssertFalse(gate(true,true,false,false,true).operable)
         XCTAssertTrue(gate(true,true,false,false,true).mayRetry)
     }
+    func testShutterFreezesVisibleLensFormatGeometryAndExposure() {
+        let size=CameraPhotoSize(width:4032,height:3024)
+        let intent=CameraShutterIntent(generation:17,lensID:"main",source:"raw",maximum:size,exposure:-0.67,angle:89.8)
+        XCTAssertTrue(intent.matches(generation:17,lensID:"main",source:"raw",maximum:size,exposure:-0.67))
+        XCTAssertFalse(intent.matches(generation:18,lensID:"main",source:"raw",maximum:size,exposure:-0.67))
+        XCTAssertFalse(intent.matches(generation:17,lensID:"tele",source:"raw",maximum:size,exposure:-0.67))
+        XCTAssertFalse(intent.matches(generation:17,lensID:"main",source:"jpeg",maximum:size,exposure:-0.67))
+        XCTAssertFalse(intent.matches(generation:17,lensID:"main",source:"raw",maximum:nil,exposure:-0.67))
+        XCTAssertFalse(intent.matches(generation:17,lensID:"main",source:"raw",maximum:size,exposure:0))
+        XCTAssertFalse(intent.matches(generation:17,lensID:"main",source:"raw",maximum:size,exposure:.nan))
+        XCTAssertFalse(intent.matches(generation:17,lensID:"main",source:"raw",maximum:size,exposure:nil))
+        XCTAssertEqual(intent.rotationCandidates,[89.8,90])
+        for (angle,candidates) in [(360.0,[0.0]),(0,[0]),(359.8,[359.8,0]),(-1,[]),(.nan,[])]{
+            let next=CameraShutterIntent(generation:17,lensID:"main",source:"raw",maximum:size,exposure:nil,angle:angle)
+            XCTAssertEqual(next.rotationCandidates,candidates)
+            XCTAssertEqual(next.valid,!candidates.isEmpty)
+        }
+    }
     func testRealAdvertisedDimensionsOnlyAndOutputMaximum(){
         let a=CameraPhotoSize(width:4032,height:3024),b=CameraPhotoSize(width:5712,height:4284),c=CameraPhotoSize(width:8064,height:6048)
         let invalid=CameraPhotoSize(width:0,height:6048),otherAspect=CameraPhotoSize(width:6400,height:8000)
@@ -75,10 +93,15 @@ final class CameraCapturePolicyTests:XCTestCase{
         let sources=root.appendingPathComponent("originals"),receipts=root.appendingPathComponent("receipts")
         let data=try Raster.sampleChart().jpeg()
         let requested=CameraPhotoSize(width:8064,height:6048),resolved=CameraPhotoSize(width:4032,height:3024)
-        let metadata=CameraCaptureEvidence(requestedMaximum:requested,resolved:resolved,exposureTarget:-0.67)
+        let metadata=CameraCaptureEvidence(requestedMaximum:requested,resolved:resolved,exposureTarget:-0.67,rotationDegrees:89.8)
         let entry=try CameraOriginalStore.archive(data,requested:.appleProRAW,providerRaw:false,directory:sources,receiptDirectory:receipts,capture:metadata)
         XCTAssertEqual(entry.receipt?.capture,metadata)
         XCTAssertEqual(entry.container,.jpeg);XCTAssertTrue(entry.receipt?.note?.contains("实际返回 JPEG") == true)
+        XCTAssertTrue(entry.canOpen);XCTAssertFalse(entry.autoOpenMatchesShutter)
+        XCTAssertTrue(metadata.description.contains("实际拍摄旋转 89.8°"))
+        var oldMetadata=try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(metadata)) as? [String:Any])
+        oldMetadata.removeValue(forKey:"rotationDegrees")
+        XCTAssertNil(try JSONDecoder().decode(CameraCaptureEvidence.self,from:JSONSerialization.data(withJSONObject:oldMetadata)).rotationDegrees)
         XCTAssertTrue(metadata.description.contains("请求上限 8064 × 6048"));XCTAssertTrue(metadata.description.contains("相机实际回调 4032 × 3024"))
         XCTAssertNotEqual(metadata.requestedMaximum,metadata.resolved)
         let file=receipts.appendingPathComponent(entry.id.uuidString+".json")
@@ -96,5 +119,6 @@ final class CameraCapturePolicyTests:XCTestCase{
         XCTAssertFalse(bad.valid)
         let retained=try CameraOriginalStore.archive(data,requested:.jpeg,providerRaw:false,directory:sources,receiptDirectory:receipts,capture:bad)
         XCTAssertNil(retained.receipt?.capture);XCTAssertEqual(try Data(contentsOf:retained.url),data)
+        XCTAssertTrue(retained.autoOpenMatchesShutter)
     }
 }
