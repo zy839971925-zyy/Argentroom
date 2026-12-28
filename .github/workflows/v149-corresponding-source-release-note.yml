@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Public metadata annotation only: no APK, tag, release-state or signing changes.
+name: v1.4.9 corresponding-source correction note
+on:
+  push:
+    branches: ['corrections/v149-release-note']
+permissions:
+  contents: write
+concurrency:
+  group: v149-corresponding-source-release-note
+  cancel-in-progress: false
+jobs:
+  note:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/corrections/v149-release-note'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Validate immutable release identity and append only the correction body
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '89edfddeeca7ec0d8362cb693882141b8ecf4e09'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/v149-note-index"
+          git read-tree HEAD
+          git update-index --force-remove .github/workflows/v149-corresponding-source-release-note.yml
+          test "$(git write-tree)" = 'b7b1b11bea54f4046ef995848439e7c5e9c2f325'
+          unset GIT_INDEX_FILE
+          test "$(git ls-remote origin refs/tags/v1.4.9 | cut -f1)" = '89edfddeeca7ec0d8362cb693882141b8ecf4e09'
+          export NOTE_DIR="$RUNNER_TEMP"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 2 \
+            'https://raw.githubusercontent.com/zy839971925-zyy/Argentroom/05ec73a46ecc16ddc2ab726c2835833f28372ac1/v1.4.9/corrected-corresponding-source/Argentroom-v1.4.9-libraw-source-relink-corrected.zip' \
+            -o "$NOTE_DIR/corrected.zip"
+          echo "0c32fa70b43a508983a04775f49c2c28b2bc10256ebd85bef0e0b7963e9da4cc  $NOTE_DIR/corrected.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.4.9" > "$NOTE_DIR/original.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$NOTE_DIR/latest-before.json"
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          d=Path(os.environ["NOTE_DIR"])
+          r=json.loads((d/"original.json").read_text())
+          assert r["id"]==500643952 and r["tag_name"]=="v1.4.9"
+          assert not r["draft"] and not r["prerelease"]
+          assert len(r["assets"])==1
+          a=r["assets"][0]
+          assert (a["id"],a["name"],a["size"],a["digest"])==(957553670,"Argentroom-v1.4.9.apk",22080253,"sha256:9f344bbbf561394e07abd4100e83bffd465cf2d71d3e276caa1d2a6ec1be11b8")
+          orig=r["body"]
+          assert hashlib.sha256(orig.encode("utf-8")).hexdigest()=="809761044e6dad95ddcad24f4b3fe17a3e4ad5d1d47b025c2a2556332b214cd8"
+          suffix="\n\n## 对应 LibRaw 源码更正 / Corresponding-source correction\n\n原对应源码 ZIP 漏列正式源码中两个已存在的头文件（dng_illuminant_profile.h、raw_exact_area_rows.h）；现已补齐，并实际通过 Android NDK ARM64 接收方重链接验证。正式 APK、原签名、版本与标签均不变。\n\nThe original LibRaw corresponding-source ZIP omitted two existing decoder headers. The corrected archive has been independently relinked with the Android ARM64 NDK. The APK, signing identity, version and tag are unchanged.\n\n[更正后的对应源码、SPDX 与校验值 / Corrected corresponding source, SPDX and checksums](https://github.com/zy839971925-zyy/Argentroom/tree/05ec73a46ecc16ddc2ab726c2835833f28372ac1/v1.4.9/corrected-corresponding-source)\n"
+          (d/"patch-body.json").write_text(json.dumps({"body":orig+suffix},ensure_ascii=False),encoding="utf-8")
+          PY
+          # Check again immediately; the old body hash is a fail-closed guard.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.4.9" > "$NOTE_DIR/immediate.json"
+          python3 - <<'PY2'
+          import json,os
+          from pathlib import Path
+          d=Path(os.environ["NOTE_DIR"])
+          a=json.loads((d/"original.json").read_text());b=json.loads((d/"immediate.json").read_text())
+          keys=("id","name","size","digest","state","browser_download_url")
+          assets=lambda r:[tuple(x[k] for k in keys) for x in r["assets"]]
+          assert all(a[k]==b[k] for k in ("id","tag_name","target_commitish","name","body","draft","prerelease","published_at"))
+          assert assets(a)==assets(b)
+          PY2
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/500643952" \
+            --input "$NOTE_DIR/patch-body.json" > "$NOTE_DIR/patched.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.4.9" > "$NOTE_DIR/after.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$NOTE_DIR/latest-after.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          d=Path(os.environ["NOTE_DIR"])
+          read=lambda name:json.loads((d/name).read_text())
+          a=read("original.json");b=read("after.json")
+          assert b["body"]==read("patch-body.json")["body"] and b["body"].startswith(a["body"])
+          assert all(a[k]==b[k] for k in ("id","tag_name","target_commitish","name","draft","prerelease","created_at","published_at"))
+          keys=("id","name","size","digest","state","browser_download_url")
+          assert [tuple(x[k] for k in keys) for x in a["assets"]]==[tuple(x[k] for k in keys) for x in b["assets"]]
+          lb=read("latest-before.json");la=read("latest-after.json")
+          assert lb["id"]==la["id"] and lb["tag_name"]==la["tag_name"]
+          print("Verified exact original body preserved and correction appended; tag, release state, asset and latest identity unchanged.")
+          PY
+          test "$(git ls-remote origin refs/tags/v1.4.9 | cut -f1)" = '89edfddeeca7ec0d8362cb693882141b8ecf4e09'
