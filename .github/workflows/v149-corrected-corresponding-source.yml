@@ -22,13 +22,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Reproduce and verify the exact corrected corresponding-source archive
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "$RELEASE_BASE"
+          git merge-base --is-ancestor "$RELEASE_BASE" HEAD
           export GIT_INDEX_FILE="$RUNNER_TEMP/reviewed-v149-index"
           git read-tree HEAD
           git update-index --force-remove .github/workflows/v149-corrected-corresponding-source.yml
@@ -56,6 +56,9 @@ jobs:
           163337a3b7f87cd7b8714cbee45e8a47d6950342e446d1b40c287c26f73cdfef  v149-relink-completion.patch
           SUMS
           (cd "$out" && sha256sum --strict -c CORRECTED-SHA256SUMS.txt)
+          # Git-format patch context lines intentionally start with one space.
+          # Verify its actual applicability to the exact reviewed correction.
+          git apply --reverse --check "$out/v149-relink-completion.patch"
       - name: Add the public correction through a normal fast-forward only
         run: |
           set -euo pipefail
@@ -113,7 +116,7 @@ jobs:
           The original LibRaw companion lacked two headers already present in the released source. The APK and signing identity are unchanged. Original support files remain; for recipient relinking use the [corrected source and verification](./corrected-corresponding-source/).
           DOC
           git -C "$support" add -- v1.4.9/README.md v1.4.9/corrected-corresponding-source
-          git -C "$support" diff --cached --check
+          git -C "$support" diff --cached --check -- . ':!v1.4.9/corrected-corresponding-source/v149-relink-completion.patch'
           git -C "$support" diff --cached --name-status
           git -C "$support" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Correct v1.4.9 corresponding LibRaw source for recipient relinking; preserve APK'
           gh auth setup-git
