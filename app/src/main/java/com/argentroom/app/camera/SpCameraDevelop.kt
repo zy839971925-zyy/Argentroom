@@ -183,7 +183,13 @@ internal class CameraRawFramingMismatch(reason: String = "RAW does not match adv
 
 internal class CameraDevelopPlan(private val edit: BatchPhotoEdit, private val square: Boolean) {
     private var rawFraming = CameraRawFraming()
+    private var decodedAspect:Float?=null
+    private var rawGeometryConfirmed=false
+    private var rawGeometryRejected=false
     fun selectSource(framing: CameraRawFraming, aspect: Float?, jpegBaseOnly: Boolean = false) {
+        decodedAspect=null
+        rawGeometryConfirmed=false
+        rawGeometryRejected=false
         rawFraming = framing
         edit.state.cameraJpegBaseOnly = jpegBaseOnly
         // Both RAW and JPEG importers already output scene-linear ProPhoto.
@@ -194,7 +200,18 @@ internal class CameraDevelopPlan(private val edit: BatchPhotoEdit, private val s
 
     fun decoded(state: ParamsState, aspect: Float) {
         check(state === edit.state)
+        decodedAspect=aspect
         applyCameraFilmFormat(state, aspect, square, rawFraming)
+    }
+
+    /** Only the real full decode passed the native framing gate. Its exact
+     * geometry stays valid even if a later render or publish fails. */
+    fun confirmRawGeometry(){rawGeometryConfirmed=true}
+    fun rejectRawGeometry(){rawGeometryRejected=true}
+    fun recoverUnconfirmedRaw(file:File,fallbackAspect:Float?){
+        if(rawGeometryConfirmed)return
+        applyPrivateRawFrame(edit.state,privateRawFrame(file,rawFraming,decodedAspect,
+            allowRequestedCrop=!rawGeometryRejected),fallbackAspect,square)
     }
 
     fun recipeJson(): String = Presets.toJsonString(edit.state)
@@ -621,22 +638,21 @@ internal object SpCameraDevelop {
     private suspend fun keepPhotoInApp(p: Pending) {
         val app = p.app
         val io = ProcessDispatchers.io
-        val planned = p.capture.original(p.useDng)
+        val requestedFile = p.capture.currentSource(p.useDng) ?: p.capture.currentSource(!p.useDng)
+        val usesRaw = requestedFile?.extension.equals("dng",ignoreCase=true)
+        val planned = p.capture.original(usesRaw)
         val recipeSaved = runCatching {
+            val actualFile=checkNotNull(requestedFile){"private capture has no source"}
             val settings = AppSettings.from(app)
             settings.awaitLoaded()
-            val profiles = withContext(io) { EngineHolder.get(app).listProfiles() }
-            val aspect = withContext(io) {
-                if (p.dedicatedRawOnly) dedicatedRawAspect(app,p.capture,p.recipe.shotSettings?.rawFraming)
-                else captureAspect(app,SpCameraStorage.uriFor(app,p.capture.jpeg))
+            val json=withContext(io){
+                // A private shot is not a render. Use the same installed
+                // profile catalog as reopening an unprinted negative; do
+                // not initialize the film engine just to persist a recipe.
+                val profiles=privateCameraProfiles(app)
+                check(p.recipe.filmId in profiles)
+                Presets.toJsonString(unprintedCameraEdit(app,actualFile,p.recipe,profiles,settings))
             }
-            val state = cameraEdit(app, p.recipe, profiles, settings, aspect).state
-            // For a private original the user can still open the same crop. The actual
-            // decoded aspect is unknown here, use the same-shutter JPEG approximation.
-            if (p.useDng) applyCameraFilmFormat(state, aspect, p.recipe.square,
-                p.recipe.shotSettings?.rawFraming ?: CameraRawFraming())
-            else state.cameraJpegBaseOnly = p.recipe.shotSettings?.outputPreset?.reconstructJpegHdr != true
-            val json = Presets.toJsonString(state)
             check(RecipeWorkRuntime.submit { saveInitialCameraRecipe(app, SpCameraStorage.uriFor(app, planned), json) }.await())
         }.onFailure {
             if (it is CancellationException) throw it
@@ -859,6 +875,7 @@ internal object SpCameraDevelop {
                     if (!p.dedicatedRawOnly && captureOrientationsConflict(aspect, image.width, image.height)) {
                         if (metadata.malformed || !framing.provesUprightOrientation(metadata.orientation,image.width,image.height)) {
                             Diag.w("camera DNG/JPEG orientation mismatch; retaining DNG")
+                            plan.rejectRawGeometry()
                             throw CameraRawFramingMismatch("unproven DNG orientation")
                         }
                         Diag.i("camera DNG orientation confirmed by shutter and full native geometry")
@@ -866,8 +883,10 @@ internal object SpCameraDevelop {
                     if (!framing.validatesCapturedRaw(image.width,image.height,metadata,p.dedicatedRawOnly) {
                             sameShotRawCropMatches(image,p.capture.jpeg,framing) { developJob?.ensureActive() }
                         }) {
+                        plan.rejectRawGeometry()
                         throw CameraRawFramingMismatch("unproven DNG focal length or full sensor geometry")
                     }
+                    plan.confirmRawGeometry()
                     if ((p.dedicatedRawOnly || framing.zoom > 1f) && mutable.value.lastOrNull()?.id == p.id) {
                         // A deep in-sensor JPEG crop may really be soft even at
                         // 1440px. Use the successfully decoded scene-linear RAW
@@ -922,7 +941,6 @@ internal object SpCameraDevelop {
                     // consent. The genuine DNG remains the editable original.
                     Diag.w("camera RAW rejected (${decodeFailure.javaClass.simpleName}); both originals kept, no JPEG print")
                     setShot(p.id) { it.copy(retainOnlyRaw=true) }
-                    if (fallback == CaptureFallback.RAW_GEOMETRY) plan.selectSource(CameraRawFraming(),aspect)
                     rawOutcome
                 } else {
                     // Old queue journals predate explicit source selection;
@@ -948,6 +966,11 @@ internal object SpCameraDevelop {
         // working edit if the user has already opened the finalized print.
         if (p.recipeOriginal == null) runCatching {
             withContext(io) {
+                // If native decode never established a valid RAW frame, do
+                // not turn a requested 2×/3.4× into a permanent second crop.
+                // A confirmed decode retains its exact geometry and meter.
+                val source=p.capture.currentSource(p.useDng)?:return@withContext
+                if(p.useDng)plan.recoverUnconfirmedRaw(source,aspect)
                 val file = p.capture.original(p.useDng)
                 val original = SpCameraStorage.uriFor(app, file)
                 check(saveInitialCameraRecipe(app, original, plan.recipeJson()))
@@ -977,40 +1000,34 @@ internal object SpCameraDevelop {
      * crop. A normal published print already has its exact recipe/receipt. */
     internal fun restoreShutterVersion(app: Context, original: Uri): Boolean {
         val request = SpCameraStorage.retainedShutter(app, original) ?: return false
-        val snapshot = request.shotSettings ?: return false
+        if(request.shotSettings==null)return false
         val key = Recipes.keyFor(original) ?: return false
         if (Recipes.exists(app, key) || Recipes.wasCleared(app, key)) return true
-        val profiles = app.assets.list("spektra/profiles").orEmpty()
-            .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.sorted()
+        val profiles = privateCameraProfiles(app)
         if (request.film !in profiles) return false
         val settings = AppSettings.from(app)
-        val raw = SpCameraStorage.isDng(app, original)
-        var aspect = captureAspect(app, original)
-        var framing = CameraRawFraming()
-        if (raw) {
-            // This is recovery after an incomplete capture, not raw decode.
-            // EXIF PixelX/YDimension and embedded previews can describe a
-            // different image. Only the unique bounded CFA directory supplies
-            // storage, active-area and default visible crop geometry. Never
-            // apply the requested zoom twice to a smaller/ambiguous mosaic.
-            val file=File(SpCameraStorage.directory(app),checkNotNull(original.lastPathSegment))
-            val metadata=CameraDngMetadata.read(file)
-            val geometry=CameraDngRecoveryGeometry.read(file)
-            val requested=snapshot.rawFraming
-            val rawAspect=geometry?.uprightAspect(metadata.orientation)
-            if(geometry!=null&&!metadata.malformed&&rawAspect!=null){
-                aspect=rawAspect
-                if(geometry.fullFrame(requested)&&requested.matchesFocalLength(metadata.focalMm)&&
-                    (requested.expectedOrientation==null||requested.expectedOrientation==metadata.orientation)){
-                    framing=requested
-                }
-            }
-        }
-        val state = cameraEdit(app, request.recipe(), profiles, settings, aspect).state
-        applyCameraFilmFormat(state, aspect, request.square, framing)
-        state.cameraJpegBaseOnly = !raw && snapshot.outputPreset?.reconstructJpegHdr != true
-        state.inputCctfDecoding = false
+        val file=File(SpCameraStorage.directory(app),checkNotNull(original.lastPathSegment))
+        val state=unprintedCameraEdit(app,file,request.recipe(),profiles,settings)
         return saveInitialCameraRecipe(app, original, Presets.toJsonString(state))
+    }
+
+    private fun privateCameraProfiles(app:Context):List<String> =
+        app.assets.list("spektra/profiles").orEmpty()
+            .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.sorted()
+
+    /** The ordinary private-shot writer and the missing-recipe reopen use
+     * exactly the same input. Header-only; never make a second RAW render. */
+    private fun unprintedCameraEdit(app:Context,file:File,recipe:SpCameraRecipe,
+        profiles:List<String>,settings:AppSettings):ParamsState {
+        val raw=file.extension.equals("dng",ignoreCase=true)
+        val recovered=if(raw)privateRawFrame(file,recipe.shotSettings?.rawFraming?:CameraRawFraming())else null
+        val aspect = recovered?.actualAspect ?: captureAspect(app,SpCameraStorage.uriFor(app,file))
+        val state=cameraEdit(app,recipe,profiles,settings,aspect).state
+        if(recovered!=null)applyPrivateRawFrame(state,recovered,aspect,recipe.square)
+        else applyCameraFilmFormat(state,aspect,recipe.square)
+        state.cameraJpegBaseOnly=!raw&&recipe.shotSettings?.outputPreset?.reconstructJpegHdr!=true
+        state.inputCctfDecoding=false
+        return state
     }
 
     /** A first open's settings with the camera's choices on top (see the file comment). */
@@ -1161,5 +1178,24 @@ internal fun applyCameraFilmFormat(state: ParamsState, aspect: Float?, square: B
     if (state.crop) {
         state.cropCenter = .5f to .5f
         state.cropSize = extent
+    }
+}
+
+/** Snapshot the exact currently available source. The retained file is
+ * authoritative if a previous process already completed the move. */
+private fun SpCameraCaptureFiles.currentSource(raw:Boolean):File? =
+    listOf(original(raw),if(raw)dng else jpeg).firstOrNull{it.isFile&&it.length()>0L}
+
+/** Recovery is intentionally conservative. A free/explicit square crop
+ * needs the original upright aspect too, not a guessed embedded-preview size.
+ * An inactive crop cannot carry the rejected tiny requested crop into a
+ * future editor action. No successful or user-edited recipe uses this path. */
+internal fun applyPrivateRawFrame(state:ParamsState,recovered:PrivateRawFrame,fallbackAspect:Float?,square:Boolean){
+    val aspect=recovered.actualAspect?:fallbackAspect
+    applyCameraFilmFormat(state,aspect,square&&recovered.actualAspect!=null,recovered.framing)
+    if(!state.crop){
+        // Same inactive sentinel as the existing Clear crop action.
+        state.cropCenter=.5f to .5f
+        state.cropSize=.1f to .1f
     }
 }

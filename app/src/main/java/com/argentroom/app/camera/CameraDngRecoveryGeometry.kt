@@ -112,3 +112,29 @@ internal data class CameraDngRecoveryGeometry(
         }.getOrNull()
     }
 }
+
+/** A recovered source's own upright geometry, not a preview or the requested
+ * optical framing. A bounded IFD proof permits an initial crop only; it is
+ * never a substitute for the full native decode/admission used for printing.
+ * If a real decode already contradicted the shutter, it outranks metadata. */
+internal data class PrivateRawFrame(
+    val actualAspect:Float?, val framing:CameraRawFraming,
+)
+
+internal fun privateRawFrame(
+    file:File?, requested:CameraRawFraming,
+    decodedAspect:Float?=null, allowRequestedCrop:Boolean=true,
+):PrivateRawFrame {
+    val decoded=decodedAspect?.takeIf{it.isFinite()&&it>0f}
+    val geometry=file?.let(CameraDngRecoveryGeometry::read)
+    val metadata=file?.let(CameraDngMetadata::read)
+    val rawAspect=if(metadata!=null&&!metadata.malformed)
+        geometry?.uprightAspect(metadata.orientation) else null
+    val compatibleAspect=decoded==null||rawAspect==null||
+        kotlin.math.abs(decoded.toDouble()/rawAspect-1.0)<=.02
+    val proof=allowRequestedCrop&&geometry!=null&&metadata!=null&&
+        rawAspect!=null&&compatibleAspect&&geometry.fullFrame(requested)&&
+        requested.matchesFocalLength(metadata.focalMm)&&
+        (requested.expectedOrientation==null||requested.expectedOrientation==metadata.orientation)
+    return PrivateRawFrame(decoded?:rawAspect,if(proof)requested else CameraRawFraming())
+}

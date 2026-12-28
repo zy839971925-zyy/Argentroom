@@ -69,6 +69,52 @@ class DngRecoveryGeometryTest{
         assertEquals(4f/3f,x.uprightAspect(CameraDngMetadata.read(file).orientation)!!,0f)
         assertEquals(hash,shaGeometry(file))
     }
+
+    @Test fun initialPrivateFrameOnlyReusesRealFullMosaicAndNeverOverridesDecoderRejection(){
+        val root=publicDngGeometryFixtures()
+        val source=root.resolve("indoor-merged.dng")
+        val hash="351f17adc1ef738b9cb3405e6978531e9db3e893a4dde462cafa8b34d2c980e5"
+        assertEquals(hash,shaGeometry(source))
+        val requested=CameraRawFraming(3.4f,listOf(4048 to 3044),4.67f,true,6)
+        val aspect=3020f/4032f
+        val full=privateRawFrame(source,requested)
+        assertEquals(requested,full.framing)
+        assertEquals(aspect,full.actualAspect!!,0f)
+        // Storage still describes a 12 MP mosaic, but the default crop is
+        // already smaller. This is a metadata-only derivative of the actual
+        // camera sample, not a claim another camera captured this crop.
+        val crop=File.createTempFile("private-recipe-narrow-",".dng")
+        val partial=File.createTempFile("private-recipe-truncated-",".dng")
+        try{
+            val original=source.readBytes()
+            val b=ByteBuffer.wrap(original.copyOf()).order(ByteOrder.LITTLE_ENDIAN)
+            val rootOffset=b.getInt(4)
+            fun field(ifd:Int,tag:Int):Int=(0 until(b.getShort(ifd).toInt() and 65535))
+                .map{ifd+2+12*it}.single{(b.getShort(it).toInt() and 65535)==tag}
+            val raw=b.getInt(field(rootOffset,330)+8)
+            val size=b.getInt(field(raw,50720)+8)
+            assertEquals(4032,b.getInt(size));assertEquals(1,b.getInt(size+4))
+            assertEquals(3020,b.getInt(size+8));assertEquals(1,b.getInt(size+12))
+            b.putInt(size,1870);b.putInt(size+8,1510)
+            crop.writeBytes(b.array())
+            assertEquals(1870 to 1510,CameraDngRecoveryGeometry.read(crop)?.visible)
+            assertEquals(1510f/1870f,privateRawFrame(crop,requested).actualAspect!!,0f)
+            assertEquals(CameraRawFraming(),privateRawFrame(crop,requested).framing)
+            // A known mismatch from the real decoder must be definitive.
+            assertEquals(CameraRawFraming(),privateRawFrame(source,requested,aspect,
+                allowRequestedCrop=false).framing)
+            assertEquals(CameraRawFraming(),privateRawFrame(source,requested,4f/3f).framing)
+            for(invalid in listOf(requested.copy(expectedFocalMm=6f),requested.copy(expectedOrientation=1),
+                requested.copy(fullSizes=listOf(8192 to 6144)))){
+                assertEquals(CameraRawFraming(),privateRawFrame(source,invalid).framing)
+            }
+            partial.writeBytes(original.copyOf(3072))
+            assertNull(privateRawFrame(partial,requested).actualAspect)
+            assertEquals(CameraRawFraming(),privateRawFrame(partial,requested).framing)
+            assertEquals(hash,shaGeometry(source))
+            println("Actual full RAW 3020 x 4032 upright; metadata-only narrow 1510 x 1870; no double crop.")
+        }finally{crop.delete();partial.delete()}
+    }
     private fun mosaic(little:Boolean,change:(ByteBuffer)->Unit={}):File{
         val count=15;val pixel=8+2+12*count+4
         val b=ByteBuffer.allocate(pixel+128*96*2).order(if(little)ByteOrder.LITTLE_ENDIAN else ByteOrder.BIG_ENDIAN)
