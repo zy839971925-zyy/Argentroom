@@ -91,7 +91,7 @@ struct CameraArchiveReceipt:Codable,Equatable,Sendable {
     }
 }
 enum CameraArchiveState:String,Sendable {
-    case sealed,unsealed,unavailable
+    case sealed,pending,unsealed,unavailable
 }
 struct CameraArchiveEntry:Identifiable,Sendable {
     let id:UUID
@@ -111,7 +111,8 @@ struct CameraArchiveEntry:Identifiable,Sendable {
     }
     var detail:String {
         switch state {
-        case .sealed:return "保存时已封存 · 打开时再次核验"
+        case .sealed:return "已与首次原片 SHA-256 绑定 · 打开时再次核验"
+        case .pending:return "中断拍摄 · 已记录原片身份与预设，等待核验恢复"
         case .unsealed:return "旧原片或中断恢复 · 无首次封存凭证"
         case .unavailable:return "原片或凭证不匹配 · 不会覆盖或删除"
         }
@@ -152,7 +153,7 @@ extension CameraOriginalStore {
     /// A failed receipt commit does not delete an already written camera file.
     static func archive(_ data:Data,requested:CameraSource,providerRaw:Bool,
                         directory:URL?=nil,receiptDirectory:URL?=nil,capture:CameraCaptureEvidence?=nil,
-                        develop:CameraDevelopIntent?=nil)throws->CameraArchiveEntry{
+                        develop:CameraDevelopIntent?=nil,beforeReceiptPublication:(()throws->Void)?=nil)throws->CameraArchiveEntry{
         guard !data.isEmpty,data.count<=sourceLimit else{throw StudioError.native("相机没有返回可保全的原片字节。")}
         let root=try directory ?? originalsDirectory(), receipts=try receiptDirectory ?? receiptsDirectory()
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
@@ -166,30 +167,83 @@ extension CameraOriginalStore {
             // metadata; never lose the delivered original or silently fake
             // an old receipt. The normal shutter only admits valid intents.
             develop:develop.map{$0.valid ? $0:CameraDevelopIntent(version:0,film:"")})
-        // UUID and no overwrite by any capture. Retain a nonempty file if
-        // the following verification or private receipt publication fails.
-        guard !FileManager.default.fileExists(atPath:url.path) else{throw StudioError.native("原片标识冲突。")}
+        let fm=FileManager.default
+        // The camera callback has delivered the *actual* complete bytes.
+        // Record that exact SHA, length and immutable creative intent before
+        // writing the source. This is a pending witness, not a sealed photo.
+        // If private metadata storage fails, still preserve the original.
+        let receiptURL=receipts.appendingPathComponent(id.uuidString+".json")
+        let pendingURL=receipts.appendingPathComponent(id.uuidString+".pending.json")
+        guard !fm.fileExists(atPath:receiptURL.path),!fm.fileExists(atPath:pendingURL.path),!fm.fileExists(atPath:url.path) else{
+            throw StudioError.native("原片标识或中断记录冲突。")
+        }
+        var staged=false
+        do{
+            try fm.createDirectory(at:receipts,withIntermediateDirectories:true)
+            try writeReceiptRecord(evidence,to:pendingURL)
+            staged=true
+        }catch{ /* source preservation takes priority over private metadata */ }
+        guard !fm.fileExists(atPath:url.path) else{throw StudioError.native("原片标识冲突。")}
         try data.write(to:url,options:.atomic)
         let written=try hashFile(url)
         guard written.0==evidence.bytes,written.1==evidence.sha256 else{
             throw StudioError.native("相机原片写入核验未通过；文件已保留，不会误认成已封存原片。")
         }
-        // Flush the actual file before publishing the independent receipt.
         let handle=try FileHandle(forUpdating:url);defer{try? handle.close()}
         try handle.synchronize()
-        try FileManager.default.createDirectory(at:receipts,withIntermediateDirectories:true)
-        let receiptURL=receipts.appendingPathComponent(id.uuidString+".json")
-        guard !FileManager.default.fileExists(atPath:receiptURL.path) else{throw StudioError.native("原片凭证冲突。")}
-        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
-        let payload=try encoder.encode(evidence)
-        guard payload.count<=receiptLimit else{throw StudioError.invalidImage}
-        try payload.write(to:receiptURL,options:.atomic)
-        let receiptHandle=try FileHandle(forUpdating:receiptURL);defer{try? receiptHandle.close()}
-        try receiptHandle.synchronize()
-        guard try readReceipt(receiptURL,id:id,fileName:fileName)==evidence else{
-            throw StudioError.native("相机原片凭证未能提交；请从原片档案恢复。")
+        // Tests may inject the real process-abort boundary here. The
+        // production call has no callback and publishes only this source.
+        try beforeReceiptPublication?()
+        if staged{try publishPending(evidence,root:receipts)}
+        else{
+            try fm.createDirectory(at:receipts,withIntermediateDirectories:true)
+            try writeReceiptRecord(evidence,to:receiptURL)
         }
         return CameraArchiveEntry(id:id,url:url,bytes:data.count,modified:date,container:container,receipt:evidence,state:.sealed)
+    }
+    private static func writeReceiptRecord(_ record:CameraArchiveReceipt,to url:URL)throws{
+        guard !FileManager.default.fileExists(atPath:url.path) else{throw StudioError.native("原片凭证冲突。")}
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+        let payload=try encoder.encode(record)
+        guard payload.count<=receiptLimit else{throw StudioError.invalidImage}
+        try payload.write(to:url,options:.atomic)
+        let handle=try FileHandle(forUpdating:url);defer{try? handle.close()}
+        try handle.synchronize()
+        guard try readReceipt(url,id:record.id,fileName:record.fileName)==record else{
+            throw StudioError.native("相机原片凭证未能提交；请从原片档案恢复。")
+        }
+    }
+    private static func publishPending(_ record:CameraArchiveReceipt,root:URL)throws{
+        let fm=FileManager.default,final=root.appendingPathComponent(record.id.uuidString+".json"),
+            pending=root.appendingPathComponent(record.id.uuidString+".pending.json")
+        if fm.fileExists(atPath:final.path){
+            guard try readReceipt(final,id:record.id,fileName:record.fileName)==record else{
+                throw StudioError.native("相机原片已有不同封存凭证。")
+            }
+            return
+        }
+        guard try readReceipt(pending,id:record.id,fileName:record.fileName)==record else{
+            throw StudioError.native("相机原片中断记录已变化。")
+        }
+        // Same private directory, atomic no-overwrite promotion. The file
+        // data and receipt data were separately synchronized. A later
+        // launch never trusts the name alone, even after promotion.
+        try fm.moveItem(at:pending,to:final)
+        guard try readReceipt(final,id:record.id,fileName:record.fileName)==record else{
+            throw StudioError.native("相机原片封存凭证不匹配。")
+        }
+    }
+    /// A verified snapshot may still be opened if the file system could
+    /// not promote its receipt, but only while the same durable pending
+    /// witness remains. Never ignore a conflicting final receipt.
+    private static func finishVerifiedRecovery(_ record:CameraArchiveReceipt,root:URL)throws{
+        do{try publishPending(record,root:root)}
+        catch{
+            let final=root.appendingPathComponent(record.id.uuidString+".json")
+            let pending=root.appendingPathComponent(record.id.uuidString+".pending.json")
+            let actual=FileManager.default.fileExists(atPath:final.path) ? final:pending
+            guard try readReceipt(actual,id:record.id,fileName:record.fileName)==record else{throw error}
+        }
     }
     private static func readReceipt(_ url:URL,id:UUID,fileName:String)throws->CameraArchiveReceipt{
         let values=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
@@ -220,11 +274,18 @@ extension CameraOriginalStore {
             let ext=url.pathExtension.lowercased()
             let legacy:CameraArchiveContainer=ext=="jpg" ? .jpeg:((ext=="dng"||ext=="tif") ? .rawContainer:.unknown)
             let receiptURL=receipts.appendingPathComponent(id.uuidString+".json")
-            let present=fm.fileExists(atPath:receiptURL.path)
-            let receipt=try? readReceipt(receiptURL,id:id,fileName:url.lastPathComponent)
+            let pendingURL=receipts.appendingPathComponent(id.uuidString+".pending.json")
+            let present=fm.fileExists(atPath:receiptURL.path),pendingPresent=fm.fileExists(atPath:pendingURL.path)
+            // A damaged final receipt never falls back to older pending
+            // metadata. Pending is a distinct not-yet-verified state.
+            let candidate=present ? receiptURL:pendingURL
+            let receipt=(present||pendingPresent) ? try? readReceipt(candidate,id:id,fileName:url.lastPathComponent):nil
             let state:CameraArchiveState
-            if (receiptRootExists && !receiptIsDir.boolValue) || (present && receipt==nil) || (receipt != nil && receipt?.bytes != size){state = .unavailable}
-            else{state=receipt==nil ? .unsealed:.sealed}
+            if (receiptRootExists && !receiptIsDir.boolValue) || ((present||pendingPresent) && receipt==nil) ||
+                (receipt != nil && receipt?.bytes != size){state = .unavailable}
+            else if present{state = .sealed}
+            else if pendingPresent{state = .pending}
+            else{state = .unsealed}
             return CameraArchiveEntry(id:id,url:url,bytes:size,modified:receipt?.created ?? v.contentModificationDate ?? .distantPast,
                 container:receipt?.container ?? legacy,receipt:receipt,state:state)
         }.sorted{$0.modified>$1.modified}
@@ -233,13 +294,26 @@ extension CameraOriginalStore {
     /// handed to the renderer. Reading a pathname twice alone is not proof.
     static func open(_ entry:CameraArchiveEntry,receiptDirectory:URL?=nil)throws->CameraArchivedInput{
         guard entry.canOpen else{throw StudioError.native("该相机原片无法以原身份打开，文件仍保留。")}
-        var expected:String?
-        if entry.state == .sealed{
-            let root=try receiptDirectory ?? receiptsDirectory()
-            let record=try readReceipt(root.appendingPathComponent(entry.id.uuidString+".json"),id:entry.id,fileName:entry.url.lastPathComponent)
+        let root=try receiptDirectory ?? receiptsDirectory()
+        let final=root.appendingPathComponent(entry.id.uuidString+".json")
+        let pending=root.appendingPathComponent(entry.id.uuidString+".pending.json")
+        let fm=FileManager.default
+        var expected:String?,recovery:CameraArchiveReceipt?
+        if entry.state == .sealed || entry.state == .pending{
+            let current=entry.state == .sealed || fm.fileExists(atPath:final.path) ? final:pending
+            let record=try readReceipt(current,id:entry.id,fileName:entry.url.lastPathComponent)
             guard record==entry.receipt else{throw StudioError.native("相机原片凭证已变化。")}
             expected=record.sha256
-        }else{expected=nil}
+            if entry.state == .pending{recovery=record}
+        }else{
+            // A formerly unsealed list row must not bypass a new hashed
+            // receipt or failed pending witness which appeared since listing.
+            var isDirectory:ObjCBool=false
+            let rootPresent=fm.fileExists(atPath:root.path,isDirectory:&isDirectory)
+            guard (!rootPresent||isDirectory.boolValue),!fm.fileExists(atPath:final.path),!fm.fileExists(atPath:pending.path)else{
+                throw StudioError.native("原片出现新凭证，请重新打开。")
+            }
+        }
         let values=try entry.url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
         guard values.isRegularFile==true,values.isSymbolicLink != true,values.fileSize==entry.bytes else{
             throw StudioError.native("相机原片尺寸已变化，文件仍保留。")
@@ -247,6 +321,8 @@ extension CameraOriginalStore {
         if entry.container == .rawContainer{
             let doc=try RawDocument.importFile(entry.url)
             if let expected,doc.sha256 != expected{throw StudioError.native("相机原片与首次封存 SHA-256 不匹配。")}
+            try Task.checkCancellation()
+            if let recovery{try finishVerifiedRecovery(recovery,root:root)}
             return .raw(doc)
         }
         let access=ProviderFileRead(entry.url);defer{access.close()}
@@ -265,6 +341,8 @@ extension CameraOriginalStore {
             return data
         }
         if let expected,shaString(SHA256.hash(data:data)) != expected{throw StudioError.native("相机原片与首次封存 SHA-256 不匹配。")}
+        try Task.checkCancellation()
+        if let recovery{try finishVerifiedRecovery(recovery,root:root)}
         return .jpeg(data)
     }
 }

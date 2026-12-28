@@ -342,6 +342,7 @@ final class StudioModel: ObservableObject {
             if let note=entry.receipt?.note {sourceReceipt += "\n"+note}
             if let developSummary{sourceReceipt += "\n"+developSummary}
             if entry.state == .unsealed{sourceReceipt += "\n旧原片 · 无首次封存凭证，已读取独立原始副本"}
+            if entry.state == .pending{sourceReceipt += "\n中断恢复 · 已重新核验真实原片 SHA-256 与拍摄记录"}
             cameraArchiveError=nil;importingRaw=false;schedulePreview();return true
         }catch is CancellationError{
             if revision==token{busy=false;status="已取消打开相机原片，原工作不变"}

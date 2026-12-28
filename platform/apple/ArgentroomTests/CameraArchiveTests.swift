@@ -159,4 +159,62 @@ final class CameraArchiveTests:XCTestCase{
         XCTAssertEqual(try Data(contentsOf:first.url),jpeg);XCTAssertEqual(try Data(contentsOf:invalid.url),jpeg)
     }
 
+    func testDeliveredRawPendingIntentRecoversOnlyItsExactSourceAndPreset()throws{
+        let root=try workspace();defer{try? FileManager.default.removeItem(at:root)}
+        let (originals,receipts)=roots(root)
+        let fixture=try XCTUnwrap(Bundle(for:Self.self).url(forResource:"iphone_xs",withExtension:"dng",subdirectory:"Fixtures"))
+        let raw=try Data(contentsOf:fixture)
+        let intent=CameraDevelopIntent(film:"kodak_portra_400",filmEV:1.2,frame:CameraFramePreset(format:"120_645",fog:0.8,leaks:0.3))
+        XCTAssertThrowsError(try CameraOriginalStore.archive(raw,requested:.bayerRAW,providerRaw:true,directory:originals,
+            receiptDirectory:receipts,develop:intent,beforeReceiptPublication:{throw StudioError.native("interrupted publication")}))
+        let entry=try XCTUnwrap(CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first)
+        XCTAssertEqual(entry.state,.pending);XCTAssertTrue(entry.canOpen);XCTAssertFalse(entry.autoOpenMatchesShutter)
+        XCTAssertEqual(entry.receipt?.develop,intent);XCTAssertEqual(entry.receipt?.sha256,"50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6")
+        let pending=receipts.appendingPathComponent(entry.id.uuidString+".pending.json")
+        let final=receipts.appendingPathComponent(entry.id.uuidString+".json")
+        let recorded=try Data(contentsOf:pending)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:final.path))
+        var changed=raw;changed[changed.count-1]^=1
+        try changed.write(to:entry.url,options:.atomic)
+        XCTAssertThrowsError(try CameraOriginalStore.open(entry,receiptDirectory:receipts))
+        XCTAssertEqual(try Data(contentsOf:entry.url),changed);XCTAssertEqual(try Data(contentsOf:pending),recorded)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:final.path))
+        try raw.write(to:entry.url,options:.atomic)
+        guard case .raw(let source)=try CameraOriginalStore.open(entry,receiptDirectory:receipts)else{XCTFail();return}
+        XCTAssertEqual(try Data(contentsOf:source.url),raw)
+        XCTAssertEqual(source.sha256,entry.receipt?.sha256)
+        let promoted=try XCTUnwrap(CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first)
+        XCTAssertEqual(promoted.state,.sealed);XCTAssertEqual(promoted.receipt,entry.receipt)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:pending.path));XCTAssertEqual(try Data(contentsOf:final),recorded)
+        // A stale recovery row may be opened if and only if the promoted
+        // final record proves the exact same immutable source and preset.
+        guard case .raw(let again)=try CameraOriginalStore.open(entry,receiptDirectory:receipts)else{XCTFail();return}
+        XCTAssertEqual(again.sha256,source.sha256);XCTAssertEqual(try Data(contentsOf:fixture),raw)
+    }
+    func testInterruptedJPEGFinalConflictMalformedPendingAndUnsealedRaceFailClosed()throws{
+        let root=try workspace();defer{try? FileManager.default.removeItem(at:root)}
+        let (originals,receipts)=roots(root),jpeg=try Raster.sampleChart().jpeg()
+        let intent=CameraDevelopIntent(film:"kodak_tri_x_400",filmEV:-0.6)
+        XCTAssertThrowsError(try CameraOriginalStore.archive(jpeg,requested:.jpeg,providerRaw:false,directory:originals,
+            receiptDirectory:receipts,develop:intent,beforeReceiptPublication:{throw StudioError.native("interrupted")}))
+        let p=try XCTUnwrap(CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first)
+        let pending=receipts.appendingPathComponent(p.id.uuidString+".pending.json"),final=receipts.appendingPathComponent(p.id.uuidString+".json")
+        let saved=try Data(contentsOf:pending)
+        try Data([0,1,2]).write(to:final)
+        XCTAssertThrowsError(try CameraOriginalStore.open(p,receiptDirectory:receipts))
+        XCTAssertEqual(try CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first?.state,.unavailable)
+        try FileManager.default.removeItem(at:final)
+        try Data([0,1,2]).write(to:pending,options:.atomic)
+        XCTAssertThrowsError(try CameraOriginalStore.open(p,receiptDirectory:receipts))
+        XCTAssertEqual(try CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first?.state,.unavailable)
+        try FileManager.default.removeItem(at:pending)
+        let unsealed=try XCTUnwrap(CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first)
+        XCTAssertEqual(unsealed.state,.unsealed)
+        try saved.write(to:pending,options:.atomic)
+        XCTAssertThrowsError(try CameraOriginalStore.open(unsealed,receiptDirectory:receipts))
+        guard case .jpeg(let same)=try CameraOriginalStore.open(p,receiptDirectory:receipts)else{XCTFail();return}
+        XCTAssertEqual(same,jpeg);XCTAssertEqual(try Data(contentsOf:p.url),jpeg)
+        XCTAssertEqual(try Data(contentsOf:final),saved)
+    }
+
 }
