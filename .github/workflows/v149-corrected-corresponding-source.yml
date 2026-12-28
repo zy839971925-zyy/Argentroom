@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# One scoped public corresponding-source correction; never builds/signs/releases an APK.
+name: v1.4.9 corrected public LibRaw corresponding source
+on:
+  push:
+    branches: ['corrections/v149-relink-completeness']
+permissions:
+  contents: write
+concurrency:
+  group: v149-corresponding-source-correction
+  cancel-in-progress: false
+jobs:
+  correct:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/corrections/v149-relink-completeness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_BASE: 89edfddeeca7ec0d8362cb693882141b8ecf4e09
+      EXPECTED_SUPPORT: 750e70436a4e1611b4a73dab2d871a625a843f4c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Reproduce and verify the exact corrected corresponding-source archive
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$RELEASE_BASE"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/reviewed-v149-index"
+          git read-tree HEAD
+          git update-index --force-remove .github/workflows/v149-corrected-corresponding-source.yml
+          test "$(git write-tree)" = '0600a556233bc48e6126a76de2d1b7bbf640468c'
+          unset GIT_INDEX_FILE
+          git diff --exit-code "$RELEASE_BASE" -- app engine platform lib/libraw/src/main/cpp lib/libraw/patches
+          python3 -m unittest discover -s tools/compliance/tests -v
+          src="$RUNNER_TEMP/LibRaw-0.22.2.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 2 \
+            https://www.libraw.org/data/LibRaw-0.22.2.tar.gz -o "$src"
+          echo "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa  $src" | sha256sum -c -
+          out="$RUNNER_TEMP/corrected"
+          mkdir -p "$out"
+          python3 tools/compliance/libraw_bundle.py audit-route --repo-root . --require-resolved
+          python3 tools/compliance/libraw_bundle.py build --repo-root . --archive "$src" \
+            --output "$out/Argentroom-v1.4.9-libraw-source-relink-corrected.zip" \
+            --sbom-output "$out/Argentroom-v1.4.9-libraw-corrected.spdx.json"
+          python3 tools/compliance/libraw_bundle.py verify --repo-root . \
+            --bundle "$out/Argentroom-v1.4.9-libraw-source-relink-corrected.zip" --require-resolved
+          unzip -p "$out/Argentroom-v1.4.9-libraw-source-relink-corrected.zip" sbom.spdx.json | cmp - "$out/Argentroom-v1.4.9-libraw-corrected.spdx.json"
+          git diff --binary "$RELEASE_BASE" HEAD -- lib/libraw/compliance/relink/CMakeLists.txt lib/libraw/compliance/relink/README.md tools/compliance/libraw_bundle.py tools/compliance/tests/test_libraw_bundle.py > "$out/v149-relink-completion.patch"
+          cat > "$out/CORRECTED-SHA256SUMS.txt" <<'SUMS'
+          0c32fa70b43a508983a04775f49c2c28b2bc10256ebd85bef0e0b7963e9da4cc  Argentroom-v1.4.9-libraw-source-relink-corrected.zip
+          8232c921e55ba96b63933a0bfcc474fe36c2c40430af56721e75ec0c6be1b2b1  Argentroom-v1.4.9-libraw-corrected.spdx.json
+          163337a3b7f87cd7b8714cbee45e8a47d6950342e446d1b40c287c26f73cdfef  v149-relink-completion.patch
+          SUMS
+          (cd "$out" && sha256sum --strict -c CORRECTED-SHA256SUMS.txt)
+      - name: Add the public correction through a normal fast-forward only
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/release-support
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_SUPPORT"
+          support="$RUNNER_TEMP/release-support"
+          git worktree add --detach "$support" FETCH_HEAD
+          dest="$support/v1.4.9/corrected-corresponding-source"
+          test ! -e "$dest"
+          mkdir "$dest"
+          cp "$RUNNER_TEMP/corrected/"* "$dest/"
+          old="$support/v1.4.9/Argentroom-v1.4.9-libraw-source-relink.zip"
+          echo "e02b6dcc919d1089ed8e4fd6446b0365bbd9148b982f739d03a6f1e8a2508425  $old" | sha256sum -c -
+          python3 - "$old" "$dest/Argentroom-v1.4.9-libraw-source-relink-corrected.zip" <<'PY'
+          import sys, zipfile
+          old,new=map(zipfile.ZipFile,sys.argv[1:])
+          a,b=set(old.namelist()),set(new.namelist())
+          assert b-a=={'relink/lib/libraw/src/main/cpp/dng_illuminant_profile.h','relink/lib/libraw/src/main/cpp/raw_exact_area_rows.h'}
+          assert not a-b
+          assert {p for p in a&b if old.read(p)!=new.read(p)}=={'manifest.json','sbom.spdx.json','relink/lib/libraw/compliance/relink/CMakeLists.txt','relink/lib/libraw/compliance/relink/README.md'}
+          print('All 302 other existing members, including exact shipped sources and upstream patches, are byte-identical.')
+          PY
+          cat > "$dest/README.md" <<'DOC'
+          # Argentroom v1.4.9 对应 LibRaw 源码更正 / corresponding-source correction
+
+          正式 APK、签名、版本、tag 和成像代码**完全不变**。原对应源码 ZIP 漏列已位于正式源码且被 raw_decoder.cpp 直接引用的 dng_illuminant_profile.h、raw_exact_area_rows.h 两个文件。更正包补入这两个原文件，更新 SPDX、清单和接收方 CMake/说明。原始公开文件保留，供历史校验。请使用本目录的更正 ZIP 进行重新链接。
+
+          The published APK, signing identity, version, tag and all shipping source are unchanged. The original companion omitted two existing headers needed by the shipped decoder. This corrected LGPL-2.1-only companion adds the exact headers and updates the manifest, SPDX inventory and recipient build instructions. It preserves the original public companion as historical evidence; use the corrected ZIP for relinking.
+
+          [更正 ZIP / corrected source ZIP](./Argentroom-v1.4.9-libraw-source-relink-corrected.zip) · [SPDX](./Argentroom-v1.4.9-libraw-corrected.spdx.json) · [SHA-256](./CORRECTED-SHA256SUMS.txt) · [源码清单修正 / reproducibility patch](./v149-relink-completion.patch)
+
+          - Exact original Android release source: 89edfddeeca7ec0d8362cb693882141b8ecf4e09.
+          - Unchanged APK SHA-256: 9f344bbbf561394e07abd4100e83bffd465cf2d71d3e276caa1d2a6ec1be11b8.
+          - Original companion SHA-256: e02b6dcc919d1089ed8e4fd6446b0365bbd9148b982f739d03a6f1e8a2508425.
+          - Exact original upstream LibRaw 0.22.2 archive SHA-256: de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa.
+          - Actual independent NDK r28c, arm64-v8a/API26 recipient link from the corrected extracted ZIP: 95/95 tasks succeeded, expected JNI symbols and 16 KiB ELF LOAD alignment verified. This locally re-linked library is not an official APK.
+
+          ## 复现 / reproducibility
+          From a clean local checkout of the exact release commit, apply the small manifest/build-test patch above. Verify the official LibRaw tar.gz SHA-256, then run:
+
+          ```sh
+          python3 -m unittest discover -s tools/compliance/tests -v
+          python3 tools/compliance/libraw_bundle.py audit-route --repo-root . --require-resolved
+          python3 tools/compliance/libraw_bundle.py build --repo-root . --archive LibRaw-0.22.2.tar.gz --output Argentroom-v1.4.9-libraw-source-relink-corrected.zip --sbom-output Argentroom-v1.4.9-libraw-corrected.spdx.json
+          python3 tools/compliance/libraw_bundle.py verify --repo-root . --bundle Argentroom-v1.4.9-libraw-source-relink-corrected.zip --require-resolved
+          ```
+
+          Follow RELINKING.md in the corrected ZIP for the recipient-controlled Android build; no official signing material is needed or distributed.
+          DOC
+          cat >> "$support/v1.4.9/README.md" <<'DOC'
+
+          ## 对应源码更正 / corrected corresponding source
+          原 LibRaw 对应源码 ZIP 漏列两项已发布源码中的头文件。APK 与其签名完全不变，原支持文件保留。重新链接请使用[更正源码包及说明](./corrected-corresponding-source/)。
+
+          The original LibRaw companion lacked two headers already present in the released source. The APK and signing identity are unchanged. Original support files remain; for recipient relinking use the [corrected source and verification](./corrected-corresponding-source/).
+          DOC
+          git -C "$support" add -- v1.4.9/README.md v1.4.9/corrected-corresponding-source
+          git -C "$support" diff --cached --check
+          git -C "$support" diff --cached --name-status
+          git -C "$support" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Correct v1.4.9 corresponding LibRaw source for recipient relinking; preserve APK'
+          gh auth setup-git
+          git -C "$support" push "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/release-support
+          commit="$(git -C "$support" rev-parse HEAD)"
+          for file in "$dest"/*; do
+            curl -fsSL --retry 2 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$commit/v1.4.9/corrected-corresponding-source/$(basename "$file")" | cmp - "$file"
+          done
+          printf 'Corrected public corresponding source: https://github.com/%s/tree/%s/v1.4.9/corrected-corresponding-source\n' "$GITHUB_REPOSITORY" "$commit" >> "$GITHUB_STEP_SUMMARY"

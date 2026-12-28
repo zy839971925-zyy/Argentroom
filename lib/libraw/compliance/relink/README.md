@@ -9,7 +9,9 @@ The output keeps the `libsfraw.so` filename/SONAME, zlib support, lossy-JPEG
 DNG support through the pinned libjpeg-turbo release (downloaded and verified
 by `lib/libraw/cmake/LibJpegTurboVendor.cmake`, or supplied offline with
 `-DSFRAW_LIBJPEG_TURBO_ARCHIVE=<path>`), security allocation ceilings, and
-16 KiB ELF segment alignment. It also exports `sfraw_recipient_relink_marker()` and contains a
+16 KiB ELF segment alignment. This corrected v1.4.9 corresponding-source
+wrapper includes the exact two decoder headers already referenced by the
+released decoder. No shipping product source or APK is changed. It also exports `sfraw_recipient_relink_marker()` and contains a
 plain-text `UNOFFICIAL RECIPIENT RELINK` marker so it cannot be confused with an
 official release binary.
 

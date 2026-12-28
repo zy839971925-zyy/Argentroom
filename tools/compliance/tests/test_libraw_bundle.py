@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -802,6 +803,31 @@ class LibRawBundleCliTest(unittest.TestCase):
             self.assertEqual(1, len(jpeg))
             self.assertEqual("IJG AND BSD-3-Clause AND Zlib", jpeg[0]["licenseDeclared"])
             self.assertEqual("3.1.4", jpeg[0]["versionInfo"])
+
+    def test_relink_inventory_refuses_unlisted_source_or_header(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            FixtureRepository(root)
+            native = root / "lib/libraw/src/main/cpp"
+            for name in ("future.cpp", "future.hpp", "nested/curve.inl"):
+                missing_manifest = native / name
+                missing_manifest.parent.mkdir(exist_ok=True)
+                missing_manifest.write_text("// new dependency", encoding="utf-8")
+                with self.assertRaisesRegex(BUNDLE_TOOL.BundleError, "unlisted=.*" + re.escape(name)):
+                    BUNDLE_TOOL._verify_relink_project_contract(root)
+                missing_manifest.unlink()
+
+    def test_relink_manifest_requires_both_shipped_decoder_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            FixtureRepository(root)
+            for name in ("dng_illuminant_profile.h", "raw_exact_area_rows.h"):
+                native = root / "lib/libraw/src/main/cpp" / name
+                original = native.read_bytes()
+                native.unlink()
+                with self.assertRaisesRegex(BUNDLE_TOOL.BundleError, "missing=.*" + re.escape(name)):
+                    BUNDLE_TOOL._verify_relink_project_contract(root)
+                native.write_bytes(original)
 
     def test_relink_project_must_not_fall_back_to_no_jpeg(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

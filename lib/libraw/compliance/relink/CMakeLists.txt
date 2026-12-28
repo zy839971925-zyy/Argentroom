@@ -37,6 +37,8 @@ foreach (_wrapper_file IN ITEMS
         native_allocation_registry.h
         raw_decoder.cpp
         raw_decoder.h
+        dng_illuminant_profile.h
+        raw_exact_area_rows.h
         raw_decoder_jni.cpp
         raw_decoder_jni_safety.h
         pread_datastream.h
@@ -109,6 +111,9 @@ target_include_directories(sfraw PRIVATE
     "${SFRAW_WRAPPER_SOURCE_DIR}"
     "${LIBRAW_SOURCE_DIR}")
 target_compile_definitions(sfraw PRIVATE SFRAW_RECIPIENT_RELINK=1)
+if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(sfraw PRIVATE -ffp-contract=off)
+endif ()
 target_link_libraries(sfraw PRIVATE raw)
 
 find_library(SFRAW_LOG log REQUIRED)
