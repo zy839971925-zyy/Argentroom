@@ -446,6 +446,7 @@ final class StudioAdaptiveTests:XCTestCase {
         proof.name="iPhone-real-sample-display-histogram";proof.lifetime = .keepAlways;add(proof)
     }
     @MainActor func testIPadSystemFilesRealRAW() throws{
+        continueAfterFailure=false
         guard UIDevice.current.userInterfaceIdiom == .pad else{throw XCTSkip("iPad Files test")}
         let app=XCUIApplication()
         // Start portrait for the actual system picker, then rotate after
@@ -482,33 +483,7 @@ final class StudioAdaptiveTests:XCTestCase {
             XCTFail("Real Files picker could not find the independent verified Sony RAW")
             return
         }
-        func pickerClosed(_ seconds:Double)->Bool{
-            XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:grid)],timeout:seconds) == .completed
-        }
-        // Tap actual visible thumbnail/name, not the far date-column
-        // center of a wide accessibility row in the system Files service.
-        selected.coordinate(withNormalizedOffset:CGVector(dx:0.30,dy:0.35)).tap()
-        if !pickerClosed(8){
-            // Try a different legitimate system display mode, not a backdoor:
-            // icon-cell selection can be flaky in the remote provider UI.
-            let icons=app.buttons["DOC.itemCollectionMenuButton.Icons"].firstMatch
-            if icons.exists && icons.isHittable{
-                icons.tap()
-                let list=app.buttons["List"].firstMatch
-                if list.waitForExistence(timeout:4),list.isHittable{
-                    list.tap()
-                    selected=file()
-                    if selected.waitForExistence(timeout:8),selected.isHittable{
-                        selected.coordinate(withNormalizedOffset:CGVector(dx:0.20,dy:0.4)).tap()
-                    }
-                }
-            }
-            if !pickerClosed(5){
-                let choose=["Open","Choose","打开","选取"].map{app.buttons[$0]}.first{$0.exists && $0.isHittable && $0.isEnabled}
-                if let choose{choose.tap()}
-            }
-        }
-        guard pickerClosed(15) else{
+        guard completeActualFilesSelection(app,grid:grid,fileName:testName,cell:file) else{
             let diagnostic=XCTAttachment(string:app.debugDescription);diagnostic.name="Actual-Files-modal-still-open";diagnostic.lifetime = .keepAlways;add(diagnostic)
             let screenshot=XCTAttachment(screenshot:XCUIScreen.main.screenshot());screenshot.name="Actual-Files-modal-still-open";screenshot.lifetime = .keepAlways;add(screenshot)
             XCTFail("The independent system document picker did not complete RAW selection")

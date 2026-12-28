@@ -94,12 +94,13 @@ final class StudioAndroidRoundTripTests:XCTestCase{
     }
 
     @MainActor func testIPadActualAndroidFileEditSaveReopenAndPrepareDerivedShare()throws{
+        continueAfterFailure=false // do not spend twenty minutes on dependent steps after a failed source/save proof
         guard UIDevice.current.userInterfaceIdiom == .pad else{XCTFail("Dedicated iPad destination required");return}
         let app=XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         try selectActualAndroidFile(app)
-        let receipt=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","SHA-256 50bc64ee8cfbb")).firstMatch
+        let receipt=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@ AND label CONTAINS %@","Argentroom_20240703_054843_456.dng","SHA-256 50bc64ee8cfb")).firstMatch
         XCTAssertTrue(receipt.waitForExistence(timeout:100),"Actual original source must be verified and decoded")
         proof("iPad-Android-file-imported",app:app)
 
@@ -123,13 +124,11 @@ final class StudioAndroidRoundTripTests:XCTestCase{
         XCTAssertTrue(library.waitForExistence(timeout:12));XCTAssertTrue(library.isHittable);library.tap()
         let save=app.buttons["save-studio-project"].firstMatch
         XCTAssertTrue(reveal(app,save));XCTAssertTrue(save.isHittable&&save.isEnabled);save.tap()
-        let confirmation=app.descendants(matching:.any)["studio-project-save-confirmed"].firstMatch
-        var saved=false
-        for _ in 0..<6{
-            if confirmation.waitForExistence(timeout:5)&&reveal(app,confirmation){saved=true;break}
-            if reveal(app,confirmation){saved=true;break}
-        }
-        XCTAssertTrue(saved,"Saving must actually finish and show the confirmation")
+        // The actual SwiftUI Label exposes both an icon and a text node.
+        // Assert the visible semantic text, not the decorative Image.
+        let confirmation=app.staticTexts["studio-project-save-confirmed"].firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout:60),"Saving must actually finish and show the confirmation")
+        XCTAssertEqual(confirmation.label,"已保存当前配方 · 原片不变")
         proof("iPad-Android-project-saved",app:app)
 
         app.terminate();app.launch()
@@ -138,7 +137,9 @@ final class StudioAndroidRoundTripTests:XCTestCase{
         XCTAssertTrue(reveal(app,project),"Saved project must be present after process restart")
         XCTAssertTrue(project.isHittable&&project.isEnabled);project.tap()
         XCTAssertTrue(receipt.waitForExistence(timeout:100),"Reopened same real original SHA")
-        XCTAssertTrue(edit.waitForExistence(timeout:12));XCTAssertTrue(edit.isHittable);edit.tap()
+        // Opening a saved native project goes directly to its darkroom,
+        // not the initial import viewer. Prove a newly rendered result.
+        XCTAssertTrue(histogram.waitForExistence(timeout:100),"Reopened real RAW must render again")
         if panel.exists&&panel.isHittable{panel.tap()}
         if basic.exists&&basic.isHittable && !basic.isSelected{basic.tap()}
         XCTAssertTrue(reveal(app,ev,inspector:true))

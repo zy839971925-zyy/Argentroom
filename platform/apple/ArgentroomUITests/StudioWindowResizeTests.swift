@@ -58,25 +58,9 @@ final class StudioWindowResizeTests:XCTestCase {
         guard original.waitForExistence(timeout:15),original.isHittable else{
             screenshot("window-real-files-source-not-found");XCTFail("Pinned real Sony RAW must be selected in Files");return false
         }
-        func closed(_ seconds:Double)->Bool{
-            XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:grid)],timeout:seconds) == .completed
+        guard completeActualFilesSelection(app,grid:grid,fileName:"Argentroom-Test-Sony-A7III",cell:{grid.cells.matching(predicate).firstMatch}) else{
+            screenshot("window-real-files-not-closed");XCTFail("Files selection must complete");return false
         }
-        original.coordinate(withNormalizedOffset:CGVector(dx:0.30,dy:0.35)).tap()
-        if !closed(8){
-            let icons=app.buttons["DOC.itemCollectionMenuButton.Icons"].firstMatch
-            if icons.exists&&icons.isHittable{
-                icons.tap()
-                let list=app.buttons["List"].firstMatch
-                if list.waitForExistence(timeout:4),list.isHittable{
-                    list.tap();original=grid.cells.matching(predicate).firstMatch
-                    if original.waitForExistence(timeout:8),original.isHittable{
-                        original.coordinate(withNormalizedOffset:CGVector(dx:0.20,dy:0.4)).tap()
-                    }
-                }
-            }
-            if !closed(5),let open=["Open","Choose","打开","选取"].map({app.buttons[$0]}).first(where:{$0.exists&&$0.isHittable&&$0.isEnabled}){open.tap()}
-        }
-        guard closed(15) else{screenshot("window-real-files-not-closed");XCTFail("Files selection must complete");return false}
         let receipt=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","SHA-256 250784580ea5")).firstMatch
         let edit=app.buttons["viewer-edit"]
         guard receipt.waitForExistence(timeout:90),edit.waitForExistence(timeout:90),edit.isEnabled else{
@@ -90,6 +74,7 @@ final class StudioWindowResizeTests:XCTestCase {
         return true
     }
     @MainActor func testIPadActualWindowResizeRetainsRealRawAndRecipe()throws{
+        continueAfterFailure=false
         guard UIDevice.current.userInterfaceIdiom == .pad,
               ProcessInfo.processInfo.operatingSystemVersion.majorVersion>=26 else{throw XCTSkip("iPadOS 26 actual windowing required")}
         let app=XCUIApplication();XCUIDevice.shared.orientation = .portrait;app.launch()
