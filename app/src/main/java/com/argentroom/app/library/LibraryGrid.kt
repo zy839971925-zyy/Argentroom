@@ -26,6 +26,7 @@ import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpFlourish
 import com.argentroom.app.silverphase.spDevelopIn
 import com.argentroom.app.silverphase.SpPopIn
+import com.argentroom.app.silverphase.spShimmer
 import com.argentroom.app.silverphase.spPressFeedback
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -521,12 +522,17 @@ private fun LibraryCell(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().spDevelopIn { develop.value },
             )
-        } ?: Icon(
-            SpectraIcons.SourceImage,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.Center).size(32.dp),
-        )
+        } ?: Box(
+            Modifier.fillMaxSize().spShimmer(MaterialTheme.colorScheme.onSurface.copy(alpha = .07f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                SpectraIcons.SourceImage,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp),
+            )
+        }
         if (entry.isRaw) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -566,30 +572,31 @@ private fun LibraryCell(
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
                     .size(24.dp)
-                    .clip(CircleShape)
-                    .then(
-                        if (selected) {
-                            Modifier.background(MaterialTheme.colorScheme.primary)
-                        } else {
-                            // A light ring alone vanishes on a bright photo and leaves only the
-                            // grey fill, which reads as a different state; a dark hairline outside
-                            // it keeps the empty circle visible on any thumbnail.
-                            Modifier
-                                .background(SpektraBrand.scrim.copy(alpha = 0.3f))
-                                .border(1.dp, SpektraBrand.scrim.copy(alpha = 0.6f), CircleShape)
-                                .padding(1.dp)
-                                .border(2.dp, SpektraBrand.onCanvas, CircleShape)
-                        },
-                    ),
+                    .clip(CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
+                // A light ring alone vanishes on a bright photo and leaves only the grey fill,
+                // which reads as a different state; a dark hairline outside it keeps the empty
+                // circle visible on any thumbnail. The filled mark pops over the ring.
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(SpektraBrand.scrim.copy(alpha = 0.3f))
+                        .border(1.dp, SpektraBrand.scrim.copy(alpha = 0.6f), CircleShape)
+                        .padding(1.dp)
+                        .border(2.dp, SpektraBrand.onCanvas, CircleShape),
+                )
                 SpPopIn(selected) {
-                    Icon(
-                        SpectraIcons.Confirm,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Box(
+                        Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            SpectraIcons.Confirm,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }

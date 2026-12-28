@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -99,8 +101,10 @@ class SettingsScreenUiTest {
         return calls
     }
 
-    private fun click(id: Int) {
-        compose.onNodeWithText(str(id)).performScrollTo().performClick()
+    private fun click(id: Int) = click(str(id))
+
+    private fun click(label: String) {
+        compose.onNodeWithText(label).performScrollTo().performClick()
         compose.waitForIdle()
     }
 
@@ -183,6 +187,25 @@ class SettingsScreenUiTest {
         compose.onNodeWithText(str(R.string.screen_settings_keep_gps)).performScrollTo().assertIsOff()
         click(R.string.screen_settings_keep_gps)
         assertEquals(listOf<SettingsAction>(SettingsAction.SetKeepGps(true)), calls.settings)
+    }
+
+    /** A conditional row above must not reset the rows below it (it used to collapse this one). */
+    @Test fun hidingTheQualityRowKeepsTheDefaultFramePanelOpen() {
+        var state by androidx.compose.runtime.mutableStateOf(base.copy(exportFormat = ExportFormat.JPEG))
+        compose.setContent {
+            SpektraTheme(dark = false, dynamicColor = false) {
+                androidx.compose.material3.Surface {
+                    SettingsScreen(state = state, onAction = {}, filmGroups = emptyList(), printGroups = emptyList(),
+                        onShowOnboarding = {}, hasCamera = true)
+                }
+            }
+        }
+        click(RuntimeEnvironment.getApplication().getString(R.string.settings_default_export_frame, str(FilmBorder.NONE.labelRes)))
+        compose.onNodeWithText(str(R.string.settings_frame_sample)).assertExists()
+        compose.runOnIdle { state = state.copy(exportFormat = ExportFormat.entries.first { !base.copy(exportFormat = it).showsQuality }) }
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.screen_settings_jpeg_quality)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.settings_frame_sample)).assertExists()
     }
 
     @Test fun jpegQualityOnlyForJpegFormats() {

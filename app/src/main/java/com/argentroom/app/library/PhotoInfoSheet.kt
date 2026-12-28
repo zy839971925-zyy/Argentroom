@@ -27,6 +27,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import com.argentroom.app.silverphase.spStage
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -90,16 +91,17 @@ internal fun PhotoInfoContent(info: PhotoInfo) {
         }
         // The same grouped list as Settings: one rounded container per group, rows split
         // by small gaps rather than dividers.
-        rows.forEach { (group, items) ->
+        rows.forEachIndexed { at, (group, items) ->
             Text(
                 stringResource(group.labelRes),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
+                    .spStage(at, whenSeen = false)
                     .padding(start = 16.dp, top = 20.dp, bottom = 8.dp)
                     .semantics { heading() },
             )
-            Column(verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP)) {
+            Column(Modifier.spStage(at + 1, whenSeen = false), verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP)) {
                 items.forEachIndexed { i, (field, value) ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,

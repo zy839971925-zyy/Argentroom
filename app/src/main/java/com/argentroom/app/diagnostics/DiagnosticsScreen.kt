@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.argentroom.app.silverphase.SpReveal
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,7 @@ fun DiagnosticsScreen() {
 
         // --- 1.0.1: device and GPU ---
         SectionHeading(stringResource(R.string.diag_device_heading))
-        device?.let { MonoBlock(it) }
+        SpReveal(device) { MonoBlock(it) }
 
         SectionHeading(stringResource(R.string.diag_camera_heading))
         Text(
@@ -108,7 +109,7 @@ fun DiagnosticsScreen() {
                 }
             }
         }) { Text(stringResource(if (cameraLoading) R.string.diag_camera_loading else R.string.diag_camera_read)) }
-        camera?.let { MonoBlock(it) }
+        SpReveal(camera) { MonoBlock(it) }
 
         // --- 1.0.1: why earlier sessions ended (Android's own record) ---
         SectionHeading(stringResource(R.string.diag_exits_heading))
@@ -132,7 +133,7 @@ fun DiagnosticsScreen() {
             stringResource(R.string.diag_events_note), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        events?.takeIf { it.isNotBlank() }?.let { MonoBlock(it) }
+        SpReveal(events?.takeIf { it.isNotBlank() }) { MonoBlock(it) }
         OutlinedButton(
             onClick = {
                 scope.launch {
@@ -208,7 +209,7 @@ fun DiagnosticsScreen() {
                 else R.string.screen_diag_recapture_logcat
             Text(stringResource(labelRes))
         }
-        log?.let { MonoBlock(it) }
+        SpReveal(log) { MonoBlock(it) }
 
         // --- share full report ---
         Button(

@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -178,12 +177,20 @@ internal fun Modifier.spAurora(tints: List<Color>, intensity: Float = .14f): Mod
 internal fun Modifier.spGlow(color: Color, shape: Shape, enabled: Boolean = true): Modifier = composed {
     if (!enabled) return@composed Modifier
     val reduce = LocalSpReduceMotion.current
-    val e = if (reduce) 10f else rememberInfiniteTransition(label = "spGlow").animateFloat(
-        initialValue = 6f, targetValue = 14f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = SpMotion.EaseInOut), RepeatMode.Reverse),
-        label = "spGlowElevation",
-    ).value
-    shadow(e.dp, shape, clip = false, ambientColor = color, spotColor = color)
+    val e: State<Float> = if (reduce) remember { mutableFloatStateOf(10f) } else
+        rememberInfiniteTransition(label = "spGlow").animateFloat(
+            initialValue = 6f, targetValue = 14f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = SpMotion.EaseInOut), RepeatMode.Reverse),
+            label = "spGlowElevation",
+        )
+    // Read in the layer phase: breathing must not recompose the button on every frame.
+    graphicsLayer {
+        shadowElevation = e.value.dp.toPx()
+        this.shape = shape
+        clip = false
+        ambientShadowColor = color
+        spotShadowColor = color
+    }
 }
 
 /**

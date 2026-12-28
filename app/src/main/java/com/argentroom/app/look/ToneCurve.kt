@@ -11,7 +11,13 @@
  */
 package com.argentroom.app.look
 
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.rememberSpHaptics
+import com.argentroom.app.silverphase.rememberSpMorph
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.SideEffect
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
@@ -232,6 +238,8 @@ fun ToneCurveEditor(
     curveColor: Color,
     onChange: (List<Pair<Float, Float>>) -> Unit,
     modifier: Modifier = Modifier,
+    /** Which curve this is. A new key glides the old channel's curve and histogram into the new. */
+    channelKey: Any? = null,
 ) {
     val studioTouch = rememberSpHaptics()
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
@@ -244,6 +252,26 @@ fun ToneCurveEditor(
     // alternatives (Contrast slider + Reset channel); the point count is the only readable state.
     val editorDesc = stringResource(R.string.tool_curve_editor_desc)
     val pointsState = stringResource(R.string.tool_curve_points_state, ToneCurveMath.effective(points).size)
+
+    val reduce = LocalSpReduceMotion.current
+    // A drag is drawn in the frame it happens; a tap, a reset or another channel morphs.
+    val curve = rememberSpMorph(remember(points) { ToneCurveMath.sample(points, CURVE_SAMPLES) }, dragIndex >= 0)
+    // New bins for the same channel (a new preview) replace the old ones at once.
+    val drawnKey = remember { arrayOf(channelKey) }
+    val bars = rememberSpMorph(remember(histo) { histogramHeights(histo) }, drawnKey[0] == channelKey)
+    SideEffect { drawnKey[0] = channelKey }
+    val ink = animateColorAsState(curveColor, if (reduce) SpMotion.snap() else SpMotion.easeOut(260), label = "curveInk")
+    // Keeps the last grabbed handle, so that it can settle after the finger has gone.
+    val grabbed = remember { intArrayOf(-1) }
+    if (dragIndex >= 0) grabbed[0] = dragIndex
+    val grip = animateFloatAsState(
+        if (dragIndex >= 0) 1f else 0f,
+        if (reduce) SpMotion.snap() else if (dragIndex >= 0) SpMotion.pressIn() else SpMotion.pressRelease(0.001f),
+        label = "curveGrip",
+    )
+    val handles = remember(points) { ToneCurveMath.effective(points) }
+    val dashes = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f)) }
+    val path = remember { Path() }
 
     Canvas(
         modifier
@@ -307,6 +335,7 @@ fun ToneCurveEditor(
     ) {
         val w = size.width
         val h = size.height
+        val inkNow = ink.value
         fun sx(x: Float) = x * w
         fun sy(y: Float) = (1f - y) * h
 
@@ -319,49 +348,57 @@ fun ToneCurveEditor(
         }
 
         // Faint log-scaled histogram backdrop in the channel colour.
-        if (histo != null) {
-            val peak = histo.maxOrNull() ?: 0
-            if (peak > 0) {
-                val logPeak = ln(1f + peak.toFloat())
-                val binW = w / 256f
-                val backdrop = curveColor.copy(alpha = 0.16f)
-                for (i in 0 until 256) {
-                    val v = histo[i]
-                    if (v <= 0) continue
-                    val barH = (ln(1f + v.toFloat()) / logPeak) * h
-                    val x = i * binW
-                    drawLine(backdrop, Offset(x, h), Offset(x, h - barH), strokeWidth = binW.coerceAtLeast(1f))
-                }
-            }
+        val binW = w / 256f
+        val backdrop = inkNow.copy(alpha = 0.16f)
+        for (i in 0 until bars.size) {
+            val barH = bars.at(i) * h
+            if (barH <= 0f) continue
+            val x = i * binW
+            drawLine(backdrop, Offset(x, h), Offset(x, h - barH), strokeWidth = binW.coerceAtLeast(1f))
         }
 
         // Identity reference (dashed).
         drawLine(
             identityColor, Offset(0f, h), Offset(w, 0f), strokeWidth = 1f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
+            pathEffect = dashes,
         )
 
         // The curve — sampled with the engine's interpolation.
-        val n = 96
-        val ys = ToneCurveMath.sample(points, n)
-        val path = Path().apply {
-            moveTo(0f, sy(ys[0]))
-            for (k in 1 until n) lineTo(w * k / (n - 1), sy(ys[k]))
-        }
+        val n = curve.size
+        path.rewind()
+        path.moveTo(0f, sy(curve.at(0)))
+        for (k in 1 until n) path.lineTo(w * k / (n - 1), sy(curve.at(k)))
         drawPath(
-            path, curveColor,
+            path, inkNow,
             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
 
         // Control-point handles (ringed, with a punch-out so the curve reads through).
         val r = 6.dp.toPx()
-        ToneCurveMath.effective(points).forEachIndexed { i, (x, y) ->
+        handles.forEachIndexed { i, (x, y) ->
+            // Hit testing uses the real control point, so the handle never
+            // drifts away from its actual interactive coordinate. Only the
+            // non-interactive sampled curve and histogram can interpolate.
             val c = Offset(sx(x), sy(y))
-            drawCircle(canvasBg, radius = r, center = c)
-            drawCircle(curveColor, radius = r, center = c, style = Stroke(width = 2.dp.toPx()))
-            drawCircle(curveColor, radius = if (i == dragIndex) r * 0.7f else r * 0.45f, center = c)
+            val held = if (i == grabbed[0]) grip.value else 0f
+            drawCircle(canvasBg, radius = r * (1f + 0.25f * held), center = c)
+            drawCircle(inkNow, radius = r * (1f + 0.25f * held), center = c, style = Stroke(width = 2.dp.toPx()))
+            drawCircle(inkNow, radius = r * (0.45f + 0.25f * held), center = c)
         }
     }
+}
+
+/** Points the drawn curve is sampled at. */
+private const val CURVE_SAMPLES = 96
+
+/** Log-scaled bar heights, 0..1, for the 256 bins; an absent or empty histogram is all zero. */
+internal fun histogramHeights(histo: IntArray?): FloatArray {
+    val out = FloatArray(256)
+    val peak = histo?.maxOrNull() ?: 0
+    if (histo == null || peak <= 0) return out
+    val logPeak = ln(1f + peak.toFloat())
+    for (i in 0 until minOf(256, histo.size)) if (histo[i] > 0) out[i] = ln(1f + histo[i].toFloat()) / logPeak
+    return out
 }
 
 /** The four editable channels, ordered Master / Red / Green / Blue (label resources). */
@@ -441,7 +478,8 @@ fun ToneCurveSection(s: ParamsState, preview: Bitmap?) {
             tooltip = stringResource(R.string.tool_curve_contrast_help),
         )
         SubTabRow(TONE_CHANNELS.map { stringResource(it) }, channel, { channel = it })
-        ToneCurveEditor(points = points, histo = histo, curveColor = curveColor, onChange = setPoints)
+        ToneCurveEditor(points = points, histo = histo, curveColor = curveColor, onChange = setPoints,
+            channelKey = channel)
         Text(
             stringResource(R.string.tool_curve_hint),
             style = MaterialTheme.typography.bodySmall,

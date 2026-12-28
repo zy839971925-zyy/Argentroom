@@ -16,6 +16,7 @@
 package com.argentroom.app.editor
 
 import com.argentroom.app.R
+import com.argentroom.app.silverphase.SpReveal
 import com.argentroom.app.*
 import com.argentroom.app.look.*
 import com.argentroom.app.render.*
@@ -196,7 +197,7 @@ fun MasksSection(
         SwitchRow(stringResource(R.string.tool_masks_limit_tones), lum != null,
             { on -> set(adj.copy(mask = adj.mask.copy(luminanceRange = if (on) LuminanceRange() else null))) },
             stringResource(R.string.tool_masks_limit_tones_help))
-        if (lum != null) {
+        SpReveal(lum, spacing = 10.dp) { lum ->
             fun setLum(r: LuminanceRange) = set(adj.copy(mask = adj.mask.copy(luminanceRange = r)))
             OutlinedButton(onClick = { onSampleLuminance(idx) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.tool_masks_eyedropper_tone))
@@ -219,7 +220,7 @@ fun MasksSection(
         SwitchRow(stringResource(R.string.tool_masks_limit_color), col != null,
             { on -> set(adj.copy(mask = adj.mask.copy(colorRange = if (on) ColorRange() else null))) },
             stringResource(R.string.tool_masks_limit_color_help))
-        if (col != null) {
+        SpReveal(col, spacing = 10.dp) { col ->
             fun setCol(r: ColorRange) = set(adj.copy(mask = adj.mask.copy(colorRange = r)))
             OutlinedButton(onClick = { onSampleColor(idx) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.tool_masks_eyedropper_color))

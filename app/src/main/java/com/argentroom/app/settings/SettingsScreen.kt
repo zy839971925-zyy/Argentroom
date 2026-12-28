@@ -24,6 +24,11 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import com.argentroom.app.silverphase.spPressFeedback
 import com.argentroom.app.silverphase.spSwapTransition
+import com.argentroom.app.silverphase.SpRevealWhen
+import com.argentroom.app.silverphase.spParagraphTransition
+import com.argentroom.app.silverphase.spStage
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.stateDescription
@@ -88,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -157,7 +163,8 @@ internal fun SettingsScreen(
         // Locations are measured after wrapping, including changed permissions or font scale.
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (id in shortcuts) androidx.compose.material3.FilledTonalButton(
+            shortcuts.forEachIndexed { i, id -> androidx.compose.material3.FilledTonalButton(
+                modifier = Modifier.spStage(i),
                 onClick = {
                     anchors[id]?.let { y ->
                         scope.launch {
@@ -167,12 +174,12 @@ internal fun SettingsScreen(
                     }
                 },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
-            ) { Text(stringResource(id), style = MaterialTheme.typography.labelLarge) }
+            ) { Text(stringResource(id), style = MaterialTheme.typography.labelLarge) } }
         }
         // The direct channel's first Settings group is visible even while networking is off.
         if (updateUi.enabled) SettingsGroup(
             stringResource(R.string.github_update_heading),
-            buildList<@Composable () -> Unit> {
+            groupRows {
                     add {
                         val stableLabel = stringResource(R.string.github_update_channel_stable)
                         val betaLabel = stringResource(R.string.github_update_channel_beta)
@@ -205,7 +212,7 @@ internal fun SettingsScreen(
                             enabled = updateUi.status != UpdateStatus.CHECKING,
                             onClick = { onUpdateAction(UpdateAction.CheckNow) })
                     }
-                    if (updateUi.latestTag != null && updateUi.status != UpdateStatus.CHECKING) add {
+                    reveal(updateUi.latestTag != null && updateUi.status != UpdateStatus.CHECKING) {
                         NavRow(title = stringResource(R.string.screen_settings_update_view),
                             icon = MaterialSymbols.Info, onClick = { onUpdateAction(UpdateAction.ShowOffer) })
                     }
@@ -214,7 +221,7 @@ internal fun SettingsScreen(
                             note = stringResource(R.string.github_update_privacy), icon = MaterialSymbols.SystemUpdate,
                             checked = updateUi.autoCheck, onCheckedChange = { onUpdateAction(UpdateAction.SetAutoCheck(it)) })
                     }
-                    if (updateUi.autoCheck) add {
+                    reveal(updateUi.autoCheck) {
                         SettingToggleRow(title = stringResource(R.string.github_update_auto_download),
                             note = stringResource(R.string.github_update_auto_download_note), icon = MaterialSymbols.Download,
                             checked = updateUi.autoDownload, onCheckedChange = { onUpdateAction(UpdateAction.SetAutoDownload(it)) })
@@ -225,7 +232,8 @@ internal fun SettingsScreen(
         // Material Design is the sole exposed interface style; editing keeps a neutral dark surround.
         SettingsGroup(
             stringResource(R.string.screen_settings_appearance),
-            buildList<@Composable () -> Unit> {
+            order = 1,
+            rows = groupRows {
                 add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_theme),
@@ -281,7 +289,8 @@ internal fun SettingsScreen(
         // Keep the darkroom preference intact while motion is reduced.
         SettingsGroup(
             stringResource(R.string.studio_feedback),
-            buildList<@Composable () -> Unit> {
+            order = 2,
+            rows = groupRows {
                 add {
                     SettingToggleRow(
                         title = stringResource(R.string.studio_reduce_transparency),
@@ -328,7 +337,8 @@ internal fun SettingsScreen(
         // --- Export (what people change most, so it comes before the render internals) ---
         SettingsGroup(
             stringResource(R.string.screen_settings_export),
-            buildList<@Composable () -> Unit> {
+            order = 3,
+            rows = groupRows {
                 add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_export_format),
@@ -339,7 +349,7 @@ internal fun SettingsScreen(
                         onSelect = { onAction(SettingsAction.SetExportFormat(it)) },
                     )
                 }
-                if (state.showsQuality) add {
+                reveal(state.showsQuality) {
                     RowBody {
                         SavedOnReleaseSlider(
                             label = stringResource(R.string.screen_settings_jpeg_quality),
@@ -424,7 +434,8 @@ internal fun SettingsScreen(
         // --- Render defaults ---
         SettingsGroup(
             stringResource(R.string.screen_settings_render_defaults),
-            buildList<@Composable () -> Unit> {
+            order = 4,
+            rows = groupRows {
                 add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_default_output_cs),
@@ -478,7 +489,7 @@ internal fun SettingsScreen(
                         onCheckedChange = { onAction(SettingsAction.SetPreviewAuto(it)) },
                     )
                 }
-                if (!state.previewAuto) add {
+                reveal(!state.previewAuto) {
                     RowBody {
                         SavedOnReleaseSlider(
                             label = stringResource(R.string.screen_settings_preview_max_size),
@@ -502,7 +513,7 @@ internal fun SettingsScreen(
                         onCheckedChange = { onAction(SettingsAction.SetDraftAuto(it)) },
                     )
                 }
-                if (!state.draftAuto) add {
+                reveal(!state.draftAuto) {
                     RowBody {
                         SavedOnReleaseSlider(
                             label = stringResource(R.string.screen_settings_draft_size),
@@ -534,7 +545,8 @@ internal fun SettingsScreen(
         }
         SettingsGroup(
             stringResource(R.string.settings_gpu_heading),
-            buildList<@Composable () -> Unit> {
+            order = 5,
+            rows = groupRows {
                 add {
                     NavRow(
                         title = stringResource(R.string.settings_gpu_device),
@@ -549,7 +561,8 @@ internal fun SettingsScreen(
         // --- Diagnostics (1.0.1: error logs, exit history, export) ---
         SettingsGroup(
             stringResource(R.string.screen_settings_diagnostics_logs),
-            buildList<@Composable () -> Unit> {
+            order = 6,
+            rows = groupRows {
                 add {
                     NavRow(
                         title = stringResource(R.string.settings_diag_row),
@@ -566,7 +579,8 @@ internal fun SettingsScreen(
         // --- Help & feedback, with About folded in ---
         SettingsGroup(
             stringResource(R.string.screen_settings_help_heading),
-            listOf<@Composable () -> Unit>(
+            order = 7,
+            rows = fixedRows(
                 {
                     NavRow(
                         title = stringResource(R.string.screen_how_to_use_app),
@@ -627,33 +641,54 @@ internal fun SettingsScreen(
 }
 
 /**
+ * One row of a [SettingsGroup]. A conditional row keeps its place in the list while hidden, so
+ * showing or hiding it neither jumps nor resets the state of the rows after it.
+ */
+private class GroupRow(val visible: Boolean, val conditional: Boolean, val content: @Composable () -> Unit)
+
+private class GroupRows {
+    val rows = mutableListOf<GroupRow>()
+    fun add(content: @Composable () -> Unit) { rows += GroupRow(true, false, content) }
+    /** A row that opens and closes in place with [visible]. Never the first of its group. */
+    fun reveal(visible: Boolean, content: @Composable () -> Unit) { rows += GroupRow(visible, true, content) }
+}
+
+private inline fun groupRows(build: GroupRows.() -> Unit): List<GroupRow> = GroupRows().apply(build).rows
+
+private fun fixedRows(vararg rows: @Composable () -> Unit): List<GroupRow> = rows.map { GroupRow(true, false, it) }
+
+/**
  * One M3 grouped (segmented) list: a heading, then [rows] in a shared rounded container
- * split by 2dp gaps. The group's outer corners are large and the inner ones small, so the
- * rows read as one unit without dividers.
+ * split by hairlines. [order] is the group's place in the page's opening cascade.
  */
 @Composable
 private fun SettingsGroup(
     title: String,
-    rows: List<@Composable () -> Unit>,
+    rows: List<GroupRow>,
     note: String? = null,
     anchor: Modifier = Modifier,
+    order: Int = 0,
 ) {
     Text(
         title,
         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = anchor
+            .spStage(order)
             .padding(start = 6.dp, top = 22.dp, bottom = 8.dp)
             .semantics { heading() },
     )
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(SpDesign.groupRadius)) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(SpDesign.groupRadius),
+        modifier = Modifier.spStage(order + 1)) {
         Column(Modifier.fillMaxWidth()) {
             rows.forEachIndexed { i, row ->
-                if (i > 0) androidx.compose.material3.HorizontalDivider(
-                    modifier = Modifier.padding(start = 52.dp, end = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f),
-                )
-                row()
+                if (row.conditional) SpRevealWhen(row.visible) {
+                    GroupHairline()
+                    row.content()
+                } else {
+                    if (i > 0) GroupHairline()
+                    row.content()
+                }
             }
         }
     }
@@ -666,6 +701,12 @@ private fun SettingsGroup(
         )
     }
 }
+
+@Composable
+private fun GroupHairline() = androidx.compose.material3.HorizontalDivider(
+    modifier = Modifier.padding(start = 52.dp, end = 16.dp),
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f),
+)
 
 internal val SEGMENT_GAP = 2.dp
 private val SEGMENT_OUTER = 16.dp
@@ -711,6 +752,14 @@ private fun NavRow(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         if (reduce) SpMotion.snap() else SpMotion.easeOut(150), label = "settingsSelection",
     )
+    // The trailing hint leans the way it points while the row is held.
+    val leanDistance = if (LocalLayoutDirection.current == LayoutDirection.Rtl) (-4).dp else 4.dp
+    val held by contact.collectIsPressedAsState()
+    val lean = animateFloatAsState(
+        if (held && enabled) 1f else 0f,
+        if (reduce) SpMotion.snap() else if (held) SpMotion.pressIn() else SpMotion.pressRelease(0.001f),
+        label = "settingsLean",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -747,7 +796,9 @@ private fun NavRow(
                 trailing,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp).size(20.dp),
+                modifier = Modifier.padding(start = 12.dp).size(20.dp).graphicsLayer {
+                    translationX = lean.value * leanDistance.toPx()
+                },
             )
         }
     }
@@ -864,11 +915,15 @@ private fun SettingToggleRow(
         RowIcon(icon)
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                note,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // Some notes describe the state the switch is in, so they turn over with it.
+            AnimatedContent(targetState = note, transitionSpec = spParagraphTransition(LocalSpReduceMotion.current),
+                label = "settingsNote") { line ->
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         // The row owns the single accessible toggle. The thumb adds drag only.
         StudioSwitch(checked, onCheckedChange = onCheckedChange)
