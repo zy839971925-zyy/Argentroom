@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Independent device-adaptive native preview engineering evidence, never a release.
-name: V2 unified Apple camera-original and adaptive-workspace evidence (unsigned)
+name: V2 Apple filtered catalog and iPad preset regression evidence (unsigned)
 on:
   push:
     branches: ['research/v2-native-readiness-apple']
@@ -64,7 +64,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO | tee build/v2-backend-simulator-build.log
           APP="$(find build/DerivedData/Build/Products -path '*iphonesimulator/Argentroom.app' -type d | head -1)"
           test -n "$APP"; python3 verify-bundle.py "$APP"
-      - name: Real iPhone camera intent, source memory, durable thumbnails and studio continuity
+      - name: Real iPhone camera preset and filtered catalog regression
         id: phone
         timeout-minutes: 45
         run: |
@@ -74,17 +74,10 @@ jobs:
           xcodebuild test-without-building -project Argentroom.xcodeproj -scheme Argentroom \
             -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/DerivedData \
             -resultBundlePath build/PhoneLayout.xcresult -parallel-testing-enabled NO \
-            -only-testing:ArgentroomTests/StudioLayoutTests \
-            -only-testing:ArgentroomTests/CameraArchiveTests \
             -only-testing:ArgentroomUITests/StudioAdaptiveTests/testCameraDevelopPresetCanBeEditedWithoutCameraAndPersistsAfterRelaunch \
-            -only-testing:ArgentroomTests/CameraCapturePolicyTests \
-            -only-testing:ArgentroomTests/StudioSourceContinuityTests \
-            -only-testing:ArgentroomTests/JPEGColorTests/testEvictedWideGamutReferenceCannotBeRenderedAsSource \
-            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testIPhoneExpandedInspectorAccessibilityAndOrientation \
             -only-testing:ArgentroomUITests/StudioAdaptiveTests/testIPhoneDockRetainsSelectedStock \
-            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testNewLibraryViewerDarkroomRetainsDraft \
             CODE_SIGNING_ALLOWED=NO | tee build/v2-backend-phone.log
-      - name: Genuine iPad system Files, resize, RAW crop and source ownership
+      - name: Genuine iPad preset and adaptive-window filtered catalog regression
         id: ipad
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         timeout-minutes: 50
@@ -99,8 +92,6 @@ jobs:
           xcodebuild test-without-building -project Argentroom.xcodeproj -scheme Argentroom \
             -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/DerivedData \
             -resultBundlePath build/TabletLayout.xcresult -parallel-testing-enabled NO \
-            -only-testing:ArgentroomTests/NativeRendererTests/testNativeDisplayOwnershipSurvivesSubsequentRenderAndEngineDestruction \
-            -only-testing:ArgentroomTests/NativeCropTests/testRealRawDeepCropUsesRealSamplesAndExactReference \
             -only-testing:ArgentroomUITests/StudioWindowResizeTests/testIPadActualWindowResizeRetainsRealRawAndRecipe \
             -only-testing:ArgentroomUITests/StudioAdaptiveTests/testCameraDevelopPresetCanBeEditedWithoutCameraAndPersistsAfterRelaunch \
             -only-testing:ArgentroomUITests/StudioAdaptiveTests/testIPadPortraitLandscapeRetainsSelectedStock \

@@ -903,13 +903,31 @@ private struct CameraDevelopFilmList:View{
     let films:[FilmStock]
     @Binding var selected:String
     @State private var query=""
+    @FocusState private var queryFocused:Bool
     private var filtered:[FilmStock]{
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
         return films.filter{q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.id.localizedCaseInsensitiveContains(q)}
     }
     var body:some View{
-        List(filtered){stock in
-            Button{selected=stock.id;dismiss()}label:{
+        VStack(spacing:0){
+            // Keep the field in the actual content. UIKit can hide a
+            // navigation-bar .searchable field inside an iPad form sheet,
+            // even while the first catalog rows are already visible.
+            HStack(spacing:8){
+                Image(systemName:"magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("搜索胶片名称",text:$query)
+                    .textFieldStyle(.plain).focused($queryFocused)
+                    .submitLabel(.search).onSubmit{queryFocused=false}
+                    .accessibilityIdentifier("camera-preset-search")
+                if !query.isEmpty{
+                    Button{query=""}label:{Image(systemName:"xmark.circle.fill").frame(minWidth:44,minHeight:44)}
+                        .buttonStyle(.plain).accessibilityLabel("清空胶片搜索")
+                }
+            }.padding(.horizontal,14).frame(minHeight:44)
+                .background(.thinMaterial,in:RoundedRectangle(cornerRadius:12))
+                .padding(.horizontal,16).padding(.vertical,8)
+            List(filtered){stock in
+            Button{queryFocused=false;selected=stock.id;dismiss()}label:{
                 HStack{
                     VStack(alignment:.leading,spacing:3){
                         Text(stock.name).font(.body)
@@ -921,7 +939,7 @@ private struct CameraDevelopFilmList:View{
                 }.frame(minHeight:44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(selected==stock.id ? .isSelected:[])
              .accessibilityIdentifier("camera-preset-stock."+stock.id)
+            }.scrollDismissesKeyboard(.interactively)
         }.navigationTitle("选择胶片").navigationBarTitleDisplayMode(.inline)
-         .searchable(text:$query,prompt:"搜索胶片名称")
     }
 }

@@ -127,6 +127,7 @@ struct StudioView:View {
                                             ScrollView{VStack(alignment:.leading,spacing:13){
                                                 if mobilePanel==0{filmShelf()}else{exportPanel}
                                             }.padding(12)}.scrollDismissesKeyboard(.interactively)
+                                             .accessibilityIdentifier(mobilePanel==0 ? "compact-film-shelf-scroll":"compact-export-scroll")
                                              .background(.thinMaterial,in:RoundedRectangle(cornerRadius:13))
                                         }
                                     }.frame(width:fullInspector || filmSearchActive ? nil:CGFloat(phone.inspectorWidth))
@@ -149,6 +150,7 @@ struct StudioView:View {
                                             if mobilePanel==0 {filmShelf()}else{exportPanel}
                                         }.padding(12)
                                     }.scrollDismissesKeyboard(.interactively)
+                                     .accessibilityIdentifier(mobilePanel==0 ? "compact-film-shelf-scroll":"compact-export-scroll")
                                      .frame(maxHeight:filmSearchActive ? .infinity : min(max(116,geo.size.height*0.29),dynamicType.isAccessibilitySize ? 310:255))
                                      .background(.thinMaterial,in:RoundedRectangle(cornerRadius:13))
                                 }
@@ -554,14 +556,15 @@ struct StudioView:View {
         VStack(alignment:.leading,spacing:10){
             filmHeading
             filmSearchField
-            if searchingFilm{
-                // All compact workspaces use the full-width vertical
-                // results while searching, without replacing the field.
-                // The keyboard remains open and no result is half off-screen.
+            if searchingFilm || !findFilm.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                // A filtered catalog remains a vertical result list even
+                // after choosing a film dismisses the keyboard. Returning
+                // to the centered horizontal rail could clip neighboring
+                // results outside the window (including their AX targets).
                 Text("搜索结果").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     .accessibilityIdentifier("wide-film-search-results")
                 LazyVStack(spacing:8){
-                    ForEach(stocks){stock in stockCard(stock,vertical:false)}
+                    ForEach(stocks){stock in compactFilmResult(stock)}
                 }
             }else{
                 ScrollViewReader{proxy in
@@ -581,6 +584,32 @@ struct StudioView:View {
                 }
             }
         }
+    }
+    private func compactFilmResult(_ stock:FilmStock)->some View{
+        let selected=studio.recipe.film==stock.id
+        return HStack(spacing:4){
+            Button{searchingFilm=false;studio.selectFilm(stock)}label:{
+                HStack(spacing:9){
+                    if !dynamicType.isAccessibilitySize,let image=StockArtwork.image(stock.id){
+                        Image(uiImage:image).resizable().scaledToFit().frame(width:64,height:39)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment:.leading,spacing:3){
+                        Text(stock.name).font(.subheadline.weight(.semibold))
+                            .lineLimit(dynamicType.isAccessibilitySize ? nil:2)
+                        Text(stock.iso.map{"ISO \($0)"} ?? stock.group).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:4)
+                    if selected{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent).accessibilityHidden(true)}
+                }.padding(.leading,10).frame(maxWidth:.infinity,minHeight:50,alignment:.leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(DarkroomPressStyle()).accessibilityLabel(stock.name)
+                .accessibilityAddTraits(selected ? .isSelected:[]).accessibilityIdentifier("film."+stock.id)
+                .disabled(studio.exporting || studio.projectBusy)
+            stockNoteAction(stock)
+        }.padding(.vertical,3)
+            .background(selected ? accent.opacity(0.17):Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+            .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected ? accent.opacity(0.8):.clear,lineWidth:1).allowsHitTesting(false))
     }
     private var filmSearchField:some View{
         HStack(spacing:8){

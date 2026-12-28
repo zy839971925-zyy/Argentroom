@@ -731,8 +731,10 @@ final class StudioAdaptiveTests:XCTestCase {
         openPreset()
         let film=app.buttons["camera-preset-film"].firstMatch
         XCTAssertTrue(film.waitForExistence(timeout:10));film.tap()
-        let search=app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        let search=app.textFields["camera-preset-search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout:10));XCTAssertTrue(search.isHittable)
+        search.tap();search.typeText("Portra 400")
+        XCTAssertEqual(search.value as? String,"Portra 400")
         let stock=app.buttons["camera-preset-stock.kodak_portra_400"].firstMatch
         XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isHittable);stock.tap()
         XCTAssertTrue(film.waitForExistence(timeout:8))
