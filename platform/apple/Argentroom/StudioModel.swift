@@ -448,8 +448,15 @@ final class StudioModel: ObservableObject {
         }catch is CancellationError{return nil}
         catch{projectError=error.localizedDescription;return nil}
     }
+    /// The native share action must expose exactly the same readiness as
+    /// the existing writer, not silently do nothing on a visible enabled
+    /// button while a current reference or rotation is not yet available.
+    var canPrepareDerivedAndroidProject:Bool{
+        !projectBusy && !exporting && !busy && referenceRotation==recipe.resolvedRotation &&
+            activeProject?.foreignRecipe != nil && uncroppedReference?.cgImage != nil
+    }
     func derivedAndroidPackage(_ id:UUID)async->OriginalCameraPackage?{
-        guard !projectBusy,!exporting,!busy,referenceRotation==recipe.resolvedRotation,activeProject?.id==id,
+        guard canPrepareDerivedAndroidProject,activeProject?.id==id,
               let image=uncroppedReference?.cgImage else{return nil}
         projectBusy=true;defer{projectBusy=false}
         let store=projectStore,target=recipe,w=image.width,h=image.height

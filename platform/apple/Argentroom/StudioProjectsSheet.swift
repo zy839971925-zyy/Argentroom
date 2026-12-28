@@ -54,7 +54,12 @@ struct StudioProjectsSheet:View {
                                     .font(.caption2).foregroundStyle(.secondary)
                                 Button("传回 Android · 新显影版本",systemImage:"arrow.up.doc"){
                                     Task{originalPackage=await studio.derivedAndroidPackage(active.id)}
-                                }.disabled(studio.projectBusy)
+                                }.disabled(!studio.canPrepareDerivedAndroidProject)
+                                    .accessibilityIdentifier("export-derived-android-project")
+                                if !studio.projectBusy && !studio.canPrepareDerivedAndroidProject{
+                                    Label("等待当前原片参考就绪后可回传。",systemImage:"hourglass")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Text("可回写兼容的曝光、影调、光晕、颗粒、自定义 RAW 白平衡、构图，以及标准胶片、相纸与保留画面的物理片边。未适配的高级显影路径将拒绝改写；Fast/Exact 是本机模式，原始工程始终独立保留。")
                                     .font(.caption2).foregroundStyle(.secondary)
 
@@ -72,6 +77,11 @@ struct StudioProjectsSheet:View {
                                   systemImage:"archivebox.fill").frame(maxWidth:.infinity,minHeight:42)
                         }.buttonStyle(.borderedProminent).disabled(!canSave)
                             .accessibilityIdentifier("save-studio-project")
+                        if savedPulse>0 && !studio.projectBusy && !studio.hasUnsavedWork && studio.activeProject?.name==name{
+                            Label("已保存当前配方 · 原片不变",systemImage:"checkmark.circle")
+                                .font(.caption).foregroundStyle(accent)
+                                .accessibilityIdentifier("studio-project-save-confirmed")
+                        }
                         if studio.activeProject != nil {
                             Button("另存一份配方版本"){save(update:false)}
                                 .buttonStyle(.bordered).disabled(!canSave)
