@@ -59,8 +59,10 @@ internal class SpCameraCaptureFiles(
     private val pending = File(staging, "$stem.pending")
     private val running = File(staging, "$stem.running")
     private val temporary = File(staging, "$stem.tmp")
-    private val staged = listOf(jpeg, dng, pending, running, temporary)
+    private val claim=File(staging,"$stem.claim")
+    private val staged = listOf(jpeg, dng, pending, running, temporary,claim)
     private val shutter = File(File(directory, "shutter-recipes"), "$stem.properties")
+    private val shutterTemporary=File(shutter.parentFile,"$stem.shutter-part")
     private val maxRawStaging = MaxRawStaging(dng)
 
     fun hasMaximumRawStaging(): Boolean = maxRawStaging.exists()
@@ -92,19 +94,36 @@ internal class SpCameraCaptureFiles(
     }
 
     fun alreadyExists(): Boolean =
-        staged.any(File::exists) || hasMaximumRawStaging() || hasFreshPairStaging() || shutter.exists() || original(true).exists() || original(false).exists()
+        staged.any(File::exists) || hasMaximumRawStaging() || hasFreshPairStaging() || shutter.exists() ||
+            shutterTemporary.exists() || original(true).exists() || original(false).exists()
+
+    /** Claim the still-empty capture stem before returning it to any writer.
+     * Reopened handles all use the same gate and createNewFile is atomic. */
+    fun reserveStem():Boolean=synchronized(retentionGate){
+        if(alreadyExists())false else claim.createNewFile()
+    }
 
     /** A private admission record, never a publication queue. It survives an
      * interruption before CameraX's saved callbacks or a failed develop.
      * Keep it while either real original remains, independently of the film
      * recipe which the user may later edit or explicitly reset. */
-    fun recordShutter(request: Request, syncDirectory: ((File) -> Unit)? = null) {
-        require(request.shotSettings != null)
-        val dir = checkNotNull(shutter.parentFile)
-        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("camera shutter recipe directory unavailable")
-        if (shutter.exists()) throw IOException("camera shutter recipe already recorded")
-        writeRequest(request, File(dir, "$stem.tmp"), shutter)
-        syncDirectory?.invoke(dir)
+    fun recordShutter(request:Request,syncDirectory:((File)->Unit)?=null)=synchronized(retentionGate){
+        require(request.shotSettings!=null)
+        val dir=checkNotNull(shutter.parentFile)
+        if(!dir.isDirectory&&!dir.mkdirs()&&!dir.isDirectory)throw IOException("camera shutter recipe directory unavailable")
+        if(shutter.exists()||!shutterTemporary.createNewFile())throw IOException("camera shutter recipe already recorded")
+        try{
+            writeRequestBytes(request,shutterTemporary)
+            // Sync both parent entries, including a new camera root and its
+            // staging/shutter-recipes children, before the sealed record.
+            originalPromotion.syncDirectory(checkNotNull(directory.parentFile))
+            originalPromotion.syncDirectory(directory)
+            originalPromotion.publishShutterRecord(shutterTemporary,shutter,syncDirectory)
+        }finally{
+            // This call created this part exclusively. A different record
+            // or any actual image is never removed on the failure path.
+            shutterTemporary.delete()
+        }
     }
 
     fun readShutter(): Request? = read(shutter)
@@ -123,7 +142,11 @@ internal class SpCameraCaptureFiles(
 
     fun discardUncapturedShutter() {
         if (!jpeg.exists() && !dng.exists() && !hasMaximumRawStaging() && !hasFreshPairStaging() &&
-            !original(false).exists() && !original(true).exists()) shutter.delete()
+            !original(false).exists() && !original(true).exists()) {
+            shutter.delete()
+            shutterTemporary.delete()
+            claim.delete()
+        }
     }
 
     private fun Request.dedicatedExposureProven(): Boolean {
@@ -140,7 +163,7 @@ internal class SpCameraCaptureFiles(
         writeRequest(request, temporary, pending)
     }
 
-    private fun writeRequest(request: Request, temp: File, destination: File) {
+    private fun writeRequestBytes(request:Request,temp:File) {
         val properties = Properties().apply {
             setProperty("version", if (request.shotSettings == null) "3" else JOURNAL_VERSION.toString())
             setProperty("film", request.film)
@@ -160,15 +183,17 @@ internal class SpCameraCaptureFiles(
                 setProperty("rawIntent", it.journalRawIntent())
             }
         }
-        try {
-            temp.outputStream().use {
-                properties.store(it, null)
-                it.fd.sync()
-            }
-            move(temp, destination)
-        } finally {
-            temp.delete()
+        temp.outputStream().use {
+            properties.store(it,null)
+            it.fd.sync()
         }
+    }
+
+    private fun writeRequest(request:Request,temp:File,destination:File){
+        try{
+            writeRequestBytes(request,temp)
+            move(temp,destination)
+        }finally{temp.delete()}
     }
 
     fun start() = move(pending, running)
@@ -261,7 +286,7 @@ internal class SpCameraCaptureFiles(
     fun retainDngOnly(): File = retainCompleted(true) ?: throw IOException("camera DNG missing")
 
     private fun clearJournal() {
-        for (file in listOf(pending, running, temporary)) file.delete()
+        for (file in listOf(pending,running,temporary,claim)) file.delete()
     }
 
     /** No successful decode to prefer. Keep BOTH candidates privately. A

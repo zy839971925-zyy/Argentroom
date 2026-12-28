@@ -173,7 +173,10 @@ class CameraPrivateRecipeRecoveryTest {
             assertNull(shot.resultUri)
             assertFalse(SpCameraDevelop.restoreShutterVersion(app,uri))
             assertFalse(Recipes.exists(app,key))
-            assertNotNull(capture.readInterrupted())
+            // APP_ONLY never starts a public render, so its exact durable
+            // request is still the pending (not running) private admission.
+            assertEquals(requested,capture.readQueued());assertNull(capture.readInterrupted())
+            assertEquals(requested,capture.readShutter())
             assertEquals(previousSha,shaGeometry(capture.original(true)));assertEquals(freshSha,shaGeometry(capture.dng))
         }finally{
             capture.original(true).delete()

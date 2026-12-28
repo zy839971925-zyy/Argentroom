@@ -72,7 +72,10 @@ internal object SpCameraStorage {
         var capture = SpCameraCaptureFiles(dir, "${PREFIX}_$stamp")
         capture.prepare()
         var n = 1
-        while (capture.alreadyExists()) capture = SpCameraCaptureFiles(dir, "${PREFIX}_${stamp}_${n++}")
+        while(!capture.reserveStem()){
+            if(n>10_000)throw java.io.IOException("camera capture identity allocation exhausted")
+            capture=SpCameraCaptureFiles(dir,"${PREFIX}_${stamp}_${n++}")
+        }
         return capture
     }
 

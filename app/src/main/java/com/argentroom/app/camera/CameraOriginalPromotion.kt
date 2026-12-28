@@ -121,6 +121,21 @@ internal class CameraOriginalPromotion(private val io:CameraOriginalIo){
         return target
     }
 
+    fun syncDirectory(path:File)=io.syncDirectory(path)
+
+    /** The caller wrote and fsynced a uniquely created complete shutter
+     * record. No image capture begins until its exact immutable name exists
+     * and the actual containing directory sync succeeded. */
+    fun publishShutterRecord(source:File,target:File,sync:((File)->Unit)?){
+        val staged=io.state(source)
+        if(!valid(staged)||io.state(target)!=null)fail("camera shutter record is occupied or incomplete")
+        io.linkNoReplace(source,target)
+        if(!same(staged,io.state(target))||!same(staged,io.state(source)))fail("camera shutter record identity changed")
+        io.unlink(source)
+        (sync?:io::syncDirectory)(checkNotNull(target.parentFile))
+        if(!same(staged,io.state(target)))fail("camera shutter record changed after publication")
+    }
+
     /** A final name alone cannot identify a different same-stem staged
      * source. Ordinary recipe recovery may also see a redundant link from
      * an interrupted promotion: only the exact same inode is unambiguous. */
