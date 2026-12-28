@@ -8,6 +8,7 @@ import { Recipe, RenderResult, DisplayHistogram, NativeToneCurve } from 'libentr
 import { NativeCameraPage } from './NativeCameraPage';
 import { StudioViewport, studioViewport } from '../model/StudioViewportPolicy';
 import { ProofStock, proofDefaults, proofVariant, selectedPaper, selectedRoute } from '../model/ContactProofPolicy';
+import { CameraDevelopIntent, CameraFramePreset, defaultCameraDevelop, validCameraDevelop, snapshotCameraDevelop, cameraDevelopExposure, standardDevelopRecipe, cameraDevelopRecipe } from '../model/CameraDevelopPreset';
 
 interface ContactTile {id:string;bitmap?:image.PixelMap;width:number;height:number;paper:string;failure?:string}
 
@@ -18,6 +19,14 @@ struct Index {
   @State private nativeCameraVisible:boolean=false;
   @State private nativeCameraClosing:boolean=false;
   @State private nativeCaptureNote:string='';
+  @State private showCameraPreset:boolean=false;
+  @State private cameraPresetChoosing:boolean=false;
+  @State private cameraPresetSaving:boolean=false;
+  @State private cameraPresetWarning:string='';
+  @State private cameraPresetQuery:string='';
+  @State private cameraPreset:CameraDevelopIntent=defaultCameraDevelop();
+  @State private cameraPresetDraft:CameraDevelopIntent=defaultCameraDevelop();
+  private nativeCameraPreset:CameraDevelopIntent=defaultCameraDevelop();
   @State private contactVisible:boolean=false;
   @State private contactRunning:boolean=false;
   @State private contactClosing:boolean=false;
@@ -179,6 +188,15 @@ struct Index {
       this.films = materials.films;
       this.papers = materials.papers;
       this.filtered = this.films;
+      try{
+        const pref=await service.loadCameraDevelopPreference();
+        if(!this.active||lifetime!==this.lifecycle){return;}
+        if(pref!==undefined){
+          if(validCameraDevelop(pref)&&this.films.some((stock:Film)=>stock.id===pref.film)){this.cameraPreset=pref;}
+          else{this.cameraPresetWarning='旧拍摄预设无法恢复，请重新选择。当前使用默认显影。';}
+        }
+      }catch(_e){this.cameraPresetWarning='拍摄预设读取失败，当前使用默认显影。';}
+      if(!this.active||lifetime!==this.lifecycle){return;}
       this.ready = true; this.status = '导入一张照片开始';
       await this.refreshLibrary();
     } catch (e) {
@@ -207,11 +225,7 @@ struct Index {
       cropActive:this.cropActive,cropCenterX:this.cropCenterX,cropCenterY:this.cropCenterY,
       cropSizeX:this.cropSizeX,cropSizeY:this.cropSizeY };
   }
-  private standardRecipe():Recipe{
-    return {film:'fujifilm_velvia_100',filmEV:0,paperID:'',paperEV:0,highlights:0,shadows:0,whites:0,blacks:0,
-      halo:1,headroom:4,fast:true,grain:false,autoExposure:true,rawWhiteBalance:0,rawTemperature:6504,rawTint:1,
-      frameFormat:'',frameFog:0,frameLeaks:0,cropActive:false,cropCenterX:0.5,cropCenterY:0.5,cropSizeX:0.7,cropSizeY:0.5};
-  }
+  private standardRecipe():Recipe{return standardDevelopRecipe();}
   private applyNewRecipe(r:Recipe):void {
         this.film=r.film;this.paperID=r.paperID;this.filmEV=r.filmEV;this.paperEV=r.paperEV;
         this.printHighlightExplicit=r.printHighlightExpansion!==undefined;
@@ -261,14 +275,24 @@ struct Index {
     try {
       if (kind === 0) { doc = await service.pickPhoto(); }
       else if (kind === 1) { doc = await service.pickFile(); }
-      else if (kind === 2) { doc = await service.capture(); }
+      else if (kind === 2) { doc = await service.capture(snapshotCameraDevelop(this.cameraPreset)); }
       else if (kind === 4) { doc = nativeCapture; }
       else { doc = await service.openCaptured(savedID); }
       if(!doc||!this.active||lifetime!==this.lifecycle||token!==this.revision){
         if(!doc&&this.active&&lifetime===this.lifecycle&&token===this.revision){this.status='未更换照片，当前工作保留';}
         return;
       }
-      const target:Recipe=doc.localRecipe??doc.portable?.recipe??this.standardRecipe();
+      let target:Recipe=doc.localRecipe??doc.portable?.recipe??this.standardRecipe();
+      let cameraIntentNote:string='';
+      if(doc.retainedCapture&&doc.captureDevelop!==undefined&&!doc.localRecipe&&!doc.portable){
+        const intent=doc.captureDevelop;
+        const stock=this.films.find((film:Film)=>film.id===intent.film);
+        const preset=stock?cameraDevelopRecipe(intent,stock.id,stock.group==='color_reversal'):undefined;
+        if(preset&&stock){
+          target=preset;cameraIntentNote='拍摄显影预设 · '+stock.name+' · 底片 '+cameraDevelopExposure(intent.filmEV)+
+            (intent.frame?' · '+intent.frame.format:'');
+        }else{cameraIntentNote='拍摄显影预设无法恢复 · 原片已保全 · 当前为默认显影，可重新选择胶片。';}
+      }
       if (!this.films.some((stock:Film)=>stock.id===target.film) ||
           (target.paperID.length>0 && !this.papers.some((paper:Film)=>paper.id===target.paperID))) {
         throw new Error('工程原片已保留；当前没有所需胶片或相纸');
@@ -313,6 +337,7 @@ struct Index {
         const space=encoding===2?'JPEG Display P3':encoding===3?'JPEG Adobe RGB':encoding===1?'JPEG sRGB':'SDR sRGB';
         this.receipt=space+' · 原片 SHA-256 '+doc.sha256.substring(0,12);
       }
+      if(cameraIntentNote.length>0){this.receipt+='\n'+cameraIntentNote;}
       committed=true;this.busy=false;this.status='显影完成 · '+result.width+' × '+result.height+(doc.raw?' · RAW 代理':' · SDR');
       if(previous&&previous.path!==doc.path){try{service.discard(previous);}catch(_e){console.warn('Argentroom previous source kept');}}
     }catch(e){
@@ -343,7 +368,7 @@ struct Index {
       (this.document.localPixelCeiling!==undefined&&this.document.localPixelCeiling!==this.cap));
   }
   private requestOpen(kind:number,id:string=''):void{
-    if(!this.ready||this.exporting||this.importing){return;}
+    if(!this.ready||this.exporting||this.importing||(kind===2&&this.cameraPresetSaving)){return;}
     if(this.hasUnsavedWork()){
       AlertDialog.show({title:'当前修改尚未存为工程',message:'更换照片会关闭当前工作。请先从工程面板保存，或明确放弃未保存调整。相机原片不会删除。',
         primaryButton:{value:'取消',action:()=>{}},
@@ -351,6 +376,7 @@ struct Index {
     }else{this.open(kind,id);}
   }
   private requestNativeCamera():void{
+    if(this.cameraPresetSaving){return;}
     if(this.hasUnsavedWork()){
       AlertDialog.show({title:'当前修改尚未存为工程',message:'相机原片保留不变。请先保存当前工程，或明确继续拍摄。',
         primaryButton:{value:'取消',action:()=>{}},
@@ -1483,7 +1509,9 @@ struct Index {
   }
   onPageHide():void{this.holdingReference=false;this.foreground=false;this.nativeCameraVisible=false;if(this.contactVisible){this.leaveContact();}}
   onPageShow():void{this.foreground=true;if(!this.nativeCameraVisible&&!this.nativeCameraClosing){this.resumeNativeReturn();}this.resumeContactReturn();}
-  onBackPress():boolean{this.holdingReference=false;if(this.nativeCameraVisible){this.nativeCameraVisible=false;return true;}if(this.contactVisible){
+  onBackPress():boolean{this.holdingReference=false;if(this.showCameraPreset){
+    if(!this.cameraPresetSaving){if(this.cameraPresetChoosing){this.cameraPresetChoosing=false;}else{this.showCameraPreset=false;}}return true;
+  }if(this.nativeCameraVisible){this.nativeCameraVisible=false;return true;}if(this.contactVisible){
     if(this.contactChoosing){this.contactChoosing=false;}else{this.leaveContact();}return true;}
     if(this.showStockInfo){this.showStockInfo=false;return true;}
     if(this.showDocumentDetails){this.showDocumentDetails=false;return true;}
@@ -1502,15 +1530,120 @@ struct Index {
     this.nativeReturnStatus='';
   }
   private beginNativeCamera():void{
-    if(this.ready&&!this.exporting&&!this.importing&&!this.nativeCameraVisible&&!this.nativeCameraClosing){
+    if(this.ready&&!this.exporting&&!this.importing&&!this.nativeCameraVisible&&!this.nativeCameraClosing&&!this.cameraPresetSaving){
+      this.nativeCameraPreset=snapshotCameraDevelop(this.cameraPreset)??defaultCameraDevelop();
       this.nativeInterruptedWork=this.busy;this.nativeReturnStatus=this.status;
       this.abort();this.nativeCameraClosing=true;this.nativeCameraVisible=true;
     }
   }
-  private async keepNativeCapture(data:ArrayBuffer,name:string):Promise<Document>{
+  private async keepNativeCapture(data:ArrayBuffer,name:string,develop?:CameraDevelopIntent):Promise<Document>{
     const service=this.studio;
     if(!service){throw new Error('原片档案不可用');}
-    return service.retainNativeCapture(data,name);
+    return service.retainNativeCapture(data,name,develop);
+  }
+  private cameraPresetName(id:string):string{return this.films.find((stock:Film)=>stock.id===id)?.name??id;}
+  private openCameraPreset():void{
+    if(!this.ready||this.exporting||this.importing||this.cameraPresetSaving){return;}
+    this.cameraPresetDraft=snapshotCameraDevelop(this.cameraPreset)??defaultCameraDevelop();
+    this.cameraPresetChoosing=false;this.cameraPresetQuery='';this.showCameraPreset=true;
+  }
+  private changeCameraPresetFilm(id:string):void{
+    const next=snapshotCameraDevelop(this.cameraPresetDraft)??defaultCameraDevelop();
+    next.film=id;this.cameraPresetDraft=next;this.cameraPresetChoosing=false;
+  }
+  private changeCameraPresetEV(value:number):void{
+    const next=snapshotCameraDevelop(this.cameraPresetDraft)??defaultCameraDevelop();
+    next.filmEV=value;if(validCameraDevelop(next)){this.cameraPresetDraft=next;}
+  }
+  private changeCameraPresetFrame(id:string):void{
+    const next=snapshotCameraDevelop(this.cameraPresetDraft)??defaultCameraDevelop();
+    if(id.length===0){next.frame=undefined;}
+    else if(next.frame){next.frame={format:id,fog:next.frame.fog,leaks:next.frame.leaks};}
+    else{next.frame={format:id,fog:0,leaks:0};}
+    if(validCameraDevelop(next)){this.cameraPresetDraft=next;}
+  }
+  private changeCameraPresetEdge(value:number,fog:boolean):void{
+    const next=snapshotCameraDevelop(this.cameraPresetDraft)??defaultCameraDevelop();
+    const frame=next.frame;if(!frame){return;}
+    const edge:CameraFramePreset={format:frame.format,fog:fog?value:frame.fog,leaks:fog?frame.leaks:value};
+    next.frame=edge;if(validCameraDevelop(next)){this.cameraPresetDraft=next;}
+  }
+  private cameraPresetFilms():Film[]{
+    const q=this.cameraPresetQuery.trim().toLowerCase();
+    return this.films.filter((stock:Film)=>q.length===0||stock.name.toLowerCase().includes(q)||stock.id.toLowerCase().includes(q));
+  }
+  private async applyCameraPreset():Promise<void>{
+    const service=this.studio,epoch=this.lifecycle;
+    const frozen=snapshotCameraDevelop(this.cameraPresetDraft);
+    if(!service||this.cameraPresetSaving||!frozen||!validCameraDevelop(frozen)||
+      !this.films.some((stock:Film)=>stock.id===frozen.film)){return;}
+    this.cameraPresetSaving=true;
+    try{
+      await service.saveCameraDevelopPreference(frozen);
+      if(this.active&&epoch===this.lifecycle){this.cameraPreset=frozen;this.cameraPresetWarning='';this.showCameraPreset=false;}
+    }catch(_e){if(this.active&&epoch===this.lifecycle){this.cameraPresetWarning='写入拍摄预设失败；未改变原片或当前编辑配方。';}}
+    finally{if(this.active&&epoch===this.lifecycle){this.cameraPresetSaving=false;}}
+  }
+  @Builder private CameraPresetSlider(title:string,value:number,min:number,max:number,action:(v:number)=>void){
+    Column({space:4}){
+      Row(){Text(title).fontSize(15).fontColor('#F4F0EA');Blank();Text(value.toFixed(1)).fontSize(14).fontColor(this.accent)}
+      Slider({value:value,min:min,max:max,step:0.1}).selectedColor(this.accent).blockColor('#F4F0EA')
+        .accessibilityText(title).onChange((v:number)=>action(v))
+    }.width('100%')
+  }
+  @Builder private CameraDevelopPresetSheet(){
+    Column({space:12}){
+      Row({space:10}){
+        Text(this.cameraPresetChoosing?'选择胶片':'拍摄显影预设').fontSize(22).fontWeight(FontWeight.Medium).fontColor('#F4F0EA').layoutWeight(1)
+        Button(this.cameraPresetChoosing?'返回':'取消').height(44).fontColor('#F4F0EA').backgroundColor('#2F2924')
+          .enabled(!this.cameraPresetSaving).onClick(()=>{
+            if(this.cameraPresetChoosing){this.cameraPresetChoosing=false;}else{this.showCameraPreset=false;}
+          })
+      }.width('100%')
+      if(this.cameraPresetChoosing){
+        TextInput({text:this.cameraPresetQuery,placeholder:'搜索胶片名称'}).height(48).fontColor('#F4F0EA').backgroundColor('#2F2924')
+          .onChange((value:string)=>{this.cameraPresetQuery=value;})
+        List({space:8}){
+          ForEach(this.cameraPresetFilms(),(stock:Film)=>{
+            ListItem(){
+              Row({space:10}){
+                Column({space:3}){
+                  Text(stock.name).fontSize(16).fontColor('#F4F0EA')
+                  Text(stock.group==='color_reversal'?'反转片':'负片').fontSize(12).fontColor('#AAA49B')
+                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                if(this.cameraPresetDraft.film===stock.id){Text('✓').fontSize(18).fontColor(this.accent)}
+              }.padding(10).width('100%').constraintSize({minHeight:52}).backgroundColor('#2F2924').borderRadius(12)
+                .accessibilityText(stock.name+(this.cameraPresetDraft.film===stock.id?'，已选胶片':''))
+                .onClick(()=>this.changeCameraPresetFilm(stock.id))
+            }
+          },(stock:Film)=>stock.id)
+        }.layoutWeight(1).width('100%').cachedCount(6)
+      }else{
+        Scroll(){
+          Column({space:16}){
+            if(this.cameraPresetWarning.length>0){Text(this.cameraPresetWarning).fontSize(13).fontColor(this.accent).width('100%')}
+            Button(this.cameraPresetName(this.cameraPresetDraft.film)+'  ›').height(52).width('100%')
+              .fontColor('#F4F0EA').backgroundColor('#2F2924').accessibilityText('选择拍摄胶片')
+              .onClick(()=>{this.cameraPresetQuery='';this.cameraPresetChoosing=true;})
+            this.CameraPresetSlider('底片曝光 · EV',this.cameraPresetDraft.filmEV,-4,4,(v:number)=>this.changeCameraPresetEV(v))
+            Text('底片曝光属于胶片显影，不是相机测光；取景仍为系统原生画面。').fontSize(13).fontColor('#AAA49B').width('100%')
+            Text('片边').fontSize(16).fontColor('#F4F0EA').width('100%')
+            Select(this.frameNames).selected(this.frameIDs.indexOf(this.cameraPresetDraft.frame?.format??''))
+              .accessibilityText('拍摄胶片规格').onSelect((index:number)=>{if(index>=0&&index<this.frameIDs.length){this.changeCameraPresetFrame(this.frameIDs[index]);}})
+            if(this.cameraPresetDraft.frame){
+              this.CameraPresetSlider('边缘雾化',this.cameraPresetDraft.frame?.fog??0,0,4,(v:number)=>this.changeCameraPresetEdge(v,true))
+              this.CameraPresetSlider('漏光',this.cameraPresetDraft.frame?.leaks??0,0,4,(v:number)=>this.changeCameraPresetEdge(v,false))
+            }
+            Text('片边跟随真实原片方向；原始 RAW/JPEG 与每次快门的预设独立保存。').fontSize(13).fontColor('#AAA49B').width('100%')
+            Button('恢复默认显影预设').height(44).width('100%').fontColor('#F4F0EA').backgroundColor('#2F2924')
+              .onClick(()=>{this.cameraPresetDraft=defaultCameraDevelop();})
+          }.width('100%').alignItems(HorizontalAlign.Start)
+        }.layoutWeight(1).width('100%').enabled(!this.cameraPresetSaving)
+        Button(this.cameraPresetSaving?'正在保存…':'应用于之后拍摄').height(52).width('100%').fontColor('#211A13').backgroundColor(this.accent)
+          .enabled(!this.cameraPresetSaving&&validCameraDevelop(this.cameraPresetDraft))
+          .onClick(()=>this.applyCameraPreset())
+      }
+    }.padding(18).width('100%').height('100%').backgroundColor(this.card)
   }
   @Builder
   private DockChoice(value:number,label:string,side:boolean){
@@ -1545,7 +1678,7 @@ struct Index {
             Button('继续').height(44).backgroundColor(this.card).enabled(!this.importing&&!this.exporting).onClick(()=>{this.surface=2;})
           }
           Button('拍摄').height(44).backgroundColor(this.accent).fontColor('#211A13')
-            .bindMenu([{value:'系统相机 · 默认',action:()=>this.requestOpen(2)},{value:'原生相机 · 实验',action:()=>this.requestNativeCamera()}])
+            .bindMenu([{value:'系统相机 · 默认',action:()=>this.requestOpen(2)},{value:'原生相机 · 实验',action:()=>this.requestNativeCamera()},{value:'拍摄显影预设',action:()=>this.openCameraPreset()}])
             .enabled(this.ready&&!this.importing&&!this.exporting&&!this.nativeCameraClosing)
         }else{
           Button('刷新').height(44).fontSize(13).backgroundColor(this.card)
@@ -1610,7 +1743,7 @@ struct Index {
       Row({space:8}){
         Text(this.status).fontSize(12).fontColor('#AAA49B').layoutWeight(1).maxLines(2)
         Button('拍摄').height(52).fontSize(17).fontWeight(FontWeight.Medium).backgroundColor(this.accent).fontColor('#211A13')
-          .bindMenu([{value:'系统相机 · 默认',action:()=>this.requestOpen(2)},{value:'原生相机 · 实验',action:()=>this.requestNativeCamera()}])
+          .bindMenu([{value:'系统相机 · 默认',action:()=>this.requestOpen(2)},{value:'原生相机 · 实验',action:()=>this.requestNativeCamera()},{value:'拍摄显影预设',action:()=>this.openCameraPreset()}])
           .enabled(this.ready&&!this.importing&&!this.exporting&&!this.nativeCameraClosing)
       }.padding(8).width('100%').backgroundColor(this.card).borderRadius(14)
       }
@@ -1638,14 +1771,18 @@ struct Index {
   }
   build() {
     Column({ space: 12 }) {
-      if(this.nativeCameraVisible){
-        NativeCameraPage({retain:(data:ArrayBuffer,name:string):Promise<Document>=>this.keepNativeCapture(data,name),
+      if(this.showCameraPreset){
+        this.CameraDevelopPresetSheet()
+      }else if(this.nativeCameraVisible){
+        NativeCameraPage({develop:this.nativeCameraPreset,developName:this.cameraPresetName(this.nativeCameraPreset.film),
+          retain:(data:ArrayBuffer,name:string,develop?:CameraDevelopIntent):Promise<Document>=>this.keepNativeCapture(data,name,develop),
           closed:():void=>{
             if(this.active){this.nativeCameraClosing=false;this.resumeNativeReturn();}
           },
           exit:(doc:Document|undefined,note:string):void=>{
             this.nativeCameraVisible=false;
             if(this.active&&doc){this.nativeInterruptedWork=false;this.nativeReturnStatus='';this.nativeCaptureNote=note;this.status=note;this.open(4,'',doc);}
+            else if(this.active&&note.length>0){this.nativeReturnStatus=note;this.nativeCaptureNote=note;this.status=note;this.refreshLibrary();}
           }})
       }else if(this.contactVisible){
         this.ContactSheet()

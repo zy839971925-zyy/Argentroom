@@ -194,3 +194,54 @@ Host tests exercise real production controller logic through simulated
 provider boundaries (valid/invalid ranges, round-to-hardware readback,
 no duplicate request, stale lens/session, shutter rejection, failure).
 Actual Huawei sensor behavior still requires a legally signed device build.
+
+### Camera creative presets
+
+The real library camera menu has an independent **拍摄显影预设** page:
+catalog stock, film exposure, ten actual frame formats/off, fog, and light
+leak. Apply atomically updates the next-shot preference; Cancel/back leaves
+it untouched. Neither this preference nor the captured creative intent
+copies a prior editor's RAW calibration, scene crop/rotation, paper
+adjustments, or history. Device AE and the preview are not modified.
+
+Both the system camera picker and the opt-in native CameraKit shutter
+freeze a copy of the creative intent before the asynchronous operation.
+Each completed source receipt contains its exact original SHA and optional
+frozen creative intent. A changed draft cannot mutate a receipt. Opening a
+source restores its own intent after the actual decoded source and
+rendered candidate succeed. Old receipts remain at the previous default;
+bad optional creative data is explicitly unresolved, not a reason to
+delete a verified original. A native request which returns a mismatching
+actual format only retains the file, with explicit review from the archive;
+it does not automatically develop a JPEG as a requested DNG.
+
+Host evidence:
+- `node platform/harmony/host-camera-develop-policy-check.mjs`: 6,875
+  actual catalog/format/EV combinations, malformed/unsupported states and
+  clean input-only/default recipe semantics.
+- Prior host-capture-vault-check.mjs additionally verifies real original
+  RAW/JPEG bytes and independent receipt SHA; per-shutter snapshot
+  immutability, conflicting reuse rejection, independent preset atomic
+  write/interruption, optional malformed record recovery, and no original
+  modification. Host file/crypto shim is explicit, not Huawei hardware.
+- The existing camera lifecycle and policy tests also verify same-shutter
+  preset ownership with the simulated camera boundary and the actual
+  format gate (30 request/container/RAW combinations).
+- host-camera-develop-native-check.mjs, using a real Linux N-API bridge
+  built from the shared native engine, compares restored and explicit
+  recipes in the actual LibRaw/film/edge path. Public iPhone XS and Google
+  Pixel XL RAW tests preserve actual sensor reference and original SHA;
+  632x474 -> 696x514 and 474x632 -> 514x696 framed output remain oriented.
+  The prior compiled bridge is a host witness, not this HAP's ABI or a
+  device-rendering measurement.
+
+An actual independent local public API26 Beta HAP was compiled with the
+already hash-verified public SDK and Hvigor 6.26.20, including current
+ArkTS, shared C++ and ARM64 native bridge (2m21.802s, 34 executed tasks).
+The artifact was 34,724,108 bytes, SHA256
+38533fbfd89ce159f73def66e2d4770eea8fdfef4179e3d615f1bf8b33b9ad12,
+com.argentroom.app 2.0.0/49, default/tablet, actual ARM64 ELF
+5,073,080 bytes, ABC 470,152 bytes. ZIP CRC, all 159 canonical asset SHA
+and the BSD-2-Clause xxHash notice checked. No credentials/signing were
+used. It is **not** evidence of installing or starting on actual Huawei
+HarmonyOS NEXT, or of physical CameraKit RAW delivery.

@@ -4,6 +4,7 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { buffer, util } from '@kit.ArkTS';
+import { CameraDevelopIntent, validCameraDevelop, snapshotCameraDevelop, sameCameraDevelop, unresolvedCameraDevelop } from './CameraDevelopPreset';
 
 const MAX_SOURCE=512*1024*1024;
 const MAX_RECEIPT=8192;
@@ -16,6 +17,7 @@ export interface CapturedSource {
   format:string;
   raw:boolean;
   recovered:boolean;
+  develop?:CameraDevelopIntent; // optional creative shutter intent, not camera sensor metadata
 }
 interface Evidence{bytes:number;sha256:string;header:Uint8Array}
 export interface CaptureFormat{format:string;extension:string;raw:boolean}
@@ -142,7 +144,9 @@ export class CaptureVault {
     const expected=buffer.from(bytes.slice(0,64)).toString('utf8'),payload=bytes.slice(65);
     if(!validHash(expected)||await hashBytes(payload)!==expected){throw new Error('相机原片凭证 SHA-256 不匹配');}
     const record=JSON.parse(buffer.from(payload).toString('utf8')) as CapturedSource;
-    validateReceipt(record,id);return record;
+    validateReceipt(record,id);
+    // A malformed optional creative record must not erase the verified source.
+    record.develop=snapshotCameraDevelop(record.develop);return record;
   }
   async open(id:string):Promise<CapturedSource>{
     const receipt=this.receiptPath(id);
@@ -156,12 +160,14 @@ export class CaptureVault {
     if(actual.bytes!==record.bytes||actual.sha256!==record.sha256){throw new Error('相机原片已与首次封存不符；保留文件，拒绝误认。');}
     return record;
   }
-  async seal(id:string,expected:string='',recovered:boolean=false,name:string=id):Promise<CapturedSource>{
+  async seal(id:string,expected:string='',recovered:boolean=false,name:string=id,develop?:CameraDevelopIntent):Promise<CapturedSource>{
+    const frozen=snapshotCameraDevelop(develop);
     const path=this.path(id),receipt=this.receiptPath(id);
     ensureDirectory(this.originals);ensureDirectory(this.receipts);
     if(fileIo.accessSync(receipt)){
       const saved=await this.open(id);
       if(expected.length>0&&saved.sha256!==expected){throw new Error('相机原片已属于其他封存凭证');}
+      if(frozen!==undefined&&!sameCameraDevelop(saved.develop,frozen)){throw new Error('相机原片已绑定其他拍摄预设');}
       return saved;
     }
     const actual=await evidence(path,true);
@@ -173,7 +179,7 @@ export class CaptureVault {
     }
     const format=captureFormat(actual.header,name);
     const record:CapturedSource={version:1,id:id,name:displayName(name,format),bytes:actual.bytes,sha256:actual.sha256,
-      format:format.format,raw:format.raw,recovered:recovered};
+      format:format.format,raw:format.raw,recovered:recovered,develop:frozen};
     validateReceipt(record,id);
     const payload=new util.TextEncoder().encodeInto(JSON.stringify(record));
     const prefix=new util.TextEncoder().encodeInto((await hashBytes(payload))+'\n');
@@ -187,16 +193,17 @@ export class CaptureVault {
       // overwrite its receipt, even if current bytes now differ.
       if(fileIo.accessSync(receipt)){
         const saved=await this.open(id);
-        if(saved.sha256!==record.sha256){throw new Error('相机原片凭证冲突');}
+        if(saved.sha256!==record.sha256||(frozen!==undefined&&!sameCameraDevelop(saved.develop,frozen))){throw new Error('相机原片凭证冲突');}
         return saved;
       }
       fileIo.renameSync(part,receipt);
       const committed=await this.read(id);
-      if(committed.sha256!==record.sha256){throw new Error('相机凭证提交校验失败');}
+      if(committed.sha256!==record.sha256||!sameCameraDevelop(committed.develop,frozen)){throw new Error('相机凭证提交校验失败');}
       return committed;
     }finally{if(fileIo.accessSync(part)){fileIo.unlinkSync(part);}}
   }
-  async retainBytes(data:ArrayBuffer,name:string):Promise<CapturedSource>{
+  async retainBytes(data:ArrayBuffer,name:string,develop?:CameraDevelopIntent):Promise<CapturedSource>{
+    const frozen=snapshotCameraDevelop(develop);
     if(data.byteLength<1||data.byteLength>MAX_SOURCE){throw new Error('相机原片缓冲区尺寸不受支持');}
     ensureDirectory(this.originals);
     const format=captureFormat(new Uint8Array(data,0,Math.min(64,data.byteLength)),name);
@@ -213,6 +220,34 @@ export class CaptureVault {
       fileIo.fsyncSync(fd.fd);
     }finally{fileIo.closeSync(fd);}
     // A non-empty capture remains available even if receipt creation fails.
-    return this.seal(id,hex((await md.digest()).data),false,name);
+    return this.seal(id,hex((await md.digest()).data),false,name,frozen);
   }
+  // The next-shot preference is intentionally independent of all original
+  // receipts. Updating it must never rewrite an old photo's frozen intent.
+  async loadDevelopPreference():Promise<CameraDevelopIntent|undefined>{
+    const path=this.receipts+'/camera-develop-v1.preference';
+    if(!fileIo.accessSync(path)){return undefined;}
+    try{
+      const bytes=await readSmall(path);
+      const candidate=JSON.parse(buffer.from(bytes).toString('utf8')) as CameraDevelopIntent;
+      return snapshotCameraDevelop(candidate)??unresolvedCameraDevelop();
+    }catch(_e){return unresolvedCameraDevelop();}
+  }
+  async saveDevelopPreference(value:CameraDevelopIntent):Promise<void>{
+    const frozen=snapshotCameraDevelop(value);
+    if(!frozen||!validCameraDevelop(frozen)){throw new Error('拍摄显影预设无效');}
+    ensureDirectory(this.originals);ensureDirectory(this.receipts);
+    const bytes=new util.TextEncoder().encodeInto(JSON.stringify(frozen));
+    if(bytes.length<1||bytes.length>MAX_RECEIPT){throw new Error('拍摄显影预设超过上限');}
+    const part=this.receipts+'/camera-develop-'+util.generateRandomUUID()+'.part';
+    const path=this.receipts+'/camera-develop-v1.preference';
+    const handle=fileIo.openSync(part,fileIo.OpenMode.CREATE|fileIo.OpenMode.WRITE_ONLY|fileIo.OpenMode.TRUNC);
+    try{
+      try{writeAll(handle.fd,bytes);fileIo.fsyncSync(handle.fd);}finally{fileIo.closeSync(handle);}
+      fileIo.renameSync(part,path);
+      const check=await this.loadDevelopPreference();
+      if(!sameCameraDevelop(check,frozen)){throw new Error('拍摄显影预设写入校验失败');}
+    }finally{if(fileIo.accessSync(part)){fileIo.unlinkSync(part);}}
+  }
+
 }

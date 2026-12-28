@@ -14,6 +14,7 @@ import { NativeProjects, LocalProject, LocalSource } from './NativeProjects';
 import { jpegOrientation } from './JPEGOrientation';
 import { mustUseRAW } from './PhotoKind';
 import { CaptureVault, CapturedSource } from './CaptureVault';
+import { CameraDevelopIntent, snapshotCameraDevelop } from './CameraDevelopPreset';
 import { PROOF_CAP, PROOF_OUTPUT_CAP } from './ContactProofPolicy';
 
 export interface StockFieldNote {
@@ -52,6 +53,7 @@ export interface Document {
   retainedCapture: boolean;
   captureRecovered?:boolean;
   captureFormat?:string;
+  captureDevelop?:CameraDevelopIntent;
   portable?: CameraProjectProjection;
   portableNote?: string;
   portableID?: string;
@@ -176,7 +178,8 @@ export class NativeStudio {
     if (selected.photoUris.length === 0) { return undefined; }
     return await this.copyOriginal(selected.photoUris[0]);
   }
-  async capture(): Promise<Document | undefined> {
+  async capture(develop?:CameraDevelopIntent): Promise<Document | undefined> {
+    const frozen=snapshotCameraDevelop(develop);
     // Use a retained, app-private original FROM the shutter, not a temp
     // file that could be erased if copying or developing afterwards fails.
     const dir = this.context.filesDir + '/camera-originals'; mkdir(dir);
@@ -189,9 +192,9 @@ export class NativeStudio {
       let result = await cameraPicker.pick(this.context, [cameraPicker.PickerMediaType.PHOTO],
         { cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK, saveUri: uri });
       if (result.resultCode !== 0) { return undefined; }
-      if (fileIo.statSync(path).size > 0) { return this.captureDocument(await this.captureVault.seal(name)); }
+      if (fileIo.statSync(path).size > 0) { return this.captureDocument(await this.captureVault.seal(name,'',false,name,frozen)); }
       if (result.resultUri.length === 0) { return undefined; }
-      return await this.copyOriginal(result.resultUri, true);
+      return await this.copyOriginal(result.resultUri, true,frozen);
     } finally {
       // Delete an unused placeholder, never a nonempty camera original.
       if (fileIo.accessSync(path) && fileIo.statSync(path).size === 0) { fileIo.unlinkSync(path); }
@@ -247,12 +250,15 @@ export class NativeStudio {
   }
   private captureDocument(record:CapturedSource):Document{
     return {path:this.captureVault.path(record.id),name:record.name,sha256:record.sha256,
-      raw:record.raw,retainedCapture:true,captureRecovered:record.recovered,captureFormat:record.format};
+      raw:record.raw,retainedCapture:true,captureRecovered:record.recovered,captureFormat:record.format,captureDevelop:record.develop};
   }
-  async retainNativeCapture(data:ArrayBuffer,reportedName:string):Promise<Document>{
-    return this.captureDocument(await this.captureVault.retainBytes(data,reportedName));
+  async retainNativeCapture(data:ArrayBuffer,reportedName:string,develop?:CameraDevelopIntent):Promise<Document>{
+    return this.captureDocument(await this.captureVault.retainBytes(data,reportedName,develop));
   }
-  private async copyOriginal(uri: string, retainedCapture: boolean = false): Promise<Document> {
+  async loadCameraDevelopPreference():Promise<CameraDevelopIntent|undefined>{return this.captureVault.loadDevelopPreference();}
+  async saveCameraDevelopPreference(value:CameraDevelopIntent):Promise<void>{await this.captureVault.saveDevelopPreference(value);}
+  private async copyOriginal(uri: string, retainedCapture: boolean = false,develop?:CameraDevelopIntent): Promise<Document> {
+    const frozen=snapshotCameraDevelop(develop);
     let name = new fileUri.FileUri(uri).name;
     if (name.length === 0) { name = 'original'; }
     const dir = this.context.filesDir + (retainedCapture ? '/camera-originals' : '/originals');
@@ -283,7 +289,7 @@ export class NativeStudio {
       if(retainedCapture){
         published=true;
         const id=destination.substring(destination.lastIndexOf('/')+1);
-        return this.captureDocument(await this.captureVault.seal(id,digest,false,name));
+        return this.captureDocument(await this.captureVault.seal(id,digest,false,name,frozen));
       }
       const raw = await classifyOriginal(destination,name);
       published=true;
