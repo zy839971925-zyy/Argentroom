@@ -1,5 +1,7 @@
 """Independent NumPy/SciPy check for public HDR+ GainMap burst.
-Usage: python gainmap-native-oracle.py <proof-root> <native-output-dir>
+Usage: python gainmap-native-oracle.py <proof-root> <native-output-dir> [scene-config]
+The optional config is the exact four-value width height count reference line
+followed by the existing native config; its directory is the scene output.
 The helper contains only an independent public-fixture parser and metrics; no photographs are committed.
 """
 import hashlib,pathlib,sys
@@ -8,17 +10,26 @@ from scipy.ndimage import uniform_filter1d
 root=pathlib.Path(sys.argv[1]).resolve()
 out=pathlib.Path(sys.argv[2]).resolve()
 from gainmap_fixture import tiff_meta,summarize_real,GainMap,get_map
-scene='0127_20161018_111029_303'
-sources=sorted((root/scene).glob('payload_N*.dng'));ref=2
+if len(sys.argv)==4:
+    scene=root.name
+    sources=sorted(root.glob('payload_N*.dng'))
+    w,h,count,ref=map(int,pathlib.Path(sys.argv[3]).read_text().splitlines()[0].split())
+    assert len(sources)==count
+    stem='native'
+else:
+    scene='0127_20161018_111029_303'
+    sources=sorted((root/scene).glob('payload_N*.dng'));ref=2
+    w,h=4048,3036
+    stem=scene
 m=tiff_meta(sources[ref]);black=np.array(m[50714],np.float32)
 white=np.float32(m[50717][0]);scale=white-black.max()
 sat=(white-black)/scale*np.float32(.995)
 coeff=np.array(m[51041],np.float32).reshape(3,2)[m[33422]]
-w,h=4048,3036;cx,cy=w//2,h//2
+cx,cy=w//2,h//2
 native=[np.memmap(x.with_suffix('.raw'),'<u2','r',shape=(h,w))for x in sources]
 maps=[GainMap(get_map(x),h,w)for x in sources]
-shifts=[tuple(map(int,s.split()[1].split(',')))for s in (out/f'{scene}-64.log').read_text().splitlines()if s.startswith('shift ')]
-actual=np.memmap(out/f'{scene}-64.raw','<u2','r',shape=(h,w))
+shifts=[tuple(map(int,s.split()[1].split(',')))for s in (out/f'{stem}-64.log').read_text().splitlines()if s.startswith('shift ')]
+actual=np.memmap(out/f'{stem}-64.raw','<u2','r',shape=(h,w))
 def cells(x):return np.stack([x[y::2,z::2]for y in range(2)for z in range(2)],axis=-1)
 def norm(i,a,b):return (cells(native[i][a*2:b*2]).astype(np.float32)-black)/scale
 def var(x):return np.maximum(x,np.float32(0))*coeff[:,0]+coeff[:,1]

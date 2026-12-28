@@ -1,0 +1,77 @@
+{
+  "0043_20161103_114437_266": {
+    "frames": [
+      {
+        "name": "payload_N000.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0043_20161103_114437_266/payload_N000.dng",
+        "bytes": 6558812,
+        "sha256": "b90beb4407b1f9022d483622b9a6a68718d120b07a72870174041055e47a8fa5",
+        "gcsMd5": "FRpwaHCrCtSu/+xtdWnrMA=="
+      },
+      {
+        "name": "payload_N001.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0043_20161103_114437_266/payload_N001.dng",
+        "bytes": 6559518,
+        "sha256": "e22b250bc88804f5a244f27f1a98612494ddb68ba58503cafd5a879c8dcd5d9e",
+        "gcsMd5": "ZtKB9KSI4xIe8tFDkvswng=="
+      },
+      {
+        "name": "payload_N002.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0043_20161103_114437_266/payload_N002.dng",
+        "bytes": 6556122,
+        "sha256": "3885ae045dc471b746e6eb3c6fa44c217b48a65fd445c96f3bdd3cdde71113ef",
+        "gcsMd5": "BLRBGAR60DLs8yFforbnxA=="
+      }
+    ]
+  },
+  "0127_20161107_171749_524": {
+    "frames": [
+      {
+        "name": "payload_N000.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0127_20161107_171749_524/payload_N000.dng",
+        "bytes": 8218086,
+        "sha256": "438cf22c4271f643a4ad44b66f8e318bd7d2aa2c0b46fd969ed9da1d5424477b",
+        "gcsMd5": "nG1l5MKRymxyFHGVr1ktSA=="
+      },
+      {
+        "name": "payload_N001.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0127_20161107_171749_524/payload_N001.dng",
+        "bytes": 8215816,
+        "sha256": "35d7e10eb90b4c087ea20e33e565998c1150c3c0918de439e73a008941d41910",
+        "gcsMd5": "LVqRCaU7Z+tvW4qjgA43JQ=="
+      },
+      {
+        "name": "payload_N002.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0127_20161107_171749_524/payload_N002.dng",
+        "bytes": 8211588,
+        "sha256": "f1a00859a323d67cc299efd100e4ff522abea286ac615e7aa3e4de9203b827a3",
+        "gcsMd5": "hK2vgdgNetsxIKxNF+PAlg=="
+      }
+    ]
+  },
+  "0155_20160923_180141_698": {
+    "frames": [
+      {
+        "name": "payload_N000.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0155_20160923_180141_698/payload_N000.dng",
+        "bytes": 7256232,
+        "sha256": "3fc274e2f71378ed890a97e997f0c21b9385ed06b8c7a521a69dcca61b3ec4e9",
+        "gcsMd5": "f1oUClU19i9KswQsLARFYg=="
+      },
+      {
+        "name": "payload_N001.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0155_20160923_180141_698/payload_N001.dng",
+        "bytes": 7257132,
+        "sha256": "4ca156fca9234a249bd74111390410f4b1d620a232f073c47348bfe957f1e49f",
+        "gcsMd5": "Mx4YsnQeeF1HzCk+XCOaKw=="
+      },
+      {
+        "name": "payload_N002.dng",
+        "url": "https://storage.googleapis.com/hdrplusdata/20171106_subset/bursts/0155_20160923_180141_698/payload_N002.dng",
+        "bytes": 7259048,
+        "sha256": "7317a89232a92dd002c00d9742e3c0da9fa2d61c3b90f5e1d0b371168d9fec88",
+        "gcsMd5": "y6RPNRW6XysB0soySp0ncg=="
+      }
+    ]
+  }
+}

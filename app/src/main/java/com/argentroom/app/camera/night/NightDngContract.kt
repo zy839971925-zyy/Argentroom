@@ -169,6 +169,11 @@ internal object NightDngContract {
             val unsupported=all.keys.intersect(forbidden).filterNot{(allowGainMap&&it==51009)||(allowCanonical&&it==51022)}
             need(unsupported.isEmpty(),"unmapped RAW calibration/opcode or subIFD")
             need(all.keys.all{it in rawRootTags||(allowGainMap&&it==51009)||(allowCanonical&&it==51022)},"unknown RAW metadata")
+            // DNG RawDataUniqueID is optional image identity (Byte[16]),
+            // not calibration. A new fused RAW must never inherit the
+            // reference image's unique identifier. The unchanged originals
+            // remain bound to their independent full-file SHA-256 values.
+            all[50781]?.let{need(it.type==1&&it.count==16,"invalid RawDataUniqueID")}
             fun n(id:Int)=requireNotNull(all[id]){"missing tag $id"}.numbers(order)
             fun one(id:Int)=n(id).single()
             fun int(id:Int):Int=one(id).let{need(it==it.toInt().toDouble(),"integer tag");it.toInt()}
@@ -246,7 +251,7 @@ internal object NightDngContract {
                 val v=requireNotNull(ex[id]){"missing exposure metadata $id"}.numbers(order).single()
                 need(v>0,"invalid exposure metadata")
             }
-            Header(all.filterKeys{it in stable||(allowGainMap&&it==51009)||(allowCanonical&&it in setOf(51022,50781))},ex,order,
+            Header(all.filterKeys{it in stable||(allowGainMap&&it==51009)||(allowCanonical&&it==51022)},ex,order,
                 Calibration(w,height,cfa,black.map(Double::toFloat),white.toFloat(),noise.map(Double::toFloat),
                     orientation,s.sha256,gain,canonical=allowCanonical))
         }
@@ -282,7 +287,7 @@ internal object NightDngContract {
         fun ascii(v:String)=v.toByteArray(Charsets.US_ASCII).let{Tag(2,it.size+1,it.copyOf(it.size+1))}
         val c=ref.calibration
         val t=ref.tags.filterKeys{it in keep||((algorithm==3||algorithm==4)&&it==51009)||
-            (algorithm==4&&it in setOf(51022,50781))}.toMutableMap()
+            (algorithm==4&&it==51022)}.toMutableMap()
         need((algorithm==4)==c.canonical&&(algorithm==4||(algorithm==3)==(c.gainMap!=null)),"derivative calibration identity")
         t[259]=short(1);t[273]=long(0);t[278]=long(c.height);t[279]=long(Math.multiplyExact(Math.multiplyExact(c.width,c.height),2))
         t[270]=ascii("Argentroom Night RAW DERIVATIVE v$algorithm; reference $referenceHash; "+sourceHashes.joinToString(",")+"; NOT a camera original.")
