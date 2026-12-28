@@ -13,6 +13,7 @@ import com.argentroom.app.source.admitRawExportDecode
 import com.argentroom.app.source.rawResultToLinearImage
 import com.argentroom.engine.MemoryBudgetStage
 import com.argentroom.libraw.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -57,6 +58,7 @@ internal object NightBurstSourceProof {
     }
     private suspend fun decode(context:Context,source:NightBurstVault.ProofSource,framing:CameraRawFraming,square:Boolean):Frame=
         runCancellableRawDecode(onLateResult={it.close()}){token->
+            fun checkpoint(){if(token.isCancellationRequested)throw CancellationException("night source proof cancelled")}
             // A fresh unlinked snapshot proves the exact same input bytes
             // as the group receipt. Neither a provider nor a mutable path is
             // the source of truth during the native decode.
@@ -72,7 +74,7 @@ internal object NightBurstSourceProof {
                     file.inputStream().use{input->
                         ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(dst.fileDescriptor)).use{out->
                             val block=ByteArray(256*1024)
-                            while(remaining>0){token.throwIfCancellationRequested();val n=input.read(block,0,minOf(block.size.toLong(),remaining).toInt())
+                            while(remaining>0){checkpoint();val n=input.read(block,0,minOf(block.size.toLong(),remaining).toInt())
                                 check(n>0);out.write(block,0,n);digest.update(block,0,n);remaining-=n}
                             check(input.read()==-1)
                         }
@@ -80,7 +82,7 @@ internal object NightBurstSourceProof {
                     check(digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==source.sha)
                     check(Os.fstat(dst.fileDescriptor).st_size==source.bytes)
                     Os.lseek(dst.fileDescriptor,0,OsConstants.SEEK_SET)
-                    token.throwIfCancellationRequested()
+                    checkpoint()
                     admitRawExportDecode(context).use{admission->
                         check(admission.bytes>0){"raw comparison memory not admitted"}
                         val settings=RawDecoder.Settings(whiteBalance=WhiteBalance.AS_SHOT,halfSize=false,maxLongEdge=0,admittedBytes=admission.bytes)
@@ -96,11 +98,11 @@ internal object NightBurstSourceProof {
                                 val (crop,detail)=geometry(image.width,image.height,framing,square)
                                 var overview:Bitmap?=null;var detailBitmap:Bitmap?=null;var returned=false
                                 try{
-                                    token.throwIfCancellationRequested()
+                                    checkpoint()
                                     val o=sampledDisplayRegionBitmap(image,crop,960).also{overview=it}
-                                    token.throwIfCancellationRequested()
-                                    val d=displayRegionBitmap(image,detail){token.throwIfCancellationRequested()}.also{detailBitmap=it}
-                                    token.throwIfCancellationRequested()
+                                    checkpoint()
+                                    val d=displayRegionBitmap(image,detail){checkpoint()}.also{detailBitmap=it}
+                                    checkpoint()
                                     Frame(o,d,crop,image.width,image.height,detail).also{returned=true}
                                 }finally{if(!returned){overview?.recycle();detailBitmap?.recycle()}}
                             }
