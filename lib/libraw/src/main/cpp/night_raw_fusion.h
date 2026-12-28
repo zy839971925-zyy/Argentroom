@@ -23,6 +23,10 @@ struct FusionRequest {
     int bandCells = 64;
     uint64_t admittedBytes = 0;
     const std::atomic<bool>* cancelFlag = nullptr;
+    // Research opt-in only. Empty is the exact ordinary no-opcode kernel.
+    // Otherwise each input owns its raw OpcodeList2 byte payload with the
+    // same narrowly validated four-phase geometry, never pre-multiplied RAW.
+    std::vector<std::vector<uint8_t>> gainOpcodes;
 };
 struct FusionResult {
     bool ok = false;
@@ -32,7 +36,7 @@ struct FusionResult {
 };
 // Input and output are raw little-endian uint16 codes (not demosaiced RGB).
 // Requires the same frozen lens/exposure/ISO/calibration and exact physical
-// geometry across frames. Does NOT support GainMap or other pixel opcodes.
+// geometry across frames. Optional strict four-phase GainMap research; no other opcodes.
 FusionResult fuseMosaics(const std::vector<int>& sourceFds, int outputFd,
                          const FusionRequest&);
 }

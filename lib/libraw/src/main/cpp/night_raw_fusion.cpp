@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "night_raw_fusion.h"
+#include "night_gain_map.h"
 #include <algorithm>
 #include <cmath>
 #include <cerrno>
@@ -38,6 +39,7 @@ struct Frame {
     int fd,w,h,dy=0,dx=0;
     const FusionRequest* p;
     float scale;
+    const gainmap::Map* gains=nullptr;
     I codes(int a,int b) const {
         req(a>=0&&b<=h&&a<b,"row range");
         size_t n=size_t(b-a)*w*4;
@@ -55,7 +57,15 @@ struct Frame {
     F gray(const std::array<int,2>& g) const {
         F out(size_t(w)*h);
         for(int y=0;y<h;y+=64){cancelled(*p);int z=std::min(h,y+64);auto r=rows(y,z);
-            for(size_t j=0;j<r.size()/4;j++)out[size_t(y)*w+j]=(r[j*4+g[0]]+r[j*4+g[1]])*.5f;
+            for(size_t j=0;j<r.size()/4;j++){
+                if(!gains)out[size_t(y)*w+j]=(r[j*4+g[0]]+r[j*4+g[1]])*.5f;
+                else{
+                    const int yy=y+int(j/size_t(w)),xx=int(j%size_t(w));
+                    const float a=std::min(1.f,r[j*4+g[0]]*gains->at(yy,xx,g[0]));
+                    const float b=std::min(1.f,r[j*4+g[1]]*gains->at(yy,xx,g[1]));
+                    out[size_t(y)*w+j]=(a+b)*.5f;
+                }
+            }
         }return out;
     }
     float noise(float x,int c) const {int colour=p->mosaic.cfa[c];return std::max(x,0.f)*p->slope[colour]+p->offset[colour];}
@@ -135,7 +145,19 @@ FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const Fusio
     // conservative overhead. FD scratch ownership remains with the caller.
     const uint64_t reserve=std::max(uint64_t(m.width)*m.height*2,
                                    uint64_t(w)*(band+8)*16*16)+16ULL*1024*1024;
-    req(p.admittedBytes>=reserve,"fusion memory admission");
+    const bool gainAware=!p.gainOpcodes.empty();
+    // Axis interpolation tables + bounded per-frame grid and band mask,
+    // never a full-frame gain field. Reject incomplete or unadmitted sets.
+    const uint64_t gainExtra=gainAware?
+         uint64_t(inputs.size())*(4ULL*(uint64_t(w+h)*sizeof(gainmap::Axis)+64ULL*64*4)+131072)+
+         uint64_t(w)*(band+8ULL)*16+2ULL*1024*1024:0;
+    req(p.admittedBytes>=reserve&&gainExtra<=p.admittedBytes-reserve,"fusion memory admission");
+    std::vector<gainmap::Map> gains;
+    if(gainAware){
+        req(p.gainOpcodes.size()==inputs.size(),"gain maps must cover every source");
+        for(const auto& blob:p.gainOpcodes){cancelled(p);gains.emplace_back(gainmap::parse(blob,m.width,m.height));}
+        for(auto& map:gains){req(map.sameGeometry(gains[p.reference]),"gain grid geometry changed");map.prepare();}
+    }
     cancelled(p);
     const int64_t size=int64_t(m.width)*m.height*2;
     struct stat outStat{};
@@ -149,7 +171,7 @@ FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const Fusio
     for(int fd:inputs){
         struct stat in{}; req(validScratch(fd,in)&&in.st_size==size,"exact mosaic scratch");
         for(const auto& seen:identities)req(seen.st_dev!=in.st_dev||seen.st_ino!=in.st_ino,"aliased mosaic scratch");
-        identities.push_back(in);frames.push_back({fd,w,h,0,0,&p,scale});
+        identities.push_back(in);frames.push_back({fd,w,h,0,0,&p,scale,gainAware?&gains[frames.size()]:nullptr});
     }
     auto& ref=frames[p.reference]; std::array<int,2> greens{}; int n=0;
     for(int c=0;c<4;c++)if(m.cfa[c]==1)greens[n++]=c;
@@ -170,13 +192,41 @@ FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const Fusio
         for(size_t i=0;i<a.size();i++)vr[i]=ref.noise(a[i],int(i%4));
         for(size_t fIndex=0;fIndex<frames.size();fIndex++)if(fIndex!=p.reference){
             cancelled(p);auto& f=frames[fIndex];auto b=shifted(f,y0,y1);
-            F q(a.size()),q2(wt.size());
-            for(size_t i=0;i<q.size();i++)q[i]=(b[i]-a[i])/std::sqrt(std::max(vr[i]+f.noise(b[i],int(i%4)),1e-10f));
+            F q(a.size()),q2(wt.size()),unsafe;
+            if(!gainAware){
+                for(size_t i=0;i<q.size();i++)q[i]=(b[i]-a[i])/std::sqrt(std::max(vr[i]+f.noise(b[i],int(i%4)),1e-10f));
+            }else{
+                unsafe.assign(wt.size(),0.f);
+                for(int j=0;j<hh;j++){
+                    cancelled(p);
+                    const int yy=y0+j,sy=yy-f.dy;
+                    for(int x=0;x<w;x++){
+                        const int sx=x-f.dx;const size_t i=size_t(j)*w+x;
+                        if(sy<0||sy>=h||sx<0||sx>=w){unsafe[i]=1.f;continue;}
+                        bool clip=false;
+                        for(int c=0;c<4;c++){
+                            const size_t k=i*4+c;
+                            const float source=b[k],gs=f.gains->at(sy,sx,c),gr=ref.gains->at(yy,x,c);
+                            const float ratio=gs/gr,z=source*ratio;
+                            const float variance=vr[k]+f.noise(source,c)*ratio*ratio;
+                            // Both original ADCs and the documented Stage2
+                            // multiplication may clip. Retain the unbaked
+                            // reference wherever any phase is unreliable.
+                            clip|=a[k]>=ref.saturation(c)||source>=f.saturation(c)||
+                                  z>=ref.saturation(c)||a[k]*gr>=.995f||source*gs>=.995f||z*gr>=.995f;
+                            q[k]=(z-a[k])/std::sqrt(std::max(variance,1e-10f));
+                            b[k]=z; // transport into the reference code domain
+                        }
+                        if(clip){unsafe[i]=1.f;for(int c=0;c<4;c++)q[i*4+c]=0.f;}
+                    }
+                }
+            }
             for(size_t i=0;i<q2.size();i++){
                 float v[4];for(int c=0;c<4;c++)v[c]=std::min(q[4*i+c]*q[4*i+c],100.f);
                 q2[i]=(((v[0]+v[1])+v[2])+v[3])*.25f;
             }
             auto sm3=box(q,w,hh,4,3),sm7=box(q,w,hh,4,7),local=box(q2,w,hh,1,3);
+            F unsafeNear;if(gainAware)unsafeNear=box(unsafe,w,hh,1,3);
             for(int j=0;j<hh;j++){
                 cancelled(p);
                 for(int x=0;x<w;x++){
@@ -188,7 +238,7 @@ FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const Fusio
                         coherent=std::max({coherent,std::abs(sm3[k]*3.f),std::abs(sm7[k]*7.f)});
                         sat|=a[k]>=ref.saturation(c)||b[k]>=f.saturation(c);
                     }
-                    if(sat)continue;
+                    if(sat||(gainAware&&unsafeNear[i]>0.f))continue;
                     float good=std::min(std::clamp((5.f-coherent)/2.f,0.f,1.f),
                                         std::clamp((4.f-local[i])/2.f,0.f,1.f));
                     wt[i]+=good;

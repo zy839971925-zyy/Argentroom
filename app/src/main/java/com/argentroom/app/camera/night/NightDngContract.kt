@@ -28,7 +28,7 @@ internal object NightDngContract {
         val width:Int,val height:Int,val algorithm:Int=1)
     internal data class Calibration(val width:Int,val height:Int,val cfa:List<Int>,
         val black:List<Float>,val white:Float,val noise:List<Float>,
-        val orientation:Int,val sourceSha:String)
+        val orientation:Int,val sourceSha:String,val gainMap:NightGainMap?=null)
     private data class Tag(val type:Int,val count:Int,val bytes:ByteArray) {
         fun same(other:Tag?)=other!=null&&type==other.type&&count==other.count&&bytes.contentEquals(other.bytes)
     }
@@ -80,7 +80,7 @@ internal object NightDngContract {
             }.also{need(it.isFinite(),"invalid numeric tag")}
         }
     }
-    private fun read(s:Sealed,cancel:()->Boolean):Header{
+    private fun read(s:Sealed,cancel:()->Boolean,allowGainMap:Boolean=false):Header{
         need(s.sha256.matches(Regex("[0-9a-f]{64}"))&&s.file.isFile&&s.file.length() in 8..MAX_SOURCE,"sealed source")
         need(!Files.isSymbolicLink(s.file.toPath()),"source symlink")
         val header=RandomAccessFile(s.file,"r").use{f->
@@ -129,8 +129,9 @@ internal object NightDngContract {
                 return tags
             }
             val all=directory(root)
-            need(all.keys.intersect(forbidden).isEmpty(),"unmapped RAW calibration/opcode or subIFD")
-            need(all.keys.all{it in rawRootTags},"unknown RAW metadata")
+            val unsupported=all.keys.intersect(forbidden).filterNot{allowGainMap&&it==51009}
+            need(unsupported.isEmpty(),"unmapped RAW calibration/opcode or subIFD")
+            need(all.keys.all{it in rawRootTags||(allowGainMap&&it==51009)},"unknown RAW metadata")
             fun n(id:Int)=requireNotNull(all[id]){"missing tag $id"}.numbers(order)
             fun one(id:Int)=n(id).single()
             fun int(id:Int):Int=one(id).let{need(it==it.toInt().toDouble(),"integer tag");it.toInt()}
@@ -138,6 +139,10 @@ internal object NightDngContract {
             need(w in 256..8192&&height in 256..8192&&w%2==0&&height%2==0&&w.toLong()*height<=20_000_000,"ordinary sensor dimensions")
             need(int(258)==16&&int(262)==32803&&int(277)==1&&int(284)==1&&int(259) in setOf(1,7),"ordinary raw storage")
             need(n(33421)==listOf(2.0,2.0)&&n(50713)==listOf(2.0,2.0),"Bayer repeat")
+            val gain=all[51009]?.let{tag->
+                need(allowGainMap&&tag.type==7,"gain map type")
+                NightGainMap.parse(tag.bytes,w,height)
+            }
             val cfa=n(33422).map{need(it==it.toInt().toDouble(),"CFA integer");it.toInt()}
             need(cfa in listOf(listOf(0,1,1,2),listOf(1,0,2,1),listOf(1,2,0,1),listOf(2,1,1,0))&&
                 n(50710)==listOf(0.0,1.0,2.0)&&int(50711)==1,"ordinary RGB Bayer")
@@ -187,21 +192,26 @@ internal object NightDngContract {
                 val v=requireNotNull(ex[id]){"missing exposure metadata $id"}.numbers(order).single()
                 need(v>0,"invalid exposure metadata")
             }
-            Header(all.filterKeys{it in stable},ex,order,
-                Calibration(w,height,cfa,black.map(Double::toFloat),white.toFloat(),noise.map(Double::toFloat),orientation,s.sha256))
+            Header(all.filterKeys{it in stable||(allowGainMap&&it==51009)},ex,order,
+                Calibration(w,height,cfa,black.map(Double::toFloat),white.toFloat(),noise.map(Double::toFloat),orientation,s.sha256,gain))
         }
         need(fileDigest(s.file,cancel)==s.sha256,"source changed")
         return header
     }
-    fun inspect(s:Sealed,cancel:()->Boolean={false}):Calibration=read(s,cancel).calibration
-    fun validate(sources:List<Sealed>,reference:Int,cancel:()->Boolean={false}):List<Calibration>{
-        return validatedHeaders(sources,reference,cancel).map{it.calibration}
+    fun inspect(s:Sealed,cancel:()->Boolean={false},allowGainMap:Boolean=false):Calibration=read(s,cancel,allowGainMap).calibration
+    fun validate(sources:List<Sealed>,reference:Int,cancel:()->Boolean={false},allowGainMap:Boolean=false):List<Calibration>{
+        return validatedHeaders(sources,reference,cancel,allowGainMap).map{it.calibration}
     }
-    private fun validatedHeaders(sources:List<Sealed>,reference:Int,cancel:()->Boolean):List<Header>{
+    private fun validatedHeaders(sources:List<Sealed>,reference:Int,cancel:()->Boolean,allowGainMap:Boolean=false):List<Header>{
         need(sources.size in 3..5&&reference in sources.indices&&sources.map{it.sha256}.distinct().size==sources.size,"burst source identity")
-        val h=sources.map{read(it,cancel)};val r=h[reference]
+        val h=sources.map{read(it,cancel,allowGainMap)};val r=h[reference]
         for(v in h){
-            need(v.order==r.order&&v.tags.keys==r.tags.keys&&v.tags.all{(id,tag)->tag.same(r.tags[id])},"burst calibration changed")
+            need(v.order==r.order&&v.tags.keys==r.tags.keys&&v.tags.all{(id,tag)->
+                (allowGainMap&&id==51009)||tag.same(r.tags[id])
+            },"burst calibration changed")
+            val candidate=v.calibration.gainMap;val refMap=r.calibration.gainMap
+            need((candidate==null&&refMap==null)||(allowGainMap&&candidate!=null&&refMap!=null&&candidate.sameGeometry(refMap)),
+                "gain grid geometry changed")
             for(id in listOf(33434,33437,34855,37386)){
                 val a=v.exif[id];val b=r.exif[id]
                 need((a==null&&b==null)||(a!=null&&a.same(b)),"burst exposure/optics changed")
@@ -214,8 +224,9 @@ internal object NightDngContract {
         fun long(v:Int)=Tag(4,1,bytes(4).putInt(v).array())
         fun short(v:Int)=Tag(3,1,bytes(2).putShort(v.toShort()).array())
         fun ascii(v:String)=v.toByteArray(Charsets.US_ASCII).let{Tag(2,it.size+1,it.copyOf(it.size+1))}
-        val t=ref.tags.filterKeys{it in keep}.toMutableMap()
+        val t=ref.tags.filterKeys{it in keep||(algorithm==3&&it==51009)}.toMutableMap()
         val c=ref.calibration
+        need((algorithm==3)==(c.gainMap!=null),"derivative gain identity")
         t[259]=short(1);t[273]=long(0);t[278]=long(c.height);t[279]=long(Math.multiplyExact(Math.multiplyExact(c.width,c.height),2))
         t[270]=ascii("Argentroom Night RAW DERIVATIVE v$algorithm; reference $referenceHash; "+sourceHashes.joinToString(",")+"; NOT a camera original.")
         t[305]=ascii("Argentroom Night RAW")
@@ -311,11 +322,14 @@ internal object NightDngContract {
         val codeSha256:String,
     )
     fun writeNative(sources:List<Sealed>,receipt:NativeReceipt,merged:InputStream,destination:File,
-        cancel:()->Boolean={false},syncDirectory:(File)->Unit={dir->
+        cancel:()->Boolean={false},allowGainMap:Boolean=false,syncDirectory:(File)->Unit={dir->
             FileChannel.open(dir.toPath(),StandardOpenOption.READ).use{it.force(true)}
         }):Derived{
-        val headers=validatedHeaders(sources,receipt.reference,cancel)
+        val headers=validatedHeaders(sources,receipt.reference,cancel,allowGainMap)
         val h=headers[receipt.reference];val c=h.calibration
+        // Explicit new derivative generation, never silently interpreted
+        // as an older gain-free fused source.
+        val algorithm=if(c.gainMap!=null)3 else 2
         need(receipt.originals==sources.map{it.sha256}&&receipt.width==c.width&&receipt.height==c.height&&
             receipt.totalCells==c.width.toLong()*c.height/4&&receipt.supportedCells in (receipt.totalCells/10)..receipt.totalCells&&
             receipt.shiftCells.size==sources.size&&receipt.shiftCells[receipt.reference]==(0 to 0)&&
@@ -325,7 +339,7 @@ internal object NightDngContract {
         need(dir.isDirectory&&!Files.isSymbolicLink(dir.toPath())&&destination.name.endsWith(".dng"),"destination")
         val bytes=c.width.toLong()*c.height*2
         need(!destination.exists()&&dir.usableSpace>=bytes+MAX_METADATA,"destination occupied or low space")
-        val header=writeHeader(h,c.sourceSha,receipt.originals,algorithm=2)
+        val header=writeHeader(h,c.sourceSha,receipt.originals,algorithm=algorithm)
         val temp=File(dir,".night-derivative-"+UUID.randomUUID()+".part")
         need(temp.createNewFile(),"exclusive derivative")
         var synced=false;var linked=false
@@ -355,7 +369,7 @@ internal object NightDngContract {
             val digest=sha(outputDigest.digest())
             Files.createLink(destination.toPath(),temp.toPath());linked=true
             syncDirectory(dir);synced=true
-            return Derived(destination,digest,receipt.originals,receipt.reference,c.width,c.height,algorithm=2)
+            return Derived(destination,digest,receipt.originals,receipt.reference,c.width,c.height,algorithm=algorithm)
         }finally{if(synced||!linked)temp.delete()}
     }
 
