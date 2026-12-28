@@ -24,6 +24,9 @@ struct StudioView:View {
     @State private var showFilmChooser=false
     @State private var showExportOptions=false
     @State private var photo:PhotosPickerItem?
+    @State private var libraryQuery=""
+    @State private var librarySection=0
+    @State private var libraryReturnAnchor:String?
     @State private var importing=false
     @State private var camera=false
     @State private var showLooks=false
@@ -56,7 +59,7 @@ struct StudioView:View {
     private let accent=Color(red:0.96,green:0.71,blue:0.39)
     private let dark=Color(red:0.078,green:0.077,blue:0.076)
 
-    private var canSplitCompare:Bool{studio.recipe.frame == nil && PhotoViewport.compatible(studio.original,studio.developed)}
+    private var canSplitCompare:Bool{studio.hasCurrentDevelopedPreview && studio.recipe.frame == nil && PhotoViewport.compatible(studio.original,studio.developed)}
     private func resetComparison(){comparing=false;splitComparing=false;splitFraction=0.5}
     private var stocks:[FilmStock]{
         let q=findFilm.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -70,7 +73,7 @@ struct StudioView:View {
                     StudioLibraryHome(studio:studio,photo:$photo,openFiles:beginFiles,
                         openCamera:beginCamera,openProject:openLibraryProject,openOriginal:openLibraryOriginal,
                         resume:{surface = .darkroom},sample:{replaceIfNeeded{studio.openSample();surface = .darkroom}},
-                        manage:{showProjects=true})
+                        manage:{showProjects=true},query:$libraryQuery,section:$librarySection,returnAnchor:$libraryReturnAnchor)
                 } else if surface == .viewer {
                     photoViewer
                 } else {
@@ -186,10 +189,10 @@ struct StudioView:View {
                     } else {
                         Button{showFilmChooser=true}label:{Image(systemName:"film")}
                             .accessibilityLabel("选择胶片").accessibilityIdentifier("open-material-chooser")
-                            .disabled(studio.exporting)
+                            .disabled(studio.exporting || studio.projectBusy)
                         Button{showProjects=true}label:{Image(systemName:"rectangle.stack")}
                             .accessibilityLabel("暗房工程").accessibilityIdentifier("open-studio-projects")
-                            .disabled(studio.exporting)
+                            .disabled(studio.exporting || studio.projectBusy)
                         if surface == .darkroom && layoutMode.threeColumn{
                             Button{railVisible.toggle()}label:{Image(systemName:"sidebar.left")}.accessibilityLabel("切换胶片目录")
                         }
@@ -254,11 +257,15 @@ struct StudioView:View {
                     resetComparison();surface = .darkroom
                 }).presentationDetents([.large]).presentationDragIndicator(.visible)
             }
+            .onChange(of:surface){_,_ in request=UUID()}
+            .onChange(of:showProjects){_,visible in if visible{request=UUID()}}
             .onChange(of:studio.activeProject){_,project in
                 if let project{maxPixels=project.pixelCeiling}
             }
+            .onChange(of:studio.photoIdentity){_,_ in maxPixels=studio.activeProject?.pixelCeiling ?? 12_000_000}
             .onChange(of:photo){_,item in
                 guard let item else{return}
+                photo=nil
                 replaceIfNeeded{openSelectedPhoto(item)}
             }
             .alert("Argentroom",isPresented:Binding(get:{studio.error != nil},set:{if !$0{studio.error=nil}})){
@@ -272,7 +279,10 @@ struct StudioView:View {
     }
     private func replaceIfNeeded(_ action:@escaping ()->Void){
         guard !studio.exporting,!studio.projectBusy else{return}
-        if studio.hasUnsavedWork{pendingReplacement=action;confirmReplacement=true}else{action()}
+        request=UUID()
+        if studio.hasUnsavedWork || (studio.activeProject.map{$0.pixelCeiling != maxPixels} ?? false){
+            pendingReplacement=action;confirmReplacement=true
+        }else{action()}
     }
     private func beginFiles(){replaceIfNeeded{request=UUID();importing=true}}
     private func beginCamera(){replaceIfNeeded{request=UUID();camera=true}}
@@ -284,13 +294,16 @@ struct StudioView:View {
     }
     private func openSelectedPhoto(_ item:PhotosPickerItem){
         let token=UUID();request=token
+        let source=studio.photoIdentity,base=studio.recipe,origin=surface
         if item.supportedContentTypes.contains(where:{$0.conforms(to:.rawImage)}) {
             if let id=item.itemIdentifier{resetComparison();studio.openPhotoRaw(id);surface = .viewer}
             else{studio.error="此相册资源包含 RAW，请从“文件”选择原始 RAW 文件以保留传感器数据。"}
             return
         }
         Task{
-            do {if let data=try await item.loadTransferable(type:Data.self),request==token {
+            do {if let data=try await item.loadTransferable(type:Data.self),request==token,
+                   studio.photoIdentity==source,studio.recipe==base,surface==origin,
+                   !studio.projectBusy,!studio.exporting,!showProjects {
                 resetComparison();studio.open(data);surface = .viewer
             }}catch{if request==token{studio.error=error.localizedDescription}}
         }
@@ -301,7 +314,9 @@ struct StudioView:View {
                 Color.black
                 if let image=(comparing ? studio.original:studio.developed ?? studio.original){
                     PhotoViewport(image:image,identity:studio.photoIdentity,
-                        accessibilityTitle:comparing ? (studio.isRaw ? "实际线性 RAW 参考":"输入照片"):"实际光谱显影预览")
+                        accessibilityTitle:comparing || studio.developed == nil ? (studio.isRaw ? "实际线性 RAW 参考":"输入照片"):
+                            (studio.hasCurrentDevelopedPreview ? "实际光谱显影预览":"上一版显影，当前参数尚未渲染"),
+                        holdReference:comparing ? nil:studio.original)
                         .clipped()
                 }else if studio.busy{
                     VStack(spacing:10){ProgressView();Text(studio.status).font(.footnote).multilineTextAlignment(.center)}
@@ -310,6 +325,16 @@ struct StudioView:View {
                     ContentUnavailableView("照片不可用",systemImage:"photo",description:Text("返回暗房库或重新选择原片。"))
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            if studio.projectBusy {
+                Label(studio.status,systemImage:"hourglass").font(.footnote).foregroundStyle(.secondary)
+                    .padding(.horizontal,12).accessibilityLabel("正在读取新原片；现有照片尚未替换")
+            }else if studio.hasPhoto && !studio.hasCurrentDevelopedPreview && !studio.busy{
+                HStack{
+                    Text("当前参数尚未完成显影").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("重新显影"){studio.schedulePreview()}.buttonStyle(.bordered)
+                }.padding(.horizontal,14)
+            }
             HStack(alignment:.center,spacing:8){
                 Button{showSourceStatus=true}label:{
                     Label(studio.isRaw ? "RAW 原片":"照片",systemImage:"info.circle").font(.subheadline)
@@ -350,7 +375,7 @@ struct StudioView:View {
                         Image(systemName:"slider.horizontal.3").font(.title3)
                     }.frame(minWidth:48,minHeight:48)
                 }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-                    .accessibilityLabel("进入显影").accessibilityIdentifier("viewer-edit").disabled(!studio.hasPhoto || studio.exporting)
+                    .accessibilityLabel("进入显影").accessibilityIdentifier("viewer-edit").disabled(!studio.hasPhoto || studio.exporting || studio.projectBusy)
             }.padding(.horizontal,16).padding(.bottom,4).background(.ultraThinMaterial)
         }
     }
@@ -419,7 +444,7 @@ struct StudioView:View {
                             Button("撤销",systemImage:"arrow.uturn.backward"){studio.undo()}.disabled(!studio.canUndo)
                             Button("重做",systemImage:"arrow.uturn.forward"){studio.redo()}.disabled(!studio.canRedo)
                         }label:{Image(systemName:"clock.arrow.circlepath").frame(minWidth:44,minHeight:44)}
-                            .accessibilityLabel("显影历史").disabled(studio.exporting)
+                            .accessibilityLabel("显影历史").disabled(studio.exporting || studio.projectBusy)
                     }
                     Menu{
                         Button{
@@ -447,8 +472,10 @@ struct StudioView:View {
                 if let image=(comparing ? studio.original:studio.developed ?? studio.original) {
                     PhotoViewport(image:image,identity:studio.photoIdentity,
                         accessibilityTitle:splitComparing && canSplitCompare ? "左侧输入参考，右侧光谱显影" :
-                            (comparing ? (studio.isRaw ? "实际线性 RAW 参考":"输入照片"):"实际光谱显影预览"),
-                        reference:splitComparing && canSplitCompare ? studio.original:nil,splitFraction:splitFraction)
+                            (comparing || studio.developed==nil ? (studio.isRaw ? "实际线性 RAW 参考":"输入照片"):
+                                (studio.hasCurrentDevelopedPreview ? "实际光谱显影预览":"上一版显影，当前参数尚未渲染")),
+                        reference:splitComparing && canSplitCompare ? studio.original:nil,splitFraction:splitFraction,
+                        holdReference:comparing ? nil:studio.original)
                         .clipped()
                 } else {
                     // The empty photo surface must remain usable at the
@@ -493,6 +520,7 @@ struct StudioView:View {
                 Text(studio.status).font(.caption.monospacedDigit()).lineLimit(expanded ? nil:3)
                 Spacer()
                 if studio.busy{ProgressView().controlSize(.small);if !studio.exportCommitting{Button("取消"){studio.cancel()}.font(.caption)}}
+                else if studio.hasPhoto && !studio.hasCurrentDevelopedPreview && !studio.projectBusy{Button("重新显影"){studio.schedulePreview()}.font(.caption)}
             }
             Text(studio.dimensions).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             if !studio.sourceReceipt.isEmpty{
@@ -567,7 +595,7 @@ struct StudioView:View {
             Button{searchingFilm=false;showLooks=true}label:{
                 Image(systemName:"bookmark").font(.system(size:19,weight:.medium)).frame(minWidth:44,minHeight:44)
             }.buttonStyle(DarkroomPressStyle()).accessibilityLabel("我的配方")
-                .accessibilityIdentifier("open-personal-looks").disabled(studio.exporting)
+                .accessibilityIdentifier("open-personal-looks").disabled(studio.exporting || studio.projectBusy)
         }
     }
     private var filmRail:some View {
@@ -602,7 +630,7 @@ struct StudioView:View {
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10).padding(.top,10)
                     .contentShape(Rectangle())
             }.buttonStyle(DarkroomPressStyle()).accessibilityAddTraits(selected ? .isSelected:[])
-                .accessibilityIdentifier("film."+stock.id).disabled(studio.exporting)
+                .accessibilityIdentifier("film."+stock.id).disabled(studio.exporting || studio.projectBusy)
             HStack(spacing:2){
                 Text(stock.iso.map{"ISO \($0)"} ?? "FILM").font(.caption2.monospaced()).foregroundStyle(.secondary)
                     .padding(.leading,10)
@@ -628,7 +656,7 @@ struct StudioView:View {
                 dockItem(2,"出片","square.and.arrow.up",iconOnly:compact)
             }.padding(4).background(.ultraThinMaterial,in:Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.12),lineWidth:0.6))
-            Button(action:beginCamera)label:{
+            Button(action:beginCamera){
                 Image(systemName:"camera.fill").font(.system(size:23,weight:.medium))
                     .frame(width:compact ? 44:54,height:compact ? 44:54)
                     .background(.ultraThinMaterial,in:Circle())
@@ -646,7 +674,7 @@ struct StudioView:View {
                 dockItem(2,"出片","square.and.arrow.up",iconOnly:true)
             }.padding(4).background(.ultraThinMaterial,in:Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.12),lineWidth:0.6))
-            Button(action:beginCamera)label:{
+            Button(action:beginCamera){
                 Image(systemName:"camera.fill").font(.system(size:21,weight:.medium)).frame(width:48,height:48)
                     .background(.ultraThinMaterial,in:Circle())
                     .overlay(Circle().strokeBorder(.white.opacity(0.15),lineWidth:0.7))
@@ -684,19 +712,19 @@ struct StudioView:View {
                     Image(systemName:"chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
                 }.frame(minHeight:52).padding(8).background(Color.white.opacity(0.035),in:RoundedRectangle(cornerRadius:9))
             }.buttonStyle(.plain).accessibilityLabel("选择胶片").accessibilityIdentifier("inspector-material").accessibilityValue(studio.currentFilm?.id ?? "")
-              .disabled(studio.exporting)
+              .disabled(studio.exporting || studio.projectBusy)
             HStack(spacing:6){
                 Button{showContactSheet=true}label:{Label("试片",systemImage:"square.grid.2x2").font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:42)}
                     .buttonStyle(.bordered).accessibilityLabel("胶片试片").accessibilityIdentifier("open-contact-sheet")
                     .disabled(!studio.canBuildContactSheet)
                 Button{showLooks=true}label:{Label("配方",systemImage:"bookmark").font(.caption.weight(.medium)).frame(maxWidth:.infinity,minHeight:42)}
                     .buttonStyle(.bordered).accessibilityLabel("个人预设").accessibilityIdentifier("open-personal-looks")
-                    .disabled(studio.exporting)
+                    .disabled(studio.exporting || studio.projectBusy)
             }
         }
     }
     private var inspector:some View {
-        VStack(alignment:.leading,spacing:13){histogramPanel;cropPanel;tonePanel;framePanel;exportPanel}.disabled(studio.exporting)
+        VStack(alignment:.leading,spacing:13){histogramPanel;cropPanel;tonePanel;framePanel;exportPanel}.disabled(studio.exporting || studio.projectBusy)
     }
     @ViewBuilder private var histogramPanel:some View{
         if let histogram=studio.displayHistogram{
@@ -821,7 +849,7 @@ struct StudioView:View {
                 Toggle("自动测光",isOn:$studio.recipe.autoExposure)
                 Button("重置调整（保留胶片与相纸）"){studio.resetAdjustments()}.font(.caption).buttonStyle(.bordered)
                 histogramPanel
-            }.padding(.vertical,8).disabled(studio.exporting)
+            }.padding(.vertical,8).disabled(studio.exporting || studio.projectBusy)
         case .composition:
             VStack(spacing:12){cropPanel;framePanel}
         case .development:
@@ -830,12 +858,12 @@ struct StudioView:View {
                 developmentControls
                 halationControls
                 Toggle("胶片颗粒",isOn:$studio.recipe.grain).tint(accent)
-            }.padding(.vertical,8).disabled(studio.exporting)
+            }.padding(.vertical,8).disabled(studio.exporting || studio.projectBusy)
         case .process:
             VStack(alignment:.leading,spacing:14){
                 Text("印放与扫描").font(.headline)
                 outputProcessControls
-            }.padding(.vertical,8).disabled(studio.exporting)
+            }.padding(.vertical,8).disabled(studio.exporting || studio.projectBusy)
         case .color:
             VStack(alignment:.leading,spacing:12){
                 if studio.isRaw {rawInputPanel}
@@ -843,7 +871,7 @@ struct StudioView:View {
                 creativeGradePanel
                 NativeCurveInspector(studio:studio,accent:accent)
                 histogramPanel
-            }.disabled(studio.exporting)
+            }.disabled(studio.exporting || studio.projectBusy)
         }
     }
     @ViewBuilder private var outputProcessControls:some View{
@@ -927,7 +955,7 @@ struct StudioView:View {
             Toggle("胶片颗粒",isOn:$studio.recipe.grain)
             Button("重置调整（保留胶片与相纸）"){studio.resetAdjustments()}
                 .font(.caption).buttonStyle(.bordered)
-        }.padding(.vertical,9).disabled(studio.exporting)
+        }.padding(.vertical,9).disabled(studio.exporting || studio.projectBusy)
     }
     private var creativeWhiteBalancePanel:some View {
         NativeInspectorDisclosure(title:"创意白平衡",icon:"thermometer.sun",status:!studio.supportsCreativeWhiteBalance ? "休眠":(studio.recipe.resolvedCreativeWB.neutral ? "中性":"已调整"),
@@ -1046,7 +1074,7 @@ struct StudioView:View {
                     .frame(maxWidth:.infinity,minHeight:36)
             }.buttonStyle(.borderedProminent).disabled(!studio.canExport)
         }.padding(.vertical,9)
-            .disabled(studio.exporting)
+            .disabled(studio.exporting || studio.projectBusy)
     }
     private func dial(_ title:String,value:Binding<Double>,range:ClosedRange<Double>,suffix:String,
                       signed:Bool=true,precision:Int=2)->some View{

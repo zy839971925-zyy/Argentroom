@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
+import CryptoKit
 import UIKit
 import PhotosUI
 import Foundation
@@ -12,17 +13,20 @@ import Foundation
         FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first?
             .appendingPathComponent("Argentroom/ProjectPreviews",isDirectory:true)
     }
-    private static func key(_ p:StudioProject)->String {
-        p.id.uuidString+"-"+p.sourceHash+"-"+String(p.modified.timeIntervalSinceReferenceDate.bitPattern,radix:16)+".jpg"
+    private static func key(_ p:StudioProject)->String? {
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+        guard let recipe=try? encoder.encode(p.recipe) else{return nil}
+        let digest=SHA256.hash(data:recipe).map{String(format:"%02x",$0)}.joined()
+        return p.id.uuidString+"-"+p.sourceHash+"-"+String(p.modified.timeIntervalSinceReferenceDate.bitPattern,radix:16)+"-"+digest+".jpg"
     }
     static func load(_ p:StudioProject)->UIImage? {
-        guard let u=root()?.appendingPathComponent(key(p)),
+        guard let name=key(p),let u=root()?.appendingPathComponent(name),
               let v=try? u.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
               v.isRegularFile==true,v.isSymbolicLink != true,let size=v.fileSize,size>0,size<=1_048_576 else{return nil}
         return UIImage(contentsOfFile:u.path)
     }
     static func save(_ image:UIImage,for project:StudioProject) {
-        guard let root=root(),image.size.width>0,image.size.height>0 else{return}
+        guard let root=root(),let name=key(project),image.size.width>0,image.size.height>0 else{return}
         let scale=min(1,320/max(image.size.width,image.size.height))
         let size=CGSize(width:max(1,image.size.width*scale),height:max(1,image.size.height*scale))
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
@@ -33,7 +37,7 @@ import Foundation
         guard let jpeg=thumb.jpegData(compressionQuality:0.82),jpeg.count<=1_048_576 else{return}
         do {
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
-            let url=root.appendingPathComponent(key(project))
+            let url=root.appendingPathComponent(name)
             try jpeg.write(to:url,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
             // Only app-owned cache siblings of this exact UUID. The actual
             // immutable RAW/project store is separate and never touched.
@@ -69,8 +73,9 @@ struct StudioLibraryHome: View {
     let resume:()->Void
     let sample:()->Void
     let manage:()->Void
-    @State private var query=""
-    @State private var section=0
+    @Binding var query:String
+    @Binding var section:Int
+    @Binding var returnAnchor:String?
     @Environment(\.dynamicTypeSize) private var dynamicType
     private let accent=Color(red:0.96,green:0.71,blue:0.39)
     private var projects:[StudioProject]{
@@ -83,6 +88,7 @@ struct StudioLibraryHome: View {
     }
     private var columns:[GridItem]{[GridItem(.adaptive(minimum:dynamicType.isAccessibilitySize ? 186:128),spacing:10,alignment:.top)]}
     var body:some View {
+        ScrollViewReader { reader in
         ScrollView {
             VStack(alignment:.leading,spacing:20){
                 ViewThatFits(in:.horizontal){
@@ -109,7 +115,7 @@ struct StudioLibraryHome: View {
                             }
                             Spacer();Image(systemName:"chevron.right").foregroundStyle(.secondary)
                         }.padding(10).background(.thinMaterial,in:RoundedRectangle(cornerRadius:12))
-                    }.buttonStyle(.plain).accessibilityIdentifier("library-resume")
+                    }.buttonStyle(.plain).disabled(studio.projectBusy || studio.exporting).accessibilityIdentifier("library-resume")
                 }
                 HStack(spacing:10){
                     PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current){
@@ -134,9 +140,10 @@ struct StudioLibraryHome: View {
                     Text("暗房工程").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     LazyVGrid(columns:columns,alignment:.leading,spacing:16){
                         ForEach(projects){p in
-                            Button{openProject(p)}label:{StudioProjectTile(project:p)}
+                            Button{returnAnchor="project:"+p.id.uuidString;openProject(p)}label:{StudioProjectTile(project:p)}
                                 .buttonStyle(.plain).disabled(studio.projectBusy || studio.exporting)
                                 .accessibilityIdentifier("library-project."+p.id.uuidString)
+                                .id("project:"+p.id.uuidString)
                         }
                     }
                 }
@@ -144,7 +151,7 @@ struct StudioLibraryHome: View {
                     Text("相机原片").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     LazyVGrid(columns:columns,alignment:.leading,spacing:16){
                         ForEach(originals){p in
-                            Button{openOriginal(p)}label:{
+                            Button{returnAnchor="original:"+p.id.uuidString;openOriginal(p)}label:{
                                 VStack(alignment:.leading,spacing:7){
                                     ZStack(alignment:.bottomLeading){
                                         Rectangle().fill(Color.white.opacity(0.055)).aspectRatio(1,contentMode:.fit)
@@ -152,11 +159,14 @@ struct StudioLibraryHome: View {
                                         Text(p.container.title).font(.caption.weight(.semibold)).padding(6)
                                             .background(.black.opacity(0.75),in:RoundedRectangle(cornerRadius:5)).padding(6)
                                     }.clipShape(RoundedRectangle(cornerRadius:9))
-                                    Text(p.modified,style:.date).font(.subheadline.weight(.medium))
+                                    Text(p.url.lastPathComponent).font(.subheadline.weight(.medium)).lineLimit(2)
+                                    Text(p.modified,style:.date).font(.caption).foregroundStyle(.secondary)
                                     Text(p.canOpen ? "原始文件 · 待打开":"文件待核实").font(.caption).foregroundStyle(.secondary)
                                 }
                             }.buttonStyle(.plain).disabled(!p.canOpen || studio.projectBusy || studio.exporting)
+                             .accessibilityLabel(p.url.lastPathComponent+" · "+p.container.title+" · "+(p.canOpen ? "原始文件":"待核实"))
                              .accessibilityIdentifier("library-original."+p.id.uuidString)
+                             .id("original:"+p.id.uuidString)
                         }
                     }
                 }
@@ -189,7 +199,13 @@ struct StudioLibraryHome: View {
                  .accessibilityLabel("拍摄").disabled(studio.exporting || !UIImagePickerController.isSourceTypeAvailable(.camera))
             }.padding(.horizontal,20).padding(.bottom,4)
             .background(.ultraThinMaterial)
-        }.task{await studio.refreshProjects();await studio.refreshCameraOriginals()}
+        }.task{
+            await studio.refreshProjects();await studio.refreshCameraOriginals()
+            // The saved selection is the actual stable source ID, not its
+            // old row index. Return to it under the preserved search/filter.
+            if let anchor=returnAnchor{reader.scrollTo(anchor,anchor:.center)}
+        }
+        }
     }
 }
 

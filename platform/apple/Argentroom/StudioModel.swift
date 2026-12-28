@@ -96,7 +96,8 @@ final class StudioModel: ObservableObject {
     private var exportTask: Task<Void,Never>?
     private var renderedPreviewIdentity:UUID?
     private var renderedPreviewRecipe:Recipe?
-    var canExport:Bool{proxy != nil && !exporting && !importingRaw && !projectBusy}
+    var hasCurrentDevelopedPreview:Bool{developed != nil && renderedPreviewIdentity==photoIdentity && renderedPreviewRecipe==recipe}
+    var canExport:Bool{proxy != nil && !exporting && !importingRaw && !projectBusy && hasCurrentDevelopedPreview}
     var hasPhoto:Bool{proxy != nil}
     var currentSourceTitle:String {activeProject?.name ?? sourceName}
     var hasUnsavedWork:Bool {canSaveProject && (activeProject == nil || activeProject?.recipe != recipe)}
@@ -321,7 +322,8 @@ final class StudioModel: ObservableObject {
             photoIdentity=token;activeProject=nil;sourceName=entry.url.lastPathComponent
             sourceData=data;rawDocument=raw;rawProxy=linear;rawProxyBalance=linear==nil ? nil:.standard
             rawProxyShape=nil;jpegProxyShape=nil;jpegProxyDiscarded=false;sample=nil;proxy=raster;isRaw=raw != nil
-            clearSourceCalibration();clearHistory()
+            resetNewPhotoRecipe()
+            renderedPreviewIdentity=nil;renderedPreviewRecipe=nil
             original=raster.image.map{UIImage(cgImage:$0)};uncroppedReference=original;referenceRotation=0;developed=nil;displayHistogram=nil
             if let doc=raw,let linear{
                 dimensions="RAW 代理 \(raster.width) × \(raster.height) · 线性 ProPhoto"
@@ -524,46 +526,66 @@ final class StudioModel: ObservableObject {
         next.digitalBlueCompensation=recipe.resolvedRoute == .digitalIntermediate && recipe.digitalBlueCompensation != nil ? false:recipe.digitalBlueCompensation
         recipe=next
     }
+    // A source replacement has one owner. Keep the original and its
+    // working recipe until a new, independently decoded proxy can be
+    // installed. Cancellation invalidates the generation but the import
+    // task retains the busy lock until its I/O/decoder has actually ended.
+    private func beginPhotoReplacement(_ message:String)->UUID{
+        loadTask?.cancel();previewTask?.cancel()
+        let token=UUID();revision=token;projectBusy=true;importingRaw=true
+        status=message;busy=true
+        return token
+    }
+    private func endPhotoReplacement(_ token:UUID){
+        projectBusy=false
+        if revision==token{importingRaw=false}
+    }
+    private func resetNewPhotoRecipe(){
+        // Only invoked after a different photo has really decoded. Existing
+        // projects restore their saved recipe separately. A discard choice
+        // must not leak exposure, paper, crop or RAW WB into an unrelated source.
+        suppressRecipePreview=true;historyRestoring=true
+        recipe=Recipe()
+        suppressRecipePreview=false;historyRestoring=false
+        clearSourceCalibration();clearHistory()
+    }
+    private func installSDR(_ data:Data,raster:Raster,name:String,token:UUID){
+        photoIdentity=token;activeProject=nil;sourceName=name
+        sourceData=data;rawDocument=nil;rawProxy=nil;rawProxyBalance=nil;rawProxyShape=nil
+        isRaw=false;sourceReceipt="";sample=nil;proxy=raster;developed=nil;displayHistogram=nil
+        renderedPreviewIdentity=nil;renderedPreviewRecipe=nil
+        resetNewPhotoRecipe()
+        original=raster.image.map{UIImage(cgImage:$0)};uncroppedReference=original;referenceRotation=0
+        dimensions="预览 \(raster.width) × \(raster.height) · SDR"
+        importingRaw=false;schedulePreview()
+    }
     func open(_ data:Data,name:String="相册照片") {
         guard !exporting,!projectBusy else{return}
         guard !Raster.isRawData(data) else{
             error="此资源包含 RAW。请使用文件导入保留原始文件，不能经系统 SDR 解码代替。";return
         }
-        loadTask?.cancel();previewTask?.cancel();importingRaw=false
-        let token=UUID();revision=token;photoIdentity=token
-        status="正在读取 · 系统色彩解码";busy=true
-        activeProject=nil;sourceName=name;clearSourceCalibration()
-        sourceData=nil;rawDocument=nil;rawProxy=nil;rawProxyBalance=nil;rawProxyShape=nil;isRaw=false;sourceReceipt="";sample=nil;proxy=nil;original=nil;developed=nil;displayHistogram=nil
+        let token=beginPhotoReplacement("正在读取 · 系统色彩解码")
         loadTask=Task {
-            do {
-                let r=try await cancellableWork{
-                    try Raster.decode(data,pixelCeiling:2_000_000,edgeCeiling:1400)
-                }
-                try Task.checkCancellation()
+            defer{endPhotoReplacement(token)}
+            do{
+                let raster=try await cancellableWork{try Raster.decode(data,pixelCeiling:2_000_000,edgeCeiling:1400)}
+                try Task.checkCancellation();guard revision==token else{return}
+                installSDR(data,raster:raster,name:name,token:token)
+            }catch is CancellationError{}catch{
                 guard revision==token else{return}
-                sourceData=data;proxy=r;clearHistory()
-                if let cg=r.image{original=UIImage(cgImage:cg);uncroppedReference=original;referenceRotation=0}
-                dimensions="预览 \(r.width) × \(r.height) · SDR"
-                schedulePreview()
-            } catch is CancellationError {} catch {
-                guard revision==token else{return}
-                busy=false;status="读取失败";self.error=error.localizedDescription
+                busy=false;status="读取失败，原工作未被替换";self.error=error.localizedDescription
             }
         }
     }
     func openFile(_ url:URL) {
         guard !exporting,!projectBusy else{return}
         if url.pathExtension.lowercased()=="argentroom"{openCameraProject(url);return}
-        // The system document URL's access is acquired before leaving
-        // its picker callback, not delayed until the background task.
+        // Begin the provider's scope synchronously; do not keep it open
+        // during the later render. The original working source stays alive.
         let access=ProviderFileRead(url)
-        loadTask?.cancel();previewTask?.cancel();importingRaw=false
-        let token=UUID();revision=token;photoIdentity=token
-        status="验证原始文件";busy=true
-        activeProject=nil;sourceName=url.lastPathComponent
-        sourceData=nil;rawDocument=nil;rawProxy=nil;rawProxyBalance=nil;rawProxyShape=nil;isRaw=false;sourceReceipt="";sample=nil;proxy=nil;original=nil;developed=nil;displayHistogram=nil
+        let token=beginPhotoReplacement("验证原始文件")
         loadTask=Task{
-            defer{access.close()}
+            defer{access.close();endPhotoReplacement(token)}
             do {
                 if RawDocument.isRaw(url) {
                     guard let renderer else{throw StudioError.missingAssets}
@@ -573,21 +595,23 @@ final class StudioModel: ObservableObject {
                     }
                     try await publishRaw(document,renderer:renderer,token:token)
                 }else{
-                    let data=try await cancellableWork{
-                        defer{access.close()}
-                        return try access.coordinated{source in
+                    let pair=try await cancellableWork{() throws -> (Data,Raster) in
+                        let data=try access.coordinated{source in
                             let values=try source.resourceValues(forKeys:[.fileSizeKey])
                             guard (values.fileSize ?? Int.max)<=512*1024*1024 else{throw StudioError.invalidImage}
                             try Task.checkCancellation()
                             return try Data(contentsOf:source)
                         }
+                        access.close()
+                        guard !Raster.isRawData(data) else{throw StudioError.invalidImage}
+                        return (data,try Raster.decode(data,pixelCeiling:2_000_000,edgeCeiling:1400))
                     }
                     try Task.checkCancellation();guard token==revision else{return}
-                    open(data,name:url.lastPathComponent)
+                    installSDR(pair.0,raster:pair.1,name:url.lastPathComponent,token:token)
                 }
             }catch is CancellationError{}catch{
                 guard token==revision else{return}
-                busy=false;status="读取失败";self.error=error.localizedDescription
+                busy=false;status="读取失败，原工作未被替换";self.error=error.localizedDescription
             }
         }
     }
@@ -599,7 +623,9 @@ final class StudioModel: ObservableObject {
         importingRaw=false;projectBusy=true;busy=true;status="核对 Android 工程 · 原片与完整配方"
         let store=projectStore
         loadTask=Task{
-            defer{access.close();if revision==token{projectBusy=false}}
+            // Cancel invalidates revision even while this task still owns the lock.
+            var ownsImportLock=true
+            defer{access.close();if ownsImportLock{projectBusy=false}}
             do{
                 let imported=try await cancellableWork{
                     defer{access.close()}
@@ -615,8 +641,16 @@ final class StudioModel: ObservableObject {
                 }
                 // Durable record exists before opening. Reopening uses the
                 // same tested source-identity and preview pipeline as native projects.
-                guard revision==token else{return}
-                projectBusy=false;loadTask=nil
+                guard revision==token else{
+                    // The user's cancel may have happened after the imported
+                    // project was durably saved. Do not replace their current
+                    // photo; name the preserved project and refresh its shelf.
+                    ownsImportLock=false;projectBusy=false;loadTask=nil
+                    await refreshProjects()
+                    projectError="导入已停止；保存完成的工程保留在暗房库。"
+                    return
+                }
+                ownsImportLock=false;projectBusy=false;loadTask=nil
                 if await openProject(project.id){
                     await refreshProjects()
                 }else{
@@ -642,31 +676,28 @@ final class StudioModel: ObservableObject {
         let linear=try await renderer.decodeRaw(document,preview:true,pixelCeiling:2_000_000)
         let ref=try await renderer.reference(linear)
         try Task.checkCancellation();guard token==revision else{return}
+        photoIdentity=token;sourceData=nil;sample=nil
         rawDocument=document;rawProxy=linear;rawProxyBalance = .standard;rawProxyShape=nil;proxy=ref;isRaw=true;sourceName=document.name;activeProject=nil
-        clearSourceCalibration();clearHistory()
-        if let cg=ref.image{original=UIImage(cgImage:cg);uncroppedReference=original;referenceRotation=0}
+        developed=nil;displayHistogram=nil;renderedPreviewIdentity=nil;renderedPreviewRecipe=nil
+        resetNewPhotoRecipe()
+        original=ref.image.map{UIImage(cgImage:$0)};uncroppedReference=original;referenceRotation=0
         dimensions="RAW 代理 \(ref.width) × \(ref.height) · 线性 ProPhoto"
         sourceReceipt=rawReceipt(name:document.name,sha:document.sha256,info:linear.info)
-        schedulePreview()
+        importingRaw=false;schedulePreview()
     }
 
     func openPhotoRaw(_ identifier:String) {
         guard !exporting,!projectBusy,let renderer else{return}
-        loadTask?.cancel();previewTask?.cancel();importingRaw=false
-        let token=UUID();revision=token;photoIdentity=token
-        // Keep the previous photo until explicit PhotoKit authorization and
-        // an actual RAW resource copy complete. A denial doesn't lose edits.
-        importingRaw=true;busy=true;status="读取所选相册原始 RAW 资源"
+        let token=beginPhotoReplacement("读取所选相册原始 RAW 资源")
         loadTask=Task{
+            defer{endPhotoReplacement(token)}
             do{
                 let document=try await PhotoLibraryRaw.copySelectedAsset(identifier)
                 try Task.checkCancellation();guard token==revision else{return}
-                importingRaw=false
-                sourceData=nil;rawDocument=nil;rawProxy=nil;rawProxyBalance=nil;rawProxyShape=nil;isRaw=false;sourceReceipt="";sample=nil;proxy=nil;original=nil;developed=nil;displayHistogram=nil
                 try await publishRaw(document,renderer:renderer,token:token)
-            }catch is CancellationError {}catch{
+            }catch is CancellationError{}catch{
                 guard token==revision else{return}
-                importingRaw=false;busy=false;status="未能读取 RAW 原始资源";self.error=error.localizedDescription
+                busy=false;status="未能读取 RAW 原始资源，原工作未被替换";self.error=error.localizedDescription
             }
         }
     }
@@ -675,7 +706,8 @@ final class StudioModel: ObservableObject {
         guard !projectBusy else{return}
         loadTask?.cancel();previewTask?.cancel();importingRaw=false;revision=UUID();photoIdentity=revision
         activeProject=nil;sourceName="色彩测试图"
-        clearSourceCalibration();clearHistory()
+        resetNewPhotoRecipe()
+        renderedPreviewIdentity=nil;renderedPreviewRecipe=nil
         let r=Raster.sampleChart()
         sourceData=nil;rawDocument=nil;rawProxy=nil;rawProxyBalance=nil;rawProxyShape=nil;isRaw=false;sourceReceipt="";sample=r;proxy=r;developed=nil;displayHistogram=nil
         if let cg=r.image{original=UIImage(cgImage:cg);uncroppedReference=original;referenceRotation=0}
