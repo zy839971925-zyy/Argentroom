@@ -138,9 +138,17 @@ internal class MaskTripleBoxStream(
     val complete: Boolean get() = vertical[2].outputRows == height
 
     fun outputAt(row: Int, x: Int): Float {
-        require(row in 0 until height && x in 0 until width)
-        val slot = row % scratch.delayRows
-        return scratch.outputDelay[slot * width + x]
+        require(x in 0 until width)
+        return scratch.outputDelay[outputOffset(row) + x]
+    }
+
+    /** Delay ring holding the emitted rows; index it from [outputOffset]. */
+    val output: FloatArray get() = scratch.outputDelay
+
+    /** Start of [row] inside [output]. Row loops resolve this once instead of a modulo per pixel. */
+    fun outputOffset(row: Int): Int {
+        require(row in 0 until height)
+        return (row % scratch.delayRows) * width
     }
 
     private fun cascadeFromFirst(input: FloatArray): Int {
@@ -173,13 +181,14 @@ internal class MaskTripleBoxStream(
 
     private fun boxHorizontal(source: FloatArray, destination: FloatArray) {
         val norm = 1f / (2 * radius + 1)
+        val last = width - 1
         var sum = 0f
-        for (k in -radius..radius) sum += source[k.coerceIn(0, width - 1)]
+        for (k in -radius..radius) sum += source[k.coerceIn(0, last)]
         destination[0] = sum * norm
         var x = 1
         while (x < width) {
-            sum += source[(x + radius).coerceIn(0, width - 1)] -
-                source[(x - radius - 1).coerceIn(0, width - 1)]
+            // One-sided clamps: x + radius is never negative and x - radius - 1 never passes the end.
+            sum += source[minOf(x + radius, last)] - source[maxOf(x - radius - 1, 0)]
             destination[x] = sum * norm
             x++
         }
@@ -222,12 +231,20 @@ private class VerticalBoxStream(
         }
         if (logical == radius) {
             storeActual(logical, input)
+            // Walk the ring row by row (it is stored that way). Every column still adds its samples
+            // top to bottom, so each sum sees the legacy order of operations.
+            sums.fill(0f, 0, width)
+            for (k in -radius..radius) {
+                val offset = rowOffset(k.coerceIn(0, height - 1))
+                var x = 0
+                while (x < width) {
+                    sums[x] += ring[offset + x]
+                    x++
+                }
+            }
             var x = 0
             while (x < width) {
-                var sum = 0f
-                for (k in -radius..radius) sum += sourceAt(k.coerceIn(0, height - 1), x)
-                sums[x] = sum
-                out[x] = sum * norm
+                out[x] = sums[x] * norm
                 x++
             }
             outputRows = 1
@@ -235,11 +252,11 @@ private class VerticalBoxStream(
         }
 
         val y = logical - radius
-        val subtractRow = (y - radius - 1).coerceAtLeast(0)
+        val subtractOffset = rowOffset((y - radius - 1).coerceAtLeast(0))
         var x = 0
         while (x < width) {
             // Parentheses pin the legacy `sum += add - subtract` accumulation order.
-            val sum = sums[x] + (input[x] - sourceAt(subtractRow, x))
+            val sum = sums[x] + (input[x] - ring[subtractOffset + x])
             sums[x] = sum
             out[x] = sum * norm
             x++
@@ -251,8 +268,8 @@ private class VerticalBoxStream(
 
     private fun storeActual(logical: Int, input: FloatArray) {
         if (logical >= height) return // virtual rows are the already-retained last image row
-        input.copyInto(ring, (logical % ringRows) * width, 0, width)
+        input.copyInto(ring, rowOffset(logical), 0, width)
     }
 
-    private fun sourceAt(row: Int, x: Int): Float = ring[(row % ringRows) * width + x]
+    private fun rowOffset(row: Int): Int = (row % ringRows) * width
 }

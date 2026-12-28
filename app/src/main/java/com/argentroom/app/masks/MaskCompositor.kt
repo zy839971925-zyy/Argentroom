@@ -266,6 +266,9 @@ object MaskCompositor {
         val levels: Boolean,
         val blackPoint: Float,
         val inverseSpan: Float,
+        val contrastGamma: Double,
+        val hueCos: Float,
+        val hueSin: Float,
         val clarityRadius: Int,
         val textureRadius: Int,
         val sharpRadius: Int,
@@ -326,6 +329,7 @@ object MaskCompositor {
         val blackPoint = -(d.blacks / 100f) * 0.25f
         val whitePoint = 1f - (d.whites / 100f) * 0.25f
         val radii = intArrayOf(clarity, texture, sharp, region).filter { it > 0 }.distinct().sorted().toIntArray()
+        val hue = Oklab.hueRadians(d.hue)
         return PreparedAdjustment(
             adjustment = adjustment,
             whiteBalance = if (d.temp != 0f || d.tint != 0f) LocalWhiteBalance.matrix(cs, d.temp, d.tint) else null,
@@ -334,6 +338,9 @@ object MaskCompositor {
             levels = levels,
             blackPoint = blackPoint,
             inverseSpan = if (levels) 1f / (whitePoint - blackPoint) else 1f,
+            contrastGamma = ContrastCurve.gamma(d.contrast).toDouble(),
+            hueCos = kotlin.math.cos(hue),
+            hueSin = kotlin.math.sin(hue),
             clarityRadius = clarity,
             textureRadius = texture,
             sharpRadius = sharp,
@@ -367,7 +374,7 @@ object MaskCompositor {
         var nextOutput = 0
         var sourceY = 0
         while (sourceY < h) {
-            fillLumaRow(f, w, sourceY, scratch.sourceLuma)
+            fillLumaRow(f, w, sourceY, scratch.pixels, scratch.sourceLuma)
             cancellation.checkpoint(MaskCancellationPoint.LUMA)
             var maxEmitted = -1
             for (stream in run.streams) {
@@ -417,11 +424,13 @@ object MaskCompositor {
         check(nextOutput == h && run.streams.all { it.complete }) { "mask blur did not emit the full image" }
     }
 
-    private fun fillLumaRow(f: FloatBuffer, w: Int, y: Int, out: FloatArray) {
+    private fun fillLumaRow(f: FloatBuffer, w: Int, y: Int, pixels: FloatArray, out: FloatArray) {
+        f.position(y * w * 3)
+        f.get(pixels, 0, w * 3)
         var x = 0
-        var k = y * w * 3
+        var k = 0
         while (x < w) {
-            out[x] = 0.2126f * f.get(k) + 0.7152f * f.get(k + 1) + 0.0722f * f.get(k + 2)
+            out[x] = 0.2126f * pixels[k] + 0.7152f * pixels[k + 1] + 0.0722f * pixels[k + 2]
             x++
             k += 3
         }
@@ -443,6 +452,24 @@ object MaskCompositor {
         val d = adj.delta
         MaskRaster.rasterizeRow(adj.mask, w, h, y, scratch.alpha)
         cancellation.checkpoint(MaskCancellationPoint.RASTER)
+
+        // Only the covered span is read, graded and written back. A local mask usually leaves most
+        // rows, and most of each remaining row, untouched.
+        val alpha = scratch.alpha
+        var from = 0
+        while (from < w && !(alpha[from] > 0f)) from++
+        if (from == w) {
+            cancellation.checkpoint(MaskCancellationPoint.COMPOSE)
+            return
+        }
+        var until = w
+        while (!(alpha[until - 1] > 0f)) until--
+        val base = (y * w + from) * 3
+        val count = (until - from) * 3
+        val pixels = scratch.pixels
+        f.position(base)
+        f.get(pixels, 0, count)
+
         val lumRange = adj.mask.luminanceRange?.takeIf { it.isActive }
         val colorRange = adj.mask.colorRange?.takeIf { it.isActive }
         val clarityK = d.clarity / 100f * 1.2f
@@ -454,16 +481,25 @@ object MaskCompositor {
         val texture = run.stream(item.textureRadius)
         val sharp = run.stream(item.sharpRadius)
         val region = run.stream(item.regionRadius)
+        val clarityAt = clarity?.outputOffset(y) ?: 0
+        val textureAt = texture?.outputOffset(y) ?: 0
+        val sharpAt = sharp?.outputOffset(y) ?: 0
+        val regionAt = region?.outputOffset(y) ?: 0
+        val clarityRows = clarity?.output
+        val textureRows = texture?.output
+        val sharpRows = sharp?.output
+        val regionRows = region?.output
+        val hasSpatial = d.hasSpatial
         val rgb = scratch.rgb
 
-        var x = 0
-        var k = y * w * 3
-        while (x < w) {
-            var a = scratch.alpha[x]
+        var x = from
+        var k = 0
+        while (x < until) {
+            var a = alpha[x]
             if (a > 0f) {
-                val or = f.get(k)
-                val og = f.get(k + 1)
-                val ob = f.get(k + 2)
+                val or = pixels[k]
+                val og = pixels[k + 1]
+                val ob = pixels[k + 2]
                 val lp = 0.2126f * or + 0.7152f * og + 0.0722f * ob
                 if (lumRange != null) a *= lumRange.gate(lp)
                 if (a > 0f && colorRange != null) a *= colorRange.gate(or, og, ob)
@@ -481,36 +517,36 @@ object MaskCompositor {
                         rgb[2] = wbM[6] * r + wbM[7] * g + wbM[8] * b
                     }
                     if (item.saturation != 0f) Oklab.scaleChromaLinear(rgb, item.saturation, 0f)
-                    if (d.hue != 0f) Oklab.rotateHueLinear(rgb, d.hue)
+                    if (d.hue != 0f) Oklab.rotateHueLinear(rgb, item.hueCos, item.hueSin)
                     var er = OutputCctf.encode(cs, rgb[0], cctfEncoded)
                     var eg = OutputCctf.encode(cs, rgb[1], cctfEncoded)
                     var eb = OutputCctf.encode(cs, rgb[2], cctfEncoded)
                     if (d.contrast != 0f) {
-                        er = ContrastCurve.curveAt(er, d.contrast)
-                        eg = ContrastCurve.curveAt(eg, d.contrast)
-                        eb = ContrastCurve.curveAt(eb, d.contrast)
+                        er = ContrastCurve.curveAtGamma(er, item.contrastGamma)
+                        eg = ContrastCurve.curveAtGamma(eg, item.contrastGamma)
+                        eb = ContrastCurve.curveAtGamma(eb, item.contrastGamma)
                     }
                     if (item.levels) {
                         er = ((er - item.blackPoint) * item.inverseSpan).coerceIn(0f, 1f)
                         eg = ((eg - item.blackPoint) * item.inverseSpan).coerceIn(0f, 1f)
                         eb = ((eb - item.blackPoint) * item.inverseSpan).coerceIn(0f, 1f)
                     }
-                    if (d.hasSpatial) {
+                    if (hasSpatial) {
                         var dL = 0f
                         if (d.clarity != 0f) {
-                            val blurred = clarity?.outputAt(y, x) ?: lp
+                            val blurred = if (clarityRows != null) clarityRows[clarityAt + x] else lp
                             dL += clarityK * (lp - blurred) * MaskSpatial.midtoneWeight(lp)
                         }
                         if (d.texture != 0f) {
-                            val blurred = texture?.outputAt(y, x) ?: lp
+                            val blurred = if (textureRows != null) textureRows[textureAt + x] else lp
                             dL += textureK * (lp - blurred)
                         }
                         if (d.sharpness != 0f) {
-                            val blurred = sharp?.outputAt(y, x) ?: lp
+                            val blurred = if (sharpRows != null) sharpRows[sharpAt + x] else lp
                             dL += sharpK * (lp - blurred)
                         }
                         if (d.highlights != 0f || d.shadows != 0f) {
-                            val blurred = region?.outputAt(y, x) ?: lp
+                            val blurred = if (regionRows != null) regionRows[regionAt + x] else lp
                             if (highK != 0f) dL += highK * smoothstep((blurred - 0.5f) / 0.5f)
                             if (shadK != 0f) dL += shadK * smoothstep((0.5f - blurred) / 0.5f)
                         }
@@ -521,14 +557,16 @@ object MaskCompositor {
                             eb = (eb * ratio).coerceIn(0f, 1f)
                         }
                     }
-                    f.put(k, or + a * (er - or))
-                    f.put(k + 1, og + a * (eg - og))
-                    f.put(k + 2, ob + a * (eb - ob))
+                    pixels[k] = or + a * (er - or)
+                    pixels[k + 1] = og + a * (eg - og)
+                    pixels[k + 2] = ob + a * (eb - ob)
                 }
             }
             x++
             k += 3
         }
+        f.position(base)
+        f.put(pixels, 0, count)
         cancellation.checkpoint(MaskCancellationPoint.COMPOSE)
     }
 

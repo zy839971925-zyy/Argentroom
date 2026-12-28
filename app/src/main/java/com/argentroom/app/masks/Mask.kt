@@ -210,6 +210,11 @@ data class ColorRange(
     val feather: Float = 0.1f,
     val invert: Boolean = false,
 ) {
+    // The target is immutable, so its chroma is resolved once instead of once per pixel.
+    private val targetY = 0.2126f * targetR + 0.7152f * targetG + 0.0722f * targetB
+    private val targetCr = targetR - targetY
+    private val targetCb = targetB - targetY
+
     /** A color range always refines coverage when present (the UI toggle adds/removes it). */
     val isActive: Boolean get() = true
 
@@ -217,9 +222,7 @@ data class ColorRange(
     fun gate(r: Float, g: Float, b: Float): Float {
         val py = 0.2126f * r + 0.7152f * g + 0.0722f * b      // pixel chroma (Cr,Cb), luma removed
         val pcr = r - py; val pcb = b - py
-        val ty = 0.2126f * targetR + 0.7152f * targetG + 0.0722f * targetB
-        val tcr = targetR - ty; val tcb = targetB - ty
-        val d = kotlin.math.hypot(pcr - tcr, pcb - tcb)
+        val d = kotlin.math.hypot(pcr - targetCr, pcb - targetCb)
         val f = feather.coerceAtLeast(1e-3f)
         val g2 = smoothstep((tolerance + f - d) / f)          // 1 when d ≤ tolerance, → 0 at d ≥ tolerance+f
         return if (invert) 1f - g2 else g2

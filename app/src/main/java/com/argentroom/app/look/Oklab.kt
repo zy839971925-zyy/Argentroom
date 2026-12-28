@@ -59,6 +59,15 @@ object Oklab {
      * 0° is a no-op (within float round-trip).
      */
     fun rotateHueLinear(rgb: FloatArray, degrees: Float) {
+        val rad = hueRadians(degrees)
+        rotateHueLinear(rgb, kotlin.math.cos(rad), kotlin.math.sin(rad))
+    }
+
+    /** The exact Float angle [rotateHueLinear] rotates by; pixel loops resolve its cos/sin once. */
+    internal fun hueRadians(degrees: Float): Float = degrees * (Math.PI.toFloat() / 180f)
+
+    /** [rotateHueLinear] with the rotation's cosine [cs] and sine [sn] already resolved. */
+    internal fun rotateHueLinear(rgb: FloatArray, cs: Float, sn: Float) {
         val rl = rgb[0]; val gl = rgb[1]; val bl = rgb[2]
         val l = 0.4122214708f * rl + 0.5363325363f * gl + 0.0514459929f * bl
         val m = 0.2119034982f * rl + 0.6806995451f * gl + 0.1073969566f * bl
@@ -68,8 +77,6 @@ object Oklab {
         val okA = 1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_
         val okB = 0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
 
-        val rad = degrees * (Math.PI.toFloat() / 180f)
-        val cs = kotlin.math.cos(rad); val sn = kotlin.math.sin(rad)
         val a2 = okA * cs - okB * sn
         val b2 = okA * sn + okB * cs
 

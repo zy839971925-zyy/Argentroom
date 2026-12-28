@@ -34,6 +34,7 @@ internal data class MaskScratchPlan(
     companion object {
         private const val ARRAY_ACCOUNTING_BYTES = 32L
         private const val OWNER_ACCOUNTING_BYTES = 4096L
+        private const val RGB_CHANNELS = 3L
 
         /**
          * Build a checked worst-case plan for every radius combination used by the adjustment stack.
@@ -52,9 +53,10 @@ internal data class MaskScratchPlan(
             }
             val demands = delayByRadius.map { MaskRadiusDemand(it.key, it.value) }
 
-            // Shared source-luma and alpha rows plus the three-value Oklab work vector.
-            var floats = checkedAdd(checkedMul(2L, width.toLong()), 3L)
-            var arrays = 3
+            // Shared source-luma and alpha rows, one interleaved RGB row for bulk buffer transfers,
+            // plus the three-value Oklab work vector.
+            var floats = checkedAdd(checkedMul(2L + RGB_CHANNELS, width.toLong()), RGB_CHANNELS)
+            var arrays = 4
             for (demand in demands) {
                 val ringRows = minOf(height.toLong(), checkedAdd(checkedMul(2L, demand.radius.toLong()), 1L))
                 val ringFloats = checkedMul(checkedMul(3L, ringRows), width.toLong())
@@ -67,7 +69,7 @@ internal data class MaskScratchPlan(
                 checkedArraySize(checkedMul(ringRows, width.toLong()))
                 checkedArraySize(delayFloats)
             }
-            checkedArraySize(width.toLong())
+            checkedArraySize(checkedMul(RGB_CHANNELS, width.toLong()))
             val payload = checkedMul(floats, Float.SIZE_BYTES.toLong())
             val fullFramePlane = checkedMul(
                 checkedMul(width.toLong(), height.toLong()),
@@ -136,6 +138,8 @@ internal class MaskTileScratch private constructor(
     val sourceLuma: FloatArray,
     val alpha: FloatArray,
     val rgb: FloatArray,
+    /** One interleaved RGB image row; valid only between one bulk read and the matching write. */
+    val pixels: FloatArray,
     val pipelines: List<MaskPipelineScratch>,
 ) : AutoCloseable {
     private val closed = AtomicBoolean(false)
@@ -171,8 +175,9 @@ internal class MaskTileScratch private constructor(
                 val source = allocator.allocate(plan.width)
                 val alpha = allocator.allocate(plan.width)
                 val rgb = allocator.allocate(3)
+                val pixels = allocator.allocate(Math.multiplyExact(3, plan.width))
                 val pipelines = plan.demands.map { MaskPipelineScratch.allocate(plan, it, allocator) }
-                MaskTileScratch(plan, reservation, source, alpha, rgb, pipelines)
+                MaskTileScratch(plan, reservation, source, alpha, rgb, pixels, pipelines)
             } catch (failure: Throwable) {
                 try {
                     reservation.close()

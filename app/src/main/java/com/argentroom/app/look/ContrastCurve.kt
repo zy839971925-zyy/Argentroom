@@ -45,9 +45,11 @@ object ContrastCurve {
      * Evaluate the contrast S-curve at [x] for [contrast]. Passes through (0,0), ([PIVOT],[PIVOT]),
      * (1,1) with matched slope [gamma] at the pivot; monotonic for all contrasts.
      */
-    fun curveAt(x: Float, contrast: Float): Float {
+    fun curveAt(x: Float, contrast: Float): Float = curveAtGamma(x, gamma(contrast).toDouble())
+
+    /** [curveAt] with [gamma] already resolved, so a pixel loop pays for that `pow` once, not per channel. */
+    internal fun curveAtGamma(x: Float, g: Double): Float {
         val xc = x.coerceIn(0f, 1f)
-        val g = gamma(contrast).toDouble()
         val p = PIVOT
         val y = if (xc < p) {
             p * (xc / p).toDouble().pow(g)
