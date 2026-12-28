@@ -20,4 +20,10 @@
   <string name="camera_night_archive_frame">RAW原画 %1$d</string>
   <string name="camera_night_archive_failed">ファイルの検証またはコピーができません。元の原画は変更されていません。</string>
   <string name="camera_night_archive_recipe_unknown">撮影レシピを検証できません。原画はコピーして新しいプロジェクトへ読み込めます。</string>
+  <string name="camera_night_compare">RAW原画と合成を比較</string>
+  <string name="camera_night_compare_note">同じ撮影クロップ、実寸のネイティブRAWデコード。フィルム効果なし。全体は縮小表示、中央詳細は同じ原画の画素を使用。どちらのファイルも編集できます。</string>
+  <string name="camera_night_compare_reference">基準原画</string>
+  <string name="camera_night_compare_overview">全体</string>
+  <string name="camera_night_compare_detail">中央詳細</string>
+  <string name="camera_night_compare_failed">真正なRAW比較を読み込めませんでした。原画は保持されています。</string>
 </resources>

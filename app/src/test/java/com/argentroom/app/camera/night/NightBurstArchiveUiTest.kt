@@ -86,4 +86,47 @@ class NightBurstArchiveUiTest{
             group.directory.deleteRecursively();capture.discard();capture.discardUncapturedShutter()
         }
     }
+    @Test fun actualReviewControlsSwitchSameRegionAndOpenExactReferenceIdentity(){
+        val app=RuntimeEnvironment.getApplication()
+        val crop=com.argentroom.app.render.CropBox(40,60,960,720)
+        val detail=com.argentroom.app.render.CropBox(264,164,512,512)
+        fun frame(color:Int):NightBurstSourceProof.Frame{
+            // UI ownership/selection test, not a mocked sensor quality claim.
+            val overview=Bitmap.createBitmap(960,720,Bitmap.Config.ARGB_8888).apply{eraseColor(color)}
+            val center=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888).apply{eraseColor(color)}
+            return NightBurstSourceProof.Frame(overview,center,crop,4032,3020,detail)
+        }
+        val reference=frame(0xff503B29.toInt());val merged=frame(0xff5A412A.toInt())
+        val pair=NightBurstSourceProof.Pair(0,reference,merged,AutoCloseable{})
+        val selection=java.util.concurrent.atomic.AtomicInteger(-2)
+        val vault=NightBurstVault{}
+        try{
+            RuntimeEnvironment.setFontScale(2f)
+            compose.setContent{
+                SpektraTheme(dark=true,dynamicColor=false){
+                    CompositionLocalProvider(LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
+                        NightSourceProofDialog(java.util.UUID.fromString("00000000-0000-4000-8000-000000000001"),
+                            onClose={},vault=vault,onEdit={selection.set(it?:-1)},testLoad={pair})
+                    }
+                }
+            }
+            compose.waitUntil(10000){compose.onAllNodesWithTag("night.proof.merged").fetchSemanticsNodes().isNotEmpty()}
+            compose.onNodeWithTag("night.proof.merged").performScrollTo().assertIsSelected()
+            compose.onNodeWithTag("night.proof.reference").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithTag("night.proof.overview").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithTag("night.proof.image").performScrollTo()
+                .assertContentDescriptionEquals(app.getString(R.string.camera_night_compare_reference))
+            if(System.getenv("ARGENTROOM_STUDIO_PROOFS")=="1"){
+                val bitmap=compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+                File("build/reports/studio").apply{mkdirs()}.resolve("camera-night-real-pair-controls-large.png")
+                    .outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
+            }
+            compose.onNodeWithTag("night.proof.edit").performScrollTo().performClick()
+            assertEquals(0,selection.get())
+            compose.onNodeWithTag("night.proof.merged").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithTag("night.proof.edit").performScrollTo().performClick()
+            assertEquals(-1,selection.get())
+        }finally{ /* Actual dialog disposal releases the owned pair. */ }
+    }
+
 }

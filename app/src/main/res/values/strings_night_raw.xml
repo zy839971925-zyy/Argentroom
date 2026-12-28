@@ -20,4 +20,10 @@
   <string name="camera_night_archive_frame">Original RAW frame %1$d</string>
   <string name="camera_night_archive_failed">Could not verify or copy this file. Existing originals were not changed.</string>
   <string name="camera_night_archive_recipe_unknown">The frozen recipe could not be verified. Original files remain available to copy and can be imported as new projects.</string>
+  <string name="camera_night_compare">Compare RAW originals</string>
+  <string name="camera_night_compare_note">Same captured crop, full native RAW decode. No film simulation. Overview is reduced; centre detail uses the same original pixels. Open either file in the editor.</string>
+  <string name="camera_night_compare_reference">Reference frame</string>
+  <string name="camera_night_compare_overview">Overview</string>
+  <string name="camera_night_compare_detail">Centre detail</string>
+  <string name="camera_night_compare_failed">The exact RAW comparison could not be loaded. Your originals remain saved.</string>
 </resources>

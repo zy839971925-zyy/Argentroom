@@ -20,4 +20,10 @@
   <string name="camera_night_archive_frame">RAW 原片第 %1$d 幀</string>
   <string name="camera_night_archive_failed">無法驗證或複製此檔，已有原片未變更。</string>
   <string name="camera_night_archive_recipe_unknown">無法驗證原拍攝配方。真實原片仍可複製，之後可從檔案建立新工程。</string>
+  <string name="camera_night_compare">比較原片與合成 RAW</string>
+  <string name="camera_night_compare_note">相同拍攝裁切、原生全尺寸 RAW 解碼，不套底片。全圖縮略顯示，中央細節取相同真實像素區域；可選擇任一原片繼續編輯。</string>
+  <string name="camera_night_compare_reference">參考原片</string>
+  <string name="camera_night_compare_overview">全圖</string>
+  <string name="camera_night_compare_detail">中央細節</string>
+  <string name="camera_night_compare_failed">無法載入真實 RAW 比較，原片仍已保留。</string>
 </resources>

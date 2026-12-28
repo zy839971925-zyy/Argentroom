@@ -3,6 +3,7 @@ package com.argentroom.app.camera.night
 
 import android.content.Context
 import android.net.Uri
+import com.argentroom.app.camera.CameraRawFraming
 import com.argentroom.app.camera.CapturePlanRoute
 import com.argentroom.app.camera.SpCameraCaptureFiles
 import com.argentroom.app.camera.SpCameraStorage
@@ -78,23 +79,35 @@ internal class NightBurstVault(private val syncDirectory:(File)->Unit) {
             bytes>=size.pixels*2&&sha.matches(Regex("[0-9a-f]{64}"))&&
             target.dng.parentFile!!.usableSpace>=bytes+16L*1024*1024)
         val staging=MaxRawStaging(target.dng,syncDirectory);staging.begin()
-        val hash=MessageDigest.getInstance("SHA-256");val buffer=ByteArray(256*1024)
-        var count=0L
-        source.inputStream().use{input->
-            FileOutputStream(staging.part).use{out->
-                while(count<bytes){
-                    if(cancel())throw InterruptedException("cancelled")
-                    val n=input.read(buffer,0,minOf(buffer.size.toLong(),bytes-count).toInt())
-                    check(n>0);out.write(buffer,0,n);hash.update(buffer,0,n);count+=n
+        var sealing=false
+        try{
+            val hash=MessageDigest.getInstance("SHA-256");val buffer=ByteArray(256*1024)
+            var count=0L
+            source.inputStream().use{input->
+                FileOutputStream(staging.part).use{out->
+                    while(count<bytes){
+                        if(cancel())throw InterruptedException("cancelled")
+                        val n=input.read(buffer,0,minOf(buffer.size.toLong(),bytes-count).toInt())
+                        check(n>0);out.write(buffer,0,n);hash.update(buffer,0,n);count+=n
+                    }
+                    check(input.read()==-1&&source.length()==bytes)
+                    out.fd.sync()
                 }
-                check(input.read()==-1&&source.length()==bytes)
-                out.fd.sync()
             }
+            check(count==bytes&&hash.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==sha)
+            if(cancel())throw InterruptedException("cancelled")
+            sealing=true
+            staging.sealVerified(size,sha)
+            return staging.publish()
+        }catch(failure:Throwable){
+            // This is a disposable COPY of an independently sealed group
+            // file, not a camera writer's only original. Only remove the
+            // fresh part that we exclusively created before sealing began.
+            // After seal creation starts preserve its actual recovery proof.
+            if(!sealing&&!target.dng.exists()&&!staging.seal.exists())
+                runCatching{check(staging.part.delete()||!staging.part.exists());syncDirectory(checkNotNull(staging.part.parentFile))}
+            throw failure
         }
-        check(count==bytes&&hash.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==sha)
-        if(cancel())throw InterruptedException("cancelled")
-        staging.sealVerified(size,sha)
-        return staging.publish()
     }
     /** Consume only a newly recorded, actual byte-verified derivative;
      * group originals and the fused source are kept even if develop fails. */
@@ -125,6 +138,23 @@ internal class NightBurstVault(private val syncDirectory:(File)->Unit) {
         val frame=checkNotNull(journal.recoveredRetainedFiles(::checkpoint).firstOrNull{it.index==index}){"RAW original not verified"}
         return Selection(frame.file,frame.bytes,frame.sha256,CapturePlanRoute.NIGHT_RAW_FRAME)
     }
+    data class ProofSource(val file:File,val bytes:Long,val sha:String)
+    data class ProofSources(val referenceIndex:Int,val reference:ProofSource,val merged:ProofSource,
+        val framing:CameraRawFraming,val square:Boolean)
+    /** The derivative's signed-by-content receipt selects the actual
+     * reference, not a guessed middle frame or the newest shot on screen. */
+    fun proofSources(context:Context,id:UUID,checkpoint:()->Unit):ProofSources{
+        val group=checkNotNull(open(context,id));val journal=group.journal
+        val d=checkNotNull(journal.recoveredDerivative(checkpoint)){"merged source unavailable"}
+        val reference=checkNotNull(journal.recoveredRetainedFiles(checkpoint).firstOrNull{it.index==d.reference})
+        check(reference.sha256==d.originals[d.reference])
+        val record=checkNotNull(journal.verifiedShutterFile())
+        val request=checkNotNull(SpCameraCaptureFiles(SpCameraStorage.directory(context),group.capturedName).readFrozenShutter(record))
+        val settings=checkNotNull(request.shotSettings)
+        check(settings.shutterEvidence?.plan==CapturePlanRoute.NIGHT_BURST_RAW)
+        return ProofSources(reference.index,ProofSource(reference.file,reference.bytes,reference.sha256),
+            ProofSource(d.file,d.file.length(),d.sha256),settings.rawFraming,request.square)
+    }
     /** Explicitly opens a true standalone original or a fused derivative.
      * It is a new edit identity; all original group files remain intact. */
     fun openForEditor(context:Context,id:UUID,index:Int?,cancel:()->Boolean):Uri{
@@ -136,10 +166,15 @@ internal class NightBurstVault(private val syncDirectory:(File)->Unit) {
         val evidence=checkNotNull(settings.shutterEvidence)
         val reframed=request.copy(appOnly=true,shotSettings=settings.copy(nativeCapture=null,
             shutterEvidence=evidence.copy(plan=original.route,requestedSensorExposure=null)))
-        target.recordShutter(reframed,syncDirectory)
-        stage(target,original.file,original.bytes,original.sha,RawSize(group.journal.plan.width,group.journal.plan.height),cancel)
-        if(cancel())throw InterruptedException("cancelled")
-        return SpCameraStorage.uriFor(context,target.retainDngOnly())
+        try{
+            target.recordShutter(reframed,syncDirectory)
+            stage(target,original.file,original.bytes,original.sha,RawSize(group.journal.plan.width,group.journal.plan.height),cancel)
+            // If the sealed copy already won, its normal retained original
+            // remains recoverable even if the UI has been closed.
+            val kept=target.retainDngOnly()
+            if(cancel())throw InterruptedException("cancelled")
+            return SpCameraStorage.uriFor(context,kept)
+        }finally{target.discardUncapturedShutter()}
     }
     /** The user chooses an independent output via SAF. Verify all bytes after
      * provider close; no group data or unrelated destination is deleted. */

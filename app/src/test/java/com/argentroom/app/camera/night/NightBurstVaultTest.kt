@@ -110,4 +110,61 @@ class NightBurstVaultTest {
         assertTrue(runCatching{vault.copyToNewDocument(app,id,0,targetUri){false}}.isFailure)
         assertArrayEquals(actual,output.readBytes())
     }
+    @Test fun comparisonBindsReceiptReferenceAndNeverGuessesMiddleFrame(){
+        val target=SpCameraStorage.newCapture(app).also{owned+=it}
+        target.recordShutter(request)
+        val j=vault.create(app,plan,target);folders+=j.directory;j.begin()
+        fun facts(t:Long)=NightExposureFrame(t,10_000_000,800,33_333_333,0f.toBits(),plan.focalMm.toBits(),
+            listOf(2f,1f,1f,2f).map(Float::toBits),List(18){if(it%2==0)0 else 1},true,true)
+        val all=(0 until 3).map{i->
+            val f=j.frame(i);val b=ByteArray((plan.pixels*2+36).toInt()){(it+i*13).toByte()}
+            f.writeBytes(b);NightBurstOriginal(i,f,sha(b),b.size.toLong(),facts(101L+i)).also(j::seal)
+        }
+        j.finish(all,facts(100))
+        val merged=File(j.directory,"merged-v2.dng");val m=ByteArray((plan.pixels*2+34).toInt()){(it*7).toByte()}
+        merged.writeBytes(m)
+        val hashes=all.map{it.sha256}
+        val d=NightDngContract.Derived(merged,sha(m),hashes,0,plan.width,plan.height,2)
+        val receipt=NightDngContract.NativeReceipt(hashes,0,plan.width,plan.height,plan.pixels/4,plan.pixels/4,
+            listOf(0 to 0,1 to 0,0 to -1),"a".repeat(64))
+        j.recordDerivative(d,receipt)
+        val id=UUID.fromString(j.directory.name)
+        val pair=vault.proofSources(app,id){}
+        assertEquals(0,pair.referenceIndex);assertEquals(all[0].sha256,pair.reference.sha)
+        assertEquals(sha(m),pair.merged.sha);assertEquals(request.shotSettings!!.rawFraming,pair.framing)
+        assertArrayEquals(m,merged.readBytes())
+        // A changed middle original invalidates the group's proved fusion
+        // even though it is neither the display reference nor the derivative.
+        j.frame(1).appendText("changed")
+        assertTrue(runCatching{vault.proofSources(app,id){}}.isFailure)
+        assertArrayEquals(m,merged.readBytes())
+    }
+    @Test fun cancelDuringIndependentEditCopyRemovesOnlyNewUnsealedPart(){
+        val (j,actual)=create();val id=UUID.fromString(j.directory.name)
+        val staging=SpCameraStorage.newCapture(app).dng.parentFile!!
+        val before=staging.listFiles().orEmpty().map{it.name}.toSet()
+        val result=runCatching{vault.openForEditor(app,id,0){
+            staging.listFiles().orEmpty().any{it.name !in before&&it.name.endsWith(".maxraw-part")}
+        }}
+        assertTrue(result.isFailure)
+        assertEquals(before,staging.listFiles().orEmpty().map{it.name}.toSet())
+        assertArrayEquals(actual,j.frame(0).readBytes())
+        assertEquals(1,vault.inspect(app,id).retained.size)
+    }
+    @Test fun comparisonGeometryUsesActualPortraitAndSquareCropsWithoutEnlarging(){
+        for((w,h) in listOf(3020 to 4032,4032 to 3020,259 to 257,1093 to 1727)){
+            for(zoom in listOf(1f,2f,3.4f,9f)){
+                val framing=CameraRawFraming(zoom,listOf(w to h),4f,true)
+                for(square in listOf(false,true)){
+                    val (crop,detail)=NightBurstSourceProof.geometry(w,h,framing,square)
+                    assertTrue(crop.x0>=0&&crop.y0>=0&&crop.x0+crop.width<=w&&crop.y0+crop.height<=h)
+                    assertTrue(detail.width in 1..512&&detail.height in 1..512)
+                    assertTrue(detail.x0>=crop.x0&&detail.y0>=crop.y0&&detail.x0+detail.width<=crop.x0+crop.width&&
+                        detail.y0+detail.height<=crop.y0+crop.height)
+                    if(square)assertEquals(crop.width,crop.height)
+                }
+            }
+        }
+    }
+
 }

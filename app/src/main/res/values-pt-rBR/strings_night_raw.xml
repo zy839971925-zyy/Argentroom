@@ -20,4 +20,10 @@
   <string name="camera_night_archive_frame">Original RAW %1$d</string>
   <string name="camera_night_archive_failed">Não foi possível verificar ou copiar o arquivo. Os originais não foram alterados.</string>
   <string name="camera_night_archive_recipe_unknown">Não foi possível verificar a receita de captura. Os originais podem ser copiados e importados como novos projetos.</string>
+  <string name="camera_night_compare">Comparar os RAW originais</string>
+  <string name="camera_night_compare_note">Mesmo recorte, decodificação RAW nativa em tamanho integral, sem simulação de filme. Visão geral reduzida; o detalhe central usa os mesmos pixels originais. Ambos os arquivos podem ser editados.</string>
+  <string name="camera_night_compare_reference">Quadro de referência</string>
+  <string name="camera_night_compare_overview">Visão geral</string>
+  <string name="camera_night_compare_detail">Detalhe central</string>
+  <string name="camera_night_compare_failed">Não foi possível carregar a comparação RAW real. Os originais continuam salvos.</string>
 </resources>

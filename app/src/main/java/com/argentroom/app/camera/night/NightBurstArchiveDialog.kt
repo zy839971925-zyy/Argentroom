@@ -5,6 +5,7 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +17,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -27,12 +30,14 @@ import com.argentroom.app.camera.ArchiveAction
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpStyle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /** Separate, explicit access to the immutable source set. Scrolling the
  * ordinary camera archive never decodes or hashes every night exposure. */
@@ -46,6 +51,7 @@ internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit,v
     var busy by remember{mutableStateOf(false)}
     var status by remember{mutableStateOf<Int?>(null)}
     var revision by remember{mutableIntStateOf(0)}
+    var showProof by rememberSaveable{mutableStateOf(false)}
     val groups by produceState<List<NightBurstVault.Group>?>(null,app,revision){
         value=withContext(ProcessDispatchers.io){
             val cc=currentCoroutineContext()
@@ -98,6 +104,11 @@ internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit,v
     }
     val locked=busy||pendingGroup!=null
     val current=groups?.firstOrNull{it.id.toString()==selected}
+    if(showProof && current!=null){
+        NightSourceProofDialog(current.id,onClose={showProof=false},vault=vault,
+            onEdit={index->showProof=false;edit(current.id,index)})
+        return
+    }
     AlertDialog(onDismissRequest={if(!locked)onClose()},
         title={Text(stringResource(R.string.camera_night_archive_title),style=SpDesign.panelTitle)},
         text={
@@ -130,6 +141,9 @@ internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit,v
                             val files=listOfNotNull(known.merged)+known.retained
                             if(known.merged==null)item{Text(stringResource(R.string.camera_night_archive_no_merge),style=SpDesign.help,color=SpStyle.secondaryText)}
                             if(!known.canEdit)item{Text(stringResource(R.string.camera_night_archive_recipe_unknown),style=SpDesign.help,color=SpStyle.secondaryText)}
+                            if(known.merged!=null&&known.canEdit)item{
+                                ArchiveAction(R.string.camera_night_compare,!locked,Modifier.fillMaxWidth().testTag("night.compare")){showProof=true}
+                            }
                             items(files,key={it.index?:-1}){file->
                                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SpStyle.well).padding(8.dp),
                                     verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -151,4 +165,62 @@ internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit,v
         confirmButton={TextButton(enabled=!locked,onClick={if(selected!=null){selected=null;status=null;revision++}else onClose()}){
             Text(stringResource(R.string.spcam_back))
         }})
+}
+
+/** Explicit comparison on demand, never blocks or changes the normal
+ * camera shutter or its destination. The full scene and the same 1:1 centre
+ * region switch in-place. Loading/cancellation owns exactly one result pair. */
+@Composable
+internal fun NightSourceProofDialog(id:UUID,onClose:()->Unit,vault:NightBurstVault,onEdit:(Int?)->Unit,
+    testLoad:(suspend ()->NightBurstSourceProof.Pair)?=null){
+    val app=LocalContext.current.applicationContext
+    var chooseMerged by rememberSaveable(id){mutableStateOf(true)}
+    var detail by rememberSaveable(id){mutableStateOf(true)}
+    var failed by remember(id){mutableStateOf(false)}
+    val proof by produceState<NightBurstSourceProof.Pair?>(null,id,app,vault){
+        val owned=AtomicReference<NightBurstSourceProof.Pair?>(null)
+        try{
+            value=withContext(ProcessDispatchers.io){
+                (testLoad?.invoke()?:NightBurstSourceProof.load(app,vault,id)).also{owned.set(it)}
+            }
+            awaitCancellation()
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(failure:Throwable){failed=true}
+        finally{owned.getAndSet(null)?.close()}
+    }
+    val pair=proof
+    AlertDialog(onDismissRequest=onClose,title={Text(stringResource(R.string.camera_night_compare),style=SpDesign.panelTitle)},
+        text={
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                item{Text(stringResource(R.string.camera_night_compare_note),style=SpDesign.help,color=SpStyle.secondaryText)}
+                if(pair==null){
+                    item{Text(stringResource(if(failed)R.string.camera_night_compare_failed else R.string.editor_loading))}
+                }else{
+                    val frame=if(chooseMerged)pair.merged else pair.reference
+                    val bitmap=if(detail)frame.detail else frame.overview
+                    item{
+                        Image(bitmap.asImageBitmap(),
+                            contentDescription=stringResource(if(chooseMerged)R.string.camera_night_archive_merged else R.string.camera_night_compare_reference),
+                            modifier=Modifier.fillMaxWidth().heightIn(max=230.dp).testTag("night.proof.image"),
+                            contentScale=ContentScale.Fit)
+                        val w=if(detail)frame.detailBox.width else frame.crop.width
+                        val h=if(detail)frame.detailBox.height else frame.crop.height
+                        Text("$w × $h",style=SpDesign.caption,color=SpStyle.secondaryText)
+                    }
+                    item{
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            ArchiveAction(R.string.camera_night_compare_reference,true,Modifier.weight(1f).testTag("night.proof.reference"),selected=!chooseMerged){chooseMerged=false}
+                            ArchiveAction(R.string.camera_night_archive_merged,true,Modifier.weight(1f).testTag("night.proof.merged"),selected=chooseMerged){chooseMerged=true}
+                        }
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            ArchiveAction(R.string.camera_night_compare_overview,true,Modifier.weight(1f).testTag("night.proof.overview"),selected=!detail){detail=false}
+                            ArchiveAction(R.string.camera_night_compare_detail,true,Modifier.weight(1f).testTag("night.proof.detail"),selected=detail){detail=true}
+                        }
+                    }
+                    item{ArchiveAction(R.string.camera_proof_edit,true,Modifier.fillMaxWidth().testTag("night.proof.edit")){
+                        onEdit(if(chooseMerged)null else pair.referenceIndex)
+                    }}
+                }
+            }
+        },confirmButton={TextButton(onClick=onClose){Text(stringResource(R.string.spcam_back))}})
 }
