@@ -44,4 +44,5 @@
     <string name="camera_drive_inspect_hint">탭하여 편집 · 길게 눌러 비교</string>
     <string name="camera_latest_edit_original">이 원본 편집</string>
     <string name="camera_latest_edit_waiting">이 원본이 저장된 후 편집기를 엽니다…</string>
+    <string name="camera_latest_edit_cancel">편집기 열기 취소</string>
 </resources>

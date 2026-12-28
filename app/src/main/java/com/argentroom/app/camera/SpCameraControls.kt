@@ -495,17 +495,23 @@ internal fun LatestShot(
     reduceMotion: Boolean,
     modifier: Modifier,
     onInspect: (() -> Unit)? = null,
+    awaitingEditor:Boolean=false,
     onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.spcam_latest)
     val archive = shot == null && hasPrevious
     val status = when {
+        awaitingEditor->stringResource(R.string.camera_latest_edit_waiting)
         archive -> stringResource(R.string.camera_gallery_archive)
         shot != null -> stringResource(shot.reviewStatus())
         else -> null
     }
     val inspectLabel = if (onInspect != null) stringResource(R.string.camera_drive_inspect) else null
-    val tapLabel = if(shot!=null||archive)stringResource(R.string.camera_latest_edit_original)else null
+    val tapLabel = when{
+        awaitingEditor->stringResource(R.string.camera_latest_edit_cancel)
+        shot!=null||archive->stringResource(R.string.camera_latest_edit_original)
+        else->null
+    }
     Box(
         modifier
             .size(56.dp)

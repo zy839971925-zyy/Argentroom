@@ -8,6 +8,8 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -342,6 +344,46 @@ class SpCameraInspectionUiTest {
         compose.runOnIdle { assertEquals(1, inspections); assertEquals(3, taps) }
         button.performTouchInput { longClick() }
         compose.runOnIdle { assertEquals(2, inspections); assertEquals(3, taps) }
+    }
+
+    @Test fun pendingOriginalNoticeIsPersistentCancellableAndLeavesShutterReachableAtLargeType(){
+        var waiting by mutableStateOf(true)
+        var canceled=0;var shots=0;var opens=0
+        fun cancel(){waiting=false;canceled++}
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalSpReduceMotion provides true,LocalDensity provides Density(1f,2f)){
+                    Box(Modifier.fillMaxSize().background(SpStyle.canvas)){
+                        LatestShot(shot.copy(phase=SpShotPhase.DEVELOPING,latent=sample),waiting=1,progress=.33f,
+                            rotation=0f,reduceMotion=true,modifier=Modifier.align(Alignment.BottomStart).padding(8.dp),
+                            awaitingEditor=waiting,onClick={if(waiting)cancel()else{opens++;waiting=true}})
+                        Box(Modifier.align(Alignment.BottomCenter).padding(8.dp)){
+                            Shutter(true,false,0,true){shots++}
+                        }
+                        if(waiting)CameraEditorWaitNotice(Modifier.align(Alignment.Center).padding(8.dp),::cancel)
+                    }
+                }
+            }
+        }
+        val thumb=compose.onNodeWithContentDescription(app.getString(R.string.spcam_latest))
+        val shutter=compose.onNodeWithContentDescription(app.getString(R.string.spcam_shutter))
+        val text=control(R.string.camera_latest_edit_waiting)
+        val cancel=control(R.string.camera_latest_edit_cancel)
+        text.assertIsDisplayed().assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion,LiveRegionMode.Polite))
+        cancel.assertIsDisplayed()
+        assertEquals(app.getString(R.string.camera_latest_edit_cancel),thumb.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        shutter.assertIsEnabled().performTouchInput{click()}
+        compose.runOnIdle{assertEquals(1,shots);assertTrue(waiting)}
+        capture("editor-wait-large")
+        cancel.performClick()
+        compose.runOnIdle{assertFalse(waiting);assertEquals(1,canceled)}
+        text.assertDoesNotExist()
+        assertEquals(app.getString(R.string.camera_latest_edit_original),thumb.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        thumb.performClick()
+        compose.runOnIdle{assertTrue(waiting);assertEquals(1,opens)}
+        thumb.performClick()
+        compose.runOnIdle{assertFalse(waiting);assertEquals(2,canceled)}
+        text.assertDoesNotExist()
     }
 
     @Test fun postCaptureHintExplainsDirectEditorAndComparisonAtLargeType() {

@@ -171,6 +171,9 @@ internal data class SpCameraShot(
     val meterUnavailable:Boolean=false,
     /** Explicit RAW intent could not be satisfied; only its private JPEG is available. */
     val rawUnavailable:Boolean=false,
+    /** Source and initial recipe are already durable; the encoded print
+     * can still be publishing. This is not a claim the public row exists. */
+    val editorReady:Boolean=false,
 )
 
 /** One immutable choice of stock, paper and defaults for both the print and its sidecar.
@@ -797,6 +800,11 @@ internal object SpCameraDevelop {
                 "camera print receipt could not be prepared"
             }
             p.captureReport=report
+            // The actual decoded geometry, original and recipe have all
+            // been committed before the public row is reserved. No later
+            // print stage needs staging pixels. Opening the original now
+            // must not wait for an unrelated provider write/thumbnail.
+            setShot(p.id){it.copy(original=original,name=file.name,editorReady=true)}
         }
         fun reserved(row: Uri) {
             // A failing reservation must stop before the pending row receives

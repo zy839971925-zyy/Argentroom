@@ -44,4 +44,5 @@
     <string name="camera_drive_inspect_hint">短按编辑 · 长按对比</string>
     <string name="camera_latest_edit_original">编辑这张原片</string>
     <string name="camera_latest_edit_waiting">等待这张原片安全入库后打开编辑器…</string>
+    <string name="camera_latest_edit_cancel">取消打开编辑器</string>
 </resources>

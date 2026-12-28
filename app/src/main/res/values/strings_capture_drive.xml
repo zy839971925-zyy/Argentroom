@@ -44,4 +44,5 @@
     <string name="camera_drive_inspect_hint">Tap to edit · hold to compare</string>
     <string name="camera_latest_edit_original">Edit this original</string>
     <string name="camera_latest_edit_waiting">Waiting for this original to be archived before opening the editor…</string>
+    <string name="camera_latest_edit_cancel">Cancel opening</string>
 </resources>

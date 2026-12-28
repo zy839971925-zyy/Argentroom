@@ -44,4 +44,5 @@
     <string name="camera_drive_inspect_hint">タップで編集・長押しで比較</string>
     <string name="camera_latest_edit_original">この原画を編集</string>
     <string name="camera_latest_edit_waiting">原画の保存完了を待って編集画面を開きます…</string>
+    <string name="camera_latest_edit_cancel">編集画面を開くのを取消</string>
 </resources>

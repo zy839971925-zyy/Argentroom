@@ -3,6 +3,9 @@ package com.argentroom.app.camera
 
 import android.net.Uri
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -44,7 +47,24 @@ internal fun CameraEditorTarget.sameShot(next:CameraEditorTarget?):Boolean=next!
     shot==null&&next.shot==null->original==next.original
     else->false
 }
-internal fun CameraEditorTarget.readyForEditor():Boolean=shot==null||
-    shot.phase in setOf(SpShotPhase.DONE,SpShotPhase.FAILED,SpShotPhase.APP_ONLY)
+internal fun SpCameraShot.editorCanOpen():Boolean=
+    phase in setOf(SpShotPhase.DONE,SpShotPhase.FAILED,SpShotPhase.APP_ONLY)||
+    (phase==SpShotPhase.DEVELOPING&&editorReady)
 
-internal fun CameraEditorTarget.waitingForEditor():Boolean=shot?.phase in setOf(SpShotPhase.WAITING,SpShotPhase.DEVELOPING)
+internal fun CameraEditorTarget.readyForEditor():Boolean=shot==null||shot.editorCanOpen()
+
+internal fun CameraEditorTarget.waitingForEditor():Boolean=!readyForEditor()&&
+    shot?.phase in setOf(SpShotPhase.WAITING,SpShotPhase.DEVELOPING)
+
+/** Wait on the actual owning shutter, not an arbitrary time limit. Observe
+ * BOTH flows so an admitted newer shutter revokes the old navigation even
+ * before it produces a roll item. The caller's lifecycle owns cancellation. */
+internal suspend fun awaitCameraEditorTarget(
+    intended:CameraEditorTarget,token:Long?,attempts:StateFlow<CameraReviewAttempt?>,
+    shots:StateFlow<List<SpCameraShot>>,previous:Uri?,
+):CameraEditorTarget? {
+    val target=combine(attempts,shots){attempt,roll->
+        if(attempt?.token!=token)null else resolveCameraEditorTarget(attempt,roll,previous)
+    }.first{next->!intended.sameShot(next)||next?.waitingForEditor()!=true}
+    return target?.takeIf{intended.sameShot(it)&&it.readyForEditor()}
+}

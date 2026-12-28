@@ -50,18 +50,12 @@ import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.silverphase.spChromeSurface
 import com.argentroom.app.silverphase.spClickable
 
-private val SpShotPhase.retainedForEditor: Boolean
-    get() = when (this) {
-        SpShotPhase.DONE, SpShotPhase.FAILED, SpShotPhase.APP_ONLY -> true
-        SpShotPhase.WAITING, SpShotPhase.DEVELOPING, SpShotPhase.RETAIN_FAILED -> false
-    }
-
 /** A committed print is not an editor input. Recheck the live roll at activation:
  * its last entry can change before Compose receives the next StateFlow value. */
 internal fun SpCameraShot.reviewOriginalIfCurrent(current: SpCameraShot?): Uri? =
     original.takeIf {
         current != null && id == current.id && original == current.original &&
-            phase.retainedForEditor && current.phase.retainedForEditor
+            editorCanOpen() && current.editorCanOpen()
     }
 
 internal fun SpCameraShot.reviewStatus(): Int = when (phase) {
@@ -167,7 +161,7 @@ internal fun CameraLightbox(
                     }
                 }
                 if (onEditOriginal != null) {
-                    val ready = shot.phase.retainedForEditor
+                    val ready = shot.editorCanOpen()
                     Box(
                         Modifier.widthIn(min = SpDesign.hitSize, max = 128.dp).heightIn(min = SpDesign.hitSize)
                             .clip(RoundedCornerShape(12.dp))

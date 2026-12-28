@@ -28,10 +28,12 @@ import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.spSwapTransition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -298,6 +300,23 @@ internal fun CameraStatus(
                 description = stringResource(R.string.spcam_ev_reset),
                 onClick = onResetFilm,
             )
+        }
+    }
+}
+
+/** A genuine request to open this original, not an export error or a
+ * blocking modal. Remains visible while normal camera controls are active.
+ * No perpetual animation; accessible status and a clearly separate cancel
+ * action that does not cancel the underlying photographic development. */
+@Composable
+internal fun CameraEditorWaitNotice(modifier:Modifier=Modifier,onCancel:()->Unit){
+    Column(modifier.widthIn(max=280.dp).spChromeSurface(radius=20.dp).padding(12.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Text(stringResource(R.string.camera_latest_edit_waiting),style=SpDesign.noticeTitle,
+            color=SpStyle.primary,textAlign=TextAlign.Center,
+            modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+        TextButton(onClick=onCancel,modifier=Modifier.heightIn(min=SpDesign.hitSize)){
+            Text(stringResource(R.string.camera_latest_edit_cancel),color=SpStyle.accent)
         }
     }
 }
