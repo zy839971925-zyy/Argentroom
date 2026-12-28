@@ -111,6 +111,12 @@ function diagram(id,v){
 }
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 let stopActive=()=>{};
+// The switch in the footer of the main page applies here too.
+let optedOut=false;
+try{optedOut=localStorage.getItem('ar-motion')==='off'}catch{}
+const quiet=()=>optedOut||reduce.matches;
+const introductions=new WeakMap();
+document.documentElement.classList.toggle('reduced',optedOut);
 document.querySelectorAll('.viz').forEach(el=>{
   const id=el.dataset.model,[title,min,max,step,initial]=models[id];
   const tools=document.createElement('div');
@@ -130,12 +136,30 @@ document.querySelectorAll('.viz').forEach(el=>{
     }
     input.setAttribute('aria-valuetext',out.textContent);
   }
-  let frame=0;
-  function stop(){
+  let frame=0,introducing=false,touched=false;
+  function stop(taken){
     cancelAnimationFrame(frame);frame=0;
     play.textContent='播放';
+    if(introducing){introducing=false;if(taken!==true){input.value=initial;draw()}}
   }
+  // On first sight the diagram runs once from its lowest value to the printed one.
+  introductions.set(el,()=>{
+    if(frame||quiet()||touched||Number(input.value)!==initial)return;
+    stopActive();stopActive=stop;
+    const origin=performance.now(),span=Math.max(900,1500*(initial-min)/(max-min));
+    introducing=true;
+    frame=requestAnimationFrame(function tick(now){
+      const t=Math.min(1,Math.max(0,(now-origin)/span));
+      const old=input.value;
+      input.value=min+(initial-min)*(1-(1-t)**3);
+      if(input.value!==old)draw();
+      if(t<1)frame=requestAnimationFrame(tick);else stop();
+    });
+  });
   function start(){
+    if(quiet())return;
+    touched=true;
+    if(introducing)stop();
     if(frame){stop();return}
     stopActive();stopActive=stop;
     const from=Number(input.value)>=max?min:Number(input.value);
@@ -150,17 +174,21 @@ document.querySelectorAll('.viz').forEach(el=>{
     play.textContent='暂停';frame=requestAnimationFrame(tick);
   }
   play.onclick=start;
-  function motion(){stop();play.hidden=reduce.matches}
+  function motion(){if(quiet()){stop();}play.hidden=quiet()}
   motion();reduce.addEventListener('change',motion);
-  reset.onclick=()=>{stop();input.value=initial;draw()};
-  input.oninput=()=>{stop();draw()};
+  addEventListener('storage',event=>{if(event.key==='ar-motion'){optedOut=event.newValue==='off';document.documentElement.classList.toggle('reduced',quiet());motion();}});
+  const take=()=>{touched=true;stop(true)};
+  ['pointerdown','keydown','focus'].forEach(type=>input.addEventListener(type,take));
+  reset.onclick=()=>{touched=true;stop();input.value=initial;draw()};
+  input.oninput=()=>{take();draw()};
   if(['lake','linear','curve','spectrum'].includes(id)){
     el.style.touchAction='pan-y';el.style.cursor='ew-resize';
     function seek(e){
+      take();
       const box=el.getBoundingClientRect();
       let fraction=(e.clientX-box.left)/box.width;
       if(id!=='lake')fraction=(580*fraction-65)/485;
-      input.value=min+fraction*(max-min);stop();draw();
+      stop(true);input.value=min+fraction*(max-min);draw();
     }
     el.onpointerdown=e=>{if(e.isPrimary&&e.button===0){el.setPointerCapture(e.pointerId);seek(e)}};
     el.onpointermove=e=>{if(el.hasPointerCapture(e.pointerId))seek(e)};
@@ -212,3 +240,27 @@ for (const [id,[name,path]] of Object.entries(topics)){
   link.textContent=name+'　↗';
   document.querySelector('#'+id+' aside').append(link);
 }
+
+// Entrances. Everything is laid out and readable without them, and print never sees them.
+const arrive=new IntersectionObserver(entries=>entries.forEach(({isIntersecting,target})=>{
+  if(!isIntersecting)return;
+  arrive.unobserve(target);
+  introductions.get(target)?.();
+  if(quiet()||!target.animate||target.matches('.viz'))return;
+  const ease='cubic-bezier(.2,.72,.16,1)';
+  if(target.matches('h2')){
+    const lamp={maskImage:'linear-gradient(100deg,#000 42%,#0000 58%)',maskSize:'260% 100%',maskRepeat:'no-repeat'};
+    target.animate([{...lamp,maskPosition:'100% 0'},{...lamp,maskPosition:'0 0'}],{duration:1100,easing:'cubic-bezier(.4,.1,.2,1)'});
+  }else if(target.matches('tr')){
+    target.animate([{opacity:0,transform:'translateX(-14px)'},{opacity:1,transform:'none'}],{duration:520,delay:target.rowIndex*45,easing:ease,fill:'backwards'});
+  }else target.animate([{opacity:0,transform:'translateY(26px)'},{opacity:1,transform:'none'}],{duration:760,easing:ease});
+}),{rootMargin:'0px 0px -6%'});
+document.querySelectorAll('article:not(#index) :is(h2,figure,aside,.formula,tr),.viz').forEach(el=>arrive.observe(el));
+function updateMotion(){
+  document.documentElement.classList.toggle('reduced',quiet());
+  if(quiet()){stopActive();document.getAnimations().forEach(anim=>anim.cancel());}
+}
+reduce.addEventListener('change',updateMotion);
+addEventListener('storage',e=>{if(e.key==='ar-motion'){optedOut=e.newValue==='off';updateMotion()}});
+addEventListener('pagehide',()=>stopActive());
+['pageswap','pagereveal'].forEach(type=>addEventListener(type,e=>{if(quiet())e.viewTransition?.skipTransition()}));

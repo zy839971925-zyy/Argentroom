@@ -598,3 +598,138 @@ footer small{font-size:12px;margin-top:4px}
 
 /* Keep the guide within reach at narrow desktop widths. */
 @media(min-width:941px) and (max-width:1340px){#bar nav{gap:21px;font-size:13px}#bar .git span,#bar .git .icon:last-child{display:none}}
+
+/* ---- Motion ----
+   Every effect below ends on the plain layout above, so removing it changes nothing but the way in.
+   Both reduced-motion rules (system preference and the footer switch) already cancel all of it. */
+@property --tilt-x{syntax:'<angle>';inherits:false;initial-value:0deg}
+@property --tilt-y{syntax:'<angle>';inherits:false;initial-value:0deg}
+@property --beam{syntax:'<color>';inherits:true;initial-value:transparent}
+:root{interpolate-size:allow-keywords}
+@view-transition{navigation:auto}
+.carrying::view-transition-old(root){display:none}
+.carrying::view-transition-new(root){animation:none}
+::view-transition{pointer-events:none}
+::view-transition-group(pack),::view-transition-group(print){animation-duration:.56s;animation-timing-function:var(--curve)}
+::view-transition-old(print),::view-transition-new(print){height:100%;object-fit:contain}
+
+/* Opening titles: ten letters come into focus one after another. */
+.cover-copy h1{animation:none}
+h1 span{display:inline-block;animation:letter 1.15s calc(80ms + var(--i)*52ms) var(--curve) backwards}
+@keyframes letter{from{opacity:0;filter:blur(16px);transform:translateY(.16em) scale(1.08)}}
+.tally{font-weight:inherit;font-variant-numeric:tabular-nums}
+.kicker span{animation:rule .9s .1s var(--curve) backwards;transform-origin:left}
+@keyframes rule{from{transform:scaleX(0)}}
+.cinema img{transition:transform 1.75s var(--film),opacity .5s .85s var(--film)}
+.cinema img.show{z-index:1;transition:transform 1.75s var(--film),opacity .2s;animation:push 16s var(--film) forwards}
+.cinema img:first-child.show{animation:focus 1.95s var(--curve),push 16s var(--film) forwards}
+@keyframes push{to{scale:1.075}}
+.leak,.grain{position:absolute;z-index:2;pointer-events:none}
+.leak{inset:0 auto 0 -1px;width:3px;opacity:0;background:#ffd9a8;box-shadow:0 0 34px 9px #ff9a4d,0 0 120px 40px #ff6a2a70}
+.grain{inset:-72px;opacity:.5;animation:grain .72s steps(1) infinite;animation-play-state:paused}
+.awake .grain{animation-play-state:running}
+@keyframes grain{0%{transform:none}17%{transform:translate(-41px,23px)}33%{transform:translate(29px,-52px)}50%{transform:translate(-17px,-35px)}67%{transform:translate(53px,38px)}83%{transform:translate(-60px,-9px)}}
+@media(hover:hover) and (pointer:fine) and (min-width:941px) and (prefers-reduced-motion:no-preference){
+  :root:not(.reduced) .cinema img{transition:transform 1.75s var(--film),opacity .5s .85s var(--film),translate 1.1s var(--curve)}
+  :root:not(.reduced) .cinema img.show{transition:transform 1.75s var(--film),opacity .2s,translate 1.1s var(--curve)}
+}
+
+/* Buttons */
+.bright{position:relative;overflow:hidden}
+.bright:before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,#ffffffa6 50%,transparent 65%);transform:translateX(-110%)}
+@media(hover:hover){
+  .bright:hover:before{transform:translateX(110%);transition:transform .75s var(--curve)}
+  .bright:hover .icon,.nav-download:hover .icon,.text-link[download]:hover .icon{animation:drop .6s var(--curve)}
+  #shelf-prev:hover .icon,.reel-prev:hover .icon,#large-prev:hover .icon{animation:back .5s var(--curve)}
+  #shelf-next:hover .icon,.reel-next:hover .icon,#large-next:hover .icon{animation:onward .5s var(--curve)}
+  .end-nav .round:hover .icon{animation:drop .6s var(--curve)}
+  .round.close:hover .icon{transform:rotate(90deg)}
+  #enlarge:hover .icon{transform:scale(1.18)}
+  .brand:hover .icon{transform:rotate(-9deg) scale(1.06)}
+}
+.round .icon,.brand .icon{transition:transform .45s var(--curve)}
+@keyframes drop{0%{transform:none}45%{transform:translateY(6px);opacity:0}46%{transform:translateY(-7px);opacity:0}}
+@keyframes back{45%{transform:translateX(-7px);opacity:0}46%{transform:translateX(7px);opacity:0}}
+@keyframes onward{45%{transform:translateX(7px);opacity:0}46%{transform:translateX(-7px);opacity:0}}
+
+/* Dialogs leave the way they came. Without @starting-style they simply open and close. */
+dialog{--away:translateY(20px);opacity:0;transform:var(--away);transition:opacity .3s,transform .4s var(--curve),overlay .4s allow-discrete,display .4s allow-discrete}
+dialog:not([open]){pointer-events:none}
+dialog[open],#detail[open]{opacity:1;transform:none;animation:none}
+dialog::backdrop{opacity:0;transition:opacity .35s,overlay .35s allow-discrete,display .35s allow-discrete}
+dialog[open]::backdrop{opacity:1;animation:none}
+#navigation{--away:translateY(-32px)}
+#detail{--away:translateX(100%);opacity:1}
+#viewer{--away:scale(1.015)}
+@starting-style{
+  dialog[open],#detail[open]{opacity:0;transform:var(--away)}
+  #detail[open]{opacity:1}
+  dialog[open]::backdrop{opacity:0}
+}
+.reduced dialog::backdrop{transition:none!important}
+@media(prefers-reduced-motion:reduce){dialog::backdrop{transition:none!important}}
+#navigation[open] nav a{animation:appear .55s calc(var(--n,0)*42ms + 60ms) var(--curve) backwards}
+#navigation nav a:nth-child(2){--n:1}#navigation nav a:nth-child(3){--n:2}#navigation nav a:nth-child(4){--n:3}
+#navigation nav a:nth-child(5){--n:4}#navigation nav a:nth-child(6){--n:5}#navigation nav a:nth-child(7){--n:6}
+.viewer-tools{animation:appear .5s .16s var(--curve) backwards}
+.lens{animation:lens .42s var(--curve)}
+@keyframes lens{from{opacity:0;scale:.4}}
+
+/* Contact sheet */
+.tabs{position:relative}
+.gliding button:after{display:none}
+.marker{position:absolute;left:0;bottom:-1px;height:2px;background:var(--amber);transition:transform .5s var(--curve),width .5s var(--curve)}
+.wipe-bar b{transition:transform .35s var(--curve)}
+#wipe:hover~.wipe-bar b,#wipe-ui:hover .wipe-bar b{transform:scale(1.14)}
+#wipe-ui:active .wipe-bar b{transform:scale(.92)}
+.mount:before,.mount:after{animation:sprocket 9s linear infinite paused}
+.mount:hover:before,.mount:hover:after{animation-play-state:running}
+@keyframes sprocket{to{background-position:0 -90px}}
+
+/* Packages */
+.belt button{rotate:var(--lean,0deg)}
+.belt img,#box{transition:--tilt-x .35s var(--curve),--tilt-y .35s var(--curve),box-shadow .45s}
+.belt img{transform:perspective(720px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y))}
+.belt button{transition:transform .55s var(--curve),--tilt-x .35s var(--curve),--tilt-y .35s var(--curve)}
+.belt button img{--tilt-x:inherit;--tilt-y:inherit}
+.belt button:after{content:'';position:absolute;inset:0;border-radius:2px;pointer-events:none;opacity:0;transition:opacity .4s;background:radial-gradient(circle at var(--sheen,50%) 0,#ffffff70,transparent 62%);mix-blend-mode:soft-light}
+@media(hover:hover){.track:not(.grab) .belt button:hover:after{opacity:1}.track:not(.grab) .belt button:hover img{box-shadow:0 12px 14px -8px #20150850,0 30px 36px -18px #20150866}}
+#box{transform:perspective(720px) rotate(-3deg) rotateX(var(--tilt-x)) rotateY(var(--tilt-y))}
+.stock{transition:padding .45s var(--curve),border-color .3s}
+@media(hover:hover){.stock:hover{padding-inline:10px;border-color:currentColor}}
+.finder-top label .icon{transition:transform .45s var(--curve)}
+.finder-top label:focus-within .icon{transform:scale(1.15) rotate(-12deg)}
+#expand .icon{transition:transform .45s var(--curve)}
+
+/* The strip of perforations advances with the page. */
+.light-table:before,.light-table:after{content:'';position:absolute;z-index:1;left:0;top:10px;width:calc(100% + 440px);height:15px;transform:translate3d(var(--advance,0px),0,0);background:repeating-linear-gradient(90deg,#f5f1e9d9 0 15px,transparent 15px 35px)}
+.light-table:after{top:auto;bottom:10px}
+
+/* Darkroom */
+.develop figure:first-child:after{content:'';position:absolute;inset:0;mix-blend-mode:screen;opacity:.62;background:linear-gradient(200deg,var(--beam),transparent 62%)}
+.awake .lit .signal i{animation:crossing 1.5s ease-in-out infinite alternate}
+.awake .lit .signal i+i{animation-delay:-1.5s}
+@keyframes crossing{from{opacity:calc(var(--flare,.55)*.5);scale:.94}to{opacity:var(--flare,.55);scale:1.04}}
+.transmit i{position:relative;overflow:hidden}
+.transmit i:before,.transmit i:after{content:'';position:absolute;inset:0 50.4% 0 0;background:repeating-linear-gradient(90deg,transparent 0 15px,#fffaf0 15px 22px,transparent 22px 30px);background-size:calc(100% + 30px) 100%;animation:photons 1.1s linear infinite paused}
+.transmit i:after{inset:0 0 0 50.4%;opacity:var(--pass,.5)}
+.awake i:before,.awake i:after{animation-play-state:running}
+@keyframes photons{from{background-position:-30px 0}to{background-position:0 0}}
+input[type=range]:not(#wipe)::-webkit-slider-thumb{transition:transform .3s var(--curve),box-shadow .3s}
+input[type=range]:not(#wipe):hover::-webkit-slider-thumb{transform:scale(1.18)}
+input[type=range]:not(#wipe):active::-webkit-slider-thumb{transform:scale(1.32);box-shadow:0 0 0 9px #ff9d6030}
+
+/* Editor and questions */
+.phone{transform:perspective(1100px) translateY(var(--float,0px)) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));transition:--tilt-x .5s var(--curve),--tilt-y .5s var(--curve)}
+.phone img{transition:opacity .35s .2s var(--curve)}
+.phone img.show{z-index:1;transition:none}
+.steps p{animation:none}
+@supports selector(details::details-content){
+  .faq details::details-content{block-size:0;overflow:clip;opacity:0;transition:block-size .46s var(--curve),opacity .4s,content-visibility .46s allow-discrete}
+  .faq details[open]::details-content{block-size:auto;opacity:1}
+  .faq details p{animation:none}
+}
+.reduced ::details-content{transition:none!important}
+@media(prefers-reduced-motion:reduce){::details-content{transition:none!important}}
+.faq summary,.steps button{transition:color .28s,padding .45s var(--curve)}
+@media(hover:hover){.faq summary:hover,.steps button:hover{padding-left:10px}}
