@@ -509,7 +509,7 @@ class LibraryStudioUiTest {
         val negative=checkNotNull(captures[1].retainCompleted(true))
         val library=LibraryViewModel(object:LibraryFolderStore{
             override var treeUri:String?=null
-            override fun takeGrant(treeUri:String)=Unit
+            override fun takeGrant(treeUri:String)=true
             override fun releaseUnusedGrants()=Unit
         },{LibraryListing("Folder",emptyList())},Dispatchers.Unconfined)
         val gallery=GalleryViewModel(GalleryLister{error("No gallery permission")},{GalleryAccess.NONE},Dispatchers.Unconfined)
