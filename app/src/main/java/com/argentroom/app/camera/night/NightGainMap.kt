@@ -11,9 +11,9 @@ import java.nio.ByteOrder
  */
 internal class NightGainMap private constructor(private val opcode:ByteArray,
     val width:Int,val height:Int,private val planes:List<Plane>){
-    private data class Plane(val top:Int,val left:Int,val bottom:Int,val right:Int,
+    private data class Plane(val flags:Long,val top:Int,val left:Int,val bottom:Int,val right:Int,
         val rows:Int,val cols:Int,val sy:Double,val sx:Double,val oy:Double,val ox:Double,val gain:FloatArray){
-        fun sameGeometry(other:Plane)=top==other.top&&left==other.left&&bottom==other.bottom&&right==other.right&&
+        fun sameGeometry(other:Plane)=flags==other.flags&&top==other.top&&left==other.left&&bottom==other.bottom&&right==other.right&&
             rows==other.rows&&cols==other.cols&&sy==other.sy&&sx==other.sx&&oy==other.oy&&ox==other.ox
         fun at(y:Int,x:Int,width:Int,height:Int):Float{
             val py=2*y+top;val px=2*x+left
@@ -43,7 +43,8 @@ internal class NightGainMap private constructor(private val opcode:ByteArray,
             require(u()==4L)
             val maps=arrayOfNulls<Plane>(4)
             repeat(4){
-                require(u()==9L&&u()==0x01030000L&&u()==0L){"unsupported gain opcode"}
+                require(u()==9L&&u()==0x01030000L){"unsupported gain opcode"}
+                val flags=u();require(flags in 0L..1L){"unsupported gain flags"}
                 val size=u();require(size in 76L..b.remaining().toLong())
                 val end=b.position()+size.toInt()
                 val top=u();val left=u();val bottom=u();val right=u()
@@ -52,7 +53,7 @@ internal class NightGainMap private constructor(private val opcode:ByteArray,
                     right in (width-1).toLong()..width.toLong()&&plane==0L&&count==1L&&yp==2L&&xp==2L)
                 val rows=u();val cols=u()
                 val sy=b.double;val sx=b.double;val oy=b.double;val ox=b.double
-                require(u()==1L&&rows in 2L..64L&&cols in 2L..64L&&size==76+4*rows*cols)
+                require(u()==1L&&rows in 1L..64L&&cols in 1L..64L&&size==76+4*rows*cols)
                 require(listOf(sy,sx).all{it.isFinite()&&it in 1e-6..2.0}&&
                     listOf(oy,ox).all{it.isFinite()&&kotlin.math.abs(it)<=2.0})
                 val phase=(top*2+left).toInt();require(maps[phase]==null)
@@ -60,7 +61,7 @@ internal class NightGainMap private constructor(private val opcode:ByteArray,
                     b.float.also{v->require(v.isFinite()&&v in 1f..16f)}
                 }
                 require(b.position()==end)
-                maps[phase]=Plane(top.toInt(),left.toInt(),bottom.toInt(),right.toInt(),rows.toInt(),cols.toInt(),sy,sx,oy,ox,values)
+                maps[phase]=Plane(flags,top.toInt(),left.toInt(),bottom.toInt(),right.toInt(),rows.toInt(),cols.toInt(),sy,sx,oy,ox,values)
             }
             require(!b.hasRemaining()&&maps.all{it!=null})
             return NightGainMap(immutable,width,height,maps.map{requireNotNull(it)})

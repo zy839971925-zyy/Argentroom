@@ -101,6 +101,27 @@ int main(){
     assert(newErr<oldErr&&maxError<=4);
     p.bandCells=64;assert(fuseMosaics(inputs,alternate.fd(),p).ok);assert(raw(alternate,w*h)==result);
     std::cout<<"native phase positions, Stage2 clip protection, moving green, static reference-domain gain transport and band parity passed\n";
+    // Android DngCreator uses FLAG_OPTIONAL=1, with identical gain
+    // positions/values. A semantic flag mismatch is not same calibration.
+    auto optional=[](Bytes b){size_t at=4;for(int i=0;i<4;i++){
+        uint32_t n=(uint32_t(b[at+12])<<24)|(uint32_t(b[at+13])<<16)|
+            (uint32_t(b[at+14])<<8)|b[at+15];b[at+11]=1;at+=16+n;
+    }assert(at==b.size());return b;};
+    auto option=p;for(auto& b:option.gainOpcodes)b=optional(b);
+    auto om=gm::parse(option.gainOpcodes[0],w,h);om.prepare();
+    assert(!g0.sameGeometry(om)&&om.at(20,30,2)==g0.at(20,30,2));
+    File opt;assert(fuseMosaics(inputs,opt.fd(),option).ok&&raw(opt,w*h)==result);
+    for(auto [rows,cols]:{std::pair<int,int>{1,1},{1,7},{5,1}}){
+        Bytes single;u32(single,4);
+        for(int c=0;c<4;c++){
+            for(int n:{9,0x01030000,1,76+4*rows*cols,c/2,c%2,h,w,0,1,2,2,rows,cols})u32(single,n);
+            for(double n:{1./std::max(1,rows-1),1./std::max(1,cols-1),0.,0.})d64(single,n);
+            u32(single,1);for(int k=0;k<rows*cols;k++)f32(single,1.25f);
+        }
+        auto sm=gm::parse(single,w,h);sm.prepare();
+        for(int y:{0,17,h/2-1})for(int x:{0,31,w/2-1})for(int c=0;c<4;c++)assert(sm.at(y,x,c)==1.25f);
+    }
+    std::cout<<"AOSP optional flag output byte parity and 1x1/1x7/5x1 grids passed\n";
     const auto& blob=p.gainOpcodes[0];
     for(size_t n=0;n<blob.size();n++)assert(reject(Bytes(blob.begin(),blob.begin()+n),w,h));
     for(size_t at:{size_t(7),size_t(11),size_t(15),size_t(33),size_t(43),size_t(55),size_t(60),size_t(94)}){

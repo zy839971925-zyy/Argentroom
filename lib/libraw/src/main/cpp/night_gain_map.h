@@ -30,12 +30,13 @@ struct Reader {
 };
 struct Axis {uint16_t i=0,j=0;double t=0;};
 struct Plane {
+    uint32_t flags=0;
     int top=0,left=0,bottom=0,right=0,rows=0,cols=0;
     double sy=0,sx=0,oy=0,ox=0;
     std::vector<float> values;
     std::vector<Axis> vert,horiz;
     bool sameGeometry(const Plane& p) const{
-        return top==p.top&&left==p.left&&bottom==p.bottom&&right==p.right&&
+        return flags==p.flags&&top==p.top&&left==p.left&&bottom==p.bottom&&right==p.right&&
             rows==p.rows&&cols==p.cols&&sy==p.sy&&sx==p.sx&&oy==p.oy&&ox==p.ox;
     }
     static Axis coordinate(int raw,int extent,int points,double spacing,double origin){
@@ -80,7 +81,8 @@ inline Map parse(const std::vector<uint8_t>& bytes,int width,int height){
     Map out;out.width=width;out.height=height;
     std::array<bool,4> seen{};
     for(int k=0;k<4;k++){
-        need(r.u32()==9&&r.u32()==0x01030000u&&r.u32()==0,"unsupported opcode, version or flags");
+        need(r.u32()==9&&r.u32()==0x01030000u,"unsupported opcode or version");
+        const uint32_t flags=r.u32();need(flags<=1,"unsupported gain flags");
         const uint32_t size=r.u32();
         need(size>=76&&size<=bytes.size()-r.off,"gain payload length");
         const size_t end=r.off+size;
@@ -92,12 +94,12 @@ inline Map parse(const std::vector<uint8_t>& bytes,int width,int height){
         const uint32_t rows=r.u32(),cols=r.u32();
         const double sy=r.f64(),sx=r.f64(),oy=r.f64(),ox=r.f64();
         const uint32_t mapPlanes=r.u32();
-        need(rows>=2&&rows<=64&&cols>=2&&cols<=64&&mapPlanes==1&&size==76+4*rows*cols,"gain grid");
+        need(rows>=1&&rows<=64&&cols>=1&&cols<=64&&mapPlanes==1&&size==76+4*rows*cols,"gain grid");
         auto spacing=[](double v){return std::isfinite(v)&&v>=1e-6&&v<=2.;};
         auto origin=[](double v){return std::isfinite(v)&&std::abs(v)<=2.;};
         need(spacing(sy)&&spacing(sx)&&origin(oy)&&origin(ox),"gain coordinate bounds");
         const int c=int(top*2+left);need(!seen[c],"duplicated gain phase");seen[c]=true;
-        auto& p=out.phases[c];p.top=int(top);p.left=int(left);p.bottom=int(bottom);p.right=int(right);
+        auto& p=out.phases[c];p.flags=flags;p.top=int(top);p.left=int(left);p.bottom=int(bottom);p.right=int(right);
         p.rows=int(rows);p.cols=int(cols);p.sy=sy;p.sx=sx;p.oy=oy;p.ox=ox;
         p.values.resize(size_t(rows)*cols);
         for(auto& g:p.values){g=r.f32();need(std::isfinite(g)&&g>=1.f&&g<=16.f,"unsupported gain coefficient");}
