@@ -21,7 +21,13 @@ import java.util.UUID
  * filesystem discovery. Explicit selection creates a new, exact editable
  * camera original with the captured recipe; no finished print is substituted.
  */
-internal object NightBurstVault {
+internal class NightBurstVault(private val syncDirectory:(File)->Unit) {
+    companion object{
+        // Device production always uses the real Android directory descriptor.
+        // Host tests inject POSIX FileChannel.force since ShadowLinux.open
+        // cannot open directories; neither route silently ignores fsync.
+        val production=NightBurstVault(::syncMaximumRawDirectory)
+    }
     data class Group(val id:UUID,val capturedName:String,val journal:NightBurstJournal)
 
     private fun root(context:Context):File=File(SpCameraStorage.directory(context),"night-bursts")
@@ -30,7 +36,7 @@ internal object NightBurstVault {
         if(!parent.isDirectory)check(parent.mkdirs())
         if(!dir.isDirectory){
             check(dir.mkdir()||dir.isDirectory)
-            syncMaximumRawDirectory(parent)
+            syncDirectory(parent)
         }
         check(dir.isDirectory&&!Files.isSymbolicLink(dir.toPath()))
         return dir
@@ -39,9 +45,9 @@ internal object NightBurstVault {
         val target=requireRoot(context)
         val id=UUID.randomUUID()
         val group=Files.createDirectory(File(target,id.toString()).toPath()).toFile()
-        syncMaximumRawDirectory(target)
+        syncDirectory(target)
         return NightBurstJournal(group,plan,capture.frozenShutterBytes(),
-            capture.dng.nameWithoutExtension,sync=::syncMaximumRawDirectory)
+            capture.dng.nameWithoutExtension,sync=syncDirectory)
     }
     /** A group list reads only bounded metadata; actual source bytes are
      * hashed when the user requests a group or original. */
@@ -52,7 +58,7 @@ internal object NightBurstVault {
             checkpoint()
             val id=runCatching{UUID.fromString(file.name)}.getOrNull()?:return@mapNotNull null
             if(id.toString()!=file.name)return@mapNotNull null
-            val journal=NightBurstJournal.open(file,::syncMaximumRawDirectory)?:return@mapNotNull null
+            val journal=NightBurstJournal.open(file,syncDirectory)?:return@mapNotNull null
             val stem=journal.captureStem?:return@mapNotNull null
             if(SpCameraCaptureFiles.shutterDate("$stem.dng",EXPORT_BRAND)==null)return@mapNotNull null
             Group(id,stem,journal)
@@ -61,7 +67,7 @@ internal object NightBurstVault {
     private fun open(context:Context,id:UUID):Group?{
         val file=File(root(context),id.toString())
         if(Files.isSymbolicLink(root(context).toPath()))return null
-        val j=NightBurstJournal.open(file,::syncMaximumRawDirectory)?:return null
+        val j=NightBurstJournal.open(file,syncDirectory)?:return null
         val stem=j.captureStem?:return null
         if(SpCameraCaptureFiles.shutterDate("$stem.dng",EXPORT_BRAND)==null)return null
         return Group(id,stem,j)
@@ -71,7 +77,7 @@ internal object NightBurstVault {
         check(source.isFile&&!Files.isSymbolicLink(source.toPath())&&source.length()==bytes&&
             bytes>=size.pixels*2&&sha.matches(Regex("[0-9a-f]{64}"))&&
             target.dng.parentFile!!.usableSpace>=bytes+16L*1024*1024)
-        val staging=MaxRawStaging(target.dng,::syncMaximumRawDirectory);staging.begin()
+        val staging=MaxRawStaging(target.dng,syncDirectory);staging.begin()
         val hash=MessageDigest.getInstance("SHA-256");val buffer=ByteArray(256*1024)
         var count=0L
         source.inputStream().use{input->
@@ -130,7 +136,7 @@ internal object NightBurstVault {
         val evidence=checkNotNull(settings.shutterEvidence)
         val reframed=request.copy(appOnly=true,shotSettings=settings.copy(nativeCapture=null,
             shutterEvidence=evidence.copy(plan=original.route,requestedSensorExposure=null)))
-        target.recordShutter(reframed,::syncMaximumRawDirectory)
+        target.recordShutter(reframed,syncDirectory)
         stage(target,original.file,original.bytes,original.sha,RawSize(group.journal.plan.width,group.journal.plan.height),cancel)
         if(cancel())throw InterruptedException("cancelled")
         return SpCameraStorage.uriFor(context,target.retainDngOnly())

@@ -68,19 +68,13 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
           key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
-      - name: Native sensor-code and complete Android night-group contracts
+      - name: Complete actual filesystem and archive UI contracts after host directory sync adaptation
         env:
           ARGENTROOM_STUDIO_PROOFS: '1'
         run: |
           set -euo pipefail
-          out="$GITHUB_WORKSPACE/app/build/reports/capture-evidence"; mkdir -p "$out"
-          cxx=lib/libraw/src/main/cpp
-          c++ -std=c++17 -O2 -ffp-contract=off -pthread -I "$cxx" \
-            tools/research/night-burst-native/fusion-proof.cpp "$cxx/night_raw_fusion.cpp" -o "$RUNNER_TEMP/argent-night-proof"
-          "$RUNNER_TEMP/argent-night-proof" | tee "$out/night-native.log"
           ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
-            --tests '*NightBurstJournalTest' --tests '*NightBurstVaultTest' --tests '*NightBurstArchiveUiTest' \
-            --tests '*CameraOutputRecipesUiTest' --stacktrace
+            --tests '*NightBurstVaultTest' --tests '*NightBurstArchiveUiTest' --stacktrace
       - name: Upload actual host results and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

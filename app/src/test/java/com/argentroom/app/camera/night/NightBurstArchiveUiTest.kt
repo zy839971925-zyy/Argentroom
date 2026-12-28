@@ -35,6 +35,7 @@ class NightBurstArchiveUiTest{
     @get:Rule(order=0)val host=ComposeHostActivityRule()
     @get:Rule(order=1)val compose=createComposeRule()
     @Test fun actualGroupViewKeepsPartialOriginalsAndNeverOffersFalselyFusedFrame(){
+        val vault=NightBurstVault{directory->java.nio.channels.FileChannel.open(directory.toPath(),java.nio.file.StandardOpenOption.READ).use{it.force(true)}}
         val app=RuntimeEnvironment.getApplication()
         bindCameraTestProviders(app)
         val plan=NightBurstPlan(3,256,256,null,4.25f,1,"0")
@@ -43,7 +44,7 @@ class NightBurstArchiveUiTest{
             FrameSpec(FilmBorder.STRIP_135),false,true,false,rawFraming=CameraRawFraming(1f,listOf(256 to 256),4.25f,true,1),
             shutterEvidence=CameraShutterEvidence(CapturePlanRoute.NIGHT_BURST_RAW,true,false,1f,1f,23,23,4.25f,null))
         capture.recordShutter(SpCameraCaptureFiles.Request("fujifilm_velvia_100","BALANCED",0f,true,appOnly=true,shotSettings=settings,dedicatedRawOnly=true))
-        val group=NightBurstVault.create(app,plan,capture);group.begin()
+        val group=vault.create(app,plan,capture);group.begin()
         val original=ByteArray((plan.pixels*2+36).toInt()){(it*27).toByte()}
         val sha=MessageDigest.getInstance("SHA-256").digest(original).joinToString(""){"%02x".format(it.toInt() and 255)}
         val file=group.frame(0);file.writeBytes(original);group.retain(NightBurstRetained(0,file,sha,original.size.toLong()))
@@ -53,7 +54,7 @@ class NightBurstArchiveUiTest{
             compose.setContent{
                 SpektraTheme(dark=true,dynamicColor=false){
                     CompositionLocalProvider(LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
-                        NightBurstArchiveDialog(onClose={},onOpenEditor={opened=it})
+                        NightBurstArchiveDialog(onClose={},onOpenEditor={opened=it},vault=vault)
                     }
                 }
             }

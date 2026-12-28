@@ -190,7 +190,7 @@ internal object MaxRawRuntime {
                         if(nightFrames>0){
                             val plan=NightBurstPlan(nightFrames,size.width,size.height,physicalId,focalMm,exifOrientation,logicalId)
                             if(it.dng.parentFile!!.usableSpace<plan.diskBytes)error("storage")
-                            journal=NightBurstVault.create(app,plan,it)
+                            journal=NightBurstVault.production.create(app,plan,it)
                         }
                     }
                 }
@@ -232,7 +232,7 @@ internal object MaxRawRuntime {
                         }
                         if(owner.cancelled.get())return@launch
                         withContext(ProcessDispatchers.io){
-                            NightBurstVault.stageVerifiedDerivative(capture,group,merged){owner.cancelled.get()||token.isCancellationRequested}
+                            NightBurstVault.production.stageVerifiedDerivative(capture,group,merged){owner.cancelled.get()||token.isCancellationRequested}
                         }
                         if(owner.cancelled.get())return@launch
                         // A multi-frame DNG has its own group receipt; no

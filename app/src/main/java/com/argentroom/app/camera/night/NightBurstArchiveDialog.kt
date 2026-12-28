@@ -37,7 +37,7 @@ import java.util.UUID
 /** Separate, explicit access to the immutable source set. Scrolling the
  * ordinary camera archive never decodes or hashes every night exposure. */
 @Composable
-internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit){
+internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit,vault:NightBurstVault=NightBurstVault.production){
     val app=LocalContext.current.applicationContext
     val scope=rememberCoroutineScope()
     var selected by rememberSaveable{mutableStateOf<String?>(null)}
@@ -49,14 +49,14 @@ internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit){
     val groups by produceState<List<NightBurstVault.Group>?>(null,app,revision){
         value=withContext(ProcessDispatchers.io){
             val cc=currentCoroutineContext()
-            NightBurstVault.list(app){cc.ensureActive()}
+            vault.list(app){cc.ensureActive()}
         }
     }
     val details by produceState<NightBurstVault.GroupDetails?>(null,selected,revision){
         value=null
         val id=selected?.let{runCatching{UUID.fromString(it)}.getOrNull()}?:return@produceState
         try{value=withContext(ProcessDispatchers.io){
-            val cc=currentCoroutineContext();NightBurstVault.inspect(app,id){cc.ensureActive()}
+            val cc=currentCoroutineContext();vault.inspect(app,id){cc.ensureActive()}
         }}catch(cancelled:CancellationException){throw cancelled}
         catch(failure:Exception){status=R.string.camera_night_archive_failed}
     }
@@ -66,7 +66,7 @@ internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit){
         scope.launch{
             try{
                 val uri=withContext(ProcessDispatchers.io){
-                    val cc=currentCoroutineContext();NightBurstVault.openForEditor(app,id,index){!cc.isActive}
+                    val cc=currentCoroutineContext();vault.openForEditor(app,id,index){!cc.isActive}
                 }
                 onOpenEditor(uri)
             }catch(cancelled:CancellationException){throw cancelled}
@@ -83,7 +83,7 @@ internal fun NightBurstArchiveDialog(onClose:()->Unit,onOpenEditor:(Uri)->Unit){
             busy=true;status=null
             scope.launch{
                 try{withContext(ProcessDispatchers.io){
-                    val cc=currentCoroutineContext();NightBurstVault.copyToNewDocument(app,id,index,target){!cc.isActive}
+                    val cc=currentCoroutineContext();vault.copyToNewDocument(app,id,index,target){!cc.isActive}
                 };status=R.string.camera_archive_copy_done}
                 catch(cancelled:CancellationException){throw cancelled}
                 catch(failure:Exception){status=R.string.camera_night_archive_failed}

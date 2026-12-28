@@ -29,6 +29,7 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class NightBurstVaultTest {
+    private val vault=NightBurstVault{directory->java.nio.channels.FileChannel.open(directory.toPath(),java.nio.file.StandardOpenOption.READ).use{it.force(true)}}
     private val app get()=RuntimeEnvironment.getApplication()
     private val plan=NightBurstPlan(3,256,256,"8",11f,6,"0")
     private val owned=mutableListOf<SpCameraCaptureFiles>()
@@ -67,7 +68,7 @@ class NightBurstVaultTest {
     private fun create():Pair<NightBurstJournal,ByteArray>{
         val target=SpCameraStorage.newCapture(app).also{owned+=it}
         target.recordShutter(request)
-        val j=NightBurstVault.create(app,plan,target);folders+=j.directory;j.begin()
+        val j=vault.create(app,plan,target);folders+=j.directory;j.begin()
         val actual=ByteArray((plan.pixels*2+200).toInt()){(it*37).toByte()}
         val f=j.frame(0);f.writeBytes(actual)
         j.retain(NightBurstRetained(0,f,sha(actual),actual.size.toLong()))
@@ -78,12 +79,12 @@ class NightBurstVaultTest {
     }
     @Test fun partialGroupCanBeOpenedExplicitlyWithExactOriginalRecipeButNotAsFusedPrint(){
         val (j,actual)=create();val id=UUID.fromString(j.directory.name)
-        assertTrue(NightBurstVault.list(app).any{it.id==id})
-        val detail=NightBurstVault.inspect(app,id)
+        assertTrue(vault.list(app).any{it.id==id})
+        val detail=vault.inspect(app,id)
         assertEquals(3,detail.planned);assertEquals(listOf(NightBurstVault.FileEntry(0,actual.size.toLong())),detail.retained)
         assertNull(detail.merged);assertTrue(detail.canEdit)
-        assertTrue(runCatching{NightBurstVault.openForEditor(app,id,null){false}}.isFailure)
-        val selected=NightBurstVault.openForEditor(app,id,0){false}
+        assertTrue(runCatching{vault.openForEditor(app,id,null){false}}.isFailure)
+        val selected=vault.openForEditor(app,id,0){false}
         val name=selected.lastPathSegment!!
         val new=SpCameraCaptureFiles(SpCameraStorage.directory(app),name.substringBeforeLast('.')).also{owned+=it}
         assertTrue(SpCameraStorage.isRetainedOriginal(app,selected))
@@ -94,19 +95,19 @@ class NightBurstVaultTest {
             plan=CapturePlanRoute.NIGHT_RAW_FRAME))),restored)
         assertNull(new.readQueued());assertNull(new.readInterrupted())
         assertArrayEquals(actual,j.frame(0).readBytes())
-        NightBurstVault.copyToNewDocument(app,id,0,targetUri){false};assertArrayEquals(actual,output.readBytes())
+        vault.copyToNewDocument(app,id,0,targetUri){false};assertArrayEquals(actual,output.readBytes())
     }
     @Test fun corruptRecipeBlocksRecipeReplayButNotVerifiedOriginalExport(){
         val (j,actual)=create();val id=UUID.fromString(j.directory.name)
         j.frozenShutter.appendText("changed")
-        val detail=NightBurstVault.inspect(app,id)
+        val detail=vault.inspect(app,id)
         assertFalse(detail.canEdit);assertEquals(1,detail.retained.size);assertNull(detail.merged)
-        assertTrue(runCatching{NightBurstVault.openForEditor(app,id,0){false}}.isFailure)
-        NightBurstVault.copyToNewDocument(app,id,0,targetUri){false}
+        assertTrue(runCatching{vault.openForEditor(app,id,0){false}}.isFailure)
+        vault.copyToNewDocument(app,id,0,targetUri){false}
         assertArrayEquals(actual,output.readBytes());assertArrayEquals(actual,j.frame(0).readBytes())
         j.frame(0).appendText("changed image")
-        assertTrue(NightBurstVault.inspect(app,id).retained.isEmpty())
-        assertTrue(runCatching{NightBurstVault.copyToNewDocument(app,id,0,targetUri){false}}.isFailure)
+        assertTrue(vault.inspect(app,id).retained.isEmpty())
+        assertTrue(runCatching{vault.copyToNewDocument(app,id,0,targetUri){false}}.isFailure)
         assertArrayEquals(actual,output.readBytes())
     }
 }
