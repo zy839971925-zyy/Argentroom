@@ -254,6 +254,10 @@ internal class SpCameraCaptureFiles(
         retained
     }
 
+    fun canBindRetainedRecipe(raw:Boolean):Boolean = synchronized(retentionGate){
+        runCatching{originalPromotion.canBindRetained(if(raw)dng else jpeg,original(raw))}.getOrDefault(false)
+    }
+
     fun retainDngOnly(): File = retainCompleted(true) ?: throw IOException("camera DNG missing")
 
     private fun clearJournal() {

@@ -39,10 +39,19 @@ internal object AndroidCameraOriginalIo:CameraOriginalIo{
     }
     override fun linkNoReplace(source:File,target:File)=Os.link(source.absolutePath,target.absolutePath)
     override fun syncDirectory(path:File){
-        val fd=Os.open(path.absolutePath,OsConstants.O_RDONLY or OsConstants.O_DIRECTORY or OsConstants.O_NOFOLLOW,0)
-        try{Os.fsync(fd)}finally{Os.close(fd)}
+        // Android's public OsConstants does not expose O_DIRECTORY.
+        // Open the directory itself (never a symlink) and prove its type
+        // with the actual descriptor before acknowledging a durable name.
+        val fd=Os.open(path.absolutePath,OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW,0)
+        try{
+            if(!OsConstants.S_ISDIR(Os.fstat(fd).st_mode))throw IOException("camera archive parent is not a directory")
+            Os.fsync(fd)
+        }finally{Os.close(fd)}
     }
-    override fun unlink(path:File)=Os.unlink(path.absolutePath)
+    // File.delete performs the private non-directory name removal without
+    // relying on Android's hidden Os.unlink API. The caller already proved
+    // this exact staged regular inode; any failed removal remains recoverable.
+    override fun unlink(path:File){if(!path.delete())throw IOException("camera staging cleanup failed")}
 }
 
 internal object JvmCameraOriginalIo:CameraOriginalIo{
@@ -110,6 +119,16 @@ internal class CameraOriginalPromotion(private val io:CameraOriginalIo){
         io.syncDirectory(stageDir)
         if(!same(staged,io.state(target)))fail("camera archived original changed after cleanup")
         return target
+    }
+
+    /** A final name alone cannot identify a different same-stem staged
+     * source. Ordinary recipe recovery may also see a redundant link from
+     * an interrupted promotion: only the exact same inode is unambiguous. */
+    fun canBindRetained(source:File,target:File):Boolean{
+        val archived=io.state(target)
+        if(!valid(archived))return false
+        val staged=io.state(source)
+        return staged==null||same(archived,staged)
     }
 
     /** An intentionally unneeded companion may be removed, but an occupied

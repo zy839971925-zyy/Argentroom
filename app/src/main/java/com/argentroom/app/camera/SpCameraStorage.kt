@@ -80,7 +80,18 @@ internal object SpCameraStorage {
     fun retainedShutter(context: Context, uri: Uri): SpCameraCaptureFiles.Request? {
         if (!isRetainedOriginal(context, uri)) return null
         val stem = uri.lastPathSegment?.substringBeforeLast('.') ?: return null
-        return SpCameraCaptureFiles(directory(context), stem).readShutter()
+        val capture=SpCameraCaptureFiles(directory(context),stem)
+        if(!capture.canBindRetainedRecipe(uri.lastPathSegment?.endsWith(".dng",ignoreCase=true)==true))return null
+        return capture.readShutter()
+    }
+
+    /** A retained URI must refer to this capture's actual unambiguous
+     * original, not a future path or an occupied name. No extra file hash. */
+    fun canBindCameraRecipe(context:Context,uri:Uri):Boolean {
+        if(!isRetainedOriginal(context,uri))return false
+        val name=uri.lastPathSegment?:return false
+        return SpCameraCaptureFiles(directory(context),name.substringBeforeLast('.'))
+            .canBindRetainedRecipe(name.endsWith(".dng",ignoreCase=true))
     }
 
     fun previousCaptures(context: Context, beforeMillis: Long): List<SpCameraCaptureFiles> =

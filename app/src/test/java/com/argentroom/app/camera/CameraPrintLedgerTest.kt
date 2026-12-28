@@ -88,6 +88,50 @@ class CameraPrintLedgerTest {
         assertTrue(Recipes.wasCleared(app, key))
     }
 
+    @Test fun editorOpensAfterPreparationAndLatePublicationCannotReplaceWorkingEditOrReset(){
+        val media=TestPrintRows()
+        ShadowContentResolver.registerProviderInternal("media",media)
+        for(reset in listOf(false,true)){
+            val files=SpCameraStorage.newCapture(app,1725123456794L+(if(reset)2L else 1L))
+            val bitmap=android.graphics.Bitmap.createBitmap(80,64,android.graphics.Bitmap.Config.ARGB_8888)
+            try{
+                bitmap.eraseColor(if(reset)0xff273829.toInt() else 0xff677782.toInt())
+                files.jpeg.outputStream().use{assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,95,it))}
+            }finally{bitmap.recycle()}
+            val source=checkNotNull(files.retainCompleted(false))
+            val immutable=source.readBytes()
+            val uri=SpCameraStorage.uriFor(app,source)
+            val key=checkNotNull(Recipes.keyFor(uri))
+            assertTrue(SpCameraDevelop.saveInitialCameraRecipe(app,uri,recipe))
+            val ledger=CameraPrintLedger(app)
+            val prepared=checkNotNull(ledger.prepare(uri,recipe,print.length(),
+                ExportCache.hex(MessageDigest.getInstance("SHA-256").digest(print.readBytes())),
+                cameraCapture=true))
+            val row=Uri.parse("content://media/external/images/media/"+(if(reset) "1251" else "1250"))
+            media.rows[row]=TestPrintRows.Row(print,pending=true)
+            ledger.reserve(prepared,row)
+            // This is the exact early-opening boundary: prepared negative and
+            // frozen version exist, but the actual print has not been committed.
+            if(reset)Recipes.delete(app,key)
+            else assertTrue(Recipes.saveJson(app,key,edited,source.name,rotationDegrees=180))
+            // The asynchronous camera publisher finishes the frozen version.
+            media.rows[row]=TestPrintRows.Row(print,pending=false)
+            assertTrue(CameraPrintLedger(app).seal(prepared,uri))
+            CameraPrintLedger(app).notePublication(prepared,row)
+            assertTrue(SpCameraDevelop.saveInitialCameraRecipe(app,uri,recipe))
+            val match=checkNotNull(CameraPrintLedger(app).lookupSelection(positive,row){true})
+            assertEquals(uri,match.original)
+            CameraPrintLedger(app).restoreMissingVersion(match)
+            if(reset){
+                assertFalse(Recipes.exists(app,key));assertTrue(Recipes.wasCleared(app,key))
+            }else{
+                val state=ParamsState();assertTrue(Recipes.load(app,key,state))
+                assertEquals(-.25f,state.exposureCompensationEv,0f);assertEquals(180,Recipes.loadRotation(app,key).degrees)
+            }
+            assertArrayEquals(immutable,source.readBytes())
+        }
+    }
+
     @Test fun identicalPrintsCanNeverChooseBetweenDifferentNegativesOrLooks() {
         val first = original()
         val second = original()

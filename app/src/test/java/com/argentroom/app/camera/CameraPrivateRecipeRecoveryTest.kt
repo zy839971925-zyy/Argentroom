@@ -109,7 +109,7 @@ class CameraPrivateRecipeRecoveryTest {
         assertEquals(sha,shaGeometry(source))
     }
 
-    @Test fun actualPrivateWorkerWritesSameSafeRecipeBeforeFilingTheUntouchedRaw()= runBlocking {
+    @Test fun actualPrivateWorkerBindsSameSafeRecipeToTheUntouchedFiledRaw()= runBlocking {
         val fixture=publicDngGeometryFixtures().resolve("indoor-merged.dng")
         val sha=shaGeometry(fixture)
         val settings=CameraRawFraming(3.4f,listOf(8192 to 6144),4.67f,true,6)
@@ -145,6 +145,40 @@ class CameraPrivateRecipeRecoveryTest {
         }finally{
             capture.original(true).delete()
             capture.discard()
+        }
+    }
+
+    @Test fun conflictingRealDngCannotInstallTheNewRecipeOnTheOldArchive()=runBlocking{
+        val fixtures=publicDngGeometryFixtures()
+        val prior=fixtures.resolve("iphone_xs.dng");val fresh=fixtures.resolve("indoor-merged.dng")
+        val previousSha=shaGeometry(prior);val freshSha=shaGeometry(fresh)
+        assertNotEquals(previousSha,freshSha)
+        val capture=SpCameraStorage.newCapture(app,1726789876543L)
+        val uri=SpCameraStorage.uriFor(app,capture.original(true))
+        val key=checkNotNull(Recipes.keyFor(uri))
+        val requested=request(CameraRawFraming(3.4f,listOf(4048 to 3044),4.67f,true,6))
+        try{
+            assertFalse(SpCameraDevelop.saveInitialCameraRecipe(app,uri,Presets.toJsonString(ParamsState())))
+            assertFalse(Recipes.exists(app,key))
+            capture.recordShutter(requested)
+            prior.copyTo(capture.original(true));fresh.copyTo(capture.dng)
+            val recipe=SpCameraRecipe(requested.film,SpCameraMetering.BALANCED,requested.exposureEv,
+                requested.square,shotSettings=requested.shotSettings)
+            val id=checkNotNull(SpCameraDevelop.submit(app,capture,recipe,useDng=true,appOnly=true))
+            val shot=withTimeout(25_000){
+                SpCameraDevelop.shots.first{roll->roll.any{it.id==id&&it.phase in
+                    setOf(SpShotPhase.APP_ONLY,SpShotPhase.FAILED,SpShotPhase.RETAIN_FAILED)}}.single{it.id==id}
+            }
+            assertEquals(SpShotPhase.RETAIN_FAILED,shot.phase);assertTrue(shot.failed)
+            assertNull(shot.resultUri)
+            assertFalse(SpCameraDevelop.restoreShutterVersion(app,uri))
+            assertFalse(Recipes.exists(app,key))
+            assertNotNull(capture.readInterrupted())
+            assertEquals(previousSha,shaGeometry(capture.original(true)));assertEquals(freshSha,shaGeometry(capture.dng))
+        }finally{
+            capture.original(true).delete()
+            capture.discard()
+            Recipes.delete(app,key)
         }
     }
 

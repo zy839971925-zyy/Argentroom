@@ -639,44 +639,45 @@ internal object SpCameraDevelop {
      * until the recipe is written, so a restart cannot reinterpret a private shot as public.
      */
     private suspend fun keepPhotoInApp(p: Pending) {
-        val app = p.app
-        val io = ProcessDispatchers.io
-        val requestedFile = p.capture.currentSource(p.useDng) ?: p.capture.currentSource(!p.useDng)
-        val usesRaw = requestedFile?.extension.equals("dng",ignoreCase=true)
-        val planned = p.capture.original(usesRaw)
-        val recipeSaved = runCatching {
-            val actualFile=checkNotNull(requestedFile){"private capture has no source"}
-            val settings = AppSettings.from(app)
-            settings.awaitLoaded()
-            val json=withContext(io){
-                // A private shot is not a render. Use the same installed
-                // profile catalog as reopening an unprinted negative; do
-                // not initialize the film engine just to persist a recipe.
-                val profiles=privateCameraProfiles(app)
-                check(p.recipe.filmId in profiles)
-                Presets.toJsonString(unprintedCameraEdit(app,actualFile,p.recipe,profiles,settings))
+        val app=p.app
+        val io=ProcessDispatchers.io
+        // The archive name is not the source identity. Preserve the actual
+        // completed bytes first, while the running journal is still present.
+        val retained=runCatching{
+            withContext(io){
+                p.capture.retainCompleted(p.useDng)?:p.capture.retainCompleted(!p.useDng)
+                ?:throw java.io.IOException("private capture has no source")
             }
-            check(RecipeWorkRuntime.submit { saveInitialCameraRecipe(app, SpCameraStorage.uriFor(app, planned), json) }.await())
-        }.onFailure {
-            if (it is CancellationException) throw it
-            Diag.w("camera private recipe failed: ${it.javaClass.simpleName}")
-        }.isSuccess
-        val retained = runCatching { withContext(io) { p.capture.keepOriginal(p.useDng) } }.getOrElse {
-            if (it is CancellationException) throw it
-            // Keep the staged URI and the journal for recovery, and report the failure.
+        }.getOrElse{
+            if(it is CancellationException)throw it
             Diag.w("camera private retention failed: ${it.javaClass.simpleName}")
-            setShot(p.id) { shot -> shot.copy(phase = SpShotPhase.RETAIN_FAILED, failed = true) }
+            setShot(p.id){shot->shot.copy(phase=SpShotPhase.RETAIN_FAILED,failed=true)}
             return
         }
-        val uri = SpCameraStorage.uriFor(app, retained)
+        val uri=SpCameraStorage.uriFor(app,retained)
+        val recipeSaved=runCatching{
+            val settings=AppSettings.from(app)
+            settings.awaitLoaded()
+            val json=withContext(io){
+                val profiles=privateCameraProfiles(app)
+                check(p.recipe.filmId in profiles)
+                Presets.toJsonString(unprintedCameraEdit(app,retained,p.recipe,profiles,settings))
+            }
+            check(RecipeWorkRuntime.submit{saveInitialCameraRecipe(app,uri,json)}.await())
+            // Delayed cleanup must follow the actual bound original/recipe.
+            // If installing the initial recipe fails, keep the running
+            // journal for private recovery rather than losing its intent.
+            withContext(io){check(p.capture.keepOriginal(p.useDng)==retained)}
+        }.onFailure{
+            if(it is CancellationException)throw it
+            Diag.w("camera private recipe or cleanup failed: ${it.javaClass.simpleName}")
+        }.isSuccess
         val missingRaw=p.recipe.shotSettings.requiresRawOriginal(p.dedicatedRawOnly)&&
             !retained.extension.equals("dng",ignoreCase=true)
-        setShot(p.id) {
-            it.copy(
-                original = uri, name = retained.name, phase = if(missingRaw)SpShotPhase.FAILED else SpShotPhase.APP_ONLY,
-                failed = !recipeSaved || retained != planned || missingRaw,
-                rawUnavailable=missingRaw, retainOnlyRaw=it.retainOnlyRaw&&!missingRaw,
-            )
+        setShot(p.id){
+            it.copy(original=uri,name=retained.name,
+                phase=if(missingRaw)SpShotPhase.FAILED else SpShotPhase.APP_ONLY,
+                failed=!recipeSaved||missingRaw,rawUnavailable=missingRaw,retainOnlyRaw=it.retainOnlyRaw&&!missingRaw)
         }
     }
 
@@ -977,10 +978,9 @@ internal object SpCameraDevelop {
                 // If native decode never established a valid RAW frame, do
                 // not turn a requested 2×/3.4× into a permanent second crop.
                 // A confirmed decode retains its exact geometry and meter.
-                val source=p.capture.currentSource(p.useDng)?:return@withContext
+                val source=p.capture.retainCompleted(p.useDng)?:return@withContext
                 if(p.useDng)plan.recoverUnconfirmedRaw(source,aspect)
-                val file = p.capture.original(p.useDng)
-                val original = SpCameraStorage.uriFor(app, file)
+                val original=SpCameraStorage.uriFor(app,source)
                 check(saveInitialCameraRecipe(app, original, plan.recipeJson()))
                 p.recipeOriginal = original
             }
@@ -991,9 +991,10 @@ internal object SpCameraDevelop {
     /** Capture keys are unique and known before retention. Never allow a
      * delayed queue/recovery to replace a user's current or cleared edit. */
     internal fun saveInitialCameraRecipe(app: Context, original: Uri, json: String): Boolean {
-        if (!SpCameraStorage.isRetainedReference(app, original)) return false
+        if (!SpCameraStorage.canBindCameraRecipe(app,original)) return false
         val key = Recipes.keyFor(original) ?: return false
         return Recipes.withOperationGate(key) {
+            if(!SpCameraStorage.canBindCameraRecipe(app,original))return@withOperationGate false
             when {
                 Recipes.exists(app, key) -> Recipes.peek(app, key) != null
                 Recipes.wasCleared(app, key) -> true
@@ -1190,11 +1191,6 @@ internal fun applyCameraFilmFormat(state: ParamsState, aspect: Float?, square: B
         state.cropSize = extent
     }
 }
-
-/** Snapshot the exact currently available source. The retained file is
- * authoritative if a previous process already completed the move. */
-private fun SpCameraCaptureFiles.currentSource(raw:Boolean):File? =
-    listOf(original(raw),if(raw)dng else jpeg).firstOrNull{it.isFile&&it.length()>0L}
 
 /** Recovery is intentionally conservative. A free/explicit square crop
  * needs the original upright aspect too, not a guessed embedded-preview size.
