@@ -30,11 +30,11 @@
  *   - ONE STRIP. Classic TIFF allows many; we emit one, because the reason to
  *     split -- bounding the buffer the writer holds -- is better served by not
  *     holding the image at all, and multiple strips would move the file's bytes
- *     for callers who pin the whole-container digest (#126 C4). The remaining
- *     buffer is the strip itself; an uncompressed strip's size is known before
- *     any pixel exists, so it could be streamed row by row WITHOUT changing a
- *     byte or adding a strip. That is the next rung if the ~75 MB at 12.5 MP
- *     ever matters; PackBits cannot take it (its size is data-dependent).
+ *     for callers who pin the whole-container digest (#126 C4). The uncompressed
+ *     float file writers now emit the known header and stream the one strip
+ *     row by row WITHOUT changing a byte or adding a strip. The in-memory APIs
+ *     and PackBits path retain their whole-strip behavior (compressed size is
+ *     data-dependent).
  *
  *   - CLASSIC TIFF ONLY, and it REFUSES rather than truncates. Every offset and
  *     length is accumulated in uint64 and the complete layout is proven to fit
@@ -318,6 +318,13 @@ constexpr uint16_t COMPRESSION_NONE     = 1;
 constexpr uint16_t COMPRESSION_PACKBITS = 32773;
 constexpr uint16_t PHOTOMETRIC_RGB      = 2;
 
+// The original float-to-uint16 quantizer, shared by both file routes.
+static inline uint16_t quantizeFloatTiff16(float v) noexcept {
+    if (!(v > 0.0f)) return 0;  // including NaN
+    if (v >= 1.0f) return 65535;
+    return static_cast<uint16_t>(v * 65535.0f + 0.5f);
+}
+
 // ---- little-endian byte emitters ------------------------------------------
 void putU16(std::vector<uint8_t>& b, uint16_t v) {
     b.push_back(static_cast<uint8_t>(v & 0xFF));
@@ -488,7 +495,8 @@ static TiffWriteResult writeTiffSamplesToMemory(std::vector<uint8_t> raw, int wi
                                                 const TiffMetadata& meta, TiffCompression compression,
                                                 std::vector<uint8_t>& outBytes,
                                                 const TiffCancellation* cancellation,
-                                                std::vector<uint8_t>* stripOut = nullptr) {
+                                                std::vector<uint8_t>* stripOut = nullptr,
+                                                bool headerOnly = false) {
     TiffWriteResult res;
     outBytes.clear();
     MemoryOutputGuard outputGuard(outBytes);
@@ -497,7 +505,8 @@ static TiffWriteResult writeTiffSamplesToMemory(std::vector<uint8_t> raw, int wi
     uint64_t rawStripBytes = 0;
     if (!imageLayout(width, height, static_cast<uint64_t>(bytesPerSample),
                      rowSamples64, rowBytes64, rawStripBytes, res.error) ||
-        rawStripBytes != static_cast<uint64_t>(raw.size())) {
+        (!headerOnly && rawStripBytes != static_cast<uint64_t>(raw.size())) ||
+        (headerOnly && (!raw.empty() || compression != TiffCompression::None || stripOut))) {
         if (res.error.empty()) res.error = "pixel buffer size does not match TIFF layout";
         return res;
     }
@@ -517,7 +526,7 @@ static TiffWriteResult writeTiffSamplesToMemory(std::vector<uint8_t> raw, int wi
     }
     if (!stripIsPacked) strip.swap(raw);
     const uint16_t compTag = stripIsPacked ? COMPRESSION_PACKBITS : COMPRESSION_NONE;
-    const uint32_t stripByteCount = static_cast<uint32_t>(strip.size());
+    const uint32_t stripByteCount = static_cast<uint32_t>(headerOnly ? rawStripBytes : strip.size());
 
     // --- Decide which baseline entries we emit (sorted by tag below) --------
     struct PendingString { uint16_t tag; std::string s; };
@@ -631,7 +640,7 @@ static TiffWriteResult writeTiffSamplesToMemory(std::vector<uint8_t> raw, int wi
     };
 
     // --- EMIT PASS ----------------------------------------------------------
-    outBytes.reserve(fileSize);
+    outBytes.reserve(headerOnly ? stripOffset : fileSize);
 
     // Header.
     outBytes.push_back('I'); outBytes.push_back('I');  // little-endian
@@ -741,6 +750,15 @@ static TiffWriteResult writeTiffSamplesToMemory(std::vector<uint8_t> raw, int wi
 
     if (isCancelled(cancellation)) return cancelWithoutPublication();
     padTo(stripOffset);
+    if (headerOnly) {
+        // Uncompressed file writers know every offset and the full strip
+        // byte count before reading a pixel. Emit the exact same header
+        // without allocating the strip or reserving the entire file.
+        res.bytesWritten = fileSize;
+        res.ok = true;
+        outputGuard.publish();
+        return res;
+    }
     if (stripOut != nullptr) {
         // The caller writes the strip straight to the file after this header.
         res.bytesWritten = outBytes.size() + strip.size();
@@ -762,6 +780,87 @@ static TiffWriteResult writeTiffSamplesToMemory(std::vector<uint8_t> raw, int wi
     res.ok = true;
     res.bytesWritten = outBytes.size();
     outputGuard.publish();
+    return res;
+}
+
+// The existing file API receives a complete, leased float buffer; this
+// bounded uncompressed encoder needs only the metadata header and (for
+// uint16) one output scanline. Keep the exact one-strip layout, quantizer,
+// little-endian float32 bits, cancellation and owned temporary destination.
+// PackBits and memory-returning APIs retain their original implementation.
+static TiffWriteResult writeUncompressedFloatRowsToFile(
+        const float* rgbFloat, int width, int height, int bytesPerSample,
+        const TiffMetadata& meta, const std::string& path,
+        const TiffCancellation* cancellation) {
+    TiffWriteResult res;
+    if (!TempOutput::validatePath(path, res.error)) return res;
+    if (rgbFloat == nullptr) { res.error = "null float buffer"; return res; }
+    uint64_t rowSamples64 = 0, rowBytes64 = 0, stripBytes = 0;
+    if (!imageLayout(width, height, static_cast<uint64_t>(bytesPerSample),
+                     rowSamples64, rowBytes64, stripBytes, res.error) ||
+        !validateUncompressedLayout(stripBytes, meta, res.error)) return res;
+    if (isCancelled(cancellation)) return cancelledResult();
+
+    std::vector<uint8_t> header;
+    res = writeTiffSamplesToMemory({}, width, height, bytesPerSample,
+            bytesPerSample == 2 ? 1 : 3, meta, TiffCompression::None, header,
+            cancellation, nullptr, true);
+    if (!res.ok) return res;
+    const size_t expected = res.bytesWritten;
+    auto fail = [&](const char* error = nullptr) {
+        res.ok = false;
+        res.bytesWritten = 0;
+        if (error) res.error = error;
+        return res;
+    };
+    if (expected != header.size() + stripBytes) return fail("invalid TIFF header layout");
+
+    const size_t rowSamples = static_cast<size_t>(rowSamples64);
+    const size_t rowBytes = static_cast<size_t>(rowBytes64);
+    std::vector<uint8_t> quantized;
+    if (bytesPerSample == 2) quantized.resize(rowBytes);
+    TempOutput output;
+    if (!output.open(path, res.error)) return fail();
+    size_t written = 0;
+    auto append = [&](const uint8_t* data, size_t size) {
+        constexpr size_t kWriteChunk = 64u * 1024u;
+        for (size_t offset = 0; offset < size;) {
+            if (isCancelled(cancellation)) {
+                res = cancelledResult();
+                return false;
+            }
+            const size_t count = std::min(kWriteChunk, size - offset);
+            if (!output.write(data + offset, count, res.error)) {
+                res.ok = false;
+                res.bytesWritten = 0;
+                return false;
+            }
+            offset += count;
+            written += count;
+        }
+        return true;
+    };
+    if (!append(header.data(), header.size())) return res;
+    for (int y = 0; y < height; ++y) {
+        if (isCancelled(cancellation)) return cancelledResult();
+        const float* row = rgbFloat + static_cast<size_t>(y) * rowSamples;
+        const uint8_t* bytes = reinterpret_cast<const uint8_t*>(row);
+        if (bytesPerSample == 2) {
+            uint8_t* dst = quantized.data();
+            for (size_t x = 0; x < rowSamples; ++x) {
+                if ((x & 0x7fffu) == 0u && isCancelled(cancellation)) return cancelledResult();
+                const uint16_t q = quantizeFloatTiff16(row[x]);
+                *dst++ = static_cast<uint8_t>(q & 0xff);
+                *dst++ = static_cast<uint8_t>(q >> 8);
+            }
+            bytes = quantized.data();
+        }
+        if (!append(bytes, rowBytes)) return res;
+    }
+    if (written != expected) return fail("incomplete TIFF strip");
+    if (isCancelled(cancellation)) return cancelledResult();
+    if (!output.commit(path, res.error)) return fail();
+    res.bytesWritten = written;
     return res;
 }
 
@@ -867,6 +966,8 @@ TiffWriteResult writeTiff32fToFile(const float* rgbFloat, int width, int height,
                                    const TiffCancellation* cancellation) {
     TiffWriteResult pathResult;
     if (!TempOutput::validatePath(path, pathResult.error)) return pathResult;
+    if (compression == TiffCompression::None)
+        return writeUncompressedFloatRowsToFile(rgbFloat, width, height, 4, meta, path, cancellation);
     std::vector<uint8_t> bytes;
     TiffWriteResult res = writeTiff32fToMemory(
         rgbFloat, width, height, meta, compression, bytes, cancellation);
@@ -874,14 +975,11 @@ TiffWriteResult writeTiff32fToFile(const float* rgbFloat, int width, int height,
     return publishAtomically(bytes, path, cancellation, std::move(res));
 }
 
-// Quantise float [0,1] -> LE uint16 bytes in ONE pass, straight into the strip.
-//
-// The old shape cost two full images on top of the engine's float buffer: a
-// uint16 plane, then the byte serialisation of it. At 12.5 MP that is 75 MB
-// twice, and a THIRD 75 MB before this existed, because the caller quantised in
-// Kotlin and handed the writer a uint16 buffer (#175). Rounding is unchanged --
-// same clamp, same +0.5 -- so the file is byte-identical to the uint16 entry
-// point and #126's container-identity level is untouched.
+// Quantise float [0,1] -> LE uint16 with the original clamp and +0.5 rounding.
+// The uncompressed file path streams rows into the same one-strip layout;
+// PackBits retains the existing whole-strip encoder. Both are byte-identical
+// to the corresponding uint16 entry point (#126/#175). The caller continues
+// to lease the original float input throughout the synchronous write.
 TiffWriteResult writeTiffFloatToFile(const float* rgbFloat, int width, int height,
                                      const TiffMetadata& meta, TiffCompression compression,
                                      const std::string& path,
@@ -889,6 +987,8 @@ TiffWriteResult writeTiffFloatToFile(const float* rgbFloat, int width, int heigh
     TiffWriteResult res;
     if (!TempOutput::validatePath(path, res.error)) return res;
     if (rgbFloat == nullptr) { res.error = "null float buffer"; return res; }
+    if (compression == TiffCompression::None)
+        return writeUncompressedFloatRowsToFile(rgbFloat, width, height, 2, meta, path, cancellation);
     uint64_t rowSamples64 = 0;
     uint64_t rowBytes64 = 0;
     uint64_t rawStripBytes = 0;
@@ -909,10 +1009,7 @@ TiffWriteResult writeTiffFloatToFile(const float* rgbFloat, int width, int heigh
             const float v = row[x];
             // NaN takes the first branch (every comparison with NaN is false),
             // which is the same 0 the uint16 path produces for it.
-            uint16_t q;
-            if (!(v > 0.0f)) q = 0;
-            else if (v >= 1.0f) q = 65535;
-            else q = static_cast<uint16_t>(v * 65535.0f + 0.5f);
+            const uint16_t q = quantizeFloatTiff16(v);
             *d++ = static_cast<uint8_t>(q & 0xFF);
             *d++ = static_cast<uint8_t>((q >> 8) & 0xFF);
         }

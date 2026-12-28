@@ -36,6 +36,7 @@
 #include <thread>
 #include <vector>
 #include <dirent.h>
+#include <sys/stat.h>
 
 using namespace argentroom;
 
@@ -429,6 +430,101 @@ bool tempStageExists(void* opaque) noexcept {
     return found;
 }
 
+struct PartialFloatStageCancellation {
+    const char* directory;
+    const char* filePrefix;
+    bool observedPixels = false;
+};
+
+bool cancelAfterFloatStagePixels(void* opaque) noexcept {
+    auto* state = static_cast<PartialFloatStageCancellation*>(opaque);
+    DIR* directory = opendir(state->directory);
+    if (directory == nullptr) return false;
+    const size_t prefixLength = std::strlen(state->filePrefix);
+    while (const dirent* entry = readdir(directory)) {
+        if (std::strncmp(entry->d_name, state->filePrefix, prefixLength) != 0) continue;
+        char path[1024];
+        const int len = std::snprintf(path, sizeof(path), "%s/%s", state->directory, entry->d_name);
+        struct stat st{};
+        if (len > 0 && static_cast<size_t>(len) < sizeof(path) &&
+            ::stat(path, &st) == 0 && st.st_size > 4096) {
+            // Header is smaller than 4096 in these fixtures. This observes
+            // actual staged pixel bytes, not simply a pre-cancelled request.
+            state->observedPixels = true;
+            break;
+        }
+    }
+    closedir(directory);
+    return state->observedPixels;
+}
+
+void runUncompressedFloatFileRowsCases() {
+    std::printf("[uncompressed-float-file-rows]\n");
+    constexpr int w = 37, h = 17;
+    std::vector<float> pixels(static_cast<size_t>(w) * h * 3);
+    const uint32_t patterns[] = {0, 0x80000000u, 0x3f800000u, 0x3f7fffffu,
+        0x7f800000u, 0xff800000u, 0x7fc12345u, 0xffc12345u, 0xbf800000u,
+        0x00000001u, 0x00800000u};
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        if (i < sizeof(patterns) / sizeof(patterns[0])) std::memcpy(&pixels[i], &patterns[i], 4);
+        else pixels[i] = static_cast<float>((static_cast<int>(i) % 217) - 50) / 153.0f;
+    }
+    TiffMetadata meta;
+    meta.software = "Argentroom-rows-test";
+    meta.dateTime = "2026:12:29 04:20:00";
+    meta.imageDescription = "16/32f row identity";
+    meta.artist = "test";
+    meta.iccProfile = {1, 7, 91, 0, 255, 3, 11};
+    meta.exifColorSpace = 0xffff;
+    std::vector<uint16_t> quantized(pixels.size());
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        const float v = pixels[i];
+        quantized[i] = !(v > 0.0f) ? 0 : v >= 1.0f ? 65535 : static_cast<uint16_t>(v * 65535.0f + 0.5f);
+    }
+    for (int bits : {16, 32}) {
+        const std::string path = "/tmp/sf_tiff_rows_" + std::to_string(bits) + ".tiff";
+        std::vector<uint8_t> expected, actual;
+        TiffWriteResult reference = bits == 16
+            ? writeTiff16ToMemory(quantized.data(),w,h,meta,TiffCompression::None,expected)
+            : writeTiff32fToMemory(pixels.data(),w,h,meta,TiffCompression::None,expected);
+        // The Android stage is already an owned file. Success replaces it;
+        // failure must preserve it. Neither path publishes any Gallery row.
+        FILE* stage = std::fopen(path.c_str(), "wb");
+        CHECK(stage != nullptr, "pre-created owned stage");
+        if (stage) { std::fputc(0x5a, stage); std::fclose(stage); }
+        TiffWriteResult file = bits == 16
+            ? writeTiffFloatToFile(pixels.data(),w,h,meta,TiffCompression::None,path)
+            : writeTiff32fToFile(pixels.data(),w,h,meta,TiffCompression::None,path);
+        CHECK(reference.ok && file.ok && readFile(path,actual) && actual == expected && file.bytesWritten == expected.size(),
+              "uncompressed float file matches full legacy memory bytes including IEEE payloads and metadata");
+        std::remove(path.c_str());
+
+        auto bad = bits == 16 ? writeTiffFloatToFile(nullptr,w,h,meta,TiffCompression::None,path)
+                              : writeTiff32fToFile(nullptr,w,h,meta,TiffCompression::None,path);
+        CHECK(!bad.ok && !readFile(path,actual), "null float file input rejected before staging");
+        auto huge = bits == 16 ? writeTiffFloatToFile(pixels.data(),INT_MAX,INT_MAX,meta,TiffCompression::None,path)
+                               : writeTiff32fToFile(pixels.data(),INT_MAX,INT_MAX,meta,TiffCompression::None,path);
+        CHECK(!huge.ok && !readFile(path,actual), "classic TIFF float file overflow rejected before reading/staging");
+
+        const std::string prefix = "sf_tiff_rows_" + std::to_string(bits) + ".tiff.tmp.";
+        PartialFloatStageCancellation partial{"/tmp", prefix.c_str()};
+        TiffCancellation token{&partial,cancelAfterFloatStagePixels};
+        std::vector<float> large(1024u * 128u * 3u, 0.25f);
+        stage = std::fopen(path.c_str(), "wb");
+        CHECK(stage != nullptr, "owned destination before partial cancellation");
+        if (stage) { std::fputc(0x5a,stage); std::fclose(stage); }
+        auto cancelled = bits == 16
+            ? writeTiffFloatToFile(large.data(),1024,128,meta,TiffCompression::None,path,&token)
+            : writeTiff32fToFile(large.data(),1024,128,meta,TiffCompression::None,path,&token);
+        CHECK(partial.observedPixels && !cancelled.ok && cancelled.cancelled && cancelled.bytesWritten == 0,
+              "cancel after real float file pixel bytes");
+        CHECK(readFile(path,actual) && actual == std::vector<uint8_t>({0x5a}), "partial cancellation preserves existing owned stage");
+        TempStageCancellation checkStage{"/tmp",prefix.c_str()};
+        CHECK(!tempStageExists(&checkStage), "partial float cancellation removes only its temporary file");
+        std::remove(path.c_str());
+    }
+}
+
 struct ConcurrentCancellation {
     std::atomic<int> polls{0};
     std::atomic<bool> cancelled{false};
@@ -603,6 +699,7 @@ int main() {
     runFloatCase("packbits", TiffCompression::PackBits);
 
     runSafetyCases();
+    runUncompressedFloatFileRowsCases();
     runExceptionTranslationCases();
 
     std::printf("\n%s (%d failure%s)\n",
