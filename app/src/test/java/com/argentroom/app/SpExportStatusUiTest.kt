@@ -9,7 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.LayoutDirection
@@ -104,6 +108,28 @@ class SpExportStatusUiTest {
                 org.junit.Assert.assertTrue(if (reverse) info.right <= head.left else head.right <= info.left)
             }
         }
+    }
+
+    @Test fun narrowDeskKeepsThePercentageVisibleAtDoubleTypeWithoutMovingThePhoto() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f), LocalSpReduceMotion provides true) {
+                Box(Modifier.width(180.dp).testTag("info")) {
+                    SpExportStatus("Sample.jpg", "4080 × 3060", "Ready", active, progress)
+                }
+            }
+        }
+        fun photoTop() = compose.onNodeWithTag("info").fetchSemanticsNode().boundsInRoot.bottom
+        val initial = photoTop()
+        change { progress.value = 1f }
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("99%", substring = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val line = results.single()
+        val end = line.layoutInput.text.text.indexOf("99%") + 3
+        org.junit.Assert.assertTrue(line.getLineEnd(0, visibleEnd = true) >= end)
+        assertEquals(initial, photoTop(), .5f)
+        change { active = false }
+        assertEquals(initial, photoTop(), .5f)
     }
 
     @Test fun ticksUpdateOneLabelNotTheParentAndDoNotClaimSuccess() {

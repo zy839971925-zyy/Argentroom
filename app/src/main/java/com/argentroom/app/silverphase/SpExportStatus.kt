@@ -22,14 +22,16 @@ internal fun SpExportStatus(
     idleText: String?,
     exporting: Boolean,
     fractions: StateFlow<Float>,
+    comparing: Boolean = false,
 ) {
     val progress = if (exporting) {
         val raw = fractions.collectAsStateWithLifecycle().value
         activeExportFraction(raw)
     } else null
+    val percent = if (progress != null && progress > 0f) rememberExportPercentFormat().runningExportLabel(progress) else null
     val text = if (progress == null) idleText else {
         val label = stringResource(R.string.sp_state_exporting)
-        if (progress > 0f) "$label " + rememberExportPercentFormat().runningExportLabel(progress) else label
+        if (percent != null) "$label $percent" else label
     }
-    SpStatusOverlay(fileName, pixelSize, text, progress = progress, shimmer = exporting)
+    SpStatusOverlay(fileName, pixelSize, text, progress = progress, comparing = comparing, percent = percent)
 }

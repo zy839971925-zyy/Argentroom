@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, 'research/unified-native-studio', 'research/android-next-integrated', 'research/shared-memo-candidate', 'research/camera-polish-unified', 'research/v2-core-convergence', 'research/v2-core-readiness', 'research/v2-camera-continuity', 'research/v2-morning-readiness', 'research/v2-final-integration', 'research/v2-camera-compatibility', 'research/v2-camera-compatibility-round2']
+    branches: [main, 'research/unified-native-studio', 'research/android-next-integrated', 'research/shared-memo-candidate', 'research/camera-polish-unified', 'research/v2-core-convergence', 'research/v2-core-readiness', 'research/v2-camera-continuity', 'research/v2-morning-readiness', 'research/v2-final-integration', 'research/v2-camera-compatibility', 'research/v2-camera-compatibility-round2', 'research/v2-camera-workbench-round3']
   pull_request:
   workflow_dispatch:
 
@@ -220,6 +220,38 @@ jobs:
         if: always() && github.ref == 'refs/heads/research/v2-camera-compatibility-round2'
         with:
           name: v2-camera-gallery-results-${{ github.sha }}
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/studio/
+            app/build/reports/desk-proofs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Actual editor workbench, ordinary camera recovery and remaining original archive proof
+        if: github.ref == 'refs/heads/research/v2-camera-workbench-round3'
+        env:
+          ARGENTROOM_STUDIO_PROOFS: '1'
+          ARGENTROOM_DESK_PROOFS: '1'
+          ARGENTROOM_STRICT_RAW_PROOF: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export ARGENTROOM_STRICT_RAW_FIXTURE="$RUNNER_TEMP/iphone_xs.dng"
+          curl -fSL --retry 2 --retry-max-time 90 --max-time 120 'https://raw.pixls.us/getfile.php/3372/nice/Apple%20-%20iPhone%20XS%20-%2016bit%20%284%3A3%29.dng' -o "$ARGENTROOM_STRICT_RAW_FIXTURE"
+          printf '%s  %s\n' 50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6 "$ARGENTROOM_STRICT_RAW_FIXTURE" | sha256sum -c -
+          ./gradlew :app:testDebugUnitTest -Pspk.abis=arm64-v8a \
+            --tests '*CameraOrdinaryCompatibilityTest' --tests '*CameraLateCompanionClaimTest' \
+            --tests '*CameraRequestFailureTest' --tests '*CameraRawQueueRecoveryTest' \
+            --tests '*CameraOutputRecipesUiTest' --tests '*SpCameraInspectionUiTest' \
+            --tests '*SettingsScreenUiTest' --tests '*WorkbenchNativeProofUiTest' \
+            --tests '*CompactPhoneUiTest' --tests '*PhoneCanvasFitTest' \
+            --tests '*SpElasticPagesTest' --tests '*SpEditorChromeUiTest' \
+            --tests '*SpExportStatusUiTest' --tests '*RunningExportUiTest' \
+            --tests '*LibraryStudioUiTest.actualArchiveFilterAndPositionSurviveExplicitLibraryEditorReturnAtDoubleType' --stacktrace
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && github.ref == 'refs/heads/research/v2-camera-workbench-round3'
+        with:
+          name: v2-camera-workbench-results-${{ github.sha }}
           path: |
             app/build/test-results/testDebugUnitTest/
             app/build/reports/studio/

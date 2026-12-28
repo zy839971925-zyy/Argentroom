@@ -21,6 +21,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -168,6 +171,7 @@ internal fun SpFloatingPanel(
     title: String,
     drag: SpPanelDrag,
     modifier: Modifier = Modifier,
+    stage: SpStage? = null,
     actions: @Composable RowScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit,
 ) {
@@ -209,7 +213,21 @@ internal fun SpFloatingPanel(
             Modifier.fillMaxWidth().height(SpDesign.hitSize).padding(end = SpDesign.unit),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.weight(1f).fillMaxSize().then(dragMod).padding(start = SpDesign.contentInset), contentAlignment = Alignment.CenterStart) {
+            // Echo the active dock glyph in the draggable header. Large type uses
+            // the full width for the title and retains both 48dp actions.
+            Row(
+                Modifier.weight(1f).fillMaxSize().then(dragMod).padding(start = SpDesign.contentInset),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (stage != null && LocalDensity.current.fontScale <= 1.3f) {
+                    Box(
+                        Modifier.padding(end = 10.dp).size(32.dp)
+                            .background(SpStyle.accent.copy(alpha = .13f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(stage.materialIcon, null, Modifier.size(21.dp), tint = SpStyle.accent)
+                    }
+                }
                 Crossfade(title, animationSpec = if (reduce) SpMotion.snap() else SpMotion.easeInOut(160), label = "panelTitle") { t ->
                     SpRevealText(t, style = SpDesign.panelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 }

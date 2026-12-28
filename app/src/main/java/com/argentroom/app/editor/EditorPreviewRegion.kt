@@ -13,6 +13,7 @@ import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
 import com.argentroom.app.render.*
 import com.argentroom.app.silverphase.LocalSpPhoneCanvas
+import com.argentroom.app.silverphase.LocalPhoneCaptionVisible
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.spHoldToCompare
 import android.graphics.Bitmap
@@ -417,11 +418,14 @@ internal fun PreviewRegion(
                         .background(com.argentroom.app.ui.SpektraBrand.scrim.copy(alpha=.76f),RoundedCornerShape(7.dp))
                         .padding(horizontal=8.dp,vertical=4.dp))
             }
+            // The visible caption already carries the export label and percentage.
+            // Keep the in-photo fallback when controls are hidden or on a wide desk.
+            val captionOwnsExport = exporting && LocalPhoneCaptionVisible.current
             PreviewInstruments(
                 histogram = bmp?.takeIf { showHistogram },
-                exporting = exporting,
-                rendering = busy,
-                decoding = decoding,
+                exporting = exporting && !captionOwnsExport,
+                rendering = busy && !captionOwnsExport,
+                decoding = decoding && !captionOwnsExport,
                 renderErr = renderErr,
                 endInset = counterEnd,
                 modifier = stripSpace?.readouts() ?: Modifier,

@@ -1832,6 +1832,7 @@ internal fun EditorScreen(
                                     dimensions, shown.width, shown.height) else dimensions
                             } else dimensions,
                             idleText = spStatusText,
+                            comparing = comparison.peek,
                             exporting = exportInFlight,
                             fractions = ExportWorkRuntime.progress,
                         )

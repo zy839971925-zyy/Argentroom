@@ -56,6 +56,7 @@ class CompactPhoneUiTest {
     private val progress = MutableStateFlow(0f)
     private lateinit var view: View
     private var open by mutableStateOf(false)
+    private var hidden by mutableStateOf(false)
     private var chart by mutableStateOf(true)
     private var error by mutableStateOf<String?>(null)
     private var clicked = -1
@@ -72,7 +73,7 @@ class CompactPhoneUiTest {
                     SideEffect { view = owner }
                     SpPhoneEditorBody(
                         stage = null, onStage = {}, onClosePanel = {}, onResetStage = {},
-                        tabsEnabled = true, chromeHidden = false, backEnabled = true,
+                        tabsEnabled = true, chromeHidden = hidden, backEnabled = true,
                         reduceMotion = true, reduceTransparency = false,
                         materialsOpenForPaper = null, materialOrigin = null, onMaterialsDone = {},
                         toolsOpen = open, toolsTitle = res.getString(R.string.sp_more_tools_title),
@@ -118,6 +119,21 @@ class CompactPhoneUiTest {
             ViewCompat.dispatchApplyWindowInsets(view, insets)
         }
         compose.waitForIdle()
+    }
+
+    @Test fun immersivePreviewReclaimsBothControlBandsAndRestoresTheInspector() {
+        mount()
+        val closed = frame()
+        compose.runOnIdle { open = true }
+        val inspecting = frame()
+        compose.runOnIdle { hidden = true }
+        val full = frame()
+        assertTrue(full.top <= closed.top - 48f)
+        assertTrue(full.bottom >= closed.bottom + 48f)
+        compose.runOnIdle { hidden = false }
+        assertEquals(inspecting, frame())
+        compose.onNodeWithText("Control 0").assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(0, clicked) }
     }
 
     @Test fun shortSheetAndKeyboardKeepThePhotoAndTheLastRow() {
@@ -195,7 +211,7 @@ class CompactPhoneUiTest {
         val counter = toggle(true).fetchSemanticsNode().boundsInRoot
         val row = compose.onNode(hasScrollToIndexAction(), true)
         val bounds = row.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue(bounds.height >= 48 && bounds.width >= 72)
+        assertTrue("thumbnail touch target must stay reachable: $bounds", bounds.height >= 48 && bounds.width >= 72)
         assertFalse(counter.overlaps(bounds) || status.overlaps(bounds) || status.overlaps(counter))
         compose.runOnIdle { error = null }
         keyboard(0)

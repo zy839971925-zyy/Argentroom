@@ -7,7 +7,7 @@
  *  - status overlay under the toolbar, 16dp from the left and 12dp below it: file name,
  *    original pixel size, preview/original/processing state;
  *  - the photo is fitted to the work area remaining above a panel (never cropped);
- *  - seven fixed process stages in a 56dp bottom control; the floating panel above them;
+ *  - seven fixed process stages in a floating bottom control; the floating panel above them;
  *  - press-and-hold ~250ms on the photo (moving < 8dp) shows the original until release.
  *
  * Motion: the panel grows out of the tab that opened it and folds back into the selected tab
@@ -21,7 +21,7 @@ import com.argentroom.app.ui.StudioMenuAnchor
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LiquidToolbar
 import com.argentroom.app.ui.LocalStudioChrome
-import com.argentroom.app.export.codexTextShimmer
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.HelpSpot
@@ -195,6 +195,7 @@ internal val SpTopBreathing = 6.dp
 
 /** These layout policies belong only to the compact editor, never the wide / folding shell. */
 internal val LocalSpPhoneCanvas = staticCompositionLocalOf { false }
+internal val LocalPhoneCaptionVisible = androidx.compose.runtime.compositionLocalOf { false }
 private val LocalCompactStatus = staticCompositionLocalOf { false }
 internal val LocalSpInlineStatus = staticCompositionLocalOf { false }
 
@@ -209,46 +210,16 @@ internal fun Density.phonePanelLimit(maximum: Float, room: Float): Float {
     return minOf(maximum, maxOf(controls, room - 84.dp.toPx()))
 }
 
+private val statusStyle = SpDesign.caption.copy(fontFeatureSettings = "tnum")
+
+/** Keep the live reading in the same frame as the photo. A tick is just a text update. */
 @Composable
-private fun ChangingStatus(
-    line: String,
-    reduce: Boolean,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-    shimmer: Boolean = false,
-) {
-    // C05: state changes (读取中 → 处理中 → 适屏预览) cross-fade instead of snapping.
-    androidx.compose.animation.AnimatedContent(
-        targetState = line,
-        modifier = modifier,
-        transitionSpec = {
-            // Only the percentage ticking: no fade, or the line would flicker.
-            // French and German format a nonbreaking space before the percent sign.
-            if (reduce || initialState.substringBefore('%').trimEnd().dropLastWhile { it.isDigit() } ==
-                targetState.substringBefore('%').trimEnd().dropLastWhile { it.isDigit() }) {
-                (androidx.compose.animation.EnterTransition.None togetherWith
-                    androidx.compose.animation.ExitTransition.None).using(null)
-            } else {
-                androidx.compose.animation.fadeIn(SpMotion.easeOut(220)) togetherWith
-                    androidx.compose.animation.fadeOut(SpMotion.easeOut(160))
-            }
-        },
-        label = "spStatus",
-    ) { text ->
-        if (text.isNotEmpty()) {
-            val shimmerMod = if (shimmer && !reduce) {
-                Modifier.codexTextShimmer(active = true, lightInk = true, runKey = "inline-export")
-            } else Modifier
-            Text(
-                text,
-                modifier = shimmerMod,
-                style = SpDesign.caption.copy(fontFeatureSettings = "tnum"),
-                color = if (shimmer) SpStyle.primary else SpStyle.secondaryText,
-                maxLines = 1,
-                overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip,
-            )
-        }
-    }
+private fun StatusLine(line: String, emphasized: Boolean, modifier: Modifier = Modifier) {
+    if (line.isNotEmpty()) Text(
+        line, modifier = modifier, style = statusStyle,
+        color = if (emphasized) SpStyle.accent else SpStyle.secondaryText,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -277,11 +248,13 @@ internal fun SpStatusOverlay(
     fileName: String?, pixelSize: String?, state: String?, modifier: Modifier = Modifier,
     /** Export progress 0…1 while an export runs (MobileOperation's accent ProgressView), else null. */
     progress: Float? = null,
-    shimmer: Boolean = false,
+    comparing: Boolean = false,
+    percent: String? = null,
 ) {
     if (fileName == null && state == null && progress == null) return
     val reduce = LocalSpReduceMotion.current
     val compact = LocalCompactStatus.current
+    val live = comparing || progress != null
     // Isolate only the numeric width × height. RTL should mirror the header,
     // not turn a landscape size into portrait (or reorder the file name).
     val dimensions = if (pixelSize != null && LocalLayoutDirection.current == LayoutDirection.Rtl) {
@@ -308,7 +281,7 @@ internal fun SpStatusOverlay(
                 }
                 // Prioritise the live state if the pair is exceptionally long.
                 val line = listOfNotNull(state, dimensions).joinToString(" · ")
-                ChangingStatus(line, reduce, true, Modifier.widthIn(max = room), shimmer = shimmer)
+                StatusLine(line, live, Modifier.widthIn(max = room))
             }
             if (progress != null && progress.isFinite()) {
                 ExposureProgress(
@@ -319,32 +292,59 @@ internal fun SpStatusOverlay(
         }
         return
     }
+    // A keyboard or a short split window has only a single-line caption.
+    // Put the progress track beside it rather than consuming another 5dp
+    // from the remaining camera canvas. The folder thumbnails retain their
+    // full touch targets even while a tools sheet and IME share the screen.
+    if (compact) {
+        Row(modifier.fillMaxWidth().padding(start=SpDesign.contentInset,end=8.dp,top=2.dp),
+            verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val line=listOfNotNull(state,dimensions,fileName).joinToString(" · ")
+                if(progress!=null&&state!=null) {
+                    val measurer=rememberTextMeasurer()
+                    fun fits(text:String)=measurer.measure(text,statusStyle,maxLines=1).size.width<=constraints.maxWidth
+                    StatusLine(when {
+                        fits(line)->line
+                        percent==null||fits(state)->state
+                        else->"$percent · ${state.removeSuffix(percent).trimEnd()}"
+                    },true)
+                }else StatusLine(line,live)
+            }
+            if(progress!=null&&progress.isFinite())
+                ExposureProgress(progress.coerceIn(0f,1f),reduce,Modifier.width(32.dp))
+        }
+        return
+    }
     Column(
-        modifier.padding(start = SpDesign.contentInset, end = 8.dp, top = if (compact) 2.dp else 4.dp),
+        modifier.padding(start = SpDesign.contentInset, end = 8.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (!compact && fileName != null) {
             Text(fileName, style = SpDesign.cardTitle, color = SpStyle.primary.copy(alpha = .92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val fields = if (compact) listOfNotNull(state, dimensions, fileName) else listOfNotNull(dimensions, state)
-        val line = fields.joinToString(" · ")
-        ChangingStatus(line, reduce, compact, shimmer = shimmer)
-        // C05: a thin accent bar that glides with the export instead of only a ticking number.
-        // Holds the last fraction (no state write in composition) so the bar fades out full.
-        val held = remember { floatArrayOf(0f) }
-        if (progress != null && progress.isFinite()) held[0] = progress.coerceIn(0f, 1f)
-        val lastProgress = held[0]
-        androidx.compose.animation.AnimatedVisibility(
-            progress != null,
-            enter = if (reduce) androidx.compose.animation.EnterTransition.None else
-                androidx.compose.animation.expandVertically(SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)) +
-                androidx.compose.animation.fadeIn(SpMotion.easeOut(200)),
-            exit = if (reduce) androidx.compose.animation.ExitTransition.None else
-                androidx.compose.animation.fadeOut(SpMotion.easeOut(220)) +
-                androidx.compose.animation.shrinkVertically(SpMotion.smooth028(androidx.compose.ui.unit.IntSize.VisibilityThreshold)),
-        ) {
-            ExposureProgress(lastProgress, reduce, Modifier.padding(top = 4.dp).width(140.dp))
+        // Leave the track in the caption gutter even while idle. Starting an export
+        // must not animate a resize of the image surface or shrink the last control.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fields = if (compact || comparing) listOfNotNull(state, dimensions, fileName.takeIf { compact })
+                else listOfNotNull(dimensions, state)
+            val line = fields.joinToString(" · ")
+            if (progress != null && state != null) {
+                // Measure only this small HUD. At 2× type the desk switch may leave
+                // less room than a translated export verb plus its percentage.
+                val measurer = rememberTextMeasurer()
+                fun fits(text: String) = measurer.measure(text, statusStyle, maxLines = 1).size.width <= constraints.maxWidth
+                StatusLine(when {
+                    fits(line) -> line
+                    percent == null || fits(state) -> state
+                    else -> "$percent · ${state.removeSuffix(percent).trimEnd()}"
+                }, true)
+            } else StatusLine(line, live)
         }
+        if (progress != null && progress.isFinite()) {
+            ExposureProgress(progress.coerceIn(0f, 1f), reduce, Modifier.fillMaxWidth())
+        } else Spacer(Modifier.height(3.dp))
     }
 }
 
@@ -471,7 +471,8 @@ internal fun SpPhoneEditorBody(
 ) {
     SpText.bind(LocalContext.current.resources)
     val simple = LocalEditorWorkspace.current?.simple == true
-    val tabsHeight = processDockHeight(simple)
+    val dockMetrics = rememberProcessDockMetrics(simple)
+    val tabsHeight = dockMetrics.height
     val density = LocalDensity.current
     val overlayMorph = rememberSpMorphState(reduceMotion, menu = true)
     val overlay = remember(overlayMorph) { SpOverlayController(overlayMorph) }
@@ -559,41 +560,50 @@ internal fun SpPhoneEditorBody(
         val statusHeightPx = remember { androidx.compose.runtime.mutableIntStateOf(0) }
         // Height after the real safe-area insets, toolbar and tabs. Independent of
         // panel fraction, chart visibility, or the current file / progress text.
-        val workspacePx = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        val safeHeight = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        val toolbar = SpDesign.hitSize + 8.dp + SpTopBreathing
+        val tabsZone = tabsHeight + SpDesign.gutter * 2
+        val reserved = with(density) { toolbar.roundToPx() + tabsZone.roundToPx() }
+        val workspacePx = (safeHeight.intValue - reserved).coerceAtLeast(0)
         StudioDockStack(
             modifier = Modifier.fillMaxSize().background(SpStyle.canvas),
             // The editor may host a SurfaceView/GLES image. Do not record the native image
             // into a Compose backdrop layer; the dock uses a local translucent material.
             enabled = false,
             scene = {
-                val tabsZone = tabsHeight + SpDesign.gutter * 2
-                // Fit the photo inside the space left by the open editor panel.
+                // The inspector keeps its geometry while hidden. Give both toolbar
+                // bands to the photo in a single measure, independent of the fade.
                 Box(
                     Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                         .windowInsetsPadding(SpTopInsets)
-                        .padding(top = SpDesign.hitSize + 8.dp + SpTopBreathing, bottom = tabsZone)
-                        .onSizeChanged { workspacePx.intValue = it.height }
+                        .onSizeChanged { safeHeight.intValue = it.height }
+                        .padding(
+                            top = if (chromeHidden) 0.dp else toolbar,
+                            bottom = if (chromeHidden) 0.dp else tabsZone,
+                        )
                         .layout { m, c ->
-                            val inset = panelGeometry?.let { gg ->
+                            val inset = if (chromeHidden) 0f else panelGeometry?.let { gg ->
                                 val progress = if (reduceMotionNow()) if (panelMorph.isOpen) 1f else 0f else panelMorph.progress.value
                                 val toolsProgress = if (reduceMotionNow()) if (toolsMorph.isOpen) 1f else 0f else toolsMorph.progress.value
                                 maxOf(gg.canvasInset(materialPanelHeight(gg), progress),
-                                    gg.canvasInset(gg.maxH, toolsProgress)) * chromeAlpha.value
+                                    gg.canvasInset(gg.maxH, toolsProgress))
                             } ?: 0f
                             val occupied = inset.roundToInt().coerceIn(0, c.maxHeight)
-                            val top = (statusHeightPx.intValue * chromeAlpha.value).roundToInt()
+                            val top = (if (chromeHidden) 0 else statusHeightPx.intValue)
                                 .coerceIn(0, (c.maxHeight - occupied).coerceAtLeast(0))
                             val pl = m.measure(c.copy(minHeight = 0, maxHeight = c.maxHeight - occupied - top))
                             layout(c.maxWidth, c.maxHeight) { pl.place(0, top) }
                         },
                 ) {
-                    CompositionLocalProvider(LocalSpPhoneCanvas provides true) { slots.canvas() }
+                    CompositionLocalProvider(
+                        LocalSpPhoneCanvas provides true,
+                        LocalPhoneCaptionVisible provides !chromeHidden,
+                    ) { slots.canvas() }
                 }
                 slots.empty?.let { e -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { e() } }
             },
             overlay = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val tabsZone = tabsHeight + SpDesign.gutter * 2
             val secondaryWidth = (maxWidth * .36f).coerceIn(96.dp, 136.dp)
             val captionFits = maxWidth >= 352.dp * density.fontScale.coerceAtLeast(1f)
             Column(Modifier.fillMaxSize().then(chrome)) {
@@ -602,7 +612,7 @@ internal fun SpPhoneEditorBody(
                     actions = quickActions,
                     onMenu = { o -> overlay.showMenu(o, menuItems()) }, onMenuOrigin = { menuOrigin = it; onMenuOrigin(it) }, onExportOrigin = onExportOrigin,
                 ) { secondaryDesk ->
-                    val compact = workspacePx.intValue in 1 until with(density) { 256.dp.roundToPx() }
+                    val compact = workspacePx in 1 until with(density) { 256.dp.roundToPx() }
                     CompositionLocalProvider(
                         LocalCompactStatus provides compact,
                         LocalSpInlineStatus provides (captionFits && secondaryDesk == null),
@@ -634,8 +644,7 @@ internal fun SpPhoneEditorBody(
                     val g = with(density) { SpDesign.gutter.toPx() }
                     val maxH = with(density) {
                         val maximum = layout0.maxPanelHeight.toPx()
-                        val room = workspacePx.intValue
-                        if (room == 0) maximum else phonePanelLimit(maximum, room - statusHeightPx.intValue - g)
+                        if (workspacePx == 0) maximum else phonePanelLimit(maximum, workspacePx - statusHeightPx.intValue - g)
                     }
                     val panelBottomPx = with(density) { layout0.panelBottom.toPx() }
                     val floorPx = minOf(with(density) { 176.dp.toPx() }, maxH)
@@ -686,6 +695,7 @@ internal fun SpPhoneEditorBody(
                         }
                         SpFloatingPanel(
                             title = title,
+                            stage = shownStage.takeUnless { materialsMorph.isOpen },
                             drag = if (materialsMorph.isOpen) materialsDrag else panelDrag,
                             actions = {
                                 if (materialsMorph.isOpen) SpHeaderTextButton(spS(R.string.sp_done)) {
@@ -716,12 +726,14 @@ internal fun SpPhoneEditorBody(
                             Box(Modifier.fillMaxSize()) {
                                 // Stage content cross-fades on a stage switch (.easeInOut 0.18, .id(stage).transition(.opacity)).
                                 // C05: plus a short drift toward the side of the newly chosen tab
-                                // (Reduce Motion keeps the plain iOS cross-fade).
+                                // (Reduce Motion switches immediately).
                                 androidx.compose.animation.AnimatedContent(
                                     shownStage, label = "stage",
                                     transitionSpec = {
-                                        val fade = androidx.compose.animation.fadeIn(SpMotion.easeInOut(180)) togetherWith
-                                            androidx.compose.animation.fadeOut(SpMotion.easeInOut(180))
+                                        if (reduceMotion) return@AnimatedContent (
+                                            androidx.compose.animation.EnterTransition.None togetherWith
+                                                androidx.compose.animation.ExitTransition.None
+                                        ).using(null)
                                         val order = if (simple) simpleStages else SpStage.entries
                                         val sign = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
                                         val dir = if (rtl) -sign else sign
@@ -729,7 +741,7 @@ internal fun SpPhoneEditorBody(
                                             androidx.compose.animation.fadeIn(SpMotion.easeInOut(180))) togetherWith
                                             (androidx.compose.animation.slideOutHorizontally(SpMotion.smooth028(IntOffset.VisibilityThreshold)) { w -> -dir * w / 22 } +
                                                 androidx.compose.animation.fadeOut(SpMotion.easeInOut(150)))
-                                        (if (reduceMotion) fade else drift) using androidx.compose.animation.SizeTransform(clip = false)
+                                        drift.using(null)
                                     },
                                     modifier = Modifier.fillMaxSize().spBlockTouches(materialsMorph.isOpen).graphicsLayer {
                                         alpha = 1f - materialsMorph.progress.value.coerceIn(0f, 1f) * materialsMorph.fade.value
@@ -788,7 +800,7 @@ internal fun SpPhoneEditorBody(
                     // A drag cannot outlive its hit map. Re-key the rail only (not the session).
                     androidx.compose.runtime.key(simple) {
                         SpProcessTabs(
-                            stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion,
+                            stage = stage, enabled = tabsEnabled, reduceMotion = reduceMotion, metrics = dockMetrics,
                             onSelect = { st ->
                                 // Re-selecting re-opens (iOS repeatedTap); a fold in progress reverses from where it is.
                                 panelMorph.open(tabOrigins[st.ordinal]); shownStage = st; onStage(st)

@@ -170,12 +170,20 @@ class SpElasticPagesTest {
     @Test fun heldRailCanLeaveTheStripAndOnlyCommitsOnceOnRelease() {
         mount()
         grab()
-        rail.performTouchInput { moveTo(Offset(width * .625f, -195f)) }
+        // Simple now has five equal slots. Colour is centred at 50%, and
+        // the old four-slot target at 62.5% is inside Composition.
+        rail.performTouchInput { moveTo(Offset(centerX, -195f)) }
         compose.mainClock.advanceTimeBy(350)
         proof()
         assertTrue(picked.isEmpty())
         rail.performTouchInput { up() }
         compose.runOnIdle { assertEquals(listOf(SpStage.OUTPUT), picked) }
+        grab()
+        rail.performTouchInput { moveTo(Offset(width * .625f, -195f)) }
+        compose.mainClock.advanceTimeBy(350)
+        compose.runOnIdle { assertEquals(listOf(SpStage.OUTPUT), picked) }
+        rail.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(listOf(SpStage.OUTPUT, SpStage.GEOMETRY), picked) }
     }
 
     @Test fun returningAndDisablingAndCancellingNeverSendAPage() {
