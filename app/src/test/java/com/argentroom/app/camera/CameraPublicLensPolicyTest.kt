@@ -57,4 +57,15 @@ class CameraPublicLensPolicyTest {
         assertEquals(PhysicalLensProof.CONFIRMED,physicalLensProof(zoom,CameraOpticsObservation("8",16f,1f,physicalOutputResultId="8")))
         assertEquals(PhysicalLensProof.CONTRADICTED,physicalLensProof(zoom,CameraOpticsObservation("8",23f,1f,physicalOutputResultId="8")))
     }
+    @Test fun neverFocalGuessAnExplicitUnknownIdAndKeepActualParentRoute(){
+        val child=lens("0","8",75,11f,true)
+        val direct=lens("8",null,75,11f,true)
+        val choices=listOf(child,direct)
+        assertNull(resolveActiveCameraOptics(choices,CameraOpticsObservation("999",11f,1f,logicalCameraId="0")))
+        assertEquals(child,resolveActiveCameraOptics(choices,CameraOpticsObservation("8",11f,1f,logicalCameraId="0")))
+        assertEquals(direct,resolveActiveCameraOptics(choices,CameraOpticsObservation("8",11f,1f,logicalCameraId="8")))
+        assertNull(resolveActiveCameraOptics(choices,CameraOpticsObservation("8",11f,1f,logicalCameraId="9")))
+        assertEquals(PhysicalLensProof.CONTRADICTED,physicalLensProof(child,
+            CameraOpticsObservation("8",11f,1f,physicalOutputResultId="8",logicalCameraId="9")))
+    }
 }

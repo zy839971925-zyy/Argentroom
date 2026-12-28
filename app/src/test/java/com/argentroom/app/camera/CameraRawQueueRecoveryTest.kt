@@ -131,6 +131,32 @@ class CameraRawQueueRecoveryTest {
             assertTrue(cameraQueuedSourceAllowed(useDng,strict.copy(shutterEvidence=null),false,staged))
         }
     }
+    @Test fun newShutterIntentCannotDisappearThroughMalformedOrAbsentOptionalJson(){
+        fun mutate(file:File,change:(java.util.Properties)->Unit){
+            val properties=java.util.Properties().apply{file.inputStream().use{load(it)}}
+            change(properties);file.outputStream().use{properties.store(it,null)}
+        }
+        val c=capture(1725123476789L)
+        val request=SpCameraDevelop.shutterRequest(recipe(snapshot()),true,false)
+        c.recordShutter(request)
+        val file=File(File(SpCameraStorage.directory(app),"shutter-recipes"),c.dng.nameWithoutExtension+".properties")
+        assertEquals(request,c.readShutter())
+        mutate(file){p->
+            val encoded=org.json.JSONObject(p.getProperty("shotSettings"))
+            encoded.getJSONObject("shutterEvidence").put("plan","unknown_future")
+            p.setProperty("shotSettings",encoded.toString())
+        }
+        assertNull(c.readShutter()) // viewing codec tolerates unknown diagnostic; publication never does
+        mutate(file){p->
+            val encoded=org.json.JSONObject(request.shotSettings!!.encode()).apply{remove("shutterEvidence")}
+            p.setProperty("shotSettings",encoded.toString())
+        }
+        assertNull(c.readShutter()) // v5 independent policy disagrees
+        mutate(file){p->p.setProperty("shotSettings",request.shotSettings!!.encode());p.remove("rawIntent")}
+        assertNull(c.readShutter()) // v5 requires the marker
+        mutate(file){p->p.setProperty("version","4")} // real older snapshot remains readable
+        assertEquals(request,c.readShutter())
+    }
     @Test fun submissionMissingRawNeverQueuesAndLateActualDngBecomesPrivateEditorOriginal(){
         val raw=fixture;val rawHash=hash(raw)
         val capture=capture(1725123456789L)

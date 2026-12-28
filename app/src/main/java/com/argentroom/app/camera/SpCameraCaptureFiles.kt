@@ -30,6 +30,10 @@ internal fun cameraQueuedSourceAllowed(
     useDng: Boolean, settings: CameraShotSettings?, dedicatedRawOnly: Boolean, stagedDng: Boolean,
 ): Boolean = !settings.requiresRawOriginal(dedicatedRawOnly) || useDng && stagedDng
 
+private fun CameraShotSettings.journalRawIntent():String = shutterEvidence?.let {
+    if(it.requestedRaw&&!it.quickJpeg)"raw" else "other"
+} ?: "legacy"
+
 /** A capture is staged until its selected original is kept for the editor. */
 internal class SpCameraCaptureFiles(private val directory: File, private val stem: String) {
     data class Request(
@@ -130,7 +134,12 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
             if (request.square) setProperty("square", "true")
             if (request.checkRawMeter) setProperty("checkRawMeter", "true")
             if (request.filmicLc) setProperty("displayLook", com.argentroom.app.look.FilmicLcStandard.ID)
-            request.shotSettings?.let { setProperty("shotSettings", it.encode()) }
+            request.shotSettings?.let {
+                setProperty("shotSettings", it.encode())
+                // An optional diagnostic field must not be able to remove
+                // the photographer's explicit RAW-only publication policy.
+                setProperty("rawIntent", it.journalRawIntent())
+            }
         }
         try {
             temp.outputStream().use {
@@ -154,7 +163,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
         // A truncated Properties stream can still parse. Never infer permission
         // to publish from an unknown version or incomplete request.
         val version = properties.getProperty("version")?.toIntOrNull()
-        if (version != 2 && version != 3 && version != JOURNAL_VERSION) return null
+        if (version !in setOf(2,3,4,JOURNAL_VERSION)) return null
         if (properties.getProperty("film").isNullOrBlank() ||
             properties.getProperty("metering").isNullOrBlank() ||
             properties.getProperty("exposureEv")?.toFloatOrNull()?.isFinite() != true ||
@@ -165,10 +174,16 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
         val dedicated = properties.getProperty("dedicatedRawOnly")?.let {
             it.toBooleanStrictOrNull() ?: return null
         } ?: false
-        if (dedicated && (properties.getProperty("useDng") != "true" || version != JOURNAL_VERSION)) return null
-        val snapshot = if (version == JOURNAL_VERSION) {
+        if (dedicated && (properties.getProperty("useDng") != "true" || version !in setOf(4,JOURNAL_VERSION))) return null
+        val snapshot = if (version in setOf(4,JOURNAL_VERSION)) {
             val encoded = properties.getProperty("shotSettings") ?: return null
-            CameraShotSettings.decode(encoded) ?: return null
+            val decoded=CameraShotSettings.decode(encoded) ?: return null
+            // The general recipe codec remains backward-compatible with
+            // optional future diagnostics; recovery is a publication gate,
+            // so malformed shutter evidence must instead stay private.
+            if(org.json.JSONObject(encoded).has("shutterEvidence") && decoded.shutterEvidence==null) return null
+            if(version==JOURNAL_VERSION && properties.getProperty("rawIntent")!=decoded.journalRawIntent()) return null
+            decoded
         } else null
         Request(
             film = properties.getProperty("film").orEmpty(),
@@ -247,7 +262,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
 
     companion object {
         private const val STAGING = "staging"
-        private const val JOURNAL_VERSION = 4
+        private const val JOURNAL_VERSION = 5
 
         /** Private originals only. Never expose a journal, an in-flight capture or a zero-byte file. */
         fun retainedOriginals(directory: File, prefix: String,checkpoint:()->Unit={}): List<File> {

@@ -190,4 +190,11 @@ class NormalRawPolicyTest {
         assertNull(crop.relativeTo(9+10,12).centeredFactor(full))
         assertEquals(1f,RawWindow(8,12,4080,3072).relativeTo(8,12).centeredFactor(full))
     }
+    @Test fun activeArrayCamera2CropHasZeroOriginEvenWithDngMargins(){
+        val width=4000;val height=3000
+        val full=RawSize(width,height)
+        assertEquals(1f,RawWindow(0,0,width,height).centeredFactor(full))
+        assertEquals(2f,RawWindow(1000,750,2000,1500).centeredFactor(full))
+        assertNull(RawWindow(1016,762,2000,1500).centeredFactor(full))
+    }
 }

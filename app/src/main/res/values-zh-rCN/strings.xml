@@ -19,5 +19,6 @@
     <string name="camera_lens_raw_unknown">RAW 能力待核实</string>
     <string name="camera_lens_pending">镜头尚未核实</string>
     <string name="camera_lens_unconfirmed">无法确认所选物理镜头，请尝试系统自动或其他镜头。未拍摄照片。</string>
+    <string name="camera_raw_evidence_invalid">无法核实本次快门的拍摄意图，未执行快门。</string>
     <string name="camera_lens_raw_identity_unknown">无法核实该 RAW 镜头身份，请切换自动或手动选择 JPEG。</string>
 </resources>

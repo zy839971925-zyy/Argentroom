@@ -19,5 +19,6 @@
     <string name="camera_lens_raw_unknown">RAW availability unknown</string>
     <string name="camera_lens_pending">Lens not yet verified</string>
     <string name="camera_lens_unconfirmed">The requested physical lens is not verified. Try Auto or another lens. No photo was taken.</string>
+    <string name="camera_raw_evidence_invalid">Cannot verify this shutter’s capture intent. No exposure was started.</string>
     <string name="camera_lens_raw_identity_unknown">RAW lens identity cannot be verified. Choose Auto or explicitly choose JPEG.</string>
 </resources>

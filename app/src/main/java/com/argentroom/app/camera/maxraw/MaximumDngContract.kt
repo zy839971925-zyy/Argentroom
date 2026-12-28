@@ -91,6 +91,10 @@ internal fun verifyMaximumBayerDng(file: File, size: RawSize, expectedPattern: L
             val counts=values(tags[if(tile)325 else 279],if (normal == null) 4096 else 32768)
             if(starts.isEmpty() || starts.size!=counts.size || counts.sum()<size.pixels*2L ||
                 starts.zip(counts).any { (start,n) -> start !in 8L..length || n !in 1L..(length-start) }) continue
+            // An oversized sum does not prove distinct coverage. Do not
+            // count the same physical bytes twice through aliased strips.
+            val spans = starts.zip(counts).sortedBy { it.first }
+            if (spans.zipWithNext().any { (a,b) -> a.first + a.second > b.first }) continue
             matches++
         }
         dngVersion && matches==1

@@ -41,7 +41,7 @@ internal class RawBarrier {
 }
 
 internal fun rawMatches(imageNs: Long, resultNs: Long?, maximum: Boolean, sameOptics: Boolean) =
-    imageNs >= 0 && imageNs == resultNs && maximum && sameOptics
+    imageNs > 0 && imageNs == resultNs && maximum && sameOptics
 
 internal fun rawFramingAllowed(zoom: Float, focal: Float, orientation: Int) =
     zoom == 1f && focal.isFinite() && focal > 0f && orientation in setOf(1, 3, 6, 8)

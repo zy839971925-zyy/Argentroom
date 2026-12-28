@@ -80,7 +80,8 @@ internal object NormalRawCamera {
     fun result(r: TotalCaptureResult, physicalId: String?): R? = when {
         physicalId == null -> r
         Build.VERSION.SDK_INT >= 31 -> r.physicalCameraTotalResults[physicalId]
-        else -> r.physicalCameraResults[physicalId]
+            ?.takeIf{it.cameraId==physicalId&&it.frameNumber==r.frameNumber}
+        else -> r.physicalCameraResults[physicalId]?.takeIf{it.frameNumber==r.frameNumber}
     }
 
     private fun basis(c: C, r: R): Rect? {
@@ -106,13 +107,14 @@ internal object NormalRawCamera {
     fun freeze(
         lens: NormalRawLens, source: C, session: CameraCaptureSession, preview: TotalCaptureResult,
         previewReceivedElapsedNs: Long,
-        displayDegrees: Int, requested: Float, confirmed: Float,
+        displayDegrees: Int, requested: Float, confirmed: Float, requirePinnedResult:Boolean=false,
     ): NativeRawMode.Normal? {
         if (Build.VERSION.SDK_INT < 28 || session.device.id != lens.cameraId ||
             android.os.SystemClock.elapsedRealtimeNanos() - previewReceivedElapsedNs !in 0L..500_000_000L ||
             preview.request.get(Q.CONTROL_CAPTURE_INTENT) != M.CONTROL_CAPTURE_INTENT_PREVIEW) return null
         val id = lens.physicalId
         val direct = result(preview,id)
+        if(requirePinnedResult&&id!=null&&direct==null)return null
         val r = direct ?: preview
         val active = if (Build.VERSION.SDK_INT >= 29) preview.get(R.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null
         if (id != null && direct == null && active != id) return null
@@ -133,10 +135,9 @@ internal object NormalRawCamera {
             Build.VERSION.SDK_INT >= 35 -> preview.get(R.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_SENSOR_CROP_REGION)
             else -> null
         } ?: return null
-        // SCALER_CROP_REGION is expressed in the active-array coordinate
-        // system. Real RAW sensors can have nonzero optical-black margins.
-        val relative=region.window().relativeTo(full.left,full.top)
-        val factor = relative.centeredFactor(full.size()) ?: return null
+        // Both Camera2 crop keys use (0,0) at the active array's top left.
+        // The pixel-array offset still belongs to DNG ActiveArea.
+        val factor = region.window().centeredFactor(full.size()) ?: return null
         val control = if (Build.VERSION.SDK_INT >= 30) preview.get(R.CONTROL_ZOOM_RATIO) else null
         // Physical result crop already includes zoom. Never multiply it by the logical ratio.
         val crop = if (id != null || control == null || control == 1f) factor else {
@@ -173,7 +174,7 @@ internal object NormalRawCamera {
             (Build.VERSION.SDK_INT >= 31 && (r.get(R.SCALER_ROTATE_AND_CROP) ?: 0) != M.SCALER_ROTATE_AND_CROP_NONE))
             throw NormalRawRejected("raw_3a")
         normalFrameFailure(mode, id, r.get(R.LENS_FOCAL_LENGTH), r.get(R.SENSOR_TIMESTAMP),
-            i.timestamp, RawSize(i.width,i.height), r.get(R.SCALER_CROP_REGION) == full,
+            i.timestamp, RawSize(i.width,i.height), r.get(R.SCALER_CROP_REGION) == Rect(0,0,full.width(),full.height()),
             zoom, defaultMode(c,r), Build.VERSION.SDK_INT >= 31 && r.get(R.SENSOR_RAW_BINNING_FACTOR_USED) == true,
             Build.VERSION.SDK_INT >= 34 && r.get(R.SCALER_RAW_CROP_REGION) != null)?.let { throw NormalRawRejected(it) }
         return r

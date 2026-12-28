@@ -20,6 +20,7 @@ class MaxRawPolicyTest {
         assertTrue(rawFramingAllowed(1f,5.6f,6))
         for (zoom in listOf(.6f,2f,Float.NaN)) assertFalse(rawFramingAllowed(zoom,5.6f,1))
         assertTrue(rawMatches(22L,22L,true,true))
+        assertFalse(rawMatches(0L,0L,true,true))
         assertFalse(rawMatches(22L,23L,true,true))
         assertFalse(rawMatches(22L,22L,false,true))
         assertFalse(rawMatches(22L,22L,true,false))

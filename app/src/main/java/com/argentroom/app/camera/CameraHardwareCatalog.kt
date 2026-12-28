@@ -242,7 +242,7 @@ private fun maximumReadout(c: CameraCharacteristics, raw: Size): MaximumReadout 
 internal data class CameraOpticsObservation(val physicalId: String?, val focalMm: Float?, val zoomRatio: Float?,
     val sensorExposureIndex: Int? = null,
     /** Positive evidence from the physical output's own result map. */
-    val physicalOutputResultId: String? = null)
+    val physicalOutputResultId: String? = null, val logicalCameraId:String? = null)
 /** Retained only for a current opt-in native shutter, never in Compose state. */
 internal data class NativePreviewEvidence(
     val session:android.hardware.camera2.CameraCaptureSession,
@@ -264,17 +264,31 @@ internal fun observeCameraOptics(
                 request: android.hardware.camera2.CaptureRequest,
                 result: android.hardware.camera2.TotalCaptureResult,
             ) {
+                val intent=request.get(android.hardware.camera2.CaptureRequest.CONTROL_CAPTURE_INTENT)
+                val previewIntent=android.hardware.camera2.CameraMetadata.CONTROL_CAPTURE_INTENT_PREVIEW
+                // Some legacy logical repeating requests omit the key. Do
+                // not unnecessarily break their diagnostics, but never let
+                // a still report or an untyped pinned result prove preview.
+                if(intent!=previewIntent&&(intent!=null||requestedPhysicalId!=null))return
                 val physicalResults = if(Build.VERSION.SDK_INT>=28)runCatching{
-                    result.physicalCameraResults
+                    if (Build.VERSION.SDK_INT >= 31) result.physicalCameraTotalResults
+                    else {
+                        @Suppress("DEPRECATION")
+                        result.physicalCameraResults
+                    }
                 }.getOrDefault(emptyMap()) else emptyMap()
-                val requestedResult=requestedPhysicalId?.let{physicalResults[it]}
-                val activeId = if (Build.VERSION.SDK_INT >= 28) runCatching {
+                val provenResults=physicalResults.filter{(id,frame)->
+                    frame.frameNumber==result.frameNumber &&
+                    (Build.VERSION.SDK_INT<31 || (frame as? android.hardware.camera2.TotalCaptureResult)?.cameraId==id)
+                }
+                val requestedResult=requestedPhysicalId?.let{provenResults[it]}
+                val activeId = if (Build.VERSION.SDK_INT >= 29) runCatching {
                     result.get(android.hardware.camera2.CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)
                 }.getOrNull() else null
                 // The logical-active id can denote a different module when
                 // the explicitly requested physical output is present.
-                val id = reportedPhysicalLensId(requestedPhysicalId,physicalResults.keys,activeId)
-                val physicalResult=requestedResult?:id?.let{physicalResults[it]}
+                val id = reportedPhysicalLensId(requestedPhysicalId,provenResults.keys,activeId)
+                val physicalResult=requestedResult?:id?.let{provenResults[it]}
                 val focal = runCatching {
                     (physicalResult ?: result).get(android.hardware.camera2.CaptureResult.LENS_FOCAL_LENGTH)
                 }.getOrNull()?.takeIf { it.isFinite() && it > 0f }
@@ -284,10 +298,26 @@ internal fun observeCameraOptics(
                 val evIndex = runCatching {
                     result.get(android.hardware.camera2.CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION)
                 }.getOrNull()
-                onOptics(CameraOpticsObservation(id, focal, zoom, evIndex, if(physicalResult!=null)id else null))
-                onNativePreview?.invoke(NativePreviewEvidence(session,result,android.os.SystemClock.elapsedRealtimeNanos()))
+                onOptics(CameraOpticsObservation(id, focal, zoom, evIndex, if(physicalResult!=null)id else null,session.device.id))
+                if(intent==previewIntent)onNativePreview?.invoke(NativePreviewEvidence(session,result,android.os.SystemClock.elapsedRealtimeNanos()))
             }
         })
+}
+
+/** CameraX 1.6.2 single-camera bind does not consume the selector's
+ * physical id. Set the Camera2Interop use-case option on ALL surfaces.
+ * These methods only request a route; real callback proof is still required. */
+@androidx.annotation.OptIn(markerClass=[ExperimentalCamera2Interop::class])
+internal fun pinPhysicalOutput(builder:androidx.camera.core.Preview.Builder,id:String?) {
+    if(id!=null) androidx.camera.camera2.interop.Camera2Interop.Extender(builder).setPhysicalCameraId(id)
+}
+@androidx.annotation.OptIn(markerClass=[ExperimentalCamera2Interop::class])
+internal fun pinPhysicalOutput(builder:androidx.camera.core.ImageCapture.Builder,id:String?) {
+    if(id!=null) androidx.camera.camera2.interop.Camera2Interop.Extender(builder).setPhysicalCameraId(id)
+}
+@androidx.annotation.OptIn(markerClass=[ExperimentalCamera2Interop::class])
+internal fun pinPhysicalOutput(builder:androidx.camera.core.ImageAnalysis.Builder,id:String?) {
+    if(id!=null) androidx.camera.camera2.interop.Camera2Interop.Extender(builder).setPhysicalCameraId(id)
 }
 
 internal fun reportedPhysicalLensId(requested:String?,physicalResultIds:Set<String>,logicalActive:String?):String? =
@@ -297,6 +327,7 @@ internal enum class PhysicalLensProof{NOT_PINNED,CONFIRMED,AWAITING,CONTRADICTED
 internal fun physicalLensProof(expected:CameraHardwareLens?, observed:CameraOpticsObservation?):PhysicalLensProof {
     val id=expected?.physicalId ?: return PhysicalLensProof.NOT_PINNED
     val actual=observed?.physicalId ?: return PhysicalLensProof.AWAITING
+    if(observed.logicalCameraId!=null&&observed.logicalCameraId!=expected.logicalId)return PhysicalLensProof.CONTRADICTED
     if(actual!=id)return PhysicalLensProof.CONTRADICTED
     val focal=observed.focalMm
     val listed=expected.focalChoicesMm.ifEmpty{listOfNotNull(expected.actualFocalMm)}
@@ -310,12 +341,16 @@ internal fun physicalLensProof(expected:CameraHardwareLens?, observed:CameraOpti
 }
 
 internal fun resolveActiveCameraOptics(
-    choices: List<CameraHardwareLens>, observation: CameraOpticsObservation?,
+    choices: List<CameraHardwareLens>, observation: CameraOpticsObservation?, logicalId: String? = observation?.logicalCameraId,
 ): CameraHardwareLens? {
     observation ?: return null
     val byId = observation.physicalId?.let { id ->
         val matching=choices.filter { it.physicalId == id || (it.physicalId == null && it.logicalId == id) }
-        matching.singleOrNull{it.physicalId==null} ?: matching.singleOrNull()
+        // Keep the actual parent→child route even if the UI deduplicates
+        // a globally exposed direct camera. Never reopen another device
+        // just because its sensor ID is also independently accessible.
+        if(logicalId!=null) matching.singleOrNull{it.logicalId==logicalId}
+        else matching.singleOrNull{it.physicalId==null} ?: matching.singleOrNull()
     }
     fun CameraHardwareLens.withObservedFocal(focal:Float?):CameraHardwareLens? {
         if(focal==null)return takeIf{focalChoicesMm.size<=1}
@@ -330,9 +365,10 @@ internal fun resolveActiveCameraOptics(
             ?.takeIf{it.isFinite()&&it in 1.0..1200.0}?.roundToInt()
         return copy(actualFocalMm=focal,equivalentMm=observedEquivalent?:equivalentMm)
     }
-    if (byId != null) return byId.withObservedFocal(observation.focalMm)
+    // A reported but unknown or ambiguous ID must not be replaced by a focal guess.
+    if (observation.physicalId != null) return byId?.withObservedFocal(observation.focalMm)
     val focal = observation.focalMm ?: return null
-    return choices.mapNotNull{it.withObservedFocal(focal)}.singleOrNull()
+    return choices.filter{logicalId==null||it.logicalId==logicalId}.mapNotNull{it.withObservedFocal(focal)}.singleOrNull()
 
 }
 
