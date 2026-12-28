@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_recovery_entry">Wiederherstellungsdateien (%1$d)</string>
+    <string name="camera_recovery_title">Wiederherstellungsdateien</string>
+    <string name="camera_recovery_warning">Diese Dateien stammen aus einem früheren Prozess und konnten nicht sicher archiviert werden. Sie können unvollständig oder beschädigt sein. Die Kopie prüft nur die Bytes, nicht die Wiederherstellung eines Fotos oder Rezepts.</string>
+    <string name="camera_recovery_empty">Keine fehlgeschlagenen Dateien aus einem früheren Prozess verfügbar.</string>
+    <string name="camera_recovery_storage">Archivierung des Originals fehlgeschlagen</string>
+    <string name="camera_recovery_max">RAW mit maximaler Auflösung nicht verifiziert</string>
+    <string name="camera_recovery_pair">RAW/JPEG-Paar nicht verifiziert</string>
+    <string name="camera_recovery_copy">Ungeprüfte Datei kopieren</string>
+    <string name="camera_recovery_copying">Kopie wird geprüft…</string>
+    <string name="camera_recovery_copy_verified">Kopie und SHA-256 verifiziert. Die Datei ist nicht als Foto verifiziert.</string>
+    <string name="camera_recovery_cancelled">Kopie abgebrochen. Die private Datei ist unverändert; die Zieldatei kann unvollständig sein.</string>
+</resources>

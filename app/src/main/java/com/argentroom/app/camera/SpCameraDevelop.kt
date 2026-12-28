@@ -395,17 +395,24 @@ internal object SpCameraDevelop {
             runCatching{com.argentroom.app.camera.freshraw.FreshPairRecovery.discover(SpCameraStorage.directory(app),priorProcessCutoffMs)}.getOrDefault(emptyList())
         else emptyList()
         for (capture in (legacy+fresh).distinctBy{it.dng.absolutePath}) {
+            if(SpCameraStorage.isProcessCapture(capture))continue
+            fun recoveryCandidate(reason:StagedRecoveryReason){
+                runCatching{CameraStagedRecoveryRuntime.catalog.recordPriorFailure(app,capture,priorProcessCutoffMs,reason)}
+                    .onFailure{Diag.w("camera recovery catalog unavailable: ${it.javaClass.simpleName}")}
+            }
             runCatching {
                 // A previous process may have finished the maximum DNG before
                 // the no-replace link to its ordinary staging filename.
                 // Receipt recovery itself never grants permission to publish.
                 if (capture.hasMaximumRawStaging() && !capture.recoverMaximumRaw(::syncMaximumRawDirectory)) {
                     Diag.w("unverified maximum RAW staging kept privately")
+                    recoveryCandidate(StagedRecoveryReason.MAXIMUM_UNVERIFIED)
                     return@runCatching
                 }
                 if(capture.hasFreshPairStaging()&&
                     !com.argentroom.app.camera.freshraw.FreshPairRecovery.recoverSafe(capture)){
                     Diag.w("unverified fresh RAW pair kept privately")
+                    recoveryCandidate(StagedRecoveryReason.FRESH_PAIR_UNVERIFIED)
                     return@runCatching
                 }
                 val queued = capture.readQueued()
@@ -450,7 +457,10 @@ internal object SpCameraDevelop {
                     }
                     else -> if(!capture.hasFreshPairStaging())capture.discard()
                 }
-            }.onFailure { Diag.w("camera recovery failed: ${it.javaClass.simpleName}") }
+            }.onFailure {
+                Diag.w("camera recovery failed: ${it.javaClass.simpleName}")
+                recoveryCandidate(StagedRecoveryReason.RETENTION_FAILED)
+            }
         }
     }
 

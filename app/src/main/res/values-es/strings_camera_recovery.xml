@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_recovery_entry">Archivos de recuperación (%1$d)</string>
+    <string name="camera_recovery_title">Archivos de recuperación</string>
+    <string name="camera_recovery_warning">Estos archivos proceden de un proceso anterior y no pudieron archivarse de forma segura. Pueden estar incompletos o dañados. La copia solo verifica los bytes; no recupera una foto terminada ni una receta.</string>
+    <string name="camera_recovery_empty">No hay archivos fallidos de un proceso anterior.</string>
+    <string name="camera_recovery_storage">Error al archivar el original</string>
+    <string name="camera_recovery_max">RAW de máxima resolución sin verificar</string>
+    <string name="camera_recovery_pair">Par RAW/JPEG sin verificar</string>
+    <string name="camera_recovery_copy">Copiar archivo sin verificar</string>
+    <string name="camera_recovery_copying">Verificando la copia…</string>
+    <string name="camera_recovery_copy_verified">Copia y SHA-256 verificados. El archivo sigue sin validarse como foto.</string>
+    <string name="camera_recovery_cancelled">Copia cancelada. El archivo privado no ha cambiado; el destino puede estar incompleto.</string>
+</resources>

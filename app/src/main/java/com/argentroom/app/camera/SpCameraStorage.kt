@@ -54,6 +54,10 @@ internal object SpCameraStorage {
     /** filesDir sub-directory; must match res/xml/camera_capture_paths.xml. */
     const val DIR = "camera"
     private const val PATH_NAME = "captures"
+    // Keep claims for the duration of this process. Startup recovery must
+    // not interpret a current camera writer as old after a wall-clock change.
+    private val processCaptures=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun isProcessCapture(capture:SpCameraCaptureFiles)=capture.jpeg.absolutePath in processCaptures
 
     fun authority(context: Context): String = "${context.packageName}.camera"
 
@@ -76,6 +80,7 @@ internal object SpCameraStorage {
             if(n>10_000)throw java.io.IOException("camera capture identity allocation exhausted")
             capture=SpCameraCaptureFiles(dir,"${PREFIX}_${stamp}_${n++}")
         }
+        processCaptures.add(capture.jpeg.absolutePath)
         return capture
     }
 

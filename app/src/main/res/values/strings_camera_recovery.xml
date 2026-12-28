@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_recovery_entry">Recovery files (%1$d)</string>
+    <string name="camera_recovery_title">Recovery files</string>
+    <string name="camera_recovery_warning">These files were left by an earlier process and could not be safely filed. Their contents may be incomplete or damaged. Copying verifies the bytes only; it does not restore a finished photo or a recipe.</string>
+    <string name="camera_recovery_empty">No failed files from an earlier process are available.</string>
+    <string name="camera_recovery_storage">Original retention failed</string>
+    <string name="camera_recovery_max">Maximum RAW could not be verified</string>
+    <string name="camera_recovery_pair">RAW and JPEG pair could not be verified</string>
+    <string name="camera_recovery_copy">Copy unverified file</string>
+    <string name="camera_recovery_copying">Verifying copy…</string>
+    <string name="camera_recovery_copy_verified">Bytes copied and SHA-256 verified. The file remains unverified as a photo.</string>
+    <string name="camera_recovery_cancelled">Copy cancelled. The private file is unchanged; the selected destination may be incomplete.</string>
+</resources>

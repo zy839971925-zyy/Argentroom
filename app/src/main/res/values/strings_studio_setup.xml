@@ -33,7 +33,7 @@
     <string name="studio_camera_private_action">Keep in app only</string>
     <string name="studio_camera_saved_private">Saved in the app only. Tap the thumbnail to edit.</string>
     <string name="studio_camera_recipe_failed">Original kept in the app, but the recipe could not be saved. Tap the thumbnail to edit.</string>
-    <string name="studio_camera_original_failed">Could not save the original. Try opening the temporary image from the thumbnail.</string>
+    <string name="studio_camera_original_failed">The original could not be safely filed. After restarting, check Original Archive → Recovery files for any saved bytes.</string>
     <string name="library_sources_add">Add photos</string>
     <string name="library_sources_one">Edit a single image</string>
     <string name="library_sources_many">Add to “%1$s”</string>

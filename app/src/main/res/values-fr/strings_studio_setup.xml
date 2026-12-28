@@ -31,7 +31,7 @@
     <string name="studio_camera_private_action">Garder dans l’app uniquement</string>
     <string name="studio_camera_saved_private">Enregistré dans l’app uniquement. Touchez la vignette pour modifier.</string>
     <string name="studio_camera_recipe_failed">Original conservé dans l’app, mais recette non enregistrée. Touchez la vignette pour modifier.</string>
-    <string name="studio_camera_original_failed">Impossible d’enregistrer l’original. Touchez la vignette pour essayer d’ouvrir le fichier temporaire.</string>
+    <string name="studio_camera_original_failed">L’original n’a pas pu être archivé en toute sécurité. Après redémarrage, consultez Archive des originaux → Fichiers de récupération.</string>
     <string name="library_sources_add">Ajouter des photos</string>
     <string name="library_sources_one">Retoucher une image</string>
     <string name="library_sources_many">Ajouter à « %1$s »</string>

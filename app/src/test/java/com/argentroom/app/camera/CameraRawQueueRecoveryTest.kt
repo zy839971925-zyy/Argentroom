@@ -37,6 +37,14 @@ class CameraRawQueueRecoveryTest {
     private val media=NoPublicMedia()
     private val ownedCaptures=ArrayList<SpCameraCaptureFiles>()
     private fun capture(at:Long)=SpCameraStorage.newCapture(app,at).also{ownedCaptures.add(it)}
+    // This fixture represents an actual prior process, not a source whose
+    // writer was allocated in the current process and is still protected.
+    private fun priorCapture(at:Long):SpCameraCaptureFiles{
+        val stamp=java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS",java.util.Locale.US).format(java.util.Date(at))
+        return SpCameraCaptureFiles(SpCameraStorage.directory(app),"Argentroom_$stamp").also{
+            it.prepare();assertTrue(it.reserveStem());ownedCaptures.add(it)
+        }
+    }
     // Robolectric explicitly shares a production process singleton between
     // tests. Preserve and restore its process-local state only in this test
     // fixture; production has no reset, and the recovery assertions run
@@ -198,7 +206,7 @@ class CameraRawQueueRecoveryTest {
         data class Case(val capture:SpCameraCaptureFiles,val request:SpCameraCaptureFiles.Request,
                         val jpegHash:String,val keptRaw:Boolean)
         val cases=(0..5).map{index->
-            val capture=capture(1725123466789L+index*1000)
+            val capture=priorCapture(1725123466789L+index*1000)
             val dedicated=index==5
             val settings=snapshot(dedicated=dedicated)
             val request=SpCameraDevelop.shutterRequest(recipe(settings),useDng=index!=2,appOnly=false,

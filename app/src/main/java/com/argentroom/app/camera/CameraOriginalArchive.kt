@@ -160,6 +160,8 @@ internal object CameraOriginalArchive {
 internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (Uri) -> Unit,
     onOpenRoll: ((Uri,List<CameraOriginalEntry>) -> Unit)? = null) {
     var nightVault by rememberSaveable{mutableStateOf(false)}
+    var recoveryOpen by rememberSaveable{mutableStateOf(false)}
+    val recoveryFiles by CameraStagedRecoveryRuntime.catalog.entries.collectAsStateWithLifecycle()
     val app = LocalContext.current.applicationContext
     val worker = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
@@ -286,6 +288,10 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
         revision++;format="ALL";query="";selected=arrayListOf();selecting=false
     }
     val archiveListState=androidx.compose.foundation.lazy.rememberLazyListState()
+    if(recoveryOpen){
+        CameraStagingRecoveryDialog(onClose={recoveryOpen=false;revision++})
+        return
+    }
     if(nightVault){
         com.argentroom.app.camera.night.NightBurstArchiveDialog(onClose={nightVault=false;revision++},
             onOpenEditor={source->nightVault=false;onOpenInEditor(source)})
@@ -339,6 +345,8 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                     }
                     ArchiveAction(R.string.camera_restore_many,!busy&&!awaiting,Modifier.fillMaxWidth(),onClick=::chooseRestore)
                     ArchiveAction(R.string.camera_night_archive_title,!busy&&!awaiting,Modifier.fillMaxWidth()){nightVault=true}
+                    ArchiveTextAction(stringResource(R.string.camera_recovery_entry,recoveryFiles.size),!busy&&!awaiting,
+                        Modifier.fillMaxWidth().testTag("camera.archive.recovery")){recoveryOpen=true}
                     Spacer(Modifier.height(6.dp))
                     Text(stringResource(R.string.camera_archive_reminder),style=SpDesign.help,color=SpStyle.secondaryText)
                     TextButton(onClick={showDetails=!showDetails},modifier=Modifier.fillMaxWidth().testTag("camera.archive.about")){
