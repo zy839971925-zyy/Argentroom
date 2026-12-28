@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.argentroom.app.camera.night
+
+import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
+import java.security.DigestOutputStream
+import java.security.MessageDigest
+import java.util.UUID
+
+/**
+ * Narrow ordinary Bayer burst derivative contract. Not a general DNG decoder.
+ * Only a single classic TIFF raw IFD (16-bit storage, ordinary Bayer) with
+ * verified unchanged calibration is admitted. Source files must be previously
+ * sealed in the app's own immutable capture workspace. Never edits a source.
+ * The floating temporary is in 2x2 Bayer cells RGGB-position order, not RGB.
+ * Unmapped lens-shading/linearity/other opcode transforms fail closed.
+ */
+internal object NightDngContract {
+    internal data class Sealed(val file:File,val sha256:String)
+    internal data class Derived(val file:File,val sha256:String,val originals:List<String>,val reference:Int,
+        val width:Int,val height:Int,val algorithm:Int=1)
+    internal data class Calibration(val width:Int,val height:Int,val cfa:List<Int>,
+        val black:List<Float>,val white:Float,val noise:List<Float>,
+        val orientation:Int,val sourceSha:String)
+    private data class Tag(val type:Int,val count:Int,val bytes:ByteArray) {
+        fun same(other:Tag?)=other!=null&&type==other.type&&count==other.count&&bytes.contentEquals(other.bytes)
+    }
+    private data class Header(val tags:Map<Int,Tag>,val exif:Map<Int,Tag>,val order:ByteOrder,val calibration:Calibration)
+    private val keep=setOf(254,256,257,258,262,271,272,274,277,284,33421,33422,50706,50707,50708,50710,50711,
+        50713,50714,50717,50718,50719,50720,50721,50722,50723,50724,50727,50728,50730,50731,50732,
+        50733,50734,50738,50739,50778,50779,50780,50931,50932,50936,50941,50964,50965,50829,51125)
+    private val keepExif=setOf(33434,33437,34855,36864,37377,37378,37386,40960,40961,40962,40963)
+    private val stable = keep + setOf(51041)
+    private val forbidden=setOf(330,50712,50715,50716,51008,51009,51022,
+        50933,50937,50938,50939,50940,50966,50967,50968,50969,50970,50971,50972,50973,50974,50975)
+    private const val MAX_SOURCE=512L*1024*1024
+    private const val MAX_METADATA=1_048_576
+    private val units=mapOf(1 to 1,2 to 1,3 to 2,4 to 4,5 to 8,6 to 1,7 to 1,8 to 2,9 to 4,10 to 8,11 to 4,12 to 8,13 to 4)
+    private fun need(ok:Boolean,reason:String){require(ok){reason}}
+    private fun sha(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt() and 255)}
+    private fun fileDigest(file:File,cancel:()->Boolean):String{
+        val digest=MessageDigest.getInstance("SHA-256")
+        file.inputStream().use{input->
+            val block=ByteArray(65536)
+            while(true){
+                if(cancel())throw InterruptedException("cancelled")
+                val n=input.read(block);if(n<0)break
+                digest.update(block,0,n)
+            }
+        }
+        return sha(digest.digest())
+    }
+    private fun Tag.numbers(order:ByteOrder,limit:Int=64):List<Double>{
+        need(count in 1..limit,"numeric tag count")
+        val b=ByteBuffer.wrap(bytes).order(order)
+        return List(count){
+            when(type){
+                1->(b.get().toInt() and 255).toDouble()
+                3->(b.short.toInt() and 65535).toDouble()
+                4,13->(b.int.toLong() and 0xffffffffL).toDouble()
+                5->(b.int.toLong() and 0xffffffffL).toDouble()/(b.int.toLong() and 0xffffffffL).toDouble()
+                8->b.short.toDouble()
+                9->b.int.toDouble()
+                10->b.int.toDouble()/b.int.toDouble()
+                11->b.float.toDouble()
+                12->b.double
+                else->error("numeric tag type")
+            }.also{need(it.isFinite(),"invalid numeric tag")}
+        }
+    }
+    private fun read(s:Sealed,cancel:()->Boolean):Header{
+        need(s.sha256.matches(Regex("[0-9a-f]{64}"))&&s.file.isFile&&s.file.length() in 8..MAX_SOURCE,"sealed source")
+        need(!Files.isSymbolicLink(s.file.toPath()),"source symlink")
+        val header=RandomAccessFile(s.file,"r").use{f->
+            val length=f.length()
+            fun part(offset:Long,bytes:Int):ByteArray{
+                need(offset>=0&&bytes>=0&&offset<=length-bytes,"TIFF range")
+                val out=ByteArray(bytes);f.seek(offset);f.readFully(out);return out
+            }
+            val h=part(0,8)
+            val order=when{
+                h[0]==73.toByte()&&h[1]==73.toByte()->ByteOrder.LITTLE_ENDIAN
+                h[0]==77.toByte()&&h[1]==77.toByte()->ByteOrder.BIG_ENDIAN
+                else->error("TIFF byte order")
+            }
+            fun bb(v:ByteArray)=ByteBuffer.wrap(v).order(order)
+            val first=bb(h);first.position(2)
+            need(first.short.toInt()==42,"classic TIFF only")
+            val root=first.int.toLong() and 0xffffffffL
+            var total=0
+            val metadataSpans=mutableListOf(0L to 8L)
+            fun directory(offset:Long):Map<Int,Tag>{
+                need(offset>=8,"IFD location")
+                val count=bb(part(offset,2)).short.toInt() and 65535
+                need(count in 1..256,"IFD entries")
+                val bytes=bb(part(offset+2,count*12+4))
+                metadataSpans.add(offset to offset+2+count*12L+4)
+                val tags=mutableMapOf<Int,Tag>()
+                repeat(count){
+                    val id=bytes.short.toInt() and 65535
+                    val type=bytes.short.toInt() and 65535
+                    val n=bytes.int.toLong() and 0xffffffffL
+                    val storage=ByteArray(4);bytes.get(storage)
+                    val size=n*(units[type]?:error("unknown TIFF tag type"))
+                    // Bound every entry, not just the tags we happen to copy.
+                    need(n>0&&size in 1..MAX_METADATA.toLong(),"IFD value length")
+                    total+=size.toInt();need(total<=MAX_METADATA,"total metadata")
+                    val data=if(size<=4)storage.copyOf(size.toInt()) else {
+                        val location=bb(storage).int.toLong() and 0xffffffffL
+                        val value=part(location,size.toInt())
+                        metadataSpans.add(location to location+size)
+                        value
+                    }
+                    need(tags.put(id,Tag(type,n.toInt(),data))==null,"duplicate tag")
+                }
+                need(bytes.int==0,"multiple IFD unsupported")
+                return tags
+            }
+            val all=directory(root)
+            need(all.keys.intersect(forbidden).isEmpty(),"unmapped RAW calibration/opcode or subIFD")
+            fun n(id:Int)=requireNotNull(all[id]){"missing tag $id"}.numbers(order)
+            fun one(id:Int)=n(id).single()
+            fun int(id:Int):Int=one(id).let{need(it==it.toInt().toDouble(),"integer tag");it.toInt()}
+            val w=int(256);val height=int(257)
+            need(w in 256..8192&&height in 256..8192&&w%2==0&&height%2==0&&w.toLong()*height<=20_000_000,"ordinary sensor dimensions")
+            need(int(258)==16&&int(262)==32803&&int(277)==1&&int(284)==1&&int(259) in setOf(1,7),"ordinary raw storage")
+            need(n(33421)==listOf(2.0,2.0)&&n(50713)==listOf(2.0,2.0),"Bayer repeat")
+            val cfa=n(33422).map{need(it==it.toInt().toDouble(),"CFA integer");it.toInt()}
+            need(cfa in listOf(listOf(0,1,1,2),listOf(1,0,2,1),listOf(1,2,0,1),listOf(2,1,1,0))&&
+                n(50710)==listOf(0.0,1.0,2.0)&&int(50711)==1,"ordinary RGB Bayer")
+            // A correct header/receipt cannot stand in for a full raw data
+            // extent. Reject truncated or aliased storage before decoding.
+            // Compressed data still requires a separate complete LibRaw unpack.
+            val compression=int(259)
+            val tiles=all.containsKey(324)||all.containsKey(325)
+            need(!(tiles&&(all.containsKey(273)||all.containsKey(279))),"ambiguous RAW storage")
+            fun ranges(id:Int)=requireNotNull(all[id]).numbers(order,32768).map{
+                need(it==it.toLong().toDouble()&&it>0.0,"RAW extent integer");it.toLong()
+            }
+            val offsets=ranges(if(tiles)324 else 273)
+            val lengths=ranges(if(tiles)325 else 279)
+            val expected:Int
+            if(tiles){
+                val tw=int(322);val th=int(323)
+                need(tw in 1..8192&&th in 1..8192,"RAW tile size")
+                expected=((w+tw-1)/tw)*((height+th-1)/th)
+                if(compression==1)need(lengths.all{it==tw.toLong()*th*2},"uncompressed tile length")
+            }else{
+                val rows=int(278);need(rows in 1..height,"RAW rows per strip")
+                expected=(height+rows-1)/rows
+                if(compression==1)need(lengths.withIndex().all{(i,l)->l==w.toLong()*minOf(rows,height-i*rows)*2},"uncompressed strip length")
+            }
+            need(expected in 1..32768&&offsets.size==expected&&lengths.size==expected,"RAW coverage")
+            val spans=offsets.zip(lengths).sortedBy{it.first}
+            need(spans.all{(o,l)->o>=8&&o<length&&l in 1..(length-o)}&&
+                spans.zipWithNext().all{(a,b)->a.first+a.second<=b.first},"RAW extent overlap or truncation")
+            need(n(50706).size==4&&n(50706).first()==1.0&&n(50707).size==4,"DNG version")
+            val white=one(50717)
+            val black=n(50714)
+            val noise=n(51041)
+            val orientation=int(274)
+            need(orientation in setOf(1,3,6,8)&&white in 1.0..65535.0&&
+                 black.size==4&&black.all{it>=0&&it<white}&&noise.size==6&&
+                 noise.withIndex().all{(i,v)->if(i%2==0)v>=0 else v>0},"RAW radiometry")
+            need(n(50721).size==9&&n(50728).size==3&&n(50728).all{it>0}&&int(50778)>0,"camera colour calibration")
+            // Camera2 DngCreator often places these directly in IFD0; real
+            // public burst fixtures use an Exif IFD. Preserve only actual
+            // basic exposure metadata, never private GPS or source identity.
+            val exif=all[34665]?.numbers(order)?.single()?.let{directory(it.toLong())}.orEmpty()
+            need(spans.none{(start,bytes)->metadataSpans.any{(mStart,mEnd)->start<mEnd&&mStart<start+bytes}},"RAW payload overlaps TIFF metadata")
+            fun metadata(id:Int)=exif[id]?:all[id]
+            val ex=keepExif.mapNotNull{id->metadata(id)?.let{id to it}}.toMap()
+            for(id in listOf(33434,34855,37386)){
+                val v=requireNotNull(ex[id]){"missing exposure metadata $id"}.numbers(order).single()
+                need(v>0,"invalid exposure metadata")
+            }
+            Header(all.filterKeys{it in stable},ex,order,
+                Calibration(w,height,cfa,black.map(Double::toFloat),white.toFloat(),noise.map(Double::toFloat),orientation,s.sha256))
+        }
+        need(fileDigest(s.file,cancel)==s.sha256,"source changed")
+        return header
+    }
+    fun inspect(s:Sealed,cancel:()->Boolean={false}):Calibration=read(s,cancel).calibration
+    fun validate(sources:List<Sealed>,reference:Int,cancel:()->Boolean={false}):List<Calibration>{
+        return validatedHeaders(sources,reference,cancel).map{it.calibration}
+    }
+    private fun validatedHeaders(sources:List<Sealed>,reference:Int,cancel:()->Boolean):List<Header>{
+        need(sources.size in 3..5&&reference in sources.indices&&sources.map{it.sha256}.distinct().size==sources.size,"burst source identity")
+        val h=sources.map{read(it,cancel)};val r=h[reference]
+        for(v in h){
+            need(v.order==r.order&&v.tags.keys==r.tags.keys&&v.tags.all{(id,tag)->tag.same(r.tags[id])},"burst calibration changed")
+            for(id in listOf(33434,33437,34855,37386)){
+                val a=v.exif[id];val b=r.exif[id]
+                need((a==null&&b==null)||(a!=null&&a.same(b)),"burst exposure/optics changed")
+            }
+        }
+        return h
+    }
+    private fun writeHeader(ref:Header,referenceHash:String,sourceHashes:List<String>):ByteArray{
+        val order=ref.order;fun bytes(size:Int)=ByteBuffer.allocate(size).order(order)
+        fun long(v:Int)=Tag(4,1,bytes(4).putInt(v).array())
+        fun short(v:Int)=Tag(3,1,bytes(2).putShort(v.toShort()).array())
+        fun ascii(v:String)=v.toByteArray(Charsets.US_ASCII).let{Tag(2,it.size+1,it.copyOf(it.size+1))}
+        val t=ref.tags.filterKeys{it in keep}.toMutableMap()
+        val c=ref.calibration
+        t[259]=short(1);t[273]=long(0);t[278]=long(c.height);t[279]=long(Math.multiplyExact(Math.multiplyExact(c.width,c.height),2))
+        t[270]=ascii("Argentroom Night RAW DERIVATIVE v1; reference $referenceHash; "+sourceHashes.joinToString(",")+"; NOT a camera original.")
+        t[305]=ascii("Argentroom Night RAW")
+        t[34665]=long(0)
+        val ex=ref.exif
+        val ifd0=8;val ifd1=ifd0+6+t.size*12
+        val begin=(ifd1+6+ex.size*12+7) and -8
+        val metadataBytes=(t.values+ex.values).sumOf{if(it.bytes.size>4)(it.bytes.size+1) and -2 else 0}
+        val payload=(Math.addExact(begin,metadataBytes)+7) and -8
+        need(payload in 8..MAX_METADATA,"derivative header limit")
+        val out=bytes(payload);out.put(if(order==ByteOrder.LITTLE_ENDIAN)73.toByte() else 77.toByte());out.put(out.get(0))
+        out.putShort(42);out.putInt(ifd0)
+        var dataOffset=begin
+        fun directory(offset:Int,entries:Map<Int,Tag>){
+            out.position(offset);out.putShort(entries.size.toShort())
+            for((id,tag) in entries.toSortedMap()){
+                val value=when(id){273->long(payload);34665->long(ifd1);else->tag}
+                out.putShort(id.toShort());out.putShort(value.type.toShort());out.putInt(value.count)
+                if(value.bytes.size<=4)out.put(value.bytes.copyOf(4))else{
+                    out.putInt(dataOffset);val previous=out.position()
+                    out.position(dataOffset);out.put(value.bytes)
+                    dataOffset+=(value.bytes.size+1) and -2;out.position(previous)
+                }
+            }
+            out.putInt(0)
+        }
+        directory(ifd0,t);directory(ifd1,ex);need(dataOffset<=payload,"header overlap")
+        return out.array()
+    }
+    /**
+     * Scratch is the exact validated fusion result, little-endian FP32
+     * normalized per Bayer cell [TL,TR,BL,BR]. Quantize only once back into
+     * the reference's actual native range/black coding; no artificial 16-bit
+     * promotion, no fake noise-profile or original-image digest.
+     */
+    fun write(sources:List<Sealed>,reference:Int,merged:Sealed,destination:File,
+        cancel:()->Boolean={false},syncDirectory:(File)->Unit={dir->
+            FileChannel.open(dir.toPath(),StandardOpenOption.READ).use{it.force(true)}
+        }):Derived{
+        val headers=validatedHeaders(sources,reference,cancel);val h=headers[reference];val c=h.calibration
+        need(merged.sha256.matches(Regex("[0-9a-f]{64}"))&&merged.file.isFile&&
+            merged.file.length()==c.width.toLong()*c.height*4&&!Files.isSymbolicLink(merged.file.toPath()),"merged linear scratch")
+        val dir=requireNotNull(destination.parentFile);need(dir.isDirectory&&!Files.isSymbolicLink(dir.toPath())&&destination.name.endsWith(".dng"),"destination")
+        need(!destination.exists()&&dir.usableSpace>=c.width.toLong()*c.height*2+MAX_METADATA,"destination occupied or insufficient storage")
+        val header=writeHeader(h,c.sourceSha,sources.map{it.sha256})
+        val temp=File(dir,".night-derivative-"+UUID.randomUUID()+".part")
+        need(temp.createNewFile(),"exclusive derivative")
+        var synced=false
+        var linked=false
+        try{
+            val outputDigest=MessageDigest.getInstance("SHA-256");val scratchDigest=MessageDigest.getInstance("SHA-256")
+            RandomAccessFile(merged.file,"r").use{input->
+                FileOutputStream(temp).use{stream->
+                    val output=DigestOutputStream(stream,outputDigest);output.write(header)
+                    val cellBytes=ByteArray(c.width*8)
+                    val cells=ByteBuffer.wrap(cellBytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val rows=ByteBuffer.allocate(c.width*4).order(h.order)
+                    repeat(c.height/2){
+                        if(cancel())throw InterruptedException("cancelled")
+                        input.readFully(cellBytes);scratchDigest.update(cellBytes);cells.clear();rows.clear()
+                        for(x in 0 until c.width/2){
+                            repeat(4){channel->
+                                val value=cells.float
+                                need(value.isFinite()&&value in -1f..2f,"invalid merged code")
+                                val restored=value*(c.white-c.black[channel])+c.black[channel]
+                                // IEEE ties-to-even matches the reference prototype.
+                                val code=Math.rint(restored.toDouble()).toInt().coerceIn(0,65535)
+                                rows.putShort(((channel/2*c.width)+(x*2+channel%2))*2,code.toShort())
+                            }
+                        }
+                        output.write(rows.array())
+                    }
+                    need(input.read()==-1&&sha(scratchDigest.digest())==merged.sha256,"merged scratch changed")
+                    if(cancel())throw InterruptedException("cancelled")
+                    output.flush();stream.fd.sync()
+                }
+            }
+            need(temp.length()==header.size+c.width.toLong()*c.height*2,"derivative length")
+            val digest=sha(outputDigest.digest())
+            if(cancel())throw InterruptedException("cancelled")
+            // No destination replacement, even if another writer races.
+            Files.createLink(destination.toPath(),temp.toPath());linked=true
+            syncDirectory(dir);synced=true
+            return Derived(destination,digest,sources.map{it.sha256},reference,c.width,c.height)
+        }finally{if(synced||!linked)temp.delete()}
+    }
+}

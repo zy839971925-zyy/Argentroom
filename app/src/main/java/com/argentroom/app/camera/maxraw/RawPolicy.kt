@@ -31,7 +31,7 @@ internal class RawBarrier {
     fun connected() { opening = false; device = true }
     fun closed() { opening = false; device = false; stopping = true }
     fun stop() { stopping = true }
-    fun write() { check(device && !stopping && !writing); writing = true; stopping = true }
+    fun write(finalFrame:Boolean=true) { check(device && !stopping && !writing); writing = true; if(finalFrame)stopping = true }
     fun written() { check(writing); writing = false }
     fun takeCompletion(): Boolean {
         if (!stopping || delivered || opening || device || writing) return false
@@ -41,7 +41,7 @@ internal class RawBarrier {
 }
 
 internal fun rawMatches(imageNs: Long, resultNs: Long?, maximum: Boolean, sameOptics: Boolean) =
-    imageNs >= 0 && imageNs == resultNs && maximum && sameOptics
+    imageNs > 0 && imageNs == resultNs && maximum && sameOptics
 
 internal fun rawFramingAllowed(zoom: Float, focal: Float, orientation: Int) =
     zoom == 1f && focal.isFinite() && focal > 0f && orientation in setOf(1, 3, 6, 8)

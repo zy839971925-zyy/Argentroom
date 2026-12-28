@@ -20,6 +20,11 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.system.Os
 import android.system.OsConstants
+import com.argentroom.app.camera.night.NightBurstJournal
+import com.argentroom.app.camera.night.NightBurstOriginal
+import com.argentroom.app.camera.night.NightBurstRetained
+import com.argentroom.app.camera.night.NightBurstSequence
+import com.argentroom.app.camera.night.NightExposureFrame
 import java.io.File
 import java.io.FileOutputStream
 import java.security.DigestOutputStream
@@ -52,9 +57,15 @@ internal object MaxRawCapture {
         val expectedActiveId: String? = null, // required for a logical camera
         val mode: NativeRawMode = NativeRawMode.Maximum,
         val exposureIntent: NativeExposureIntent = NativeExposureIntent.Neutral,
+        // Independent research route: never set by normal or MAX callers.
+        // The runtime must own a fresh private directory, an aggregate storage
+        // budget and the CameraX CLOSED fence before requesting this.
+        val night:NightBurstJournal?=null,
     )
     data class Outcome(val saved: File?, val reason: String?, val size: RawSize,
-        val receipt: NativeRawReceipt? = null)
+        val receipt: NativeRawReceipt? = null,
+        val nightOriginals:List<NightBurstOriginal> = emptyList(),
+        val nightComplete:Boolean=false)
     fun interface Handle { fun cancel() }
 
     private val occupied = AtomicBoolean()
@@ -180,6 +191,13 @@ internal object MaxRawCapture {
         onStalled: (String) -> Unit,
         onFinished: (Outcome) -> Unit,
     ): Handle? {
+        request.night?.let { journal->
+            val lens=(request.mode as? NativeRawMode.Normal)?.lens ?: return null
+            val p=journal.plan
+            if(p.width!=request.size.width||p.height!=request.size.height||p.physicalId!=lens.physicalId||p.logicalId!=request.cameraId||
+                abs(p.focalMm-lens.focalMm)>=.05f||p.orientation!=request.exifOrientation||
+                request.destination!=journal.frame(0)||request.exposureIntent.index!=0)return null
+        }
         val minApi = if (request.mode is NativeRawMode.Normal) 28 else 31
         if (Build.VERSION.SDK_INT < minApi || !occupied.compareAndSet(false, true)) return null
         return try {
@@ -216,7 +234,12 @@ internal object MaxRawCapture {
         var retainReason: String? = null
         var failure: String? = null
         var deadline = 0
-        val tag = Any()
+        var tag = Any()
+        private val night=spec.night?.let{NightBurstSequence(it.plan)}
+        private var nightLockRequested=false
+        private val nightLockTag=Any()
+        private var stillSequence:Int?=null
+        private var nightDone=false
         var afMode = M.CONTROL_AF_MODE_OFF
         var logical = false
 
@@ -273,6 +296,12 @@ internal object MaxRawCapture {
             if (dir == null || !dir.isDirectory || dir.usableSpace < spec.size.diskBytes ||
                 spec.destination.exists()) return stop("storage")
             val focusCamera = if (normal != null) requireNotNull(physicalChars) else chars
+            if(night!=null){
+                if(focusCamera.get(C.CONTROL_AE_LOCK_AVAILABLE)!=true||focusCamera.get(C.CONTROL_AWB_LOCK_AVAILABLE)!=true||
+                    Q.CONTROL_AE_LOCK !in chars.availableCaptureRequestKeys||Q.CONTROL_AWB_LOCK !in chars.availableCaptureRequestKeys)
+                    return stop("night_3a_lock_unavailable")
+                spec.night?.begin()
+            }
             val af = focusCamera.get(C.CONTROL_AF_AVAILABLE_MODES) ?: intArrayOf()
             afMode = when {
                 M.CONTROL_AF_MODE_AUTO in af -> M.CONTROL_AF_MODE_AUTO
@@ -336,10 +365,10 @@ internal object MaxRawCapture {
             val b = ImageReader.newInstance(spec.size.width, spec.size.height, RAW, 1)
             raw = b
             b.setOnImageAvailableListener({ r -> guarded {
-                if (image == null) {
-                    image = r.acquireNextImage()
-                    pair()
-                }
+                if(night!=null&&gate.writing)return@guarded stop("night_unexpected_buffer")
+                if(image!=null)return@guarded stop("duplicate_raw_buffer")
+                image = r.acquireNextImage()
+                if(image!=null)pair()
             } }, lane)
             fun output(reader: ImageReader, mode: Int) = OutputConfiguration(reader.surface).apply {
                 normal?.lens?.physicalId?.let { setPhysicalCameraId(it) }
@@ -402,6 +431,10 @@ internal object MaxRawCapture {
                 set(Q.CONTROL_AE_MODE, M.CONTROL_AE_MODE_ON)
                 exposurePlan.logical?.let { set(Q.CONTROL_AE_EXPOSURE_COMPENSATION,it.index) }
                 set(Q.CONTROL_AF_MODE, afMode)
+                if(nightLockRequested){
+                    set(Q.CONTROL_AE_LOCK,true);set(Q.CONTROL_AWB_LOCK,true)
+                    if(!still)setTag(nightLockTag)
+                }
                 if (trigger) set(Q.CONTROL_AF_TRIGGER, M.CONTROL_AF_TRIGGER_START)
                 if (Build.VERSION.SDK_INT >= 30 && Q.CONTROL_ZOOM_RATIO in keys) set(Q.CONTROL_ZOOM_RATIO, 1f)
                 if (still) {
@@ -460,9 +493,39 @@ internal object MaxRawCapture {
             r.get(R.CONTROL_AE_MODE) == M.CONTROL_AE_MODE_ON &&
                 r.get(R.CONTROL_AE_STATE) in setOf(M.CONTROL_AE_STATE_CONVERGED,M.CONTROL_AE_STATE_LOCKED)
 
+        private fun nightFacts(r:R):NightExposureFrame?=runCatching{
+            val gains=r.get(R.COLOR_CORRECTION_GAINS)?:return null
+            val transform=r.get(R.COLOR_CORRECTION_TRANSFORM)?:return null
+            val coefficients=buildList {
+                for(row in 0..2)for(col in 0..2){
+                    val v=transform.getElement(col,row);add(v.numerator);add(v.denominator)
+                }
+            }
+            val exposure=r.get(R.SENSOR_EXPOSURE_TIME)?:return null
+            val iso=r.get(R.SENSOR_SENSITIVITY)?:return null
+            val duration=r.get(R.SENSOR_FRAME_DURATION)?:return null
+            val focal=r.get(R.LENS_FOCAL_LENGTH)?:return null
+            val focus=r.get(R.LENS_FOCUS_DISTANCE)?:return null
+            NightExposureFrame(r.get(R.SENSOR_TIMESTAMP)?:return null,exposure,iso,duration,focus.toBits(),focal.toBits(),
+                listOf(gains.red.toBits(),gains.greenEven.toBits(),gains.greenOdd.toBits(),gains.blue.toBits()),coefficients,
+                r.get(R.CONTROL_AE_STATE)==M.CONTROL_AE_STATE_LOCKED && r.get(R.CONTROL_AE_LOCK)==true,
+                r.get(R.CONTROL_AWB_STATE)==M.CONTROL_AWB_STATE_LOCKED && r.get(R.CONTROL_AWB_LOCK)==true
+            ).takeIf{it.valid}
+        }.getOrNull()
+
+        private fun submitStill(s:CameraCaptureSession){
+            tag=Any();result=null;shooting=true
+            watch("pair",12000)
+            s.stopRepeating()
+            stillSequence=s.capture(request(true),captures,lane)
+        }
+
         private val captures = object : CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(s: CameraCaptureSession, q: Q, r: TotalCaptureResult) = guarded {
+                if(s!==session||s.device.id!=spec.cameraId)return@guarded
                 if (q.tag === tag) {
+                    if(result!=null||gate.writing)return@guarded stop("duplicate_raw_result")
+                    if(Build.VERSION.SDK_INT>=31&&r.cameraId!=spec.cameraId)return@guarded stop("raw_camera")
                     result = r
                     pair()
                 } else if (!shooting) {
@@ -483,12 +546,25 @@ internal object MaxRawCapture {
                     if ((afMode == M.CONTROL_AF_MODE_OFF || af == M.CONTROL_AF_STATE_FOCUSED_LOCKED) &&
                         (ae == M.CONTROL_AE_STATE_CONVERGED || ae == M.CONTROL_AE_STATE_LOCKED)) {
                         if (normal == null && !optics(r)) return@guarded stop("meter_optics")
-                        shooting = true
-                        watch("pair", 12000)
-                        s.stopRepeating()
-                        s.capture(request(true), this, lane)
+                        if(night!=null){
+                            // Lock only after the real physical meter converged.
+                            // A capability flag alone cannot admit a burst.
+                            if(!nightLockRequested){
+                                nightLockRequested=true
+                                watch("night_3a_lock",3500)
+                                s.setRepeatingRequest(request(false),this,lane)
+                                return@guarded
+                            }
+                            if(q.tag!==nightLockTag)return@guarded
+                            val evidence=nightFacts(meterResult)?:return@guarded
+                            if(!night.lock(evidence))return@guarded stop("night_3a_mismatch")
+                        }
+                        submitStill(s)
                     }
                 }
+            }
+            override fun onCaptureSequenceAborted(s:CameraCaptureSession,sequenceId:Int){
+                if(s===session&&sequenceId==stillSequence)stop("still_sequence_aborted")
             }
             override fun onCaptureBufferLost(s: CameraCaptureSession, q: Q, target: android.view.Surface, n: Long) {
                 if (q.tag === tag) stop("buffer_lost")
@@ -530,25 +606,58 @@ internal object MaxRawCapture {
                     i.timestamp, focal, if (Build.VERSION.SDK_INT >= 31) reported.get(R.SENSOR_PIXEL_MODE) else null,
                     maximum = normal == null, orientation = spec.exifOrientation, sensorExposure = actualExposure)
             }
+            val nightIndex=night?.count?:0
+            val nightEvidence=if(night!=null)nightFacts(reported)else null
+            val destination=spec.night?.frame(nightIndex)?:spec.destination
             val writer = Thread({
-                var out: File? = null
+                var out: Pair<File,String>? = null
+                var original:NightBurstOriginal?=null
                 var error: String? = null
-                try { out = writeDng(i, metadata.first, metadata.second) }
+                try {
+                    out = writeDng(i, metadata.first, metadata.second,destination)
+                    if(night!=null){
+                        if(nightEvidence!=null){
+                            original=NightBurstOriginal(nightIndex,out.first,out.second,out.first.length(),nightEvidence)
+                            spec.night?.seal(original!!)
+                        }else{
+                            spec.night?.retain(NightBurstRetained(nightIndex,out.first,out.second,out.first.length()))
+                        }
+                        MaxRawStaging(destination,::syncMaximumRawDirectory)
+                            .confirmRetained(spec.size,out.first.length(),out.second)
+                    }
+                }
                 catch (e: Exception) { error = "write_" + e.javaClass.simpleName }
                 catch (_: OutOfMemoryError) { error = "write_memory" }
                 catch (_: AssertionError) { error = "dng_metadata" }
                 finally {
                     runCatching { i.close() }
                     lane.post {
-                        saved = out
-                        failure = error
                         gate.written()
-                        complete()
+                        if(night==null){
+                            saved=out?.first;failure=error;complete()
+                        }else{
+                            // The actual valid original was already sealed.
+                            // Metadata drift/partial failure cannot publish
+                            // any automatic multi-frame result.
+                            val accepted=error==null&&original!=null&&nightEvidence!=null&&night.accept(nightIndex,nightEvidence,original!!)
+                            if(!accepted||gate.stopping||cancelled.get()){
+                                night.abort()
+                                failure=error?:if(cancelled.get())"cancelled" else "night_frame_mismatch"
+                                gate.stop();release();complete()
+                            }else if(night.count==night.plan.frameCount){
+                                // Journal fsync is an IO operation and no next
+                                // exposure is issued. Completion isn't inferred
+                                // from the number of files in the folder.
+                                finishNightJournal()
+                            }else{
+                                guarded{submitStill(requireNotNull(session))}
+                            }
+                        }
                     }
                 }
             }, "ArgentDng")
-            gate.write()
-            image = null
+            gate.write(finalFrame=night==null)
+            image = null;result=null
             try { writer.start() }
             catch (e: Throwable) {
                 gate.written()
@@ -556,11 +665,33 @@ internal object MaxRawCapture {
                 return stop("writer_start")
             }
             watch("write_or_close", 15000)
-            release()
+            if(night==null)release()
         }
 
-        private fun writeDng(i: Image, calibration: C, r: R): File {
-            val staging = MaxRawStaging(spec.destination, ::syncMaximumRawDirectory)
+        private fun finishNightJournal(){
+            val journal=requireNotNull(spec.night)
+            val sources=requireNotNull(night?.complete())
+            val lock=requireNotNull(night?.lockEvidence())
+            // The durable final marker has its own writer fence. Close the
+            // actual device immediately while fsync runs off the callback lane.
+            // This keeps the deadline responsive and no new shutter starts.
+            gate.write()
+            val writer=Thread({
+                val ok=runCatching{journal.finish(sources,lock)}.isSuccess
+                lane.post{
+                    gate.written()
+                    if(ok&&!cancelled.get())nightDone=true
+                    else{failure=if(cancelled.get())"cancelled" else "night_journal";night?.abort()}
+                    complete()
+                }
+            },"ArgentNightSeal")
+            try{writer.start()}catch(e:Throwable){gate.written();failure="night_seal_start"}
+            release()
+            watch("night_seal_or_close",15000)
+        }
+
+        private fun writeDng(i: Image, calibration: C, r: R, destination:File): Pair<File,String> {
+            val staging = MaxRawStaging(destination, ::syncMaximumRawDirectory)
             staging.begin()
             val tmp = staging.part
             val digest = MessageDigest.getInstance("SHA-256")
@@ -590,9 +721,10 @@ internal object MaxRawCapture {
                     check(verifyMaximumBayerDng(tmp,spec.size,pattern,normal)) { "DNG metadata mismatch" }
                 }
                 completeFile = true
-                staging.sealVerified(spec.size, digest.digest().rawDigestHex())
-                val sealed = staging.publish()
-                return sealed
+                val sha=digest.digest().rawDigestHex()
+                staging.sealVerified(spec.size, sha)
+                val sealed = staging.publish(keepProof=night!=null)
+                return sealed to sha
             } finally {
                 if (!completeFile) tmp.delete()
             }
@@ -600,6 +732,7 @@ internal object MaxRawCapture {
         private fun stop(why: String) {
             if (gate.delivered) return
             if (!gate.writing && saved == null && failure == null) failure = why
+            night?.abort()
             gate.stop()
             release()
             if (!gate.delivered && !gate.writing) watch("close", 5000)
@@ -621,12 +754,12 @@ internal object MaxRawCapture {
             ++deadline
             runCatching { raw?.close() }
             raw = null
-            val outcome = Outcome(saved, if (saved == null) failure ?: "failed" else retainReason, spec.size,
-                receipt.takeIf { saved != null })
+            val outcome = Outcome(saved, if (nightDone) null else if (saved == null) failure ?: "failed" else retainReason, spec.size,
+                receipt.takeIf { saved != null },night?.originals().orEmpty(),nightDone)
             thread.quitSafely()
             main.post {
                 occupied.set(false)
-                finished(outcome)
+                finished(if(nightDone&&cancelled.get())outcome.copy(nightComplete=false,reason="cancelled") else outcome)
             }
         }
     }
