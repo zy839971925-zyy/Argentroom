@@ -13,6 +13,10 @@ import com.argentroom.app.*
 import com.argentroom.app.look.*
 import com.argentroom.app.settings.*
 import com.argentroom.app.ui.*
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.spSwapTransition
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,13 +44,16 @@ internal fun ExportFab(exporting: Boolean, onClick: () -> Unit) {
                 .helpSpot(LocalQuickHelp.current, HelpSpot.EXPORT)
                 .semantics { contentDescription = if (exporting) busyLabel else label },
         ) {
-            if (exporting) {
-                ExportProgressIndicator(
-                    Modifier.size(28.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            } else {
-                Icon(SpectraIcons.Export, contentDescription = null)
+            AnimatedContent(exporting, transitionSpec = spSwapTransition(LocalSpReduceMotion.current),
+                contentAlignment = Alignment.Center, label = "exportButton") { busy ->
+                if (busy) {
+                    ExportProgressIndicator(
+                        Modifier.size(28.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                } else {
+                    Icon(SpectraIcons.Export, contentDescription = null)
+                }
             }
         }
     }

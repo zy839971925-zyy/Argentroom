@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.argentroom.app.silverphase.SpCatalog
+import com.argentroom.app.silverphase.SpLiveRows
+import com.argentroom.app.silverphase.SpReveal
 import com.argentroom.app.silverphase.SpCover
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpStock
@@ -141,20 +143,19 @@ internal fun VersionsSection(
     }
 
     // One grouped list, the same segmented rows as Settings and Photo info.
-    Column(verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP)) {
-    ui.versions.forEachIndexed { i, version ->
-      key(expectedKey, version.id) {
+    // Keyed by photo: another photo's list is simply there, only edits to this one animate.
+    key(expectedKey) {
+      SpLiveRows(ui.versions, key = { it.id }, gap = SEGMENT_GAP) { i, version ->
         VersionRow(
             version = version,
             receiptView = receipts[version.id],
-            shape = segmentShape(i, ui.versions.size),
+            shape = segmentShape(i, ui.versions.size.coerceAtLeast(i + 1)),
             onApply = { onApply(version) },
             onReplaceWithCurrent = { onReplaceWithCurrent(version) },
             onRename = { name -> onRename(version, name) },
             onDelete = { onDelete(version) },
         )
       }
-    }
     }
 
     naming?.let { initial ->
@@ -226,7 +227,7 @@ private fun VersionRow(
                     }
                 }
             }
-            if (receipt != null) {
+            SpReveal(receipt, spacing = 4.dp) { receipt ->
                 val route = when {
                     receipt.directScan -> stringResource(R.string.version_receipt_direct)
                     receipt.digitalIntermediate && film?.isPositive != true -> stringResource(R.string.version_receipt_di)

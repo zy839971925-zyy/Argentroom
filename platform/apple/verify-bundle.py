@@ -4,8 +4,8 @@ import plistlib, pathlib, sys
 app=pathlib.Path(sys.argv[1])
 with (app/'Info.plist').open('rb') as f: p=plistlib.load(f)
 assert p['CFBundleIdentifier']=='com.argentroom.app',p.get('CFBundleIdentifier')
-assert p['CFBundleShortVersionString']=='1.4.8'
-assert p['CFBundleVersion']=='47'
+assert p['CFBundleShortVersionString']=='2.0.0'
+assert p['CFBundleVersion']=='49'
 assert sorted(p['UIDeviceFamily'])==[1,2],p.get('UIDeviceFamily')
 assert p.get('UIFileSharingEnabled') is True,'Actual built app has no local Files documents'
 assert p.get('LSSupportsOpeningDocumentsInPlace') is True

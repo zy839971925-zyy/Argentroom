@@ -15,6 +15,15 @@ film. The print highlight expansion control uses the actual selected paper's
 optical table, not display HDR; reversal and unsupported silver paper routes
 do not activate it. Earlier native recipes without that field remain off. These are preview prints, not full-resolution final exports.
 
+## Native 1.5 preview
+Short iPad windows now select the compact workspace instead of forcing the
+full-height iPad inspector. The phone/tablet camera uses one AVFoundation
+finder and a responsive settings pane with a persistent shutter in landscape
+and short windows. These controls do not modify the sensor request or image
+render. The 2.0.0/49 build is separate from the existing 1.4.8 public native
+Beta and is not a signed installable app unless actual provisioning and
+device checks are complete.
+
 ## Build
 
 Use Apple Xcode with the iOS 17 or later SDK, XcodeGen, CMake, Ninja and Python 3.

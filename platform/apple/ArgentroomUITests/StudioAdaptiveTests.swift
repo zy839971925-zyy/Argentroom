@@ -331,6 +331,7 @@ final class StudioAdaptiveTests:XCTestCase {
         let apply=app.buttons["apply-contact-stock"];XCTAssertTrue(apply.waitForExistence(timeout:8));XCTAssertTrue(apply.isEnabled)
         let portrait=XCTAttachment(screenshot:XCUIScreen.main.screenshot());portrait.name="iPad-native-real-contact-sheet-portrait";portrait.lifetime = .keepAlways;add(portrait)
         app.buttons["close-contact-sheet"].tap()
+        if !app.textFields["film-search"].firstMatch.exists {app.buttons["open-material-chooser"].tap()}
         let search=app.textFields["film-search"]
         XCTAssertTrue(search.waitForExistence(timeout:12));search.tap();search.typeText("Velvia 100")
         let original=app.buttons["film.fujifilm_velvia_100"].firstMatch
@@ -376,6 +377,7 @@ final class StudioAdaptiveTests:XCTestCase {
         XCTAssertTrue(current.label.contains("Velvia 100"))
         let vertical=XCTAttachment(screenshot:XCUIScreen.main.screenshot());vertical.name="iPad-actual-RAW-contact-loupe-portrait";vertical.lifetime = .keepAlways;add(vertical)
         app.buttons["close-contact-sheet"].tap()
+        if !app.textFields["film-search"].firstMatch.exists {app.buttons["open-material-chooser"].tap()}
         let search=app.textFields["film-search"]
         XCTAssertTrue(search.waitForExistence(timeout:12));search.tap();search.typeText("Velvia 100")
         let selected=app.buttons["film.fujifilm_velvia_100"].firstMatch
@@ -388,6 +390,7 @@ final class StudioAdaptiveTests:XCTestCase {
         app.launch()
         let sample=app.buttons["打开色彩测试图"]
         XCTAssertTrue(sample.waitForExistence(timeout:10));assertModernViewport(app);sample.tap()
+        if !app.textFields["film-search"].firstMatch.exists {app.buttons["open-material-chooser"].tap()}
         let search=app.textFields["film-search"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
         let selected=app.buttons["film.kodak_portra_400"].firstMatch
@@ -398,9 +401,11 @@ final class StudioAdaptiveTests:XCTestCase {
         XCTAssertTrue(selected.isHittable,"Film search results must remain reachable with the keyboard open")
         selected.tap()
         XCTAssertTrue(selected.isSelected)
+        let done=app.buttons["material-chooser-done"]
+        if done.waitForExistence(timeout:5){done.tap()}
         XCUIDevice.shared.orientation = .landscapeLeft
-        let moved=app.buttons["film.kodak_portra_400"].firstMatch
-        XCTAssertTrue(moved.waitForExistence(timeout:8));XCTAssertTrue(moved.isSelected)
+        let moved=app.buttons["inspector-material"]
+        XCTAssertTrue(moved.waitForExistence(timeout:8));XCTAssertEqual(moved.value as? String,"kodak_portra_400")
         assertModernViewport(app)
         let resize=app.descendants(matching:.any)["panel-develop-resize"].firstMatch
         XCTAssertTrue(resize.waitForExistence(timeout:8));XCTAssertTrue(resize.isHittable)
@@ -416,10 +421,10 @@ final class StudioAdaptiveTests:XCTestCase {
         waitForExpectations(timeout:10)
         let changed=try XCTUnwrap(width(resize))
         if delta<0{XCTAssertGreaterThan(changed,oldWidth)}else{XCTAssertLessThan(changed,oldWidth)}
-        XCTAssertTrue(moved.isSelected,"Panel adjustment must not change the actual recipe")
+        XCTAssertEqual(moved.value as? String,"kodak_portra_400","Panel adjustment must not change the actual recipe")
         let screenshot=XCTAttachment(screenshot:XCUIScreen.main.screenshot());screenshot.name="iPad-native-landscape-selected";screenshot.lifetime = .keepAlways;add(screenshot)
         XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(selected.waitForExistence(timeout:8));XCTAssertTrue(selected.isSelected)
+        XCTAssertTrue(moved.waitForExistence(timeout:8));XCTAssertEqual(moved.value as? String,"kodak_portra_400")
         assertModernViewport(app)
         XCTAssertTrue(resize.waitForExistence(timeout:8))
         XCTAssertEqual(width(resize),changed,"Preferred inspector width survives orientation")
@@ -513,6 +518,9 @@ final class StudioAdaptiveTests:XCTestCase {
             XCTFail("Actual original RAW digest must be shown after the Files picker dismissed")
             return
         }
+        let edit=app.buttons["viewer-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout:90))
+        XCTAssertTrue(edit.isHittable&&edit.isEnabled);edit.tap()
         let histogram=app.descendants(matching:.any)["native-display-histogram"].firstMatch
         XCTAssertTrue(histogram.waitForExistence(timeout:90),"Real decoded/processed RAW must produce the displayed preview histogram")
         let portrait=XCTAttachment(screenshot:XCUIScreen.main.screenshot());portrait.name="iPad-real-RAW-from-system-Files-portrait";portrait.lifetime = .keepAlways;add(portrait)
@@ -548,6 +556,10 @@ final class StudioAdaptiveTests:XCTestCase {
         defer{removeUIInterruptionMonitor(monitor)}
         let export=app.buttons["导出照片"]
         XCTAssertTrue(export.waitForExistence(timeout:12));export.tap()
+        let saveToPhotos=app.buttons["保存到系统相册"].firstMatch
+        XCTAssertTrue(saveToPhotos.waitForExistence(timeout:12));saveToPhotos.tap()
+        let complete=app.buttons["完成"].firstMatch
+        if complete.waitForExistence(timeout:5),complete.isHittable{complete.tap()}
         let saved=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@ AND label CONTAINS %@","已保存","到相册")).firstMatch
         // A tap on the app lets XCTest invoke a real system interruption monitor.
         if !saved.waitForExistence(timeout:5) && app.exists {app.tap()}
@@ -609,7 +621,7 @@ final class StudioAdaptiveTests:XCTestCase {
         }
         try choose("lab_double_x")
         let panel=app.buttons["mobile-panel-1"];XCTAssertTrue(panel.waitForExistence(timeout:10));panel.tap()
-        selectDevelopGroup(app,"process")
+        selectDevelopGroup(app,"development")
         let expand=app.buttons["mobile-develop-expand"];XCTAssertTrue(expand.isHittable);expand.tap()
         XCTAssertEqual(expand.label,"恢复照片预览","Expanded geometry is the actual visible workspace")
         let clock=app.buttons["native-development-panel"].firstMatch
@@ -624,12 +636,43 @@ final class StudioAdaptiveTests:XCTestCase {
         XCTAssertTrue(revealInspector(app,clock,towardTop:true))
         let proof=XCTAttachment(screenshot:XCUIScreen.main.screenshot());proof.name="iPhone-native-development-clocks";proof.lifetime = .keepAlways;add(proof)
         app.buttons["mobile-panel-0"].tap()
-        try choose("kodak_portra_400");panel.tap();selectDevelopGroup(app,"process")
+        try choose("kodak_portra_400");panel.tap();selectDevelopGroup(app,"development")
         XCTAssertTrue(revealInspector(app,clock))
         if (clock.value as? String)?.contains("已折叠")==true{clock.tap()}
         XCTAssertTrue((clock.value as? String)?.contains("休眠")==true)
         XCTAssertFalse(film.exists);XCTAssertFalse(print.exists)
     }
+    @MainActor func testNewLibraryViewerDarkroomRetainsDraft()throws{
+        let app=XCUIApplication();XCUIDevice.shared.orientation = .portrait;app.launch()
+        let sample=app.buttons["打开色彩测试图"].firstMatch
+        XCTAssertTrue(sample.waitForExistence(timeout:15))
+        let library=app.descendants(matching:.any)["studio-library-home"].firstMatch
+        XCTAssertTrue(library.exists,"Launch is a real library, not an empty editor")
+        let home=XCTAttachment(screenshot:XCUIScreen.main.screenshot());home.name="native-studio-new-library";home.lifetime = .keepAlways;add(home)
+        sample.tap()
+        let chooser=app.buttons["open-material-chooser"]
+        XCTAssertTrue(chooser.waitForExistence(timeout:15));chooser.tap()
+        let search=app.textFields["film-search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        let stock=app.buttons["film.kodak_portra_400"].firstMatch
+        XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isHittable);stock.tap();XCTAssertTrue(stock.isSelected)
+        let proof=XCTAttachment(screenshot:XCUIScreen.main.screenshot());proof.name="native-studio-grid-material-chooser";proof.lifetime = .keepAlways;add(proof)
+        let done=app.buttons["material-chooser-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:8));done.tap()
+        let back=app.buttons["studio-back"]
+        XCTAssertTrue(back.waitForExistence(timeout:10));back.tap()
+        let edit=app.buttons["viewer-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout:12));XCTAssertTrue(edit.isEnabled)
+        let viewer=XCTAttachment(screenshot:XCUIScreen.main.screenshot());viewer.name="native-studio-photo-viewer";viewer.lifetime = .keepAlways;add(viewer)
+        back.tap()
+        let resume=app.buttons["library-resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout:10));resume.tap()
+        XCTAssertTrue(back.waitForExistence(timeout:10));chooser.tap()
+        let restoredSearch=app.textFields["film-search"].firstMatch
+        XCTAssertTrue(restoredSearch.waitForExistence(timeout:10));restoredSearch.tap();restoredSearch.typeText("Portra 400")
+        XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isSelected,"Navigating between library, viewer, and editor must retain the actual chosen film")
+    }
+
     @MainActor func testIPhoneExpandedInspectorAccessibilityAndOrientation()throws{
         guard UIDevice.current.userInterfaceIdiom == .phone else{throw XCTSkip("iPhone adaptive inspector")}
         let app=XCUIApplication();XCUIDevice.shared.orientation = .portrait

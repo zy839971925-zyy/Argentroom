@@ -3,5 +3,5 @@
   "buildOption": {
     "externalNativeOptions": {"path":"./src/main/cpp/CMakeLists.txt","arguments":"-DAR_ENABLE_RAW=ON -DAR_BUILD_TESTS=OFF","cppFlags":"-std=c++17","abiFilters":["arm64-v8a"]}
   },
-  "targets":[{"name":"default","runtimeOS":"OpenHarmony"}]
+  "targets":[{"name":"default","runtimeOS":"HarmonyOS"}]
 }

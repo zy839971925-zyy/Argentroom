@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Independent device-adaptive native preview engineering evidence, never a release.
+name: Native darkroom UX architecture evidence (unsigned; research)
+on:
+  push:
+    branches: ['research/native-studio-redesign']
+permissions:
+  contents: read
+jobs:
+  apple:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/native-studio-redesign'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prepare exact new shared engine and legitimate test originals
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          command -v cmake || brew install cmake
+          command -v ninja || brew install ninja
+          mkdir -p platform/apple/build
+          CORE=engine/spektra-core/src/main/cpp
+          xcrun clang++ -std=c++17 -O3 -ffast-math -fno-finite-math-only -pthread -I"$CORE" \
+              "$CORE/tests/test_crop_promotion.cpp" "$CORE/runtime/stages/crop_resize.cpp" \
+              "$CORE/runtime/stages/autoexposure.cpp" "$CORE/kernels/parallel.cpp" -o "$RUNNER_TEMP/exact-crop-test"
+          SPK_NUM_THREADS=4 "$RUNNER_TEMP/exact-crop-test" | tee platform/apple/build/native-v150-crop-exact.log
+          bash platform/apple/prepare-assets.sh
+          python3 platform/apple/fetch-test-raw.py iphone_xs.dng sony_a7iii.arw
+          python3 platform/common/tests/reconstruct_android_fixture.py platform/apple/ArgentroomTests/Fixtures/iphone_xs.dng platform/apple/ArgentroomTests/Fixtures/android-actual-cc0.argentroom
+          echo 'a2716529da4bdf3af5db8841a112a9f76b17e8603969259cc5be2366f5f7dec7  platform/apple/ArgentroomTests/Fixtures/android-actual-cc0.argentroom' | shasum -a 256 -c -
+          bash platform/apple/build-native.sh | tee platform/apple/build/native-v150-build.log
+          cd platform/apple; xcodegen generate
+      - name: Build simulator app once and choose actual phone and tablet destinations
+        id: simulator
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          cd platform/apple
+          xcrun simctl list devices available -j > build/devices.json
+          python3 - <<'PY'
+          import json,re,pathlib
+          d=json.load(open("build/devices.json"))["devices"]
+          runtime=next(x for x in sorted(d,reverse=True) if "iOS" in x and any(v.get("isAvailable") and "iPhone" in v["name"] for v in d[x]) and any(v.get("isAvailable") and "iPad" in v["name"] for v in d[x]))
+          devices=[x for x in d[runtime] if x.get("isAvailable")]
+          iphones=[x for x in devices if "iPhone" in x["name"]]
+          phone=next((x for x in iphones if re.search(r'SE|mini|\d+e\b',x["name"],re.I)),iphones[0])
+          pad=next(x for x in devices if "iPad" in x["name"])
+          for label,x in [("phone",phone),("tablet",pad)]:
+              pathlib.Path(f"build/{label}-device.txt").write_text(x["udid"]+"\n")
+              print(label,runtime,x["name"],x["udid"])
+          PY
+          DEVICE="$(cat build/phone-device.txt)"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild build-for-testing -project Argentroom.xcodeproj -scheme Argentroom \
+            -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO | tee build/native-v150-simulator-build.log
+          APP="$(find build/DerivedData/Build/Products -path '*iphonesimulator/Argentroom.app' -type d | head -1)"
+          test -n "$APP"; python3 verify-bundle.py "$APP"
+      - name: Real iPhone library/viewer/material chooser, large text and orientation
+        id: phone
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          cd platform/apple
+          DEVICE="$(cat build/phone-device.txt)"
+          xcodebuild test-without-building -project Argentroom.xcodeproj -scheme Argentroom \
+            -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/DerivedData \
+            -resultBundlePath build/PhoneLayout.xcresult -parallel-testing-enabled NO \
+            -only-testing:ArgentroomTests/StudioLayoutTests \
+            -only-testing:ArgentroomTests/CameraCapturePolicyTests \
+            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testIPhoneExpandedInspectorAccessibilityAndOrientation \
+            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testIPhoneDockRetainsSelectedStock \
+            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testNewLibraryViewerDarkroomRetainsDraft \
+            CODE_SIGNING_ALLOWED=NO | tee build/native-v150-phone.log
+      - name: Genuine iPad system Files, resize, RAW crop and source ownership
+        id: ipad
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          cd platform/apple
+          xcrun simctl shutdown "$(cat build/phone-device.txt)" || true
+          DEVICE="$(cat build/tablet-device.txt)"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          bash prepare-files-fixture.sh "$DEVICE" | tee build/native-v150-files.log
+          xcodebuild test-without-building -project Argentroom.xcodeproj -scheme Argentroom \
+            -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/DerivedData \
+            -resultBundlePath build/TabletLayout.xcresult -parallel-testing-enabled NO \
+            -only-testing:ArgentroomTests/NativeRendererTests/testNativeDisplayOwnershipSurvivesSubsequentRenderAndEngineDestruction \
+            -only-testing:ArgentroomTests/NativeCropTests/testRealRawDeepCropUsesRealSamplesAndExactReference \
+            -only-testing:ArgentroomUITests/StudioWindowResizeTests/testIPadActualWindowResizeRetainsRealRawAndRecipe \
+            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testIPadPortraitLandscapeRetainsSelectedStock \
+            CODE_SIGNING_ALLOWED=NO | tee build/native-v150-ipad.log
+      - name: Preserve actual simulator evidence
+        if: always()
+        run: |
+          cd platform/apple
+          for name in PhoneLayout TabletLayout; do
+            if test -d "build/$name.xcresult"; then
+              mkdir -p "build/$name-attachments"
+              xcrun xcresulttool export attachments --path "build/$name.xcresult" --output-path "build/$name-attachments" || true
+            fi
+          done
+          for label in phone tablet; do
+            if test -s "build/$label-device.txt"; then
+              DEVICE="$(cat "build/$label-device.txt")"
+              xcrun simctl io "$DEVICE" screenshot "build/$label-last.png" || true
+              xcrun simctl shutdown "$DEVICE" || true
+            fi
+          done
+      - name: Actual new unsigned iPhone-iPad ARM64 device archive
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          cd platform/apple
+          xcodebuild archive -project Argentroom.xcodeproj -scheme Argentroom -destination 'generic/platform=iOS' \
+            -archivePath build/Argentroom.xcarchive -derivedDataPath build/DeviceData CODE_SIGNING_ALLOWED=NO | tee build/native-v150-device.log
+          APP=build/Argentroom.xcarchive/Products/Applications/Argentroom.app
+          python3 verify-bundle.py "$APP"
+          file "$APP/Argentroom" | tee build/native-v150-device-identity.txt
+          mkdir -p build/Payload; cp -R "$APP" build/Payload/
+          (cd build && zip -qr Argentroom-native-v1.5.0-UNSIGNED.ipa Payload)
+          python3 ../../tools/release/check_xxhash_package_notice.py build/Argentroom-native-v1.5.0-UNSIGNED.ipa
+          shasum -a 256 build/Argentroom-native-v1.5.0-UNSIGNED.ipa | tee build/native-v150-device-sha.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-v150-apple-${{ github.sha }}
+          path: |
+            platform/apple/build/*.ipa
+            platform/apple/build/native-v150-*.log
+            platform/apple/build/native-v150-*.txt
+            platform/apple/build/*-device.txt
+            platform/apple/build/devices.json
+            platform/apple/build/*Layout.xcresult/
+            platform/apple/build/*Layout-attachments/
+            platform/apple/build/*-last.png
+          retention-days: 7
+          if-no-files-found: warn

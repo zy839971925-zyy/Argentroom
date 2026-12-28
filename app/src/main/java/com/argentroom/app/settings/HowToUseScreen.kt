@@ -55,6 +55,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.remember
+import com.argentroom.app.silverphase.spPopOnce
+import com.argentroom.app.silverphase.spStage
 
 /**
  * Full-screen "How to use this app" guide.
@@ -402,7 +404,7 @@ private fun GuideSection(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    ContentCard {
+    ContentCard(Modifier.spStage(1)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -411,7 +413,7 @@ private fun GuideSection(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(24.dp).spPopOnce(2),
             )
             Text(
                 title,
@@ -437,7 +439,7 @@ private fun GuideStep(number: Int, text: String) {
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(24.dp).spPopOnce(number + 1),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(

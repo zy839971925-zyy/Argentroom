@@ -7,6 +7,9 @@ package com.argentroom.app.editor
 import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.library.*
+import com.argentroom.app.silverphase.spListEntrance
+import com.argentroom.app.silverphase.spMotionless
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -72,11 +75,13 @@ internal fun EditHistoryContent(timeline: List<EditSnapshot>, current: Int, onPi
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             // Keep the cursor on screen even in landscape or with large type.
             val neighbours = if (maxHeight >= 400.dp && LocalDensity.current.fontScale <= 1.3f) 2 else 0
-            val listState = rememberLazyListState(
-                initialFirstVisibleItemIndex = (newestFirst.indexOf(current) - neighbours).coerceAtLeast(0),
-            )
+            val first = (newestFirst.indexOf(current) - neighbours).coerceAtLeast(0)
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = first)
+            // The rows around the cursor cascade in once; rows scrolled to are simply there.
+            val still = spMotionless()
+            val openedAt = remember { SystemClock.uptimeMillis() }
             LazyColumn(state = listState) {
-                itemsIndexed(newestFirst, key = { _, i -> i }) { _, i ->
+                itemsIndexed(newestFirst, key = { _, i -> i }) { row, i ->
                     // Decoding the entire (up to 8 MiB) history before the sheet
                     // opens costs more than the visible rows and fills the heap.
                     val label = remember(timeline, i) {
@@ -113,6 +118,7 @@ internal fun EditHistoryContent(timeline: List<EditSnapshot>, current: Int, onPi
                         } else null,
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
+                            .spListEntrance((row - first).coerceAtLeast(0), openedAt, still)
                             .drawBehind {
                                 drawRect(if (active) colors.secondaryContainer else colors.surfaceContainerLow)
                                 val pad = 19.dp.toPx()

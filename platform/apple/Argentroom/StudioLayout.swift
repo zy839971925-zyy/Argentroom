@@ -5,7 +5,8 @@ struct StudioLayout:Equatable {
     let wide:Bool
     let threeColumn:Bool
     static func resolve(width:Double,height:Double,isPad:Bool,accessibility:Bool)->StudioLayout {
-        let wide=width>770 && (height>440 || isPad) && !accessibility
+        // An iPad is not automatically tall: floating / split windows can be short.
+        let wide=width>770 && height>440 && !accessibility
         return StudioLayout(wide:wide,threeColumn:wide && width>1100)
     }
 }
@@ -18,12 +19,25 @@ struct StudioPhoneLayout:Equatable {
     let trailingDock:Bool
     let inspectorWidth:Double
     static func resolve(width:Double,height:Double,accessibility:Bool)->StudioPhoneLayout {
-        let short=width>height*1.45 && height<440
+        let short=width>height*1.45 && height<=440
         let rail=short && height>=224 && width>=520
         let available=max(1,width-24-(rail ? 64:0)-9)
         let fraction=accessibility ? 0.56:0.51
         let panel=min(max(1,available-116),max(min(320,available*0.64),available*fraction))
         return StudioPhoneLayout(shortLandscape:short,trailingDock:rail,inspectorWidth:panel)
+    }
+}
+
+/// Actual safe-area camera window. The shutter stays outside scrollable
+/// settings in a short or wide landscape window, with one real finder.
+struct StudioCameraLayout:Equatable {
+    let side:Bool
+    let panelWidth:Double
+    static func resolve(width:Double,height:Double,accessibility:Bool)->StudioCameraLayout{
+        let w=max(1,width),h=max(1,height)
+        let side=w>=580 && w>h*1.12
+        let panel=side ? min(380,max(230,w*(accessibility ? 0.48:0.43))):w
+        return StudioCameraLayout(side:side,panelWidth:panel)
     }
 }
 

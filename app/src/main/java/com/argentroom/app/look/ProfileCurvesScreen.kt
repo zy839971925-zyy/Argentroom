@@ -21,6 +21,7 @@ import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
 import com.argentroom.app.ui.*
+import com.argentroom.app.silverphase.spStage
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -414,7 +415,7 @@ private fun ChartCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ContentCard(modifier = modifier) {
+    ContentCard(modifier = modifier.spStage(1)) {
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,

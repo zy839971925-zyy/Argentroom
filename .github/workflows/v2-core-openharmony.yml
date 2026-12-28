@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: V2 common source public OpenHarmony preview (unsigned)
+on:
+  push:
+    branches: ['research/v2-core-convergence']
+permissions:
+  contents: read
+jobs:
+  openharmony:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/v2-core-convergence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Actual viewport and independent camera policy, official public toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "OHOS_PUBLIC_WORK=$RUNNER_TEMP/oh7-public" >> "$GITHUB_ENV"
+          out="$RUNNER_TEMP/oh7-public/evidence"; mkdir -p "$out"
+          node platform/harmony/host-studio-viewport-check.mjs | tee "$out/viewport.log"
+          node platform/harmony/host-native-capture-policy-check.mjs | tee "$out/camera-policy.log"
+          node platform/harmony/host-native-camera-lifecycle-check.mjs | tee "$out/camera-session.log"
+          CORE=engine/spektra-core/src/main/cpp
+          g++ -std=c++17 -O3 -ffast-math -fno-finite-math-only -pthread -I"$CORE" \
+              "$CORE/tests/test_crop_promotion.cpp" "$CORE/runtime/stages/crop_resize.cpp" \
+              "$CORE/runtime/stages/autoexposure.cpp" "$CORE/kernels/parallel.cpp" -o "$RUNNER_TEMP/exact-crop-test"
+          SPK_NUM_THREADS=4 "$RUNNER_TEMP/exact-crop-test" | tee "$out/v2-core-convergence-crop-exact.log"
+      - name: Prepare exact public API26 Beta SDK
+        run: bash platform/harmony/prepare-public-api26.sh
+      - name: Real native HAP and explicit restored phone-tablet source profile
+        run: |
+          set -euo pipefail
+          bash platform/harmony/build-public-hap.sh
+          git diff --exit-code -- platform/harmony/build-profile.json5 platform/harmony/entry/build-profile.json5 platform/harmony/entry/src/main/module.json5
+          HAP="$OHOS_PUBLIC_WORK/evidence/Argentroom-OpenHarmony-API26-UNSIGNED.hap"
+          python3 tools/release/check_xxhash_package_notice.py "$HAP"
+          mv "$HAP" "$OHOS_PUBLIC_WORK/evidence/Argentroom-native-v2.0.0-OpenHarmony-API26-UNSIGNED.hap"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v2-core-convergence-openharmony-${{ github.sha }}
+          path: ${{ runner.temp }}/oh7-public/evidence/
+          retention-days: 7
+          if-no-files-found: warn

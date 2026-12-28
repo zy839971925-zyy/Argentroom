@@ -1,0 +1,8 @@
+{
+  "name": "argentroom-site-motion-proof",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  }
+}

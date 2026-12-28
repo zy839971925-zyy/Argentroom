@@ -246,7 +246,9 @@ class LibraryStudioUiTest {
         assertTrue(requests.single().contract is ActivityResultContracts.RequestMultiplePermissions)
     }
 
-    @Test fun floatingMaterialHomeBarSeparatesCameraAndDestinationsWithoutOverlappingImport() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun floatingMaterialHomeBarSeparatesCameraAndDestinationsWithoutOverlappingImport() {
         start(StudioStyle.MATERIAL)
         val gallery = compose.onNodeWithTag("ar_library_tab_gallery")
         val album = compose.onNodeWithTag("ar_library_tab_albums")

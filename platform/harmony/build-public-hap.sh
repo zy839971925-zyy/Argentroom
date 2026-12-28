@@ -12,6 +12,20 @@ export PATH="$OHOS_PUBLIC_WORK/tools/node_modules/.bin:$PATH"
 export NPM_CONFIG_USERCONFIG="$OHOS_PUBLIC_WORK/tools/.npmrc"
 test -d "$OHOS_BASE_SDK_HOME/26.0.0/native"
 cd "$ROOT"
+# Only these three exact source files are transformed to the public SDK's
+# documented runtime, then restored even when the compiler fails.
+profiles="$(mktemp -d)"
+for f in build-profile.json5 entry/build-profile.json5 entry/src/main/module.json5; do
+  mkdir -p "$profiles/$(dirname "$f")"; cp "$f" "$profiles/$f"
+done
+restore_public_profiles() {
+  for f in build-profile.json5 entry/build-profile.json5 entry/src/main/module.json5; do
+    cp "$profiles/$f" "$ROOT/$f"
+  done
+  rm -rf "$profiles"
+}
+trap restore_public_profiles EXIT
+python3 configure-public-runtime.py
 # Local N-API declaration package only, not a network dependency.
 mkdir -p entry/oh_modules
 ln -sfn ../src/main/cpp/types/libentry entry/oh_modules/libentry.so
@@ -56,6 +70,11 @@ with zipfile.ZipFile(p) as z:
     assert any(x.endswith("asset-manifest.json") for x in n)
     assert any(x.endswith("catalog.json") for x in n)
     m=json.loads(z.read("module.json"))
+    assert m["app"]["bundleName"]=="com.argentroom.app"
+    assert m["app"]["versionName"]=="2.0.0" and m["app"]["versionCode"]==49
+    assert m["app"]["compileSdkType"]=="OpenHarmony" and m["app"]["apiReleaseType"]=="Beta"
+    assert len(m["module"]["deviceTypes"])==2 and set(m["module"]["deviceTypes"])=={"default","tablet"},m["module"]["deviceTypes"]
+    print("Actual version 2.0.0/49, public OpenHarmony Beta, deviceTypes",m["module"]["deviceTypes"])
     print("Module",m.get("app",{}).get("bundleName"),"ARM64 libentry",len(data),"ABC",z.getinfo("ets/modules.abc").file_size)
 print("UNSIGNED OpenHarmony compatibility HAP",p.stat().st_size,hashlib.sha256(p.read_bytes()).hexdigest())
 PY

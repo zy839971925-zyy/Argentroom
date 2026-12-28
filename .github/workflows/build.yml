@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, 'research/unified-native-studio', 'research/android-next-integrated', 'research/shared-memo-candidate', 'research/camera-polish-unified']
+    branches: [main, 'research/unified-native-studio', 'research/android-next-integrated', 'research/shared-memo-candidate', 'research/camera-polish-unified', 'research/v2-core-convergence']
   pull_request:
   workflow_dispatch:
 

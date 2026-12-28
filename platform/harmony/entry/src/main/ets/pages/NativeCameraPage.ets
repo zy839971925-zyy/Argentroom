@@ -5,6 +5,7 @@ import { display } from '@kit.ArkUI';
 import { NativeCamera, NativeLens, NativeConfiguration } from '../model/NativeCamera';
 import { Document } from '../model/NativeStudio';
 import { DNG_FORMAT, JPEG_FORMAT, SurfaceFit, NativeExposure, NativeZoom, fitSurface, exposureLabel, zoomLabel } from '../model/NativeCapturePolicy';
+import { studioViewport } from '../model/StudioViewportPolicy';
 class CameraSurface extends XComponentController {
   created:(id:string)=>void=(_id:string):void=>{};
   destroyed:(id:string)=>void=(_id:string):void=>{};
@@ -32,6 +33,8 @@ export struct NativeCameraPage {
   @State private zooming:boolean=false;
   @State private status:string='正在准备真实相机';
   @State private fit:SurfaceFit={width:1,height:1};
+  @State private pageWidth:number=390;
+  @State private pageHeight:number=800;
   @State private areaWidth:number=390;
   @State private areaHeight:number=520;
   private service?:NativeCamera;
@@ -164,7 +167,7 @@ export struct NativeCameraPage {
     await this.service?.close(doc!==undefined);
     if(this.alive){this.exit(doc,note);}
   }
-  @Builder private Controls(){
+  @Builder private Settings(){
     Column({space:10}){
       Row({space:8}){
         Select(this.lenses.map((lens:NativeLens):SelectOption=>({value:lens.label})))
@@ -178,11 +181,13 @@ export struct NativeCameraPage {
             if(this.format===JPEG_FORMAT&&!lens.hasJPEG){this.format=DNG_FORMAT;}
             this.configure();
           })
-        Button('JPEG').height(48).fontColor(this.format===JPEG_FORMAT?'#211A13':'#F4F0EA')
+      }.width('100%')
+      Row({space:8}){
+        Button('JPEG').layoutWeight(1).height(48).fontColor(this.format===JPEG_FORMAT?'#211A13':'#F4F0EA')
           .backgroundColor(this.format===JPEG_FORMAT?this.accent:'#2F2924')
           .enabled((this.lenses[this.selected]?.hasJPEG??false)&&!this.closing&&!this.configuring&&!this.shooting&&!this.zooming)
           .onClick(()=>{if(this.format!==JPEG_FORMAT){this.format=JPEG_FORMAT;this.configure();}})
-        Button('尝试 DNG').height(48).fontColor(this.format===DNG_FORMAT?'#211A13':'#F4F0EA')
+        Button('尝试 DNG').layoutWeight(1).height(48).fontColor(this.format===DNG_FORMAT?'#211A13':'#F4F0EA')
           .backgroundColor(this.format===DNG_FORMAT?this.accent:'#2F2924')
           .enabled((this.lenses[this.selected]?.hasDNG??false)&&!this.closing&&!this.configuring&&!this.shooting&&!this.zooming)
           .onClick(()=>{if(this.format!==DNG_FORMAT){this.format=DNG_FORMAT;this.configure();}})
@@ -245,6 +250,9 @@ export struct NativeCameraPage {
         Text('DNG 保留该镜头的系统默认视角；可在暗房裁切。')
           .fontSize(11).fontColor('#B6ACA0').width('100%')
       }
+    }.width('100%').padding(10)
+  }
+  @Builder private ShutterFooter(){
       Row({space:8}){
         Text(this.status).fontSize(12).fontColor('#E6DDD2').layoutWeight(1).maxLines(4)
         if(this.configuring||this.shooting||this.zooming||this.closing){LoadingProgress().width(24).height(24).color(this.accent);}
@@ -254,8 +262,8 @@ export struct NativeCameraPage {
           .enabled(this.configuration!==undefined&&!this.closing&&!this.configuring&&!this.shooting&&!this.zooming)
           .onClick(()=>this.shutter())
       }.width('100%')
-    }.width('100%').padding(12).backgroundColor('#24201C').borderRadius(22)
   }
+  private side():boolean{return studioViewport(this.pageWidth,this.pageHeight).cameraSide;}
   build(){
     Column({space:10}){
       Row({space:8}){
@@ -266,6 +274,7 @@ export struct NativeCameraPage {
         Button('返回').height(44).backgroundColor('#2F2924').fontColor('#F4F0EA')
           .enabled(!this.closing).onClick(()=>this.leave())
       }.width('100%')
+      Flex({direction:this.side()?FlexDirection.Row:FlexDirection.Column,alignItems:ItemAlign.Stretch}){
       Stack(){
         XComponent({id:'argent-native-camera-surface',type:XComponentType.SURFACE,controller:this.surface})
           .width(this.fit.width).height(this.fit.height)
@@ -277,13 +286,22 @@ export struct NativeCameraPage {
           Text(this.configuring?'连接系统相机…':'未连接相机').fontSize(14).fontColor('#C9BCAF')
             .padding(10).backgroundColor('#C0211F1C').borderRadius(10)
         }
-      }.width('100%').layoutWeight(1).backgroundColor('#080807').borderRadius(16).clip(true)
+      }.width(this.side()?0:'100%').height(this.side()?'100%':0).flexGrow(1).flexShrink(1).backgroundColor('#080807').borderRadius(16).clip(true)
         .onAreaChange((_old:Area,next:Area)=>{
           this.areaWidth=Number(next.width);this.areaHeight=Number(next.height);this.updateRotation();this.updateFit();
         })
-      this.Controls()
-      Text('仅本地处理 · 不增加数字像素 · 不支持的格式不会自动拍第二张 · 原片单独保全')
-        .fontSize(11).fontColor('#AFA497').maxLines(2).width('100%')
+        Column({space:4}){
+          Scroll(){this.Settings();}.layoutWeight(1).width('100%').scrollBar(BarState.Auto)
+          this.ShutterFooter()
+        }.padding(8).backgroundColor('#24201C').borderRadius(22)
+          .width(this.side()?studioViewport(this.pageWidth,this.pageHeight).cameraPanelWidth:'100%')
+          .height(this.side()?'100%':studioViewport(this.pageWidth,this.pageHeight).cameraPanelHeight)
+          .flexShrink(0).margin({left:this.side()?8:0,top:this.side()?0:8})
+      }.layoutWeight(1).width('100%')
+      if(!this.side()){
+        Text('仅本地处理 · 不增加数字像素 · 原片单独保全').fontSize(11).fontColor('#AFA497').maxLines(2).width('100%')
+      }
     }.width('100%').height('100%').padding(12).backgroundColor('#141210')
+      .onAreaChange((_old:Area,next:Area)=>{this.pageWidth=Number(next.width);this.pageHeight=Number(next.height);})
   }
 }

@@ -8,7 +8,7 @@ final class StudioLayoutTests:XCTestCase {
             for h in [300.0,440,441,900] {
                 for pad in [true,false]{
                     let m=StudioLayout.resolve(width:w,height:h,isPad:pad,accessibility:false)
-                    XCTAssertEqual(m.wide,w>770 && (h>440 || pad))
+                    XCTAssertEqual(m.wide,w>770 && h>440, "Short iPad windows must not force the full-height inspector")
                     XCTAssertEqual(m.threeColumn,m.wide && w>1100)
                     XCTAssertEqual(StudioLayout.resolve(width:w,height:h,isPad:pad,accessibility:true),
                                    StudioLayout(wide:false,threeColumn:false))
@@ -52,6 +52,26 @@ final class StudioLayoutTests:XCTestCase {
             }
         }
     }
+    func testShortIPadWindowsAndCameraControlsUseActualSafeArea(){
+        let short=StudioLayout.resolve(width:900,height:300,isPad:true,accessibility:false)
+        XCTAssertFalse(short.wide)
+        XCTAssertTrue(StudioPhoneLayout.resolve(width:900,height:300,accessibility:false).shortLandscape)
+        XCTAssertTrue(StudioPhoneLayout.resolve(width:900,height:440,accessibility:true).shortLandscape)
+        XCTAssertTrue(StudioLayout.resolve(width:900,height:441,isPad:true,accessibility:false).wide)
+        for w in [320.0,390,520,579,580,640,844,1024,1376] {
+            for h in [240.0,360,439,440,720,900,1032] {
+                for large in [true,false] {
+                    let camera=StudioCameraLayout.resolve(width:w,height:h,accessibility:large)
+                    XCTAssertEqual(camera.side,w>=580 && w>h*1.12)
+                    if camera.side{
+                        XCTAssertTrue((230...380).contains(camera.panelWidth))
+                        XCTAssertGreaterThanOrEqual(w-camera.panelWidth,116)
+                    }else{XCTAssertEqual(camera.panelWidth,w)}
+                }
+            }
+        }
+    }
+
     func testTemporaryClippingAndDragShareSameVisibleOrigin(){
         let clipped=StudioPanelWidth(saved:390,lower:260,upper:368)
         XCTAssertEqual(clipped.width(0),368)

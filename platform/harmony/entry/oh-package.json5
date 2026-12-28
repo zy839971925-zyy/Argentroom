@@ -1,1 +1,1 @@
-{"name":"entry","version":"1.4.8","description":"Native spectral studio","main":"","type":"module","dependencies":{"libentry.so":"file:./src/main/cpp/types/libentry"}}
+{"name":"entry","version":"2.0.0","description":"Native spectral studio","main":"","type":"module","dependencies":{"libentry.so":"file:./src/main/cpp/types/libentry"}}

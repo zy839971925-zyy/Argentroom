@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.SpStaging
+import com.argentroom.app.silverphase.rememberSpArrival
+import com.argentroom.app.silverphase.spSeenBy
 import java.text.NumberFormat
 import kotlin.math.pow
 
@@ -178,6 +181,9 @@ internal fun CurvePlot(
         if (reduce) SpMotion.snap() else SpMotion.easeOut(115), label = "curvePointRadius",
     )
     val tag = "curve." + kind.name.lowercase()
+    // The line is plotted from left to right the first time the chart is seen. Cursor, markers
+    // and readings are exact from the first frame and never wait for it.
+    val plotted = rememberSpArrival(spec = SpMotion.easeInOut(SpStaging.DRAW_IN_MS))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -200,7 +206,7 @@ internal fun CurvePlot(
                 }
                 Column(Modifier.weight(1f)) {
                     Box(
-                        Modifier.fillMaxWidth().height(height).testTag(tag)
+                        Modifier.fillMaxWidth().height(height).testTag(tag).spSeenBy(plotted)
                             .semantics {
                                 contentDescription = description
                                 stateDescription = announce
@@ -284,7 +290,9 @@ internal fun CurvePlot(
                                             readout.copy(alpha = .08f),
                                             Offset(line - 5*hair, 0f), Size(10*hair, size.height),
                                         )
-                                        paths.forEachIndexed { i, path -> drawPath(path, inks[i], style = stroke) }
+                                        clipRect(right = size.width * plotted.progress.value) {
+                                            paths.forEachIndexed { i, path -> drawPath(path, inks[i], style = stroke) }
+                                        }
                                         drawLine(readout, Offset(line,0f), Offset(line,size.height), hair)
                                     }
                                     series.forEachIndexed { i, row ->

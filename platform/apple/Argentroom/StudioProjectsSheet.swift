@@ -9,6 +9,8 @@ struct StudioProjectsSheet:View {
     @Environment(\.dismiss) private var dismiss
     @State private var name=""
     @State private var deleteProject:StudioProject?
+    @State private var confirmOpen=false
+    @State private var pendingOpen:(()->Void)?
     @State private var savedPulse=0
     @State private var originalPackage:OriginalCameraPackage?
     @State private var librarySection=0
@@ -90,7 +92,7 @@ struct StudioProjectsSheet:View {
                     }else{
                         ForEach(studio.projects){project in
                             Button{
-                                Task{if await studio.openProject(project.id){onOpened();dismiss()}}
+                                replaceWork{Task{if await studio.openProject(project.id){onOpened();dismiss()}}}
                             }label:{
                                 HStack(spacing:12){
                                     if let artwork=StockArtwork.image(project.recipe.film) {
@@ -145,7 +147,7 @@ struct StudioProjectsSheet:View {
                     }
                     ForEach(studio.cameraOriginals){entry in
                         Button{
-                            Task{if await studio.openCameraOriginal(entry){onOpened();dismiss()}}
+                            replaceWork{Task{if await studio.openCameraOriginal(entry){onOpened();dismiss()}}}
                         }label:{
                             HStack(alignment:.top,spacing:12){
                                 Image(systemName:entry.container == .rawContainer ? "camera.aperture":"photo")
@@ -189,6 +191,10 @@ struct StudioProjectsSheet:View {
                     Text("这不会删除相册或相机原片。只有没有其他工程引用的应用内副本才会清理。")
                 }
         }.tint(accent)
+            .confirmationDialog("当前修改尚未存为工程",isPresented:$confirmOpen,titleVisibility:.visible){
+                Button("放弃未保存调整",role:.destructive){let action=pendingOpen;pendingOpen=nil;action?()}
+                Button("继续当前工程",role:.cancel){pendingOpen=nil}
+            }message:{Text("你也可以先保存当前工程，再打开另一张照片。原片不会删除。")}
             .sheet(item:$originalPackage){package in
                 OriginalCameraPackageShare(package:package)
             }
@@ -201,6 +207,9 @@ struct StudioProjectsSheet:View {
                 }
             }
             .sensoryFeedback(.success,trigger:savedPulse)
+    }
+    private func replaceWork(_ action:@escaping ()->Void){
+        if studio.hasUnsavedWork{pendingOpen=action;confirmOpen=true}else{action()}
     }
     private func save(update:Bool){
         Task{

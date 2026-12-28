@@ -78,6 +78,11 @@ final class StudioWindowResizeTests:XCTestCase {
         }
         guard closed(15) else{screenshot("window-real-files-not-closed");XCTFail("Files selection must complete");return false}
         let receipt=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","SHA-256 250784580ea5")).firstMatch
+        let edit=app.buttons["viewer-edit"]
+        guard receipt.waitForExistence(timeout:90),edit.waitForExistence(timeout:90),edit.isEnabled else{
+            screenshot("window-real-raw-viewer-no-result");XCTFail("Original RAW digest and editable viewer required");return false
+        }
+        edit.tap()
         let histogram=app.descendants(matching:.any)["native-display-histogram"].firstMatch
         guard receipt.waitForExistence(timeout:90),histogram.waitForExistence(timeout:90) else{
             screenshot("window-real-raw-no-result");XCTFail("Actual source SHA and developed histogram required");return false
@@ -104,12 +109,15 @@ final class StudioWindowResizeTests:XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(waitForWidth(window,narrow:false))
         let wide=window.frame
+        app.buttons["open-material-chooser"].tap()
         let search=app.textFields["film-search"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout:15));search.tap();search.typeText("Portra")
         let selected=app.buttons["film.kodak_portra_400"].firstMatch
         XCTAssertTrue(selected.waitForExistence(timeout:15))
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"hittable == true"),object:selected)],timeout:20),.completed)
         selected.tap();XCTAssertTrue(selected.isSelected)
+        let done=app.buttons["material-chooser-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:10));done.tap()
         let comparison=app.buttons["comparison-menu"]
         XCTAssertTrue(comparison.waitForExistence(timeout:15));comparison.tap()
         let linear=app.buttons["线性参考"].firstMatch
@@ -123,7 +131,11 @@ final class StudioWindowResizeTests:XCTestCase {
         XCTAssertLessThan(window.frame.width,770)
         print("REAL_IPAD_WINDOW_GEOMETRY realRawWide=\(wide) narrow=\(window.frame)")
         XCTAssertTrue(app.buttons["mobile-panel-0"].waitForExistence(timeout:10))
+        app.buttons["mobile-panel-0"].tap()
+        let narrowSearch=app.textFields["film-search"].firstMatch
+        XCTAssertTrue(narrowSearch.waitForExistence(timeout:12));narrowSearch.tap();narrowSearch.typeText("Portra")
         XCTAssertTrue(selected.waitForExistence(timeout:12));XCTAssertTrue(selected.isSelected)
+        selected.tap()
         XCTAssertTrue(reference.waitForExistence(timeout:10),"Window geometry must not replace the input reference")
         // Explicitly choose another real stock in the compact workspace.
         let alternate=app.buttons["film.kodak_portra_160"].firstMatch
@@ -138,7 +150,8 @@ final class StudioWindowResizeTests:XCTestCase {
         alternate.tap();XCTAssertTrue(alternate.isSelected)
         screenshot("window-real-raw-narrow-selected")
         XCTAssertTrue(expand(window,wide:wide));XCTAssertGreaterThan(window.frame.width,770)
-        XCTAssertTrue(alternate.waitForExistence(timeout:12));XCTAssertTrue(alternate.isSelected)
+        let material=app.buttons["inspector-material"]
+        XCTAssertTrue(material.waitForExistence(timeout:12));XCTAssertEqual(material.value as? String,"kodak_portra_160")
         XCTAssertTrue(reference.waitForExistence(timeout:12))
         let receipt=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","SHA-256 250784580ea5")).firstMatch
         XCTAssertTrue(receipt.waitForExistence(timeout:15),"The same actual original must remain selected")

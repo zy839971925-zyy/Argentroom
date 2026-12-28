@@ -1,7 +1,7 @@
 {
   "module": {
     "name":"entry","type":"entry","description":"$string:module_desc","mainElement":"EntryAbility",
-    "deviceTypes":["default"],"deliveryWithInstall":true,"installationFree":false,
+    "deviceTypes":["phone","tablet"],"deliveryWithInstall":true,"installationFree":false,
     "pages":"$profile:main_pages",
     "requestPermissions":[{"name":"ohos.permission.CAMERA","reason":"$string:camera_reason","usedScene":{"abilities":["EntryAbility"],"when":"inuse"}}],
     "abilities":[{

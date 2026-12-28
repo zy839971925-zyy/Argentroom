@@ -8,6 +8,7 @@ struct PhotoViewport: UIViewRepresentable {
     let accessibilityTitle: String
     var reference: UIImage? = nil
     var splitFraction: Double = 0.5
+    var holdReference:UIImage?=nil
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UIScrollView {
@@ -29,18 +30,25 @@ struct PhotoViewport: UIViewRepresentable {
         let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.zoomTap(_:)))
         tap.numberOfTapsRequired=2
         scroll.addGestureRecognizer(tap)
+        let hold=UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.holdOriginal(_:)))
+        hold.minimumPressDuration=0.28;hold.allowableMovement=10;hold.numberOfTouchesRequired=1
+        hold.cancelsTouchesInView=false
+        scroll.addGestureRecognizer(hold)
         return scroll
     }
     func updateUIView(_ uiView:UIScrollView,context:Context) {
         let c=context.coordinator
         let samePhoto=c.identity==identity
         let changedSize=c.photo.image?.size != image.size
+        if !samePhoto{c.endHold()}
         c.photo.image=image;c.photo.accessibilityLabel=accessibilityTitle
+        c.updateHoldReference(holdReference,title:accessibilityTitle)
         if !samePhoto || changedSize || c.photo.bounds.isEmpty {
             c.identity=identity;c.layout(reset:!samePhoto)
         }
         c.updateWipe(reference:reference,fraction:splitFraction)
     }
+    static func dismantleUIView(_ uiView:UIScrollView,coordinator:Coordinator){coordinator.endHold()}
     static func compatible(_ first:UIImage?,_ second:UIImage?)->Bool{
         guard let a=first?.size,let b=second?.size,a.width>0,a.height>0,b.width>0,b.height>0 else{return false}
         return abs((a.width/a.height)/(b.width/b.height)-1)<0.005
@@ -70,6 +78,10 @@ struct PhotoViewport: UIViewRepresentable {
         private let referenceView=UIImageView()
         private let referenceMask=CAShapeLayer()
         private let divider=CALayer()
+        private let heldOriginal=UIImageView()
+        private var holdSource:UIImage?
+        private var holding=false
+        private var primaryTitle=""
         private var fraction=0.5
         var identity:UUID?
         private var changing=false
@@ -82,16 +94,45 @@ struct PhotoViewport: UIViewRepresentable {
             divider.backgroundColor=UIColor.white.withAlphaComponent(0.88).cgColor
             divider.isHidden=true
             photo.addSubview(referenceView);photo.layer.addSublayer(divider)
+            heldOriginal.contentMode = .scaleAspectFit
+            heldOriginal.backgroundColor = .black
+            heldOriginal.isUserInteractionEnabled=false;heldOriginal.accessibilityElementsHidden=true
+            heldOriginal.isHidden=true;photo.addSubview(heldOriginal)
+        }
+        func updateHoldReference(_ image:UIImage?,title:String){
+            primaryTitle=title;holdSource=image
+            if image==nil{endHold()}
+            if holding{
+                heldOriginal.image=image
+                heldOriginal.frame=photo.bounds
+                photo.accessibilityLabel="输入原片参考"
+            }
+        }
+        func endHold(){
+            holding=false;heldOriginal.isHidden=true;heldOriginal.image=nil
+            photo.accessibilityLabel=primaryTitle
+        }
+        @objc func holdOriginal(_ recognizer:UILongPressGestureRecognizer){
+            switch recognizer.state {
+            case .began:
+                guard let holdSource else{return}
+                holding=true;heldOriginal.image=holdSource;heldOriginal.frame=photo.bounds
+                heldOriginal.isHidden=false;divider.isHidden=true;photo.accessibilityLabel="输入原片参考"
+            case .ended,.cancelled,.failed:
+                endHold();divider.isHidden=referenceView.isHidden
+            default:break
+            }
         }
         func updateWipe(reference:UIImage?,fraction:Double){
             self.fraction=fraction
             let enabled=PhotoViewport.compatible(photo.image,reference)
             referenceView.image=enabled ? reference:nil
             referenceView.isHidden = !enabled
-            divider.isHidden = !enabled
+            divider.isHidden = !enabled || holding
             updateWipeGeometry()
         }
         private func updateWipeGeometry(){
+            heldOriginal.frame=photo.bounds
             guard !referenceView.isHidden else{return}
             let bounds=photo.bounds
             let (left,line)=PhotoViewport.wipeGeometry(bounds:bounds,fraction:fraction,zoom:scroll?.zoomScale ?? 1)

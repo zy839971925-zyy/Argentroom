@@ -1,4 +1,4 @@
-# Argentroom Harmony / 1.4.8 (47) native development preview
+# Argentroom Harmony / 2.0.0 (49) native development preview
 
 The native Stage model, ArkTS/ArkUI application and N-API C++ library target
 ARM64. There is no Android APK, browser or WebView layer. Native file/photo
@@ -28,6 +28,27 @@ The documentation's SDK setup requires lawful access to the Huawei developer
 download. Do not download unofficial SDK mirrors or place credentials in this repo.
 
     HARMONY_CLT_ROOT=/path/to/official/command-line-tools bash platform/harmony/build-hap.sh
+
+The canonical DevEco project explicitly declares `phone` and `tablet` with
+`runtimeOS: HarmonyOS`. The public OpenHarmony engineering wrapper uses the
+documented separate `OpenHarmony` runtime and `default,tablet` device types
+(API 26 Beta), temporarily preparing only those profile files and restoring
+them after its build. Do not claim the public HAP is a proprietary NEXT
+package. The official CLI verifies the actual installed HarmonyOS NDK is
+present and the produced module is truly HarmonyOS; it has not yet been
+executed with a proprietary SDK in this environment. See
+[device types](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/module-configuration-file/)
+and [separate OpenHarmony project configuration](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-create-new-project/).
+
+The darkroom reflows from the measured window, with one/two/three panels,
+compact landscape side tabs, scrollable project details (receipts and original
+actions), and explicit expand controls. The camera retains exactly one real
+XComponent and moves settings into a scrollable pane; the shutter remains
+visible. Host geometry and policy assertions and SDK compilation are not
+device-rendered or physical camera proof. Test portrait, landscape, split
+and floating windows with the same public RAW, independent original hash and
+recipe, and observe hardware session/orientation on a genuinely authorized
+phone and tablet.
 
 The generated resource tree is ignored by Git; prepare-assets.py copies the
 canonical optical assets/art/licenses with a per-file SHA manifest. The build

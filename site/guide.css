@@ -30,3 +30,16 @@ figure{margin:17px 0}.plate{height:218px}.stocks{height:200px}.lake{height:254px
 aside a{display:none}
 @media screen{aside a{display:block;width:fit-content;padding:10px 0 5px;color:var(--rust);border-bottom:1px solid #c5ab94}.deck{text-wrap:pretty}}
 @media screen and (max-width:370px){header{gap:11px}header a:first-child{font-size:18px}.save{padding:8px 10px}}
+
+/* Motion on screen only. The printed guide and its PDF use none of this. */
+@view-transition{navigation:auto}
+@media screen and (prefers-reduced-motion:no-preference){
+:root:not(.reduced){scroll-behavior:smooth}
+:root:not(.reduced) #cover img{animation:push 16s cubic-bezier(.26,.06,.14,1) both}
+:root:not(.reduced) #cover div>*{animation:rise .95s cubic-bezier(.2,.72,.16,1) backwards}
+:root:not(.reduced) #cover div>:nth-child(2){animation-delay:.09s}:root:not(.reduced) #cover div>:nth-child(3){animation-delay:.17s}:root:not(.reduced) #cover div>:nth-child(4){animation-delay:.25s}
+:root:not(.reduced) .toc a{transition:color .25s,padding .4s cubic-bezier(.2,.72,.16,1)}
+:root:not(.reduced) :is(.save,.tools button,aside a){transition:transform .35s cubic-bezier(.2,.72,.16,1),color .25s,border-color .25s}
+.toc a:hover,.toc a.active{padding-left:9px}.save:hover{transform:translateY(-2px)}.save:active,.tools button:active{transform:scale(.95)}aside a:hover{transform:translateX(5px)}
+@keyframes push{from{transform:scale(1.07)}}@keyframes rise{from{opacity:0;transform:translateY(22px)}}
+}
