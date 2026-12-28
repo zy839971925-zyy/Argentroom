@@ -67,7 +67,7 @@ internal object NightBurstVault {
         return Group(id,stem,j)
     }
     private fun stage(target:SpCameraCaptureFiles,source:File,bytes:Long,sha:String,
-        size:RawSize,cancel:()->Boolean={}):File{
+        size:RawSize,cancel:()->Boolean={false}):File{
         check(source.isFile&&!Files.isSymbolicLink(source.toPath())&&source.length()==bytes&&
             bytes>=size.pixels*2&&sha.matches(Regex("[0-9a-f]{64}"))&&
             target.dng.parentFile!!.usableSpace>=bytes+16L*1024*1024)
