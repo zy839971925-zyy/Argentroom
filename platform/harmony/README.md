@@ -194,3 +194,89 @@ Host tests exercise real production controller logic through simulated
 provider boundaries (valid/invalid ranges, round-to-hardware readback,
 no duplicate request, stale lens/session, shutter rejection, failure).
 Actual Huawei sensor behavior still requires a legally signed device build.
+
+### Camera creative presets
+
+The real library camera menu has an independent **拍摄显影预设** page:
+catalog stock, film exposure, ten actual frame formats/off, fog, and light
+leak. Apply atomically updates the next-shot preference; Cancel/back leaves
+it untouched. Neither this preference nor the captured creative intent
+copies a prior editor's RAW calibration, scene crop/rotation, paper
+adjustments, or history. Device AE and the preview are not modified.
+
+Both the system camera picker and the opt-in native CameraKit shutter
+freeze a copy of the creative intent before the asynchronous operation.
+Each completed source receipt contains its exact original SHA and optional
+frozen creative intent. A changed draft cannot mutate a receipt. Opening a
+source restores its own intent after the actual decoded source and
+rendered candidate succeed. Old receipts remain at the previous default;
+bad optional creative data is explicitly unresolved, not a reason to
+delete a verified original. A native request which returns a mismatching
+actual format only retains the file, with explicit review from the archive;
+it does not automatically develop a JPEG as a requested DNG.
+
+Host evidence:
+- `node platform/harmony/host-camera-develop-policy-check.mjs`: 6,875
+  actual catalog/format/EV combinations, malformed/unsupported states and
+  clean input-only/default recipe semantics.
+- Prior host-capture-vault-check.mjs additionally verifies real original
+  RAW/JPEG bytes and independent receipt SHA; per-shutter snapshot
+  immutability, conflicting reuse rejection, independent preset atomic
+  write/interruption, optional malformed record recovery, and no original
+  modification. Host file/crypto shim is explicit, not Huawei hardware.
+- The existing camera lifecycle and policy tests also verify same-shutter
+  preset ownership with the simulated camera boundary and the actual
+  format gate (30 request/container/RAW combinations).
+- host-camera-develop-native-check.mjs, using a real Linux N-API bridge
+  built from the shared native engine, compares restored and explicit
+  recipes in the actual LibRaw/film/edge path. Public iPhone XS and Google
+  Pixel XL RAW tests preserve actual sensor reference and original SHA;
+  632x474 -> 696x514 and 474x632 -> 514x696 framed output remain oriented.
+  The prior compiled bridge is a host witness, not this HAP's ABI or a
+  device-rendering measurement.
+
+An actual independent local public API26 Beta HAP was compiled with the
+already hash-verified public SDK and Hvigor 6.26.20, including current
+ArkTS, shared C++ and ARM64 native bridge (2m21.802s, 34 executed tasks).
+The artifact was 34,724,108 bytes, SHA256
+38533fbfd89ce159f73def66e2d4770eea8fdfef4179e3d615f1bf8b33b9ad12,
+com.argentroom.app 2.0.0/49, default/tablet, actual ARM64 ELF
+5,073,080 bytes, ABC 470,152 bytes. ZIP CRC, all 159 canonical asset SHA
+and the BSD-2-Clause xxHash notice checked. No credentials/signing were
+used. It is **not** evidence of installing or starting on actual Huawei
+HarmonyOS NEXT, or of physical CameraKit RAW delivery.
+
+### Interrupted camera capture recovery
+
+A native camera delivery can establish complete buffer SHA and length
+before source writing. The vault records those values and the same
+creative intent in a synchronized private pending witness. A system
+CameraPicker has only its unique private target ID and requested creative
+intent before delivery; its incomplete prior state cannot prove a
+first-delivery hash. Explicit reopening of a nonempty target verifies the
+actual current bytes and labels **picker-target** recovery, as distinguished
+from **delivered-sha** recovery. The latter must match the actual full
+previously delivered SHA and size before promotion. Neither path silently
+replaces a conflicting expected identity, chooses a different recipe,
+or deletes/rewrites a nonempty camera source. Only an unused empty
+system-picker placeholder's own pending record can be retired.
+
+Actual production vault host test with the public 10,290,665 B iPhone XS
+DNG and 1,662,106 B Google HDR+ JPEG now includes:
+- full native source + preset retained across final-receipt interruption,
+  same-size source mutation (reject), wrong length, tampered/conflicting
+  pending witness (reject), actual system-picker-target-only recovery,
+  and exact empty-placeholder cancellation;
+- one actual separate host process exit(77) at final receipt rename,
+  followed by fresh-process recovery using only the durable original
+  and pending witness. Source SHA and original bytes preserved.
+
+The updated actual public API26 Beta HAP built locally in 23.649s
+(incremental from the preceding verified build: 28 executed, 5 up-to-date),
+34,731,848 B SHA256
+e43b76e8aa3f9a52d79517571ff60dca786a0bb57542732a5163c78b103cde32.
+Current Ark bytecode 477,892 B; the native ARM64 library, 159 asset SHAs,
+bundle/version, deviceTypes, CRC and BSD-2-Clause notice reverified.
+The actual native library is byte-identical to the preceding candidate.
+No physical CameraKit or Huawei NEXT installation claim. Host process
+interruption is not a device power-loss or flash durability benchmark.

@@ -3,14 +3,14 @@
 name: V2 Apple shutter, preview-memory and gallery continuity (unsigned)
 on:
   push:
-    branches: ['research/v2-apple-backend-lifecycle']
+    branches: ['research/v2-apple-backend-lifecycle','research/v2-apple-capture-develop']
 permissions:
   contents: read
 jobs:
   apple:
-    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/v2-apple-backend-lifecycle'
+    if: github.repository == 'zy839971925-zyy/Argentroom' && (github.ref == 'refs/heads/research/v2-apple-backend-lifecycle' || github.ref == 'refs/heads/research/v2-apple-capture-develop')
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,7 +39,7 @@ jobs:
           cd platform/apple; xcodegen generate
       - name: Build simulator app once and choose actual phone and tablet destinations
         id: simulator
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           cd platform/apple
@@ -66,7 +66,7 @@ jobs:
           test -n "$APP"; python3 verify-bundle.py "$APP"
       - name: Real iPhone camera intent, source memory, durable thumbnails and studio continuity
         id: phone
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           cd platform/apple
@@ -75,6 +75,9 @@ jobs:
             -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/DerivedData \
             -resultBundlePath build/PhoneLayout.xcresult -parallel-testing-enabled NO \
             -only-testing:ArgentroomTests/StudioLayoutTests \
+            -only-testing:ArgentroomTests/CameraArchiveTests/testFrozenCaptureDevelopPresetRestoresExactRawAndDoesNotLeakPreviousRecipe \
+            -only-testing:ArgentroomTests/CameraArchiveTests/testUnsupportedOrMalformedCreativeRecordDoesNotLoseSealedCameraSource \
+            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testCameraDevelopPresetCanBeEditedWithoutCameraAndPersistsAfterRelaunch \
             -only-testing:ArgentroomTests/CameraCapturePolicyTests \
             -only-testing:ArgentroomTests/StudioSourceContinuityTests \
             -only-testing:ArgentroomTests/JPEGColorTests/testEvictedWideGamutReferenceCannotBeRenderedAsSource \
@@ -85,7 +88,7 @@ jobs:
       - name: Genuine iPad system Files, resize, RAW crop and source ownership
         id: ipad
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           cd platform/apple
@@ -100,6 +103,7 @@ jobs:
             -only-testing:ArgentroomTests/NativeRendererTests/testNativeDisplayOwnershipSurvivesSubsequentRenderAndEngineDestruction \
             -only-testing:ArgentroomTests/NativeCropTests/testRealRawDeepCropUsesRealSamplesAndExactReference \
             -only-testing:ArgentroomUITests/StudioWindowResizeTests/testIPadActualWindowResizeRetainsRealRawAndRecipe \
+            -only-testing:ArgentroomUITests/StudioAdaptiveTests/testCameraDevelopPresetCanBeEditedWithoutCameraAndPersistsAfterRelaunch \
             -only-testing:ArgentroomUITests/StudioAdaptiveTests/testIPadPortraitLandscapeRetainsSelectedStock \
             CODE_SIGNING_ALLOWED=NO | tee build/v2-backend-ipad.log
       - name: Preserve actual simulator evidence

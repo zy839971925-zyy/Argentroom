@@ -327,7 +327,8 @@ final class StudioModel: ObservableObject {
             photoIdentity=token;activeProject=nil;sourceName=entry.url.lastPathComponent
             sourceData=data;rawDocument=raw;rawProxy=linear;rawProxyBalance=linear==nil ? nil:.standard
             rawProxyShape=nil;jpegProxyShape=nil;jpegProxyDiscarded=false;sample=nil;proxy=raster;isRaw=raw != nil;encodedManagedInput=data != nil && raster.isManagedLinearInput
-            resetNewPhotoRecipe()
+            let (initial,developSummary)=cameraInitialRecipe(entry.receipt?.develop)
+            resetNewPhotoRecipe(initial)
             renderedPreviewIdentity=nil;renderedPreviewRecipe=nil
             original=raster.image.map{UIImage(cgImage:$0)};uncroppedReference=original;referenceRotation=0;developed=nil;displayHistogram=nil
             if let doc=raw,let linear{
@@ -339,7 +340,9 @@ final class StudioModel: ObservableObject {
             }
             if let capture=entry.receipt?.capture,!capture.description.isEmpty {sourceReceipt += "\n"+capture.description}
             if let note=entry.receipt?.note {sourceReceipt += "\n"+note}
+            if let developSummary{sourceReceipt += "\n"+developSummary}
             if entry.state == .unsealed{sourceReceipt += "\n旧原片 · 无首次封存凭证，已读取独立原始副本"}
+            if entry.state == .pending{sourceReceipt += "\n中断恢复 · 已重新核验真实原片 SHA-256 与拍摄记录"}
             cameraArchiveError=nil;importingRaw=false;schedulePreview();return true
         }catch is CancellationError{
             if revision==token{busy=false;status="已取消打开相机原片，原工作不变"}
@@ -546,12 +549,28 @@ final class StudioModel: ObservableObject {
         projectBusy=false
         if revision==token{importingRaw=false}
     }
-    private func resetNewPhotoRecipe(){
+    /// Start only from a clean new-source recipe; never copy the previous
+    /// photo's crop, WB, history or grade. Restore the frozen creative
+    /// preset after the archived bytes have passed the source SHA check.
+    private func cameraInitialRecipe(_ intent:CameraDevelopIntent?)->(Recipe,String?){
+        guard let intent else{return (Recipe(),nil)}
+        let warning="拍摄显影预设无法恢复 · 原片已保全 · 当前为默认显影，可重新选择胶片。"
+        guard intent.valid,let stock=films.first(where:{$0.id==intent.film}) else{return (Recipe(),warning)}
+        var initial=selectingFilm(stock,from:Recipe())
+        initial.filmEV=intent.filmEV
+        var summary="拍摄显影预设 · \(stock.name) · 底片 \(intent.exposureLabel)"
+        if let edge=intent.frame{
+            guard let format=FilmFrameFormat(rawValue:edge.format)else{return (Recipe(),warning)}
+            initial.frame=FilmFrame(format:format,fog:edge.fog,leaks:edge.leaks);summary+=" · "+format.title
+        }
+        return(initial,summary)
+    }
+    private func resetNewPhotoRecipe(_ initial:Recipe=Recipe()){
         // Only invoked after a different photo has really decoded. Existing
         // projects restore their saved recipe separately. A discard choice
         // must not leak exposure, paper, crop or RAW WB into an unrelated source.
         suppressRecipePreview=true;historyRestoring=true
-        recipe=Recipe()
+        recipe=initial
         suppressRecipePreview=false;historyRestoring=false
         clearSourceCalibration();clearHistory()
     }

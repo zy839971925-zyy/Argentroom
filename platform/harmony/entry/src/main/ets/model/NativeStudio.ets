@@ -14,6 +14,7 @@ import { NativeProjects, LocalProject, LocalSource } from './NativeProjects';
 import { jpegOrientation } from './JPEGOrientation';
 import { mustUseRAW } from './PhotoKind';
 import { CaptureVault, CapturedSource } from './CaptureVault';
+import { CameraDevelopIntent, snapshotCameraDevelop } from './CameraDevelopPreset';
 import { PROOF_CAP, PROOF_OUTPUT_CAP } from './ContactProofPolicy';
 
 export interface StockFieldNote {
@@ -51,7 +52,9 @@ export interface Document {
   raw: boolean;
   retainedCapture: boolean;
   captureRecovered?:boolean;
+  captureRecoveryEvidence?:string;
   captureFormat?:string;
+  captureDevelop?:CameraDevelopIntent;
   portable?: CameraProjectProjection;
   portableNote?: string;
   portableID?: string;
@@ -176,25 +179,31 @@ export class NativeStudio {
     if (selected.photoUris.length === 0) { return undefined; }
     return await this.copyOriginal(selected.photoUris[0]);
   }
-  async capture(): Promise<Document | undefined> {
+  async capture(develop?:CameraDevelopIntent): Promise<Document | undefined> {
+    const frozen=snapshotCameraDevelop(develop);
     // Use a retained, app-private original FROM the shutter, not a temp
     // file that could be erased if copying or developing afterwards fails.
     const dir = this.context.filesDir + '/camera-originals'; mkdir(dir);
     const name = 'Argentroom-' + Date.now() + '-' + util.generateRandomUUID() + '.jpg';
     const path = dir + '/' + name;
+    if(fileIo.accessSync(path)){throw new Error('相机原片标识冲突');}
     let blank = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     fileIo.closeSync(blank);
     try {
+      try{await this.captureVault.stageCameraIntent(name,name,frozen);}
+      catch(_e){console.warn('Argentroom could not stage picker metadata; preserving original');}
       const uri = fileUri.getUriFromPath(path);
       let result = await cameraPicker.pick(this.context, [cameraPicker.PickerMediaType.PHOTO],
         { cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK, saveUri: uri });
       if (result.resultCode !== 0) { return undefined; }
-      if (fileIo.statSync(path).size > 0) { return this.captureDocument(await this.captureVault.seal(name)); }
+      if (fileIo.statSync(path).size > 0) { return this.captureDocument(await this.captureVault.seal(name,'',false,name,frozen)); }
       if (result.resultUri.length === 0) { return undefined; }
-      return await this.copyOriginal(result.resultUri, true);
+      return await this.copyOriginal(result.resultUri, true,frozen);
     } finally {
       // Delete an unused placeholder, never a nonempty camera original.
-      if (fileIo.accessSync(path) && fileIo.statSync(path).size === 0) { fileIo.unlinkSync(path); }
+      if (fileIo.accessSync(path) && fileIo.statSync(path).size === 0) {
+        fileIo.unlinkSync(path);try{await this.captureVault.discardEmptyIntent(name);}catch(_e){console.warn('Argentroom picker metadata retained');}
+      }
     }
   }
   private projectDocument(doc: PortableCameraDocument): Document {
@@ -247,12 +256,15 @@ export class NativeStudio {
   }
   private captureDocument(record:CapturedSource):Document{
     return {path:this.captureVault.path(record.id),name:record.name,sha256:record.sha256,
-      raw:record.raw,retainedCapture:true,captureRecovered:record.recovered,captureFormat:record.format};
+      raw:record.raw,retainedCapture:true,captureRecovered:record.recovered,captureRecoveryEvidence:record.recoveryEvidence,captureFormat:record.format,captureDevelop:record.develop};
   }
-  async retainNativeCapture(data:ArrayBuffer,reportedName:string):Promise<Document>{
-    return this.captureDocument(await this.captureVault.retainBytes(data,reportedName));
+  async retainNativeCapture(data:ArrayBuffer,reportedName:string,develop?:CameraDevelopIntent):Promise<Document>{
+    return this.captureDocument(await this.captureVault.retainBytes(data,reportedName,develop));
   }
-  private async copyOriginal(uri: string, retainedCapture: boolean = false): Promise<Document> {
+  async loadCameraDevelopPreference():Promise<CameraDevelopIntent|undefined>{return this.captureVault.loadDevelopPreference();}
+  async saveCameraDevelopPreference(value:CameraDevelopIntent):Promise<void>{await this.captureVault.saveDevelopPreference(value);}
+  private async copyOriginal(uri: string, retainedCapture: boolean = false,develop?:CameraDevelopIntent): Promise<Document> {
+    const frozen=snapshotCameraDevelop(develop);
     let name = new fileUri.FileUri(uri).name;
     if (name.length === 0) { name = 'original'; }
     const dir = this.context.filesDir + (retainedCapture ? '/camera-originals' : '/originals');
@@ -260,9 +272,15 @@ export class NativeStudio {
     // Keep camera originals distinguishable from disposable document snapshots.
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').substring(0, 90);
     let destination = dir + '/' + util.generateRandomUUID() + '-' + (safeName.length > 0 ? safeName : 'source');
+    if(fileIo.accessSync(destination)){throw new Error('原片标识冲突');}
     const source = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
     let published = false;
     try {
+      if(retainedCapture){
+        const id=destination.substring(destination.lastIndexOf('/')+1);
+        try{await this.captureVault.stageCameraIntent(id,name,frozen);}
+        catch(_e){console.warn('Argentroom source metadata staging failed; preserving original');}
+      }
       const dst = fileIo.openSync(destination, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
       let md = cryptoFramework.createMd('SHA256'), total = 0;
       try {
@@ -283,7 +301,7 @@ export class NativeStudio {
       if(retainedCapture){
         published=true;
         const id=destination.substring(destination.lastIndexOf('/')+1);
-        return this.captureDocument(await this.captureVault.seal(id,digest,false,name));
+        return this.captureDocument(await this.captureVault.seal(id,digest,false,name,frozen));
       }
       const raw = await classifyOriginal(destination,name);
       published=true;

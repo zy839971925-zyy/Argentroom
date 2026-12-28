@@ -130,15 +130,19 @@ HUMAN_ROUTE_ASSERTION = re.compile(
 )
 REQUIRED_NATIVE_FILES = (
     "CMakeLists.txt",
+    "dng_illuminant_profile.h",
     "fd_read_all.h",
     "native_allocation_registry.cpp",
     "native_allocation_registry.h",
+    "night_raw_fusion.cpp",
+    "night_raw_fusion.h",
     "raw_cleanup.h",
     "raw_decode_budget.h",
     "raw_decoder.cpp",
     "raw_decoder.h",
     "raw_decoder_jni.cpp",
     "raw_decoder_jni_safety.h",
+    "raw_exact_area_rows.h",
     "raw_input_snapshot.h",
     "raw_inset_crop.h",
     "pread_datastream.h",
@@ -1427,6 +1431,25 @@ def _repository_bytes(repo_root: Path, relative: Path, description: str) -> byte
 
 
 def _verify_relink_project_contract(repo_root: Path) -> None:
+    # Do not ship an incomplete LGPL wrapper bundle if a later decoder
+    # gains a translation unit or a local header. The explicit manifest and
+    # SPDX inventory must be deliberately updated before any publication.
+    native_root = repo_root / NATIVE_REPOSITORY_DIR
+    actual_native_files = {
+        path.relative_to(native_root).as_posix()
+        for path in native_root.rglob("*")
+        if path.is_file() and (
+            path.suffix in {".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".inl"}
+            or path.name == "CMakeLists.txt"
+        )
+    }
+    required_native_files = set(REQUIRED_NATIVE_FILES)
+    if actual_native_files != required_native_files:
+        raise BundleError(
+            "native relink source inventory differs from the release manifest: "
+            f"missing={sorted(required_native_files - actual_native_files)}; "
+            f"unlisted={sorted(actual_native_files - required_native_files)}"
+        )
     cmake_bytes = _repository_bytes(
         repo_root,
         RELINK_REPOSITORY_DIR / "CMakeLists.txt",
@@ -1450,6 +1473,7 @@ def _verify_relink_project_contract(repo_root: Path) -> None:
         "add_library(sfraw SHARED",
         "native_allocation_registry.cpp",
         "raw_decoder.cpp",
+        "night_raw_fusion.cpp",
         "raw_decoder_jni.cpp",
         "raw_preview.cpp",
         "raw_result_publication.cpp",

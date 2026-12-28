@@ -97,3 +97,12 @@ export function zoomMatches(actual:number,target:number):boolean{
   return Number.isFinite(actual)&&Number.isFinite(target)&&Math.abs(actual-target)<=0.0051;
 }
 export function zoomLabel(value:number):string{return value.toFixed(2)+'×';}
+
+// A real driver callback may contradict its requested output profile. Only
+// a matching actual container may auto-open. Others stay in the vault for
+// explicit user review; a TIFF candidate still needs actual LibRaw decoding.
+export function nativeCaptureAutoOpen(requested:number,raw:boolean,container:string|undefined):boolean{
+  if(requested===DNG_FORMAT){return raw&&container==='raw-container';}
+  if(requested===JPEG_FORMAT){return !raw&&container==='jpeg';}
+  return false;
+}

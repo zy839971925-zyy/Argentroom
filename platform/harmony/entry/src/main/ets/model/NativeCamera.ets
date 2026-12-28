@@ -6,6 +6,7 @@ import { image } from '@kit.ImageKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Document } from './NativeStudio';
+import { CameraDevelopIntent, snapshotCameraDevelop } from './CameraDevelopPreset';
 import { NativeProfile, NativeExposure, NativeZoom, NativeZoomUpdate, nativeCapturePlan, selectPhotoProfile, JPEG_FORMAT, DNG_FORMAT, exposureRange, exposureRequest, zoomRange, zoomRequest, zoomMatches } from './NativeCapturePolicy';
 export interface NativeLens {
   label:string; device:camera.CameraDevice;
@@ -39,8 +40,9 @@ class Shot {
   private resolveResult:(doc:Document)=>void=(_doc:Document):void=>{};
   private rejectResult:(error:Error)=>void=(_error:Error):void=>{};
   readonly requested:number;
-  constructor(requested:number,onTimeout:()=>void){
-    this.requested=requested;
+  readonly develop:CameraDevelopIntent|undefined;
+  constructor(requested:number,onTimeout:()=>void,develop?:CameraDevelopIntent){
+    this.requested=requested;this.develop=snapshotCameraDevelop(develop);
     this.result=new Promise<Document>((resolve,reject)=>{
       this.resolveResult=(doc:Document):void=>resolve(doc);
       this.rejectResult=(error:Error):void=>reject(error);
@@ -78,8 +80,8 @@ export class NativeCamera {
   private pending:Promise<void>=Promise.resolve();
   private generation:number=0;
   private context:common.UIAbilityContext;
-  private retain:(data:ArrayBuffer,name:string)=>Promise<Document>;
-  constructor(context:common.UIAbilityContext,retain:(data:ArrayBuffer,name:string)=>Promise<Document>){
+  private retain:(data:ArrayBuffer,name:string,develop?:CameraDevelopIntent)=>Promise<Document>;
+  constructor(context:common.UIAbilityContext,retain:(data:ArrayBuffer,name:string,develop?:CameraDevelopIntent)=>Promise<Document>){
     this.context=context;this.retain=retain;
   }
   discover():NativeLens[]{
@@ -240,7 +242,7 @@ export class NativeCamera {
     try{const rotation=r.preview.getPreviewRotation();r.preview.setPreviewRotation(rotation,false);return Number(rotation);}
     catch(_e){return undefined;}
   }
-  async capture():Promise<Document>{
+  async capture(develop?:CameraDevelopIntent):Promise<Document>{
     const r=this.current;
     if(!r||!r.started||r.closed||r.needsRestart||r.shot||r.zoomPending||!r.output){throw new Error('相机尚未就绪');}
     const output=r.output;
@@ -248,7 +250,7 @@ export class NativeCamera {
     // leaves the viewfinder after success. Never attribute a late duplicate
     // from this shot to a second request.
     r.needsRestart=true;
-    const shot=new Shot(r.format,()=>{r.needsRestart=true;});r.shot=shot;
+    const shot=new Shot(r.format,()=>{r.needsRestart=true;},develop);r.shot=shot;
     // Also observe a synchronous failure before the public capture promise exists.
     shot.result.catch(()=>{});
     try{
@@ -289,7 +291,7 @@ export class NativeCamera {
       const component=await photo.main.getComponent(image.ComponentType.JPEG);
       const data=component.byteBuffer;
       if(!data||data.byteLength===0){throw new Error('设备未返回原片字节');}
-      doc=await this.retain(data,shot.requested===DNG_FORMAT?'Argentroom-native.dng':'Argentroom-native.jpg');
+      doc=await this.retain(data,shot.requested===DNG_FORMAT?'Argentroom-native.dng':'Argentroom-native.jpg',shot.develop);
     }catch(e){issue=new Error('原片保全未完成：'+String(e));}
     finally{try{await photo.release();}catch(_e){r.needsRestart=true;}}
     if(doc){shot.success(doc);}else{r.needsRestart=true;shot.fail(issue??new Error('原片保全未完成'));}

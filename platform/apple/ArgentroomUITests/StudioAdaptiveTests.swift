@@ -392,7 +392,9 @@ final class StudioAdaptiveTests:XCTestCase {
         XCTAssertTrue(sample.waitForExistence(timeout:10));assertModernViewport(app);sample.tap()
         if !app.textFields["film-search"].firstMatch.exists {app.buttons["open-material-chooser"].tap()}
         let search=app.textFields["film-search"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        XCTAssertTrue(search.waitForExistence(timeout:10));XCTAssertEqual(app.textFields.matching(identifier:"film-search").count,1,
+            "Only the active material picker may expose search to accessibility")
+        XCTAssertTrue(search.isHittable,"The real material search field must be hittable");search.tap();search.typeText("Portra 400")
         let selected=app.buttons["film.kodak_portra_400"].firstMatch
         XCTAssertTrue(selected.waitForExistence(timeout:8))
         let hittable=NSPredicate(format:"hittable == true")
@@ -653,7 +655,9 @@ final class StudioAdaptiveTests:XCTestCase {
         let chooser=app.buttons["open-material-chooser"]
         XCTAssertTrue(chooser.waitForExistence(timeout:15));chooser.tap()
         let search=app.textFields["film-search"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        XCTAssertTrue(search.waitForExistence(timeout:10));XCTAssertEqual(app.textFields.matching(identifier:"film-search").count,1,
+            "Only the active material picker may expose search to accessibility")
+        XCTAssertTrue(search.isHittable,"The real material search field must be hittable");search.tap();search.typeText("Portra 400")
         let stock=app.buttons["film.kodak_portra_400"].firstMatch
         XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isHittable);stock.tap();XCTAssertTrue(stock.isSelected)
         let proof=XCTAttachment(screenshot:XCUIScreen.main.screenshot());proof.name="native-studio-grid-material-chooser";proof.lifetime = .keepAlways;add(proof)
@@ -669,7 +673,9 @@ final class StudioAdaptiveTests:XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout:10));resume.tap()
         XCTAssertTrue(back.waitForExistence(timeout:10));chooser.tap()
         let restoredSearch=app.textFields["film-search"].firstMatch
-        XCTAssertTrue(restoredSearch.waitForExistence(timeout:10));restoredSearch.tap();restoredSearch.typeText("Portra 400")
+        XCTAssertTrue(restoredSearch.waitForExistence(timeout:10))
+        XCTAssertEqual(app.textFields.matching(identifier:"film-search").count,1)
+        XCTAssertTrue(restoredSearch.isHittable);restoredSearch.tap();restoredSearch.typeText("Portra 400")
         XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isSelected,"Navigating between library, viewer, and editor must retain the actual chosen film")
     }
 
@@ -710,6 +716,54 @@ final class StudioAdaptiveTests:XCTestCase {
         app.buttons["完成"].tap();XCTAssertTrue(revealInspector(app,crop));XCTAssertEqual(crop.value as? String,"1")
         let land=XCTAttachment(screenshot:XCUIScreen.main.screenshot());land.name="iPhone-large-type-landscape-composition";land.lifetime = .keepAlways;add(land)
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    @MainActor func testCameraDevelopPresetCanBeEditedWithoutCameraAndPersistsAfterRelaunch()throws{
+        let app=XCUIApplication()
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft:.portrait
+        app.launch()
+        func openPreset(){
+            let more=app.buttons["暗房库更多操作"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout:15));XCTAssertTrue(more.isHittable);more.tap()
+            let preset=app.buttons["library-camera-preset"].firstMatch
+            XCTAssertTrue(preset.waitForExistence(timeout:8));XCTAssertTrue(preset.isHittable);preset.tap()
+        }
+        openPreset()
+        let film=app.buttons["camera-preset-film"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout:10));film.tap()
+        let search=app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        let stock=app.buttons["camera-preset-stock.kodak_portra_400"].firstMatch
+        XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isHittable);stock.tap()
+        XCTAssertTrue(film.waitForExistence(timeout:8))
+        XCTAssertTrue((film.value as? String)?.localizedCaseInsensitiveContains("Portra 400")==true)
+        let slider=app.sliders["camera-preset-film-ev"]
+        XCTAssertTrue(slider.waitForExistence(timeout:8));slider.adjust(toNormalizedSliderPosition:0.65)
+        let changed=slider.value as? String;XCTAssertNotNil(changed)
+        let frame=app.buttons["camera-preset-frame"].firstMatch
+        XCTAssertTrue(frame.waitForExistence(timeout:8));frame.tap()
+        let mm=app.buttons["120 · 645"].firstMatch
+        XCTAssertTrue(mm.waitForExistence(timeout:8));mm.tap()
+        let apply=app.buttons["camera-preset-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout:8));XCTAssertTrue(apply.isHittable)
+        let proof=XCTAttachment(screenshot:XCUIScreen.main.screenshot());proof.name="native-camera-frozen-develop-preset";proof.lifetime = .keepAlways;add(proof)
+        apply.tap()
+        app.terminate();app.launch();openPreset()
+        XCTAssertTrue(film.waitForExistence(timeout:8))
+        XCTAssertTrue((film.value as? String)?.localizedCaseInsensitiveContains("Portra 400")==true)
+        XCTAssertTrue(frame.waitForExistence(timeout:8))
+        XCTAssertTrue((frame.value as? String)?.contains("645")==true)
+        XCTAssertTrue(slider.waitForExistence(timeout:8));XCTAssertEqual(slider.value as? String,changed)
+        // Cancelling a new choice must leave the persisted preset unchanged.
+        let reset=app.buttons["恢复默认显影预设"]
+        // The bottom section may be outside the visible sheet on small phones.
+        for _ in 0..<5 where !reset.isHittable{app.swipeUp()}
+        XCTAssertTrue(reset.exists&&reset.isHittable);reset.tap()
+        app.buttons["取消"].firstMatch.tap()
+        openPreset();XCTAssertTrue(film.waitForExistence(timeout:8))
+        XCTAssertTrue((film.value as? String)?.localizedCaseInsensitiveContains("Portra 400")==true)
+        for _ in 0..<5 where !reset.isHittable{app.swipeUp()}
+        XCTAssertTrue(reset.isHittable);reset.tap();app.buttons["camera-preset-apply"].tap()
     }
 
 }

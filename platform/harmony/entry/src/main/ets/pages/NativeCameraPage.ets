@@ -4,8 +4,9 @@ import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { display } from '@kit.ArkUI';
 import { NativeCamera, NativeLens, NativeConfiguration } from '../model/NativeCamera';
 import { Document } from '../model/NativeStudio';
-import { DNG_FORMAT, JPEG_FORMAT, SurfaceFit, NativeExposure, NativeZoom, fitSurface, exposureLabel, zoomLabel } from '../model/NativeCapturePolicy';
+import { DNG_FORMAT, JPEG_FORMAT, SurfaceFit, NativeExposure, NativeZoom, fitSurface, exposureLabel, zoomLabel, nativeCaptureAutoOpen } from '../model/NativeCapturePolicy';
 import { studioViewport } from '../model/StudioViewportPolicy';
+import { CameraDevelopIntent, defaultCameraDevelop, cameraDevelopExposure } from '../model/CameraDevelopPreset';
 class CameraSurface extends XComponentController {
   created:(id:string)=>void=(_id:string):void=>{};
   destroyed:(id:string)=>void=(_id:string):void=>{};
@@ -14,10 +15,12 @@ class CameraSurface extends XComponentController {
 }
 @Component
 export struct NativeCameraPage {
-  retain:(data:ArrayBuffer,name:string)=>Promise<Document>=(_data:ArrayBuffer,_name:string):Promise<Document>=>
+  retain:(data:ArrayBuffer,name:string,develop?:CameraDevelopIntent)=>Promise<Document>=(_data:ArrayBuffer,_name:string,_develop?:CameraDevelopIntent):Promise<Document>=>
     Promise.reject(new Error('相机原片档案不可用'));
   exit:(doc:Document|undefined,note:string)=>void=(_doc:Document|undefined,_note:string):void=>{};
   closed:()=>void=():void=>{};
+  develop:CameraDevelopIntent=defaultCameraDevelop();
+  developName:string='Velvia 100';
   @State private lenses:NativeLens[]=[];
   @State private selected:number=0;
   @State private full:boolean=false;
@@ -149,11 +152,15 @@ export struct NativeCameraPage {
     const requested=this.format;
     this.shooting=true;this.status='等待真实快门回调并封存原片';
     try{
-      const doc=await service.capture();
+      const doc=await service.capture(this.develop);
       if(!this.alive||this.closing){return;}
-      let note='已封存原片；正在进入光谱暗房';
-      if(requested===DNG_FORMAT){note=doc.raw?'已封存 RAW 候选容器；由实际 LibRaw 解码验证':
-        '设备实际返回 '+(doc.captureFormat??'非 RAW')+'，原片已保留；没有伪造 DNG';}
+      // A mismatching driver delivery remains a sealed actual source but
+      // must not silently become a requested RAW/JPEG editor session.
+      if(!nativeCaptureAutoOpen(requested,doc.raw,doc.captureFormat)){
+        await this.leave(undefined,'设备实际返回 '+(doc.captureFormat??'未识别容器')+
+          '，与请求格式不符。原片已保留，请从相机原片库显式打开。');return;
+      }
+      const note=requested===DNG_FORMAT?'已封存 RAW 候选容器；由实际 LibRaw 解码验证':'已封存原片；正在进入光谱暗房';
       await this.leave(doc,note);
     }catch(e){if(this.alive&&!this.closing){
       this.status=String(e)+' 原片库中已收到的文件不会被自动清除。';
@@ -270,6 +277,7 @@ export struct NativeCameraPage {
         Column({space:3}){
           Text('CAMERA / LAB').fontSize(11).fontColor(this.accent).letterSpacing(3)
           Text('原生相机 · 实验').fontSize(20).fontColor('#F4F0EA').fontWeight(FontWeight.Medium)
+          Text(this.developName+' · 底片 '+cameraDevelopExposure(this.develop.filmEV)+(this.develop.frame?' · '+this.develop.frame.format:'')).fontSize(12).fontColor(this.accent).maxLines(2)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Button('返回').height(44).backgroundColor('#2F2924').fontColor('#F4F0EA')
           .enabled(!this.closing).onClick(()=>this.leave())

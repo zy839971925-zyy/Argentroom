@@ -37,6 +37,10 @@ foreach (_wrapper_file IN ITEMS
         native_allocation_registry.h
         raw_decoder.cpp
         raw_decoder.h
+        dng_illuminant_profile.h
+        raw_exact_area_rows.h
+        night_raw_fusion.cpp
+        night_raw_fusion.h
         raw_decoder_jni.cpp
         raw_decoder_jni_safety.h
         pread_datastream.h
@@ -100,6 +104,7 @@ target_link_libraries(raw PUBLIC sfraw_libjpeg_turbo)
 add_library(sfraw SHARED
     "${SFRAW_WRAPPER_SOURCE_DIR}/native_allocation_registry.cpp"
     "${SFRAW_WRAPPER_SOURCE_DIR}/raw_decoder.cpp"
+    "${SFRAW_WRAPPER_SOURCE_DIR}/night_raw_fusion.cpp"
     "${SFRAW_WRAPPER_SOURCE_DIR}/raw_decoder_jni.cpp"
     "${SFRAW_WRAPPER_SOURCE_DIR}/raw_preview.cpp"
     "${SFRAW_WRAPPER_SOURCE_DIR}/raw_result_publication.cpp"
@@ -109,6 +114,9 @@ target_include_directories(sfraw PRIVATE
     "${SFRAW_WRAPPER_SOURCE_DIR}"
     "${LIBRAW_SOURCE_DIR}")
 target_compile_definitions(sfraw PRIVATE SFRAW_RECIPIENT_RELINK=1)
+if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(sfraw PRIVATE -ffp-contract=off)
+endif ()
 target_link_libraries(sfraw PRIVATE raw)
 
 find_library(SFRAW_LOG log REQUIRED)

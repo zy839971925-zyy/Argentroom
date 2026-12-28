@@ -7,6 +7,8 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ar-camera-lifecycle-'));
 try{
  const policy=new URL('./entry/src/main/ets/model/NativeCapturePolicy.ets',import.meta.url);
  fs.copyFileSync(policy,path.join(dir,'policy.ts'));
+ const preset=fs.readFileSync(new URL('./entry/src/main/ets/model/CameraDevelopPreset.ets',import.meta.url),'utf8').replace("import { Recipe } from 'libentry.so';","");
+ fs.writeFileSync(path.join(dir,'preset.ts'),preset);
  const shim=`
  export const events=[];export const outputs=[];export const config={failOutput:false,failCapture:false,failRotate:false,failExposure:false,badExposure:false,unsupportedExposure:false,unsupportedZoom:false,failZoom:false,neverZoom:false,invalidZoomRead:false};
  export const rear={cameraId:'rear',cameraPosition:1,cameraType:0,connectionType:0,isLogicalCamera:true,lensEquivalentFocalLength:[23]};
@@ -36,6 +38,7 @@ try{
  .replace("from '@kit.CameraKit'","from './shim.mjs'").replace("from '@kit.ImageKit'","from './shim.mjs'")
  .replace(/import \{ common \} from '@kit.AbilityKit';\n/,'').replace(/import \{ BusinessError \} from '@kit.BasicServicesKit';\n/,'')
  .replace(/import \{ Document \} from '.\/NativeStudio';\n/,'')
+ .replace('CameraDevelopIntent, snapshotCameraDevelop','snapshotCameraDevelop').replace("from './CameraDevelopPreset'","from './preset.ts'")
  .replace('NativeProfile, NativeExposure, NativeZoom, NativeZoomUpdate, nativeCapturePlan','nativeCapturePlan').replace("from './NativeCapturePolicy'","from './policy.ts'");
  fs.writeFileSync(path.join(dir,'camera.ts'),src);
  const {NativeCamera}=await import(pathToFileURL(path.join(dir,'camera.ts')).href);
@@ -44,7 +47,7 @@ try{
  const received=[];let hold=false,complete;
  const raw=Uint8Array.of(73,73,42,0,7,8,9);
  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
- const service=new NativeCamera({},async(data,name)=>{const bytes=new Uint8Array(data);received.push({sha:digest(bytes),name});if(hold)await new Promise(resolve=>{complete=resolve;});return {path:'private',name,sha256:digest(bytes),raw:bytes[0]===73,retainedCapture:true};});
+ const service=new NativeCamera({},async(data,name,develop)=>{const bytes=new Uint8Array(data);received.push({sha:digest(bytes),name,develop});if(hold)await new Promise(resolve=>{complete=resolve;});return {path:'private',name,sha256:digest(bytes),raw:bytes[0]===73,retainedCapture:true};});
  const lenses=service.discover();assert.equal(lenses.length,2);assert.equal(lenses[0].device.cameraId,'rear');assert(lenses[0].hasDNG&&!lenses[1].hasDNG);assert(lenses[0].label.includes('23mm'));
  const create=()=>{let released=0;return{main:{getComponent:async()=>({byteBuffer:raw.buffer})},release:async()=>{released++;},get count(){return released;}};};
  const c=await service.configure(lenses[0],4,true,'surface');assert.equal(c.width,4000);assert.equal(c.height,3000);assert.equal(c.rotation,90);assert.deepEqual(c.exposure,{minimum:-2,maximum:2,actual:0});assert.equal(c.zoom,undefined);await assert.rejects(service.setZoom(2,c.generation),/未公开/);
@@ -52,8 +55,8 @@ try{
  config.failExposure=true;assert.throws(()=>service.setExposure(0,c.generation),/未确认/);config.failExposure=false;assert.equal(service.setExposure(0,c.generation).actual,0);
  assert(events.indexOf('commit')<events.indexOf('rotation:90:false')&&events.indexOf('rotation:90:false')<events.indexOf('start'));
  const idle=create();outputs.at(-1).emit(null,idle);await delay();assert.equal(idle.count,1);assert.equal(received.length,0);
- hold=true;const shot=service.capture();await delay();assert.throws(()=>service.setExposure(1,c.generation),/会话已改变/);const a=create(),duplicate=create();outputs.at(-1).emit(null,a);outputs.at(-1).emit(null,duplicate);
- await delay();assert.equal(received.length,1);assert.equal(received[0].sha,digest(raw));assert.equal(duplicate.count,1);assert.equal(a.count,0);
+ hold=true;const draft={version:1,film:'kodak_portra_400',filmEV:1.2,frame:{format:'135',fog:.4,leaks:.8}};const frozen=structuredClone(draft);const shot=service.capture(draft);draft.filmEV=-3;draft.frame.leaks=4;await delay();assert.throws(()=>service.setExposure(1,c.generation),/会话已改变/);const a=create(),duplicate=create();outputs.at(-1).emit(null,a);outputs.at(-1).emit(null,duplicate);
+ await delay();assert.equal(received.length,1);assert.equal(received[0].sha,digest(raw));assert.deepEqual(received[0].develop,frozen);assert.equal(duplicate.count,1);assert.equal(a.count,0);
  const closing=service.close();await delay();assert(!events.includes('stop'));complete();const doc=await shot;await closing;assert.equal(doc.sha256,digest(raw));assert.equal(a.count,1);assert(events.includes('session.release'));
  assert.equal(events.filter(x=>x.startsWith('shutter:')).length,1);await assert.rejects(service.capture(),/尚未就绪/);
  // A requested DNG returning JPEG is preserved as the actual bytes by the

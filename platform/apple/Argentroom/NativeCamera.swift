@@ -46,6 +46,7 @@ final class CameraController:NSObject,ObservableObject,AVCapturePhotoCaptureDele
     private var pendingMaximum:CameraPhotoSize?
     private var pendingExposureTarget:Float?
     private var pendingRotation:Double?
+    private var pendingDevelop:CameraDevelopIntent?
     private var exposureToken:UUID?
     // Serial queue only. Notification delivery can race a dismissal or a
     // new permission callback, so every event re-reads the actual session.
@@ -416,10 +417,10 @@ final class CameraController:NSObject,ObservableObject,AVCapturePhotoCaptureDele
     }
     /// Called on the UI lane with the actual latest preview coordinator
     /// angle. Snapshot all published visible choices before entering queue.
-    func capture(angle:Double,lens:String){
+    func capture(angle:Double,lens:String,develop:CameraDevelopIntent){
         guard canCapture,lens==activeLens else{return}
         let intent=CameraShutterIntent(generation:configurationRevision,lensID:lens,source:source.rawValue,
-            maximum:requestedMaximum,exposure:exposure?.current,angle:angle)
+            maximum:requestedMaximum,exposure:exposure?.current,angle:angle,develop:develop)
         queue.async{[weak self] in
             guard let self else{return}
             guard self.gate.operable else{self.publishReady();return}
@@ -473,6 +474,7 @@ final class CameraController:NSObject,ObservableObject,AVCapturePhotoCaptureDele
             self.pendingMaximum=maximum
             self.pendingExposureTarget=intent.exposure
             self.pendingRotation=CameraShutterIntent.normalAngle(Double(connection.videoRotationAngle))
+            self.pendingDevelop=intent.develop
             self.pendingID=settings.uniqueID;self.pendingSource=source
             self.pendingFile=nil;self.pendingError=nil
             DispatchQueue.main.async{self.ready=false;self.canCapture=false;self.status="正在拍摄 \(source.title)"}
@@ -496,7 +498,7 @@ final class CameraController:NSObject,ObservableObject,AVCapturePhotoCaptureDele
             }
             do{
                 let evidence=CameraCaptureEvidence(requestedMaximum:self.pendingMaximum,resolved:resolved,exposureTarget:self.pendingExposureTarget,rotationDegrees:self.pendingRotation)
-                self.pendingFile=try CameraOriginalStore.archive(data,requested:source,providerRaw:actualRaw,capture:evidence)
+                self.pendingFile=try CameraOriginalStore.archive(data,requested:source,providerRaw:actualRaw,capture:evidence,develop:self.pendingDevelop)
             }catch{self.pendingError=error.localizedDescription+" 已写入的原始文件仍可从原片档案恢复。"}
         }
     }
@@ -506,7 +508,7 @@ final class CameraController:NSObject,ObservableObject,AVCapturePhotoCaptureDele
             guard self.pendingID==id else{return}
             let file=self.pendingFile
             let failure=self.pendingError ?? error?.localizedDescription
-            self.pendingID=nil;self.pendingSource=nil;self.pendingFile=nil;self.pendingError=nil;self.pendingMaximum=nil;self.pendingExposureTarget=nil;self.pendingRotation=nil
+            self.pendingID=nil;self.pendingSource=nil;self.pendingFile=nil;self.pendingError=nil;self.pendingMaximum=nil;self.pendingExposureTarget=nil;self.pendingRotation=nil;self.pendingDevelop=nil
             guard self.wanted else{return} // originals still retained if dismissed mid-shutter
             self.startIfAllowed()
             if let file{
@@ -613,6 +615,11 @@ struct NativeCamera:View{
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var shutterLens:String?
     @State private var shutterAngle:Double?
+    @State private var develop=CameraDevelopIntent.standard
+    @State private var presetWarning=false
+    @State private var showDevelop=false
+    @AppStorage("argentroom-camera-develop-v1") private var savedDevelop=Data()
+    let films:[FilmStock]
     let onCapture:(CameraArchiveEntry)->Void
     private var resolutionControl:some View{
         Menu{
@@ -694,6 +701,24 @@ struct NativeCamera:View{
             VStack(spacing:7){resolutionControl;exposureControl}
         }
     }
+    private var developControl:some View{
+        Button{showDevelop=true}label:{
+            HStack(spacing:9){
+                Image(systemName:"camera.filters").font(.subheadline)
+                VStack(alignment:.leading,spacing:3){
+                    Text(films.first{$0.id==develop.film}?.name ?? develop.film)
+                        .font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text("底片 \(develop.exposureLabel)"+(develop.frame.flatMap{FilmFrameFormat(rawValue:$0.format)}.map{" · \($0.title)"} ?? " · 无片边"))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if presetWarning{Text("旧预设无法恢复 · 点此重新选择").font(.caption2).foregroundStyle(.orange)}
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                Image(systemName:"chevron.right").font(.caption.weight(.semibold))
+            }.padding(.horizontal,12).padding(.vertical,6).frame(minHeight:44)
+             .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:14))
+        }.buttonStyle(.plain).disabled(!controller.ready).accessibilityLabel("拍摄显影预设")
+         .accessibilityValue((films.first{$0.id==develop.film}?.name ?? develop.film)+"，底片 "+develop.exposureLabel)
+         .accessibilityIdentifier("camera-develop-preset")
+    }
     private var formatControl:some View{
         ScrollView(.horizontal,showsIndicators:false){
             HStack(spacing:4){
@@ -711,7 +736,7 @@ struct NativeCamera:View{
     private var shutter:some View{
         Button{
             if let lens=shutterLens,let angle=shutterAngle,lens==controller.activeLens{
-                controller.capture(angle:angle,lens:lens)
+                controller.capture(angle:angle,lens:lens,develop:develop)
             }
         }label:{
             ZStack{
@@ -749,7 +774,7 @@ struct NativeCamera:View{
                         VStack(spacing:6){
                             HStack{closeControl;Spacer();Text("相机").font(.headline)}
                             ScrollView{
-                                VStack(spacing:9){cameraStatus;lensControl;captureSettings;formatControl;cameraFooter}
+                                VStack(spacing:9){cameraStatus;lensControl;developControl;captureSettings;formatControl;cameraFooter}
                                     .frame(maxWidth:.infinity)
                             }.accessibilityIdentifier("native-camera-settings-scroll")
                             shutter
@@ -761,12 +786,13 @@ struct NativeCamera:View{
                         HStack{closeControl;Spacer();cameraStatus}
                         Spacer(minLength:0)
                         if dynamicType.isAccessibilitySize || geo.size.height<540{
-                            ScrollView{VStack(spacing:8){lensControl;captureSettings;formatControl;cameraFooter}}
+                            ScrollView{VStack(spacing:8){developControl;lensControl;captureSettings;formatControl;cameraFooter}}
                                 .frame(maxHeight:max(100,geo.size.height*0.30))
                                 .accessibilityIdentifier("native-camera-settings-scroll")
                             shutter
                         }else{
                             lensControl
+                            developControl
                             captureSettings
                             HStack(spacing:16){formatControl;shutter}
                             cameraFooter
@@ -775,7 +801,20 @@ struct NativeCamera:View{
                 }
             }.foregroundStyle(.white)
         }
+        .sheet(isPresented:$showDevelop){
+            CameraDevelopSheet(films:films,initial:develop,unresolvedPreference:presetWarning){value in
+                if let bytes=value.preferenceBytes(){
+                    develop=value;savedDevelop=bytes;presetWarning=false
+                }
+                showDevelop=false
+            }.presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
         .onAppear{
+            if !savedDevelop.isEmpty{
+                if let saved=CameraDevelopIntent.restoredPreference(savedDevelop,availableFilms:Set(films.map(\.id))){
+                    develop=saved;presetWarning=false
+                }else{develop = .standard;presetWarning=true}
+            }
             controller.onPhoto={entry in onCapture(entry);dismiss()}
             controller.start()
         }
@@ -784,5 +823,105 @@ struct NativeCamera:View{
             else if phase == .active{controller.start()}
         }
         .onDisappear{controller.onPhoto=nil;controller.stop()}
+    }
+}
+
+/// A native modal with an explicit apply/cancel boundary. The draft can be
+/// edited or searched while the current photograph and sensor AE stay intact.
+struct CameraDevelopSheet:View{
+    @Environment(\.dismiss) private var dismiss
+    let films:[FilmStock]
+    @State private var draft:CameraDevelopIntent
+    let unresolvedPreference:Bool
+    let apply:(CameraDevelopIntent)->Void
+    init(films:[FilmStock],initial:CameraDevelopIntent,unresolvedPreference:Bool=false,apply:@escaping(CameraDevelopIntent)->Void){
+        self.films=films;self._draft=State(initialValue:initial);self.unresolvedPreference=unresolvedPreference;self.apply=apply
+    }
+    private var selectedName:String{films.first{$0.id==draft.film}?.name ?? draft.film}
+    var body:some View{
+        NavigationStack{
+            Form{
+                Section{
+                    if unresolvedPreference{Label("原预设不可用 · 请重新选择",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)}
+                    NavigationLink{
+                        CameraDevelopFilmList(films:films,selected:$draft.film)
+                    }label:{
+                        VStack(alignment:.leading,spacing:4){
+                            Text("胶片").font(.caption).foregroundStyle(.secondary)
+                            Text(selectedName).font(.headline)
+                        }
+                    }.accessibilityLabel("胶片").accessibilityValue(selectedName).accessibilityIdentifier("camera-preset-film")
+                    HStack{
+                        Text("底片曝光");Spacer()
+                        Button{draft.filmEV=0}label:{Text(draft.exposureLabel).monospacedDigit()}
+                            .buttonStyle(.borderless).accessibilityLabel("重置底片曝光")
+                            .accessibilityValue(draft.exposureLabel)
+                    }
+                    Slider(value:$draft.filmEV,in:-4...4,step:0.1)
+                        .accessibilityLabel("显影底片曝光").accessibilityIdentifier("camera-preset-film-ev")
+                }header:{Text("显影预设")}footer:{
+                    Text("底片曝光是在胶片显影中应用的创意调整，不是相机的拍摄测光。取景器仍显示设备的真实预览。")
+                }
+                Section{
+                    Picker("胶片规格",selection:Binding<String?>(
+                        get:{draft.frame?.format},
+                        set:{id in
+                            if let id{var frame=draft.frame ?? CameraFramePreset(format:id);frame.format=id;draft.frame=frame}
+                            else{draft.frame=nil}
+                        })){
+                        Text("无片边").tag(nil as String?)
+                        ForEach(FilmFrameFormat.allCases,id:\.self){format in Text(format.title).tag(Optional(format.rawValue))}
+                    }.pickerStyle(.menu).accessibilityValue(draft.frame.flatMap{FilmFrameFormat(rawValue:$0.format)}?.title ?? "无片边").accessibilityIdentifier("camera-preset-frame")
+                    if draft.frame != nil{
+                        VStack(alignment:.leading){
+                            HStack{Text("边缘雾化");Spacer(); Text(String(format:"%.1f",draft.frame?.fog ?? 0)).monospacedDigit()}
+                            Slider(value:Binding(get:{draft.frame?.fog ?? 0},set:{v in if var frame=draft.frame{frame.fog=v;draft.frame=frame}}),in:0...4,step:0.1)
+                                .accessibilityLabel("片边边缘雾化")
+                        }
+                        VStack(alignment:.leading){
+                            HStack{Text("漏光");Spacer();Text(String(format:"%.1f",draft.frame?.leaks ?? 0)).monospacedDigit()}
+                            Slider(value:Binding(get:{draft.frame?.leaks ?? 0},set:{v in if var frame=draft.frame{frame.leaks=v;draft.frame=frame}}),in:0...4,step:0.1)
+                                .accessibilityLabel("片边漏光")
+                        }
+                    }
+                }header:{Text("片边")}footer:{Text("片边按原片实际方向拟合；原始 RAW/JPEG 不会裁去或写入效果。")}
+                Section{
+                    Button("恢复默认显影预设"){draft = .standard}
+                }footer:{Text("应用后仅影响之后拍摄的照片；每次快门保留当时的预设，之后可重新编辑。")}
+            }.navigationTitle("拍摄显影预设").navigationBarTitleDisplayMode(.inline)
+             .toolbar{
+                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
+                 ToolbarItem(placement:.confirmationAction){Button("应用"){apply(draft)}
+                     .disabled(!draft.canRestore(availableFilms:Set(films.map(\.id))))
+                     .accessibilityIdentifier("camera-preset-apply")}
+             }
+        }
+    }
+}
+private struct CameraDevelopFilmList:View{
+    @Environment(\.dismiss) private var dismiss
+    let films:[FilmStock]
+    @Binding var selected:String
+    @State private var query=""
+    private var filtered:[FilmStock]{
+        let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        return films.filter{q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.id.localizedCaseInsensitiveContains(q)}
+    }
+    var body:some View{
+        List(filtered){stock in
+            Button{selected=stock.id;dismiss()}label:{
+                HStack{
+                    VStack(alignment:.leading,spacing:3){
+                        Text(stock.name).font(.body)
+                        Text((stock.iso.map{"ISO \($0) · "} ?? "")+(stock.positive ? "反转片":"负片")+(stock.experimental ? " · 实验":""))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selected==stock.id{Image(systemName:"checkmark").foregroundStyle(Color.accentColor)}
+                }.frame(minHeight:44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityAddTraits(selected==stock.id ? .isSelected:[])
+             .accessibilityIdentifier("camera-preset-stock."+stock.id)
+        }.navigationTitle("选择胶片").navigationBarTitleDisplayMode(.inline)
+         .searchable(text:$query,prompt:"搜索胶片名称")
     }
 }

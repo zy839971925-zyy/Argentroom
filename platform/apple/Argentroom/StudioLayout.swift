@@ -19,7 +19,9 @@ struct StudioPhoneLayout:Equatable {
     let trailingDock:Bool
     let inspectorWidth:Double
     static func resolve(width:Double,height:Double,accessibility:Bool)->StudioPhoneLayout {
-        let short=width>height*1.45 && height<=440
+        // A portrait phone with its keyboard opened also becomes short;
+        // keep its real search field mounted instead of switching columns.
+        let short=width>=520 && width>height*1.45 && height<=440
         let rail=short && height>=224 && width>=520
         let available=max(1,width-24-(rail ? 64:0)-9)
         let fraction=accessibility ? 0.56:0.51

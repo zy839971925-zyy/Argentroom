@@ -29,6 +29,8 @@ struct StudioView:View {
     @State private var libraryReturnAnchor:String?
     @State private var importing=false
     @State private var camera=false
+    @State private var showCameraPreset=false
+    @AppStorage("argentroom-camera-develop-v1") private var savedCameraPreset=Data()
     @State private var showLooks=false
     @State private var showContactSheet=false
     @State private var showCreativeGrade=false
@@ -112,13 +114,13 @@ struct StudioView:View {
                         let filmSearchActive=mobilePanel==0 && searchingFilm
                         let developing=mobilePanel==1
                         let fullInspector=developing && expandedDevelopPanel
-                        if phone.shortLandscape && !filmSearchActive{
+                        if phone.shortLandscape{
                             // A vertical 44–48pt dock in a short landscape
                             // window preserves actual photo and inspector height.
                             // The approved floating bottom dock remains in portrait.
                             VStack(spacing:5){
                                 HStack(spacing:9){
-                                    if !fullInspector{preview(compact:true,shortLandscape:true).frame(maxWidth:.infinity,maxHeight:.infinity)}
+                                    if !fullInspector && !filmSearchActive{preview(compact:true,shortLandscape:true).frame(maxWidth:.infinity,maxHeight:.infinity)}
                                     Group{
                                         if developing{mobileDevelopWorkspace}
                                         else{
@@ -127,11 +129,11 @@ struct StudioView:View {
                                             }.padding(12)}.scrollDismissesKeyboard(.interactively)
                                              .background(.thinMaterial,in:RoundedRectangle(cornerRadius:13))
                                         }
-                                    }.frame(width:fullInspector ? nil:CGFloat(phone.inspectorWidth))
-                                     .frame(maxWidth:fullInspector ? .infinity:nil,maxHeight:.infinity)
-                                    if phone.trailingDock{landscapeDock}
+                                    }.frame(width:fullInspector || filmSearchActive ? nil:CGFloat(phone.inspectorWidth))
+                                     .frame(maxWidth:fullInspector || filmSearchActive ? .infinity:nil,maxHeight:.infinity)
+                                    if phone.trailingDock && !filmSearchActive{landscapeDock}
                                 }.frame(maxHeight:.infinity)
-                                if !phone.trailingDock{mobileDock(compact:true)}
+                                if !phone.trailingDock && !filmSearchActive{mobileDock(compact:true)}
                             }.padding(.horizontal,12).padding(.bottom,4)
                         }else{
                             VStack(spacing:9){
@@ -161,6 +163,10 @@ struct StudioView:View {
                     }
                 }
             }
+            // A modal material selection owns accessibility and keyboard
+            // input. Do not leave the same film-search/card IDs exposed
+            // underneath it, where VoiceOver would enter the wrong field.
+            .accessibilityHidden(showFilmChooser)
             .background(dark)
             .navigationTitle(surface == .library ? "Argentroom":studio.currentSourceTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -183,11 +189,13 @@ struct StudioView:View {
                             .disabled(studio.exporting || studio.projectBusy)
                         Menu{
                             Button("打开色彩测试图",systemImage:"photo.artframe"){replaceIfNeeded{studio.openSample();surface = .darkroom}}
+                            Button("拍摄显影预设",systemImage:"camera.filters"){showCameraPreset=true}
+                                .accessibilityIdentifier("library-camera-preset")
                             Button("拍摄",systemImage:"camera"){beginCamera()}
                                 .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
                         }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("暗房库更多操作")
                     } else {
-                        Button{showFilmChooser=true}label:{Image(systemName:"film")}
+                        Button{searchingFilm=false;showFilmChooser=true}label:{Image(systemName:"film")}
                             .accessibilityLabel("选择胶片").accessibilityIdentifier("open-material-chooser")
                             .disabled(studio.exporting || studio.projectBusy)
                         Button{showProjects=true}label:{Image(systemName:"rectangle.stack")}
@@ -211,11 +219,14 @@ struct StudioView:View {
                 Button("放弃未保存的调整",role:.destructive){let action=pendingReplacement;pendingReplacement=nil;action?()}
                 Button("取消",role:.cancel){pendingReplacement=nil}
             }message:{Text("更换照片会关闭当前工作。相册和已封存相机原片不会被删除。")}
-            .popover(isPresented:$showFilmChooser){
+            // A popover with intrinsic navigation content collapsed to a
+            // 24pt viewport on actual iPadOS, and its compact adaptation
+            // exposed the shelf search behind it on iPhone. Use a genuine
+            // modal sheet with a sized scrolling viewport on both platforms.
+            .sheet(isPresented:$showFilmChooser){
                 StudioMaterialChooser(studio:studio,accent:accent)
-                    .frame(idealWidth:520,idealHeight:640)
-                    .presentationCompactAdaptation(.sheet)
-                    .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .presentationDetents([.large]).presentationDragIndicator(.visible)
             }
             .sheet(isPresented:$showExportOptions){
                 NavigationStack{ScrollView{exportPanel.padding(18)}
@@ -238,7 +249,17 @@ struct StudioView:View {
                     replaceIfNeeded{request=UUID();resetComparison();studio.openFile(url);surface = .viewer}
                 }
             }
-            .fullScreenCover(isPresented:$camera){NativeCamera{entry in
+            .sheet(isPresented:$showCameraPreset){
+                // This is deliberately available even when the current
+                // device cannot take a photo (e.g. a simulator/iPad window).
+                // It never changes the open editor's recipe or camera AE.
+                let restored=CameraDevelopIntent.restoredPreference(savedCameraPreset,availableFilms:Set(studio.films.map(\.id)))
+                CameraDevelopSheet(films:studio.films,initial:restored ?? .standard,unresolvedPreference:!savedCameraPreset.isEmpty && restored==nil){value in
+                    if let bytes=value.preferenceBytes(){savedCameraPreset=bytes}
+                    showCameraPreset=false
+                }.presentationDetents([.large]).presentationDragIndicator(.visible)
+            }
+            .fullScreenCover(isPresented:$camera){NativeCamera(films:studio.films){entry in
                 Task{if await studio.openCameraOriginal(entry){resetComparison();surface = .viewer}}
             }}
             .sheet(item:$stockNotes){stock in
@@ -529,15 +550,14 @@ struct StudioView:View {
             }
         }
     }
-    private func filmShelf(wideSearch:Bool=false)->some View{
+    private func filmShelf()->some View{
         VStack(alignment:.leading,spacing:10){
             filmHeading
             filmSearchField
-            if wideSearch && searchingFilm{
-                // The keyboard already reduces the wide workspace height.
-                // Use its actual column width: a vertical searchable result
-                // list avoids clipped third cards and nested horizontal hit
-                // testing. The search field itself retains its focus/identity.
+            if searchingFilm{
+                // All compact workspaces use the full-width vertical
+                // results while searching, without replacing the field.
+                // The keyboard remains open and no result is half off-screen.
                 Text("搜索结果").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     .accessibilityIdentifier("wide-film-search-results")
                 LazyVStack(spacing:8){
@@ -554,7 +574,7 @@ struct StudioView:View {
                             }
                         }
                     }.onChange(of:studio.recipe.film,initial:true){_,selected in
-                        if wideSearch && stocks.contains(where:{$0.id==selected}){
+                        if stocks.contains(where:{$0.id==selected}){
                             proxy.scrollTo(selected,anchor:.center)
                         }
                     }
