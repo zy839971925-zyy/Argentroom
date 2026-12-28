@@ -30,6 +30,19 @@ class UpdateVerifierTest {
     private val good = ArchiveFacts("com.argentroom.app", 14, "0.12.0", setOf(release))
 
     @Test
+    fun actualVersionCodeSequenceRequiresOriginalReleaseSignerAndExactNewVersion() {
+        val signer="9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4"
+        val candidate=ArchiveFacts("com.argentroom.app",50,"2.0.1",setOf(signer))
+        fun checked(oldCode:Long,facts:ArchiveFacts)=UpdateVerifier.check("com.argentroom.app",
+            oldCode,setOf(signer),"v2.0.1",facts)
+        assertNull(checked(48,candidate))
+        assertNull(checked(49,candidate))
+        assertEquals(VerifyFailure.NOT_NEWER,checked(50,candidate))
+        assertEquals(VerifyFailure.WRONG_VERSION,checked(49,candidate.copy(versionName="2.0")))
+        assertEquals(VerifyFailure.WRONG_SIGNER,checked(49,candidate.copy(signers=setOf(debugKey))))
+    }
+
+    @Test
     fun theNextReleaseSignedWithTheSameKeyIsAccepted() {
         assertNull(check(good))
         // A key rotation whose proven lineage includes the installed key is also accepted.

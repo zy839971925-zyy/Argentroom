@@ -88,6 +88,9 @@ class UpdateControllerTest {
         val b=Fake(); val c=create(b); c.onAction(UpdateAction.AutoCheck)
         assertEquals(0,b.fetches); c.onAction(UpdateAction.CheckNow)
         assertEquals(1,b.fetches); assertEquals(tag,c.state.value.offer!!.info.latestTag)
+        assertFalse(c.state.value.offer!!.showNotes)
+        c.onAction(UpdateAction.ShowOffer)
+        assertTrue(c.state.value.offer!!.showNotes)
         assertFalse(c.state.value.autoCheck); assertFalse(c.state.value.autoDownload)
         assertEquals(0,b.downloads)
     }

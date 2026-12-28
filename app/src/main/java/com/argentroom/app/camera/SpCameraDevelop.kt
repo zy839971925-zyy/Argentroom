@@ -184,6 +184,28 @@ internal data class SpCameraShot(
  * Only this one develop job owns the mutable edit; it never points at the live editor. */
 internal class CameraMeterUnavailable:IllegalStateException("scene point could not be measured")
 
+/** The measurement is optional for an ordinary exposure. Preserve real
+ * anchors unchanged; a missing/unreliable matrix or point may use the
+ * ordinary center-weighted development mode, not a fabricated point EV.
+ * Strict experimental shutters keep their separate explicit contract. */
+internal fun applyCameraMeasuredMeter(
+    state:ParamsState,method:String,anchor:ExposureMeterAnchor?,strict:Boolean,
+):Boolean {
+    require(method=="adaptive_matrix"||method=="spot_point")
+    if(anchor?.method==method){
+        state.meteringAnchor=anchor
+        state.autoExposureMethod=method
+        state.autoExposure=true
+        return true
+    }
+    if(strict)throw CameraMeterUnavailable()
+    state.meteringAnchor=null
+    state.autoExposureMethod="center_weighted"
+    state.autoExposure=true
+    return false
+}
+
+
 internal class CameraRawFramingMismatch(reason: String = "RAW does not match advertised sensor field of view") : IllegalStateException(reason)
 
 internal class CameraDevelopPlan(private val edit: BatchPhotoEdit, private val square: Boolean) {
@@ -249,6 +271,7 @@ internal object SpCameraDevelop {
         var recipeOriginal: Uri? = null,
         var printIntent: CameraPrintLedger.Pending? = null,
         var captureReport:CameraCaptureReport?=null,
+        var meterFallback:Boolean=false,
         val dedicatedRawOnly: Boolean = false,
     )
 
@@ -603,7 +626,7 @@ internal object SpCameraDevelop {
                     withContext(ProcessDispatchers.io) { decodeThumb(p.app, it) }
                 }
                 val proof = intent?.let { CameraPrintIdentity(it.printBytes, it.printDigest) }
-                setShot(p.id) { it.published(published,thumb,p.recipeOriginal).copy(printIdentity=proof,captureReport=p.captureReport) }
+                setShot(p.id) { it.published(published,thumb,p.recipeOriginal).copy(printIdentity=proof,captureReport=p.captureReport,meterUnavailable=p.meterFallback) }
                 // Optional archive contact image uses only pixels that
                 // this same shot already owns. It cannot delay the shutter,
                 // rendering, publication, or the release of the next capture.
@@ -837,6 +860,7 @@ internal object SpCameraDevelop {
             // A late callback from a failed RAW attempt holds only its own
             // observation. The JPEG fallback gets a fresh independent record.
             val facts=CameraAttemptFacts(if(source.kind==SourceKind.RAW)CaptureActualInput.DNG else CaptureActualInput.JPEG,fallback)
+            p.meterFallback=false
             // JPEG already contains the camera's zoom crop; applying it a second time
             // on fallback would select a different photograph.
             plan.selectSource(if (source.kind == SourceKind.RAW) shotSettings.rawFraming else CameraRawFraming(), aspect,
@@ -856,24 +880,36 @@ internal object SpCameraDevelop {
                         when(p.recipe.metering){
                             SpCameraMetering.ADAPTIVE_MATRIX->{
                                 developJob?.ensureActive()
-                                val ev=engine.meterExposureEv(image,state.toParams().let{params->
-                                    params.copy(camera=params.camera.copy(autoExposure=true,autoExposureMethod="adaptive_matrix",
-                                        autoExposureLocked=false,autoExposureLockEv=0f))
-                                }).toFloat()
+                                val anchor=try {
+                                    val ev=engine.meterExposureEv(image,state.toParams().let{params->
+                                        params.copy(camera=params.camera.copy(autoExposure=true,autoExposureMethod="adaptive_matrix",
+                                            autoExposureLocked=false,autoExposureLockEv=0f))
+                                    }).toFloat()
+                                    ExposureMeterAnchor("adaptive_matrix",ev)
+                                }catch(cancel:CancellationException){throw cancel}
+                                catch(failure:Exception){
+                                    Diag.w("camera matrix measurement unavailable: ${failure.javaClass.simpleName}")
+                                    null
+                                }
                                 developJob?.ensureActive()
-                                state.meteringAnchor=ExposureMeterAnchor("adaptive_matrix",ev)
+                                p.meterFallback=!applyCameraMeasuredMeter(state,"adaptive_matrix",anchor,shotSettings.requiresRawOriginal(p.dedicatedRawOnly))
                             }
                             SpCameraMetering.SPOT_POINT->{
-                                val point=shotSettings.filmSpot?:throw CameraMeterUnavailable()
-                                val box=if(state.crop)engineCropBox(image.width,image.height,state.cropCenter,state.cropSize)
-                                    else CropBox(0,0,image.width,image.height)
-                                val gate=centeredFinderRegion(MeteringRegion(box.x0,box.y0,box.width,box.height),
-                                    point.aspect)?:throw CameraMeterUnavailable()
-                                val result=measureLinearPoint(image,gate,point.x,point.y,0){developJob?.ensureActive()}
-                                    ?:throw CameraMeterUnavailable()
-                                state.meteringAnchor=result
-                                state.autoExposureMethod="spot_point"
-                                state.autoExposure=true
+                                val anchor=try {
+                                    shotSettings.filmSpot?.let{point->
+                                        val box=if(state.crop)engineCropBox(image.width,image.height,state.cropCenter,state.cropSize)
+                                            else CropBox(0,0,image.width,image.height)
+                                        centeredFinderRegion(MeteringRegion(box.x0,box.y0,box.width,box.height),point.aspect)?.let{gate->
+                                            measureLinearPoint(image,gate,point.x,point.y,0){developJob?.ensureActive()}
+                                        }
+                                    }
+                                }catch(cancel:CancellationException){throw cancel}
+                                catch(failure:Exception){
+                                    Diag.w("camera point measurement unavailable: ${failure.javaClass.simpleName}")
+                                    null
+                                }
+                                developJob?.ensureActive()
+                                p.meterFallback=!applyCameraMeasuredMeter(state,"spot_point",anchor,shotSettings.requiresRawOriginal(p.dedicatedRawOnly))
                             }
                             else->Unit
                         }

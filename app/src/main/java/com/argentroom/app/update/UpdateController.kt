@@ -174,7 +174,7 @@ internal class UpdateController(
                 if (prefs.autoDownload) maybePrepare(force = true)
             }
             UpdateAction.ShowOffer -> latest?.let { info ->
-                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, canDownload(info))) }
+                if(_state.value.offer==null || (stage!=UpdateStage.Installing && transfer?.isActive!=true)) showOffer(info,notes=true)
             }
             UpdateAction.DownloadNow -> latest?.takeIf { it.isNewer }?.let { info ->
                 if (_state.value.offer != null && (transfer?.isActive==true || stage==UpdateStage.Installing)) return@let
@@ -288,7 +288,7 @@ internal class UpdateController(
             if (fetched == null) {
                 _state.update { it.copy(status = if (latest?.isNewer == true) UpdateStatus.AVAILABLE
                     else if (showManual) UpdateStatus.FAILED else UpdateStatus.IDLE) }
-                if (showManual && latest?.isNewer == true) onAction(UpdateAction.ShowOffer)
+                if(showManual)latest?.takeIf{it.isNewer}?.let{showOffer(it,notes=!canDownload(it))}
                 return@launch
             }
             prefs.lastAutoCheckMillis = now
@@ -318,7 +318,7 @@ internal class UpdateController(
             }
             if (ticket != checkEpoch) return@launch
             remember(info)
-            if (showManual) onAction(UpdateAction.ShowOffer)
+            if (showManual) showOffer(info,notes=!canDownload(info))
             else if (info.latestTag != prefs.skippedTag) {
                 _state.update { it.copy(notice = info.latestTag) }; maybePrepare()
             }
@@ -334,6 +334,10 @@ internal class UpdateController(
         info.isNewer -> UpdateStatus.AVAILABLE
         AppUpdater.isNewer(info.latestTag, info.currentVersion) -> UpdateStatus.WAITING_FOR_STABLE
         else -> UpdateStatus.UP_TO_DATE
+    }
+
+    private fun showOffer(info:UpdateInfo,notes:Boolean){
+        _state.update { it.copy(notice=null,offer=UpdateOffer(info,stage,canDownload(info),showNotes=notes)) }
     }
 
     private fun canDownload(info:UpdateInfo):Boolean = info.isNewer && info.apk?.let {

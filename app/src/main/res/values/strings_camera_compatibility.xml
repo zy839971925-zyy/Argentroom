@@ -7,4 +7,7 @@
     <string name="camera_compat_jpeg_label">JPEG · RAW unavailable</string>
     <string name="camera_compat_max_note">Highest output removes the print limit; it does not start a different sensor session. To try a real publicly exposed maximum RAW stream, explicitly choose its size below. If preflight cannot confirm it, ordinary capture remains available.</string>
     <string name="camera_compat_jpeg_saved">JPEG saved. RAW was unavailable or could not be verified.</string>
+    <string name="camera_compat_restore">Previous zoom or exposure could not be restored. The current finder is ready.</string>
+    <string name="camera_compat_meter_saved">Saved using center-weighted development. The selected measurement was unavailable.</string>
+    <string name="camera_compat_both_saved">JPEG saved using center-weighted development; RAW and the selected measurement were unavailable.</string>
 </resources>

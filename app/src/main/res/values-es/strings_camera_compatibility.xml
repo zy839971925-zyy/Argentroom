@@ -7,4 +7,7 @@
     <string name="camera_compat_jpeg_label">JPEG · RAW no disponible</string>
     <string name="camera_compat_max_note">La salida máxima solo elimina el límite de salida. Para probar un flujo RAW máximo realmente expuesto, selecciona su tamaño aquí. La captura normal sigue disponible.</string>
     <string name="camera_compat_jpeg_saved">JPEG guardado. RAW no estaba disponible o no pudo verificarse.</string>
+    <string name="camera_compat_restore">No se pudo restaurar el zoom o la exposición anterior. El visor actual está listo.</string>
+    <string name="camera_compat_meter_saved">Guardado con revelado de medición ponderada al centro. La medición elegida no estaba disponible.</string>
+    <string name="camera_compat_both_saved">JPEG guardado con medición ponderada al centro; RAW y la medición elegida no estaban disponibles.</string>
 </resources>

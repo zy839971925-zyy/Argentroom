@@ -37,9 +37,10 @@ internal fun planCameraSession(
     observedRawCropRatio: Float? = null,
     /** Null when physical RAW capability cannot be observed. */
     opticalRawSupport: Boolean? = null,
-    /** A logical camera already bound as RAW+JPEG at true unity can provide
-     * a genuine RAW even if its preview's physical metadata lacks a RAW map.
-     * Do not apply this exception to explicitly selected or wider optics. */
+    /** A CameraX-selectable unpinned camera already bound as RAW+JPEG at
+     * true unity can provide a genuine RAW despite optional preview/stream
+     * catalogue metadata. Never apply this exception to a pinned child
+     * output (its disk DngCreator is calibrated against the logical device). */
     automaticLogicalCamera: Boolean = false,
 ): CameraSessionPlan {
     val capable = !frontCamera && rawSupported
@@ -117,4 +118,22 @@ internal fun ordinaryCameraShutter(plan:CameraSessionPlan,boundRawJpeg:Boolean,
     rawRequested:Boolean,pinnedPhysical:Boolean):OrdinaryCameraShutter {
     val develop=boundRawJpeg&&rawRequested&&plan.usesRawDevelop&&!pinnedPhysical
     return OrdinaryCameraShutter(develop,rawRequested&&!develop)
+}
+
+
+/** CameraX's actual ImageCapture capability is the candidate admission.
+ * Optional camera catalogue fields are not capture capabilities. Keep
+ * explicitly pinned child RAW out of CameraX's logical DNG writer; the
+ * independent real physical-RAW experiment handles that route. */
+internal fun ordinaryRawCandidate(front:Boolean,pinnedPhysical:Boolean,cameraXRawJpeg:Boolean):Boolean =
+    !front&&!pinnedPhysical&&cameraXRawJpeg
+
+/** Restore a previous composition only through real, finite zoom limits.
+ * An OEM with missing/invalid zoom metadata must not keep a bound camera
+ * in a permanent restore gate. Its current finder can still take a photo. */
+internal fun cameraRestoreZoom(wanted:Float,minimum:Float?,maximum:Float?,reported:Float?):Float? {
+    if(!wanted.isFinite()||wanted<=0f||minimum==null||maximum==null||reported==null||
+        !minimum.isFinite()||!maximum.isFinite()||!reported.isFinite()||minimum<=0f||
+        maximum<minimum||reported !in minimum..maximum)return null
+    return wanted.coerceIn(minimum,maximum)
 }

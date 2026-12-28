@@ -7,4 +7,7 @@
     <string name="camera_compat_jpeg_label">JPEG · RAW使用不可</string>
     <string name="camera_compat_max_note">最高出力は出力画素数の制限のみを解除します。公開された最大RAWストリームを試す場合は、ここでサイズを明示的に選択します。通常撮影は利用できます。</string>
     <string name="camera_compat_jpeg_saved">JPEG を保存しました。RAW を利用できないか、確認できませんでした。</string>
+    <string name="camera_compat_restore">以前の倍率または露出を復元できませんでした。現在のファインダーで撮影できます。</string>
+    <string name="camera_compat_meter_saved">選択した測光を利用できませんでした。中央重点測光で現像し保存しました。</string>
+    <string name="camera_compat_both_saved">RAW と選択した測光を利用できませんでした。JPEG を中央重点測光で現像し保存しました。</string>
 </resources>

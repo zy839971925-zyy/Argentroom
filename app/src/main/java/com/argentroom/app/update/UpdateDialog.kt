@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -84,7 +85,9 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val availableHeight=androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+            Column(Modifier.heightIn(max=(availableHeight*.64f).coerceIn(144.dp,600.dp)).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     stringResource(R.string.update_dialog_current, offer.info.currentVersion),
                     style = MaterialTheme.typography.bodySmall,
@@ -125,7 +128,10 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                 if(offer.showNotes) ReleaseNotesView(
                     offer.info.notes, offer.info.notesAvailable,
                     Modifier.heightIn(max = 216.dp).fillMaxWidth(),
-                )
+                ) else TextButton(onClick={onAction(UpdateAction.ShowOffer)},
+                    enabled=!busy && stage!=UpdateStage.Installing) {
+                    Text(stringResource(R.string.screen_settings_update_view))
+                }
                 // One stable panel for all stages; no exiting/entering copy
                 // and no spring-size transition on every progress callback.
                 StageLine(stage)
@@ -205,18 +211,21 @@ private fun StageLine(stage: UpdateStage) {
             }
         }
         Text(if(stage is UpdateStage.Downloading)stringResource(status,(stage.fraction*100).toInt()) else stringResource(status),
-            style=MaterialTheme.typography.bodySmall,modifier=live,
+            style=MaterialTheme.typography.bodySmall,modifier=live,minLines=2,
             color=if(stage is UpdateStage.Failed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        if(stage is UpdateStage.Downloading) {
-            val ctx=androidx.compose.ui.platform.LocalContext.current
-            Text(if(stage.total>0) stringResource(R.string.update_download_bytes,
-                android.text.format.Formatter.formatShortFileSize(ctx,stage.received),
-                android.text.format.Formatter.formatShortFileSize(ctx,stage.total)) else " ",
-                style=MaterialTheme.typography.bodySmall)
-            Text(stage.bytesPerSecond?.let { stringResource(R.string.update_download_rate,
-                android.text.format.Formatter.formatShortFileSize(ctx,it)) } ?: " ",
-                style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
-        }
+        // Reserve the byte/rate lines before transfer and through verification,
+        // including at 2x text. Empty slots are not accessibility nodes.
+        val ctx=androidx.compose.ui.platform.LocalContext.current
+        val transfer=stage as? UpdateStage.Downloading
+        val bytes=transfer?.takeIf{it.total>0}?.let { stringResource(R.string.update_download_bytes,
+            android.text.format.Formatter.formatShortFileSize(ctx,it.received),
+            android.text.format.Formatter.formatShortFileSize(ctx,it.total)) }
+        val rate=transfer?.bytesPerSecond?.let { stringResource(R.string.update_download_rate,
+            android.text.format.Formatter.formatShortFileSize(ctx,it)) }
+        Text(bytes?:" ",modifier=if(bytes==null)Modifier.clearAndSetSemantics{}else Modifier,
+            style=MaterialTheme.typography.bodySmall)
+        Text(rate?:" ",modifier=if(rate==null)Modifier.clearAndSetSemantics{}else Modifier,
+            style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
     }
 }
 

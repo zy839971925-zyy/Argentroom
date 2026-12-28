@@ -133,7 +133,8 @@ internal fun GalleryTab(
             if (state.access == GalleryAccess.PARTIAL) GalleryPartialBanner(onChange = request)
             val shown = remember(state.entries, query.sort, query.descending, query.filter, query.text) { applyLibraryQuery(state.entries, query) }
             LaunchedEffect(shown) { vm.retainVisible(shown) }
-            LibraryFindBar(query, onQueryChange, onSlideshow = { onSlideshow(shown) }, hasFrames = shown.isNotEmpty())
+            LibraryFindBar(query, onQueryChange, onSlideshow={onSlideshow(shown)},hasFrames=shown.isNotEmpty(),
+                visibleCount=shown.size,onOpenArchive=onOpenArchive)
             if (shown.isEmpty()) {
                 LibraryMessage(
                     title = stringResource(R.string.library_no_match_title),

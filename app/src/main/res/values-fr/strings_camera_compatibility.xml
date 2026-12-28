@@ -7,4 +7,7 @@
     <string name="camera_compat_jpeg_label">JPEG · RAW indisponible</string>
     <string name="camera_compat_max_note">La sortie maximale supprime uniquement la limite de sortie. Pour essayer un flux RAW maximal réellement exposé, choisissez sa taille ici. La prise normale reste disponible.</string>
     <string name="camera_compat_jpeg_saved">JPEG enregistré. RAW indisponible ou impossible à vérifier.</string>
+    <string name="camera_compat_restore">Le zoom ou l’exposition précédente n’a pas pu être restauré. Le viseur actuel est prêt.</string>
+    <string name="camera_compat_meter_saved">Enregistré avec une mesure pondérée centrale. La mesure choisie était indisponible.</string>
+    <string name="camera_compat_both_saved">JPEG enregistré avec mesure pondérée centrale ; RAW et la mesure choisie étaient indisponibles.</string>
 </resources>

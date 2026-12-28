@@ -50,6 +50,46 @@ class CameraOrdinaryCompatibilityTest {
         assertEquals(SpCameraCaptureResult.Input.RETAIN_JPEG_ONLY,strict.error())
     }
 
+    @Test fun actualCameraXCapabilityAndOptionalZoomRestoreDoNotGateOrdinaryShutters() {
+        assertTrue(ordinaryRawCandidate(false,false,true))
+        assertFalse(ordinaryRawCandidate(false,true,true))
+        assertFalse(ordinaryRawCandidate(true,false,true))
+        assertFalse(ordinaryRawCandidate(false,false,false))
+        assertEquals(2f,cameraRestoreZoom(2f,.6f,4f,1f))
+        assertEquals(4f,cameraRestoreZoom(6f,.6f,4f,1f))
+        assertEquals(.6f,cameraRestoreZoom(.3f,.6f,4f,1f))
+        for (bad in listOf(null,Float.NaN,Float.POSITIVE_INFINITY,-1f,0f)) {
+            assertNull(cameraRestoreZoom(2f,bad,4f,1f))
+            assertNull(cameraRestoreZoom(2f,.6f,4f,bad))
+        }
+        assertNull(cameraRestoreZoom(2f,2f,1f,1f))
+        // A real advertised/bound unpinned RAW+JPEG unity session prevails
+        // over optional static metadata. Explicit pinned children do not.
+        val actual=planCameraSession(false,true,true,false,1f,1f,true,false,
+            opticalRawSupport=false,automaticLogicalCamera=true)
+        assertTrue(ordinaryCameraShutter(actual,true,true,false).useRawDevelop)
+        assertFalse(ordinaryCameraShutter(actual,true,true,true).useRawDevelop)
+    }
+
+    @Test fun preserveTrueMeterAnchorsAndFallBackWithoutInventingExposure() {
+        val state=com.argentroom.app.look.ParamsState()
+        val point=com.argentroom.app.look.ExposureMeterAnchor("spot_point",1.2f,.5f,.4f,0)
+        assertTrue(applyCameraMeasuredMeter(state,"spot_point",point,false))
+        assertEquals(point,state.meteringAnchor)
+        assertEquals("spot_point",state.autoExposureMethod)
+        assertTrue(state.autoExposure)
+        assertFalse(applyCameraMeasuredMeter(state,"spot_point",null,false))
+        assertNull(state.meteringAnchor)
+        assertEquals("center_weighted",state.autoExposureMethod)
+        assertTrue(state.autoExposure)
+        val matrix=com.argentroom.app.look.ExposureMeterAnchor("adaptive_matrix",-.6f)
+        assertTrue(applyCameraMeasuredMeter(state,"adaptive_matrix",matrix,false))
+        assertEquals(matrix,state.meteringAnchor)
+        assertFalse(applyCameraMeasuredMeter(state,"spot_point",matrix,false))
+        assertNull(state.meteringAnchor)
+        assertThrows(CameraMeterUnavailable::class.java) { applyCameraMeasuredMeter(state,"adaptive_matrix",null,true) }
+    }
+
     private fun evidence(strict:Boolean)=CameraShutterEvidence(CapturePlanRoute.UNITY,true,false,1f,1f,
         null,null,null,null,strictRaw=strict)
     private fun settings(strict:Boolean)=CameraShotSettings("fujifilm_velvia_100","kodak_2383", ColourIntent.CLASSIC,

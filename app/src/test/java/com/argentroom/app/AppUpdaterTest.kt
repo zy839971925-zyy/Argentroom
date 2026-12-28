@@ -16,6 +16,26 @@ import org.junit.Test
 
 class AppUpdaterTest {
 
+    @Test fun correctedV2UsesOneCanonicalStableAssetForBothOldVersionsWithoutAnUpdateLoop() {
+        val tag="v2.0.1"
+        val apk="Argentroom-v2.0.1.apk"
+        val url="https://github.com/zy839971925-zyy/Argentroom/releases/download/v2.0.1/$apk"
+        // Metadata fixture, not a claim to possess the as-yet unsigned release.
+        val body=org.json.JSONObject(validBody(tag=tag)).put("assets",org.json.JSONArray().put(
+            apkAsset(name=apk,url=url,size=22_387_411L,digest="sha256:"+"b".repeat(64))
+        )).toString().toByteArray(Charsets.UTF_8)
+        for(current in listOf("1.4.9","2.0.0","2.0.1")){
+            val info=AppUpdater.evaluateResponse(current,200,"application/json",body.size.toLong(),ByteArrayInputStream(body))!!
+            assertEquals(current!="2.0.1",info.isNewer)
+            assertEquals(tag,info.latestTag)
+            if(info.isNewer){
+                val asset=info.apk!!
+                assertEquals(apk,asset.name);assertEquals(url,asset.downloadUrl)
+                assertTrue(UpdateDownloadPolicy.isAllowedStart(asset,tag))
+            }
+        }
+    }
+
     @Test fun newerByPatchMinorMajor() {
         assertTrue(AppUpdater.isNewer("0.5.0", "v0.5.1"))
         assertTrue(AppUpdater.isNewer("0.5.0", "v0.6.0"))

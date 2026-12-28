@@ -365,6 +365,8 @@ internal fun LibraryFindBar(
     onChange: (LibraryQuery) -> Unit,
     onSlideshow: (() -> Unit)? = null,
     hasFrames: Boolean = true,
+    visibleCount: Int? = null,
+    onOpenArchive: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val request = remember { FocusRequester() }
@@ -389,42 +391,77 @@ internal fun LibraryFindBar(
             },
         )
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (editing) {
-                LaunchedEffect(searching) { if (searching) request.requestFocus() }
-                TextField(
-                    value = query.text,
-                    onValueChange = { onChange(query.copy(text = it.take(MAX_SEARCH_CHARS))) },
-                    singleLine = true,
-                    placeholder = { Text(searchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = {
-                        IconButton(onClick = ::closeSearch) {
-                            Icon(SpectraIcons.Cancel, contentDescription = stringResource(
-                                if (query.text.isEmpty()) R.string.screen_close else R.string.library_search_clear))
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                        unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                    modifier = Modifier.weight(1f).focusRequester(request).semantics { contentDescription = searchLabel },
-                )
-            } else {
-                filters(Modifier.weight(1f))
-                StudioIconAction(onClick = { searching = true }) {
-                    Icon(SpectraIcons.Search, contentDescription = searchLabel)
+    // The same field/FocusRequester remains mounted as search expands.
+    val field:@Composable (Modifier)->Unit = { modifier ->
+        LaunchedEffect(searching) { if(searching) request.requestFocus() }
+        TextField(
+            value=query.text,
+            onValueChange={onChange(query.copy(text=it.take(MAX_SEARCH_CHARS)))},
+            singleLine=true,
+            placeholder={Text(searchLabel,maxLines=1,overflow=TextOverflow.Ellipsis)},
+            trailingIcon={
+                IconButton(onClick=::closeSearch) {
+                    Icon(SpectraIcons.Cancel,contentDescription=stringResource(
+                        if(query.text.isEmpty())R.string.screen_close else R.string.library_search_clear))
                 }
-            }
-            LibraryViewToggle(query, onChange)
-            LibrarySortMenu(query, onChange, onSlideshow = onSlideshow, hasFrames = hasFrames)
+            },
+            keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+            keyboardActions=KeyboardActions(onSearch={focus.clearFocus()}),
+            shape=RoundedCornerShape(18.dp),
+            colors=TextFieldDefaults.colors(
+                focusedIndicatorColor=androidx.compose.ui.graphics.Color.Transparent,
+                unfocusedIndicatorColor=androidx.compose.ui.graphics.Color.Transparent,
+                focusedContainerColor=MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor=MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+            modifier=modifier.focusRequester(request).semantics{contentDescription=searchLabel}
+                .spControlId("ar_library_search_field"),
+        )
+    }
+    val search:@Composable ()->Unit = {
+        StudioIconAction(onClick={searching=true},modifier=Modifier.spControlId("ar_library_search")){
+            Icon(SpectraIcons.Search,contentDescription=searchLabel)
         }
-        if (editing) filters(Modifier.fillMaxWidth().padding(top = 6.dp))
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)){
+        val wide=maxWidth>=580.dp&&LocalDensity.current.fontScale<=1.3f
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            if(visibleCount!=null){
+                // The phone gallery is image-first but its tools still have
+                // room: all filters get a full row at narrow widths. The
+                // original archive is a direct independent local source.
+                Row(Modifier.fillMaxWidth().spControlId("ar_library_browse_tools"),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Text(pluralStringResource(R.plurals.library_day_count,visibleCount,visibleCount),
+                        style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier=Modifier.weight(if(wide).38f else 1f).spControlId("ar_library_visible_count"),
+                        maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(wide&&!editing)filters(Modifier.weight(1f))
+                    onOpenArchive?.let{archive->
+                        if(wide)TextButton(onClick=archive,modifier=Modifier.heightIn(min=48.dp).spControlId("ar_library_browse_archive")){
+                            Icon(SpectraIcons.StageFilm,contentDescription=null,modifier=Modifier.size(20.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text(stringResource(R.string.camera_archive_title))
+                        }else StudioIconAction(onClick=archive,modifier=Modifier.spControlId("ar_library_browse_archive")){
+                            Icon(SpectraIcons.StageFilm,contentDescription=stringResource(R.string.camera_archive_title))
+                        }
+                    }
+                    if(!editing)search()
+                    LibraryViewToggle(query,onChange)
+                    LibrarySortMenu(query,onChange,onSlideshow=onSlideshow,hasFrames=hasFrames)
+                }
+                if(editing)field(Modifier.fillMaxWidth())
+                if(!wide||editing)filters(Modifier.fillMaxWidth())
+            }else{
+                // Folder/album contexts retain their existing compact controls.
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    if(editing)field(Modifier.weight(1f)) else {filters(Modifier.weight(1f));search()}
+                    LibraryViewToggle(query,onChange)
+                    LibrarySortMenu(query,onChange,onSlideshow=onSlideshow,hasFrames=hasFrames)
+                }
+                if(editing)filters(Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 

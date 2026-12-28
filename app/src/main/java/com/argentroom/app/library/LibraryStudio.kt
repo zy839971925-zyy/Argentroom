@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +58,8 @@ import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.spControlId
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.silverphase.spPressFeedback
+import com.argentroom.app.silverphase.spStage
+import com.argentroom.app.ui.MaterialSymbols
 import com.argentroom.app.ui.SpectraIcons
 
 internal val LocalLibraryDockClearance = staticCompositionLocalOf { 0.dp }
@@ -234,80 +239,116 @@ internal fun StudioStart(
     onOpenArchive:(()->Unit)?=null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        // Reserve space outside the scroller. The FAB must never sit over the only way
-        // to open a file, even on a small phone with display size and text enlarged.
         val clearFab = libraryActionClearance()
         val room = (maxHeight - clearFab).coerceAtLeast(0.dp)
-        val compact = room < 420.dp || room < 460.dp * LocalDensity.current.fontScale
-        Column(
-            Modifier.widthIn(max = 432.dp).fillMaxWidth().padding(bottom = clearFab)
-                .verticalScroll(rememberScrollState()).heightIn(min = room)
-                .padding(horizontal = 24.dp, vertical = if (compact) 12.dp else 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (!compact) {
-                StudioStockFan()
-                Spacer(Modifier.height(20.dp))
-            }
-            Text(
-                stringResource(title),
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(body),
-                style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(if (compact) 18.dp else 28.dp))
-            // Give compact screens the label width before wrapping a
-            // single final character. Keep the full-height hit areas.
-            val padding = if (compact) PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                else ButtonDefaults.ContentPadding
-            StudioButton(
-                onClick = onPickPhoto,
-                contentPadding = padding,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            ) {
-                Icon(SpectraIcons.OpenPhoto, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.studio_pick_photo), textAlign = TextAlign.Center)
-            }
-            onPickFile?.let { pick ->
-                Spacer(Modifier.height(8.dp))
-                StudioButton(
-                    onClick = pick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    contentPadding = padding, primary = false,
-                ) {
-                    Icon(SpectraIcons.ImportRaw, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.studio_pick_file), textAlign = TextAlign.Center)
+        val fontScale=LocalDensity.current.fontScale
+        val wide = maxWidth >= 720.dp && room >= 310.dp && fontScale <= 1.5f
+        // A real large-screen split studio, not a phone-sized form floating
+        // in the centre. Compact phones keep one single scroll container.
+        val compact = room < 420.dp || room < 450.dp * fontScale
+        val showCover = wide || (room >= 515.dp && fontScale <= 1.3f)
+        val hero:@Composable (Modifier)->Unit = { modifier ->
+            Column(modifier.spControlId("ar_library_start_intro").spStage(0,whenSeen=false),
+                verticalArrangement=Arrangement.spacedBy(if(compact)7.dp else 12.dp)) {
+                if(showCover) {
+                    Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)){
+                            StudioStockFan()
+                        }
+                    }
                 }
+                Text(stringResource(title), style=MaterialTheme.typography.headlineSmall,
+                    fontWeight=FontWeight.SemiBold, modifier=Modifier.semantics{heading()})
+                Text(stringResource(body),style=MaterialTheme.typography.bodyMedium,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(8.dp))
-            if(onOpenArchive==null){
-                TextButton(onClick=onSecondaryAction,modifier=Modifier.heightIn(min=SpDesign.hitSize)){
+        }
+        val actions:@Composable (Modifier)->Unit = { modifier ->
+            Column(modifier.spControlId("ar_library_start_actions").spStage(1,whenSeen=false),
+                verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                // The picker keeps the only filled primary action. The
+                // document/archive routes are distinct, larger list targets.
+                StudioButton(onClick=onPickPhoto,
+                    shape=RoundedCornerShape(22.dp),
+                    contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp),
+                    modifier=Modifier.fillMaxWidth().heightIn(min=60.dp).spControlId("ar_library_start_photo")) {
+                    Icon(SpectraIcons.OpenPhoto,contentDescription=null,modifier=Modifier.size(23.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.studio_pick_photo),modifier=Modifier.weight(1f),
+                        style=MaterialTheme.typography.titleSmall)
+                    StartChevron()
+                }
+                if(onPickFile!=null||onOpenArchive!=null){
+                    Surface(shape=RoundedCornerShape(22.dp),
+                        color=MaterialTheme.colorScheme.surfaceContainer,
+                        modifier=Modifier.fillMaxWidth().spControlId("ar_library_start_sources")) {
+                        Column {
+                            onPickFile?.let{pick->
+                                StartSourceRow(SpectraIcons.ImportRaw,stringResource(R.string.studio_pick_file),
+                                    Modifier.spControlId("ar_library_start_file"),pick)
+                            }
+                            if(onPickFile!=null&&onOpenArchive!=null)
+                                HorizontalDivider(Modifier.padding(horizontal=15.dp),
+                                    color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
+                            onOpenArchive?.let{archive->
+                                StartSourceRow(SpectraIcons.StageFilm,stringResource(R.string.camera_archive_title),
+                                    Modifier.spControlId("ar_library_start_archive"),archive)
+                            }
+                        }
+                    }
+                }
+                // Wider gallery permission / SAF access remains optional and
+                // is not styled as the main way to begin an edit.
+                TextButton(onClick=onSecondaryAction,modifier=Modifier.fillMaxWidth().heightIn(min=SpDesign.hitSize)
+                    .spControlId("ar_library_start_access")) {
                     Text(secondaryAction,textAlign=TextAlign.Center)
                 }
-            }else{
-                // The private camera roll never depends on gallery permission.
-                // Native wraps preserve separate targets with long labels or
-                // 2x type, while the usual portrait uses one quiet action row.
-                FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterHorizontally),
-                    maxItemsInEachRow=2){
-                    TextButton(onClick=onSecondaryAction,modifier=Modifier.heightIn(min=SpDesign.hitSize)){
-                        Text(secondaryAction,textAlign=TextAlign.Center)
-                    }
-                    TextButton(onClick=onOpenArchive,modifier=Modifier.heightIn(min=SpDesign.hitSize)
-                        .spControlId("ar_library_start_archive")){
-                        Icon(SpectraIcons.StageFilm,contentDescription=null,modifier=Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.camera_archive_title),textAlign=TextAlign.Center)
-                    }
+            }
+        }
+        if(wide){
+            Row(Modifier.widthIn(max=960.dp).fillMaxWidth().padding(bottom=clearFab)
+                .verticalScroll(rememberScrollState()).heightIn(min=room).padding(horizontal=28.dp,vertical=24.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(34.dp)) {
+                hero(Modifier.weight(1f))
+                actions(Modifier.weight(1f))
+            }
+        }else{
+            Column(Modifier.widthIn(max=460.dp).fillMaxWidth().padding(bottom=clearFab)
+                .verticalScroll(rememberScrollState()).heightIn(min=room)
+                .padding(horizontal=if(maxWidth<340.dp)20.dp else 24.dp,vertical=if(compact)14.dp else 24.dp),
+                verticalArrangement=Arrangement.spacedBy(if(compact)20.dp else 28.dp,Alignment.CenterVertically)) {
+                hero(Modifier.fillMaxWidth())
+                actions(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartChevron(){
+    val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
+    Icon(MaterialSymbols.ChevronRight,contentDescription=null,
+        modifier=Modifier.size(20.dp).graphicsLayer{scaleX=if(rtl)-1f else 1f})
+}
+
+/** One real native action, never a child of a competing clickable card. */
+@Composable
+private fun StartSourceRow(icon:ImageVector,title:String,modifier:Modifier=Modifier,onClick:()->Unit){
+    val press=remember{MutableInteractionSource()}
+    val colors=MaterialTheme.colorScheme
+    Surface(onClick=onClick,modifier=modifier.fillMaxWidth().heightIn(min=60.dp)
+        .spPressFeedback(press,pressedScale=.975f).semantics{role=Role.Button},
+        color=Color.Transparent,contentColor=colors.onSurface,interactionSource=press) {
+        Row(Modifier.padding(horizontal=15.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Surface(shape=RoundedCornerShape(13.dp),color=colors.surfaceContainerHighest,
+                contentColor=colors.onSurfaceVariant) {
+                Box(Modifier.size(38.dp),contentAlignment=Alignment.Center){
+                    Icon(icon,contentDescription=null,modifier=Modifier.size(22.dp))
                 }
             }
+            Text(title,style=MaterialTheme.typography.titleSmall,modifier=Modifier.weight(1f))
+            StartChevron()
         }
     }
 }

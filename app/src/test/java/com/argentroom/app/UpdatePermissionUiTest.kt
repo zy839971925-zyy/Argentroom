@@ -3,6 +3,17 @@ package com.argentroom.app
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,24 +38,72 @@ class UpdatePermissionUiTest {
     @get:Rule(order=0) val host=ComposeHostActivityRule()
     @get:Rule(order=1) val compose=createComposeRule()
 
-    @Test fun directTransferKeepsOneStagePanelAcrossActualComposeUpdates() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun directTransferKeepsOneStagePanelAcrossActualComposeUpdates() {
         val app=RuntimeEnvironment.getApplication()
         val tag="v2.0.1"
         val asset=ApkAsset(AppUpdater.apkName(tag),AppUpdater.apkDownloadUrl(tag),1024,"c".repeat(64))
         val info=UpdateInfo(tag,"2.0.0",com.argentroom.app.settings.Links.RELEASES+"/tag/"+tag,true,"唯一详细更新说明",asset)
         val current=mutableStateOf(UpdateOffer(info,UpdateStage.Offer,true,showNotes=false))
         compose.setContent {
-            SpektraTheme(dark=true,dynamicColor=false){UpdateDialog(current.value,{})}
+            SpektraTheme(dark=true,dynamicColor=false){
+                UpdateDialog(current.value,{ action->
+                    if(action==UpdateAction.ShowOffer)current.value=current.value.copy(showNotes=true)
+                })
+            }
         }
         compose.onNodeWithText("唯一详细更新说明").assertDoesNotExist()
-        for (stage in listOf(UpdateStage.Offer,UpdateStage.Preparing,UpdateStage.Downloading(.21f,210,1024),
-            UpdateStage.Downloading(.8f,819,1024),UpdateStage.Verifying,UpdateStage.Ready)) {
+        val details=compose.onNodeWithText(app.getString(R.string.screen_settings_update_view))
+        details.assertIsDisplayed().assertHasClickAction()
+        updateProof("update-compact-offer")
+        for ((index,stage) in listOf(UpdateStage.Offer,UpdateStage.Preparing,UpdateStage.Downloading(.21f,210,1024),
+            UpdateStage.Downloading(.8f,819,1024),UpdateStage.Verifying,UpdateStage.Ready).withIndex()) {
             compose.runOnIdle { current.value=current.value.copy(stage=stage) }
             compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
             compose.onNodeWithText("唯一详细更新说明").assertDoesNotExist()
+            if(index==2||index==3||index==4)updateProof("update-transfer-stage-$index")
         }
         compose.onNodeWithText(app.getString(R.string.github_update_install)).assertExists()
+        details.performScrollTo().performClick()
+        compose.onNodeWithText("唯一详细更新说明").assertExists()
+        compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
+        updateProof("update-optional-notes")
     }
+    private fun updateProof(name:String){
+        if(System.getenv("ARGENTROOM_STUDIO_PROOFS")!="1")return
+        val dir=File("build/reports/studio").apply{mkdirs()}
+        dir.resolve("$name.png").outputStream().use{
+            check(compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+                .compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+        }
+    }
+
+    @Test
+    @Config(sdk=[35],qualifiers="zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTypeCompactTransferKeepsInstallReachableAndOneStagePanel(){
+        val app=RuntimeEnvironment.getApplication()
+        val tag="v2.0.1"
+        val asset=ApkAsset(AppUpdater.apkName(tag),AppUpdater.apkDownloadUrl(tag),1024,"c".repeat(64))
+        val info=UpdateInfo(tag,"2.0.0",com.argentroom.app.settings.Links.RELEASES+"/tag/"+tag,true,"版本说明",asset)
+        val stage=mutableStateOf<UpdateStage>(UpdateStage.Downloading(.58f,594,1024,512))
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalDensity provides Density(1f,2f),
+                    com.argentroom.app.silverphase.LocalSpReduceMotion provides true){
+                    UpdateDialog(UpdateOffer(info,stage.value,true,showNotes=false),{})
+                }
+            }
+        }
+        compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
+        updateProof("update-transfer-large")
+        compose.runOnIdle{stage.value=UpdateStage.Ready}
+        compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
+        compose.onNodeWithText(app.getString(R.string.github_update_install)).assertIsDisplayed().assertHasClickAction()
+        updateProof("update-ready-large")
+    }
+
     @Test fun realOfferKeepsDeniedInstallOptionalThenReusesVerifiedFileOnAnExplicitTap() {
         val app=RuntimeEnvironment.getApplication()
         val prefFile=app.getSharedPreferences(SharedUpdatePrefs.FILE,0)

@@ -7,4 +7,7 @@
     <string name="camera_compat_jpeg_label">JPEG · RAW 暫不可用</string>
     <string name="camera_compat_max_note">最高輸出僅取消成片像素限制，不自動切換感光元件模式。若要嘗試裝置公開的實際最大 RAW，請在此手動選擇真實讀取尺寸。實驗未就緒時仍可一般拍攝。</string>
     <string name="camera_compat_jpeg_saved">已儲存實際 JPEG。RAW 無法使用或驗證。</string>
+    <string name="camera_compat_restore">無法恢復先前的倍率或曝光；目前取景仍可拍攝。</string>
+    <string name="camera_compat_meter_saved">所選測光無法可靠完成。已使用中央重點測光顯影儲存。</string>
+    <string name="camera_compat_both_saved">RAW 和所選測光無法使用；已用實際 JPEG 及中央重點測光顯影儲存。</string>
 </resources>

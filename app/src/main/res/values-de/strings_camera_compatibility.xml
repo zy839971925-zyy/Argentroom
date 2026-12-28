@@ -7,4 +7,7 @@
     <string name="camera_compat_jpeg_label">JPEG · RAW nicht verfügbar</string>
     <string name="camera_compat_max_note">Die höchste Ausgabe hebt nur das Ausgabe-Limit auf. Um einen tatsächlich öffentlich verfügbaren maximalen RAW-Sensorstream zu versuchen, wähle dessen Größe hier ausdrücklich. Normale Aufnahmen bleiben verfügbar.</string>
     <string name="camera_compat_jpeg_saved">JPEG gespeichert. RAW war nicht verfügbar oder nicht überprüfbar.</string>
+    <string name="camera_compat_restore">Vorheriger Zoom oder Belichtung konnte nicht wiederhergestellt werden. Der aktuelle Sucher ist bereit.</string>
+    <string name="camera_compat_meter_saved">Mit mittenbetonter Entwicklung gespeichert. Die gewählte Messung war nicht verfügbar.</string>
+    <string name="camera_compat_both_saved">JPEG mit mittenbetonter Entwicklung gespeichert; RAW und die gewählte Messung waren nicht verfügbar.</string>
 </resources>

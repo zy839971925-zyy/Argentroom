@@ -103,6 +103,7 @@ internal class RollNotices(seed: List<SpCameraShot>) {
                 shot.phase == SpShotPhase.FAILED -> 3 to R.string.spcam_develop_failed
                 shot.failed -> 2 to R.string.studio_camera_recipe_failed
                 shot.phase == SpShotPhase.APP_ONLY -> 1 to R.string.studio_camera_saved_private
+                shot.phase == SpShotPhase.DONE && shot.meterUnavailable -> 2 to R.string.camera_compat_meter_saved
                 else -> 1 to R.string.spcam_saved
             }
             if (level >= priority) {

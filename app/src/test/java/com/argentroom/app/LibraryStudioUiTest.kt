@@ -354,6 +354,65 @@ class LibraryStudioUiTest {
     @Test
     @Config(qualifiers="zh-rCN-w320dp-h600dp-port-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun loadedGalleryKeepsFullWidthFiltersAndDirectOriginalArchiveAtLargeType(){
+        // Use the two actual packaged guide plates through real FileProvider
+        // and native thumbnail decoding, not blank fake gallery squares.
+        bindCameraTestProviders(app)
+        val rows=listOf(R.drawable.guide_harbour,R.drawable.guide_harbour_800t).mapIndexed{index,asset->
+            val capture=SpCameraStorage.newCapture(app,1767000000000L+index)
+            val image=checkNotNull(android.graphics.BitmapFactory.decodeResource(app.resources,asset))
+            try{capture.jpeg.outputStream().use{check(image.compress(Bitmap.CompressFormat.JPEG,94,it))}}
+            finally{image.recycle()}
+            val file=checkNotNull(capture.retainCompleted(false))
+            LibraryEntry(SpCameraStorage.uriFor(app,file).toString(),"Guide-${index+1}.jpg","image/jpeg",
+                1767000000000L+index,file.length())
+        }
+        start(StudioStyle.MATERIAL,fontScale=2f,dark=true,access=GalleryAccess.FULL,
+            galleryLister=GalleryLister{GalleryListing(rows,emptyMap())})
+        val archive=compose.onNodeWithTag("ar_library_browse_archive").assertIsDisplayed().assertHasClickAction()
+        val filters=compose.onNodeWithTag("ar_library_filters",useUnmergedTree=true).assertIsDisplayed()
+        assertFalse(archive.fetchSemanticsNode().touchBoundsInRoot.overlaps(filters.fetchSemanticsNode().boundsInRoot))
+        val window=compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue(filters.fetchSemanticsNode().boundsInRoot.width>=window.width*.85f)
+        val count=compose.onNodeWithTag("ar_library_visible_count").assertIsDisplayed()
+        assertTrue(count.fetchSemanticsNode().boundsInRoot.width>0f)
+        compose.onNodeWithTag("ar_library_search").assertIsDisplayed().assertHasClickAction()
+        compose.waitUntil(15000){rows.all{LibraryThumbnails.cached(it.browseFrame())!=null}}
+        if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1"){
+            val file=File("build/reports/desk-proofs/gallery-loaded-direct-archive-large.png")
+            file.parentFile!!.mkdirs()
+            file.outputStream().use{check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it))}
+        }
+        archive.performClick()
+        compose.onNodeWithTag("camera.archive.list").assertExists()
+        compose.onNodeWithText(app.getString(R.string.spcam_back)).performClick()
+        compose.onNodeWithTag("ar_library_tab_gallery").assertIsSelected()
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers="en-rUS-w840dp-h650dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideStartHasRealTwoPaneSourcesWithoutOverlappingTheDock(){
+        start(StudioStyle.MATERIAL,dark=false)
+        val intro=compose.onNodeWithTag("ar_library_start_intro",useUnmergedTree=true).assertIsDisplayed()
+        val actions=compose.onNodeWithTag("ar_library_start_actions",useUnmergedTree=true).assertIsDisplayed()
+        val photo=compose.onNodeWithTag("ar_library_start_photo").assertIsDisplayed().assertHasClickAction()
+        val dock=compose.onNodeWithTag("ar_library_bottom_dock",useUnmergedTree=true)
+        assertTrue(intro.fetchSemanticsNode().boundsInRoot.right<=actions.fetchSemanticsNode().boundsInRoot.left+1f)
+        assertFalse(photo.fetchSemanticsNode().touchBoundsInRoot.overlaps(dock.fetchSemanticsNode().boundsInRoot))
+        if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1"){
+            val file=File("build/reports/desk-proofs/gallery-wide-source-workspace.png")
+            file.parentFile!!.mkdirs()
+            file.outputStream().use{check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it))}
+        }
+        photo.performClick()
+        assertTrue(requests.single().contract is ActivityResultContracts.PickVisualMedia)
+    }
+
+    @Test
+    @Config(qualifiers="zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun privateOriginalArchiveIsDirectWithoutGalleryPermissionAtLargeType(){
         start(StudioStyle.MATERIAL,fontScale=2f,dark=true)
         verifyDirectOriginalArchive("gallery-direct-originals-large.png")
