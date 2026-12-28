@@ -39,7 +39,7 @@ internal data class NightBurstPlan(val frameCount:Int,val width:Int,val height:I
     val pixels get()=width.toLong()*height
     // One full RAW image is admitted at a time; disk must cover all sealed
     // originals plus a native-code, linear scratch and derivative output.
-    val diskBytes get()=pixels*(frameCount*2L+8L)+96L*1024*1024
+    val diskBytes get()=pixels*(frameCount*4L+6L)+96L*1024*1024
 }
 
 internal data class NightBurstRetained(val index:Int,val file:File,val sha256:String,val bytes:Long)

@@ -3,6 +3,7 @@ package com.argentroom.app.camera.night
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -37,6 +38,11 @@ internal object NightDngContract {
         50733,50734,50738,50739,50778,50779,50780,50931,50932,50936,50941,50964,50965,50829,51125)
     private val keepExif=setOf(33434,33437,34855,36864,37377,37378,37386,40960,40961,40962,40963)
     private val stable = keep + setOf(51041)
+    // Storage bookkeeping and explicitly non-radiometric identity metadata
+    // may be replaced/omitted. Unknown DNG calibration is not silently lost
+    // in a new derivative; all source files remain intact.
+    private val rawRootTags=stable+keepExif+setOf(259,270,273,278,279,282,283,296,305,306,315,322,323,324,325,
+        33432,34665,36867,37398,50735,50736,50741,50781,50972,51111)
     private val forbidden=setOf(330,50712,50715,50716,51008,51009,51022,
         50933,50937,50938,50939,50940,50966,50967,50968,50969,50970,50971,50972,50973,50974,50975)
     private const val MAX_SOURCE=512L*1024*1024
@@ -124,6 +130,7 @@ internal object NightDngContract {
             }
             val all=directory(root)
             need(all.keys.intersect(forbidden).isEmpty(),"unmapped RAW calibration/opcode or subIFD")
+            need(all.keys.all{it in rawRootTags},"unknown RAW metadata")
             fun n(id:Int)=requireNotNull(all[id]){"missing tag $id"}.numbers(order)
             fun one(id:Int)=n(id).single()
             fun int(id:Int):Int=one(id).let{need(it==it.toInt().toDouble(),"integer tag");it.toInt()}
@@ -202,7 +209,7 @@ internal object NightDngContract {
         }
         return h
     }
-    private fun writeHeader(ref:Header,referenceHash:String,sourceHashes:List<String>):ByteArray{
+    private fun writeHeader(ref:Header,referenceHash:String,sourceHashes:List<String>,algorithm:Int=1):ByteArray{
         val order=ref.order;fun bytes(size:Int)=ByteBuffer.allocate(size).order(order)
         fun long(v:Int)=Tag(4,1,bytes(4).putInt(v).array())
         fun short(v:Int)=Tag(3,1,bytes(2).putShort(v.toShort()).array())
@@ -210,7 +217,7 @@ internal object NightDngContract {
         val t=ref.tags.filterKeys{it in keep}.toMutableMap()
         val c=ref.calibration
         t[259]=short(1);t[273]=long(0);t[278]=long(c.height);t[279]=long(Math.multiplyExact(Math.multiplyExact(c.width,c.height),2))
-        t[270]=ascii("Argentroom Night RAW DERIVATIVE v1; reference $referenceHash; "+sourceHashes.joinToString(",")+"; NOT a camera original.")
+        t[270]=ascii("Argentroom Night RAW DERIVATIVE v$algorithm; reference $referenceHash; "+sourceHashes.joinToString(",")+"; NOT a camera original.")
         t[305]=ascii("Argentroom Night RAW")
         t[34665]=long(0)
         val ex=ref.exif
@@ -295,4 +302,61 @@ internal object NightDngContract {
             return Derived(destination,digest,sources.map{it.sha256},reference,c.width,c.height)
         }finally{if(synced||!linked)temp.delete()}
     }
+
+    /** Native common-scale Stage1 algorithm, never interchangeable with the
+     * archived per-phase normalized research scratch in [write]. */
+    internal data class NativeReceipt(
+        val originals:List<String>,val reference:Int,val width:Int,val height:Int,
+        val supportedCells:Long,val totalCells:Long,val shiftCells:List<Pair<Int,Int>>,
+        val codeSha256:String,
+    )
+    fun writeNative(sources:List<Sealed>,receipt:NativeReceipt,merged:InputStream,destination:File,
+        cancel:()->Boolean={false},syncDirectory:(File)->Unit={dir->
+            FileChannel.open(dir.toPath(),StandardOpenOption.READ).use{it.force(true)}
+        }):Derived{
+        val headers=validatedHeaders(sources,receipt.reference,cancel)
+        val h=headers[receipt.reference];val c=h.calibration
+        need(receipt.originals==sources.map{it.sha256}&&receipt.width==c.width&&receipt.height==c.height&&
+            receipt.totalCells==c.width.toLong()*c.height/4&&receipt.supportedCells in (receipt.totalCells/10)..receipt.totalCells&&
+            receipt.shiftCells.size==sources.size&&receipt.shiftCells[receipt.reference]==(0 to 0)&&
+            receipt.shiftCells.all{(dy,dx)->dy in -32..32&&dx in -32..32}&&
+            receipt.codeSha256.matches(Regex("[0-9a-f]{64}")),"native fusion receipt")
+        val dir=requireNotNull(destination.parentFile)
+        need(dir.isDirectory&&!Files.isSymbolicLink(dir.toPath())&&destination.name.endsWith(".dng"),"destination")
+        val bytes=c.width.toLong()*c.height*2
+        need(!destination.exists()&&dir.usableSpace>=bytes+MAX_METADATA,"destination occupied or low space")
+        val header=writeHeader(h,c.sourceSha,receipt.originals,algorithm=2)
+        val temp=File(dir,".night-derivative-"+UUID.randomUUID()+".part")
+        need(temp.createNewFile(),"exclusive derivative")
+        var synced=false;var linked=false
+        try{
+            val outputDigest=MessageDigest.getInstance("SHA-256");val scratchDigest=MessageDigest.getInstance("SHA-256")
+            FileOutputStream(temp).use{stream->
+                val output=DigestOutputStream(stream,outputDigest);output.write(header)
+                val row=ByteArray(c.width*2)
+                repeat(c.height){
+                    if(cancel())throw InterruptedException("cancelled")
+                    var filled=0
+                    while(filled<row.size){
+                        val n=merged.read(row,filled,row.size-filled);need(n>0,"short native scratch");filled+=n
+                    }
+                    scratchDigest.update(row)
+                    if(h.order==ByteOrder.BIG_ENDIAN){
+                        for(x in row.indices step 2){val v=row[x];row[x]=row[x+1];row[x+1]=v}
+                    }
+                    output.write(row)
+                }
+                need(merged.read()==-1&&sha(scratchDigest.digest())==receipt.codeSha256,"native scratch changed")
+                if(cancel())throw InterruptedException("cancelled")
+                output.flush();stream.fd.sync()
+            }
+            need(temp.length()==header.size+bytes,"native derivative length")
+            if(cancel())throw InterruptedException("cancelled")
+            val digest=sha(outputDigest.digest())
+            Files.createLink(destination.toPath(),temp.toPath());linked=true
+            syncDirectory(dir);synced=true
+            return Derived(destination,digest,receipt.originals,receipt.reference,c.width,c.height,algorithm=2)
+        }finally{if(synced||!linked)temp.delete()}
+    }
+
 }
