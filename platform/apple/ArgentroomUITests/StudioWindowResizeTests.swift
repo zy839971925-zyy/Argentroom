@@ -111,7 +111,10 @@ final class StudioWindowResizeTests:XCTestCase {
         let wide=window.frame
         app.buttons["open-material-chooser"].tap()
         let search=app.textFields["film-search"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout:15));search.tap();search.typeText("Portra")
+        XCTAssertTrue(search.waitForExistence(timeout:15))
+        XCTAssertEqual(app.textFields.matching(identifier:"film-search").count,1)
+        XCTAssertTrue(search.isHittable,"The modal search must not collapse into a clipped popover")
+        search.tap();search.typeText("Portra")
         let selected=app.buttons["film.kodak_portra_400"].firstMatch
         XCTAssertTrue(selected.waitForExistence(timeout:15))
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"hittable == true"),object:selected)],timeout:20),.completed)

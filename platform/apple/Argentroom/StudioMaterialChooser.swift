@@ -10,6 +10,7 @@ struct StudioMaterialChooser:View{
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var query=""
+    @FocusState private var queryFocused:Bool
     @State private var category=0
     @State private var note:FilmStock?
     private var candidates:[FilmStock]{
@@ -32,8 +33,16 @@ struct StudioMaterialChooser:View{
             VStack(spacing:10){
                 HStack(spacing:10){
                     Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索胶片、ISO",text:$query).accessibilityIdentifier("film-search")
-                    if !query.isEmpty{Button{query=""}label:{Image(systemName:"xmark.circle.fill").frame(minWidth:38,minHeight:38)}.accessibilityLabel("清除搜索")}
+                    TextField("搜索胶片、ISO",text:$query)
+                        .frame(minHeight:44)
+                        .focused($queryFocused).submitLabel(.search)
+                        .onSubmit{queryFocused=false}
+                        .accessibilityIdentifier("film-search")
+                    if queryFocused{
+                        Button{queryFocused=false}label:{Image(systemName:"keyboard.chevron.compact.down").frame(minWidth:44,minHeight:44)}
+                            .buttonStyle(.plain).accessibilityLabel("收起键盘")
+                    }
+                    if !query.isEmpty{Button{query=""}label:{Image(systemName:"xmark.circle.fill").frame(minWidth:44,minHeight:44)}.buttonStyle(.plain).accessibilityLabel("清除搜索")}
                 }.padding(.horizontal,12).frame(minHeight:44).background(Color.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
                     .padding(.horizontal,14)
                 ScrollView(.horizontal,showsIndicators:false){
@@ -54,6 +63,7 @@ struct StudioMaterialChooser:View{
                             ForEach(candidates){stock in
                                 VStack(alignment:.leading,spacing:3){
                                     Button{
+                                        queryFocused=false
                                         studio.selectFilm(stock)
                                     }label:{
                                         VStack(alignment:.leading,spacing:6){

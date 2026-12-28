@@ -392,7 +392,9 @@ final class StudioAdaptiveTests:XCTestCase {
         XCTAssertTrue(sample.waitForExistence(timeout:10));assertModernViewport(app);sample.tap()
         if !app.textFields["film-search"].firstMatch.exists {app.buttons["open-material-chooser"].tap()}
         let search=app.textFields["film-search"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        XCTAssertTrue(search.waitForExistence(timeout:10));XCTAssertEqual(app.textFields.matching(identifier:"film-search").count,1,
+            "Only the active material picker may expose search to accessibility")
+        XCTAssertTrue(search.isHittable,"The real material search field must be hittable");search.tap();search.typeText("Portra 400")
         let selected=app.buttons["film.kodak_portra_400"].firstMatch
         XCTAssertTrue(selected.waitForExistence(timeout:8))
         let hittable=NSPredicate(format:"hittable == true")
@@ -653,7 +655,9 @@ final class StudioAdaptiveTests:XCTestCase {
         let chooser=app.buttons["open-material-chooser"]
         XCTAssertTrue(chooser.waitForExistence(timeout:15));chooser.tap()
         let search=app.textFields["film-search"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        XCTAssertTrue(search.waitForExistence(timeout:10));XCTAssertEqual(app.textFields.matching(identifier:"film-search").count,1,
+            "Only the active material picker may expose search to accessibility")
+        XCTAssertTrue(search.isHittable,"The real material search field must be hittable");search.tap();search.typeText("Portra 400")
         let stock=app.buttons["film.kodak_portra_400"].firstMatch
         XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isHittable);stock.tap();XCTAssertTrue(stock.isSelected)
         let proof=XCTAttachment(screenshot:XCUIScreen.main.screenshot());proof.name="native-studio-grid-material-chooser";proof.lifetime = .keepAlways;add(proof)
@@ -669,7 +673,9 @@ final class StudioAdaptiveTests:XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout:10));resume.tap()
         XCTAssertTrue(back.waitForExistence(timeout:10));chooser.tap()
         let restoredSearch=app.textFields["film-search"].firstMatch
-        XCTAssertTrue(restoredSearch.waitForExistence(timeout:10));restoredSearch.tap();restoredSearch.typeText("Portra 400")
+        XCTAssertTrue(restoredSearch.waitForExistence(timeout:10))
+        XCTAssertEqual(app.textFields.matching(identifier:"film-search").count,1)
+        XCTAssertTrue(restoredSearch.isHittable);restoredSearch.tap();restoredSearch.typeText("Portra 400")
         XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isSelected,"Navigating between library, viewer, and editor must retain the actual chosen film")
     }
 

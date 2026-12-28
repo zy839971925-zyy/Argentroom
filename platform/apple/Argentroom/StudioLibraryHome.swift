@@ -203,29 +203,37 @@ struct StudioLibraryHome: View {
                 Text(query.isEmpty ? "从第一张照片开始":"未找到匹配的项目").font(.title3.weight(.medium))
                 Text(query.isEmpty ? "拍摄或导入原片，独立保留每次显影。":"换一个名称再试试。")
                     .font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
-                if query.isEmpty{
-                    Button("打开色彩测试图",action:sample).font(.footnote).buttonStyle(.bordered)
-                        .accessibilityLabel("打开色彩测试图")
-                }
+
             }.frame(maxWidth:.infinity).padding(.vertical,38)
         }
-        if !studio.projects.isEmpty || !studio.cameraOriginals.isEmpty{
-            Button("打开色彩测试图",action:sample).font(.footnote).buttonStyle(.plain).foregroundStyle(Color.secondary)
-        }
+
         if let error=studio.projectError ?? studio.cameraArchiveError{
             Label(error,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(Color.secondary)
         }
     }
+    private var sampleAction:some View{
+        Button(action:sample){
+            Label("打开色彩测试图",systemImage:"photo.artframe")
+                .font(.subheadline).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(Color.secondary)
+         .accessibilityLabel("打开色彩测试图")
+    }
     private var bottomDock:some View{
-        HStack{
+        let canCapture = !studio.exporting && UIImagePickerController.isSourceTypeAvailable(.camera)
+        return HStack{
             Button(action:manage){
                 Image(systemName:"rectangle.stack").font(.system(size:22,weight:.medium)).frame(width:52,height:52)
             }.buttonStyle(.plain).background(.ultraThinMaterial,in:Circle()).accessibilityLabel("管理暗房工程")
             Spacer()
             Button(action:openCamera){
-                Label("拍摄",systemImage:"camera.fill").font(.headline.weight(.semibold)).frame(minWidth:120,minHeight:52)
-            }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(Color.black)
-             .accessibilityLabel("拍摄").disabled(studio.exporting || !UIImagePickerController.isSourceTypeAvailable(.camera))
+                Label("拍摄",systemImage:"camera.fill").font(.headline.weight(.semibold))
+                    .frame(minWidth:104,minHeight:52).padding(.horizontal,14)
+                    .foregroundStyle(canCapture ? Color.black:Color.secondary)
+                    .background(canCapture ? accent:Color.secondary.opacity(0.13),in:Capsule())
+            }.buttonStyle(.plain)
+             .accessibilityLabel("拍摄").accessibilityHint(canCapture ? "打开相机":"当前设备或任务状态不允许拍摄")
+             .disabled(!canCapture)
         }.padding(.horizontal,20).padding(.bottom,4).background(.ultraThinMaterial)
     }
     var body:some View {
@@ -233,8 +241,10 @@ struct StudioLibraryHome: View {
             ScrollView{
                 VStack(alignment:.leading,spacing:20){
                     heading
+                    if dynamicType.isAccessibilitySize{sampleAction}
                     resumeCard
                     importActions
+                    if !dynamicType.isAccessibilitySize{sampleAction}
                     filtering
                     projectGrid
                     originalGrid

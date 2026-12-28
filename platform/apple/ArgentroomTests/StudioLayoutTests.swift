@@ -19,6 +19,15 @@ final class StudioLayoutTests:XCTestCase {
     func testShortLandscapeGivesInspectorAndCanvasHeightWithoutCrowdingPortrait(){
         let portrait=StudioPhoneLayout.resolve(width:390,height:700,accessibility:true)
         XCTAssertFalse(portrait.shortLandscape);XCTAssertFalse(portrait.trailingDock)
+        // A floating keyboard can shrink a portrait phone's safe area to
+        // 140pt; do not remount its search field as a landscape workspace.
+        for width in [320.0,390,430,512]{
+            for height in [140.0,180,225,310]{
+                let keyboard=StudioPhoneLayout.resolve(width:width,height:height,accessibility:true)
+                XCTAssertFalse(keyboard.shortLandscape)
+                XCTAssertFalse(keyboard.trailingDock)
+            }
+        }
         for w in [568.0,667,736,780,844,932] {
             for h in [224.0,260,300,390] where w>h*1.45 {
                 let model=StudioPhoneLayout.resolve(width:w,height:h,accessibility:true)
