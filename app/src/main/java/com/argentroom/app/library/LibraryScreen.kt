@@ -142,6 +142,9 @@ internal fun LibraryDestination(
     /** C03: open the film camera (拍摄直出); null hides the button. */
     onOpenCamera: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    archiveResume:com.argentroom.app.camera.CameraArchiveBrowsePosition?=null,
+    onArchiveResumeTaken:()->Unit={},
+    onOpenArchiveRoll:((Uri,List<LibraryEntry>,com.argentroom.app.camera.CameraArchiveBrowsePosition)->Unit)?=null,
 ) {
     // C03: the phone's photos are the home view (was the SAF folder tab).
     var tab by rememberSaveable(launchGeneration) { mutableStateOf(LibraryTab.GALLERY) }
@@ -233,6 +236,8 @@ internal fun LibraryDestination(
             onSlideshow = playSlideshow,
             albumOpen = albumOpen,
             onExport = export::request,
+            archiveResume=archiveResume,onArchiveResumeTaken=onArchiveResumeTaken,
+            onOpenArchiveRoll=onOpenArchiveRoll,
         )
     }
     // Compact and medium: an open album replaces the Library. Expanded and wider: M3

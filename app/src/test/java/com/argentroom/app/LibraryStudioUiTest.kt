@@ -16,6 +16,14 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -23,6 +31,14 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import com.argentroom.app.library.*
+import com.argentroom.app.camera.CameraArchiveReturnMemory
+import com.argentroom.app.camera.CameraArchiveBrowsePosition
+import com.argentroom.app.camera.CameraOriginalArchive
+import com.argentroom.app.camera.SpCameraStorage
+import com.argentroom.app.camera.archiveJpegFixture
+import com.argentroom.app.camera.bindCameraTestProviders
+import com.argentroom.app.camera.shaGeometry
+import androidx.exifinterface.media.ExifInterface
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.ui.SpektraTheme
@@ -474,5 +490,121 @@ class LibraryStudioUiTest {
         assertTrue(requests[1].contract is ActivityResultContracts.OpenMultipleDocuments)
         assertTrue(opened.isEmpty())
         assertTrue(folders.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers="zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun actualArchiveFilterAndPositionSurviveExplicitLibraryEditorReturnAtDoubleType(){
+        bindCameraTestProviders(app)
+        val captures=listOf(1_740_000_000_000L,1_740_000_060_000L,1_740_000_120_000L,1_700_000_000_000L)
+            .map{SpCameraStorage.newCapture(app,it)}
+        val files=captures.map{archiveJpegFixture(app,it,ExifInterface.ORIENTATION_NORMAL)}
+        val initialHashes=files.associateWith(::shaGeometry)
+        val fixture=System.getenv("ARGENTROOM_STRICT_RAW_FIXTURE")
+        if(System.getenv("ARGENTROOM_STRICT_RAW_PROOF")!="1")org.junit.Assume.assumeTrue("Pinned real public DNG",fixture!=null)
+        val source=File(requireNotNull(fixture))
+        assertEquals("50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6",shaGeometry(source))
+        source.copyTo(captures[1].dng)
+        val negative=checkNotNull(captures[1].retainCompleted(true))
+        val library=LibraryViewModel(object:LibraryFolderStore{
+            override var treeUri:String?=null
+            override fun takeGrant(treeUri:String)=Unit
+            override fun releaseUnusedGrants()=Unit
+        },{LibraryListing("Folder",emptyList())},Dispatchers.Unconfined)
+        val gallery=GalleryViewModel(GalleryLister{error("No gallery permission")},{GalleryAccess.NONE},Dispatchers.Unconfined)
+        val albums=AlbumsViewModel(object:AlbumStore{
+            override fun load()=emptyList<Album>()
+            override fun save(albums:List<Album>)=Unit
+        },Dispatchers.Unconfined)
+        val memory=CameraArchiveReturnMemory()
+        var shownLibrary by mutableStateOf(true)
+        var resume by mutableStateOf<CameraArchiveBrowsePosition?>(null)
+        var sourceUri:Uri?=null
+        var roll=emptyList<BrowseFrame>()
+        val openedPositions=mutableListOf<CameraArchiveBrowsePosition>()
+        var resumeCount=0
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false,studioStyle=StudioStyle.MATERIAL){
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner,
+                    LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
+                    if(shownLibrary){
+                        LibraryDestination(library,albums,gallery,sharedIn=null,onSharedInTaken={},currentUri=sourceUri?.toString(),
+                            onBack={},onOpen={_,_->error("A selected archive roll must use the exact return route")},
+                            archiveResume=resume,onArchiveResumeTaken={resume=null;resumeCount++},
+                            onOpenArchiveRoll={uri,entries,position->
+                                val frozen=entries.map{it.browseFrame()}
+                                memory.record(uri.toString(),frozen,position)
+                                sourceUri=uri;roll=frozen;openedPositions+=position;shownLibrary=false
+                            })
+                    }else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+                        Button(onClick={resume=memory.take(sourceUri?.toString(),roll);shownLibrary=true}){
+                            Text("Return from editor harness")
+                        }
+                    }
+                }
+            }
+        }
+        val start=compose.onNodeWithTag("ar_library_start_archive")
+        start.performScrollTo().assertIsDisplayed().performClick()
+        val list=compose.onNodeWithTag("camera.archive.list")
+        val jpegFilter=hasTestTag("camera.archive.format.JPEG")
+        compose.waitUntil(10_000){runCatching{list.performScrollToNode(jpegFilter);true}.getOrDefault(false)}
+        compose.onNode(jpegFilter).assertIsDisplayed().performClick()
+        val originals=CameraOriginalArchive.list(app).originals
+        val target=originals.single{it.name==files[1].name}
+        val date=target.shutter.take(10).replace(':','-')
+        val query=hasTestTag("camera.archive.query")
+        list.performScrollToNode(query)
+        compose.onNode(query).performTextReplacement(date)
+        val tag=hasTestTag("camera.archive.original."+target.name)
+        val edit=hasText(app.getString(R.string.camera_proof_edit)) and hasAnyAncestor(tag)
+        list.performScrollToNode(tag)
+        list.performScrollToNode(edit)
+        val editNode=compose.onNode(edit)
+        editNode.assertIsDisplayed().assertHasClickAction().performClick()
+        compose.runOnIdle{
+            assertEquals(target.uri,sourceUri)
+            assertEquals(3,roll.size)
+            assertTrue(roll.none{it.raw||it.uri.endsWith(files.last().name)})
+            assertEquals(date,openedPositions.single().query)
+            assertEquals("JPEG",openedPositions.single().format)
+        }
+        // A newly shot photo while the editor is open shifts indices but
+        // cannot shift the stable archive anchor. Raw/other-date remain excluded.
+        val addition=SpCameraStorage.newCapture(app,1_740_000_180_000L)
+        val added=archiveJpegFixture(app,addition,ExifInterface.ORIENTATION_NORMAL)
+        compose.onNodeWithText("Return from editor harness").performClick()
+        compose.waitUntil(12_000){runCatching{compose.onNode(edit).assertIsDisplayed();true}.getOrDefault(false)}
+        // Do not scroll to find the previous target. Its actual restored
+        // position must expose the same touch action after asynchronous list.
+        compose.onNode(tag and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            app.getString(R.string.camera_archive_current_edit))).assertExists()
+        if(System.getenv("ARGENTROOM_ARCHIVE_RETURN_PROOFS")=="1"){
+            val image=compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+            File("build/reports/original-archive").also{it.mkdirs()}.resolve("archive-return-large.png").outputStream().use{
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        compose.onNode(edit).assertIsDisplayed().performClick()
+        compose.runOnIdle{
+            assertEquals(2,openedPositions.size)
+            val first=openedPositions[0];val next=openedPositions[1]
+            assertEquals(first.firstVisibleKey,next.firstVisibleKey)
+            assertTrue(kotlin.math.abs(first.scrollOffset-next.scrollOffset)<=2)
+            assertEquals(first.copy(scrollOffset=next.scrollOffset),next)
+            assertEquals(4,roll.size);assertTrue(roll.any{it.uri.endsWith(added.name)})
+        }
+        compose.onNodeWithText("Return from editor harness").performClick()
+        compose.waitUntil(12_000){runCatching{compose.onNode(edit).assertIsDisplayed();true}.getOrDefault(false)}
+        list.performScrollToNode(jpegFilter);compose.onNode(jpegFilter).assertIsSelected()
+        list.performScrollToNode(query);compose.onNode(query).assertTextContains(date)
+        list.performScrollToNode(hasText(app.getString(R.string.camera_archive_results,4,6)))
+        compose.onNodeWithText(app.getString(R.string.camera_archive_results,4,6)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.spcam_back)).assertIsDisplayed().performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.runOnIdle{assertEquals(2,resumeCount);assertTrue(requests.isEmpty())}
+        initialHashes.forEach{(file,hash)->assertEquals(hash,shaGeometry(file))}
+        assertEquals(shaGeometry(source),shaGeometry(negative))
     }
 }

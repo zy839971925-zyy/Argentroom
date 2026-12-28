@@ -219,7 +219,15 @@ internal fun AppRoot(
         ),
     )
     var cameraEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
+    // Session-only, never a persisted private archive search. The ordinary
+    // Library route is popped before opening the editor, so the root is
+    // the one place able to retain an explicit archive return context.
+    val archiveReturn=remember{com.argentroom.app.camera.CameraArchiveReturnMemory()}
+    var archiveResume by remember{mutableStateOf<com.argentroom.app.camera.CameraArchiveBrowsePosition?>(null)}
+    var archiveAdmissionIntent by remember{mutableStateOf<Intent?>(null)}
+    fun clearArchiveReturn(){archiveReturn.clear();archiveResume=null;archiveAdmissionIntent=null}
     fun openCameraFrame(uri: Uri, originals: List<Uri>,archiveFrames:List<BrowseFrame>?=null) {
+        clearArchiveReturn()
         val roll = if (uri in originals) originals else listOf(uri)
         fun frame(it:Uri)=BrowseFrame(it.toString(),com.argentroom.app.camera.SpCameraStorage.isDng(ctx,it))
         PhotoBrowse.frames=if(archiveFrames!=null)
@@ -451,6 +459,10 @@ internal fun AppRoot(
     // to the editor, which consumes the intent once it is the top entry.
     val pendingIncomingImage by incomingImageIntent
     LaunchedEffect(pendingIncomingImage, firstRun) {
+        // Only the actual internally emitted archive admission, not an
+        // externally supplied same-category intent, owns this return token.
+        if(pendingIncomingImage!=null&&pendingIncomingImage!==archiveAdmissionIntent)
+            clearArchiveReturn()
         if (firstRun) return@LaunchedEffect
         if (pendingIncomingImage != null && backStack.lastOrNull() != EditorRoute) {
             growIntoEditor = true
@@ -463,6 +475,7 @@ internal fun AppRoot(
     // owns the photo picker), so it is NOT cleared here.
     val pendingShortcut by launcherShortcut
     LaunchedEffect(pendingShortcut, showSetup, showGuide) {
+        if(pendingShortcut!=null)clearArchiveReturn()
         if ((showSetup || showGuide) && pendingShortcut == LauncherShortcut.OPEN_PHOTO) return@LaunchedEffect
         when (pendingShortcut) {
             LauncherShortcut.LIBRARY -> {
@@ -483,6 +496,7 @@ internal fun AppRoot(
     LaunchedEffect(pendingHomeLaunch, firstRun) {
         if (pendingHomeLaunch == handledHomeLaunch) return@LaunchedEffect
         handledHomeLaunch = pendingHomeLaunch
+        clearArchiveReturn()
         if (firstRun) return@LaunchedEffect
         galleryLaunch++
         val target = resolveHomeScreen(settingsUi.startScreen, hasCamera)
@@ -497,6 +511,7 @@ internal fun AppRoot(
     // Left set here; the Library clears it once it has started the import.
     val pendingShareBatch by incomingShareBatch
     LaunchedEffect(pendingShareBatch) {
+        if(pendingShareBatch!=null)clearArchiveReturn()
         if (pendingShareBatch == null || backStack.lastOrNull() == LibraryRoute) return@LaunchedEffect
         navigate {
             growIntoEditor = false
@@ -672,9 +687,15 @@ internal fun AppRoot(
                                 activeCategoryState = editorCategory,
                                 onOpenSettings = { push(SettingsRoute) },
                                 onOpenAbout = { push(AboutRoute) },
-                                onOpenLibrary = { cameraEditorUri = null; push(LibraryRoute) },
+                                onOpenLibrary = { uri->
+                                    val resume=archiveReturn.take(uri?.toString(),PhotoBrowse.frames)
+                                    archiveAdmissionIntent=null;cameraEditorUri=null;archiveResume=resume;push(LibraryRoute)
+                                },
                                 onLeavePhoto = { uri ->
                                     val returnToCamera = uri != null && uri.toString() == cameraEditorUri && hasCamera
+                                    archiveResume=if(returnToCamera){archiveReturn.clear();null}
+                                        else archiveReturn.take(uri?.toString(),PhotoBrowse.frames)
+                                    archiveAdmissionIntent=null
                                     cameraEditorUri = null
                                     push(LibraryRoute)
                                     if (returnToCamera) push(CameraRoute)
@@ -749,6 +770,20 @@ internal fun AppRoot(
                         viewModel(factory = ctx.appContainer.viewModelFactory)
                     val galleryVm: GalleryViewModel =
                         viewModel(factory = ctx.appContainer.viewModelFactory)
+                    fun openLibraryFrame(uri:Uri,frames:List<LibraryEntry>,
+                        position:com.argentroom.app.camera.CameraArchiveBrowsePosition?=null){
+                        clearArchiveReturn()
+                        val frozen=frames.map{it.browseFrame()}
+                        PhotoBrowse.frames=frozen
+                        val admission=Intent(Intent.ACTION_VIEW,uri).addCategory(FROM_LIBRARY_GRID)
+                        if(position!=null){
+                            archiveReturn.record(uri.toString(),frozen,position)
+                            archiveAdmissionIntent=admission
+                        }
+                        incomingImageIntent.value=admission
+                        growIntoEditor=true
+                        popToEditor()
+                    }
                     LibraryDestination(
                         vm = libraryVm,
                         albumsVm = albumsVm,
@@ -762,23 +797,11 @@ internal fun AppRoot(
                         onBack = { (ctx as? android.app.Activity)?.moveTaskToBack(true) },
                         onContinueEditing = activeRestoration.source.uri?.let { { growIntoEditor = true; popToEditor() } },
                         launchGeneration = galleryLaunch,
-                        onOpenCamera = if (hasCamera) ({ push(CameraRoute) }) else null,
+                        onOpenCamera = if (hasCamera) ({ clearArchiveReturn();push(CameraRoute) }) else null,
                         onOpenSettings = { push(SettingsRoute) },
-                        onOpen = { uri, frames ->
-                            // The frames on screen, in grid order (the folder after sort,
-                            // filter and search, or the open album), so a sideways swipe on
-                            // the photo in the editor steps to the next or previous frame the
-                            // user was looking at.
-                            PhotoBrowse.frames = frames.map {
-                                it.browseFrame()
-                            }
-                            // The same dispatch as a shared or picked file: the editor
-                            // consumes it once it is the top entry again. Popping (not
-                            // pushing) the editor keeps Back from reopening the Library.
-                            incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri).addCategory(FROM_LIBRARY_GRID)
-                            growIntoEditor = true
-                            popToEditor()
-                        },
+                        archiveResume=archiveResume,onArchiveResumeTaken={archiveResume=null},
+                        onOpen={uri,frames->openLibraryFrame(uri,frames)},
+                        onOpenArchiveRoll={uri,frames,position->openLibraryFrame(uri,frames,position)},
                     )
                 }
                 entry<CameraRoute> {

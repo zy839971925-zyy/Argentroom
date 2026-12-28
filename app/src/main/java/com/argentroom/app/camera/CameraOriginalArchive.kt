@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -158,7 +160,10 @@ internal object CameraOriginalArchive {
 
 @Composable
 internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (Uri) -> Unit,
-    onOpenRoll: ((Uri,List<CameraOriginalEntry>) -> Unit)? = null) {
+    onOpenRoll: ((Uri,List<CameraOriginalEntry>) -> Unit)? = null,
+    initialBrowse:CameraArchiveBrowsePosition?=null,
+    onOpenRollWithPosition:((Uri,List<CameraOriginalEntry>,CameraArchiveBrowsePosition)->Unit)?=null,
+) {
     var nightVault by rememberSaveable{mutableStateOf(false)}
     var recoveryOpen by rememberSaveable{mutableStateOf(false)}
     val recoveryFiles by CameraStagedRecoveryRuntime.catalog.entries.collectAsStateWithLifecycle()
@@ -183,9 +188,10 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
     val batchFinished=batchWork as? CameraProjectBatchWork.Finished
     val batchRestoring=batchWork as? CameraProjectBatchWork.Restoring
     val restoreFinished=batchWork as? CameraProjectBatchWork.RestoreFinished
-    var format by rememberSaveable { mutableStateOf("ALL") }
-    var query by rememberSaveable { mutableStateOf("") }
-    var showDetails by rememberSaveable { mutableStateOf(false) }
+    var format by rememberSaveable { mutableStateOf(initialBrowse?.format?.takeIf{it in setOf("ALL","RAW","JPEG")} ?: "ALL") }
+    // Search terms are session-only, including after restoration.
+    var query by remember { mutableStateOf(initialBrowse?.query?.take(120).orEmpty()) }
+    var showDetails by rememberSaveable { mutableStateOf(initialBrowse?.showDetails==true) }
     var copying by remember { mutableStateOf(false) }
     var projectBusy by remember { mutableStateOf(false) }
     val busy=copying||projectBusy||batchRunning!=null||batchRestoring!=null
@@ -288,6 +294,7 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
         revision++;format="ALL";query="";selected=arrayListOf();selecting=false
     }
     val archiveListState=androidx.compose.foundation.lazy.rememberLazyListState()
+    var restorePosition by remember{mutableStateOf(initialBrowse)}
     if(recoveryOpen){
         CameraStagingRecoveryDialog(onClose={recoveryOpen=false;revision++})
         return
@@ -335,9 +342,26 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
             Text(stringResource(R.string.camera_archive_title), style = SpDesign.panelTitle, color = SpStyle.primary)
             val known=archive
             val shown=remember(known,format,query){known?.let{filterCameraOriginals(it.originals,format,query)}.orEmpty()}
+            // Restore AFTER the real asynchronous archive listing exists. A
+            // LazyListState initialized to a large index before the loading
+            // header would be clamped to the wrong row.
+            LaunchedEffect(known,restorePosition){
+                val saved=restorePosition?:return@LaunchedEffect
+                if(known==null)return@LaunchedEffect
+                val keys=buildList{
+                    add("archive.header");add("archive.size")
+                    if(known.originals.isNotEmpty()){add("archive.format");add("archive.search")}
+                    if(shown.isEmpty())add("archive.empty")
+                    else addAll(shown.map{it.uri.toString()})
+                }
+                val (index,offset)=saved.restoredItem(keys)
+                androidx.compose.runtime.withFrameNanos{}
+                archiveListState.scrollToItem(index,offset)
+                restorePosition=null
+            }
             LazyColumn(Modifier.weight(1f,fill=false).fillMaxWidth().testTag("camera.archive.list"),
                 state=archiveListState,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                item {
+                item(key="archive.header") {
                     ArchiveAction(R.string.camera_project_import,!busy&&!awaiting,Modifier.fillMaxWidth()) {
                         runCatching { importProject.launch(arrayOf("*/*")) }.onFailure {
                             status=R.string.camera_project_import_failed
@@ -358,29 +382,29 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                         Text(stringResource(R.string.camera_project_scope),style=SpDesign.help,color=SpStyle.secondaryText)
                     }
                 }
-                if(known==null) item { Text(stringResource(R.string.editor_loading),style=SpDesign.label,color=SpStyle.secondaryText) }
+                if(known==null) item(key="archive.loading") { Text(stringResource(R.string.editor_loading),style=SpDesign.label,color=SpStyle.secondaryText) }
                 else {
-                    item {
+                    item(key="archive.size") {
                         Text(stringResource(R.string.camera_archive_size,known.originals.size,
                             android.text.format.Formatter.formatFileSize(app,known.bytes),
                             android.text.format.Formatter.formatFileSize(app,known.freeBytes)),
                             style=SpDesign.label,color=SpStyle.accent)
                     }
-                    if(known.originals.isNotEmpty()) item {
+                    if(known.originals.isNotEmpty()) item(key="archive.format") {
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             for((kind,label) in listOf("ALL" to R.string.camera_archive_all,"RAW" to R.string.camera_archive_raw,"JPEG" to R.string.camera_archive_jpeg)) {
-                                ArchiveAction(label,!busy&&!awaiting,Modifier.weight(1f),selected=kind==format) {
-                                    if(format!=kind){format=kind;selected=arrayListOf()}
+                                ArchiveAction(label,!busy&&!awaiting,Modifier.weight(1f).testTag("camera.archive.format."+kind),selected=kind==format) {
+                                    if(format!=kind){restorePosition=null;format=kind;selected=arrayListOf()}
                                 }
                             }
                         }
                     }
-                    if(known.originals.isNotEmpty())item{
-                        OutlinedTextField(query,{query=it.take(120);selected=arrayListOf()},singleLine=true,enabled=!busy&&!awaiting,
+                    if(known.originals.isNotEmpty())item(key="archive.search"){
+                        OutlinedTextField(query,{restorePosition=null;query=it.take(120);selected=arrayListOf()},singleLine=true,enabled=!busy&&!awaiting,
                             label={Text(stringResource(R.string.camera_archive_search),maxLines=1,overflow=TextOverflow.Ellipsis)},
                             placeholder={Text(stringResource(R.string.camera_archive_search_example),maxLines=1,overflow=TextOverflow.Ellipsis)},
                             modifier=Modifier.fillMaxWidth().testTag("camera.archive.query"),
-                            trailingIcon={if(query.isNotEmpty())SpChromeButton(stringResource(R.string.sp_clear_search),SpGlyph.CLOSE){query="";selected=arrayListOf()}})
+                            trailingIcon={if(query.isNotEmpty())SpChromeButton(stringResource(R.string.sp_clear_search),SpGlyph.CLOSE){restorePosition=null;query="";selected=arrayListOf()}})
                         Text(stringResource(R.string.camera_archive_results,shown.size,known.originals.size),
                             style=SpDesign.caption,color=SpStyle.secondaryText)
                         if(!selecting)ArchiveAction(R.string.camera_batch_enter_selection,!busy&&!awaiting&&shown.isNotEmpty(),
@@ -402,13 +426,17 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                             }
                         }
                     }
-                    if(shown.isEmpty()) item { Text(stringResource(if(known.originals.isEmpty())R.string.camera_archive_empty
+                    if(shown.isEmpty()) item(key="archive.empty") { Text(stringResource(if(known.originals.isEmpty())R.string.camera_archive_empty
                         else R.string.camera_archive_no_match),style=SpDesign.label,color=SpStyle.secondaryText) }
                     items(shown,key={it.uri.toString()}) { original ->
                         val chosen=original.uri.toString() in selectedSet
                         val enabled=!busy&&!awaiting&&(chosen||selected.size<CameraProjectBatchBackup.MAX_ITEMS)
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(SpStyle.well).then(if(selecting)Modifier.toggleable(value=chosen,
+                        val currentEdit=!selecting&&initialBrowse?.openedUri==original.uri.toString()
+                        val editLabel=if(currentEdit)stringResource(R.string.camera_archive_current_edit)else ""
+                        Column(Modifier.fillMaxWidth().testTag("camera.archive.original."+original.name)
+                            .clip(RoundedCornerShape(14.dp)).background(SpStyle.well)
+                            .then(if(currentEdit)Modifier.border(1.dp,SpStyle.accent,RoundedCornerShape(14.dp))
+                                .semantics{stateDescription=editLabel}else Modifier).then(if(selecting)Modifier.toggleable(value=chosen,
                                 enabled=enabled,role=Role.Checkbox,onValueChange={checked->
                                     val next=selected.toMutableList()
                                     if(checked&&next.size<CameraProjectBatchBackup.MAX_ITEMS)next.add(original.uri.toString())
@@ -424,7 +452,13 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                             Text(original.name,style=SpDesign.caption,color=SpStyle.secondaryText,maxLines=2,overflow=TextOverflow.Ellipsis)
                             if(!selecting)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 ArchiveAction(R.string.camera_proof_edit,!busy,Modifier.weight(1f)) {
-                                    if(onOpenRoll!=null) onOpenRoll(original.uri,shown) else onOpenInEditor(original.uri)
+                                    if(onOpenRollWithPosition!=null){
+                                        val first=archiveListState.layoutInfo.visibleItemsInfo.firstOrNull{
+                                            it.index==archiveListState.firstVisibleItemIndex
+                                        }?.key as? String
+                                        onOpenRollWithPosition(original.uri,shown,CameraArchiveBrowsePosition(
+                                            format,query,first,archiveListState.firstVisibleItemScrollOffset,original.uri.toString(),showDetails))
+                                    }else if(onOpenRoll!=null) onOpenRoll(original.uri,shown) else onOpenInEditor(original.uri)
                                 }
                                 ArchiveAction(R.string.camera_archive_copy,!busy&&!awaiting,Modifier.weight(1f)) {
                                     pendingCopy=original.uri.toString()

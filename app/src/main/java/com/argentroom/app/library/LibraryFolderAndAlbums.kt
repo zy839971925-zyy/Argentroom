@@ -142,6 +142,9 @@ internal fun LibraryFolderAndAlbums(
     albumOpen: Boolean = false,
     /** Export these frames, each with its own edit; the callback runs once it has started. */
     onExport: (frames: List<LibraryEntry>, onStarted: () -> Unit) -> Unit = { _, _ -> },
+    archiveResume:com.argentroom.app.camera.CameraArchiveBrowsePosition?=null,
+    onArchiveResumeTaken:()->Unit={},
+    onOpenArchiveRoll:((Uri,List<LibraryEntry>,com.argentroom.app.camera.CameraArchiveBrowsePosition)->Unit)?=null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
@@ -317,14 +320,23 @@ internal fun LibraryFolderAndAlbums(
         }
     }
     val running = paste is LibraryPasteState.Running
-    var originalArchive by rememberSaveable { mutableStateOf(false) }
+    // The parent consumes this once for an explicit same-archive return.
+    // Manual reopening and ordinary pickers have no old private query.
+    var archiveStart by remember{mutableStateOf(archiveResume)}
+    var originalArchive by rememberSaveable { mutableStateOf(archiveStart!=null) }
+    LaunchedEffect(Unit){if(archiveStart!=null)onArchiveResumeTaken()}
+    fun closeArchive(){originalArchive=false;archiveStart=null}
+    fun libraryFrames(entries:List<com.argentroom.app.camera.CameraOriginalEntry>)=entries.map { item ->
+        LibraryEntry(item.uri.toString(),item.name,
+            if(item.raw) "image/x-adobe-dng" else "image/jpeg",item.modifiedMs,item.bytes)
+    }
     if (originalArchive) com.argentroom.app.camera.CameraOriginalArchiveDialog(
-        onClose={originalArchive=false},onOpenInEditor={ uri -> originalArchive=false; onOpen(uri,emptyList()) },
-        onOpenRoll={uri,entries ->
-            originalArchive=false
-            onOpen(uri,entries.map { item -> LibraryEntry(item.uri.toString(),item.name,
-                if(item.raw) "image/x-adobe-dng" else "image/jpeg",item.modifiedMs,item.bytes) })
-        },
+        onClose=::closeArchive,onOpenInEditor={uri->closeArchive();onOpen(uri,emptyList())},
+        onOpenRoll={uri,entries->closeArchive();onOpen(uri,libraryFrames(entries))},
+        initialBrowse=archiveStart,
+        onOpenRollWithPosition=if(onOpenArchiveRoll!=null)({uri,entries,position->
+            closeArchive();onOpenArchiveRoll(uri,libraryFrames(entries),position)
+        })else null,
     )
     val add: @Composable () -> Unit = {
         if (!selecting && !gallerySelecting) {
@@ -340,7 +352,7 @@ internal fun LibraryFolderAndAlbums(
                 onChooseFolder = choose,
                 changingFolder = state.treeUri != null,
                 compact = true,
-                onOpenArchive = { originalArchive=true },
+                onOpenArchive = { archiveStart=null;originalArchive=true },
             )
         }
     }
@@ -492,7 +504,7 @@ internal fun LibraryFolderAndAlbums(
                                         scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
                                     },
                                     onSlideshow = onSlideshow,
-                                    onOpenArchive={originalArchive=true},
+                                    onOpenArchive={archiveStart=null;originalArchive=true},
                                     query = query,
                                     onQueryChange = vm::setQuery,
                                     currentUri = currentUri,

@@ -125,12 +125,12 @@ internal fun EditorScreen(
     activeCategoryState: MutableState<Category?>,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenLibrary: () -> Unit,
+    onOpenLibrary: (Uri?) -> Unit,
     onProfileGroups: (List<DropdownGroup>, List<DropdownGroup>) -> Unit,
     onOpenFilmCurves: (id: String, name: String) -> Unit,
     onOpenPrintCurves: (id: String, name: String) -> Unit,
     onSettingsAction: (SettingsAction) -> Unit,
-    onLeavePhoto: (android.net.Uri?) -> Unit = { onOpenLibrary() },
+    onLeavePhoto: (android.net.Uri?) -> Unit = onOpenLibrary,
 ) {
     val ctx = LocalContext.current.applicationContext
     // Editor-local UI waiters are cancelled when this destination leaves composition. Durable
@@ -935,7 +935,7 @@ internal fun EditorScreen(
         dispatchers = dispatchers,
         sourceMutationGate = sourceMutationGate,
         photoPicker = photoPicker,
-        onCloseLibraryPrint = onOpenLibrary,
+        onCloseLibraryPrint = { onOpenLibrary(sourceUri) },
         openUnlabelledPhotoPick = { uri, name ->
             adoptSource(uri, SourceKind.PHOTO, name, ctx.getString(R.string.editor_status_photo_selected))
         },
@@ -2014,7 +2014,7 @@ internal fun EditorScreen(
                         state, recipeKey, recipeReady, recipeAccess, defaultsJson,
                         rotation, sourceName, hasRecipe, recipeRepo,
                     )
-                    onOpenLibrary()
+                    onOpenLibrary(sourceUri)
                 },
                 onPhotoInfo = detailsUri?.let { { openPhotoInfo() } },
                 // The canvas tools that used to float on the photo (EditorPreviewRegion.kt).
