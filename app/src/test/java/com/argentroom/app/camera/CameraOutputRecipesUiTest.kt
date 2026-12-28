@@ -159,6 +159,50 @@ class CameraOutputRecipesUiTest {
         compose.runOnIdle{assertTrue(fresh);assertFalse(independent)}
     }
 
+    @Test fun pinnedTeleReadoutNeverPresentsItsLargeJpegCompanionAsRawPixels() {
+        val app=RuntimeEnvironment.getApplication()
+        val raw=com.argentroom.app.camera.maxraw.NormalRawLens("0","8",11f,
+            com.argentroom.app.camera.maxraw.RawSize(4080,3072),
+            com.argentroom.app.camera.maxraw.RawSize(4064,3056),90,6f,4f)
+        RuntimeEnvironment.setFontScale(2f)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
+                    CameraOutputDialog(null,CameraPixelLimit.MAX,48_000_000,
+                        boundResolution=android.util.Size(8000,6000),nativeReadout=raw,nativeReadoutForced=true,
+                        maxOffRoute=true,onDismiss={}){_,_->}
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_crop_pending)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_dimensions,4080,3072)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.camera_max_off_route)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("48 MP").assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.studio_bound_size,8000,6000)).assertDoesNotExist()
+        compose.onNodeWithText("12 MP").performScrollTo().assertIsDisplayed().performClick()
+        proof("camera-pinned-raw-readout-large")
+    }
+
+    @Test fun draftNativeModeShowsBeforeCropRatherThanTheCurrentOrdinaryEstimate() {
+        val app=RuntimeEnvironment.getApplication()
+        val raw=com.argentroom.app.camera.maxraw.NormalRawLens("0",null,6f,
+            com.argentroom.app.camera.maxraw.RawSize(4080,3072),
+            com.argentroom.app.camera.maxraw.RawSize(4064,3056),90,8f,6f)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CameraOutputDialog(null,CameraPixelLimit.MAX,24_000_000,
+                    nativeReadout=raw,onNativeRawModeChange={},onDismiss={}){_,_->}
+            }
+        }
+        val control=app.getString(R.string.camera_native_raw_title)
+        compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_crop_pending)).assertDoesNotExist()
+        compose.onNodeWithText(control).performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_crop_pending)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_dimensions,4080,3072)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(control).performScrollTo().performClick().assertIsOff()
+        compose.onNodeWithText(app.getString(R.string.camera_raw_candidate_crop_pending)).assertDoesNotExist()
+    }
+
     @Test fun nightRawIsAnExplicitMutuallyExclusiveDraftWithNoHiddenMaximumRequest(){
         val app=RuntimeEnvironment.getApplication()
         var open by mutableStateOf(true)

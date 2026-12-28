@@ -248,6 +248,7 @@ internal fun CompositionMenu(
     selectedLens: CameraHardwareLens? = null,
     onLens: (CameraHardwareLens?) -> Unit = {},
     onArchive: (() -> Unit)? = null,
+    frontJpegOnly: Boolean = false,
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
     val aids = grid != GridMode.OFF || level || monitor
@@ -261,6 +262,9 @@ internal fun CompositionMenu(
             CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation, quick) { open = true }
         }
         StudioDropdown(expanded = open && enabled, onDismissRequest = { open = false }) {
+            if(frontJpegOnly)Text(stringResource(R.string.camera_front_jpeg_only),style=SpDesign.help,
+                color=glassPalette().ink.copy(alpha=.74f),
+                modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp).widthIn(max=248.dp))
             if (raw != null) {
                 // Choosing the active setting must not rebuild the capture session
                 // (and potentially lose a manual focus or zoom).

@@ -33,6 +33,7 @@ class CameraSourceChoiceUiTest {
     @get:Rule(order = 1) val compose = createComposeRule()
     private val choices = mutableListOf<Boolean>()
     private var raw by mutableStateOf<Boolean?>(true)
+    private var front by mutableStateOf(false)
     private var quick by mutableStateOf(false)
     private var monitor by mutableStateOf(false)
     private var atUnity by mutableStateOf(true)
@@ -60,12 +61,12 @@ class CameraSourceChoiceUiTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 SpektraTheme(dark = true, dynamicColor = false) {
-                    CompositionMenu(grid, level, enabled, 0f, { grid = it }, { level = it }, raw, {
+                    CompositionMenu(grid, level, enabled, 0f, { grid = it }, { level = it }, if(front)null else raw, {
                         choices += it
                         raw = it
                         quick = false
                     }, atUnity, quick = quick, onQuick = { quick = !quick },
-                        monitor = monitor, onMonitor = { monitor = !monitor })
+                        monitor = monitor, onMonitor = { monitor = !monitor }, frontJpegOnly=front)
                 }
             }
         }
@@ -131,6 +132,21 @@ class CameraSourceChoiceUiTest {
             assertEquals(GridMode.GOLDEN, grid)
             assertTrue(choices.isEmpty())
         }
+    }
+
+    @Test fun frontJpegMenuDoesNotRewriteTheBackRawPreference() {
+        mount(1.8f)
+        gate().assert(hasStateDescription(label(R.string.spcam_prefer_raw)))
+        compose.runOnIdle { front=true }
+        gate().assertDoesNotExist()
+        compose.onNodeWithContentDescription(label(R.string.spcam_composition)).performClick()
+        text(R.string.camera_front_jpeg_only).performScrollTo().assertIsDisplayed()
+        text(R.string.spcam_prefer_raw).assertDoesNotExist()
+        text(R.string.camera_source_jpeg).assertDoesNotExist()
+        text(R.string.spcam_grid_golden).performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(raw==true&&choices.isEmpty());front=false }
+        gate().assert(hasStateDescription(label(R.string.spcam_prefer_raw))).performClick()
+        text(R.string.spcam_prefer_raw).assertIsSelected()
     }
 
     @Test

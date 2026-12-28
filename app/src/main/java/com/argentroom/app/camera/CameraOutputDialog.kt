@@ -72,11 +72,15 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     maxRawChoices: List<RawSize> = emptyList(),
     maxRawUnavailableReason: String? = null,
     maxRawMixedChoices: Set<RawSize> = emptySet(),
+    maxOffRoute: Boolean = false,
     selectedMaxRaw: RawSize? = null,
     rawCropFactor: Float = 1f,
     squareCapture: Boolean = false,
     onMaxRawChange: ((RawSize?) -> Unit)? = null,
     nativeRawMode:Boolean=false,
+    nativeReadout:com.argentroom.app.camera.maxraw.NormalRawLens?=null,
+    nativeReadoutForced:Boolean=false,
+    nativeReadoutEnabled:Boolean=true,
     onNativeRawModeChange:((Boolean)->Unit)?=null,
     freshRawMode:Boolean=false,
     onFreshRawModeChange:((Boolean)->Unit)?=null,
@@ -95,7 +99,13 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     val selectedReadout = if(nightDraft)null else maxReadoutDraft?.takeIf { it in maxRawChoices }
         ?: if(!sensorExplicit&&limit==CameraPixelLimit.MAX&&pixelLimit!=CameraPixelLimit.MAX)
             maxRawChoices.maxByOrNull{it.pixels} else null
-    val effectiveAvailable = selectedReadout?.let { cameraCropPixels(it.width,it.height,rawCropFactor,squareCapture) } ?: availablePixels
+    val chooseNative = selectedReadout == null && nativeReadoutEnabled &&
+        (nativeReadoutForced || nativeDraft || nightDraft)
+    val nativeOffer = if(chooseNative)cameraReadoutOffer(true,true,true,nativeReadout,false,
+        emptyList(),1f,null,squareCapture)else null
+    val effectiveAvailable = selectedReadout?.let { cameraCropPixels(it.width,it.height,rawCropFactor,squareCapture) }
+        ?: nativeOffer?.estimatedPrintPixels ?: availablePixels
+    val selectablePixels = nativeOffer?.limitChoicePixels ?: effectiveAvailable
     val reduce = LocalSpReduceMotion.current
     var naming by rememberSaveable { mutableStateOf(false) }
     var setupName by rememberSaveable { mutableStateOf("") }
@@ -111,7 +121,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = (availableHeight * .70f).coerceIn(140.dp, 540.dp)).imePadding().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CameraOutputReceipt(draft, limit, effectiveAvailable)
+                CameraOutputReceipt(draft, limit, effectiveAvailable,
+                    awaitingNativeCrop = nativeOffer?.nativeRawSource != null)
                 if (onSavedSetupsChange != null) {
                     Text(stringResource(R.string.camera_output_setups_title), style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.camera_output_setups_note), style = MaterialTheme.typography.bodySmall,
@@ -164,7 +175,13 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                 Text(stringResource(R.string.camera_output_pixels), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.camera_output_pixels_note), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                boundResolution?.let {
+                nativeOffer?.nativeRawSource?.let{
+                    Text(stringResource(R.string.camera_raw_candidate_dimensions,it.width,it.height),
+                        style=MaterialTheme.typography.labelLarge)
+                }
+                if(maxOffRoute)Text(stringResource(R.string.camera_max_off_route),
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                boundResolution?.takeUnless{chooseNative}?.let {
                     Text(stringResource(R.string.studio_bound_size, it.width, it.height),
                         style = MaterialTheme.typography.labelLarge)
                 }
@@ -211,7 +228,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (choice in (CameraPixelLimit.available(effectiveAvailable) + limit).distinct().sortedBy { it.ordinal }) {
+                    for (choice in (CameraPixelLimit.available(selectablePixels) + limit).distinct().sortedBy { it.ordinal }) {
                         FilterChip(selected = choice == limit, onClick = { limit = choice },
                             label = { Text(when (choice) {
                                 CameraPixelLimit.MP12 -> "12 MP"
@@ -322,7 +339,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
  * selected edge treatment; the independent estimate is a route upper bound.
  */
 @Composable
-private fun CameraOutputReceipt(draft: CameraOutputPreset, limit: CameraPixelLimit, reportedPixels: Long) {
+private fun CameraOutputReceipt(draft: CameraOutputPreset, limit: CameraPixelLimit, reportedPixels: Long,
+    awaitingNativeCrop:Boolean=false) {
     val colors = MaterialTheme.colorScheme
     val reduce = LocalSpReduceMotion.current
     val edge by animateFloatAsState(if (draft.filmEdge) 1f else 0f,
@@ -393,7 +411,8 @@ private fun CameraOutputReceipt(draft: CameraOutputPreset, limit: CameraPixelLim
                         style = MaterialTheme.typography.titleSmall)
                     AnimatedContent(formatted, transitionSpec = spSwapTransition(reduce), label = "capturePixelCeiling") { value ->
                         Text(if (value != null) stringResource(R.string.camera_output_reported_ceiling, value)
-                            else stringResource(R.string.camera_output_ceiling_unknown),
+                            else stringResource(if(awaitingNativeCrop)R.string.camera_raw_candidate_crop_pending
+                                else R.string.camera_output_ceiling_unknown),
                             style = MaterialTheme.typography.bodyMedium, color = colors.primary)
                     }
                     if (draft.filmEdge && frameName != null) {

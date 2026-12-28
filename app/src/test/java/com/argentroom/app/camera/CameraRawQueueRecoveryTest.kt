@@ -131,6 +131,20 @@ class CameraRawQueueRecoveryTest {
             assertTrue(cameraQueuedSourceAllowed(useDng,strict.copy(shutterEvidence=null),false,staged))
         }
     }
+    @Test fun frontJpegIntentRemainsNonRawAcrossActualShutterReceiptWhileBackRawStaysStrict() {
+        val front=snapshot(requestedRaw=cameraRawRequested(true,true,false)).let { base ->
+            base.copy(shutterEvidence=base.shutterEvidence!!.copy(plan=CapturePlanRoute.FRONT))
+        }
+        val restored=checkNotNull(CameraShotSettings.decode(front.encode()))
+        assertEquals(CapturePlanRoute.FRONT,restored.shutterEvidence!!.plan)
+        assertFalse(restored.shutterEvidence!!.requestedRaw)
+        assertFalse(restored.requiresRawOriginal())
+        assertTrue(cameraQueuedSourceAllowed(false,restored,false,false))
+        val back=snapshot(requestedRaw=cameraRawRequested(false,true,false))
+        val backRestored=checkNotNull(CameraShotSettings.decode(back.encode()))
+        assertTrue(backRestored.requiresRawOriginal())
+        assertFalse(cameraQueuedSourceAllowed(false,backRestored,false,false))
+    }
     @Test fun newShutterIntentCannotDisappearThroughMalformedOrAbsentOptionalJson(){
         fun mutate(file:File,change:(java.util.Properties)->Unit){
             val properties=java.util.Properties().apply{file.inputStream().use{load(it)}}

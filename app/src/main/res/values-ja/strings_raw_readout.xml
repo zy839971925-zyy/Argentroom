@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_raw_candidate_pre_crop">クロップ前の候補 %1$.1f MP</string>
+    <string name="camera_print_candidate_pixels">推定 ≤%1$.1f MP</string>
+    <string name="camera_raw_candidate_dimensions">ネイティブ RAW 候補ストリーム · %1$d × %2$d（クロップ前）</string>
+    <string name="camera_raw_candidate_crop_pending">実際の写真サイズは RAW クロップ確認後に決定</string>
+    <string name="camera_max_off_route">メインセンサーの最大読み出しは、オートまたは直接選択したメインカメラでメインレンズが確認された場合のみ利用できます。現在のレンズのモードではありません。</string>
+    <string name="camera_front_jpeg_only">フロントカメラは JPEG を使用します。背面カメラの RAW 設定は保持されます。</string>
+</resources>
