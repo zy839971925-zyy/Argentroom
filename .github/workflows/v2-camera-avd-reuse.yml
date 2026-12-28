@@ -1,0 +1,65 @@
+name: V2 actual Android virtual camera with archived APK
+on:
+  push:
+    branches: ['research/v2-camera-avd-reuse']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v2-camera-avd-reuse-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  actual-avd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Recover the exact already compiled test-only APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52409484015
+          name: disposable-x86_64-avd-apk-593798c778e384cd945759169b69bd78346313fb
+          path: apk/
+          digest-mismatch: error
+      - name: Verify exact original test APK and prepare runner
+        run: |
+          set -euo pipefail
+          echo 'b9149d8ca9d3e4d4977ec26cb3fc5bd2972083f9258060190cdf2759d43ab6e1  apk/app-debug.apk' | sha256sum -c
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          adb start-server
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-before.txt
+      - name: Actual virtual shutter, no Gradle or product rebuild
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 3072 -camera-back emulated -camera-front emulated
+          script: bash tools/research/run_archived_camera_smoke.sh
+      - name: Record hosted runner OOM evidence
+        if: always()
+        run: |
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-after.txt
+          sudo dmesg | grep -Ei 'out of memory|oom-kill|killed process' > avd-evidence/host-kernel-oom.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: actual-virtual-camera-reused-593798c778e384cd945759169b69bd78346313fb
+          path: avd-evidence/
+          if-no-files-found: warn
+          retention-days: 14

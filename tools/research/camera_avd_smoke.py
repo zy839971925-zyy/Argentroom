@@ -29,6 +29,7 @@ class Smoke:
         self.out.mkdir(parents=True, exist_ok=True)
         self.results = []
         self.cleared_launcher_anr = False
+        self.confirmed_immersive_tutorial = False
 
     def adb(self, *args, check=True, timeout=35):
         p = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True,
@@ -84,6 +85,21 @@ class Smoke:
                     self.shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
                     self.shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
                     raise RuntimeError("unrelated Pixel Launcher ANR dismissed on disposable AVD")
+        # A clean Android install displays its own immersive-mode tutorial
+        # when the app enters the real full-screen camera. Acknowledge only
+        # this known system tutorial; never consume an application dialog.
+        if not self.confirmed_immersive_tutorial:
+            title=next((n for n in root.iter("node") if n.get("package")=="android" and
+                n.get("resource-id")=="android:id/immersive_cling_title" and
+                n.get("text")=="Viewing full screen"),None)
+            ok=next((n for n in root.iter("node") if n.get("package")=="android" and
+                n.get("resource-id")=="android:id/ok" and n.get("text")=="Got it"),None)
+            if title is not None and ok is not None and self.bounds(ok):
+                self.out.joinpath("android-immersive-tutorial.xml").write_bytes(xml)
+                self.confirmed_immersive_tutorial=True
+                x1,y1,x2,y2=self.bounds(ok)
+                self.shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                raise RuntimeError("acknowledged actual Android immersive tutorial on disposable AVD")
         return root
 
     @staticmethod
