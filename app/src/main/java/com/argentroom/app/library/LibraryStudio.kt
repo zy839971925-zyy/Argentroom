@@ -222,6 +222,7 @@ internal fun LibraryStudioScaffold(
  * On short windows, lose the illustration before compromising a button or its copy. Scroll is
  * deliberately outside the minimum height, so a large type size can grow beyond the viewport.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StudioStart(
     onPickPhoto: () -> Unit,
@@ -230,6 +231,7 @@ internal fun StudioStart(
     onSecondaryAction: () -> Unit,
     @androidx.annotation.StringRes title: Int,
     @androidx.annotation.StringRes body: Int,
+    onOpenArchive:(()->Unit)?=null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Reserve space outside the scroller. The FAB must never sit over the only way
@@ -285,8 +287,26 @@ internal fun StudioStart(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onSecondaryAction, modifier = Modifier.heightIn(min = SpDesign.hitSize)) {
-                Text(secondaryAction, textAlign = TextAlign.Center)
+            if(onOpenArchive==null){
+                TextButton(onClick=onSecondaryAction,modifier=Modifier.heightIn(min=SpDesign.hitSize)){
+                    Text(secondaryAction,textAlign=TextAlign.Center)
+                }
+            }else{
+                // The private camera roll never depends on gallery permission.
+                // Native wraps preserve separate targets with long labels or
+                // 2x type, while the usual portrait uses one quiet action row.
+                FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterHorizontally),
+                    maxItemsInEachRow=2){
+                    TextButton(onClick=onSecondaryAction,modifier=Modifier.heightIn(min=SpDesign.hitSize)){
+                        Text(secondaryAction,textAlign=TextAlign.Center)
+                    }
+                    TextButton(onClick=onOpenArchive,modifier=Modifier.heightIn(min=SpDesign.hitSize)
+                        .spControlId("ar_library_start_archive")){
+                        Icon(SpectraIcons.StageFilm,contentDescription=null,modifier=Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.camera_archive_title),textAlign=TextAlign.Center)
+                    }
+                }
             }
         }
     }

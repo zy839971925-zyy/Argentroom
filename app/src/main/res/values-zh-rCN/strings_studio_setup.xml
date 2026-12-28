@@ -31,7 +31,7 @@
     <string name="studio_camera_private_action">仅保存到应用内</string>
     <string name="studio_camera_saved_private">仅保存到应用内。点缩略图即可编辑。</string>
     <string name="studio_camera_recipe_failed">原片已保留在应用内，配方未能保存。点缩略图即可编辑。</string>
-    <string name="studio_camera_original_failed">原片未能安全入库。重启后请到「原片档案 → 恢复未入库文件」查看是否有已写入的文件。</string>
+    <string name="studio_camera_original_failed">原片未能安全入库。重启后请到「原片库 → 恢复未入库文件」查看是否有已写入的文件。</string>
     <string name="library_sources_add">添加照片</string>
     <string name="library_sources_one">打开一张编辑</string>
     <string name="library_sources_many">批量添加到「%1$s」</string>

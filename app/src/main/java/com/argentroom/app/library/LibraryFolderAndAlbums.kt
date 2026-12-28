@@ -492,6 +492,7 @@ internal fun LibraryFolderAndAlbums(
                                         scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
                                     },
                                     onSlideshow = onSlideshow,
+                                    onOpenArchive={originalArchive=true},
                                     query = query,
                                     onQueryChange = vm::setQuery,
                                     currentUri = currentUri,

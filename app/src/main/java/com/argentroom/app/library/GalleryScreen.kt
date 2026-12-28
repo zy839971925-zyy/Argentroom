@@ -57,6 +57,7 @@ internal fun GalleryTab(
     onPickFile: () -> Unit,
     onAccessUnavailable: () -> Unit,
     onSlideshow: (List<LibraryEntry>) -> Unit,
+    onOpenArchive: () -> Unit,
     onOpen: (uri: Uri, frames: List<LibraryEntry>) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -92,6 +93,7 @@ internal fun GalleryTab(
         state.access == GalleryAccess.NONE -> StudioStart(
             onPickPhoto = onPickPhoto,
             onPickFile = onPickFile,
+            onOpenArchive=onOpenArchive,
             secondaryAction = stringResource(
                 if (refused) R.string.studio_gallery_settings else R.string.studio_gallery_request,
             ),
@@ -101,6 +103,7 @@ internal fun GalleryTab(
         )
         state.failed -> StudioStart(
             onPickPhoto = onPickPhoto, onPickFile = onPickFile,
+            onOpenArchive=onOpenArchive,
             secondaryAction = stringResource(R.string.library_refresh), onSecondaryAction = vm::refresh,
             title = R.string.gallery_failed_title, body = R.string.gallery_failed_body,
         )
@@ -117,6 +120,7 @@ internal fun GalleryTab(
             val partial = state.access == GalleryAccess.PARTIAL
             StudioStart(
                 onPickPhoto = onPickPhoto, onPickFile = onPickFile,
+                onOpenArchive=onOpenArchive,
                 secondaryAction = stringResource(
                     if (partial) R.string.gallery_partial_change else R.string.library_refresh,
                 ),

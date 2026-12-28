@@ -335,6 +335,51 @@ class LibraryStudioUiTest {
         }
     }
 
+    @Test
+    @Config(qualifiers="zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun privateOriginalArchiveIsDirectWithoutGalleryPermissionAtLargeType(){
+        start(StudioStyle.MATERIAL,fontScale=2f,dark=true)
+        verifyDirectOriginalArchive("gallery-direct-originals-large.png")
+    }
+
+    @Test
+    @Config(qualifiers="zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun emptyPartialGalleryHasDirectOriginalArchiveAndKeepsRequestedScope(){
+        start(StudioStyle.MATERIAL,fontScale=1f,access=GalleryAccess.PARTIAL,
+            galleryLister=GalleryLister{GalleryListing(emptyList(),emptyMap())})
+        compose.onNodeWithText(app.getString(R.string.gallery_partial_empty)).assertIsDisplayed()
+        verifyDirectOriginalArchive("gallery-direct-originals-partial.png")
+    }
+
+    private fun verifyDirectOriginalArchive(proofName:String){
+        val action=compose.onNodeWithTag("ar_library_start_archive")
+        action.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertHasClickAction()
+        val dock=compose.onNodeWithTag("ar_library_bottom_dock",useUnmergedTree=true)
+        assertFalse(action.fetchSemanticsNode().touchBoundsInRoot.overlaps(dock.fetchSemanticsNode().boundsInRoot))
+        if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1"){
+            val file=File("build/reports/desk-proofs",proofName)
+            file.parentFile!!.mkdirs()
+            val image=compose.onRoot().captureToImage().asAndroidBitmap()
+            file.outputStream().use{check(image.compress(Bitmap.CompressFormat.PNG,100,it))}
+        }
+        action.performClick()
+        val list=compose.onNodeWithTag("camera.archive.list")
+        list.assertExists()
+        list.performScrollToNode(hasTestTag("camera.archive.recovery"))
+        compose.onNodeWithTag("camera.archive.recovery").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("camera.recovery.list").assertExists()
+        compose.onNodeWithText(app.getString(R.string.spcam_back)).assertIsDisplayed().performClick()
+        list.assertExists()
+        compose.onNodeWithText(app.getString(R.string.spcam_back)).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("ar_library_tab_gallery").assertIsSelected()
+        compose.runOnIdle{
+            assertTrue(requests.isEmpty());assertTrue(opened.isEmpty())
+            assertEquals(0,cameraOpens)
+        }
+    }
+
     @Test fun decliningBrowseStillLeavesAPicker() {
         start(StudioStyle.MATERIAL)
         press(R.string.studio_gallery_request)

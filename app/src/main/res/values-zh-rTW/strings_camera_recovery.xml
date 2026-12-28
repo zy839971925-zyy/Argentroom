@@ -10,6 +10,6 @@
     <string name="camera_recovery_copy">複製未驗證檔案</string>
     <string name="camera_recovery_copying">正在驗證複製內容…</string>
     <string name="camera_recovery_copy_verified">已複製，SHA-256 一致。該檔案仍未驗證為可用照片。</string>
-    <string name="studio_camera_original_failed">原片未能安全入庫。重新啟動後請到「原片檔案 → 復原未入庫檔案」查看是否有已寫入的檔案。</string>
+    <string name="studio_camera_original_failed">原片未能安全入庫。重新啟動後請到「原片庫 → 復原未入庫檔案」查看是否有已寫入的檔案。</string>
     <string name="camera_recovery_cancelled">已取消複製。私有檔案未改動，所選目標可能不完整。</string>
 </resources>
