@@ -75,7 +75,7 @@ The [material catalogue](app/src/main/assets/silverphase/stock_catalog.json) lis
 
 ## Inside the darkroom
 
-**1.4.9**　Restore genuine DNG capture when Android records the focal-length metadata in the primary TIFF directory; never silently publish JPEG after an explicit RAW request. Highest output attempts a compatible public native maximum RAW readout and reports actual dimensions. Portable original + recipe projects, batch verified backup/restore, genuine original contacts and capture receipts; sharper deep-crop comparisons, source-domain gray-point WB and exact ARM64 JPEG ingress. Historical recipes, physical film assets and default as-shot RAW calibration stay intact. Native multi-platform sources remain previews; the official downloadable install package is Android ARM64 only. See the [release notes](docs/releases/v1.4.9.md).
+**2.0.0**　A major camera-to-darkroom upgrade: truthful physical RAW capture and source recovery, direct same-shutter original editing, portable projects and batch backups, matrix/point development metering, refined native interactions, and lossless row-based TIFF output. Experimental RAW and night capture remain opt-in; real device availability varies. The official package is Android ARM64 only; Apple and OpenHarmony remain separate previews. See the [release notes](docs/releases/v2.0.0.md).
 
 **Shoot now, develop later.** Tap to meter in the camera. Development starts after the shutter. When the gallery recognises a camera print, reopen the retained source and try a different treatment.
 

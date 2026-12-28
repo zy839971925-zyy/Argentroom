@@ -822,7 +822,7 @@
   swipe($('.phone'), dir => showStep(step + dir));
   showStep(0);
 
-  // The published APK remains available if GitHub is offline or rate-limits the request.
+  // The Latest release page is the valid fallback during publication or API rate limits.
   // Follow only the repository's stable release and exact release asset naming scheme.
   const apk = $('#apk');
   async function updateDownload() {
@@ -838,13 +838,14 @@
       const tag = release.tag_name;
       if (release.draft || release.prerelease || !/^v\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(tag)) return;
       const rank = v => v.slice(1).split('.').reduce((total,n) => total * 10000 + Number(n),0);
-      if (rank(tag) <= rank($('span',apk).textContent)) return;
+      const current = $('span',apk).textContent.trim();
+      if (/^v\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(current) && rank(tag) <= rank(current)) return;
       const filename = 'Argentroom-' + tag + '.apk';
       const url = 'https://github.com/' + repo + '/releases/download/' + tag + '/' + filename;
       if (!release.assets.some(a => a.name === filename && a.browser_download_url === url && a.state === 'uploaded')) return;
       apk.href = url;
       $('span',apk).textContent = tag;
-    } catch { /* Keep the pinned build and the link to Releases. */ }
+    } catch { /* Keep the link to the official Latest release page. */ }
     finally { clearTimeout(timeout); }
   }
   if (location.protocol === 'https:' && location.hostname === 'zy839971925-zyy.github.io') {

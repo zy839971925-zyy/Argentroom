@@ -1,5 +1,14 @@
 # Changelog
 
+## Argentroom v2.0.0 (versionCode 49)
+
+- Rework truthful physical RAW capture, shutter identity, durable originals, same-shot direct editing and comparison. Experimental native/raw burst remains explicitly opt-in.
+- Portable source-and-recipe projects and verified batch restore; private original archive filtering and continuity.
+- Matrix/point development metering, original gray reference, input color and supported JPEG gainmap handling; preserve physical film data and ordinary source defaults.
+- Contributor motion refinements, localized safety controls, device-limited Vulkan and thread scheduling, and lossless row-based uncompressed TIFF16/32f.
+- Android ARM64 official package; native Apple and OpenHarmony previews retain their separate build/signing limits.
+- [Release notes / 中文说明](docs/releases/v2.0.0.md).
+
 ## Argentroom v1.4.9 (versionCode 48)
 
 - Restore genuine DNG selection when Android writes focal metadata in the primary TIFF directory. Keep actual contradictory framing checks; never publish a JPEG on an explicitly requested RAW shutter.
