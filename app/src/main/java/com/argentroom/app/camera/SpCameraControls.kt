@@ -500,14 +500,8 @@ internal fun LatestShot(
         shot != null -> stringResource(shot.reviewStatus())
         else -> null
     }
-    // Short tap is the gallery/readonly-preview action. Contact review
-    // (with an explicit original-edit button) is a separate long press.
     val inspectLabel = if (onInspect != null) stringResource(R.string.camera_drive_inspect) else null
-    val tapLabel = when {
-        shot?.resultUri != null || archive -> stringResource(R.string.camera_gallery_open)
-        shot != null -> stringResource(R.string.camera_gallery_review)
-        else -> null
-    }
+    val tapLabel = if(shot!=null||archive)stringResource(R.string.camera_latest_edit_original)else null
     Box(
         modifier
             .size(56.dp)

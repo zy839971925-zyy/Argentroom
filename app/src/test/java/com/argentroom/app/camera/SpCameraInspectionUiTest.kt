@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -334,10 +335,25 @@ class SpCameraInspectionUiTest {
             frame = frame.copy(phase = SpShotPhase.DONE, resultUri = Uri.parse("content://media/external/images/media/55"))
         }
         compose.runOnIdle { assertEquals(2, taps) }
+        val actions=button.fetchSemanticsNode().config
+        assertEquals(app.getString(R.string.camera_latest_edit_original),actions[SemanticsActions.OnClick].label)
+        assertEquals(app.getString(R.string.camera_drive_inspect),actions[SemanticsActions.OnLongClick].label)
         button.performClick()
         compose.runOnIdle { assertEquals(1, inspections); assertEquals(3, taps) }
         button.performTouchInput { longClick() }
         compose.runOnIdle { assertEquals(2, inspections); assertEquals(3, taps) }
+    }
+
+    @Test fun postCaptureHintExplainsDirectEditorAndComparisonAtLargeType() {
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                CompositionLocalProvider(LocalSpReduceMotion provides true,LocalDensity provides Density(1f,2f)) {
+                    CameraStatus(SpDriveState(),0,null,null,null,0f,false,false,null,null,reviewHint=true)
+                }
+            }
+        }
+        val app=org.robolectric.RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(app.getString(R.string.camera_drive_inspect_hint)).assertIsDisplayed()
     }
 
     @Test fun reviewingOneShotDoesNotHideFailureOfAnOlderShotOrTemporaryRecovery() {

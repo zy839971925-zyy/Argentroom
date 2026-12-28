@@ -130,4 +130,33 @@ class CameraOutputRecipesUiTest {
         compose.runOnIdle{assertTrue(native);assertEquals(listOf(true),applied)}
     }
 
+    @Test fun freshCameraXAndIndependentNativeModesAreExplicitMutuallyExclusiveDrafts() {
+        val app=RuntimeEnvironment.getApplication()
+        var open by mutableStateOf(true)
+        var independent by mutableStateOf(false)
+        var fresh by mutableStateOf(false)
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false){
+                if(open)CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,
+                    nativeRawMode=independent,onNativeRawModeChange={independent=it},
+                    freshRawMode=fresh,onFreshRawModeChange={fresh=it},
+                    onDismiss={open=false}){_,_->open=false}
+            }
+        }
+        val nativeLabel=app.getString(R.string.camera_native_raw_title)
+        val freshLabel=app.getString(R.string.camera_fresh_raw_title)
+        compose.onNodeWithText(freshLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(nativeLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(freshLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(nativeLabel).performScrollTo().assertIsOff()
+        compose.runOnIdle{assertFalse(independent);assertFalse(fresh)}
+        compose.onNodeWithText(app.getString(R.string.editor_cancel)).performClick()
+        compose.runOnIdle{assertFalse(independent);assertFalse(fresh);open=true}
+        compose.onNodeWithText(freshLabel).performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithText(app.getString(R.string.camera_fresh_raw_note)).performScrollTo().assertIsDisplayed()
+        proof("camera-fresh-raw-opt-in")
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle{assertTrue(fresh);assertFalse(independent)}
+    }
+
 }

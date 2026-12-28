@@ -42,6 +42,7 @@ internal fun CapturePlanRoute.label():Int=when(this){
     CapturePlanRoute.UNITY->R.string.capture_evidence_unity
     CapturePlanRoute.MAX_NATIVE->R.string.capture_evidence_max_route
     CapturePlanRoute.NATIVE_RAW->R.string.capture_evidence_native_route
+    CapturePlanRoute.FRESH_CAMERA_X->R.string.capture_evidence_fresh_raw_route
 }
 internal fun CaptureFallback.label():Int?=when(this){
     CaptureFallback.NONE->null

@@ -40,6 +40,8 @@
     <string name="camera_drive_zoom_roll">Zoom · tap a mark or slide to adjust</string>
     <string name="camera_drive_camera_thumb">Camera preview</string>
     <string name="camera_drive_print_thumb">Print preview</string>
-    <string name="camera_drive_inspect">Preview latest shot</string>
-    <string name="camera_drive_inspect_hint">Tap thumbnail to review</string>
+    <string name="camera_drive_inspect">Compare original and print</string>
+    <string name="camera_drive_inspect_hint">Tap to edit · hold to compare</string>
+    <string name="camera_latest_edit_original">Edit this original</string>
+    <string name="camera_latest_edit_waiting">Waiting for this original to be archived before opening the editor…</string>
 </resources>

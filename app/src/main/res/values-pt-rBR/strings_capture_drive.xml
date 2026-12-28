@@ -40,6 +40,8 @@
     <string name="camera_drive_zoom_roll">Zoom · toque em uma marca ou deslize</string>
     <string name="camera_drive_camera_thumb">Captura</string>
     <string name="camera_drive_print_thumb">Revelação</string>
-    <string name="camera_drive_inspect">Ver última foto</string>
-    <string name="camera_drive_inspect_hint">Toque na miniatura para ver</string>
+    <string name="camera_drive_inspect">Comparar original e foto revelada</string>
+    <string name="camera_drive_inspect_hint">Toque para editar · segure para comparar</string>
+    <string name="camera_latest_edit_original">Editar este original</string>
+    <string name="camera_latest_edit_waiting">Aguardando o arquivamento seguro deste original…</string>
 </resources>

@@ -40,6 +40,8 @@
     <string name="camera_drive_zoom_roll">Zoom · antippen oder ziehen</string>
     <string name="camera_drive_camera_thumb">Aufnahme</string>
     <string name="camera_drive_print_thumb">Abzug</string>
-    <string name="camera_drive_inspect">Letztes Foto ansehen</string>
-    <string name="camera_drive_inspect_hint">Für Vorschau auf Miniatur tippen</string>
+    <string name="camera_drive_inspect">Original und Abzug vergleichen</string>
+    <string name="camera_drive_inspect_hint">Tippen: bearbeiten · halten: vergleichen</string>
+    <string name="camera_latest_edit_original">Dieses Original bearbeiten</string>
+    <string name="camera_latest_edit_waiting">Warten, bis dieses Original sicher archiviert ist…</string>
 </resources>

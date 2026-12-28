@@ -60,6 +60,9 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
     private val maxRawStaging = MaxRawStaging(dng)
 
     fun hasMaximumRawStaging(): Boolean = maxRawStaging.exists()
+    fun hasFreshPairStaging(): Boolean = android.os.Build.VERSION.SDK_INT >= 26 &&
+        com.argentroom.app.camera.freshraw.FreshPairRecovery.hasStage(this)
+
 
     /** A receipt proves the exact completed writer, but the shutter admission
      * is still required and never authorizes gallery publication by itself. */
@@ -85,7 +88,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
     }
 
     fun alreadyExists(): Boolean =
-        staged.any(File::exists) || hasMaximumRawStaging() || shutter.exists() || original(true).exists() || original(false).exists()
+        staged.any(File::exists) || hasMaximumRawStaging() || hasFreshPairStaging() || shutter.exists() || original(true).exists() || original(false).exists()
 
     /** A private admission record, never a publication queue. It survives an
      * interruption before CameraX's saved callbacks or a failed develop.
@@ -103,7 +106,7 @@ internal class SpCameraCaptureFiles(private val directory: File, private val ste
     fun readShutter(): Request? = read(shutter)
 
     fun discardUncapturedShutter() {
-        if (!jpeg.exists() && !dng.exists() && !hasMaximumRawStaging() &&
+        if (!jpeg.exists() && !dng.exists() && !hasMaximumRawStaging() && !hasFreshPairStaging() &&
             !original(false).exists() && !original(true).exists()) shutter.delete()
     }
 

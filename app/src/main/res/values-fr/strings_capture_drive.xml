@@ -40,6 +40,8 @@
     <string name="camera_drive_zoom_roll">Zoom · toucher un repère ou faire glisser</string>
     <string name="camera_drive_camera_thumb">Prise de vue</string>
     <string name="camera_drive_print_thumb">Tirage</string>
-    <string name="camera_drive_inspect">Voir la dernière photo</string>
-    <string name="camera_drive_inspect_hint">Touchez la vignette pour voir la photo</string>
+    <string name="camera_drive_inspect">Comparer original et tirage</string>
+    <string name="camera_drive_inspect_hint">Toucher : modifier · maintenir : comparer</string>
+    <string name="camera_latest_edit_original">Modifier cet original</string>
+    <string name="camera_latest_edit_waiting">En attente de l’archivage de cet original…</string>
 </resources>

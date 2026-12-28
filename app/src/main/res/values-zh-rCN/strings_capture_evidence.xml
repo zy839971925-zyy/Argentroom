@@ -72,4 +72,5 @@
     <string name="capture_evidence_meter_point">正立原图中的点（距左 / 距上）</string>
     <string name="capture_evidence_film_ev">手动底片曝光补偿</string>
     <string name="capture_evidence_meter_disclosure">相机硬件 AE 是独立的。这里只显示已记录的场景线性测光 EV，未记录不代表零。底片曝光补偿不一定等于最终成片亮度变化。</string>
+    <string name="capture_evidence_fresh_raw_route">同帧 CameraX RAW 请求</string>
 </resources>

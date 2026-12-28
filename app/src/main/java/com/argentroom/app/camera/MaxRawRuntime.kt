@@ -109,6 +109,7 @@ internal object MaxRawRuntime {
         val frozen = recipe.copy(shotSettings = snapshot.forShutter(kotlin.random.Random.nextInt(1,1_000_000)),
             checkRawMeter = false)
         val owner = Flight()
+        val reviewToken=CameraReviewAttempts.arm()
         current = owner
         mutableReceipt.value = null
         mutableNormalActive.value = mode is NativeRawMode.Normal
@@ -174,6 +175,7 @@ internal object MaxRawRuntime {
                     }
                 }
                 target = capture
+                CameraReviewAttempts.bind(reviewToken,capture.dng.name)
                 if (owner.cancelled.get()) return@launch
                 val result = suspendCancellableCoroutine<MaxRawCapture.Outcome?> { continuation ->
                     owner.handle = MaxRawCapture.start(manager, MaxRawCapture.Request(
@@ -199,13 +201,13 @@ internal object MaxRawRuntime {
                     if (!nativeExposureAllowsDevelop(exposureIntent,result.receipt?.sensorExposure,result.reason)) {
                         // Only a private shutter admission exists at this point;
                         // do not enqueue a public develop, even after a crash.
-                        withContext(ProcessDispatchers.io) { capture.retainDngOnly() }
+                        withContext(ProcessDispatchers.io) { val kept=capture.retainDngOnly();CameraReviewAttempts.retain(reviewToken,SpCameraStorage.uriFor(app,kept)) }
                         notices.value = ++noticeSequence to "exposure_unconfirmed_retained"
                         return@launch
                     }
                     if (mode is NativeRawMode.Normal && owner.cancelled.get()) {
                         // The writer won the race. Keep the exact source privately.
-                        withContext(ProcessDispatchers.io) { capture.retainDngOnly() }
+                        withContext(ProcessDispatchers.io) { val kept=capture.retainDngOnly();CameraReviewAttempts.retain(reviewToken,SpCameraStorage.uriFor(app,kept)) }
                         notices.value = ++noticeSequence to "retained"
                         return@launch
                     }
@@ -220,7 +222,9 @@ internal object MaxRawRuntime {
                     // partially staged capture or rely on the callback process.
                     if (capture.hasMaximumRawStaging()) {
                         withContext(ProcessDispatchers.io) {
-                            if (capture.recoverMaximumRaw(::syncMaximumRawDirectory) && capture.dng.isFile) capture.retainDngOnly()
+                            if (capture.recoverMaximumRaw(::syncMaximumRawDirectory) && capture.dng.isFile) {
+                                val kept=capture.retainDngOnly();CameraReviewAttempts.retain(reviewToken,SpCameraStorage.uriFor(app,kept))
+                            }
                         }
                     }
                     notices.value = ++noticeSequence to (result?.reason ?: "not_started")
@@ -238,7 +242,10 @@ internal object MaxRawRuntime {
                         withContext(ProcessDispatchers.io) {
                             runCatching {
                                 val verified = !capture.hasMaximumRawStaging() || capture.recoverMaximumRaw(::syncMaximumRawDirectory)
-                                if (verified && capture.dng.isFile && capture.dng.length() > 0L) capture.retainDngOnly()
+                                if (verified && capture.dng.isFile && capture.dng.length() > 0L) {
+                                    val kept=capture.retainDngOnly();CameraReviewAttempts.retain(reviewToken,SpCameraStorage.uriFor(app,kept))
+                                } else if(verified && capture.original(true).isFile&&capture.original(true).length()>0)
+                                    CameraReviewAttempts.retain(reviewToken,SpCameraStorage.uriFor(app,capture.original(true)))
                             }
                         }
                     }

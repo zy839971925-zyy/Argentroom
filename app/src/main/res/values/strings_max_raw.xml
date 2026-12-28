@@ -28,4 +28,7 @@
     <string name="camera_native_raw_reframe">Selected a compatible RAW optic. Confirm the new framing, then press the shutter.</string>
     <string name="camera_native_raw_ev_unavailable">The selected hardware EV could not be transferred to native RAW. No automatic second exposure.</string>
     <string name="camera_native_raw_ev_retained">Hardware EV could not be verified on the still. The original RAW was kept privately, not automatically developed.</string>
+    <string name="camera_fresh_raw_title">Same-frame CameraX RAW (experimental)</string>
+    <string name="camera_fresh_raw_note">Auto rear camera only, qualified ordinary readout up to 20 MP. Writes a fresh DNG using the exact sensor-frame result and companion JPEG. Off by default; firmware support varies. If it cannot match, your usable private original is retained where available, never an automatic JPEG or a second shot.</string>
+    <string name="camera_fresh_raw_refused">The current RAW session is not confirmed. Wait for the preview or switch this experiment off; no picture was taken.</string>
 </resources>

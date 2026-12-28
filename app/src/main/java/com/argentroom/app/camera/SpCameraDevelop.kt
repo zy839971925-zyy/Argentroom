@@ -370,13 +370,22 @@ internal object SpCameraDevelop {
     fun recover(context: Context, priorProcessCutoffMs: Long) {
         if (!recoveryStarted.compareAndSet(false, true)) return
         val app = context.applicationContext
-        for (capture in SpCameraStorage.previousCaptures(app, priorProcessCutoffMs)) {
+        val legacy=SpCameraStorage.previousCaptures(app, priorProcessCutoffMs)
+        val fresh=if(android.os.Build.VERSION.SDK_INT>=26)
+            runCatching{com.argentroom.app.camera.freshraw.FreshPairRecovery.discover(SpCameraStorage.directory(app),priorProcessCutoffMs)}.getOrDefault(emptyList())
+        else emptyList()
+        for (capture in (legacy+fresh).distinctBy{it.dng.absolutePath}) {
             runCatching {
                 // A previous process may have finished the maximum DNG before
                 // the no-replace link to its ordinary staging filename.
                 // Receipt recovery itself never grants permission to publish.
                 if (capture.hasMaximumRawStaging() && !capture.recoverMaximumRaw(::syncMaximumRawDirectory)) {
                     Diag.w("unverified maximum RAW staging kept privately")
+                    return@runCatching
+                }
+                if(capture.hasFreshPairStaging()&&
+                    !com.argentroom.app.camera.freshraw.FreshPairRecovery.recoverSafe(capture)){
+                    Diag.w("unverified fresh RAW pair kept privately")
                     return@runCatching
                 }
                 val queued = capture.readQueued()
@@ -419,7 +428,7 @@ internal object SpCameraDevelop {
                                 retainOnlyRaw = strict && raw, rawUnavailable = strict && !raw)
                         }
                     }
-                    else -> capture.discard()
+                    else -> if(!capture.hasFreshPairStaging())capture.discard()
                 }
             }.onFailure { Diag.w("camera recovery failed: ${it.javaClass.simpleName}") }
         }

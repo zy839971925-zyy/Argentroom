@@ -2,9 +2,19 @@
 package com.argentroom.app.camera
 
 import android.content.Context
+import android.app.ActivityManager
+import com.argentroom.app.render.AppMemoryBudget
+import com.argentroom.app.render.JvmMemoryReservation
+import com.argentroom.engine.MemoryBudgetStage
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCaptureSession
+import androidx.camera.core.ExperimentalGetImage
+import com.argentroom.app.camera.freshraw.FreshCameraXRawProof
+import com.argentroom.app.camera.freshraw.FreshPairIntake
+import com.argentroom.app.camera.freshraw.FreshPairRecovery
+import com.argentroom.app.camera.maxraw.syncMaximumRawDirectory
 import androidx.annotation.MainThread
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -42,6 +52,8 @@ import kotlinx.coroutines.withContext
 internal object SpCameraIntake {
     private val lane = ProcessDispatchers.io.limitedParallelism(1)
     private val worker = CoroutineScope(SupervisorJob() + lane)
+    private val deadlines=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+    internal data class FreshRequest(val proof:FreshCameraXRawProof,val session:CameraCaptureSession,val afterFrame:Long,val reserveBytes:Long)
     private val mutable = MutableStateFlow(SpDriveState())
     val state = mutable.asStateFlow()
 
@@ -54,40 +66,61 @@ internal object SpCameraIntake {
         useRawDevelop: Boolean,
         appOnly: Boolean,
         shutterRotation: Int = capture.targetRotation,
+        freshRequest:FreshRequest?=null,
         stillActive: () -> Boolean,
     ): Boolean {
         val app = context.applicationContext
+        if(freshRequest!=null&&(android.os.Build.VERSION.SDK_INT<26||front||!useRawDevelop||
+                capture.outputFormat!=ImageCapture.OUTPUT_FORMAT_RAW_JPEG||
+                recipe.shotSettings?.shutterEvidence?.let{it.requestedRaw&&!it.quickJpeg&&it.plan==CapturePlanRoute.FRESH_CAMERA_X}!=true))
+            return false
         // The roll can advance before the next UI frame after a fast handoff.
         if (SpCameraDevelop.shots.value.count { it.phase.inProgress } >= CAMERA_QUEUE_LIMIT) return false
         val settings = recipe.shotSettings ?: AppSettings.from(app).cameraShotSettings()
         val previous = mutable.value
         val request = previous.issue() ?: return false
         if (!mutable.compareAndSet(previous, request)) return false
+        val reviewToken=CameraReviewAttempts.arm()
         val shutterRecipe = recipe.copy(shotSettings =
             settings.forShutter(kotlin.random.Random.nextInt(1, 1000000)))
         val time = System.currentTimeMillis()
         val raw = capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
         val token = request.serial
         worker.launch {
+            var reservation:JvmMemoryReservation?=null
             try {
+                if(freshRequest!=null){
+                    val am=checkNotNull(app.getSystemService(ActivityManager::class.java))
+                    val info=ActivityManager.MemoryInfo().also(am::getMemoryInfo)
+                    check(!info.lowMemory&&info.availMem-info.threshold-512L*1024*1024>=freshRequest.reserveBytes){"fresh RAW memory"}
+                    AppMemoryBudget.configure(app)
+                    reservation=JvmMemoryReservation.acquire(freshRequest.reserveBytes,MemoryBudgetStage.DECODE)
+                }
                 val files = SpCameraStorage.newCapture(app, time)
+                CameraReviewAttempts.bind(reviewToken,files.dng.name)
+                if(freshRequest!=null)check(files.dng.parentFile?.usableSpace?.let{it>=freshRequest.reserveBytes+64L*1024*1024}==true){"fresh RAW storage"}
                 // A private shutter snapshot is not permission to publish. The
                 // public queue is still created only after completed callbacks.
-                files.recordShutter(SpCameraDevelop.shutterRequest(shutterRecipe, raw && useRawDevelop, appOnly))
-                val handler = Save(app, token, files, shutterRecipe, raw, useRawDevelop, appOnly)
+                files.recordShutter(SpCameraDevelop.shutterRequest(shutterRecipe, raw && useRawDevelop, appOnly),
+                    if(freshRequest!=null)::syncMaximumRawDirectory else null)
+                val intake=freshRequest?.let{checkNotNull(FreshPairRecovery.forAdmittedCapture(files))}
+                val handler = Save(app, token, files, shutterRecipe, raw, useRawDevelop, appOnly,reservation,intake)
                 withContext(Dispatchers.Main.immediate) {
                     // Preparation may have overlapped a permission/lifecycle change.
                     if (!stillActive()) {
                         mutable.update { it.finish(token, null) }
+                        reservation?.close()
                         worker.launch { files.discardUncapturedShutter() }
                         return@withContext
                     }
                     // Apply the actual admitted shutter orientation synchronously
                     // before CameraX snapshots it for both RAW and JPEG.
                     capture.targetRotation = shutterRotation
-                    handler.start(capture, front)
+                    if(freshRequest==null)handler.start(capture, front)
+                    else handler.startFresh(capture,freshRequest)
                 }
             } catch (failure: Throwable) {
+                runCatching{reservation?.close()}
                 Diag.w("camera request failed: ${failure.javaClass.simpleName}")
                 mutable.update { it.finish(token, null) }
             }
@@ -99,10 +132,12 @@ internal object SpCameraIntake {
         private val app: Context,
         private val token: Long,
         private val target: SpCameraCaptureFiles,
-        private val recipe: SpCameraRecipe,
+        private var recipe: SpCameraRecipe,
         private val raw: Boolean,
         private val useRawDevelop: Boolean,
         private val privateShot: Boolean,
+        private val reservation:JvmMemoryReservation?=null,
+        private val freshIntake:FreshPairIntake?=null,
     ) : ImageCapture.OnImageSavedCallback {
         private val pair = SpCameraCaptureResult(expectsDng = raw, useDng = raw && useRawDevelop,
             requireRaw = recipe.shotSettings.requiresRawOriginal())
@@ -125,6 +160,50 @@ internal object SpCameraIntake {
             } catch (failure: Throwable) {
                 Diag.w("camera start failed: ${failure.javaClass.simpleName}")
                 worker.launch { finish(pair.timeout()) }
+            }
+        }
+
+        @androidx.annotation.OptIn(markerClass=[ExperimentalGetImage::class])
+        @MainThread
+        fun startFresh(capture:ImageCapture,request:FreshRequest){
+            val intake=freshIntake
+            val shutter=if(intake!=null)request.proof.arm(request.session,afterFrame=request.afterFrame)else null
+            if(intake==null||shutter==null){
+                worker.launch{target.discardUncapturedShutter();finish(Input.FAILED)}
+                return
+            }
+            val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
+            fun process(event:FreshPairIntake.Event){
+                when(event){
+                    is FreshPairIntake.Event.Terminal->{
+                        // Actual same-frame metadata, never active-preview or
+                        // selected physical optics mislabeled as the RAW sensor.
+                        event.rawFacts?.let{facts->
+                            val focal=facts.focalMm
+                            if(focal!=null){
+                                val native=runCatching{CameraNativeEvidence(CaptureExtent(facts.width,facts.height),
+                                    facts.logicalCameraId,facts.calibrationPhysicalId,facts.sensorTimestamp,focal,
+                                    null,false,facts.exifOrientation)}.getOrNull()
+                                if(native!=null)recipe=recipe.copy(shotSettings=recipe.shotSettings?.copy(nativeCapture=native))
+                            }
+                        }
+                        finish(event.input)
+                    }
+                    is FreshPairIntake.Event.LateOriginal->if(event.source.isFile&&event.source.length()>0L)
+                        SpCameraDevelop.retainLateOriginal(app,target,recipe,event.kind==SavedImage.DNG)
+                }
+            }
+            timeout=deadlines.launch{
+                delay(CAPTURE_CALLBACK_TIMEOUT_MS)
+                stopped.set(true);request.proof.cancel(shutter)
+                worker.launch{intake.timeout()?.let(::process)}
+            }
+            val accepted=runCatching{intake.start(request.proof,capture,shutter,lane.asExecutor(),
+                cancelled=stopped::get,event={event->worker.launch{process(event)}},started=::onCaptureStarted,
+                progress=::onCaptureProcessProgressed)}.getOrDefault(false)
+            if(!accepted){
+                stopped.set(true);request.proof.cancel(shutter)
+                worker.launch{intake.timeout()?.let(::process)}
             }
         }
 
@@ -177,6 +256,9 @@ internal object SpCameraIntake {
         private fun finish(input: Input?) {
             if (input == null) return
             timeout?.cancel()
+            // Same-lane writers and their ImageProxy lifetime complete before
+            // a terminal event. Do not hold capture buffers against develop.
+            runCatching{reservation?.close()}
             var id: Long? = null
             try {
                 when (input) {

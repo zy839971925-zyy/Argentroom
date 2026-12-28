@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.argentroom.app.camera.freshraw
+
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics as C
+import android.hardware.camera2.CaptureRequest as Q
+import android.hardware.camera2.CaptureResult as R
+import android.hardware.camera2.DngCreator
+import android.hardware.camera2.TotalCaptureResult
+import android.os.Build
+import android.os.SystemClock
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Explicit experimental Auto CameraX in-memory RAW callback avoids CameraX
+ * 1.6.2's cached disk DngCreator. The default shutter and the dedicated
+ * physical Camera2 routes are unchanged.
+ *
+ * A real session callback must call [observe]; [arm] precedes a single
+ * capture. No reflection, restricted CameraX implementation APIs or latest
+ * preview metadata. Device support for delivering the exact still result
+ * through Camera2Interop must be verified before product enablement.
+ */
+internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> C?) {
+    private val frames = RawCaptureRendezvous<CameraCaptureSession, TotalCaptureResult>(
+        clock = SystemClock::elapsedRealtimeNanos,
+    )
+
+    internal data class Shutter(
+        val ticket: RawCaptureRendezvous.Ticket<CameraCaptureSession>,
+        val logicalCameraId: String,
+        // This is the *actual* configured RAW output binding, not the
+        // picker intent or the physical lens currently used by preview.
+        val boundPhysicalId: String?,
+        val callbacks: FreshCaptureCallbackGate = FreshCaptureCallbackGate(),
+    )
+
+    private val activeShutter=AtomicReference<Shutter?>()
+
+    internal data class Receipt(
+        val logicalCameraId: String,
+        val calibrationPhysicalId: String?,
+        val observedActivePhysicalId: String?,
+        val frame: Long,
+        val sensorTimestamp: Long,
+        val width: Int,
+        val height: Int,
+        val exposureTimeNs: Long,
+        val sensitivityIso: Int,
+        val focalMm: Float?,
+        val cropRegion: Rect?,
+        val exifOrientation: Int,
+    )
+
+    internal sealed interface Outcome {
+        data class Written(val stage: FreshDngStage.Complete, val receipt: Receipt) : Outcome
+        data class Refused(val reason: String, val incomplete: FreshDngStage.Incomplete? = null) : Outcome
+    }
+
+    /** Rear-facing proof only. No claim of front-facing mirror metadata support. */
+    fun arm(
+        session: CameraCaptureSession,
+        boundPhysicalId: String? = null,
+        afterFrame: Long? = null,
+        front: Boolean = false,
+    ): Shutter? {
+        if (front || (boundPhysicalId!=null && Build.VERSION.SDK_INT<28) || activeShutter.get()!=null)return null
+        val id=runCatching{session.device.id}.getOrNull() ?: return null
+        val ticket=frames.arm(session,afterFrame) ?: return null
+        val shutter=Shutter(ticket,id,boundPhysicalId)
+        if(!activeShutter.compareAndSet(null,shutter)){
+            frames.close(ticket)
+            return null
+        }
+        return shutter
+    }
+
+    @Suppress("DEPRECATION")
+    private fun physicalResult(result:TotalCaptureResult,id:String):R? = when {
+        Build.VERSION.SDK_INT >= 31 -> result.physicalCameraTotalResults[id]
+        Build.VERSION.SDK_INT >= 28 -> result.physicalCameraResults[id]
+        else -> null
+    }
+
+    fun observe(session: CameraCaptureSession, request: Q, result: TotalCaptureResult) {
+        val shutter=activeShutter.get() ?: return
+        if (shutter.ticket.session !== session)return
+        // The physical sensor's timestamp is authoritative for a physically
+        // bound stream. Approximate-sync devices need not use the logical
+        // sensor's timestamp for every underlying physical result.
+        val frame=if(shutter.boundPhysicalId!=null)
+            physicalResult(result,shutter.boundPhysicalId) ?: return else result
+        val timestamp = frame.get(R.SENSOR_TIMESTAMP) ?: return
+        // Prioritize actual still requests against many intervening preview
+        // results. Exact timestamp and session, not this intent, decides.
+        val intent = request.get(Q.CONTROL_CAPTURE_INTENT)
+        val still = intent == Q.CONTROL_CAPTURE_INTENT_STILL_CAPTURE ||
+            intent == Q.CONTROL_CAPTURE_INTENT_ZERO_SHUTTER_LAG
+        frames.offer(session,timestamp,result.frameNumber,SystemClock.elapsedRealtimeNanos(),
+            still,result,expectedTicket=shutter.ticket)
+    }
+
+    // The caller owns its explicit deadline/cancel UI. Close only this
+    // ticket; a later result cannot use another shutter's metadata.
+    fun cancel(shutter: Shutter) {
+        val beforeRaw=shutter.callbacks.failBeforeRaw()
+        frames.close(shutter.ticket)
+        // If a writer already owns an ImageProxy, retain the single-flight
+        // gate until that writer has safely closed it. The complete private
+        // stage (if produced) can still be archived, never auto-published.
+        if(beforeRaw) activeShutter.compareAndSet(shutter,null)
+    }
+    private fun closeTicket(shutter:Shutter){
+        activeShutter.compareAndSet(shutter,null)
+        frames.close(shutter.ticket)
+    }
+    fun sessionClosed(session: CameraCaptureSession) {
+        activeShutter.get()?.takeIf{it.ticket.session===session}?.let{cancel(it)}
+        frames.closeSession(session)
+    }
+
+    private data class Calibration(val characteristics: C,val result: R,
+        val physical: String?,val observedActivePhysical: String?)
+
+    private fun sameFrameCalibration(shutter: Shutter, result: TotalCaptureResult, ts: Long): Calibration? {
+        val logical = getCharacteristics(shutter.logicalCameraId) ?: return null
+        val active = if(Build.VERSION.SDK_INT>=28)
+            result.get(R.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null
+        val id=shutter.boundPhysicalId
+        if(id==null){
+            // Logical RAW output uses the logical camera's documented
+            // same-frame characteristics/metadata. An observed active
+            // physical ID is NOT proof of the RAW sensor used by this stream.
+            if(result.get(R.SENSOR_TIMESTAMP)!=ts)return null
+            return Calibration(logical,result,null,active)
+        }
+        if(Build.VERSION.SDK_INT<28 || id !in logical.physicalCameraIds)return null
+        val physical=physicalResult(result,id) ?: return null
+        if(physical.get(R.SENSOR_TIMESTAMP)!=ts || physical.frameNumber!=result.frameNumber)return null
+        if(Build.VERSION.SDK_INT>=31 && physical.cameraId!=id)return null
+        val c=getCharacteristics(id) ?: return null
+        return Calibration(c,physical,id,active)
+    }
+
+    /** Logical stream-map sizes are budgeting facts, not proof of one
+     * physical lens/field. Multi-camera Auto deliberately remains eligible. */
+    fun ordinaryBudgetSizes(logicalId:String):List<Pair<Int,Int>> = runCatching{
+        val map=getCharacteristics(logicalId)?.get(C.SCALER_STREAM_CONFIGURATION_MAP)?:return@runCatching emptyList()
+        (map.getOutputSizes(ImageFormat.RAW_SENSOR)?.toList().orEmpty()+
+            runCatching{map.getHighResolutionOutputSizes(ImageFormat.RAW_SENSOR)?.toList().orEmpty()}.getOrDefault(emptyList()))
+            .map{it.width to it.height}.distinct()
+    }.getOrDefault(emptyList())
+
+    private fun supportedNormalRaw(c: C, r: R, w: Int, h: Int): Boolean {
+        if (w <= 0 || h <= 0 || w > 32768 || h > 32768 || w.toLong()*h>FRESH_AUTO_MAX_PIXELS) return false
+        if (Build.VERSION.SDK_INT >= 31 &&
+            r.get(R.SENSOR_PIXEL_MODE) == Q.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION) return false
+        // Stream map + actual delivered image, not merely a boolean advertised
+        // RAW capability. This proof is separate from the maximum mode session.
+        val map=c.get(C.SCALER_STREAM_CONFIGURATION_MAP)?:return false
+        return (map.getOutputSizes(ImageFormat.RAW_SENSOR)?.toList().orEmpty()+
+            runCatching{map.getHighResolutionOutputSizes(ImageFormat.RAW_SENSOR)?.toList().orEmpty()}.getOrDefault(emptyList()))
+            .any{it.width==w&&it.height==h}
+    }
+
+    @ExperimentalGetImage
+    private fun serialize(
+        shutter: Shutter,
+        imageProxy: ImageProxy,
+        privateDirectory: File,
+        cancelled: () -> Boolean = { false },
+        rawStage:FreshPairStage?=null,
+    ): Outcome {
+        return try {
+            if (cancelled()) return Outcome.Refused("cancelled-before-match")
+            if (imageProxy.format != ImageFormat.RAW_SENSOR) return Outcome.Refused("not-sensor-raw")
+            val image = imageProxy.image ?: return Outcome.Refused("no-native-image")
+            val timestamp = imageProxy.imageInfo.timestamp
+            if (timestamp <= 0 || image.timestamp != timestamp ||
+                image.format != ImageFormat.RAW_SENSOR ||
+                image.width != imageProxy.width || image.height != imageProxy.height
+            ) return Outcome.Refused("image-identity")
+            val orientation = when (imageProxy.imageInfo.rotationDegrees) {
+                0 -> 1
+                90 -> 6
+                180 -> 3
+                270 -> 8
+                else -> return Outcome.Refused("orientation")
+            }
+            val match = frames.await(shutter.ticket, timestamp)
+            if (match !is RawCaptureRendezvous.Match.Exact) {
+                return Outcome.Refused((match as RawCaptureRendezvous.Match.Unavailable).reason.name)
+            }
+            val calibration = sameFrameCalibration(shutter, match.result, timestamp)
+                ?: return Outcome.Refused("physical-calibration-unconfirmed")
+            val c = calibration.characteristics
+            val r = calibration.result
+            if (!supportedNormalRaw(c, r, image.width, image.height)) return Outcome.Refused("stream-geometry")
+            val exposure = r.get(R.SENSOR_EXPOSURE_TIME)?.takeIf { it > 0 } ?: return Outcome.Refused("exposure-missing")
+            val iso = r.get(R.SENSOR_SENSITIVITY)?.takeIf { it > 0 } ?: return Outcome.Refused("iso-missing")
+            val receipt = Receipt(shutter.logicalCameraId, calibration.physical,
+                calibration.observedActivePhysical, match.frame, timestamp,
+                image.width, image.height, exposure, iso,
+                r.get(R.LENS_FOCAL_LENGTH)?.takeIf { it.isFinite() && it > 0f },
+                r.get(R.SCALER_CROP_REGION)?.let(::Rect), orientation)
+            val stage = FreshDngStageWriter.write(privateDirectory, cancelled = cancelled,
+                reserve=rawStage?.let{stage->{stage.begin()}}) { out ->
+                // Critical invariant: immutable same-shutter metadata enters a
+                // FRESH DngCreator for this exact physical image, then closes.
+                DngCreator(c, r).use { creator ->
+                    creator.setOrientation(orientation)
+                    creator.writeImage(out, image)
+                }
+            }
+            when (stage) {
+                is FreshDngStage.Complete -> {
+                    // Do not commit a merely TIFF-shaped payload. Verify
+                    // actual ordinary 2x2 Bayer writer geometry independently.
+                    val cfa=when(c.get(C.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)){
+                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB -> listOf(0,1,1,2)
+                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG -> listOf(1,0,2,1)
+                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG -> listOf(1,2,0,1)
+                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR -> listOf(2,1,1,0)
+                        else -> return Outcome.Refused("unsupported-cfa")
+                    }
+                    if(!com.argentroom.app.camera.maxraw.verifyMaximumBayerDng(stage.file,
+                        com.argentroom.app.camera.maxraw.RawSize(image.width,image.height),cfa))
+                        Outcome.Refused("dng-geometry")
+                    else Outcome.Written(stage, receipt)
+                }
+                is FreshDngStage.Incomplete -> Outcome.Refused("stage-incomplete", stage)
+            }
+        } catch (_: Exception) {
+            Outcome.Refused("native-capture-error")
+        } finally {
+            closeTicket(shutter)
+            // ImageProxy is the sole owner; never close the underlying Image
+            // separately or hold it past the matched, synchronous write.
+            runCatching { imageProxy.close() }
+        }
+    }
+
+    /**
+     * Call from the existing camera main-thread admission only. The executor
+     * must be a background worker distinct from the session observer. The
+     * companion callback is synchronous and gets real JPEG bytes only; no
+     * file/JPEG publication, orientation rewrite or fallback is implied.
+     * The caller must cancel an armed shutter at its existing deadline.
+     */
+    @ExperimentalGetImage
+    fun start(
+        capture: ImageCapture,
+        shutter: Shutter,
+        executor: Executor,
+        privateDirectory: File,
+        cancelled: () -> Boolean,
+        companion: (ImageProxy) -> Unit,
+        done: (Outcome) -> Unit,
+        rawStage:FreshPairStage?=null,
+        pairError:(()->Unit)?=null,
+        started:(()->Unit)?=null,
+        progress:((Int)->Unit)?=null,
+    ) {
+        if (capture.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG &&
+            capture.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW
+        ) {
+            if(shutter.callbacks.failBeforeRaw()){
+                closeTicket(shutter)
+                done(Outcome.Refused("not-raw-mode"))
+            }
+            return
+        }
+        try {
+            capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureStarted(){started?.invoke()}
+                override fun onCaptureProcessProgressed(progressValue:Int){progress?.invoke(progressValue)}
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    if (image.format == ImageFormat.RAW_SENSOR) {
+                        if(!shutter.callbacks.beginRaw()){
+                            runCatching { image.close() }
+                            return
+                        }
+                        val result=serialize(shutter, image, privateDirectory, cancelled, rawStage)
+                        if(shutter.callbacks.completeRaw())done(result)
+                    } else {
+                        // Future product handoff must preserve original bytes,
+                        // crop, mirror/EXIF, and the separate companion policy.
+                        // Never pretend this JPEG is the requested RAW.
+                        try {
+                            if (!cancelled() && image.format == ImageFormat.JPEG &&
+                                shutter.callbacks.beginCompanion())companion(image)
+                        } finally { runCatching { image.close() } }
+                    }
+                }
+                override fun onError(exception: ImageCaptureException) {
+                    if(shutter.callbacks.failBeforeRaw()){
+                        closeTicket(shutter)
+                        done(Outcome.Refused("camerax-${exception.imageCaptureError}"))
+                    }else pairError?.invoke()
+                }
+            })
+        } catch (_: Exception) {
+            if(shutter.callbacks.failBeforeRaw()){
+                closeTicket(shutter)
+                done(Outcome.Refused("camerax-start"))
+            }
+        }
+    }
+}

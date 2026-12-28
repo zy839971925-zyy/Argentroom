@@ -255,15 +255,20 @@ internal fun observeCameraOptics(
     builder: androidx.camera.core.Preview.Builder,
     onNativePreview: ((NativePreviewEvidence)->Unit)? = null,
     requestedPhysicalId:String? = null,
+    onStillMetadata: ((android.hardware.camera2.CameraCaptureSession,android.hardware.camera2.CaptureRequest,android.hardware.camera2.TotalCaptureResult)->Unit)?=null,
+    onSessionClosed: ((android.hardware.camera2.CameraCaptureSession)->Unit)?=null,
     onOptics: (CameraOpticsObservation) -> Unit,
 ) {
-    androidx.camera.camera2.interop.Camera2Interop.Extender(builder)
-        .setSessionCaptureCallback(object : android.hardware.camera2.CameraCaptureSession.CaptureCallback() {
+    val extender=androidx.camera.camera2.interop.Camera2Interop.Extender(builder)
+    extender.setSessionCaptureCallback(object : android.hardware.camera2.CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(
                 session: android.hardware.camera2.CameraCaptureSession,
                 request: android.hardware.camera2.CaptureRequest,
                 result: android.hardware.camera2.TotalCaptureResult,
             ) {
+                // The exact still callback is offered before the preview-only
+                // filter below. No latest-preview metadata can serialize RAW.
+                onStillMetadata?.invoke(session,request,result)
                 val intent=request.get(android.hardware.camera2.CaptureRequest.CONTROL_CAPTURE_INTENT)
                 val previewIntent=android.hardware.camera2.CameraMetadata.CONTROL_CAPTURE_INTENT_PREVIEW
                 // Some legacy logical repeating requests omit the key. Do
@@ -302,6 +307,11 @@ internal fun observeCameraOptics(
                 if(intent==previewIntent)onNativePreview?.invoke(NativePreviewEvidence(session,result,android.os.SystemClock.elapsedRealtimeNanos()))
             }
         })
+    if(onSessionClosed!=null)extender.setSessionStateCallback(object:android.hardware.camera2.CameraCaptureSession.StateCallback(){
+        override fun onConfigured(session:android.hardware.camera2.CameraCaptureSession)=Unit
+        override fun onConfigureFailed(session:android.hardware.camera2.CameraCaptureSession){onSessionClosed.invoke(session)}
+        override fun onClosed(session:android.hardware.camera2.CameraCaptureSession){onSessionClosed.invoke(session)}
+    })
 }
 
 /** CameraX 1.6.2 single-camera bind does not consume the selector's

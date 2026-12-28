@@ -40,6 +40,8 @@
     <string name="camera_drive_zoom_roll">ズーム · 目盛りをタップまたはスライド</string>
     <string name="camera_drive_camera_thumb">撮影サムネイル</string>
     <string name="camera_drive_print_thumb">現像サムネイル</string>
-    <string name="camera_drive_inspect">直近の写真をプレビュー</string>
-    <string name="camera_drive_inspect_hint">サムネイルをタップして確認</string>
+    <string name="camera_drive_inspect">原画と現像結果を比較</string>
+    <string name="camera_drive_inspect_hint">タップで編集・長押しで比較</string>
+    <string name="camera_latest_edit_original">この原画を編集</string>
+    <string name="camera_latest_edit_waiting">原画の保存完了を待って編集画面を開きます…</string>
 </resources>
