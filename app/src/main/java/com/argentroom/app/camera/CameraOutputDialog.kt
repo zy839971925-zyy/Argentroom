@@ -97,8 +97,6 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     var freshDraft by remember(freshRawMode){mutableStateOf(freshRawMode)}
     var nightDraft by remember(nightRawMode){mutableStateOf(nightRawMode)}
     val selectedReadout = if(nightDraft)null else maxReadoutDraft?.takeIf { it in maxRawChoices }
-        ?: if(!sensorExplicit&&limit==CameraPixelLimit.MAX&&pixelLimit!=CameraPixelLimit.MAX)
-            maxRawChoices.maxByOrNull{it.pixels} else null
     val chooseNative = selectedReadout == null && nativeReadoutEnabled &&
         (nativeReadoutForced || nativeDraft || nightDraft)
     val nativeOffer = if(chooseNative)cameraReadoutOffer(true,true,true,nativeReadout,false,
@@ -196,7 +194,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                 }
                 if (onMaxRawChange != null && maxRawChoices.isNotEmpty()) {
                     Text(stringResource(R.string.camera_max_raw_title), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.camera_max_raw_note), style = MaterialTheme.typography.bodySmall,
+                    Text(stringResource(R.string.camera_compat_max_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (maxRawMixedChoices.isNotEmpty()) Text(stringResource(R.string.camera_max_raw_remosaic_note),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -831,7 +831,7 @@ internal object SpCameraDevelop {
             ledger.seal(record, record.original)
             if (row != null) ledger.notePublication(record, row)
         }
-        var fallback=if(!p.useDng&&shotSettings.shutterEvidence?.plan?.raw==true)
+        var fallback=if(!p.useDng&&shotSettings.shutterEvidence?.let{it.requestedRaw&&!it.quickJpeg}==true)
             CaptureFallback.RAW_PAIR_UNAVAILABLE else CaptureFallback.NONE
         suspend fun develop(source: BatchExportSource, onDecodeFailure: ((Throwable) -> Unit)? = null): ExportTerminalOutcome {
             // A late callback from a failed RAW attempt holds only its own
@@ -959,9 +959,10 @@ internal object SpCameraDevelop {
                     setShot(p.id) { it.copy(retainOnlyRaw=true,rawRejection=rejection) }
                     rawOutcome
                 } else {
-                    // Old queue journals predate explicit source selection;
-                    // preserve their original compatibility behavior.
-                    Diag.w("legacy RAW failed (${decodeFailure.javaClass.simpleName}); developing paired JPEG")
+                    // A new ordinary RAW-preferred shot, or a legacy queue
+                    // without a strict RAW promise, can use its actual paired
+                    // JPEG. The retained DNG is not relabelled or discarded.
+                    Diag.w("RAW unavailable (${decodeFailure.javaClass.simpleName}); developing actual paired JPEG")
                     p.useDng = false
                     setShot(p.id) { it.copy(
                         original = jpeg, name = p.capture.jpeg.name,

@@ -55,15 +55,19 @@ internal data class CameraShutterEvidence(
     val previewFocalMm:Float?,
     val requestedMaximum:CaptureExtent?,
     val requestedSensorExposure:NativeExposureIntent? = null,
+    // Old snapshots were explicitly RAW-only. New ordinary CameraX shots
+    // distinguish a RAW preference from the strict experimental contract.
+    val strictRaw:Boolean = requestedRaw && !quickJpeg,
 ){
     init{
         require(listOfNotNull(requestedZoom,confirmedZoom).all{it.isFinite()&&it in .01f..1000f})
         require(listOfNotNull(selectedEquivalentMm,previewEquivalentMm).all{it in 1..1200})
         require(previewFocalMm==null||previewFocalMm.isFinite()&&previewFocalMm in .01f..10000f)
         require(plan!=CapturePlanRoute.MAX_NATIVE||requestedMaximum!=null)
+        require(!strictRaw || requestedRaw && !quickJpeg)
     }
     fun json()=JSONObject().put("plan",plan.wire).put("requestedRaw",requestedRaw)
-        .put("quickJpeg",quickJpeg).putNullable("requestedZoom",requestedZoom?.toDouble())
+        .put("quickJpeg",quickJpeg).put("strictRaw",strictRaw).putNullable("requestedZoom",requestedZoom?.toDouble())
         .putNullable("confirmedZoom",confirmedZoom?.toDouble())
         .putNullable("selectedEquivalentMm",selectedEquivalentMm)
         .putNullable("previewEquivalentMm",previewEquivalentMm)
@@ -81,6 +85,8 @@ internal data class CameraShutterEvidence(
                 json.floatOrNull("previewFocalMm"),json.extentOrNull("requestedMaximum"),
                 if(json.has("requestedSensorExposure")) requireNotNull(json.optJSONObject("requestedSensorExposure")?.readNativeExposure())
                     .also { require(it.index != 0) } else null,
+                if(json.has("strictRaw")) requireNotNull(json.get("strictRaw") as? Boolean)
+                    else json.getBoolean("requestedRaw") && !json.getBoolean("quickJpeg"),
             )
         }.getOrNull()
     }

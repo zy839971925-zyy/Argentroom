@@ -88,7 +88,7 @@ internal object MaxRawRuntime {
             lens.focalMm, strictFocalMatch = true,expectedOrientation=mode.exif)
         val route = if(nightFrames==0)CapturePlanRoute.NATIVE_RAW else CapturePlanRoute.NIGHT_BURST_RAW
         val frozen = recipe.copy(shotSettings = snapshot.copy(rawFraming = framing,
-            shutterEvidence = evidence.copy(plan = route, requestedMaximum = null, previewFocalMm = lens.focalMm)))
+            shutterEvidence = evidence.copy(plan = route, requestedMaximum = null, previewFocalMm = lens.focalMm, strictRaw = true)))
         return startDedicated(context, camera, lens.cameraId, lens.physicalId, lens.focalMm,
             lens.size, mode.exif, frozen, appOnly, mode, exposureIntent,nightFrames)
     }

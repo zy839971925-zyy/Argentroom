@@ -72,7 +72,7 @@ internal object SpCameraIntake {
         val app = context.applicationContext
         if(freshRequest!=null&&(android.os.Build.VERSION.SDK_INT<26||front||!useRawDevelop||
                 capture.outputFormat!=ImageCapture.OUTPUT_FORMAT_RAW_JPEG||
-                recipe.shotSettings?.shutterEvidence?.let{it.requestedRaw&&!it.quickJpeg&&it.plan==CapturePlanRoute.FRESH_CAMERA_X}!=true))
+                recipe.shotSettings?.shutterEvidence?.let{it.strictRaw&&it.requestedRaw&&!it.quickJpeg&&it.plan==CapturePlanRoute.FRESH_CAMERA_X}!=true))
             return false
         // The roll can advance before the next UI frame after a fast handoff.
         if (SpCameraDevelop.shots.value.count { it.phase.inProgress } >= CAMERA_QUEUE_LIMIT) return false
@@ -101,8 +101,14 @@ internal object SpCameraIntake {
                 if(freshRequest!=null)check(files.dng.parentFile?.usableSpace?.let{it>=freshRequest.reserveBytes+64L*1024*1024}==true){"fresh RAW storage"}
                 // A private shutter snapshot is not permission to publish. The
                 // public queue is still created only after completed callbacks.
-                files.recordShutter(SpCameraDevelop.shutterRequest(shutterRecipe, raw && useRawDevelop, appOnly),
-                    if(freshRequest!=null)::syncMaximumRawDirectory else null)
+                val admission=SpCameraDevelop.shutterRequest(shutterRecipe, raw && useRawDevelop, appOnly)
+                if (freshRequest != null) files.recordShutter(admission, ::syncMaximumRawDirectory)
+                else runCatching { files.recordOrdinaryShutter(admission) }.onFailure {
+                    // CameraX can still expose/write the claimed private paths.
+                    // Missing optional recovery receipt is not a RAW capability
+                    // failure; no incomplete source is granted publication.
+                    Diag.w("ordinary shutter receipt unavailable: ${it.javaClass.simpleName}")
+                }
                 val intake=freshRequest?.let{checkNotNull(FreshPairRecovery.forAdmittedCapture(files))}
                 val handler = Save(app, token, files, shutterRecipe, raw, useRawDevelop, appOnly,reservation,intake)
                 withContext(Dispatchers.Main.immediate) {

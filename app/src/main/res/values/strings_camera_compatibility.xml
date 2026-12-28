@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_compat_jpeg">RAW not verified for this shot. Using the actual same-shutter JPEG; any delivered DNG is kept.</string>
+    <string name="camera_compat_optics">Physical lens identity is not confirmed. Capturing the current finder with the actual source format.</string>
+    <string name="camera_compat_meter">No valid spot was selected. Using center-weighted metering for this shot.</string>
+    <string name="camera_compat_experiment">Experiment is not ready. Using ordinary camera capture; no extra exposure.</string>
+    <string name="camera_compat_jpeg_label">JPEG · RAW unavailable</string>
+    <string name="camera_compat_max_note">Highest output removes the print limit; it does not start a different sensor session. To try a real publicly exposed maximum RAW stream, explicitly choose its size below. If preflight cannot confirm it, ordinary capture remains available.</string>
+    <string name="camera_compat_jpeg_saved">JPEG saved. RAW was unavailable or could not be verified.</string>
+</resources>

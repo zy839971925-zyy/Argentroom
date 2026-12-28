@@ -107,3 +107,14 @@ internal fun opticsMatchesConfirmedZoom(metadataZoom:Float?,confirmed:Float?):Bo
     confirmed!=null&&confirmed.isFinite()&&confirmed>0f&&
         (metadataZoom==null||(metadataZoom.isFinite()&&metadataZoom>0f&&
             kotlin.math.abs(metadataZoom-confirmed)<=maxOf(.025f,confirmed*.025f)))
+
+/** Ordinary CameraX is always allowed to expose its currently bound stream.
+ * RAW eligibility is a develop decision, not an exposure permission. A pinned
+ * physical CameraX disk DNG is not safe with the logical DngCreator metadata;
+ * only the independent opt-in native adapter can establish that source. */
+internal data class OrdinaryCameraShutter(val useRawDevelop:Boolean,val jpegInsteadOfPreferredRaw:Boolean)
+internal fun ordinaryCameraShutter(plan:CameraSessionPlan,boundRawJpeg:Boolean,
+    rawRequested:Boolean,pinnedPhysical:Boolean):OrdinaryCameraShutter {
+    val develop=boundRawJpeg&&rawRequested&&plan.usesRawDevelop&&!pinnedPhysical
+    return OrdinaryCameraShutter(develop,rawRequested&&!develop)
+}

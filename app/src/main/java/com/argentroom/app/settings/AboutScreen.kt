@@ -167,7 +167,7 @@ private fun AboutContent(onOpenHowTo: () -> Unit) {
             )
             androidx.compose.foundation.layout.Column {
                 Text(
-                    stringResource(R.string.app_name),
+                    stringResource(R.string.app_name) + (if (appVersionName(ctx).startsWith("2.0.")) " V2.0" else ""),
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() },
                 )

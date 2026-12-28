@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_compat_jpeg">本次 RAW 无法可靠验证，将使用同次快门真实 JPEG；若收到 DNG，仍保留原片。</string>
+    <string name="camera_compat_optics">物理镜头尚未确认。按当前取景拍摄，记录实际源格式。</string>
+    <string name="camera_compat_meter">尚未选择有效点测区域，本次使用中央重点测光。</string>
+    <string name="camera_compat_experiment">实验模式尚未就绪，本次使用普通相机，不额外曝光。</string>
+    <string name="camera_compat_jpeg_label">JPEG · RAW 暂不可用</string>
+    <string name="camera_compat_max_note">最高输出仅取消成片像素限制，不自动切换传感器模式。若要尝试设备公开的实际最大 RAW，请在此手动选择真实读取尺寸。实验未就绪时仍可普通拍摄。</string>
+    <string name="camera_compat_jpeg_saved">已保存实际 JPEG。RAW 不可用或无法验证。</string>
+</resources>

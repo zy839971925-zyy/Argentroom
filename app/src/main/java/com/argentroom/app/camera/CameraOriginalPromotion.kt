@@ -121,6 +121,49 @@ internal class CameraOriginalPromotion(private val io:CameraOriginalIo){
         return target
     }
 
+    /** Ordinary CameraX owns an exclusively claimed stem in app-private
+     * storage, with both names on the same filesystem and all app operations
+     * serialized by its stem gate. Use the earlier working atomic rename,
+     * verifying actual inode/length before and after it. This is deliberately
+     * not the strict dedicated RAW hard-link + directory-fsync proof. Never
+     * replace a different pre-existing private original or delete a source on
+     * error. A device without directory fsync can still keep a normal photo.
+     */
+    fun retainClaimedOrdinary(source:File,target:File):File? {
+        val stageDir=checkNotNull(source.parentFile)
+        val destDir=checkNotNull(target.parentFile)
+        val staged=io.state(source)
+        val archived=io.state(target)
+        if(archived!=null&&!valid(archived))fail("camera original target is occupied or invalid")
+        if(staged==null){
+            if(archived==null)return null
+            io.syncFile(target)
+            if(!same(archived,io.state(target)))fail("camera archived original changed")
+            return target
+        }
+        if(!valid(staged)){
+            if(archived==null&&staged.regular&&staged.size==0L)return null
+            fail("camera original staging is invalid or conflicts with archive")
+        }
+        if(archived!=null&&!same(staged,archived))fail("camera original conflicts with archived source")
+        io.syncFile(source)
+        if(!same(staged,io.state(source)))fail("camera original changed before retention")
+        if(archived!=null){
+            // Idempotent recovery of the same previous hard-link promotion.
+            if(!same(staged,io.state(target)))fail("camera archive identity changed")
+            io.unlink(source)
+        }else{
+            // Exclusive capture-stem ownership is checked by the only caller;
+            // this is the original ordinary-path atomic rename, not a public
+            // destination or a general no-replace filesystem primitive.
+            if(io.state(target)!=null||!source.renameTo(target))fail("could not retain camera original")
+        }
+        if(!same(staged,io.state(target))||io.state(source)!=null)fail("camera archive identity unconfirmed")
+        runCatching{io.syncDirectory(destDir)}
+        runCatching{io.syncDirectory(stageDir)}
+        return target
+    }
+
     fun syncDirectory(path:File)=io.syncDirectory(path)
 
     /** The caller wrote and fsynced a uniquely created complete shutter

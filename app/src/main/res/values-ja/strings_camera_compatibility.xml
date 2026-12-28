@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_compat_jpeg">この撮影のRAWを確認できません。同じシャッターの実際のJPEGを使用し、受信したDNGは保持します。</string>
+    <string name="camera_compat_optics">物理レンズを確認できません。現在のファインダーを実際のソース形式で撮影します。</string>
+    <string name="camera_compat_meter">有効なスポット測光点がありません。今回は中央重点測光を使用します。</string>
+    <string name="camera_compat_experiment">実験機能が未準備です。追加露光なしで通常撮影します。</string>
+    <string name="camera_compat_jpeg_label">JPEG · RAW使用不可</string>
+    <string name="camera_compat_max_note">最高出力は出力画素数の制限のみを解除します。公開された最大RAWストリームを試す場合は、ここでサイズを明示的に選択します。通常撮影は利用できます。</string>
+    <string name="camera_compat_jpeg_saved">JPEG を保存しました。RAW を利用できないか、確認できませんでした。</string>
+</resources>

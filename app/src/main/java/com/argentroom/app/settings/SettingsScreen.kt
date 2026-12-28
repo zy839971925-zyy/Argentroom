@@ -212,6 +212,10 @@ internal fun SettingsScreen(
                             enabled = updateUi.status != UpdateStatus.CHECKING,
                             onClick = { onUpdateAction(UpdateAction.CheckNow) })
                     }
+                    reveal(updateUi.status==UpdateStatus.AVAILABLE && updateUi.canDownload) {
+                        NavRow(title=stringResource(R.string.update_now),icon=MaterialSymbols.Download,
+                            supporting=updateUi.latestTag,onClick={onUpdateAction(UpdateAction.DownloadNow)})
+                    }
                     reveal(updateUi.latestTag != null && updateUi.status != UpdateStatus.CHECKING) {
                         NavRow(title = stringResource(R.string.screen_settings_update_view),
                             icon = MaterialSymbols.Info, onClick = { onUpdateAction(UpdateAction.ShowOffer) })

@@ -12,7 +12,6 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.*
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
@@ -24,13 +23,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
-import com.argentroom.app.silverphase.spSwapTransition
 import com.argentroom.app.ui.MaterialSymbols
 import com.argentroom.app.ui.StudioButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -71,14 +72,14 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
             }
         }
     }
-    val busy = stage is UpdateStage.Downloading || stage is UpdateStage.Verifying
+    val busy = stage == UpdateStage.Preparing || stage is UpdateStage.Downloading || stage is UpdateStage.Verifying
     AlertDialog(
         // While bytes are moving, an outside tap must not silently cancel the download.
         onDismissRequest = { if (!busy) onAction(UpdateAction.Later) },
         properties = DialogProperties(dismissOnClickOutside = !busy),
         title = {
             Text(
-                stringResource(R.string.update_dialog_title, offer.info.latestTag),
+                stringResource(if(offer.showNotes)R.string.update_dialog_title else R.string.screen_settings_update_available_tag, offer.info.latestTag),
                 modifier = Modifier.semantics { heading() },
             )
         },
@@ -99,7 +100,7 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                         Icon(MaterialSymbols.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(28.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(offer.info.latestTag, style = MaterialTheme.typography.titleMedium.copy(
+                            Text(if (offer.info.latestTag == "v2.0.1") "V2.0 · v2.0.1" else offer.info.latestTag, style = MaterialTheme.typography.titleMedium.copy(
                                 fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
                             val asset = offer.info.apk
                             Text(
@@ -121,15 +122,13 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 if (offer.info.notesCached) Text(stringResource(R.string.github_update_notes_cached),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                ReleaseNotesView(
+                if(offer.showNotes) ReleaseNotesView(
                     offer.info.notes, offer.info.notesAvailable,
-                    Modifier.heightIn(max = 280.dp).fillMaxWidth(),
+                    Modifier.heightIn(max = 216.dp).fillMaxWidth(),
                 )
-                val reduce = LocalSpReduceMotion.current
-                AnimatedContent(
-                    targetState = stage, contentKey = { it::class },
-                    transitionSpec = spSwapTransition(reduce), label = "updateStage",
-                ) { value -> StageLine(value) }
+                // One stable panel for all stages; no exiting/entering copy
+                // and no spring-size transition on every progress callback.
+                StageLine(stage)
             }
         },
         confirmButton = {
@@ -137,8 +136,9 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                 !offer.info.isNewer -> StudioButton(onClick = { onAction(UpdateAction.OpenReleasePage) }) {
                     Text(stringResource(R.string.update_open_release_page))
                 }
-                stage is UpdateStage.Downloading || stage is UpdateStage.Verifying -> Unit
-                stage is UpdateStage.Installing -> Unit
+                busy || stage == UpdateStage.Installing -> StudioButton(onClick = {}, enabled=false) {
+                    Text(stringResource(R.string.update_now))
+                }
                 stage == UpdateStage.NeedsPermission -> StudioButton(onClick = { onAction(UpdateAction.OpenInstallSettings) }) {
                     Text(stringResource(R.string.github_update_source_settings))
                 }
@@ -182,49 +182,41 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
 @Composable
 private fun StageLine(stage: UpdateStage) {
     val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-    when (stage) {
-        UpdateStage.Offer -> Unit
-        UpdateStage.Ready -> Text(stringResource(R.string.github_update_ready), modifier = live)
-        UpdateStage.NeedsPermission -> Text(stringResource(R.string.github_update_allow_source_note), modifier = live)
-        is UpdateStage.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            LinearProgressIndicator(progress = { stage.fraction }, modifier = Modifier.fillMaxWidth())
-            Text(
-                stringResource(R.string.update_downloading, (stage.fraction * 100).toInt()),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = live,
-            )
-            if (stage.total > 0) Text(
-                stringResource(R.string.update_download_bytes,
-                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, stage.received),
-                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, stage.total)),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            stage.bytesPerSecond?.let { rate ->
-                Text(stringResource(R.string.update_download_rate,
-                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, rate)),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary)
+    Column(Modifier.fillMaxWidth().heightIn(min=100.dp).testTag("update-stage-panel"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when(stage) {
+            is UpdateStage.Downloading -> LinearProgressIndicator(progress = { stage.fraction }, modifier=Modifier.fillMaxWidth())
+            UpdateStage.Preparing,UpdateStage.Verifying -> LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+            else -> Spacer(Modifier.height(4.dp))
+        }
+        val status = when(stage) {
+            UpdateStage.Offer -> R.string.update_direct_hint
+            UpdateStage.Preparing -> R.string.update_preparing
+            UpdateStage.Ready -> R.string.github_update_ready
+            UpdateStage.NeedsPermission -> R.string.github_update_allow_source_note
+            is UpdateStage.Downloading -> R.string.update_downloading
+            UpdateStage.Verifying -> R.string.update_verifying
+            UpdateStage.Installing -> R.string.update_installing
+            is UpdateStage.Failed -> when(stage.problem) {
+                UpdateProblem.DOWNLOAD_FAILED -> R.string.update_failed_download
+                UpdateProblem.SIGNER_MISMATCH -> R.string.update_failed_signer
+                UpdateProblem.VERIFY_FAILED -> R.string.update_failed_verify
+                UpdateProblem.INSTALL_FAILED -> R.string.update_failed_install
             }
         }
-        UpdateStage.Verifying -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            Text(stringResource(R.string.update_verifying), style = MaterialTheme.typography.bodySmall, modifier = live)
+        Text(if(stage is UpdateStage.Downloading)stringResource(status,(stage.fraction*100).toInt()) else stringResource(status),
+            style=MaterialTheme.typography.bodySmall,modifier=live,
+            color=if(stage is UpdateStage.Failed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        if(stage is UpdateStage.Downloading) {
+            val ctx=androidx.compose.ui.platform.LocalContext.current
+            Text(if(stage.total>0) stringResource(R.string.update_download_bytes,
+                android.text.format.Formatter.formatShortFileSize(ctx,stage.received),
+                android.text.format.Formatter.formatShortFileSize(ctx,stage.total)) else " ",
+                style=MaterialTheme.typography.bodySmall)
+            Text(stage.bytesPerSecond?.let { stringResource(R.string.update_download_rate,
+                android.text.format.Formatter.formatShortFileSize(ctx,it)) } ?: " ",
+                style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
         }
-        UpdateStage.Installing ->
-            Text(stringResource(R.string.update_installing), style = MaterialTheme.typography.bodySmall, modifier = live)
-        is UpdateStage.Failed -> Text(
-            stringResource(
-                when (stage.problem) {
-                    UpdateProblem.DOWNLOAD_FAILED -> R.string.update_failed_download
-                    UpdateProblem.SIGNER_MISMATCH -> R.string.update_failed_signer
-                    UpdateProblem.VERIFY_FAILED -> R.string.update_failed_verify
-                    UpdateProblem.INSTALL_FAILED -> R.string.update_failed_install
-                },
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-            modifier = live,
-        )
     }
 }
 
@@ -288,8 +280,8 @@ internal fun UpdateLibraryNotice(tag: String, onAction: (UpdateAction) -> Unit, 
             alpha = entrance.value.coerceIn(0f, 1f)
             translationY = -10.dp.toPx() * (1f - entrance.value)
         },
-        action = { TextButton(onClick = { onAction(UpdateAction.ShowOffer) }) {
-            Text(stringResource(R.string.screen_settings_update_view))
+        action = { TextButton(onClick = { onAction(UpdateAction.DownloadNow) }) {
+            Text(stringResource(R.string.update_now))
         } },
         dismissAction = { TextButton(onClick = { onAction(UpdateAction.NoticeShown) }) {
             Text(stringResource(R.string.update_later))

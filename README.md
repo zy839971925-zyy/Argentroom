@@ -75,7 +75,7 @@ The [material catalogue](app/src/main/assets/silverphase/stock_catalog.json) lis
 
 ## Inside the darkroom
 
-**2.0.0**　A major camera-to-darkroom upgrade: truthful physical RAW capture and source recovery, direct same-shutter original editing, portable projects and batch backups, matrix/point development metering, refined native interactions, and lossless row-based TIFF output. Experimental RAW and night capture remain opt-in; real device availability varies. The official package is Android ARM64 only; Apple and OpenHarmony remain separate previews. See the [release notes](docs/releases/v2.0.0.md).
+**V2.0 (2.0.1)**　Camera compatibility reissue: prefer genuine RAW and disclose same-shutter JPEG fallback. A major camera-to-darkroom upgrade: truthful physical RAW capture and source recovery, direct same-shutter original editing, portable projects and batch backups, matrix/point development metering, refined native interactions, and lossless row-based TIFF output. Experimental RAW and night capture remain opt-in; real device availability varies. The official package is Android ARM64 only; Apple and OpenHarmony remain separate previews. See the [release notes](docs/releases/v2.0.1.md).
 
 **Shoot now, develop later.** Tap to meter in the camera. Development starts after the shutter. When the gallery recognises a camera print, reopen the retained source and try a different treatment.
 

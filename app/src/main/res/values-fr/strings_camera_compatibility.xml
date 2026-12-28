@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_compat_jpeg">RAW non vérifié pour cette prise. Le JPEG réel du même déclenchement est utilisé ; le DNG reçu est conservé.</string>
+    <string name="camera_compat_optics">Objectif physique non confirmé. Prise de la scène affichée dans le format source réel.</string>
+    <string name="camera_compat_meter">Aucun point de mesure valide. Mesure pondérée centrale pour cette prise.</string>
+    <string name="camera_compat_experiment">Expérience indisponible. Prise normale sans exposition supplémentaire.</string>
+    <string name="camera_compat_jpeg_label">JPEG · RAW indisponible</string>
+    <string name="camera_compat_max_note">La sortie maximale supprime uniquement la limite de sortie. Pour essayer un flux RAW maximal réellement exposé, choisissez sa taille ici. La prise normale reste disponible.</string>
+    <string name="camera_compat_jpeg_saved">JPEG enregistré. RAW indisponible ou impossible à vérifier.</string>
+</resources>

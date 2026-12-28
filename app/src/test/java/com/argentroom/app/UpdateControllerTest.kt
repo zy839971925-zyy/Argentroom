@@ -62,6 +62,28 @@ class UpdateControllerTest {
         override fun consumeInstallEvent() { installEvents.value = null }
     }
     private fun create(b: Fake) = UpdateController(scope, b, prefs) { now }
+    @Test fun directDownloadIsExplicitWithoutNotesAndRepeatedTapsDoNotRestart() {
+        val b=Fake().apply { wait=CompletableDeferred() }
+        prefs.autoCheck=true
+        val c=create(b)
+        c.onAction(UpdateAction.AutoCheck)
+        assertTrue(c.state.value.canDownload)
+        c.onAction(UpdateAction.DownloadNow)
+        assertFalse(c.state.value.offer!!.showNotes)
+        assertEquals(1,b.downloads)
+        c.onAction(UpdateAction.DownloadNow)
+        assertEquals(1,b.downloads)
+        b.wait!!.complete(Unit)
+        assertEquals(1,b.installs)
+        c.onAction(UpdateAction.DownloadNow)
+        assertEquals(1,b.downloads)
+        assertEquals(1,b.installs)
+    }
+    @Test fun reissuedV2UpgradesBothV149AndWithdrawnV200ButNotItself() {
+        assertTrue(AppUpdater.isNewer("1.4.9","v2.0.1"))
+        assertTrue(AppUpdater.isNewer("2.0.0","v2.0.1"))
+        assertFalse(AppUpdater.isNewer("2.0.1","v2.0.1"))
+    }
     @Test fun explicitOptOutNeverContactsGitHubAndManualCheckDoesNotChangeConsent() {
         val b=Fake(); val c=create(b); c.onAction(UpdateAction.AutoCheck)
         assertEquals(0,b.fetches); c.onAction(UpdateAction.CheckNow)
@@ -90,7 +112,7 @@ class UpdateControllerTest {
     @Test fun offlineAndPlayChannelsRejectEvenForgedUiActions() {
         val b=Fake().apply { enabled=false }; val c=create(b)
         listOf(UpdateAction.CheckNow,UpdateAction.SetAutoCheck(true),UpdateAction.SetAutoDownload(true),
-            UpdateAction.ShowOffer,UpdateAction.Install,UpdateAction.OpenInstallSettings).forEach(c::onAction)
+            UpdateAction.ShowOffer,UpdateAction.DownloadNow,UpdateAction.Install,UpdateAction.OpenInstallSettings).forEach(c::onAction)
         assertEquals(0,b.fetches+b.downloads+b.installs+b.settings); assertFalse(prefs.autoCheck)
     }
     @Test fun networkFailureIsQuietInAutoModeAndCanBeManuallyRetriedWithoutWaiting() {

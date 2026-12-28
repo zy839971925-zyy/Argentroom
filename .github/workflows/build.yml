@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, 'research/unified-native-studio', 'research/android-next-integrated', 'research/shared-memo-candidate', 'research/camera-polish-unified', 'research/v2-core-convergence', 'research/v2-core-readiness', 'research/v2-camera-continuity', 'research/v2-morning-readiness', 'research/v2-final-integration']
+    branches: [main, 'research/unified-native-studio', 'research/android-next-integrated', 'research/shared-memo-candidate', 'research/camera-polish-unified', 'research/v2-core-convergence', 'research/v2-core-readiness', 'research/v2-camera-continuity', 'research/v2-morning-readiness', 'research/v2-final-integration', 'research/v2-camera-compatibility']
   pull_request:
   workflow_dispatch:
 
@@ -75,14 +75,14 @@ jobs:
           retention-days: 14
 
       - name: Restore checksum-pinned Android15 Robolectric runtime
-        if: github.ref == 'refs/heads/research/android-next-integrated' || github.ref == 'refs/heads/research/camera-polish-unified' || github.ref == 'refs/heads/research/v2-core-readiness'
+        if: github.ref == 'refs/heads/research/android-next-integrated' || github.ref == 'refs/heads/research/camera-polish-unified' || github.ref == 'refs/heads/research/v2-core-readiness' || github.ref == 'refs/heads/research/v2-camera-compatibility'
         id: robolectric-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
           key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
       - name: Verify the test runtime and prefetch only when absent
-        if: github.ref == 'refs/heads/research/android-next-integrated' || github.ref == 'refs/heads/research/camera-polish-unified' || github.ref == 'refs/heads/research/v2-core-readiness'
+        if: github.ref == 'refs/heads/research/android-next-integrated' || github.ref == 'refs/heads/research/camera-polish-unified' || github.ref == 'refs/heads/research/v2-core-readiness' || github.ref == 'refs/heads/research/v2-camera-compatibility'
         run: |
           set -euo pipefail
           version=15-robolectric-13954326-i7
@@ -104,7 +104,7 @@ jobs:
             printf '%s\n' "$hash" > "$file.sha512"
           done
       - name: Save verified runtime for subsequent camera evidence runs
-        if: (github.ref == 'refs/heads/research/android-next-integrated' || github.ref == 'refs/heads/research/camera-polish-unified' || github.ref == 'refs/heads/research/v2-core-readiness') && steps.robolectric-cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/research/android-next-integrated' || github.ref == 'refs/heads/research/camera-polish-unified' || github.ref == 'refs/heads/research/v2-core-readiness' || github.ref == 'refs/heads/research/v2-camera-compatibility') && steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
@@ -173,5 +173,32 @@ jobs:
             app/build/reports/studio/
             app/build/reports/capture-evidence/
             app/build/reports/desk-proofs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Ordinary camera and single-panel update compatibility regressions
+        if: github.ref == 'refs/heads/research/v2-camera-compatibility'
+        env:
+          ARGENTROOM_STUDIO_PROOFS: '1'
+          ARGENTROOM_STRICT_RAW_PROOF: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export ARGENTROOM_STRICT_RAW_FIXTURE="$RUNNER_TEMP/iphone_xs.dng"
+          curl -fSL --retry 2 --retry-max-time 90 --max-time 120 'https://raw.pixls.us/getfile.php/3372/nice/Apple%20-%20iPhone%20XS%20-%2016bit%20%284%3A3%29.dng' -o "$ARGENTROOM_STRICT_RAW_FIXTURE"
+          printf '%s  %s\n' 50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6 "$ARGENTROOM_STRICT_RAW_FIXTURE" | sha256sum -c -
+          ./gradlew :app:testDebugUnitTest -Pspk.abis=arm64-v8a \
+            --tests '*CameraOrdinaryCompatibilityTest' --tests '*SpCameraSessionPolicyTest' \
+            --tests '*CameraRawQueueRecoveryTest' --tests '*CameraOriginalPromotionTest' \
+            --tests '*CameraCaptureEvidenceTest' --tests '*UpdateControllerTest' \
+            --tests '*AppUpdaterTest' --tests '*UpdatePermissionUiTest' \
+            --tests '*CameraOutputRecipesUiTest' --stacktrace
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && github.ref == 'refs/heads/research/v2-camera-compatibility'
+        with:
+          name: v2-camera-compatibility-results-${{ github.sha }}
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/studio/
           if-no-files-found: warn
           retention-days: 14

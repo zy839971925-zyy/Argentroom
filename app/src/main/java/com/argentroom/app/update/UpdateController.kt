@@ -20,6 +20,7 @@ internal enum class UpdateStatus { IDLE, CHECKING, UP_TO_DATE, WAITING_FOR_STABL
 internal enum class UpdateProblem { DOWNLOAD_FAILED, SIGNER_MISMATCH, VERIFY_FAILED, INSTALL_FAILED }
 internal sealed interface UpdateStage {
     data object Offer : UpdateStage
+    data object Preparing : UpdateStage // checking the immutable local cache, not verifying bytes yet
     data class Downloading(val fraction: Float, val received: Long = 0, val total: Long = 0,
         val bytesPerSecond: Long? = null) : UpdateStage
     data object Verifying : UpdateStage
@@ -31,6 +32,7 @@ internal sealed interface UpdateStage {
 
 internal data class UpdateOffer(
     val info: UpdateInfo, val stage: UpdateStage = UpdateStage.Offer, val canInstallInApp: Boolean,
+    val showNotes: Boolean = true,
 )
 
 internal data class UpdateUiState(
@@ -41,6 +43,7 @@ internal data class UpdateUiState(
     val channel: ReleaseChannel = ReleaseChannel.STABLE,
     val channelSwitchEnabled: Boolean = true,
     val stableFallback: Boolean = false,
+    val canDownload: Boolean = false,
 )
 
 internal sealed interface UpdateAction {
@@ -50,6 +53,7 @@ internal sealed interface UpdateAction {
     data class SetAutoCheck(val enabled: Boolean) : UpdateAction
     data class SetAutoDownload(val enabled: Boolean) : UpdateAction
     data object ShowOffer : UpdateAction
+    data object DownloadNow : UpdateAction
     data object NoticeShown : UpdateAction
     data object Install : UpdateAction
     data object OpenInstallSettings : UpdateAction
@@ -170,7 +174,14 @@ internal class UpdateController(
                 if (prefs.autoDownload) maybePrepare(force = true)
             }
             UpdateAction.ShowOffer -> latest?.let { info ->
-                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, info.isNewer && info.apk != null)) }
+                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, canDownload(info))) }
+            }
+            UpdateAction.DownloadNow -> latest?.takeIf { it.isNewer }?.let { info ->
+                if (_state.value.offer != null && (transfer?.isActive==true || stage==UpdateStage.Installing)) return@let
+                // One deliberate user action opens the same update surface
+                // and begins the authenticated APK transfer. Notes are optional.
+                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, canDownload(info), showNotes=false)) }
+                if (canDownload(info)) transfer(user = true)
             }
             UpdateAction.NoticeShown -> _state.update { it.copy(notice = null) }
             UpdateAction.Install -> if (_state.value.offer != null && stage != UpdateStage.Installing) transfer(user = true)
@@ -201,7 +212,7 @@ internal class UpdateController(
         prefs.prepared = null; prefs.savedNotes = null; prefs.skippedTag = null
         latest = null; stage = UpdateStage.Offer
         _state.update { it.copy(channel = channel, status = UpdateStatus.IDLE,
-            latestTag = null, offer = null, notice = null, ready = false, stableFallback = false) }
+            latestTag = null, offer = null, notice = null, ready = false, stableFallback = false,canDownload=false) }
         // A cancelled file write may still be unwinding on I/O. Do not allow any
         // operation on the new channel until the old writers and cleanup have ended.
         val previous = cleanup
@@ -325,12 +336,16 @@ internal class UpdateController(
         else -> UpdateStatus.UP_TO_DATE
     }
 
+    private fun canDownload(info:UpdateInfo):Boolean = info.isNewer && info.apk?.let {
+        UpdateDownloadPolicy.isAllowedStart(it,info.latestTag)
+    } == true
+
     private fun remember(info: UpdateInfo) {
         latest = info
         _state.update { it.copy(
             status = statusFor(info),
-            latestTag = info.latestTag, stableFallback = info.stableFallback,
-            offer = it.offer?.let { UpdateOffer(info, stage, info.isNewer && info.apk != null) }) }
+            latestTag = info.latestTag, stableFallback = info.stableFallback,canDownload=canDownload(info),
+            offer = it.offer?.copy(info=info,stage=stage,canInstallInApp=canDownload(info))) }
     }
     private fun maybePrepare(force: Boolean = false) {
         if (!prefs.autoCheck || !prefs.autoDownload || latest?.isNewer != true || latest?.latestTag == prefs.skippedTag ||
@@ -348,7 +363,7 @@ internal class UpdateController(
         if (transfer?.isActive == true || stage == UpdateStage.Installing) return
         automaticTransfer = !user
         val ticket = ++epoch
-        setStage(UpdateStage.Verifying)
+        setStage(UpdateStage.Preparing)
         transfer = scope.launch {
             cleanup?.join()
             if (ticket != epoch) return@launch

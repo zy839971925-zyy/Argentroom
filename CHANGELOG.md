@@ -1,6 +1,13 @@
 # Changelog
 
-## Argentroom v2.0.0 (versionCode 49)
+## Argentroom V2.0 compatibility reissue — v2.0.1 (versionCode 50)
+
+- Ordinary capture is no longer blocked by optional physical-lens proof or experimental session admission. Preserve credible RAW and explicitly identify real same-shot JPEG fallback. Keep strict experimental RAW opt-in, and separate output size from actual sensor readout.
+- Restore private ordinary shutter/archived-file compatibility without relaxing no-overwrite source identity.
+- Direct verified download, optional release notes and one stable update progress panel.
+- Includes all V2.0 changes below. [完整中文更新日志](docs/releases/v2.0.1.md).
+
+## Argentroom v2.0.0 (versionCode 49; withdrawn)
 
 - Rework truthful physical RAW capture, shutter identity, durable originals, same-shot direct editing and comparison. Experimental native/raw burst remains explicitly opt-in.
 - Portable source-and-recipe projects and verified batch restore; private original archive filtering and continuity.

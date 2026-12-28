@@ -24,14 +24,14 @@ internal fun keepShotPrivate(api: Int, writeGranted: Boolean, appOnlyAtShutter: 
 /** A new explicit RAW shutter is not consent to develop its JPEG companion.
  * Keep the old journal semantics only when it never recorded RAW-only intent. */
 internal fun CameraShotSettings?.requiresRawOriginal(dedicatedRawOnly: Boolean = false): Boolean =
-    dedicatedRawOnly || this?.shutterEvidence?.let { it.requestedRaw && !it.quickJpeg } == true
+    dedicatedRawOnly || this?.shutterEvidence?.strictRaw == true
 
 internal fun cameraQueuedSourceAllowed(
     useDng: Boolean, settings: CameraShotSettings?, dedicatedRawOnly: Boolean, stagedDng: Boolean,
 ): Boolean = !settings.requiresRawOriginal(dedicatedRawOnly) || useDng && stagedDng
 
 private fun CameraShotSettings.journalRawIntent():String = shutterEvidence?.let {
-    if(it.requestedRaw&&!it.quickJpeg)"raw" else "other"
+    if(it.strictRaw)"raw" else "other"
 } ?: "legacy"
 
 /** A capture is staged until its selected original is kept for the editor. */
@@ -40,6 +40,9 @@ internal class SpCameraCaptureFiles(
     private val originalPromotion:CameraOriginalPromotion=CameraOriginalPromotion(cameraOriginalIo()),
 ) {
     private val retentionGate get()=retentionGates[(File(directory,stem).absolutePath.hashCode() and Int.MAX_VALUE)%retentionGates.size]
+    // Only the ordinary writer of this process sets this flag. Recovery can
+    // additionally use a successfully read ordinary receipt with its claim.
+    private var ordinaryAdmission=false
     data class Request(
         val film: String, val metering: String, val exposureEv: Float, val useDng: Boolean,
         val appOnly: Boolean = false,
@@ -124,6 +127,28 @@ internal class SpCameraCaptureFiles(
             // or any actual image is never removed on the failure path.
             shutterTemporary.delete()
         }
+    }
+
+    /** Ordinary CameraX uses the reserved private filename and the synced
+     * complete Properties record, as in v1.4.9. Optional hard-link/directory
+     * durability proof must not prevent the basic exposure. This is an
+     * admission record only, never a permit to publish a partial image. */
+    fun recordOrdinaryShutter(request: Request) = synchronized(retentionGate) {
+        require(request.shotSettings != null && !request.dedicatedRawOnly && !request.shotSettings.requiresRawOriginal())
+        check(claim.isFile) { "camera capture identity was not reserved" }
+        ordinaryAdmission=true
+        val dir=checkNotNull(shutter.parentFile)
+        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("camera shutter recipe directory unavailable")
+        if (shutter.exists() || !shutterTemporary.createNewFile()) throw IOException("camera shutter recipe already recorded")
+        try {
+            writeRequestBytes(request, shutterTemporary)
+            // Only this completed writer owns the reserved stem. All app
+            // writers and recovery for it share this gate; never replace an
+            // occupied receipt, and retain the original on failure.
+            check(!shutter.exists()) { "camera shutter record occupied" }
+            move(shutterTemporary, shutter)
+            runCatching { originalPromotion.syncDirectory(dir) }
+        } finally { shutterTemporary.delete() }
     }
 
     fun readShutter(): Request? = read(shutter)
@@ -274,7 +299,11 @@ internal class SpCameraCaptureFiles(
         val file=original(raw)
         val source=if(raw)dng else jpeg
         val hadStage=source.isFile
-        val retained=originalPromotion.retain(source,file)?:return@synchronized null
+        val compatibility=claim.isFile && (ordinaryAdmission || readShutter()?.let {
+            !it.dedicatedRawOnly && it.shotSettings?.shutterEvidence?.strictRaw==false
+        }==true)
+        val retained=(if(compatibility) originalPromotion.retainClaimedOrdinary(source,file)
+            else originalPromotion.retain(source,file))?:return@synchronized null
         if(hadStage)SpCaptureShotExif.retain(directory,retained,jpeg)
         retained
     }

@@ -41,6 +41,28 @@ class CameraOutputRecipesUiTest {
     @get:Rule(order=0) val host=ComposeHostActivityRule()
     @get:Rule(order=1) val compose=createComposeRule()
 
+    @Test fun highestOutputIsNotAnImplicitExperimentalSensorSwitch() {
+        val app=RuntimeEnvironment.getApplication()
+        var opened by mutableStateOf(true)
+        val raw=com.argentroom.app.camera.maxraw.RawSize(8160,6120)
+        var applied:CameraPixelLimit?=null
+        val sensorChanges=mutableListOf<com.argentroom.app.camera.maxraw.RawSize?>()
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                if(opened) CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,
+                    maxRawChoices=listOf(raw),onMaxRawChange={sensorChanges.add(it)},onDismiss={opened=false}) { _,l->
+                    applied=l;opened=false
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.camera_output_highest)).performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle { assertEquals(CameraPixelLimit.MAX,applied);assertTrue(sensorChanges.isEmpty());opened=true }
+        compose.onNodeWithText("8160 × 6120 · 49 MP").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle { assertEquals(listOf(raw),sensorChanges) }
+    }
+
     @Test fun choosingSavedSetupDoesNotApplyUntilExplicitNextShutterAction() {
         val app=RuntimeEnvironment.getApplication()
         val preset=CameraOutputPreset(true,"120_645",stamp=CameraStamp.BOTH)

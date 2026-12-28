@@ -1,6 +1,9 @@
 /* The real Compose offer plus state controller; only GitHub/Android installation are fakes. GPLv3. */
 package com.argentroom.app
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -24,6 +27,24 @@ class UpdatePermissionUiTest {
     @get:Rule(order=0) val host=ComposeHostActivityRule()
     @get:Rule(order=1) val compose=createComposeRule()
 
+    @Test fun directTransferKeepsOneStagePanelAcrossActualComposeUpdates() {
+        val app=RuntimeEnvironment.getApplication()
+        val tag="v2.0.1"
+        val asset=ApkAsset(AppUpdater.apkName(tag),AppUpdater.apkDownloadUrl(tag),1024,"c".repeat(64))
+        val info=UpdateInfo(tag,"2.0.0",com.argentroom.app.settings.Links.RELEASES+"/tag/"+tag,true,"唯一详细更新说明",asset)
+        val current=mutableStateOf(UpdateOffer(info,UpdateStage.Offer,true,showNotes=false))
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false){UpdateDialog(current.value,{})}
+        }
+        compose.onNodeWithText("唯一详细更新说明").assertDoesNotExist()
+        for (stage in listOf(UpdateStage.Offer,UpdateStage.Preparing,UpdateStage.Downloading(.21f,210,1024),
+            UpdateStage.Downloading(.8f,819,1024),UpdateStage.Verifying,UpdateStage.Ready)) {
+            compose.runOnIdle { current.value=current.value.copy(stage=stage) }
+            compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
+            compose.onNodeWithText("唯一详细更新说明").assertDoesNotExist()
+        }
+        compose.onNodeWithText(app.getString(R.string.github_update_install)).assertExists()
+    }
     @Test fun realOfferKeepsDeniedInstallOptionalThenReusesVerifiedFileOnAnExplicitTap() {
         val app=RuntimeEnvironment.getApplication()
         val prefFile=app.getSharedPreferences(SharedUpdatePrefs.FILE,0)
