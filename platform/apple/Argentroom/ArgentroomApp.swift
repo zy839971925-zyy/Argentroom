@@ -29,6 +29,8 @@ struct StudioView:View {
     @State private var libraryReturnAnchor:String?
     @State private var importing=false
     @State private var camera=false
+    @State private var showCameraPreset=false
+    @AppStorage("argentroom-camera-develop-v1") private var savedCameraPreset=Data()
     @State private var showLooks=false
     @State private var showContactSheet=false
     @State private var showCreativeGrade=false
@@ -187,6 +189,8 @@ struct StudioView:View {
                             .disabled(studio.exporting || studio.projectBusy)
                         Menu{
                             Button("打开色彩测试图",systemImage:"photo.artframe"){replaceIfNeeded{studio.openSample();surface = .darkroom}}
+                            Button("拍摄显影预设",systemImage:"camera.filters"){showCameraPreset=true}
+                                .accessibilityIdentifier("library-camera-preset")
                             Button("拍摄",systemImage:"camera"){beginCamera()}
                                 .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
                         }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("暗房库更多操作")
@@ -245,7 +249,17 @@ struct StudioView:View {
                     replaceIfNeeded{request=UUID();resetComparison();studio.openFile(url);surface = .viewer}
                 }
             }
-            .fullScreenCover(isPresented:$camera){NativeCamera{entry in
+            .sheet(isPresented:$showCameraPreset){
+                // This is deliberately available even when the current
+                // device cannot take a photo (e.g. a simulator/iPad window).
+                // It never changes the open editor's recipe or camera AE.
+                let restored=CameraDevelopIntent.restoredPreference(savedCameraPreset,availableFilms:Set(studio.films.map(\.id)))
+                CameraDevelopSheet(films:studio.films,initial:restored ?? .standard,unresolvedPreference:!savedCameraPreset.isEmpty && restored==nil){value in
+                    if let bytes=value.preferenceBytes(){savedCameraPreset=bytes}
+                    showCameraPreset=false
+                }.presentationDetents([.large]).presentationDragIndicator(.visible)
+            }
+            .fullScreenCover(isPresented:$camera){NativeCamera(films:studio.films){entry in
                 Task{if await studio.openCameraOriginal(entry){resetComparison();surface = .viewer}}
             }}
             .sheet(item:$stockNotes){stock in

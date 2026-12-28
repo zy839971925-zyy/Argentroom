@@ -92,4 +92,71 @@ final class CameraArchiveTests:XCTestCase{
         XCTAssertEqual(studio.photoIdentity,prior);XCTAssertEqual(studio.recipe,recipe);XCTAssertEqual(studio.sourceReceipt,receipt);XCTAssertTrue(studio.isRaw)
         XCTAssertEqual(try Data(contentsOf:next.url),raw);XCTAssertEqual(try Data(contentsOf:first.url),changed)
     }
+    @MainActor func testFrozenCaptureDevelopPresetRestoresExactRawAndDoesNotLeakPreviousRecipe()async throws{
+        let root=try workspace();defer{try? FileManager.default.removeItem(at:root)}
+        let (originals,receipts)=roots(root)
+        let fixture=try XCTUnwrap(Bundle(for:Self.self).url(forResource:"iphone_xs",withExtension:"dng",subdirectory:"Fixtures"))
+        let raw=try Data(contentsOf:fixture),jpeg=try Raster.sampleChart().jpeg()
+        var draft=CameraDevelopIntent(film:"kodak_portra_400",filmEV:1.2,frame:CameraFramePreset(format:"120_645",fog:0.8,leaks:0.3))
+        let frozen=draft
+        let sensor=CameraCaptureEvidence(requestedMaximum:nil,resolved:nil,exposureTarget:-0.67)
+        let first=try CameraOriginalStore.archive(raw,requested:.bayerRAW,providerRaw:true,directory:originals,receiptDirectory:receipts,capture:sensor,develop:frozen)
+        draft.film="fujifilm_velvia_100";draft.filmEV = -0.5;draft.frame=nil
+        let second=try CameraOriginalStore.archive(jpeg,requested:.jpeg,providerRaw:false,directory:originals,receiptDirectory:receipts,develop:draft)
+        let old=try CameraOriginalStore.archive(jpeg,requested:.jpeg,providerRaw:false,directory:originals,receiptDirectory:receipts)
+        XCTAssertEqual(first.receipt?.develop,frozen);XCTAssertEqual(first.receipt?.capture,sensor)
+        XCTAssertEqual(second.receipt?.develop,draft);XCTAssertNil(old.receipt?.develop)
+        XCTAssertNotEqual(second.id,old.id)
+        let listed=try CameraOriginalStore.list(directory:originals,receiptDirectory:receipts)
+        XCTAssertEqual(listed.first{$0.id==first.id}?.receipt,first.receipt)
+        let studio=StudioModel(cameraDirectory:originals,cameraReceiptDirectory:receipts)
+        XCTAssertTrue(Set(FilmFrameFormat.allCases.map(\.rawValue))==CameraFramePreset.formatIDs)
+        let opened=await studio.openCameraOriginal(try XCTUnwrap(listed.first{$0.id==first.id}));XCTAssertTrue(opened)
+        XCTAssertTrue(studio.isRaw);XCTAssertEqual(studio.recipe.film,frozen.film)
+        XCTAssertEqual(studio.recipe.filmEV,1.2);XCTAssertEqual(studio.recipe.resolvedRoute,.paperPrint)
+        XCTAssertEqual(studio.recipe.frame,FilmFrame(format:.medium645,fog:0.8,leaks:0.3))
+        XCTAssertTrue(studio.sourceReceipt.contains("拍摄测光补偿 -0.7 EV"))
+        XCTAssertTrue(studio.sourceReceipt.contains("底片 +1.2 EV"))
+        XCTAssertTrue(studio.sourceReceipt.contains("50bc64ee8cfb"));XCTAssertFalse(studio.canUndo)
+        let deadline=Date().addingTimeInterval(90)
+        while !studio.hasCurrentDevelopedPreview && Date()<deadline{try await Task.sleep(nanoseconds:50_000_000)}
+        XCTAssertTrue(studio.hasCurrentDevelopedPreview);XCTAssertTrue(studio.canExport)
+        let source=try XCTUnwrap(studio.original),rendered=try XCTUnwrap(studio.developed)
+        XCTAssertEqual(source.size.width>=source.size.height,rendered.size.width>=rendered.size.height)
+        XCTAssertGreaterThan(rendered.size.width,0);XCTAssertGreaterThan(rendered.size.height,0)
+        // Work on this original, then open a different camera photo: only
+        // the latter photo's own frozen intent is restored, not these edits.
+        studio.recipe.filmEV=3;studio.recipe.paperEV=1;studio.recipe.shadows=75;studio.recipe.manualRotation=90
+        let next=await studio.openCameraOriginal(second);XCTAssertTrue(next)
+        XCTAssertFalse(studio.isRaw);XCTAssertEqual(studio.recipe.film,draft.film);XCTAssertEqual(studio.recipe.filmEV,-0.5)
+        XCTAssertNil(studio.recipe.frame);XCTAssertNil(studio.recipe.manualRotation);XCTAssertEqual(studio.recipe.paperEV,0)
+        XCTAssertEqual(studio.recipe.shadows,0);XCTAssertEqual(studio.recipe.rawSettings,.standard);XCTAssertFalse(studio.canUndo)
+        let reopened=await studio.openCameraOriginal(first);XCTAssertTrue(reopened)
+        XCTAssertEqual(studio.recipe.filmEV,1.2);XCTAssertEqual(studio.recipe.frame?.format,.medium645)
+        let legacy=await studio.openCameraOriginal(old);XCTAssertTrue(legacy);XCTAssertEqual(studio.recipe,Recipe())
+        XCTAssertEqual(try Data(contentsOf:first.url),raw);XCTAssertEqual(try Data(contentsOf:second.url),jpeg)
+    }
+
+    @MainActor func testUnsupportedOrMalformedCreativeRecordDoesNotLoseSealedCameraSource()async throws{
+        let root=try workspace();defer{try? FileManager.default.removeItem(at:root)}
+        let (originals,receipts)=roots(root),jpeg=try Raster.sampleChart().jpeg()
+        let unknown=CameraDevelopIntent(film:"future_unavailable_stock",filmEV:1)
+        let first=try CameraOriginalStore.archive(jpeg,requested:.jpeg,providerRaw:false,directory:originals,receiptDirectory:receipts,develop:unknown)
+        let studio=StudioModel(cameraDirectory:originals,cameraReceiptDirectory:receipts)
+        let opened=await studio.openCameraOriginal(first);XCTAssertTrue(opened)
+        XCTAssertEqual(studio.recipe,Recipe());XCTAssertTrue(studio.sourceReceipt.contains("预设无法恢复"))
+        let path=receipts.appendingPathComponent(first.id.uuidString+".json")
+        var record=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:path)) as? [String:Any])
+        record["develop"]="malformed optional creative payload"
+        try JSONSerialization.data(withJSONObject:record).write(to:path,options:.atomic)
+        XCTAssertThrowsError(try CameraOriginalStore.open(first,receiptDirectory:receipts)) // stale snapshot
+        let relisted=try XCTUnwrap(CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first)
+        XCTAssertEqual(relisted.state,.sealed);XCTAssertEqual(relisted.receipt?.develop?.valid,false)
+        let restored=await studio.openCameraOriginal(relisted);XCTAssertTrue(restored)
+        XCTAssertTrue(studio.sourceReceipt.contains("预设无法恢复"));XCTAssertEqual(studio.recipe,Recipe())
+        let invalid=try CameraOriginalStore.archive(jpeg,requested:.jpeg,providerRaw:false,directory:originals,receiptDirectory:receipts,develop:CameraDevelopIntent(filmEV:.nan))
+        XCTAssertEqual(invalid.state,.sealed);XCTAssertEqual(invalid.receipt?.develop?.valid,false)
+        XCTAssertEqual(try Data(contentsOf:first.url),jpeg);XCTAssertEqual(try Data(contentsOf:invalid.url),jpeg)
+    }
+
 }

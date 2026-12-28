@@ -26,8 +26,14 @@ struct CameraShutterIntent:Equatable,Sendable{
     let maximum:CameraPhotoSize?
     let exposure:Float?
     let angle:Double
+    let develop:CameraDevelopIntent?
+    init(generation:UInt64,lensID:String,source:String,maximum:CameraPhotoSize?,
+         exposure:Float?,angle:Double,develop:CameraDevelopIntent?=nil){
+        self.generation=generation;self.lensID=lensID;self.source=source
+        self.maximum=maximum;self.exposure=exposure;self.angle=angle;self.develop=develop
+    }
     var valid:Bool{!lensID.isEmpty && !source.isEmpty && Self.normalAngle(angle) != nil &&
-        (maximum?.valid ?? true) && (exposure?.isFinite ?? true)}
+        (maximum?.valid ?? true) && (exposure?.isFinite ?? true) && (develop?.valid ?? true)}
     func matches(generation:UInt64,lensID:String?,source:String,maximum:CameraPhotoSize?,exposure:Float?)->Bool{
         guard valid,self.generation==generation,self.lensID==lensID,self.source==source,self.maximum==maximum else{return false}
         switch (self.exposure,exposure){
@@ -119,5 +125,61 @@ struct CameraCaptureEvidence:Codable,Equatable,Sendable{
         if let exposureTarget{parts.append("拍摄测光补偿 \(CameraExposureRange.label(exposureTarget))")}
         if let rotationDegrees{parts.append("实际拍摄旋转 \(String(format:"%.1f",rotationDegrees))°")}
         return parts.joined(separator:" · ")
+    }
+}
+
+/// A camera preset is a limited, independent creative instruction, not a
+/// copy of a prior photo's Recipe or hardware AE. All fields are frozen by
+/// value at the shutter. Source geometry/WB/calibration remain untouched.
+struct CameraFramePreset:Codable,Equatable,Sendable{
+    static let formatIDs:Set<String>=["135","135_half","120_645","120_6x6","120_6x7","120_6x8","120_6x9","135_xpan","120_6x12","120_6x17"]
+    var format:String
+    var fog:Double=0
+    var leaks:Double=0
+    var valid:Bool{Self.formatIDs.contains(format)&&fog.isFinite&&leaks.isFinite&&(0...4).contains(fog)&&(0...4).contains(leaks)}
+}
+
+struct CameraDevelopIntent: Codable,Equatable,Sendable{
+    let version:Int
+    var film:String
+    var filmEV:Double
+    var frame:CameraFramePreset?
+    init(version:Int=1,film:String="fujifilm_velvia_100",filmEV:Double=0,frame:CameraFramePreset?=nil){
+        self.version=version;self.film=film;self.filmEV=filmEV;self.frame=frame
+    }
+    static let standard=Self()
+    // Malformed optional creative metadata is NOT proof that the source
+    // file itself is corrupt. Retain an explicit unresolved marker rather
+    // than losing the sealed original or pretending this was an old receipt.
+    private static let unresolved=Self(version:0,film:"")
+    private enum CodingKeys:String,CodingKey{case version,film,filmEV,frame}
+    init(from decoder:Decoder)throws{
+        guard let c=try? decoder.container(keyedBy:CodingKeys.self),
+              let version=try? c.decode(Int.self,forKey:.version),
+              let film=try? c.decode(String.self,forKey:.film),
+              let filmEV=try? c.decode(Double.self,forKey:.filmEV) else{self=Self.unresolved;return}
+        var frame:CameraFramePreset?
+        if c.contains(.frame),(try? c.decodeNil(forKey:.frame)) != true{
+            guard let read=try? c.decode(CameraFramePreset.self,forKey:.frame)else{self=Self.unresolved;return}
+            frame=read
+        }
+        self.init(version:version,film:film,filmEV:filmEV,frame:frame)
+    }
+    var valid:Bool{
+        version==1 && !film.isEmpty && film.utf8.count<=96 &&
+        film.utf8.allSatisfy{(97...122).contains($0)||(48...57).contains($0)||$0==95||$0==45} &&
+        filmEV.isFinite && (-4...4).contains(filmEV) && (frame?.valid ?? true)
+    }
+    func canRestore(availableFilms:Set<String>)->Bool{valid && availableFilms.contains(film)}
+    var exposureLabel:String{String(format:"%+.1f EV",abs(filmEV)<0.05 ? 0:filmEV)}
+    var description:String?{valid ? "拍摄显影预设 · \(film) · 底片 \(exposureLabel)"+(frame.map{" · \($0.format)"} ?? ""):nil}
+    static func restoredPreference(_ data:Data,availableFilms:Set<String>)->Self?{
+        guard !data.isEmpty,data.count<=8192,let value=try? JSONDecoder().decode(Self.self,from:data),
+              value.canRestore(availableFilms:availableFilms) else{return nil}
+        return value
+    }
+    func preferenceBytes()->Data?{
+        guard valid,let data=try? JSONEncoder().encode(self),data.count<=8192 else{return nil}
+        return data
     }
 }

@@ -718,4 +718,52 @@ final class StudioAdaptiveTests:XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    @MainActor func testCameraDevelopPresetCanBeEditedWithoutCameraAndPersistsAfterRelaunch()throws{
+        let app=XCUIApplication()
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft:.portrait
+        app.launch()
+        func openPreset(){
+            let more=app.buttons["暗房库更多操作"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout:15));XCTAssertTrue(more.isHittable);more.tap()
+            let preset=app.buttons["library-camera-preset"].firstMatch
+            XCTAssertTrue(preset.waitForExistence(timeout:8));XCTAssertTrue(preset.isHittable);preset.tap()
+        }
+        openPreset()
+        let film=app.buttons["camera-preset-film"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout:10));film.tap()
+        let search=app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("Portra 400")
+        let stock=app.buttons["camera-preset-stock.kodak_portra_400"].firstMatch
+        XCTAssertTrue(stock.waitForExistence(timeout:12));XCTAssertTrue(stock.isHittable);stock.tap()
+        XCTAssertTrue(film.waitForExistence(timeout:8))
+        XCTAssertTrue((film.value as? String)?.localizedCaseInsensitiveContains("Portra 400")==true)
+        let slider=app.sliders["camera-preset-film-ev"]
+        XCTAssertTrue(slider.waitForExistence(timeout:8));slider.adjust(toNormalizedSliderPosition:0.65)
+        let changed=slider.value as? String;XCTAssertNotNil(changed)
+        let frame=app.buttons["camera-preset-frame"].firstMatch
+        XCTAssertTrue(frame.waitForExistence(timeout:8));frame.tap()
+        let mm=app.buttons["120 · 645"].firstMatch
+        XCTAssertTrue(mm.waitForExistence(timeout:8));mm.tap()
+        let apply=app.buttons["camera-preset-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout:8));XCTAssertTrue(apply.isHittable)
+        let proof=XCTAttachment(screenshot:XCUIScreen.main.screenshot());proof.name="native-camera-frozen-develop-preset";proof.lifetime = .keepAlways;add(proof)
+        apply.tap()
+        app.terminate();app.launch();openPreset()
+        XCTAssertTrue(film.waitForExistence(timeout:8))
+        XCTAssertTrue((film.value as? String)?.localizedCaseInsensitiveContains("Portra 400")==true)
+        XCTAssertTrue(frame.waitForExistence(timeout:8))
+        XCTAssertTrue((frame.value as? String)?.contains("645")==true)
+        XCTAssertTrue(slider.waitForExistence(timeout:8));XCTAssertEqual(slider.value as? String,changed)
+        // Cancelling a new choice must leave the persisted preset unchanged.
+        let reset=app.buttons["恢复默认显影预设"]
+        // The bottom section may be outside the visible sheet on small phones.
+        for _ in 0..<5 where !reset.isHittable{app.swipeUp()}
+        XCTAssertTrue(reset.exists&&reset.isHittable);reset.tap()
+        app.buttons["取消"].firstMatch.tap()
+        openPreset();XCTAssertTrue(film.waitForExistence(timeout:8))
+        XCTAssertTrue((film.value as? String)?.localizedCaseInsensitiveContains("Portra 400")==true)
+        for _ in 0..<5 where !reset.isHittable{app.swipeUp()}
+        XCTAssertTrue(reset.isHittable);reset.tap();app.buttons["camera-preset-apply"].tap()
+    }
+
 }
