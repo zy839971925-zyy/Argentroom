@@ -62,6 +62,11 @@ struct ColorCorrection {
     double m = 1.0;          // slope of the y -> y_corrected map
     double q = 0.0;          // intercept
     double midgray_corrected = 0.184;  // (0.184 - q) / m, the re-anchored midgray
+    // The chosen affine levels need not contain middle gray (e.g. a deliberate
+    // high-key grade). Then the scanner map remains valid but re-anchoring the
+    // physical film/print exposure is impossible. Never take log10 of its
+    // extrapolated or singular inverse.
+    bool midgray_anchor_available = false;
     // Apply correction_func to a single CIE Y (clip(m*y+q, 0, 1)).
     double apply_y(double y) const { return active ? clip01(m * y + q) : y; }
     static double clip01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }

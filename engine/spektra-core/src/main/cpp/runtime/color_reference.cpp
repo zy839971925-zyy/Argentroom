@@ -13,6 +13,7 @@
  */
 #include "runtime/color_reference.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -133,9 +134,33 @@ ColorCorrection build_color_correction(double y_black, double y_white,
     // pinned to its measured reference Y.
     if (black_correction && !white_correction) white_level = y_white;
     if (white_correction && !black_correction) black_level = y_black;
+    // A malformed reference or active non-finite level cannot define a scanner
+    // map at all. Keep the uncorrected scan rather than injecting NaNs. An
+    // unused level is replaced above, so it cannot invalidate the other side.
+    if (!std::isfinite(y_black) || !std::isfinite(y_white) ||
+        !(y_white > y_black) || y_black < 0.0 ||
+        !std::isfinite(black_level) || !std::isfinite(white_level)) {
+        return {};
+    }
     c.m = (white_level - black_level) / (y_white - y_black + 1e-10);
     c.q = black_level - c.m * y_black;
-    c.midgray_corrected = (0.184 - c.q) / c.m;
+    if (!std::isfinite(c.m) || !std::isfinite(c.q)) return {};
+    // Do not move the user's chosen endpoints, even when equal or inverted.
+    // A finite affine scanner adjustment need not pass through 18% gray.
+    // Anchoring exposure there is only meaningful if it is within the
+    // target interval and its inverse lies inside the measured optical
+    // reference interval. This preserves every attainable legacy calculation.
+    constexpr double midgray = 0.184;
+    if (c.m == 0.0 || midgray < std::min(black_level, white_level) ||
+        midgray > std::max(black_level, white_level)) return c;
+    const double inverse = (midgray - c.q) / c.m;
+    // Allow the old +1e-10 denominator's rounding at an exact endpoint.
+    const double tolerance = 1e-8 * std::max(1.0, y_white);
+    if (std::isfinite(inverse) && inverse > 0.0 &&
+        inverse >= y_black - tolerance && inverse <= y_white + tolerance) {
+        c.midgray_corrected = inverse;
+        c.midgray_anchor_available = true;
+    }
     return c;
 }
 
@@ -173,7 +198,13 @@ void measure_print_references(const Profile& print_profile,
 double exposure_correction_factor(const Profile& profile,
                                   const ColorCorrection& corr,
                                   bool filming_positive) {
-    if (!corr.active) return 1.0;  // strict no-op
+    // A valid scanner grade can intentionally lift every pixel above middle
+    // gray or compress every pixel below it. Retain that affine map, while
+    // skipping the unattainable optical exposure correction (whose old NaN
+    // or clipped extreme multiplier could destroy all image detail).
+    if (!corr.active || !corr.midgray_anchor_available ||
+        !std::isfinite(corr.midgray_corrected) ||
+        !(corr.midgray_corrected > 0.0)) return 1.0;
     const double density_midgray = -std::log10(0.184);
     const double density_midgray_corrected = -std::log10(corr.midgray_corrected);
 
@@ -215,7 +246,8 @@ double exposure_correction_factor(const Profile& profile,
         double le_mid = -np_interp(-(density_midgray - density_min_av),
                                    neg_curve_av, log_exposure);
         double exposure_correction = std::pow(10.0, le_corr - le_mid);
-        return 1.0 / exposure_correction;
+        const double factor = 1.0 / exposure_correction;
+        return std::isfinite(factor) && factor > 0.0 ? factor : 1.0;
     }
     // printing.py (negative paper): le(d) = interp(d - density_min_av,
     //   density_curve_av, log_exposure); return 10**(le_corr - le_mid).
@@ -223,7 +255,8 @@ double exposure_correction_factor(const Profile& profile,
                                density_curve_av, log_exposure);
     double le_mid = np_interp(density_midgray - density_min_av,
                               density_curve_av, log_exposure);
-    return std::pow(10.0, le_corr - le_mid);
+    const double factor = std::pow(10.0, le_corr - le_mid);
+    return std::isfinite(factor) && factor > 0.0 ? factor : 1.0;
 }
 
 }  // namespace spk
