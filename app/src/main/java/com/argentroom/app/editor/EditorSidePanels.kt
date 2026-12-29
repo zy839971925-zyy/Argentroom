@@ -18,6 +18,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -30,6 +31,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import com.argentroom.app.render.rememberLeasedImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -442,20 +445,24 @@ internal fun ExportMask(
     // render could send the app away mid-export. Inert while rendering, because Cancel is
     // a deliberate press and not a reflex.
     BackHandler(enabled = true) { }
-    // API 33+: the photo develops in a darkroom tray while the export runs (ExportDevelopTray.kt).
-    // Null below 33, with animations off or without a preview: the plain scrim and indicator.
-    val tray = if (photoSlot == null) rememberDevelopTray(photo) else null
-    val darkroom = tray != null || photoSlot != null
-    val resolvedAspect = when {
-        photoAspectOverride != null -> photoAspectOverride
-        tray != null && tray.photo.height > 0 -> tray.photo.width.toFloat() / tray.photo.height
-        photo != null && !photo.isRecycled && photo.height > 0 -> photo.width.toFloat() / photo.height
-        else -> null
-    }
+    // Freeze the actual export preview on the first frame. Shader preparation (and
+    // reduced motion / unsupported APIs) must not add or remove the photo and jump
+    // the real progress or Cancel targets. The still holds the existing read lease;
+    // no full-size copy is made on the UI thread.
+    val snapshot = remember(runId) { photo }
+    val still = if (photoSlot == null) snapshot?.let { rememberLeasedImage(it) } else null
+    val tray = if (photoSlot == null && still != null) rememberDevelopTray(snapshot) else null
+    val darkroom = still != null || photoSlot != null
+    val resolvedAspect = photoAspectOverride
+        ?: still?.takeIf { it.height > 0 }?.let { it.width.toFloat() / it.height }
     val resolvedPhoto: (@Composable (Modifier) -> Unit)? = when {
         photoSlot != null -> photoSlot
-        tray != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> { area ->
-            DevelopTrayImage(tray, area)
+        still != null -> { area ->
+            if (tray != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                DevelopTrayImage(tray, area)
+            } else {
+                Image(still, contentDescription = null, modifier = area, contentScale = ContentScale.Fit)
+            }
         }
         else -> null
     }
@@ -474,11 +481,10 @@ internal fun ExportMask(
             darkroom = darkroom,
             photo = resolvedPhoto,
             stage = {
-                ExportStageSignal(
+                StableExportStageSignal(
                     runId = runId,
                     color = if (darkroom) SpektraBrand.onDarkroom else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
                 )
             },
             progress = {

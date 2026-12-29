@@ -24,6 +24,7 @@ import com.argentroom.app.settings.AppSettings
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -32,10 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -53,9 +52,9 @@ import kotlin.math.roundToInt
  * appear before the first engine tick. The meter gates fixing and drives
  * the narrow optical scan. Neither shader reports success or delays the job.
  *
- * API 33+ only (RuntimeShader + RenderEffect.createRuntimeShaderEffect). Below that, when
- * animations are off, when there is no preview, or if the shader fails to compile, the export
- * mask keeps its plain scrim and loading indicator.
+ * API 33+ only (RuntimeShader + RenderEffect.createRuntimeShaderEffect). Below that,
+ * with animations off, or if the shader fails to compile, the export mask presents
+ * the same leased still photo at the same bounds (or a plain indicator if no photo).
  */
 
 /** The develop level never passes this while exporting: the print finishes in the hero. */
@@ -153,61 +152,95 @@ private fun animationsOn(context: Context): Boolean =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 
 /**
- * A downscaled ARGB_8888 copy of [source], taken under a preview read lease so a render that
- * retires the preview mid-copy cannot recycle it underneath us. The copy belongs to the tray
- * alone and is left to the GC, so no draw pass can ever see it recycled.
+ * A downscaled private copy of [source], taken under a preview read lease. The
+ * private copy is retired on failure, aborted handoff, or disposal of the tray;
+ * existing draw readers defer its physical recycle.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun trayCopyOf(source: Bitmap): Bitmap? = acquirePreviewLease(source)?.use { lease ->
     val src = lease.value
     if (src.isRecycled || src.width <= 0 || src.height <= 0) return@use null
-    val soft = if (src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) else src
-    val scale = minOf(1f, TRAY_MAX_EDGE.toFloat() / maxOf(soft.width, soft.height))
-    val w = (soft.width * scale).roundToInt().coerceAtLeast(1)
-    val h = (soft.height * scale).roundToInt().coerceAtLeast(1)
-    val scaled = Bitmap.createScaledBitmap(soft, w, h, true)
-    // createScaledBitmap may hand back its input; the tray must never share the preview.
-    val owned = if (scaled === src) src.copy(Bitmap.Config.ARGB_8888, false) else scaled
-    if (soft !== src && soft !== owned) soft.recycle()
-    owned
+    val soft = if (src.config == Bitmap.Config.HARDWARE) {
+        src.copy(Bitmap.Config.ARGB_8888, false) ?: return@use null
+    } else src
+    var owned: Bitmap? = null
+    try {
+        val scale = minOf(1f, TRAY_MAX_EDGE.toFloat() / maxOf(soft.width, soft.height))
+        val w = (soft.width * scale).roundToInt().coerceAtLeast(1)
+        val h = (soft.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(soft, w, h, true)
+        // The scaler can return its input. Never adopt the shared preview.
+        owned = if (scaled === src) src.copy(Bitmap.Config.ARGB_8888, false) else scaled
+        owned
+    } finally {
+        if (soft !== src && soft !== owned) retirePreviewBitmap(soft)
+    }
+}
+
+/** Dispose all scratch on shader construction failure without touching the source. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal fun <T : Any> withTrayPhoto(source: Bitmap, build: (Bitmap) -> T): T? {
+    val photo = trayCopyOf(source) ?: return null
+    return try {
+        build(photo)
+    } catch (failure: Throwable) {
+        retirePreviewBitmap(photo)
+        throw failure
+    }
+}
+
+private class TrayDelivery(val tray: DevelopTray?)
+
+private class DevelopTrayOwner {
+    var tray by mutableStateOf<DevelopTray?>(null)
+        private set
+    private var closed = false
+    fun replace(next: DevelopTray?) {
+        if (closed) { next?.photo?.let(::retirePreviewBitmap); return }
+        val previous = tray
+        if (previous === next) return
+        tray = next
+        previous?.photo?.let(::retirePreviewBitmap)
+    }
+    fun close() {
+        closed = true
+        val previous = tray
+        tray = null
+        previous?.photo?.let(::retirePreviewBitmap)
+    }
 }
 
 /**
- * The tray for the photo on screen when the export started, or null when it cannot run
- * (below API 33, animations off, no preview, or a shader compile failure).
- *
- * Copies the preview bitmap (under its read lease) and compiles the AGSL shader off the
- * main thread so pressing Export renders its first mask frame without UI jank on 120 Hz
- * displays. Captures only the snapshot present when this export mask mounts, so a preview
- * refresh never rebuilds the shader mid-export.
+ * Build the optional shader off the main thread. Keep private bitmap ownership
+ * through the dispatcher-return cancellation window and through active drawing.
+ * The caller separately displays the same leased still during preparation or
+ * on any unavailable/disabled animation path; the export never waits for this.
  */
 @Composable
 internal fun rememberDevelopTray(source: Bitmap?): DevelopTray? {
-    val context = LocalContext.current
-    val app = context.applicationContext
+    val app = LocalContext.current.applicationContext
     val reduced = LocalSpReduceMotion.current
-    val snapshot = remember { source }
-    var tray by remember(reduced) { mutableStateOf<DevelopTray?>(null) }
-    LaunchedEffect(reduced) {
-        if (reduced || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || snapshot == null) {
-            tray = null
-            return@LaunchedEffect
-        }
-        val built = withContext(ProcessDispatchers.default) {
-            if (!animationsOn(app)) return@withContext null
-            runCatching {
-                trayCopyOf(snapshot)?.let { photo ->
+    val snapshot = remember(source) { source }
+    val owner = remember(snapshot, reduced) { DevelopTrayOwner() }
+    DisposableEffect(owner) { onDispose { owner.close() } }
+    LaunchedEffect(owner) {
+        if (reduced || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || snapshot == null) return@LaunchedEffect
+        val built = withOwnedContext(ProcessDispatchers.default, dispose = { result: TrayDelivery ->
+            result.tray?.photo?.let(::retirePreviewBitmap)
+        }) {
+            TrayDelivery(if (!animationsOn(app)) null else runCatching {
+                withTrayPhoto(snapshot) { photo ->
                     val print = if (AppSettings.from(app).darkroomAnimation) {
                         runCatching { RuntimeShader(DARKROOM_PRINT_AGSL) }
                             .onFailure { Diag.w("wet print unavailable: $it") }.getOrNull()
                     } else null
                     DevelopTray(photo, print ?: RuntimeShader(DEVELOP_TRAY_AGSL), print != null)
                 }
-            }.onFailure { Diag.w("export develop tray unavailable: $it") }.getOrNull()
+            }.onFailure { Diag.w("export develop tray unavailable: $it") }.getOrNull())
         }
-        if (isActive) tray = built
+        if (isActive) owner.replace(built.tray) else built.tray?.photo?.let(::retirePreviewBitmap)
     }
-    return tray
+    return owner.tray
 }
 
 /** Draws [tray] fitted into [modifier]'s bounds, developing until it leaves composition. */
@@ -234,7 +267,7 @@ internal fun DevelopTrayImage(tray: DevelopTray, modifier: Modifier = Modifier) 
             }
         }
     }
-    val image = remember(tray) { tray.photo.asImageBitmap() }
+    val image = rememberLeasedImage(tray.photo) ?: return
     // Bound the offscreen shader layer itself, even on a high-DPI screen.
     // A second layer fits the already shaded result into the available space.
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {

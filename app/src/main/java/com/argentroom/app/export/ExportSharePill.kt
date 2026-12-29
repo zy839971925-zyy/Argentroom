@@ -42,6 +42,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -90,6 +92,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -328,6 +331,55 @@ internal fun ExportProgressPill(
     modifier: Modifier = Modifier,
     fractions: StateFlow<Float> = ExportWorkRuntime.progress,
     showUnavailable: Boolean = false,
+) {
+    if (!showUnavailable) {
+        ExportProgressPillContent(onDarkroom, modifier, fractions, showUnavailable)
+        return
+    }
+    // The unknown estimate can wrap to several lines at accessible text
+    // sizes; hold the same actual pill height and width when digits arrive.
+    val caption = stringResource(R.string.export_estimate_unavailable)
+    val percent = rememberExportPercentFormat()
+    val labelStyle = MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)
+    val numberStyle = MaterialTheme.typography.titleMedium.copy(
+        fontFamily = ProofFace, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum",
+        textAlign = TextAlign.Center,
+    )
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    BoxWithConstraints {
+        val available = constraints.maxWidth.coerceAtLeast(1)
+        val dimensions = remember(caption, percent, labelStyle, numberStyle, measurer, density, direction, available) {
+            with(density) {
+                val numbers = (0..9).map { percent.format(it * 11 / 100.0) }
+                val labelWidth = measurer.measure(caption, style = labelStyle, softWrap = false).size.width
+                val numberWidth = numbers.maxOf {
+                    measurer.measure(it, style = numberStyle, softWrap = false).size.width
+                }
+                val horizontal = 48.dp.roundToPx()
+                val width = maxOf(204.dp.roundToPx(), maxOf(labelWidth, numberWidth) + horizontal)
+                    .coerceAtMost(available)
+                val textWidth = (width - horizontal).coerceAtLeast(1)
+                val limits = Constraints(maxWidth = textWidth)
+                val height = maxOf(
+                    measurer.measure(caption, style = labelStyle, constraints = limits).size.height,
+                    numbers.maxOf { measurer.measure(it, style = numberStyle, constraints = limits).size.height },
+                ) + 12.dp.roundToPx()
+                width.toDp() to maxOf(40.dp, height.toDp())
+            }
+        }
+        ExportProgressPillContent(onDarkroom, modifier.width(dimensions.first).heightIn(min = dimensions.second),
+            fractions, showUnavailable)
+    }
+}
+
+@Composable
+private fun ExportProgressPillContent(
+    onDarkroom: Boolean,
+    modifier: Modifier,
+    fractions: StateFlow<Float>,
+    showUnavailable: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fraction = activeExportFraction(fractions.collectAsStateWithLifecycle().value)

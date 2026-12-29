@@ -11,6 +11,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -158,6 +167,42 @@ internal fun Modifier.codexTextShimmer(
         }
 }
 
+private fun exportProofStyle(style: TextStyle) = style.copy(
+    fontFamily = ProofFace,
+    fontWeight = FontWeight.Bold,
+    letterSpacing = .046.em,
+    fontFeatureSettings = "kern 0, liga 0",
+)
+
+/** Reserve real localized caption height once for the full-screen proof.
+ * This does not add any hidden text/semantics or advance actual progress. */
+@Composable
+internal fun StableExportStageSignal(runId: Long, color: Color, style: TextStyle) {
+    val labels = ExportStage.entries.map { stringResource(it.label) } + listOf(
+        stringResource(R.string.export_stage_unknown),
+        stringResource(R.string.export_stage_publish_legacy),
+        stringResource(R.string.export_stage_cancelling),
+    )
+    val type = exportProofStyle(style).copy(textAlign = TextAlign.Center)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = constraints.maxWidth.coerceAtLeast(1)
+        val height = remember(labels, type, measurer, density, direction, width) {
+            with(density) {
+                labels.maxOf { caption ->
+                    measurer.measure(caption, style = type,
+                        constraints = Constraints(maxWidth = width)).size.height
+                }.toDp() + 8.dp // Same vertical inset as ExportStageSignal.
+            }
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = height), contentAlignment = Alignment.Center) {
+            ExportStageSignal(runId, color, style, textAlign = TextAlign.Center)
+        }
+    }
+}
+
 /**
  * Only the real job and stage reset the typewriter carriage. The Codex shimmer light
  * runs continuously across the entire export lifecycle and never resets when the stage
@@ -174,12 +219,7 @@ internal fun ExportStageSignal(
 ) {
     val label = exportStageLabel(runId, stages)
     val current = stringResource(label)
-    val type = style.copy(
-        fontFamily = ProofFace,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = .046.em,
-        fontFeatureSettings = "kern 0, liga 0",
-    )
+    val type = exportProofStyle(style)
     val base = modifier.spControlId("ar_export_real_stage").clearAndSetSemantics {
         text = AnnotatedString(current)
         liveRegion = LiveRegionMode.Polite

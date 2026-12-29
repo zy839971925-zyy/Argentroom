@@ -221,27 +221,34 @@ internal fun ExportPrintLayout(
                 val stageToProgress = if (compactControl) 8.dp else 10.dp
                 val progressToCancel = if (compactControl) 12.dp else 14.dp
                 Column(
-                    Modifier
-                        .widthIn(max = 400.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                    Modifier.widthIn(max = 400.dp).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 28.dp)
-                            .testTag(ExportMaskTags.STAGE),
-                        contentAlignment = Alignment.Center,
+                    // Measure the only Stop action first. If localized/dynamic
+                    // text exceeds a short landscape window, just the live
+                    // stage/progress region scrolls. In normal windows this
+                    // region wraps its natural content, preserving the layout.
+                    Column(
+                        Modifier.weight(1f, fill = false).fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        stage()
-                    }
-                    Spacer(Modifier.height(stageToProgress))
-                    Box(
-                        Modifier.testTag(ExportMaskTags.PROGRESS),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        progress()
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 28.dp)
+                                .testTag(ExportMaskTags.STAGE),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            stage()
+                        }
+                        Spacer(Modifier.height(stageToProgress))
+                        Box(
+                            Modifier.testTag(ExportMaskTags.PROGRESS),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            progress()
+                        }
                     }
                     Spacer(Modifier.height(progressToCancel))
                     Box(
