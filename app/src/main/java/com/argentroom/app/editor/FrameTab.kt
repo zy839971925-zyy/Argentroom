@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -55,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -65,6 +65,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -89,27 +91,70 @@ internal fun framedThumbnail(preview: Bitmap?, spec: FrameSpec, edge: Int, capti
     }.getOrNull()
 }
 
-/**
- * [preview] with [spec] painted around it, recomputed off the main thread whenever either
- * changes. The previous image stays up until the next is ready, so dragging the width slider
- * does not flash. Left to the GC rather than recycled: Compose may still draw the old one.
- */
+/** Same-photo drags retain the last real framed image until a new one
+ * arrives. Each generated bitmap is exclusively owned here; all composed
+ * readers take the existing preview lease before it can be retired. */
 @Composable
-internal fun rememberFramedPreview(preview: Bitmap?, spec: FrameSpec, edge: Int, caption: String? = null): Bitmap? {
-    val dispatchers = rememberAppDispatchers()
-    // A retiring photo (including its printed EXIF caption) must not stay in a new photo's
-    // proof while the next render is queued. Keep continuity for same-photo width drags.
-    var framed by remember(
-        preview, edge, spec.style,
-        if (spec.captionLook.caption == CaptionKind.CUSTOM) CaptionKind.CUSTOM else caption,
-    ) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(preview, spec, edge, caption) {
-        framed = withContext(dispatchers.default) {
-            val source = preview ?: return@withContext null
-            acquirePreviewLease(source)?.use { framedThumbnail(it.value, spec, edge, caption) }
-        }
+internal fun rememberFramedPreview(preview: Bitmap?, spec: FrameSpec, edge: Int, caption: String? = null): Bitmap? =
+    rememberOwnedFramedPreview(preview,spec,edge,caption,rememberAppDispatchers().default)
+
+@Composable
+internal fun rememberOwnedFramedPreview(
+    preview:Bitmap?,spec:FrameSpec,edge:Int,caption:String?,worker:CoroutineDispatcher,
+):Bitmap? {
+    // A retiring photo or changed frame style/EXIF caption is a different
+    // proof. Only a width/color/custom-caption drag can retain its image.
+    val owner=remember(preview,edge,spec.style,
+        if(spec.captionLook.caption==CaptionKind.CUSTOM)CaptionKind.CUSTOM else caption){
+        FramedPreviewOwner()
     }
-    return framed
+    DisposableEffect(owner){onDispose{owner.close()}}
+    LaunchedEffect(preview,spec,edge,caption,worker,owner){
+        val next=computeFramedPreviewBitmap(preview,spec,edge,caption,worker,::framedThumbnail)
+        // The resource already belongs to this UI turn. No suspension between
+        // accepting it and the owner's deterministic retirement of its old one.
+        if(isActive)owner.replace(next)else next?.let(::retirePreviewBitmap)
+    }
+    return owner.image
+}
+
+private class FramedPreviewOwner {
+    var image by mutableStateOf<Bitmap?>(null)
+        private set
+    private var closed=false
+    fun replace(next:Bitmap?){
+        if(closed){next?.let(::retirePreviewBitmap);return}
+        val previous=image
+        if(previous===next)return
+        image=next
+        previous?.let(::retirePreviewBitmap)
+    }
+    fun close(){
+        if(closed)return
+        closed=true
+        val previous=image
+        image=null
+        previous?.let(::retirePreviewBitmap)
+    }
+}
+
+private class FramedPreviewResult(val bitmap:Bitmap?)
+
+internal suspend fun computeFramedPreviewBitmap(
+    preview:Bitmap?,spec:FrameSpec,edge:Int,caption:String?,worker:CoroutineDispatcher,
+    render:(Bitmap,FrameSpec,Int,String?)->Bitmap?,
+):Bitmap? {
+    if(preview==null||spec.isNone)return null
+    val lease=acquirePreviewLease(preview)?:return null
+    return lease.use{held->
+        withOwnedContext(worker,dispose={result:FramedPreviewResult->
+            result.bitmap?.takeUnless{it.isRecycled}?.recycle()
+        }){
+            val result=render(held.value,spec,edge,caption)
+            check(result!==held.value){"Framed preview must own its render"}
+            FramedPreviewResult(result)
+        }.bitmap
+    }
 }
 
 /**
@@ -141,9 +186,9 @@ internal fun rememberFrameCaption(look: FrameLook, sourceUri: Uri?, filmProfile:
 @Composable
 internal fun FramedPreviewCanvas(preview: Bitmap, spec: FrameSpec, bottomInset: Dp, caption: String? = null) {
     val framed = rememberFramedPreview(preview, spec, FRAMED_PREVIEW_EDGE, caption)
-    // The framed render is ours; the bare preview may be retired and recycled by the
-    // editor at any time, so it is only drawn under a read lease.
-    val shown = framed?.asImageBitmap() ?: rememberLeasedImage(preview)
+    // Both the framed result and a bare editor preview are drawn under
+    // a read lease across source, crop, style and width changes.
+    val shown = framed?.let{rememberLeasedImage(it)} ?: rememberLeasedImage(preview)
     Box(
         Modifier
             .fillMaxSize()

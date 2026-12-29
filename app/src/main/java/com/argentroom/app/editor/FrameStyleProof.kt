@@ -23,7 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +37,7 @@ import com.argentroom.app.export.scaleBitmapToLongEdge
 import com.argentroom.app.look.*
 import com.argentroom.app.rememberAppDispatchers
 import com.argentroom.app.render.acquirePreviewLease
+import com.argentroom.app.render.rememberLeasedImage
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.rememberSpHaptics
@@ -74,9 +74,9 @@ internal fun SampleFrameControls(spec: FrameSpec, onChange: ((FrameSpec) -> Unit
         ) {
             // Reserve the space before decoding to avoid moving the controls under a finger.
             Box(Modifier.fillMaxWidth().height(136.dp), contentAlignment = Alignment.Center) {
-                val shown = if (spec.isNone) plate else framed
+                val shown = (if (spec.isNone) plate else framed)?.let { rememberLeasedImage(it) }
                 if (shown != null) Image(
-                    bitmap = shown.asImageBitmap(),
+                    bitmap = shown,
                     contentDescription = stringResource(R.string.tool_export_border_preview_cd,
                         stringResource(spec.style.labelRes)),
                     contentScale = ContentScale.Fit,
@@ -171,8 +171,9 @@ internal fun FrameStyleRow(spec: FrameSpec, preview: Bitmap?, onSelect: (FilmBor
                     border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                     modifier = Modifier.size(68.dp),
                 ) {
-                    if (thumb != null) Image(
-                        bitmap = thumb.asImageBitmap(),
+                    val shown=thumb?.let{rememberLeasedImage(it)}
+                    if (shown != null) Image(
+                        bitmap = shown,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.padding(4.dp).graphicsLayer {

@@ -70,7 +70,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
+import com.argentroom.app.render.rememberLeasedImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -181,9 +181,10 @@ fun ExportSheet(
                 horizontalArrangement = Arrangement.spacedBy(if (largeType) 8.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (previewBitmap != null && !previewBitmap.isRecycled) {
+                val headerPreview=previewBitmap?.let{rememberLeasedImage(it)}
+                if (headerPreview != null) {
                     Image(
-                        bitmap = previewBitmap.asImageBitmap(),
+                        bitmap = headerPreview,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -864,8 +865,9 @@ private fun OutputFrameProof(previewBitmap: Bitmap?, spec: FrameSpec, caption: S
     // what the sheet shows is what the file gets. Painted off the main thread under a preview
     // read lease, not in composition (#270); the old thumbnail stays up until the new one is ready.
     rememberFramedPreview(previewBitmap, spec, BORDER_THUMB_EDGE, caption)?.let { framed ->
+        val image=rememberLeasedImage(framed)?:return@let
         Image(
-            bitmap = framed.asImageBitmap(),
+            bitmap = image,
             contentDescription = stringResource(
                 R.string.tool_export_border_preview_cd,
                 stringResource(spec.style.labelRes),
