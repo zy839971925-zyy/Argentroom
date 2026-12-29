@@ -99,6 +99,7 @@ internal object SpDesign {
         fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White,
         fontFeatureSettings = "tnum",
     )
+    val primaryExposureValue = numericValue.copy(fontSize = 23.sp, letterSpacing = (-.5).sp)
     val panelSummary = TextStyle(fontSize = 12.sp)
     val help = TextStyle(fontSize = 12.sp, lineHeight = 17.sp)
     val label = TextStyle(fontSize = 12.sp)

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="photo_input_rendered_hint">已渲染照片 · 輸入已包含相機或軟體的色彩與階調，可在下方切換底片測光；無法恢復已遺失的 RAW 細節。</string>
+    <string name="photo_input_rendered_source">已處理的照片</string>
+    <string name="photo_input_rendered_hint">這張照片已包含相機或軟體處理過的色彩與明暗。仍可調整底片測光和曝光，但無法找回原圖中已經遺失的細節。</string>
 </resources>

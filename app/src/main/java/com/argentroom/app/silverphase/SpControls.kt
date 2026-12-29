@@ -78,7 +78,7 @@ internal fun spS(@StringRes id: Int, vararg args: Any): String =
 
 /** Inline help, toggled by tapping the label's ⓘ or long-pressing the row (Android addition). */
 @Composable
-private fun SpHelpReveal(visible: Boolean, @StringRes help: Int?) {
+internal fun SpHelpReveal(visible: Boolean, @StringRes help: Int?) {
     if (help == null) return
     AnimatedVisibility(
         visible,

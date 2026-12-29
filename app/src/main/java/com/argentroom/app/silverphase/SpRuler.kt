@@ -257,6 +257,7 @@ internal fun SpRulerRow(
     controlId: String? = null,
     dragStep: Double? = null,
     continuous: Boolean = false,
+    primaryReadout: Boolean = false,
 ) {
     var helpOpen by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Double?>(null) }
@@ -265,7 +266,7 @@ internal fun SpRulerRow(
     val resolution = if (continuous) 0.0 else displayResolution
     val shown = preview ?: value
     val entryLabel = stringResource(R.string.sp_enter_value, title)
-    val resetLabel = if (continuous) stringResource(R.string.widget_value_pill_reset_default, title) else ""
+    val resetLabel = stringResource(R.string.widget_value_pill_reset_default, title)
     // One formatting pass for the sighted and spoken value, not one per animation frame.
     val display = remember(shown, fractionDigits) { formatFixed(shown, fractionDigits) }
     // Draw a short mark on changed settings. It opens out during a drag or
@@ -308,7 +309,7 @@ internal fun SpRulerRow(
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Text(
-                    display, style = SpDesign.numericValue, textAlign = TextAlign.End,
+                    display, style = if (primaryReadout) SpDesign.primaryExposureValue else SpDesign.numericValue, textAlign = TextAlign.End,
                     color = if (markTarget > 0f) SpStyle.accent else SpStyle.primary,
                 )
             }
@@ -329,7 +330,7 @@ internal fun SpRulerRow(
                     val steps = if (continuous) 0 else (((rHi - rLo) / tick).roundToInt() - 1).coerceIn(0, 1000)
                     progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), rLo.toFloat()..rHi.toFloat(), steps)
                     if (enabled) {
-                        if (continuous && shown != defaultValue) {
+                        if (shown != defaultValue) {
                             customActions = listOf(CustomAccessibilityAction(resetLabel) {
                                 preview = null
                                 onReset()

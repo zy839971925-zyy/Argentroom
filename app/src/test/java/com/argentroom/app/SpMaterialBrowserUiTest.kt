@@ -956,6 +956,66 @@ class SpMaterialBrowserUiTest {
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+    @Test fun renderedPhotoOpensWithAnEditableExposureAndASourceNoteNotAWarningWall() {
+        host.state.scanFilm = true
+        host.state.exposureCompensationEv = .67f
+        host.jpegHdrEvidence = com.argentroom.app.render.JpegHdrInputEvidence.NO_GAIN_MAP
+        val original = host.state.snapshot()
+        val photo = proofPhoto()
+        val progress = MutableStateFlow(0f)
+        compose.setContent {
+            SpektraTheme(dark = true, dynamicColor = false) {
+                val ui = remember { SpUiKeys() }
+                CompositionLocalProvider(
+                    LocalEditorWorkspace provides EditorWorkspace(true, true) {},
+                    LocalSpReduceMotion provides true,
+                ) {
+                    SpPhoneEditorBody(
+                        stage = SpStage.CAMERA, onStage = {}, onClosePanel = {}, onResetStage = {},
+                        tabsEnabled = true, chromeHidden = false, backEnabled = true,
+                        reduceMotion = true, reduceTransparency = false, materialsOpenForPaper = null,
+                        materialOrigin = null, onMaterialsDone = {}, toolsOpen = false, toolsTitle = "",
+                        toolsBack = null, onToolsClose = {}, onBack = {}, exportVisible = true,
+                        exportEnabled = true, onExport = {}, menuItems = { emptyList() },
+                        quickActions = SpQuickActions(true, false, true, false, {}, {}, {}, {}, {}),
+                        slots = SpPhoneSlots(
+                            empty = null, materialList = {}, toolsContent = {},
+                            canvas = { Image(photo, null, Modifier.fillMaxSize().testTag("test.canvas"), contentScale = ContentScale.Fit) },
+                            status = { SpExportStatus("Lake", "${photo.width} × ${photo.height}", null, false, progress) },
+                            panelContent = { SpProcessControls(it, host, ui) },
+                        ),
+                    )
+                }
+            }
+        }
+        val ev = action(R.string.sp_exposure_compensation_ev)
+        val meter = action(R.string.sp_metering_mode)
+        val instrument = ev.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Exposure cannot be clipped: $instrument", instrument.height >= 47f)
+        assertTrue(instrument.bottom <= meter.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top + 1f)
+        compose.onNodeWithTag("test.canvas").assertIsDisplayed()
+        label(R.string.photo_input_rendered_hint).assertDoesNotExist()
+        assertEquals(original, host.state.snapshot())
+        inspectDesk("phone", "light")
+        // Exercise the accessibility action on the real non-continuous exposure ruler,
+        // rather than inferring that a sighted double tap is available to a reader.
+        val reset = ev.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+            .single { it.label == app.getString(R.string.widget_value_pill_reset_default, app.getString(R.string.sp_exposure_compensation_ev)) }
+        compose.runOnIdle { assertTrue(reset.action()) }
+        compose.runOnIdle { assertEquals(0f, host.state.exposureCompensationEv, 0f) }
+        assertFalse(ev.fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.CustomActions))
+        compose.runOnIdle { host.state.exposureCompensationEv = .67f; assertEquals(original, host.state.snapshot()) }
+        // No hidden chooser on unsupported ordinary inputs, and no lost chooser on true Ultra HDR.
+        compose.runOnIdle { host.jpegHdrEvidence = com.argentroom.app.render.JpegHdrInputEvidence.RECONSTRUCTED }
+        label(R.string.photo_input_rendered_source).assertDoesNotExist()
+        action(R.string.photo_input_intent).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { host.jpegHdrEvidence = com.argentroom.app.render.JpegHdrInputEvidence.UNKNOWN }
+        action(R.string.photo_input_intent).assertDoesNotExist()
+        label(R.string.photo_input_rendered_source).assertDoesNotExist()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun jpegSimpleMeteringUsesRealModesAndAllowsScrollAtTwoTimesText() {
         val s = host.state
         host.jpegHdrEvidence = com.argentroom.app.render.JpegHdrInputEvidence.NO_GAIN_MAP
@@ -970,7 +1030,14 @@ class SpMaterialBrowserUiTest {
                 Column(Modifier.fillMaxSize().verticalScroll(position)) { SpSimpleLight(host) }
             }
         }
-        label(R.string.photo_input_rendered_hint).assertExists()
+        val beforeHelp = s.snapshot()
+        label(R.string.photo_input_rendered_hint).assertDoesNotExist()
+        val source = label(R.string.photo_input_rendered_source)
+        source.performScrollTo().assertIsDisplayed().performClick()
+        label(R.string.photo_input_rendered_hint).performScrollTo().assertIsDisplayed()
+        source.performScrollTo().performClick()
+        label(R.string.photo_input_rendered_hint).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(beforeHelp, s.snapshot()) }
         val control = compose.onNodeWithContentDescription(app.getString(R.string.sp_metering_mode))
         control.performScrollTo().assertIsDisplayed()
         System.getenv("ARGENTROOM_METER_PROOFS")?.let { path ->
