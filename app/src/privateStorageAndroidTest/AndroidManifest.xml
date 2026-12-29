@@ -1,2 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- AOSP self-instrumenting proof, present ONLY in opt-in debug APK. -->
+    <instrumentation android:name="com.argentroom.app.NightPortablePrivateStorageInstrumentation"
+        android:targetPackage="com.argentroom.app" android:label="Developer private storage proof" />
+</manifest>

@@ -207,6 +207,15 @@ object NightPortablePrivateStorageChecks {
     private fun killAfterPublish(app:Context):String{
         CameraPortableProject.restoreVerified(app,packageUri(app),nextSuffix={30003},afterPublish={
             verifyPortable(app,30003,requireEdit=false)
+            val marker=File(proofDirectory(app),"kill-ready.properties")
+            FileOutputStream(marker).use { out ->
+                Properties().apply {
+                    setProperty("pid",Process.myPid().toString())
+                    setProperty("sha",sha(target(app,30003)))
+                }.store(out,null)
+                out.fd.sync()
+            }
+            io.syncDirectory(checkNotNull(marker.parentFile))
             // Actual interruption, no finally or working-recipe install.
             Process.killProcess(Process.myPid())
             throw AssertionError("process kill returned")
@@ -236,6 +245,8 @@ object NightPortablePrivateStorageChecks {
         check(app.contentResolver.openInputStream(derivative)!!.use{cameraPayloadSha256(it,d.file.length()){true}}==d.sha256)
         verifyPortable(app,10101);verifyPortable(app,20004)
         verifyPortable(app,30002,requireEdit=false);verifyPortable(app,30002)
+        val killed=metadata(File(proofDirectory(app),"kill-ready.properties"))
+        check(killed.getProperty("pid").toInt()!=Process.myPid()&&killed.getProperty("sha")==PUBLIC_SHA)
         verifyPortable(app,30003,requireEdit=false);verifyPortable(app,30003)
         // Legacy v1 projects without the later identity hint remain exact.
         val oldIdentity=File(File(SpCameraStorage.directory(app),"portable-identities"),"${BASE}_10101.dng.sha")

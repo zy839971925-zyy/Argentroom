@@ -4,7 +4,6 @@ mkdir -p avd-evidence
 adb shell getenforce | tr -d '\r' | tee avd-evidence/selinux.txt
 grep -Fx Enforcing avd-evidence/selinux.txt
 adb install -t apk/app-debug.apk
-adb install -t apk/app-debug-androidTest.apk
 adb shell pm list instrumentation | tee avd-evidence/instrumentation.txt
 runner=$(sed -n 's/^instrumentation:\([^ ]*NightPortablePrivateStorageInstrumentation\) .*/\1/p' avd-evidence/instrumentation.txt | tr -d '\r')
 test -n "$runner"
@@ -22,6 +21,7 @@ set +e
 adb shell am instrument -w -r -e night_private_restore_phase kill "$runner" | tee avd-evidence/kill.txt
 set -e
 ! grep -q 'INSTRUMENTATION_CODE: -1' avd-evidence/kill.txt
+grep -Ei 'Process crashed|Process died|Instrumentation force stopped|INSTRUMENTATION_FAILED' avd-evidence/kill.txt
 adb shell am force-stop com.argentroom.app
 adb shell am instrument -w -r -e night_private_restore_phase recover "$runner" | tee avd-evidence/recover.txt
 grep -q 'NIGHT_PORTABLE_RECOVER: PASS' avd-evidence/recover.txt

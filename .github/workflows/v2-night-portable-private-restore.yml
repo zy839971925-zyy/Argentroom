@@ -82,12 +82,27 @@ jobs:
           done
           test "$(wc -c < apk/cc0-camera-fixture.dng)" -eq 10290665
           printf '%s  %s\n' 50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6 apk/cc0-camera-fixture.dng | sha256sum -c -
-      - name: Compile sandbox instrumentation and run affected host contracts
+      - name: Prove normal debug/release manifests and source sets exclude developer probes
+        run: |
+          set -euo pipefail
+          mkdir -p apk
+          ./gradlew -Pspk.abis=x86_64 :app:sourceSets :app:processDebugMainManifest :app:processReleaseMainManifest > apk/ordinary-source-sets.txt
+          ! grep -F 'privateStorageAndroidTest' apk/ordinary-source-sets.txt
+          for variant in Debug Release
+          do
+            files=$(find app/build/intermediates -path "*process${variant}MainManifest*/AndroidManifest.xml" -type f)
+            test -n "$files"
+            while IFS= read -r file; do
+              ! grep -F 'NightPortablePrivateStorageInstrumentation' "$file"
+            done <<< "$files"
+          done
+          git diff --exit-code -- '**/gradle.lockfile' gradle/verification-metadata.xml
+      - name: Compile opt-in self-instrumenting debug app and affected host contracts
         run: |
           set -euo pipefail
           export ARGENTROOM_PROJECT_DNG="$GITHUB_WORKSPACE/apk/cc0-camera-fixture.dng"
           export ARGENTROOM_PROJECT_PROOF="$RUNNER_TEMP/portable-project-host-proof"
-          ./gradlew -Pspk.abis=x86_64 -Pargentroom.devStorageInstrumentation=true :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest \
+          ./gradlew -Pspk.abis=x86_64 -Pargentroom.devStorageInstrumentation=true :app:assembleDebug :app:testDebugUnitTest \
             --tests '*NightBurstJournalTest' --tests '*NightBurstVaultTest' \
             --tests '*CameraPortableProjectTest.retainedDngOriginalAndExactCurrentRecipeRoundTripAndDistinctReimport' \
             --tests '*CameraPortableProjectTest.sourceOnlyAndResetHaveDifferentDurableStateAndKeepJpegExif' \
@@ -95,8 +110,10 @@ jobs:
             --tests '*CameraPortableProjectTest.corruptTruncatedTrailingAndCancelledPackagesNeverPublishASource' \
             --tests '*CameraPortableProjectTest.actualAndroidPortableArtifactFromLicensedCameraDng' --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk apk/
-          cp "$(find app/build/outputs/apk/androidTest -name '*.apk' -print -quit)" apk/app-debug-androidTest.apk
-          (cd apk && sha256sum app-debug.apk app-debug-androidTest.apk cc0-camera-fixture.dng > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml apk/app-debug.apk > apk/self-manifest.txt
+          grep -F NightPortablePrivateStorageInstrumentation apk/self-manifest.txt
+          git diff --exit-code -- '**/gradle.lockfile' gradle/verification-metadata.xml
+          (cd apk && sha256sum app-debug.apk cc0-camera-fixture.dng > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: private-storage-test-apks-${{ github.sha }}
