@@ -295,6 +295,8 @@ data class GlareUiParams(
 data class ExperimentalUiParams(
     val filmGammaFactor: Float = 1f,
     val printGammaFactor: Float = 1f,
+    // New editing sessions use the independent film-gamma print reference.
+    val printMidgrayReferenceModelVersion: Int = 1,
 )
 
 @Immutable

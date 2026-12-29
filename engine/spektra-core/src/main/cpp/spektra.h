@@ -539,6 +539,12 @@ typedef struct {
      * Zero preserves all historic meter behavior. */
     int32_t auto_exposure_locked;
     float auto_exposure_lock_ev;
+    /* 0 = historic paper-gamma midgray reference; 1 = the actual film's
+     * density-curve gamma. Existing recipes/other native clients keep 0 until
+     * explicit migration. The paper gamma still develops the paper itself.
+     * Additive ABI tail: all native clients must be rebuilt. */
+    int32_t print_midgray_reference_model;
+    int32_t print_midgray_reference_reserved; /* zero, explicit alignment */
 } spk_params;
 
 /* Initialise `p` to the physical defaults that mirror a default-constructed

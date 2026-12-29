@@ -1002,6 +1002,8 @@ bool marshal_params(JNIEnv* env, jobject params, spk_params* out, ParamStorage* 
     if (printR) {
         read_float(env, printR, "getDensityCurveGamma",
                    &out->print_density_curve_gamma);
+        read_int(env, printR, "getMidgrayReferenceModelVersion",
+                 &out->print_midgray_reference_model);
         jobject pglare = call_obj(env, printR, "getGlare",
             "()Lcom/argentroom/engine/GlareParams;");
         if (pglare) {

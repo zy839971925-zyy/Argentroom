@@ -41,17 +41,24 @@ object PresetAmount {
      */
     fun blend(base: JSONObject, full: JSONObject, amount: Float): JSONObject {
         val t = amount.coerceIn(0f, 1f)
-        return blendObject(base, full, t)
+        // A direct historical full recipe (not yet normalized through the
+        // editor) still means legacy reference, never the fresh base model.
+        val target = if (full.has("filmProfile") &&
+            full.optJSONObject("print")?.has("midgrayReferenceModelVersion") != true
+        ) JSONObject(full.toString()).apply {
+            val print = optJSONObject("print") ?: JSONObject().also { put("print", it) }
+            print.put("midgrayReferenceModelVersion", 0)
+        } else full
+        return blendObject(base, target, t)
     }
 
     /**
-     * The only genuinely categorical numeric leaves in the flat schema: a document
-     * version, a grain sub-layer count and a halation bounce count. These are exactly
-     * the three keys [Presets] reads back with its integer reader; every other numeric
-     * leaf is read as a float and is therefore continuous, whatever type org.json
-     * happened to give it after the text round-trip.
+     * Categorical leaves include versions, discrete kernel counts and the
+     * print-reference compatibility model. In particular the two physical
+     * reference definitions cannot be meaningfully interpolated numerically.
      */
-    private val CATEGORICAL_NUMERIC_KEYS = setOf("version", "nSubLayers", "nBounces")
+    private val CATEGORICAL_NUMERIC_KEYS =
+        setOf("version", "nSubLayers", "nBounces", "midgrayReferenceModelVersion")
 
     private fun blendObject(base: JSONObject, full: JSONObject, t: Float): JSONObject {
         val out = JSONObject()

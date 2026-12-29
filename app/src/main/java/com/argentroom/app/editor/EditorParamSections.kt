@@ -438,6 +438,17 @@ internal fun SimulationSection(
                 SwitchRow(stringResource(R.string.editor_sim_print_auto_comp), s.printExposureCompensation,
                     { s.printExposureCompensation = it },
                     stringResource(R.string.editor_sim_print_auto_comp_tooltip))
+                // Compatibility is a recipe property, not an implicit side
+                // effect of a per-category reset or changing the film/paper.
+                SwitchRow(
+                    stringResource(R.string.editor_print_reference_film_gamma),
+                    s.printMidgrayReferenceModelVersion == 1,
+                    { s.printMidgrayReferenceModelVersion = if (it) 1 else 0 },
+                    stringResource(R.string.editor_print_reference_film_gamma_help),
+                )
+                if (s.printMidgrayReferenceModelVersion == 0) {
+                    InstrumentTooltip(stringResource(R.string.editor_print_reference_legacy))
+                }
             }
             SimPart.PRINT_COLOR -> {
                 // One puck for the enlarger's colour head: magenta across, yellow up.

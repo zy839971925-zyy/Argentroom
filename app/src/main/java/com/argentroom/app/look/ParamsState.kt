@@ -365,6 +365,7 @@ class ParamsState {
     // --- Experimental ---
     var filmGammaFactor by experimentalGroup.field({ it.filmGammaFactor }) { copy(filmGammaFactor = it) }
     var printGammaFactor by experimentalGroup.field({ it.printGammaFactor }) { copy(printGammaFactor = it) }
+    var printMidgrayReferenceModelVersion by experimentalGroup.field({ it.printMidgrayReferenceModelVersion }) { copy(printMidgrayReferenceModelVersion = it) }
 
     // --- Print curve morph (s023, opt-in) — default off + identity is a strict
     // no-op (the engine uses the stored print density-curve table). ---
@@ -617,6 +618,7 @@ class ParamsState {
 
         filmGammaFactor = p.filmRender.densityCurveGamma
         printGammaFactor = p.printRender.densityCurveGamma
+        printMidgrayReferenceModelVersion = p.printRender.midgrayReferenceModelVersion
         extendedDynamicRange = p.printRender.extendedDynamicRange
 
         val pm = p.printRender.densityCurvesMorph
@@ -804,6 +806,7 @@ class ParamsState {
         ),
         printRender = PrintRenderingParams(
             densityCurveGamma = printGammaFactor,
+            midgrayReferenceModelVersion = printMidgrayReferenceModelVersion,
             densityCurvesMorph = PrintCurvesMorphParams(
                 active = morphActive,
                 gammaFactor = morphGammaFactor,

@@ -986,8 +986,15 @@ static spk::memo::Digest compute_print_density_key(spk::memo::Digest content_dig
     h.fold(&p->y_filter_neutral, sizeof(p->y_filter_neutral));
     h.fold(&p->m_filter_shift, sizeof(p->m_filter_shift));
     h.fold(&p->y_filter_shift, sizeof(p->y_filter_shift));
-    // Print gamma / exposure / midgray balance.
+    // Print gamma / exposure / midgray balance. The reference is calculated
+    // independently of the already-developed film pixels, so identical film
+    // byte digests (e.g. a clipped frame) cannot stand in for its gamma.
     h.fold(&p->print_density_curve_gamma, sizeof(p->print_density_curve_gamma));
+    if (p->print_midgray_reference_model == 1) {
+        h.fold(&p->print_midgray_reference_model,
+               sizeof(p->print_midgray_reference_model));
+        h.fold(&p->density_curve_gamma, sizeof(p->density_curve_gamma));
+    }
     h.fold(&p->exposure_compensation_ev, sizeof(p->exposure_compensation_ev));
     h.fold(&p->normalize_print_exposure, sizeof(p->normalize_print_exposure));
     h.fold(&p->print_exposure_compensation,
@@ -3180,8 +3187,12 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     spk::PrintingParams pparams = spk::digest_printing_params(
         neutral_cc, enl, /*exposure_factor_midgray=*/1.0, pg);
     { spk::ScopedStage _t(spk::STG_PRINT_DIGEST);
+      // The reference models development of the negative, not the paper.
+      // Preserve the historical coupling only for old recipes/native clients.
+      const float fg = p->density_curve_gamma != 0.0f ? p->density_curve_gamma : 1.0f;
+      const float reference_gamma = p->print_midgray_reference_model == 1 ? fg : pg;
       pparams.exposure_factor_midgray = spk::compute_midgray_exposure_factor(
-          film, prnt, tc_lut, pparams.filtered_illuminant, pg,
+          film, prnt, tc_lut, pparams.filtered_illuminant, reference_gamma,
           static_cast<double>(p->exposure_compensation_ev),
           p->normalize_print_exposure != 0, p->print_exposure_compensation != 0); }
     // enlarger.print_exposure (default 1.0) multiplies the print exposure.
@@ -5473,6 +5484,9 @@ void spk_default_params(spk_params* p) {
     p->print_glare_roughness = 0.7f;
     p->print_glare_blur = 0.5f;
     p->print_density_curve_gamma = 1.0f;
+    // Legacy C ABI/default oracles retain their exact historical rendering.
+    // New Android recipes opt into the corrected model in their explicit JSON.
+    p->print_midgray_reference_model = 0;
 
     // s023 print density-curve morph: OFF + identity (a strict no-op default).
     p->print_morph_active = 0;

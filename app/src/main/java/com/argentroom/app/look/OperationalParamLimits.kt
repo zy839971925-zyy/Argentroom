@@ -59,6 +59,9 @@ internal object OperationalParamLimits {
     val FILM_EDGE_DATE_INSET = 0f..30f
 
     fun validate(state: ParamsState) {
+        require(state.printMidgrayReferenceModelVersion in 0..1) {
+            "print.midgrayReferenceModelVersion must be 0 or 1"
+        }
         val edge = state.filmEdge
         require(edge.format in FILM_EDGE_FORMATS && edge.gate in FILM_EDGE_GATES &&
             edge.mode in setOf("strip", "filed") && edge.holes in setOf("black", "white") &&

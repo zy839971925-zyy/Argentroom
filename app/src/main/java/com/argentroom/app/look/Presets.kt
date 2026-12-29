@@ -562,6 +562,9 @@ object Presets {
         // Silverphase print-route options (absent in older documents => defaults).
         put("print", JSONObject().apply {
             put("extendedDynamicRange", s.extendedDynamicRange)
+            // Explicit even for legacy model 0: old recipes must stay old across
+            // save/reopen and preset blending, not be interpreted as fresh edits.
+            put("midgrayReferenceModelVersion", s.printMidgrayReferenceModelVersion)
         })
 
         put("grain", JSONObject().apply {
@@ -903,6 +906,13 @@ object Presets {
         s.digitalIntermediate = flag("output", "digitalIntermediate", s.digitalIntermediate)
         s.digitalIntermediateBlueCompensation = flag("output", "diBlue", s.digitalIntermediateBlueCompensation)
         s.extendedDynamicRange = flag("print", "extendedDynamicRange", s.extendedDynamicRange)
+        val printReference = o.optJSONObject("print")
+        s.printMidgrayReferenceModelVersion = when {
+            printReference?.has("midgrayReferenceModelVersion") == true ->
+                printReference.i("midgrayReferenceModelVersion", 0)
+            whole -> 0 // A complete historical recipe, never silently upgrade.
+            else -> s.printMidgrayReferenceModelVersion // Partial category reset.
+        }
         val hal = o.optJSONObject("halation")
         if (whole || hal?.has("antihalationMode") == true) {
             // An id this build does not know reads as "profile" (the film's own tag).
