@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.editor.SimPart
@@ -31,10 +31,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk=[35], application=Application::class)
+@Config(sdk=[35], qualifiers="zh-rCN-w320dp-h640dp-port-mdpi", application=Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class EnlargerOpticalUiTest {
-    @get:Rule val compose=createComposeRule()
+    @get:Rule(order=0) val host=ComposeHostActivityRule()
+    @get:Rule(order=1) val compose=createComposeRule()
     @Test fun legacyWarningAndExplicitActivateAreVisibleInTheRealEditorPanel(){
         val old=Presets.encode(ParamsState()).apply{
             getJSONObject("enlarger").put("lensBlur",12.0).remove("lensBlurModelVersion")
