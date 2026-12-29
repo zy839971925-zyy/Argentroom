@@ -91,6 +91,7 @@ internal fun startEditorExport(
         return
     }
     val e = requireNotNull(engine) // established by the shared gate above
+    val evidenceId = ExportEdgeEvidence.newTraceId()
     val trace = EditorExportTrace(Diag::i) { SystemClock.elapsedRealtime() }
     val chosenOptions = exportVm.current.options
     val exportOptions = chosenOptions.resolveFrameDefault(state.cameraOutputFrame ?: AppSettings.from(ctx).exportFrameSpec)
@@ -511,7 +512,8 @@ internal fun startEditorExport(
                                             e.exportStageSummary(result.renderId)?.let { stages ->
                                                 observed = ExportRouteDecoder.read(stages)
                                                 DiagLog.log('I', "export engine id=${result.renderId} ms $stages")
-                                            }
+                                            } ?: DiagLog.log('I', "export engine id=${result.renderId} trace=$evidenceId stages=unavailable")
+                                            image?.let { ExportEdgeEvidence.logDecoded(evidenceId,result.renderId,it) }
                                         }
                                     }
                                 }
@@ -544,6 +546,13 @@ internal fun startEditorExport(
                         try {
                             trace.renderWidth = res.width
                             trace.renderHeight = res.height
+                            runCatching {
+                                DiagLog.log('I', "export-route trace=$evidenceId render=${res.renderId} kind=editor " +
+                                    "route=${trace.route.name} render=${res.width}x${res.height} " +
+                                    "format=${outputDescriptor.format.name} encoder=${outputDescriptor.encoder.name} " +
+                                    "gpuRequested=${exportParams.settings.gpuExport} " +
+                                    "fast=${exportParams.settings.fastRender} fastNoise=${exportParams.settings.fastExportNoise}")
+                            }
                             if (restored != null && outputDescriptor.metadata.hdrGainMap != null) {
                                 trace.enter(Step.HDR_TAP)
                                 sceneTap = delivery.scene ?: restoredSceneTap(
@@ -605,7 +614,7 @@ internal fun startEditorExport(
                                     exportGamutCompress,
                                     exportAdjustments,
                                     dispatchers.default,
-                                    filmicLc = exportFilmicLc,
+                                    filmicLc = exportFilmicLc, evidenceId = evidenceId,
                                 )
                                 // Take ownership immediately. If downscaling or any
                                 // pre-commit step throws, the outer failure path recycles it.
@@ -640,6 +649,7 @@ internal fun startEditorExport(
                                     } else if (exportSharpen != OutputSharpen.NONE) {
                                         Diag.w("export bitmap immutable; output sharpening skipped")
                                     }
+                                    ExportEdgeEvidence.logBitmap(evidenceId,res.renderId, ExportEdgeEvidence.Stage.PHOTO, sized)
                                     // Film border around the photo (output grows).
                                     // Frame number is stable per source, so the
                                     // cache key's source hash already covers it.
@@ -671,6 +681,7 @@ internal fun startEditorExport(
                                             )
                                         }
                                     }
+                                    ExportEdgeEvidence.logBitmap(evidenceId,res.renderId, ExportEdgeEvidence.Stage.FINAL_BITMAP, framed)
                                     framed
                                 }
                             } else {
@@ -679,7 +690,7 @@ internal fun startEditorExport(
                                 res.withExportGrade(
                                     exportCctf, exportSaturation, exportVibrance, exportGamutCompress,
                                     exportAdjustments, dispatchers.default,
-                                    filmicLc = exportFilmicLc,
+                                    filmicLc = exportFilmicLc, evidenceId = evidenceId,
                                 ) { Unit }
                                 null
                             }
@@ -736,6 +747,7 @@ internal fun startEditorExport(
                                         exportJpegQuality,
                                         srcExif,
                                         displayName = baseName,
+                                        diagnosticRenderId = res.renderId, diagnosticTraceId = evidenceId,
                                         onCommitted = onCommitted,
                                         onPrepared = cameraPrint?.let { version -> { bytes, digest -> version.prepared(bytes,digest,sourceDigest) } },
                                         onReserved = { row -> cameraPrint?.reserved(row) },

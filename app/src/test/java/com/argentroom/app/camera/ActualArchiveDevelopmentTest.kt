@@ -13,6 +13,7 @@ import java.io.FileNotFoundException
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.argentroom.app.export.*
+import com.argentroom.app.diagnostics.DiagLog
 import com.argentroom.app.look.*
 import com.argentroom.engine.ColorSpace
 import com.argentroom.engine.SpektraEngine
@@ -124,6 +125,8 @@ class ActualArchiveDevelopmentTest {
     @Test fun sameActualOriginalTwiceCreatesVerifiedDeskVersionsAndDeletionPreservesCurrentRecipe()=runBlocking {
         val folder=System.getenv("ARGENTROOM_JPEG_SOURCE_CONTRACT")
         val assets=System.getenv("ARGENTROOM_JPEG_HOST_ENGINE_ASSETS")
+        val integratedProof=System.getenv("ARGENTROOM_INTEGRATED_EXPORT_PROOF")=="1"
+        if(integratedProof){assertNotNull(folder);assertNotNull(assets);DiagLog.init(app)}
         assumeTrue("requires pinned physical-camera JPEG and real optical JNI",folder!=null&&assets!=null)
         bindCameraTestProviders(app)
         val source=File(checkNotNull(folder),"indoor-0006.jpg")
@@ -145,6 +148,9 @@ class ActualArchiveDevelopmentTest {
             outputColorSpace=ColorSpace.SRGB
         })}
         val outputs=mutableListOf<Uri>()
+        val evidenceIds=mutableSetOf<String>()
+        val evidenceRecords=mutableListOf<List<String>>()
+        val routePattern=Regex("""export-route trace=(\d+) render=(\d+) kind=batch""")
         SpektraEngine(checkNotNull(assets)).use{engine->
             for(i in edits.indices){
                 assertTrue(Recipes.saveJson(app,key,edits[i],original.name,if(i==0)90 else 0))
@@ -155,6 +161,42 @@ class ActualArchiveDevelopmentTest {
                     false,System.currentTimeMillis(),prog,fastNoiseOverride=false)
                 assertTrue("$result",result is ExportTerminalOutcome.Success)
                 outputs+=Uri.parse(checkNotNull((result as ExportTerminalOutcome.Success).publishedUri))
+                if(integratedProof){
+                    // Same real source, same publication and actual production
+                    // optics/encoder path. The receipt callbacks and anonymous
+                    // edge observation must coexist, not replace one another.
+                    val deadline=System.nanoTime()+5_000_000_000L
+                    var proof:List<String>?=null
+                    while(System.nanoTime()<deadline){
+                        val log=DiagLog.read(app,128*1024)
+                        val last=routePattern.findAll(log).lastOrNull()
+                        if(last!=null && last.groupValues[1] !in evidenceIds){
+                            val id=last.groupValues[1];val render=last.groupValues[2]
+                            val lines=log.lines().filter{it.contains("trace=$id ")}
+                            if(lines.any{it.contains("export-batch-timeline trace=$id ")}){
+                                assertTrue(id.toLong()>0L);assertTrue(render.toLong()>0L)
+                                assertTrue(lines.any{it.contains("export-batch-engine trace=$id render=$render ms ")})
+                                ExportEdgeEvidence.Stage.entries.forEach{stage->
+                                    assertEquals("real print $i $stage",1,lines.count{
+                                        it.contains("stage=$stage ") && !it.contains("unavailable")})
+                                }
+                                assertTrue(lines.none{it.contains(original.name)||it.contains("content://")||it.contains(sourceSha)})
+                                val actual=gallery.rows.getValue(outputs.last()).file
+                                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                                BitmapFactory.decodeFile(actual.absolutePath,bounds)
+                                val format=if(i==0)"JPEG" else "PNG"
+                                assertTrue(lines.any{it.contains("export-encoded ") && it.contains("format=$format ")
+                                    && it.contains("encoded=${bounds.outWidth}x${bounds.outHeight} ")
+                                    && it.contains("bytes=${actual.length()} published=true")})
+                                evidenceIds+=id
+                                proof=lines
+                                break
+                            }
+                        }
+                        Thread.sleep(20)
+                    }
+                    evidenceRecords+=checkNotNull(proof){"export publication diagnostics missing for real print $i"}
+                }
                 val done=checkNotNull(BatchExportTracker.state.value)
                 assertEquals(ArchiveDevelopOutcome.PUBLISHED,done.archiveRows!!.single().outcome)
                 assertTrue(BatchExportTracker.acknowledgeArchive(done))
@@ -190,6 +232,10 @@ class ActualArchiveDevelopmentTest {
         assertEquals(edits.last(),Recipes.peek(app,key)!!.params.toString(2))
         assertEquals(sourceSha to file.length(),archiveDevelopDigest(app,original){true})
         println("ACTUAL_PRINT_DESK deletion_rejected=true surviving_verified=true current_recipe_unchanged=true source_unchanged=true")
+        if(integratedProof){
+            assertEquals(2,evidenceIds.size);assertEquals(2,evidenceRecords.size)
+            evidenceRecords.flatten().forEach{println("INTEGRATED_ARCHIVE_EDGE $it")}
+        }
     }
     private data class Row(val file:File,var pending:Int)
     private inner class Gallery:ContentProvider(){

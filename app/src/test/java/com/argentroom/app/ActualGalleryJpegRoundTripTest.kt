@@ -204,6 +204,9 @@ class ActualGalleryJpegRoundTripTest {
         if(System.getenv("ARGENTROOM_METER_RECEIPT_PROOF")!="1")
             assumeTrue("actual native host JNI not requested",assets!=null)
         val ctx=RuntimeEnvironment.getApplication()
+        val edgeProof = System.getenv("ARGENTROOM_EXPORT_EDGE_PROOF") == "1"
+        if (edgeProof) com.argentroom.app.diagnostics.DiagLog.init(ctx)
+        var lastEdgeRenderId: String? = null
         val deepCrop=System.getenv("ARGENTROOM_METER_CROP_INTEGRATION")=="1"
         val file=File(ctx.cacheDir,"meter-capture-fixture.jpg")
         val bitmap=Bitmap.createBitmap(320,240,Bitmap.Config.ARGB_8888)
@@ -275,6 +278,45 @@ class ActualGalleryJpegRoundTripTest {
                         renderMode=ExportRenderMode.EXACT),false,System.currentTimeMillis(),
                     BatchExportProgress(2700L+index,1,0,0,null,false),fastNoiseOverride=false)
                 assertTrue(result.toString(),result is ExportTerminalOutcome.Success)
+                if (edgeProof) {
+                    // This is the actual camera/batch renderer, not an editor or
+                    // mocked counter. Await asynchronous local log publication.
+                    val deadline = System.nanoTime() + 5_000_000_000L
+                    var records = emptyList<String>()
+                    while (System.nanoTime() < deadline) {
+                        val log = com.argentroom.app.diagnostics.DiagLog.read(ctx,128*1024)
+                        val route = Regex("""export-route trace=(\d+) render=(\d+) kind=batch""").findAll(log).lastOrNull()
+                        if (route != null && route.groupValues[1] != lastEdgeRenderId) {
+                            val id = route.groupValues[1]
+                            val renderId=route.groupValues[2]
+                            records = log.lines().filter { it.contains("trace=$id ") }
+                            if (records.any { it.contains("export-batch-timeline trace=$id ") }) {
+                                assertTrue(id.toLong() > 0L)
+                                assertTrue(renderId.toLong() > 0L)
+                                assertTrue(records.any { it.contains("export-batch-engine trace=$id render=$renderId ms ") })
+                                assertTrue(records.any { it.contains("format=JPEG") && it.contains("kind=batch") })
+                                for (stage in ExportEdgeEvidence.Stage.entries) {
+                                    assertEquals("actual render $id $stage",1,records.count {
+                                        it.contains("stage=$stage ") && !it.contains("unavailable")
+                                    })
+                                }
+                                assertTrue(records.any { it.contains("encoded=320x240") &&
+                                    it.contains("published=true") } || deepCrop && records.any {
+                                    it.contains("encoded=128x96")&&it.contains("published=true")
+                                })
+                                assertTrue(records.none { it.contains("meter-capture-fixture") ||
+                                    it.contains("content://") || it.contains("sha=") })
+                                lastEdgeRenderId = id
+                                break
+                            }
+                        }
+                        Thread.sleep(20)
+                    }
+                    assertTrue("actual encoded export diagnostics did not complete",
+                        records.any { it.contains("export-encoded") && it.contains("published=true") } &&
+                            records.any { it.contains("export-batch-timeline") })
+                    println("EDGE_BATCH_NATIVE_PROOF " + records.joinToString("\nEDGE_BATCH_NATIVE_PROOF "))
+                }
                 assertEquals(1,gallery.inserts);assertEquals(1,gallery.publishes);assertEquals(0,gallery.deletes)
                 val record=checkNotNull(receipt)
                 assertEquals(if(deepCrop)CaptureExtent(128,96)else CaptureExtent(320,240),record.encoded)

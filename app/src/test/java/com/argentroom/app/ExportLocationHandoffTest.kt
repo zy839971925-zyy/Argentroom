@@ -148,6 +148,65 @@ class ExportLocationHandoffTest {
         return SimResult.fromExternalBuffer(data, 96, 64, space) {}
     }
 
+    // A dim, neutral top rail makes it impossible for a legitimate scene highlight
+    // to look like a missing/white pixel. Row 8 is intentionally different; the bottom
+    // checkerboard exercises JPEG block tails. Verify the final MediaStore bytes after
+    // the real encoder and EXIF handling, not a preview or the pre-compression bitmap.
+    @Test fun finalEncodedTopRailStaysOpaqueOnOddWidthAndShortJpegBlocks() = runBlocking {
+        val rows = Rows(app, tmp.newFolder())
+        val w = 513
+        val h = 259
+        val input = ByteBuffer.allocateDirect(w*h*12).order(ByteOrder.nativeOrder())
+        val samples = input.asFloatBuffer()
+        for (y in 0 until h) for (x in 0 until w) {
+            val value = when {
+                y < 8 -> (50 + x * 50 / (w - 1)) / 255f
+                y < 16 -> 0.52f
+                (x / 19 + y / 17) % 2 == 0 -> 0.32f
+                else -> 0.75f
+            }
+            repeat(3) { samples.put(value) }
+        }
+        SimResult.fromExternalBuffer(input, w, h, ColorSpace.SRGB) {}.use { result ->
+            val bitmap = simResultToBitmapGradedForExport(
+                result, true, 0f, 0f, 0f, emptyList(), ProcessDispatchers.default,
+            )
+            try {
+                val expected = IntArray(w*8)
+                bitmap.getPixels(expected,0,w,0,0,w,8)
+                for (p in expected) assertTrue((p and 255) in 48..102)
+                assertEquals(ExportEdgeEvidence.Rail(w*8,0,0,0,0),
+                    requireNotNull(ExportEdgeEvidence.scanBitmap(bitmap)).top)
+                for (format in listOf(ExportFormat.PNG, ExportFormat.JPEG)) {
+                    val descriptor = ExportOptions(format,95,ExportSize.FULL,0,"edge")
+                        .outputDescriptor(ColorSpace.SRGB,true,35)
+                    var encoded: com.argentroom.app.camera.CaptureExtent? = null
+                    val uri = savePreparedToGallery(app, bitmap, descriptor, displayName = "edge_$format",
+                        onEncodedGeometry = { encoded = it }, diagnosticRenderId = result.renderId,
+                        diagnosticTraceId = ExportEdgeEvidence.newTraceId())
+                    assertEquals(com.argentroom.app.camera.CaptureExtent(w,h),encoded)
+                    val row = rows.media.getValue(uri)
+                    assertFalse(row.pending)
+                    val decoded = checkNotNull(BitmapFactory.decodeFile(row.file.path))
+                    try {
+                        assertEquals(w,decoded.width);assertEquals(h,decoded.height)
+                        assertEquals(ExportEdgeEvidence.Rail(w*8,0,0,0,0),
+                            requireNotNull(ExportEdgeEvidence.scanBitmap(decoded)).top)
+                        val actual = IntArray(w*8)
+                        decoded.getPixels(actual,0,w,0,0,w,8)
+                        val tolerance = if (format == ExportFormat.PNG) 0 else 5
+                        for (i in actual.indices) for (shift in 0..16 step 8) {
+                            val a = (actual[i] ushr shift) and 255
+                            val e = (expected[i] ushr shift) and 255
+                            assertTrue("top (${i%w},${i/w}) $format got $a expected $e",
+                                kotlin.math.abs(a-e)<=tolerance)
+                        }
+                    } finally { decoded.recycle() }
+                }
+            } finally { bitmap.recycle() }
+        }
+    }
+
     @Test fun lcIsVisibleInTheSrgbJpegButNotBakedIntoOtherSpaces() = runBlocking {
         val rows = Rows(app, tmp.newFolder())
         val options = ExportOptions(ExportFormat.JPEG, 95, ExportSize.FULL, 0, "proof")
