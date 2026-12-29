@@ -180,6 +180,7 @@ internal object ProxyDiskCache {
             // #259 clean-up lines only when on: every pre-#259 proxy keeps its key.
             if (request.hotPixels) append("hot=1").append('\n')
             if (request.jpegBaseOnly) append("jpegBase=1").append('\n')
+            if (request.rawCropFit) append("rawCropFit=1\n")
             if (request.rawAreaPreview) append("rawAreaPreview=1").append('\n')
             if (request.chromaNoise > 0f) {
                 append("cnr=").append(request.chromaNoise.toRawBits()).append('\n')

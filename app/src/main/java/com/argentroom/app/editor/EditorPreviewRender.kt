@@ -47,7 +47,7 @@ internal fun DecodedSourceCache.Request.matchesGradeDecode(k:GradeCache.DecodeKe
     temperature==k.temperature&&tint==k.tint&&creativeTemp==k.creativeTemp&&creativeTint==k.creativeTint&&
     filmBalance==k.filmBalance&&rotationDegrees==k.rotationDegrees&&maxEdge==k.maxEdge&&
     hotPixels==k.hotPixels&&chromaNoise==k.chromaNoise&&straightenDegrees==k.straightenDegrees&&
-    jpegBaseOnly==k.jpegBaseOnly&&rawAreaPreview==k.rawAreaPreview
+    jpegBaseOnly==k.jpegBaseOnly&&rawAreaPreview==k.rawAreaPreview&&rawCropFit==k.rawCropFit
 
 /** On the UI thread, ensure an already finishing old kernel cannot publish
  * after the preference changed but before Compose launches the next revision. */

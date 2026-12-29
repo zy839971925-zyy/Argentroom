@@ -261,6 +261,8 @@ object RawDecoder {
         /** Optional interactive anti-aliasing at the existing bounded proxy size.
          * Export/default calls keep this off. Spatial chroma cleanup keeps its legacy route. */
         val areaPreview: Boolean = false,
+        /** Cropped editor fit only. A half-size request may promote within native bounds. */
+        val cropFitPreview: Boolean = false,
     )
 
     /** Constructed by the native layer (raw_decoder_jni.cpp). */
@@ -315,7 +317,11 @@ object RawDecoder {
         cancellation: RawDecodeCancellation? = null,
     ): LinearResult {
         RawInputLimits.requireWithinLimit(bytes.size)
-        val decode = if (settings.areaPreview) ::nativeDecodeBytesArea else ::nativeDecodeBytes
+        val decode = when {
+            settings.areaPreview -> ::nativeDecodeBytesArea
+            settings.cropFitPreview -> ::nativeDecodeBytesFit
+            else -> ::nativeDecodeBytes
+        }
         return decode(
             bytes, settings.whiteBalance.nativeMode, settings.temperatureK, settings.tint,
             settings.halfSize, settings.maxLongEdge,
@@ -334,7 +340,11 @@ object RawDecoder {
         cancellation: RawDecodeCancellation? = null,
     ): LinearResult {
         val direct = RawInputWindow.directRemaining(input)
-        val decode = if (settings.areaPreview) ::nativeDecodeBufferArea else ::nativeDecodeBuffer
+        val decode = when {
+            settings.areaPreview -> ::nativeDecodeBufferArea
+            settings.cropFitPreview -> ::nativeDecodeBufferFit
+            else -> ::nativeDecodeBuffer
+        }
         return decode(
             direct, direct.remaining(),
             settings.whiteBalance.nativeMode, settings.temperatureK, settings.tint,
@@ -356,7 +366,11 @@ object RawDecoder {
     ): LinearResult = decodeFdWithSettings(fd, settings, cancellation, -1)
 
     private fun decodeFdWithSettings(fd: Int, settings: Settings, cancellation: RawDecodeCancellation?, scratchFd: Int): LinearResult {
-        val decode = if (settings.areaPreview) ::nativeDecodeFdArea else ::nativeDecodeFd
+        val decode = when {
+            settings.areaPreview -> ::nativeDecodeFdArea
+            settings.cropFitPreview -> ::nativeDecodeFdFit
+            else -> ::nativeDecodeFd
+        }
         return decode(
             fd, settings.whiteBalance.nativeMode, settings.temperatureK, settings.tint,
             settings.halfSize, settings.maxLongEdge,
@@ -560,6 +574,12 @@ object RawDecoder {
         cancellationToken: Long,
     ): NativeResult
 
+    private external fun nativeDecodeBytesFit(
+        bytes: ByteArray, wbMode: Int, temperatureK: Double, tint: Double,
+        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
+        cancellationToken: Long,
+    ): NativeResult
+
     private external fun nativeDecodeBuffer(
         buffer: ByteBuffer, len: Int, wbMode: Int, temperatureK: Double, tint: Double,
         halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
@@ -572,6 +592,12 @@ object RawDecoder {
         cancellationToken: Long,
     ): NativeResult
 
+    private external fun nativeDecodeBufferFit(
+        buffer: ByteBuffer, len: Int, wbMode: Int, temperatureK: Double, tint: Double,
+        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
+        cancellationToken: Long,
+    ): NativeResult
+
     private external fun nativeDecodeFd(
         fd: Int, wbMode: Int, temperatureK: Double, tint: Double,
         halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
@@ -579,6 +605,12 @@ object RawDecoder {
     ): NativeResult
 
     private external fun nativeDecodeFdArea(
+        fd: Int, wbMode: Int, temperatureK: Double, tint: Double,
+        halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
+        cancellationToken: Long, scratchFd: Int, admittedBytes: Long,
+    ): NativeResult
+
+    private external fun nativeDecodeFdFit(
         fd: Int, wbMode: Int, temperatureK: Double, tint: Double,
         halfSize: Boolean, maxLongEdge: Int, hotPixels: Boolean, chromaNoise: Float,
         cancellationToken: Long, scratchFd: Int, admittedBytes: Long,

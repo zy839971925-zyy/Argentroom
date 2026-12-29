@@ -17,6 +17,8 @@
  */
 package com.argentroom.app.silverphase
 
+import com.argentroom.app.diagnostics.Diag
+
 import com.argentroom.app.ui.StudioMenuAnchor
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LiquidToolbar
@@ -413,6 +415,7 @@ private fun SpMorphBack(enabled: Boolean, morph: SpMorphState, onClosed: () -> U
                 if (dt > 0.004f) { v = 0.6f * v + 0.4f * ((p - lastP) / dt); lastP = p; lastT = t }
                 morph.track(p)
             }
+            Diag.i("editor back: visible morph")
             morph.close(minOf(v, 0f)) { closed() }
         } catch (e: CancellationException) {
             morph.open(initialVelocity = maxOf(v, 0f))

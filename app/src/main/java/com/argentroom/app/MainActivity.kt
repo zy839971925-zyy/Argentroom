@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
      * Ctrl+Z and typed characters. Dialogs and sheets are separate windows and never get here.
      */
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if(keyCode==android.view.KeyEvent.KEYCODE_BACK&&event.repeatCount==0)Diag.i("activity received hardware back key")
         val shortcut = editorShortcutFor(event)
         if (shortcut != null && host.editorShortcutHandler?.invoke(shortcut) == true) return true
         return super.onKeyDown(keyCode, event)

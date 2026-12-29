@@ -10,6 +10,7 @@ package com.argentroom.app.editor
 
 import com.argentroom.app.*
 import com.argentroom.app.library.*
+import com.argentroom.app.diagnostics.Diag
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -27,7 +28,12 @@ internal fun cameraEditorOriginMatches(origin:String?,current:String?):Boolean =
 internal fun CameraOriginBackHandler(origin:String?,current:String?,onLeave:()->Unit){
     // Register before all normal editor panel/modal handlers. A visible
     // overlay must consume Back first, exactly as it previously did.
-    BackHandler(enabled=cameraEditorOriginMatches(origin,current),onBack=onLeave)
+    BackHandler(enabled=cameraEditorOriginMatches(origin,current)){
+        // Anonymous actual interaction, useful for distinguishing an OEM's
+        // physical Back dispatch from the editor's explicitly owned return.
+        Diag.i("editor back: camera original")
+        onLeave()
+    }
 }
 
 @Composable
@@ -107,11 +113,11 @@ internal fun EditorBackAndShortcuts(
     // 2) else the source-owned root handler or system takes Back.
     // Above every other rung: with the chrome hidden there is no visible control at
     // all, so Back has to mean "give me the app back" before it means anything else.
-    BackHandler(enabled = viewerUi.chromeHidden) { viewerVm.onAction(EditorViewerAction.ShowChrome) }
+    BackHandler(enabled = viewerUi.chromeHidden) { Diag.i("editor back: immersive chrome");viewerVm.onAction(EditorViewerAction.ShowChrome) }
     // The Crop tab: Back leaves it the way another tab would, keeping the crop (Undo reverts
     // it). Registered below the full-screen tools so a mask editor or eyedropper on top of it
     // would still take Back first.
-    BackHandler(enabled = toolUi.cropOpen) { onCloseCrop() }
+    BackHandler(enabled = toolUi.cropOpen) { Diag.i("editor back: crop");onCloseCrop() }
     // Predictive back on the full-screen tools (mask geometry, eyedropper): while the
     // swipe is held the tool shrinks away so the user can see Back will close it, and can
     // still cancel. Committing cancels the tool exactly as its own Cancel button does.
@@ -120,6 +126,7 @@ internal fun EditorBackAndShortcuts(
     ) { progress ->
         try {
             progress.collect { onOverlayBackProgress(it.progress) }
+            Diag.i("editor back: full-screen tool")
             val tool = toolVm.current
             when {
                 tool.maskGeometryOpen -> toolVm.onAction(EditorToolAction.CloseMaskGeometry)
@@ -139,6 +146,7 @@ internal fun EditorBackAndShortcuts(
     ) { progress ->
         try {
             progress.collect { onPanelBackProgress(it.progress) }
+            Diag.i("editor back: active category")
             onCloseCategory()
         } catch (e: CancellationException) {
             // Gesture cancelled: leave the panel open.
@@ -153,5 +161,5 @@ internal fun EditorBackAndShortcuts(
     // back model -- close the top surface, pop the stack, then exit -- does not have.)
     // Registered last so it wins: the full-screen grain magnifier sits over everything
     // above, and Back (or Esc) must close IT, not the panel or overlay hidden beneath.
-    BackHandler(enabled = magnifierOpen) { closeMagnifier() }
+    BackHandler(enabled = magnifierOpen) { Diag.i("editor back: magnifier");closeMagnifier() }
 }

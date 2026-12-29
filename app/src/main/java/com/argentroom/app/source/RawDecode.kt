@@ -57,12 +57,32 @@ fun decodeRawToLinear(
     preferFullResolutionPreview: Boolean = false,
     areaPreview: Boolean = false,
     onPrecision:((RawPrecisionDescriptor)->Unit)?=null,
+    cropFitPreview: Boolean = false,
 ): LinearImage {
-    return decodeRawWithMemoryFallback(maxEdge, memoryDegraded, allowReducedFallback, preferFullResolutionPreview) { edge, halfSize ->
+    return decodeRawWithCropFitFallback(maxEdge,memoryDegraded,allowReducedFallback,
+        preferFullResolutionPreview,areaPreview,cropFitPreview) { edge, halfSize, fit ->
         decodeRawAtEdge(
             ctx, uri, wb, temperatureK, tint, edge, halfSize, cancellation,
-            hotPixels, chromaNoise, admittedBytes, areaPreview, onPrecision,
+            hotPixels, chromaNoise, admittedBytes, areaPreview, fit, onPrecision,
         )
+    }
+}
+
+/** Keep the old high-resolution first attempt. Only a previously half-first
+ * cropped request may adapt from its actual small Bayer half grid.
+ * A refused full/adaptive attempt always retries the legacy half path. */
+internal fun <T> decodeRawWithCropFitFallback(
+    maxEdge:Int,memoryDegraded:AtomicBoolean?=null,allowReducedFallback:Boolean=true,
+    preferFullResolutionPreview:Boolean=false,areaPreview:Boolean=false,
+    cropFitPreview:Boolean=false,decode:(edge:Int,halfSize:Boolean,fit:Boolean)->T,
+):T {
+    val fitRequested=cropFitPreview&&!areaPreview&&allowReducedFallback&&
+        maxEdge in MIN_RAW_FALLBACK_EDGE..HALF_DECODE_EDGE_THRESHOLD
+    val adaptive=fitRequested&&!preferFullResolutionPreview
+    return decodeRawWithMemoryFallback(maxEdge,memoryDegraded,allowReducedFallback,
+        preferFullResolutionPreview||adaptive) { edge, halfSize ->
+        val fit=fitRequested&&!halfSize
+        decode(edge,halfSize||(fit&&adaptive),fit)
     }
 }
 
@@ -183,6 +203,7 @@ private fun decodeRawAtEdge(
     chromaNoise: Float,
     admittedBytes: Long,
     areaPreview: Boolean,
+    cropFitPreview: Boolean,
     onPrecision:((RawPrecisionDescriptor)->Unit)?,
 ): LinearImage {
     val settings = RawDecoder.Settings(
@@ -196,6 +217,7 @@ private fun decodeRawAtEdge(
         hotPixelCorrection = hotPixels,
         chromaNoiseReduction = chromaNoise,
         admittedBytes = admittedBytes,
+        cropFitPreview = cropFitPreview,
         areaPreview = areaPreview && rawAreaPreviewAllowed(SourceKind.RAW, true, chromaNoise, maxEdge),
     )
     // Decode straight from the file descriptor: LibRaw reads through the fd, so we never

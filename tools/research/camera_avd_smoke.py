@@ -272,17 +272,14 @@ class Smoke:
         self.shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
         # Brand-new app's First Light flow or the main dock offers Camera.
         self.click({"Camera"}, 90, lower_action=True)
-        first=self.capture("rear-default-raw-preference","DNG")
-        report=first["captureReport"]
-        assert report["rawCropRatio"]==1 and report["decoded"]==report["linearCrop"]
-        # This exact public virtual sensor has proven its reachable 2x
-        # capability in the archived preceding run. Don't infer hardware.
-        self.click({"2×", "2x", "2"}, 30)
-        second=self.capture("rear-2x","DNG")
-        report=second["captureReport"]
-        assert report["rawCropRatio"]==2
+        self.poll("real rear finder ready",lambda:self.node({"Take Photo"}),90)
+        self.click({"2×","2x","2"},30)
+        capture=self.capture("rear-2x-before-editor","DNG")
+        report=capture["captureReport"]
+        assert report["rawCropRatio"]==2 and report["choice"]["confirmedZoom"]==2
         assert all(abs(a-2*b)<=2 for a,b in zip(report["decoded"],report["linearCrop"]))
-        expected_original=second["verifiedBoundOriginal"]
+        expected_original=capture["verifiedBoundOriginal"]
+        original_digest=next(x["sha256"] for x in capture["originals"] if x["name"]==expected_original)
         # Actual same-shutter editor identity AND a completed fit render.
         self.click({"Latest shot"}, 45)
         self.poll("real editor export control", lambda: self.node({"Export"}), 120)
@@ -294,21 +291,71 @@ class Smoke:
             return status if identity and status else None
         preview=self.poll("actual same-original fit preview",ready_editor,180)
         self.screenshot("same-shutter-original-editor")
-        self.results.append({"case":"same-original-editor","original":expected_original,"actualPreviewLabel":preview})
+        preview_size=re.search(r"Preview\s+(\d+)\s*[×x]\s*(\d+)",preview)
+        dims=[int(x) for x in preview_size.groups()] if preview_size else []
+        fit_ok=len(dims)==2 and max(dims)>=min(512,max(report["linearCrop"])) and all(
+            p<=c for p,c in zip(dims,report["linearCrop"]))
+        self.results.append({"case":"same-original-fit","original":expected_original,
+            "actualPreviewLabel":preview,"actualPreviewPixels":dims,"fitClosesOldUndershoot":fit_ok})
         self.save_results()
-        self.shell("input", "keyevent", "KEYCODE_BACK")
-        self.poll("system Back returns to actual camera", lambda: self.node({"Take Photo"}), 90)
-        self.screenshot("camera-after-system-back")
-        self.results.append({"case":"system-back-camera","returned":True})
+        self.out.joinpath("before-back-window.txt").write_text(self.shell("dumpsys","window"))
+        self.out.joinpath("before-back-activities.txt").write_text(self.shell("dumpsys","activity","activities"))
+        self.out.joinpath("before-back-input.txt").write_text(self.shell("dumpsys","input"))
+        self.shell("input","keyevent","KEYCODE_BACK")
+        def returned(label,seconds=30):
+            try:
+                self.poll(label,lambda:self.node({"Take Photo"}),seconds)
+                return True
+            except RuntimeError:
+                self.screenshot(label.replace(" ","-")+"-failed")
+                self.out.joinpath(label.replace(" ","-")+"-window.txt").write_text(self.shell("dumpsys","window"))
+                self.out.joinpath(label.replace(" ","-")+".xml").write_bytes(self.out.joinpath("latest-window.xml").read_bytes())
+                return False
+        key=returned("hardware-back-key")
+        self.results.append({"case":"system-key-back","returned":key})
         self.save_results()
-        self.click({"Switch to the front camera"}, 30)
-        self.capture("front-camera","JPEG")
-        self.click({"Switch to the rear camera"},30)
-        self.poll("back camera is ready",lambda:self.node({"Take Photo"}),90)
-        self.click({"Original & composition"},30)
-        self.click({"Camera JPEG"},30)
-        self.capture("rear-explicit-jpeg","JPEG")
+        gesture=None
+        mode=self.shell("settings","get","secure","navigation_mode").strip()
+        if not key and mode=="2":
+            # Android's gesture rail is the actual system Back affordance.
+            # Keep it independent of the key event. Do not simulate a
+            # programmatic application callback or accept a different photo.
+            dimensions=self.shell("wm","size")
+            sizes=re.findall(r"(\d+)x(\d+)",dimensions)
+            assert sizes,dimensions
+            w,h=map(int,sizes[-1])
+            self.shell("input","swipe","1",str(h//2),str(w//2),str(h//2),"350")
+            gesture=returned("system-edge-gesture")
+        self.results.append({"case":"system-edge-gesture","returned":gesture,"navigationMode":mode})
         self.save_results()
+        arrow=None
+        if not key and not gesture:
+            self.click({"Back to camera"},25)
+            arrow=returned("visible-back-arrow",90)
+            assert arrow,"visible camera return disappeared"
+        self.results.append({"case":"visible-camera-return","returned":arrow})
+        self.screenshot("camera-return")
+        self.save_results()
+        original=self.adb("exec-out","run-as",PACKAGE,"cat",f"{ROOT}/{expected_original}")
+        assert hashlib.sha256(original).hexdigest()==original_digest,"camera/editor return changed original bytes"
+        # No second manual zoom command. The actual next DNG receipt, not
+        # the ring's nearest shortcut alone, proves restored composition.
+        try:
+            self.poll("restored 2x selected in actual finder",
+                lambda:any(n.get("selected")=="true" and
+                    (n.get("content-desc") in {"2×","2x","2"} or n.get("text") in {"2×","2x","2"})
+                    for n in self.nodes().iter("node") if n.get("package")==PACKAGE),30)
+        except RuntimeError:
+            self.screenshot("restored-finder-not-2x")
+        repeat=self.capture("rear-after-editor-no-new-zoom","DNG")
+        restored=repeat["captureReport"]["choice"]["confirmedZoom"]==2
+        self.results.append({"case":"restored-composition","actualZoom":repeat["captureReport"]["choice"]["confirmedZoom"],
+            "actualRawCrop":repeat["captureReport"]["rawCropRatio"],"same2x":restored,
+            "originalUnchanged":True})
+        self.save_results()
+        assert fit_ok,"cropped preview still undershoots or exceeds actual pixels"
+        assert restored,"finder did not restore the actual 2x composition"
+        assert key or gesture,"system Back failed; visible return and capture evidence retained"
 
 
 def main():

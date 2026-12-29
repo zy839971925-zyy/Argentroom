@@ -132,7 +132,7 @@ bool isCancelled(const CancellationLease& lease) {
 argentroom::DecodeOptions readOptions(
     jint wbMode, jdouble temperatureK, jdouble tint, jboolean halfSize,
     jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise,
-    const CancellationLease& cancellation, bool areaPreview = false) {
+    const CancellationLease& cancellation, bool areaPreview = false, bool cropFit = false) {
     argentroom::DecodeOptions options;
     switch (wbMode) {
         case 0: options.whiteBalance = argentroom::WhiteBalanceMode::AsShot; break;
@@ -148,6 +148,7 @@ argentroom::DecodeOptions readOptions(
     options.maxLongEdge = maxLongEdge > 0 ? maxLongEdge : 0;
     options.hotPixelCorrection = hotPixels != JNI_FALSE;
     options.areaPreview = areaPreview;
+    options.cropFitPreview = cropFit;
     // The already opt-in exact-area preview is numerically identical with
     // direct developed rows on the full native-resolution route. Half-size
     // showed no memory benefit, and export/nearest modes never request area.
@@ -642,7 +643,7 @@ JNI(jboolean, nativeReleaseCancellation)(JNIEnv*, jobject, jlong token) {
 }
 
 static jobject decodeBytesImpl(JNIEnv* env, jbyteArray bytes, jint wbMode, jdouble temperatureK, jdouble tint,
-    jboolean halfSize, jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise, jlong cancellationToken, bool areaPreview) {
+    jboolean halfSize, jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise, jlong cancellationToken, bool areaPreview, bool cropFit = false) {
     try {
         if (bytes == nullptr) {
             throwRawDecodeException(env, "null RAW byte array",
@@ -676,7 +677,7 @@ static jobject decodeBytesImpl(JNIEnv* env, jbyteArray bytes, jint wbMode, jdoub
             reinterpret_cast<const std::uint8_t*>(input.get()),
             static_cast<std::size_t>(length),
             readOptions(wbMode, temperatureK, tint, halfSize, maxLongEdge,
-                        hotPixels, chromaNoise, cancellation, areaPreview));
+                        hotPixels, chromaNoise, cancellation, areaPreview, cropFit));
         if (isCancelled(cancellation) && result.ok) {
             throwCancelled(env);
             return nullptr;
@@ -703,9 +704,14 @@ JNI(jobject, nativeDecodeBytesArea)(JNIEnv* env, jobject, jbyteArray bytes, jint
     return decodeBytesImpl(env, bytes, wbMode, temperatureK, tint, halfSize, maxLongEdge, hotPixels, chromaNoise, cancellationToken, true);
 }
 
+JNI(jobject, nativeDecodeBytesFit)(JNIEnv* env, jobject, jbyteArray bytes, jint wbMode, jdouble temperatureK, jdouble tint,
+    jboolean halfSize, jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise, jlong cancellationToken) {
+    return decodeBytesImpl(env, bytes, wbMode, temperatureK, tint, halfSize, maxLongEdge, hotPixels, chromaNoise, cancellationToken, false, true);
+}
+
 static jobject decodeBufferImpl(JNIEnv* env, jobject directBuffer, jint length, jint wbMode,
     jdouble temperatureK, jdouble tint, jboolean halfSize, jint maxLongEdge,
-    jboolean hotPixels, jfloat chromaNoise, jlong cancellationToken, bool areaPreview) {
+    jboolean hotPixels, jfloat chromaNoise, jlong cancellationToken, bool areaPreview, bool cropFit = false) {
     try {
         void* address = nullptr;
         if (!validateDirectInput(env, directBuffer, length, &address)) return nullptr;
@@ -720,7 +726,7 @@ static jobject decodeBufferImpl(JNIEnv* env, jobject directBuffer, jint length, 
             reinterpret_cast<const std::uint8_t*>(address),
             static_cast<std::size_t>(length),
             readOptions(wbMode, temperatureK, tint, halfSize, maxLongEdge,
-                        hotPixels, chromaNoise, cancellation, areaPreview));
+                        hotPixels, chromaNoise, cancellation, areaPreview, cropFit));
         if (isCancelled(cancellation) && result.ok) {
             throwCancelled(env);
             return nullptr;
@@ -749,9 +755,15 @@ JNI(jobject, nativeDecodeBufferArea)(JNIEnv* env, jobject, jobject directBuffer,
     return decodeBufferImpl(env, directBuffer, length, wbMode, temperatureK, tint, halfSize, maxLongEdge, hotPixels, chromaNoise, cancellationToken, true);
 }
 
+JNI(jobject, nativeDecodeBufferFit)(JNIEnv* env, jobject, jobject directBuffer, jint length, jint wbMode,
+    jdouble temperatureK, jdouble tint, jboolean halfSize, jint maxLongEdge,
+    jboolean hotPixels, jfloat chromaNoise, jlong cancellationToken) {
+    return decodeBufferImpl(env, directBuffer, length, wbMode, temperatureK, tint, halfSize, maxLongEdge, hotPixels, chromaNoise, cancellationToken, false, true);
+}
+
 static jobject decodeFdImpl(JNIEnv* env, jint fd, jint wbMode, jdouble temperatureK, jdouble tint,
     jboolean halfSize, jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise,
-    jlong cancellationToken, jint scratchFd, jlong admittedBytes, bool areaPreview) {
+    jlong cancellationToken, jint scratchFd, jlong admittedBytes, bool areaPreview, bool cropFit = false) {
     try {
         CancellationLease cancellation =
             acquireCancellation(env, cancellationToken);
@@ -761,7 +773,7 @@ static jobject decodeFdImpl(JNIEnv* env, jint fd, jint wbMode, jdouble temperatu
             return nullptr;
         }
         auto options = readOptions(wbMode, temperatureK, tint, halfSize, maxLongEdge,
-                                   hotPixels, chromaNoise, cancellation, areaPreview);
+                                   hotPixels, chromaNoise, cancellation, areaPreview, cropFit);
         options.inputScratchFd = scratchFd;
         options.admittedBytes = admittedBytes > 0 ? static_cast<std::uint64_t>(admittedBytes) : 0U;
         argentroom::DecodeResult result = argentroom::decodeFromFd(fd, options);
@@ -791,6 +803,12 @@ JNI(jobject, nativeDecodeFdArea)(JNIEnv* env, jobject, jint fd, jint wbMode, jdo
     jboolean halfSize, jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise,
     jlong cancellationToken, jint scratchFd, jlong admittedBytes) {
     return decodeFdImpl(env, fd, wbMode, temperatureK, tint, halfSize, maxLongEdge, hotPixels, chromaNoise, cancellationToken, scratchFd, admittedBytes, true);
+}
+
+JNI(jobject, nativeDecodeFdFit)(JNIEnv* env, jobject, jint fd, jint wbMode, jdouble temperatureK, jdouble tint,
+    jboolean halfSize, jint maxLongEdge, jboolean hotPixels, jfloat chromaNoise,
+    jlong cancellationToken, jint scratchFd, jlong admittedBytes) {
+    return decodeFdImpl(env, fd, wbMode, temperatureK, tint, halfSize, maxLongEdge, hotPixels, chromaNoise, cancellationToken, scratchFd, admittedBytes, false, true);
 }
 
 

@@ -97,4 +97,30 @@ class RawDecodeMemoryFallbackTest {
         assertTrue(degraded.get())
     }
 
+    @Test fun cropFitDoesNotReplaceEstablishedFullDemosaicAndKeepsLegacyRetry() {
+        for((edge,full) in listOf(1024 to false,3072 to true)) {
+            val degraded=AtomicBoolean(false)
+            val attempts=mutableListOf<Triple<Int,Boolean,Boolean>>()
+            val answer=decodeRawWithCropFitFallback(edge,degraded,
+                preferFullResolutionPreview=full,cropFitPreview=true) { n,half,fit ->
+                attempts+=Triple(n,half,fit)
+                if(fit)throw RawDecodeException("budget",DecodeStatus.NO_MEMORY.code,0)
+                8
+            }
+            assertEquals(8,answer)
+            assertEquals(listOf(Triple(edge,!full,true),Triple(edge,true,false)),attempts)
+            assertTrue(degraded.get())
+        }
+    }
+
+    @Test fun plainPreviewAreaAndExportDoNotEnterCropFit() {
+        assertEquals(false to false,decodeRawWithCropFitFallback(16384,
+            allowReducedFallback=false,cropFitPreview=true){_,half,fit->half to fit})
+        assertEquals(true to false,decodeRawWithCropFitFallback(1024,
+            areaPreview=true,cropFitPreview=true){_,half,fit->half to fit})
+        assertEquals(true to false,decodeRawWithCropFitFallback(1024){_,half,fit->half to fit})
+        assertEquals(false to true,decodeRawWithCropFitFallback(3584,
+            preferFullResolutionPreview=true,cropFitPreview=true){_,half,fit->half to fit})
+    }
+
 }

@@ -2850,7 +2850,25 @@ bool decoderCurveMatchesSelectedTable(const LibRaw& raw,
     return true;
 }
 
-DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
+// Only promote ordinary Bayer frames whose finalized, usable half grid
+// cannot meet this crop's request. raw2image_start restores the unpack snapshot.
+// Never spend the large-Bayer half-size allowance on full demosaic.
+bool cropFitNeedsFull(DecodeLibRaw& raw, const DecodeOptions& options, uint64_t pixelLimit) {
+    constexpr uint64_t maxPixels = 12ULL * 1024 * 1024; // 336 MiB at 28 bytes/pixel
+    const auto limit = std::min(pixelLimit, maxPixels);
+    const auto& s = raw.imgdata.rawdata.sizes;
+    const auto g = insetGeometryOf(raw);
+    if (s.width != g.width || s.height != g.height || s.pixel_aspect != 1.0 ||
+        g.fujiRotated || !largeBayerHalfAllowed(raw, options, limit, true) ||
+        declaredDecodeDimensionsExceedLimit(s, limit) ||
+        declaredDecodeDimensionsExceedLimit(raw.imgdata.sizes, limit)) return false;
+    int w = (s.width + 1) / 2, h = (s.height + 1) / 2;
+    if (g.flip & 4) std::swap(w, h);
+    const auto crop = rawcrop::insetCropForBitmap(g, w, h);
+    return (crop.active ? std::max(crop.width, crop.height) : std::max(w, h)) < options.maxLongEdge;
+}
+
+DecodeResult finishDecode(DecodeLibRaw& raw, DecodeOptions options,
                           const uint8_t* srcData, size_t srcLen,
                           std::chrono::steady_clock::time_point decodeStartedAt,
                           double inputIoMs, double openMs,
@@ -2956,6 +2974,9 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
     // Several vendor loaders finalize raw_bps/black/maximum/CFA metadata only
     // while unpacking. Publish from that finalized state, but still before
     // dcraw_process mutates levels or quantizes into its processed bitmap.
+    const bool cropFit = options.cropFitPreview &&
+        !options.areaPreview && options.maxLongEdge > 0 && options.maxLongEdge <= 4096;
+    if (cropFit && options.halfSize && cropFitNeedsFull(raw, options, pixelLimit)) options.halfSize = false;
     if (!buildPrecisionDescriptor(raw, finalizedSource, options,
                                   &result.descriptor,
                                   &precisionFailure)) {
@@ -3119,8 +3140,16 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
                 options.maxLongEdge);
         }
     }
-    const int ow = step > 1 ? (fullW + step - 1) / step : fullW;
-    const int oh = step > 1 ? (fullH + step - 1) / step : fullH;
+    // Crop fit retains nearest sampling, but distributes unique pixel centres
+    // across the usable grid. The descriptor's nominal step is the ceil ratio.
+    const bool fitGrid = cropFit && step > 1;
+    const int longest = std::max(fullW, fullH);
+    const auto outputSize = [&](int n) {
+        if (!fitGrid) return (n + step - 1) / step;
+        return std::max(1, static_cast<int>(
+            (int64_t(n) * options.maxLongEdge + longest / 2) / longest));
+    };
+    const int ow = outputSize(fullW), oh = outputSize(fullH);
     result.descriptor.outputSubsampleStep = step;
     result.width = ow;
     result.height = oh;
@@ -3178,13 +3207,16 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
         image.reset();
         mCopy = phaseMs(); // includes the row-based WB/color/area work
     } else {
+        const auto sample = [&](size_t i, int src, int dst) -> size_t {
+            return fitGrid ? (2ULL * i + 1) * src / (2ULL * dst) : i * step;
+        };
         for (int oy = 0; oy < oh; ++oy) {
             if (cancellationRequested(options)) return cancellationFailure();
             const size_t srow =
-                (static_cast<size_t>(cropY) + static_cast<size_t>(oy) * step) * bitmapW +
+                (static_cast<size_t>(cropY) + sample(oy, fullH, oh)) * bitmapW +
                 static_cast<size_t>(cropX);
             for (int ox = 0; ox < ow; ++ox) {
-                const size_t si = (srow + static_cast<size_t>(ox) * step) * 3;
+                const size_t si = (srow + sample(ox, fullW, ow)) * 3;
                 const size_t di = (static_cast<size_t>(oy) * ow + ox) * 3;
                 if (bitmapBits == 16) {
                     result.rgb[di] = static_cast<float>(src16[si]) * processedScale;
@@ -3235,6 +3267,7 @@ DecodeResult finishDecode(DecodeLibRaw& raw, const DecodeOptions& options,
     __android_log_print(ANDROID_LOG_INFO, "sfraw",
         "decoded %dx%d (halfSize=%d) -> %dx%d (maxLongEdge=%d, step=%d, sampling=%s)",
         fullW, fullH, options.halfSize ? 1 : 0, ow, oh, options.maxLongEdge, step,
+        fitGrid ? "crop-fit-nearest" :
         result.directProcessedAreaRowsApplied ? "exact-area-native-rows" :
         (result.previewAreaApplied ? "exact-area" : (step>1 ? "nearest-step" : "full-grid")));
     __android_log_print(ANDROID_LOG_INFO, "sfraw",

@@ -120,6 +120,9 @@ struct DecodeOptions {
     // existing opt-in requests this only with full-resolution demosaic; other
     // platforms/default/export/half-size remain the legacy representation.
     bool directProcessedAreaRows = false;
+    // Cropped fit proxy; preserve full-first quality and bound half promotion.
+    // No export or explicit area-preview use.
+    bool cropFitPreview = false;
 };
 
 // Stable decode status codes. These cross to Kotlin (RawDecoder.DecodeStatus)

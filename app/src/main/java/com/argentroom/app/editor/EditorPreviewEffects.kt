@@ -117,6 +117,10 @@ internal fun EditorPreviewEffects(
                 straightenDegrees = state.straightenDegrees,
                 jpegBaseOnly = state.cameraJpegBaseOnly,
                 rawAreaPreview = rawAreaPreviewAllowed(sourceKind,state.rawAreaPreview,state.rawChromaNoise,decodeEdge),
+                rawCropFit = rawCropFitAllowed(
+                    sourceKind, state.rawAreaPreview, renderParams.io.crop, renderParams.io.cropSize,
+                    fullEdge, decodeEdge,
+                ),
             ),
         )
     }

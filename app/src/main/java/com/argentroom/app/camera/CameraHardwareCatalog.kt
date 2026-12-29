@@ -406,3 +406,12 @@ internal fun maximumRawExifOrientation(manager: CameraManager, cameraId: String,
             else -> null
         }
     }.getOrNull()
+
+
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
+internal fun actualCameraFinderSession(camera:androidx.camera.core.Camera,front:Boolean,selected:CameraHardwareLens?):FinderSession? =
+    runCatching{
+        val id=Camera2CameraInfo.from(camera.cameraInfo).cameraId
+        if(id.isBlank()||(selected!=null&&selected.logicalId!=id))null else
+            FinderSession(id,front,selected?.let(FinderOptic::from))
+    }.getOrNull()

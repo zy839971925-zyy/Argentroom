@@ -5,6 +5,7 @@ import android.content.Context
 import com.argentroom.app.look.CreativeWhiteBalance
 import com.argentroom.app.look.FilmStockBalance
 import com.argentroom.app.source.rawAreaPreviewAllowed
+import com.argentroom.app.source.rawCropFitAllowed
 import com.argentroom.app.render.*
 import kotlin.math.abs
 
@@ -34,6 +35,8 @@ internal fun GraySamplingAnchor.matchesCurrent(session:EditorSession,ctx:Context
         decode.rotationDegrees==session.rotation.value.degrees&&decode.straightenDegrees==p.straightenDegrees&&
         decode.hotPixels==p.rawHotPixels&&decode.chromaNoise==p.rawChromaNoise&&decode.jpegBaseOnly==p.cameraJpegBaseOnly&&
         decode.rawAreaPreview==rawAreaPreviewAllowed(src.kind,p.rawAreaPreview,p.rawChromaNoise,decode.maxEdge)&&
+        decode.rawCropFit==rawCropFitAllowed(src.kind,p.rawAreaPreview,appliedCrop,p.cropSize,
+            p.previewMaxSize.coerceAtLeast(256),decode.maxEdge)&&
         crop==appliedCrop&&(!crop||cropCenter==p.cropCenter&&cropSize==p.cropSize)
 }
 

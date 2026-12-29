@@ -61,6 +61,69 @@ void checkFullResolutionExport(const char* path) {
     std::cout<<"full-resolution export "<<baseline.width<<'x'<<baseline.height
         <<" identical float bytes="<<baseline.rgb.size()*sizeof(float)<<'\n';
 }
+// A camera DNG with a usable 1376 x 1840 frame and a half grid of 688 x 920.
+void checkCropFit(const char* path) {
+    DecodeOptions o;
+    auto source = decode(path, o);
+    insist(source.ok && source.width == 1376 && source.height == 1840, "AVD RAW fixture");
+    o.halfSize = true;
+    o.maxLongEdge = 1024;
+    auto legacy = decode(path, o);
+    insist(legacy.ok && legacy.height == 920, "old 2x crop had just 460 rows");
+    o.cropFitPreview = true;
+    for (int edge : {1024, 1792, 4096}) {
+        o.maxLongEdge = edge;
+        auto fit = decode(path, o);
+        insist(fit.ok && !fit.descriptor.halfSizeRequested && !fit.previewAreaApplied &&
+            fit.height == std::min(edge, source.height) &&
+            fit.width == std::lround(double(source.width) * fit.height / source.height),
+            "fit exact edge, no enlargement");
+        for (int y = 0; y < fit.height; ++y) {
+            const int sy = int((y + .5) * source.height / fit.height);
+            for (int x = 0; x < fit.width; ++x) {
+                const int sx = int((x + .5) * source.width / fit.width);
+                insist(!std::memcmp(source.rgb.data() + 3 * (sy * source.width + sx),
+                    fit.rgb.data() + 3 * (y * fit.width + x), 3 * sizeof(float)),
+                    "real full-grid sample");
+            }
+        }
+    }
+    o.maxLongEdge = 920;
+    auto half = decode(path, o);
+    insist(half.descriptor.halfSizeRequested && identical(legacy, half), "sufficient half grid");
+    std::atomic<bool> cancelled{true};
+    o.cancelFlag = &cancelled;
+    auto stopped = decode(path, o);
+    insist(stopped.status == SFRAW_ERR_CANCELLED && stopped.rgb.empty(), "cancelled crop fit");
+    std::cout << "PASS crop fit actual pixels, half boundary, no upscale, cancellation\n";
+}
+// A real high-resolution preview that previously used full demosaic must
+// continue using those same processed pixels, even with an enlarged crop bucket.
+void checkFullCropFit(const char* path) {
+    DecodeOptions full;
+    auto reference = decode(path, full);
+    insist(reference.ok && reference.width > 3584 && !reference.descriptor.halfSizeRequested,
+        "public full RAW reference");
+    DecodeOptions fit=full;
+    fit.maxLongEdge=3584;
+    fit.cropFitPreview=true;
+    auto cropped=decode(path,fit);
+    insist(cropped.ok && !cropped.descriptor.halfSizeRequested && !cropped.previewAreaApplied &&
+        std::max(cropped.width,cropped.height)==3584 &&
+        cropped.width<=reference.width && cropped.height<=reference.height, "full-first preserves native demosaic");
+    for(int y=0;y<cropped.height;++y) {
+        const int sy=int((y+.5)*reference.height/cropped.height);
+        for(int x=0;x<cropped.width;++x) {
+            const int sx=int((x+.5)*reference.width/cropped.width);
+            insist(!std::memcmp(reference.rgb.data()+3*(size_t(sy)*reference.width+sx),
+                cropped.rgb.data()+3*(size_t(y)*cropped.width+x),3*sizeof(float)),
+                "actual full-first proxy sample");
+        }
+    }
+    std::cout<<"PASS preserved full demosaic "<<reference.width<<"x"<<reference.height
+        <<" -> fit "<<cropped.width<<"x"<<cropped.height<<" all float words="
+        <<cropped.rgb.size()<<'\n';
+}
 void check(const char* path, WhiteBalanceMode wb){
     DecodeOptions o;o.halfSize=true;o.whiteBalance=wb;o.temperatureK=4173.;o.tint=1.13;
     auto full=decode(path,o);insist(full.ok&&full.descriptor.processedBitsPerSample==16,"actual complete demosaic");
@@ -95,6 +158,14 @@ void check(const char* path, WhiteBalanceMode wb){
 }
 }
 int main(int argc,char**argv) {
+    if (argc == 3 && !std::strcmp(argv[1], "--crop-fit")) {
+        checkCropFit(argv[2]);
+        return 0;
+    }
+    if(argc==3&&!std::strcmp(argv[1],"--full-fit")) {
+        checkFullCropFit(argv[2]);
+        return 0;
+    }
     if(argc==4&&(!std::strcmp(argv[1],"--nearest")||!std::strcmp(argv[1],"--area"))){
         DecodeOptions o;o.halfSize=true;o.maxLongEdge=std::atoi(argv[3]);o.areaPreview=!std::strcmp(argv[1],"--area");
         auto start=std::chrono::steady_clock::now();auto result=decode(argv[2],o);

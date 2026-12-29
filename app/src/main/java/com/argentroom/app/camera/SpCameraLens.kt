@@ -214,6 +214,14 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
             it.isFinite() && it > 0f && kotlin.math.abs(it - zoomTracker.desiredRatio) <= .0001f
     }
 
+    /** Restore only the most recently acknowledged real hardware EV. */
+    fun acknowledgedExposureEv(): Float? = runCatching {
+        if(adjusting)return null
+        val live=readExposure()?:return null
+        val accepted=exposure?:return null
+        live.ev.takeIf{live==accepted&&it.isFinite()}
+    }.getOrNull()
+
     /** Freeze the actual acknowledged CameraX control AND a real preview
      * result. Nonzero exposure never transfers from a stale UI value alone. */
     fun confirmedNativeExposure(previewIndex: Int?): NativeExposureIntent? = runCatching {

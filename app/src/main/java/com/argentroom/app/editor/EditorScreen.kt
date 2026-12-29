@@ -1168,6 +1168,7 @@ internal fun EditorScreen(
     // Use exactly the same durable checkpoint/recipe flush for the visible
     // arrow and the system Back from an explicitly opened camera original.
     fun leaveCurrentPhoto(){
+        Diag.i("editor leave: camera origin="+cameraEditorOriginMatches(cameraReturnSource,sourceUri?.toString()))
         closeCrop()
         checkpointEditorSession()
         flushRecipeBeforeLeaving(state,recipeKey,recipeReady,recipeAccess,defaultsJson,

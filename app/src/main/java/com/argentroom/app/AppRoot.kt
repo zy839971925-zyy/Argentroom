@@ -220,6 +220,10 @@ internal fun AppRoot(
     )
     var cameraEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
     var cameraAdmissionIntent by remember { mutableStateOf<Intent?>(null) }
+    // Only a direct return from the same camera-origin document may reuse
+    // ephemeral composition controls. Never persist hardware or AF state.
+    var cameraFinderBookmark by remember { mutableStateOf<com.argentroom.app.camera.CameraFinderBookmark?>(null) }
+    var pendingFinderResume by remember { mutableStateOf<com.argentroom.app.camera.CameraFinderBookmark?>(null) }
     // Session-only, never a persisted private archive search. The ordinary
     // Library route is popped before opening the editor, so the root is
     // the one place able to retain an explicit archive return context.
@@ -227,7 +231,10 @@ internal fun AppRoot(
     var archiveResume by remember{mutableStateOf<com.argentroom.app.camera.CameraArchiveBrowsePosition?>(null)}
     var archiveAdmissionIntent by remember{mutableStateOf<Intent?>(null)}
     fun clearArchiveReturn(){archiveReturn.clear();archiveResume=null;archiveAdmissionIntent=null}
-    fun openCameraFrame(uri: Uri, originals: List<Uri>,archiveFrames:List<BrowseFrame>?=null) {
+    fun openCameraFrame(uri: Uri, originals: List<Uri>,archiveFrames:List<BrowseFrame>?,
+        bookmark:com.argentroom.app.camera.CameraFinderBookmark?) {
+        pendingFinderResume=null
+        cameraFinderBookmark=bookmark
         clearArchiveReturn()
         val roll = if (uri in originals) originals else listOf(uri)
         fun frame(it:Uri)=BrowseFrame(it.toString(),com.argentroom.app.camera.SpCameraStorage.isDng(ctx,it))
@@ -255,9 +262,9 @@ internal fun AppRoot(
                     if (backStack.lastOrNull() == CameraRoute) backStack.removeAt(backStack.lastIndex)
                 },
                 previousOriginal = originals.firstOrNull(),
-                onOpenInEditor = { uri,archiveFrames ->
+                onOpenInEditor = { uri,archiveFrames,bookmark ->
                     firstCamera.value = false
-                    openCameraFrame(uri, originals,archiveFrames)
+                    openCameraFrame(uri, originals,archiveFrames,bookmark)
                     while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                 },
             )
@@ -469,7 +476,7 @@ internal fun AppRoot(
         // Even reopening an identical URI through an external action is a
         // new entrance, not the original camera-owned edit transaction.
         if(pendingIncomingImage!=null&&pendingIncomingImage!==cameraAdmissionIntent){
-            cameraEditorUri=null;cameraAdmissionIntent=null
+            cameraEditorUri=null;cameraAdmissionIntent=null;cameraFinderBookmark=null;pendingFinderResume=null
         }
         if (firstRun) return@LaunchedEffect
         if (pendingIncomingImage != null && backStack.lastOrNull() != EditorRoute) {
@@ -637,6 +644,7 @@ internal fun AppRoot(
             // back) on it must leave the app like the top-bar Back, never pop down to the
             // editor root (which showed the synthetic demo image on a fresh launch).
             onBack = {
+                Diag.i("studio navigation back: "+(backStack.lastOrNull()?.screen?.name ?: "none"))
                 if (backStack.lastOrNull() == LibraryRoute) {
                     (ctx as? android.app.Activity)?.moveTaskToBack(true)
                 } else {
@@ -698,13 +706,16 @@ internal fun AppRoot(
                                 cameraReturnSource=cameraEditorUri?.takeIf{hasCamera},
                                 onOpenLibrary = { uri->
                                     val resume=archiveReturn.take(uri?.toString(),PhotoBrowse.frames)
-                                    archiveAdmissionIntent=null;cameraEditorUri=null;cameraAdmissionIntent=null;archiveResume=resume;push(LibraryRoute)
+                                    archiveAdmissionIntent=null;cameraEditorUri=null;cameraAdmissionIntent=null;cameraFinderBookmark=null;pendingFinderResume=null;archiveResume=resume;push(LibraryRoute)
                                 },
                                 onLeavePhoto = { uri ->
                                     val returnToCamera = hasCamera&&com.argentroom.app.editor.cameraEditorOriginMatches(cameraEditorUri,uri?.toString())
+                                    Diag.i("studio editor return camera="+returnToCamera)
                                     archiveResume=if(returnToCamera){archiveReturn.clear();null}
                                         else archiveReturn.take(uri?.toString(),PhotoBrowse.frames)
                                     archiveAdmissionIntent=null
+                                    pendingFinderResume = cameraFinderBookmark.takeIf{ returnToCamera }
+                                    cameraFinderBookmark=null
                                     cameraEditorUri = null;cameraAdmissionIntent=null
                                     push(LibraryRoute)
                                     if (returnToCamera) push(CameraRoute)
@@ -806,7 +817,7 @@ internal fun AppRoot(
                         onBack = { (ctx as? android.app.Activity)?.moveTaskToBack(true) },
                         onContinueEditing = activeRestoration.source.uri?.let { { growIntoEditor = true; popToEditor() } },
                         launchGeneration = galleryLaunch,
-                        onOpenCamera = if (hasCamera) ({ clearArchiveReturn();push(CameraRoute) }) else null,
+                        onOpenCamera = if (hasCamera) ({ clearArchiveReturn();pendingFinderResume=null;cameraFinderBookmark=null;push(CameraRoute) }) else null,
                         onOpenSettings = { push(SettingsRoute) },
                         archiveResume=archiveResume,onArchiveResumeTaken={archiveResume=null},
                         onOpen={uri,frames->openLibraryFrame(uri,frames)},
@@ -817,10 +828,12 @@ internal fun AppRoot(
                     Darkroom {
                         val originals = com.argentroom.app.camera.rememberCameraRoll()
                         com.argentroom.app.camera.SpCameraScreen(
-                            onClose = { pop() },
+                            onClose = { pendingFinderResume=null;pop() },
                             previousOriginal = originals.firstOrNull(),
-                            onOpenInEditor = { uri,archiveFrames ->
-                                openCameraFrame(uri, originals,archiveFrames)
+                            finderResume=pendingFinderResume,
+                            onResumeConsumed={pendingFinderResume=null},
+                            onOpenInEditor = { uri,archiveFrames,bookmark ->
+                                openCameraFrame(uri, originals,archiveFrames,bookmark)
                                 growIntoEditor = true
                                 popToEditor()
                             },

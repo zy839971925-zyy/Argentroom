@@ -148,10 +148,14 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SpCameraScreen(
     onClose: () -> Unit,
-    onOpenInEditor: (Uri,List<BrowseFrame>?) -> Unit,
+    onOpenInEditor: (Uri,List<BrowseFrame>?,CameraFinderBookmark) -> Unit,
     modifier: Modifier = Modifier,
     previousOriginal: Uri? = null,
+    finderResume:CameraFinderBookmark?=null,
+    onResumeConsumed:()->Unit={},
 ) {
+    var initialResume by remember{mutableStateOf(finderResume)}
+    LaunchedEffect(Unit){onResumeConsumed()}
     val ctx = LocalContext.current
     SpText.bind(ctx.resources)
     val prefs = remember(ctx) { SpCameraPrefs(ctx.applicationContext) }
@@ -213,7 +217,8 @@ internal fun SpCameraScreen(
             }
             else -> SpCameraContent(
                 prefs = prefs, onClose = onClose, onOpenInEditor = onOpenInEditor,
-                previousOriginal = previousOriginal,
+                previousOriginal = previousOriginal, initialFinderResume=initialResume,
+                onFinderResumeConsumed={initialResume=null},
             )
         }
         if (!granted || !hasHardware) {
@@ -236,9 +241,13 @@ internal enum class GridMode { OFF, THIRDS, GOLDEN }
 private fun SpCameraContent(
     prefs: SpCameraPrefs,
     onClose: () -> Unit,
-    onOpenInEditor: (Uri,List<BrowseFrame>?) -> Unit,
+    onOpenInEditor: (Uri,List<BrowseFrame>?,CameraFinderBookmark) -> Unit,
     previousOriginal: Uri?,
+    initialFinderResume:CameraFinderBookmark?,
+    onFinderResumeConsumed:()->Unit,
 ) {
+    val finderResume=remember{initialFinderResume}
+    LaunchedEffect(Unit){onFinderResumeConsumed()}
     val ctx = LocalContext.current
     val app = ctx.applicationContext
     val view = LocalView.current
@@ -269,20 +278,27 @@ private fun SpCameraContent(
     }
     val films = book.films
     var filmId by remember(films) {
-        mutableStateOf(if (films.isEmpty()) "" else initialFilm(prefs, AppSettings.from(app).defaultFilmProfile, films))
+        mutableStateOf(if (films.isEmpty()) "" else if(finderResume?.filmicLc==true&&films.any{it.id==LcPreset.BASE})
+            LcPreset.BASE else initialFilm(prefs, AppSettings.from(app).defaultFilmProfile, films))
     }
     var flashMode by remember { mutableIntStateOf(prefs.flash) }
     var grid by remember { mutableStateOf(prefs.grid) }
     var showLevel by remember { mutableStateOf(prefs.level) }
     var square by remember { mutableStateOf(prefs.square) }
     // Deliberately not a global or saved preference. New sessions start clean.
-    var filmicLc by remember { mutableStateOf(false) }
+    var filmicLc by remember { mutableStateOf(finderResume?.filmicLc==true) }
+    LaunchedEffect(films){if(films.isNotEmpty()&&filmId!=LcPreset.BASE)filmicLc=false}
     var metering by remember { mutableStateOf(prefs.metering) }
     var wantFront by remember { mutableStateOf(prefs.front) }
     var prefersRaw by remember { mutableStateOf(prefs.prefersRaw) }
     // Session-only. Preserve the photographer's normal format across restarts.
-    var quick by remember { mutableStateOf(false) }
-    var exposureEv by remember { mutableFloatStateOf(0f) }
+    var quick by remember { mutableStateOf(finderResume?.quick==true) }
+    var exposureEv by remember { mutableFloatStateOf(finderResume?.creativeEv?:0f) }
+    var resumePending by remember { mutableStateOf(finderResume?.takeIf{it.session!=null}) }
+    val resumeSerial=remember{SpCameraIntake.state.value.serial}
+    var resumeOpticRequested by remember{mutableStateOf(false)}
+    fun cancelFinderBookmark(){resumePending=null}
+    LaunchedEffect(resumePending){if(resumePending!=null){delay(6000);cancelFinderBookmark()}}
     var outputPreset by remember { mutableStateOf(prefs.outputPreset) }
     var presetOpen by remember { mutableStateOf(false) }
     var outputPixels by remember { mutableStateOf(prefs.pixelLimit) }
@@ -395,6 +411,7 @@ private fun SpCameraContent(
     /** Preserve user zoom across a format toggle rebind (e.g. RAW+JPEG <-> JPEG). */
     var pendingExposure by remember { mutableStateOf<Float?>(null) }
     var pendingZoomAfterRebind by remember { mutableStateOf<Float?>(null) }
+    var boundFinderSession by remember{mutableStateOf<FinderSession?>(null)}
     val displayRotation = view.display?.rotation ?: Surface.ROTATION_0
     var deviceRotation by remember(view) { mutableIntStateOf(displayRotation) }
 
@@ -572,6 +589,7 @@ private fun SpCameraContent(
             )
         }
         camera = cam
+        boundFinderSession=cam?.let{actualCameraFinderSession(it,useFront,selectedHardware)}
         imageCapture = if (cam != null) capture else null
         cameraIssue = cam == null
         if (cam == null && selectedHardware != null) {
@@ -605,6 +623,7 @@ private fun SpCameraContent(
             runCatching { prov.unbind(preview, capture) }
             streamConfigRejected=false
             camera = null
+            boundFinderSession=null
             streaming = false
             cameraOpen = false
             imageCapture = null
@@ -705,7 +724,7 @@ private fun SpCameraContent(
     }
     val chooseSave = rememberCameraSaveChoice()
     val navigation = rememberCoroutineScope()
-    val currentOpen by rememberUpdatedState(onOpenInEditor)
+    val onEditorRoute by rememberUpdatedState(onOpenInEditor)
     var checking by remember { mutableStateOf(false) }
     var latestEditorOwner by remember{mutableStateOf<Any?>(null)}
     var latestEditorJob by remember{mutableStateOf<Job?>(null)}
@@ -721,6 +740,26 @@ private fun SpCameraContent(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE){cancelLatestEditor()}
     var galleryReview by remember { mutableStateOf<CameraGalleryReview?>(null) }
     var archiveOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val preview = remember(previewView) {
+        movableContentOf { AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize()) }
+    }
+    val session = camera
+    val lens = remember(session, imageCapture, streaming, resumed) {
+        if (session != null && streaming && resumed) CameraLens(session, previewView) else null
+    }
+    DisposableEffect(lens) { onDispose { lens?.close() } }
+    val currentOpen by rememberUpdatedState<(Uri,List<BrowseFrame>?)->Unit> { source,frames ->
+        // Freeze the actually acknowledged ordinary camera, not a moving
+        // zoom request or an experimental sensor session. New AF/AE spots
+        // and experimental mode selection always start clean.
+        val physicalProof=physicalLensProof(selectedHardware,opticalState)
+        val controlsProven=physicalProof==PhysicalLensProof.NOT_PINNED||physicalProof==PhysicalLensProof.CONFIRMED
+        val actualRoute=boundFinderSession.takeIf{controlsProven&&cameraOpen&&streaming&&!nativeRawMode&&!freshRawMode&&!nightRawMode&&
+            effectiveMaxRaw==null&&it?.optic==selectedHardware?.let(FinderOptic::from)}
+        val acknowledged=lens?.takeUnless{it.adjusting}?.takeIf{controlsProven&&actualRoute!=null}
+        onEditorRoute(source,frames,CameraFinderBookmark(actualRoute,acknowledged?.confirmedRatio(),
+            acknowledged?.acknowledgedExposureEv(),exposureEv,quick,filmicLc))
+    }
     fun explicitEditOriginal(original: Uri,roll:List<CameraOriginalEntry>?=null) {
         cancelLatestEditor()
         if (checking) return
@@ -739,14 +778,6 @@ private fun SpCameraContent(
             } finally { checking = false }
         }
     }
-    val preview = remember(previewView) {
-        movableContentOf { AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize()) }
-    }
-    val session = camera
-    val lens = remember(session, imageCapture, streaming, resumed) {
-        if (session != null && streaming && resumed) CameraLens(session, previewView) else null
-    }
-    DisposableEffect(lens) { onDispose { lens?.close() } }
     // Native photo viewers may stop this Activity; CameraX deliberately resets
     // controls when its camera closes. Freeze the last admitted composition,
     // not a stale request on the resumed/recreated control object. Do not force
@@ -876,6 +907,7 @@ private fun SpCameraContent(
     fun enterBasicFinder(){
         if(!ordinarySession||!resumed||busy||armed||SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return
         // A different optic/configuration cannot inherit old zoom/EV.
+        cancelFinderBookmark()
         pendingZoomAfterRebind=null;pendingExposure=null
         if(lensChoice!=null){lensChoice=null;lensRefused=true}
         basicPreviewRequested=true
@@ -883,6 +915,7 @@ private fun SpCameraContent(
         feedback.say(R.string.camera_compat_basic_label)
     }
     fun recoverFinder(manual:Boolean){
+        if(manual)cancelFinderBookmark()
         when(cameraSessionRecovery(ordinarySession,basicPreview,streamConfigRejected,cameraIssue||delayedPreview,
             manual,busy||armed,resumed)){
             CameraSessionRecovery.BASIC_JPEG -> enterBasicFinder()
@@ -913,6 +946,47 @@ private fun SpCameraContent(
         if (!visible && samples.value != null) samples.value = null
     }
     val adjustable = !busy && !armed && !reviewing && !presetOpen && !checking
+
+    // A returning finder may settle on its original logic/physical route.
+    // Missing catalog/zoom data is not a shutter gate. Never automatically
+    // jump lenses after a usable Auto preview or after a new user action.
+    LaunchedEffect(resumePending,hardwareLenses,selectedHardware,boundFinderSession,lens,cameraOpen,streaming,
+        adjustable,resumed,provider,useFront,basicPreview,drive.serial,resumeOpticRequested) {
+        val wanted=resumePending?:return@LaunchedEffect
+        val savedRoute=wanted.session?:return@LaunchedEffect
+        if(SpCameraIntake.state.value.serial!=resumeSerial||!adjustable||!resumed||basicPreview){
+            cancelFinderBookmark();return@LaunchedEffect
+        }
+        if(provider==null)return@LaunchedEffect
+        if(useFront!=savedRoute.front){cancelFinderBookmark();return@LaunchedEffect}
+        val ready=cameraOpen&&streaming&&lens!=null
+        val match=savedRoute.optic?.find(separateCameras)
+        when(finderRestoreLens(savedRoute.optic,selectedHardware?.let(FinderOptic::from),
+            hardwareLenses!=null,match!=null,ready,resumeOpticRequested)){
+            FinderRestoreLens.WAIT -> return@LaunchedEffect
+            FinderRestoreLens.ABANDON -> {cancelFinderBookmark();return@LaunchedEffect}
+            FinderRestoreLens.REQUEST -> {
+                resumeOpticRequested=true;lensChoice=match;return@LaunchedEffect
+            }
+            FinderRestoreLens.USE_SESSION -> Unit
+        }
+        if(!ready||boundFinderSession==null)return@LaunchedEffect
+        if(savedRoute.optic!=null&&boundFinderSession?.optic!=savedRoute.optic)return@LaunchedEffect
+        // One ready-view attempt. A pinned physical output additionally needs
+        // current metadata; if absent, don't apply another optic's controls.
+        cancelFinderBookmark()
+        val confirmed=physicalLensProof(selectedHardware,opticalState)
+        val controls=wanted.controlsFor(boundFinderSession,confirmed==PhysicalLensProof.CONFIRMED)?:return@LaunchedEffect
+        val actualLens=lens?:return@LaunchedEffect
+        if(actualLens.adjusting||SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return@LaunchedEffect
+        val z=zoom
+        Diag.i("camera finder resume: matched ordinary session, requested zoom="+controls.zoom+
+            ", sensor EV="+controls.sensorEv)
+        controls.zoom?.let{cameraRestoreZoom(it,z?.minZoomRatio,z?.maxZoomRatio,z?.zoomRatio)}
+            ?.takeIf{it!=z?.zoomRatio}?.let(actualLens::zoom)
+        val sensor=actualLens.exposure
+        if(sensor!=null)controls.sensorEv?.let{actualLens.setExposure((it/sensor.step).roundToInt().coerceIn(sensor.first,sensor.last))}
+    }
 
     // Short tap goes straight to the same original's editor. While the
     // existing developer still owns a staging file, wait for that exact
@@ -1007,6 +1081,7 @@ private fun SpCameraContent(
     }
     fun selectHardware(choice: CameraHardwareLens?) {
         if (!adjustable || (choice == selectedHardware&&!basicPreview)) return
+        cancelFinderBookmark()
         basicPreviewRequested=false
         dismissedFailureSerial=drive.serial
         pendingZoomAfterRebind = null
@@ -1025,6 +1100,7 @@ private fun SpCameraContent(
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
         if (MaxRawRuntime.busy.value || inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
+        cancelFinderBookmark()
         // A confirmed zoom callback can arrive before the next Compose frame.
         // Recompute optical evidence and the crop from the same shutter-time
         // confirmed control value. Never re-use the displayed session plan's
@@ -1225,6 +1301,7 @@ private fun SpCameraContent(
             return
         }
         if (inspecting || !canShoot || lens == null || lens.adjusting || SpCameraIntake.state.value.busy) return
+        cancelFinderBookmark()
         val destination = chooseSave()
         if (destination == CameraSaveChoice.REVIEW) return
         if (timer == ShotDelay.NOW) take(destination) else {
@@ -1355,18 +1432,20 @@ private fun SpCameraContent(
                 MeteringMenu(
                     metering, enabled = adjustable && pendingZoomAfterRebind == null, rotation = controlRotation,
                     sensor = lens?.exposure, changing = lens?.settingExposure == true,
-                    onSensor = { lens?.setExposure(it) },
+                    onSensor = { cancelFinderBookmark();lens?.setExposure(it) },
                 ) {
+                    cancelFinderBookmark()
                     metering = it
                     prefs.metering = it
                 }
                 CompositionMenu(
                     grid = grid, level = showLevel, enabled = adjustable && lens?.adjusting == false && pendingZoomAfterRebind == null, rotation = controlRotation,
-                    onGrid = { grid = it; prefs.grid = it; studioTouch.select() },
-                    onLevel = { showLevel = it; prefs.level = it; studioTouch.select() },
+                    onGrid = { cancelFinderBookmark();grid = it; prefs.grid = it; studioTouch.select() },
+                    onLevel = { cancelFinderBookmark();showLevel = it; prefs.level = it; studioTouch.select() },
                     raw = if(useFront)null else prefersRaw,
                     frontJpegOnly = useFront,
                     onRaw = {
+                        cancelFinderBookmark()
                         pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
                         pendingExposure = lens?.exposure?.ev
                         if (selectedHardware != null) lensChoice = selectedHardware
@@ -1379,6 +1458,7 @@ private fun SpCameraContent(
                     nativeFraming = sessionPlan.usesRawDevelop,
                     quick = quick,
                     onQuick = {
+                        cancelFinderBookmark()
                         pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
                         pendingExposure = lens?.exposure?.ev
                         if (selectedHardware != null) lensChoice = selectedHardware
@@ -1389,6 +1469,7 @@ private fun SpCameraContent(
                     // A single zoom control switches the logical camera's lenses.
                     monitor = monitor,
                     onMonitor = {
+                        cancelFinderBookmark()
                         pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
                         pendingExposure = lens?.exposure?.ev
                         monitor = !monitor
@@ -1477,9 +1558,9 @@ private fun SpCameraContent(
                         }
                     },
                     onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
-                        { lens.setExposure(0) }
+                        { cancelFinderBookmark();lens.setExposure(0) }
                     } else null,
-                    onResetFilm = if (adjustable) { { exposureEv = 0f } } else null,
+                    onResetFilm = if (adjustable) { { cancelFinderBookmark();exposureEv = 0f } } else null,
                     onReturnOrdinary = if(adjustable&&(nativeRawMode||freshRawMode||nightRawMode||selectedMaxRaw!=null)) ({
                         // The active native/fresh preview may rebind. Keep the
                         // current acknowledged finder controls, then return to
@@ -1498,9 +1579,11 @@ private fun SpCameraContent(
                     landscape, noLens, issue, streaming, lens,
                     inputEnabled = adjustable && lens != null && !issue,
                     grid, showLevel && resumed, controlRotation, reduceMotion, exposureEv,
-                    onEv = { exposureEv = it },
-                    onDragging = { draggingEv = it },
+                    onEv = { cancelFinderBookmark();exposureEv = it },
+                    onInteraction = ::cancelFinderBookmark,
+                    onDragging = { if(it)cancelFinderBookmark();draggingEv = it },
                     onZoom = { factor, pinch ->
+                        cancelFinderBookmark()
                         zoom?.let { lens?.zoom(pinch.step(it.zoomRatio, factor, it.minZoomRatio, it.maxZoomRatio)) }
                     },
                     onBounds = { finder = it },
@@ -1534,6 +1617,7 @@ private fun SpCameraContent(
                             enabled = hasFront && hasBack && adjustable && camera != null,
                             rotation = controlRotation,
                         ) {
+                            cancelFinderBookmark()
                             pendingZoomAfterRebind = null
                             pendingExposure = null
                             lensChoice = null
@@ -1552,8 +1636,8 @@ private fun SpCameraContent(
                                 rotation = controlRotation, reduceMotion = reduceMotion,
                                 onTick = { studioTouch.select() },
                                 showLiveReadout = !filmsOpen,
-                                onDraggingChange = { lens?.setZoomDragging(it) },
-                                onZoom = { lens?.zoom(it) },
+                                onDraggingChange = { if(it)cancelFinderBookmark();lens?.setZoomDragging(it) },
+                                onZoom = { cancelFinderBookmark();lens?.zoom(it) },
                             )
                         }
                     }

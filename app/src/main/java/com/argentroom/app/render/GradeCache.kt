@@ -115,6 +115,7 @@ internal class GradeCache(
         val straightenDegrees: Float = 0f,
         val jpegBaseOnly: Boolean = false,
         val rawAreaPreview: Boolean = false,
+        val rawCropFit: Boolean = false,
     )
 
     /**

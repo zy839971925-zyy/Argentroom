@@ -4,12 +4,19 @@ package com.argentroom.app
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.DirectNavigationEventInput
+import kotlinx.coroutines.flow.collect
 import com.argentroom.app.editor.CameraOriginBackHandler
 import com.argentroom.app.editor.cameraEditorOriginMatches
 import org.junit.Assert.*
@@ -51,4 +58,47 @@ class CameraOriginBackUiTest {
         back();compose.runOnIdle{assertEquals(1,camera);assertEquals(2,normal)}
         assertFalse(cameraEditorOriginMatches(null,null))
     }
+
+    /** Actual locked Navigation3 and Activity 1.13 dispatcher with the
+     * camera/library routes removed before receiving the editor's Back. */
+    @Test fun actualNavDisplayRootReceivesDirectBackAfterCameraRouteWasPopped(){
+        val origin="content://com.argentroom.app.camera/Argentroom_source.dng"
+        val stack=mutableStateListOf("editor","library","camera")
+        var ownsPhoto by mutableStateOf(false)
+        var panel by mutableStateOf(false)
+        var cameraReturns=0;var navPops=0
+        lateinit var activity:ComponentActivity
+        compose.setContent {
+            val owner=LocalActivity.current as ComponentActivity
+            SideEffect { activity=owner }
+            NavDisplay(backStack=stack,
+                onBack={navPops++;if(stack.size>1)stack.removeAt(stack.lastIndex)},
+                entryDecorators=listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                entryProvider={ route -> NavEntry(route) {
+                    if(route=="editor"&&stack.last()=="editor"){
+                        CameraOriginBackHandler(origin.takeIf{ownsPhoto},origin) {
+                            ownsPhoto=false;cameraReturns++;stack.add("library");stack.add("camera")
+                        }
+                        PredictiveBackHandler(enabled=panel){events->events.collect{};panel=false}
+                    }
+                    Box{}
+                }})
+        }
+        compose.runOnIdle{ownsPhoto=true;while(stack.size>1)stack.removeAt(stack.lastIndex);panel=true}
+        compose.waitForIdle()
+        // Platform-style navigation input uses the same NavEvent dispatcher
+        // as Activity's registered OnBackInvokedCallback.
+        lateinit var input:DirectNavigationEventInput
+        compose.runOnIdle{
+            input=DirectNavigationEventInput()
+            activity.navigationEventDispatcher.addInput(input)
+            input.backCompleted()
+        }
+        compose.waitForIdle()
+        compose.runOnIdle{assertFalse(panel);assertEquals(0,cameraReturns);assertEquals(0,navPops)}
+        compose.runOnIdle{input.backCompleted()}
+        compose.waitForIdle()
+        compose.runOnIdle{assertEquals(1,cameraReturns);assertEquals("camera",stack.last());assertEquals(0,navPops)}
+    }
+
 }

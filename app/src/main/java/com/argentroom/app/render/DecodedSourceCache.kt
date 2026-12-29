@@ -235,6 +235,7 @@ internal class DecodedSourceCache(
         val straightenDegrees: Float = 0f,
         val jpegBaseOnly: Boolean = false,
         val rawAreaPreview: Boolean = false,
+        val rawCropFit: Boolean = false,
     )
 
     /** Publication authority for one immutable logical decode request. */

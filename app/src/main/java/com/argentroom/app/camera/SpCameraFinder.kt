@@ -46,7 +46,8 @@ internal fun BoxScope.CameraFinder(
     onDragging: (Boolean) -> Unit, onZoom: (Float, LensPinch) -> Unit,
     onBounds: (Rect) -> Unit, onRetry: () -> Unit,
     countdown: Int, onCancel: () -> Unit, curtain: Long?,
-    square: Boolean = false, spotMeter: Boolean = false, instruments: @Composable BoxScope.() -> Unit = {}, preview: @Composable () -> Unit,
+    square: Boolean = false, spotMeter: Boolean = false, instruments: @Composable BoxScope.() -> Unit = {},
+    onInteraction:()->Unit={}, preview: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val studioTouch = rememberSpHaptics()
@@ -66,13 +67,14 @@ internal fun BoxScope.CameraFinder(
     fun centre() = Offset(frame.width / 2f, frame.height / 2f)
     fun meter(p: Offset, hold: Boolean) {
         if (lens == null) return
+        onInteraction()
         if (hold) studioTouch.select()
         lens.meter(p, hold)
     }
     val actions = if (inputEnabled && lens != null) listOf(
         CustomAccessibilityAction(stringResource(R.string.camera_drive_focus_center)) { meter(centre(), false); true },
         CustomAccessibilityAction(stringResource(R.string.camera_drive_focus_hold)) { meter(centre(), true); true },
-        CustomAccessibilityAction(stringResource(R.string.camera_drive_focus_clear)) { lens.release();lens.clearFilmSpot();true },
+        CustomAccessibilityAction(stringResource(R.string.camera_drive_focus_clear)) { onInteraction();lens.release();lens.clearFilmSpot();true },
         CustomAccessibilityAction(stringResource(R.string.camera_drive_film_down)) { setEv(ev - .5f); true },
         CustomAccessibilityAction(stringResource(R.string.camera_drive_film_up)) { setEv(ev + .5f); true },
         CustomAccessibilityAction(stringResource(R.string.spcam_ev_reset)) { setEv(0f); true },
@@ -110,10 +112,12 @@ internal fun BoxScope.CameraFinder(
                 session = lens,
                 enabled = inputEnabled,
                 onTap = {
+                    onInteraction()
                     if (lens?.reading == FocusReading.HELD) lens.release() else meter(it, false)
                 },
                 onLongPress = { meter(it, true) },
                 onDragStart = { down ->
+                    onInteraction()
                     val p = lens?.point
                     val sensor = lens?.exposure
                     if (p != null && sensor != null && reading != FocusReading.HELD) with(density) {

@@ -58,6 +58,7 @@ internal data class SourceDecodeRequest(
     val cameraJpegSquare: Boolean = false,
     val cameraJpegGateRatio: Double? = null,
     val rawAreaPreview: Boolean = false,
+    val rawCropFit: Boolean = false,
     /** Optional camera receipt evidence; never a decode or cache identity. */
     val onRawPrecision:((RawPrecisionDescriptor)->Unit)?=null,
 )
@@ -89,6 +90,15 @@ internal class ExportSourceDegradedException(val previewOnly: Boolean, val width
 
 /** True for an export decode request; previews and the editor may use reduced decodes. */
 internal fun isExportDecodeEdge(maxEdge: Int): Boolean = maxEdge >= EXPORT_MAX_EDGE_PX
+
+/** Match the render's enlarged crop bucket. Plain fit, crop tool, GPU feed,
+ * zoom, explicit area sampling and export retain their existing contracts. */
+internal fun rawCropFitAllowed(
+    kind: SourceKind, area: Boolean, crop: Boolean, size: Pair<Float, Float>,
+    previewEdge: Int, sourceEdge: Int,
+): Boolean = kind == SourceKind.RAW && !area && crop &&
+    size.first > 0f && size.second > 0f && sourceEdge > previewEdge &&
+    sourceEdge == cropAwarePreviewSourceEdge(previewEdge, crop, size)
 
 /** Independent strict preview-only gate; spatial chroma cleanup preserves its old geometry.
  * Match the bounded native path even for a deep crop preview, never the export. */
@@ -227,6 +237,7 @@ internal suspend fun decodeSourceRequest(
                         allowReducedFallback = !export,
                         preferFullResolutionPreview = !export && maxEdge > MAX_EDGE_PX,
                         areaPreview = rawAreaPreviewAllowed(request.kind,request.rawAreaPreview,request.rawChromaNoise,maxEdge),
+                        cropFitPreview = !export && request.rawCropFit,
                         onPrecision=request.onRawPrecision,
                     )
                 }

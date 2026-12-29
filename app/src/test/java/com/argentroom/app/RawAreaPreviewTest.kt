@@ -9,6 +9,8 @@ import com.argentroom.app.render.ProxyDiskCache
 import com.argentroom.app.render.EXPORT_MAX_EDGE_PX
 import com.argentroom.app.source.SourceKind
 import com.argentroom.app.source.rawAreaPreviewAllowed
+import com.argentroom.app.source.rawCropFitAllowed
+import com.argentroom.app.editor.matchesGradeDecode
 import com.argentroom.engine.LinearImage
 import com.argentroom.libraw.RawDecoder
 import com.argentroom.libraw.WhiteBalance
@@ -36,6 +38,32 @@ class RawAreaPreviewTest {
         assertFalse(rawAreaPreviewAllowed(SourceKind.RAW,true,Float.NaN,2048))
         assertFalse(rawAreaPreviewAllowed(SourceKind.PHOTO,true,0f,2048))
         assertFalse(rawAreaPreviewAllowed(SourceKind.DEMO,true,0f,2048))
+    }
+
+    @Test fun onlyAnEnlargedRawCropBucketUsesFitAndOwnsItsCacheKeys() {
+        val size = .375f to .5f
+        assertFalse(RawDecoder.Settings().cropFitPreview)
+        assertTrue(rawCropFitAllowed(SourceKind.RAW, false, true, size, 512, 1024))
+        assertFalse(rawCropFitAllowed(SourceKind.PHOTO, false, true, size, 512, 1024))
+        assertFalse(rawCropFitAllowed(SourceKind.RAW, true, true, size, 512, 1024))
+        assertFalse(rawCropFitAllowed(SourceKind.RAW, false, false, size, 512, 1024))
+        assertFalse(rawCropFitAllowed(SourceKind.RAW, false, true, size, 512, 512))
+        assertFalse(rawCropFitAllowed(SourceKind.RAW, false, true, size, 512, EXPORT_MAX_EDGE_PX))
+        val old = request.copy(maxEdge = 1024)
+        val fit = old.copy(rawCropFit = true)
+        val grade = GradeCache.DecodeKey(old.uri, old.kind, old.whiteBalance, old.temperature,
+            old.tint, 0f, 0f, "", 0, 1024, rawCropFit = true)
+        assertFalse(old.matchesGradeDecode(grade))
+        assertTrue(fit.matchesGradeDecode(grade))
+        assertNotEquals(ProxyDiskCache.cacheKey(old, "source", "app"),
+            ProxyDiskCache.cacheKey(fit, "source", "app"))
+        val cache = DecodedSourceCache()
+        try {
+            val stale = cache.beginRequest(old)
+            val current = cache.beginRequest(fit)
+            assertFalse(cache.publish(stale, image()))
+            assertTrue(cache.publish(current, image()))
+        } finally { cache.invalidate() }
     }
 
     @Test fun distinctProxyKeysAndRetirementRejectOldLateDecode() {
