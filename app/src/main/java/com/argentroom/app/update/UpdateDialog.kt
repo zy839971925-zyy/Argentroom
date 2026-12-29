@@ -43,6 +43,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,11 +68,20 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
+internal fun installerRouteLabel(route: InstallerRoute) = when (route) {
+    InstallerRoute.SYSTEM_SESSION -> R.string.updater_builtin
+    InstallerRoute.ANDROID_DEFAULT -> R.string.updater_preferred
+    InstallerRoute.ALWAYS_ASK -> R.string.updater_always_ask
+}
+
 @Composable
 internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) {
     val stage = offer.stage
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    var picking by rememberSaveable(offer.info.latestTag) { mutableStateOf(false) }
+    var launching by remember(stage) { mutableStateOf(false) }
     if (stage == UpdateStage.Installing) {
-        val activity = androidx.activity.compose.LocalActivity.current
         val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         androidx.compose.runtime.LaunchedEffect(activity, owner) {
             if (activity != null) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
@@ -132,6 +150,24 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     enabled=!busy && stage!=UpdateStage.Installing) {
                     Text(stringResource(R.string.screen_settings_update_view))
                 }
+                if (offer.canInstallInApp && !busy && stage != UpdateStage.Installing) {
+                    TextButton(onClick = { picking = !picking }, modifier = Modifier.testTag("update-installer-options")) {
+                        Text(stringResource(R.string.updater_using, stringResource(installerRouteLabel(offer.installerRoute))))
+                    }
+                    if (picking) Column(Modifier.fillMaxWidth().selectableGroup()) {
+                        Text(stringResource(R.string.updater_installer_info), style = MaterialTheme.typography.bodySmall)
+                        InstallerRoute.entries.forEach { route ->
+                            val selected = route == offer.installerRoute
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                                selected, role = Role.RadioButton,
+                                onClick = { picking = false; onAction(UpdateAction.SetInstallerRoute(route)) }
+                            ), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected, onClick = null)
+                                Text(stringResource(installerRouteLabel(route)), modifier = Modifier.padding(start = 12.dp))
+                            }
+                        }
+                    }
+                }
                 // One stable panel for all stages; no exiting/entering copy
                 // and no spring-size transition on every progress callback.
                 StageLine(stage)
@@ -145,6 +181,20 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                 busy || stage == UpdateStage.Installing -> StudioButton(onClick = {}, enabled=false) {
                     Text(stringResource(R.string.update_now))
                 }
+                stage is UpdateStage.ExternalReady -> StudioButton(enabled = !launching, onClick = {
+                    if (!launching) {
+                        launching = true
+                        val uri = android.net.Uri.parse(stage.uri)
+                        val opened = runCatching {
+                            require(activity != null && ExternalApkInstaller.canHandle(context, uri))
+                            activity.startActivity(ExternalApkInstaller.intent(context, uri, stage.route,
+                                context.getString(R.string.updater_pick)))
+                        }.isSuccess
+                        onAction(if (opened) UpdateAction.ExternalOpened else UpdateAction.ExternalUnavailable)
+                    }
+                }) {
+                    Text(stringResource(if (stage.route == InstallerRoute.ALWAYS_ASK) R.string.updater_pick else R.string.updater_open))
+                }
                 stage == UpdateStage.NeedsPermission -> StudioButton(onClick = { onAction(UpdateAction.OpenInstallSettings) }) {
                     Text(stringResource(R.string.github_update_source_settings))
                 }
@@ -152,7 +202,7 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     Text(stringResource(R.string.github_update_install))
                 }
                 stage is UpdateStage.Failed && (stage.problem == UpdateProblem.DOWNLOAD_FAILED ||
-                    stage.problem == UpdateProblem.INSTALL_FAILED) ->
+                    stage.problem == UpdateProblem.INSTALL_FAILED || stage.problem == UpdateProblem.NO_INSTALLER) ->
                     StudioButton(onClick = { onAction(UpdateAction.Install) }) {
                         Text(stringResource(R.string.update_try_again))
                     }
@@ -166,7 +216,7 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
                 if (stage == UpdateStage.NeedsPermission ||
                     stage is UpdateStage.Failed && stage.problem == UpdateProblem.INSTALL_FAILED) {
                     TextButton(onClick = { onAction(UpdateAction.OpenReleasePage) }) {
@@ -198,6 +248,7 @@ private fun StageLine(stage: UpdateStage) {
         val status = when(stage) {
             UpdateStage.Offer -> R.string.update_direct_hint
             UpdateStage.Preparing -> R.string.update_preparing
+            is UpdateStage.ExternalReady -> R.string.updater_verified_handoff
             UpdateStage.Ready -> R.string.github_update_ready
             UpdateStage.NeedsPermission -> R.string.github_update_allow_source_note
             is UpdateStage.Downloading -> R.string.update_downloading
@@ -207,11 +258,12 @@ private fun StageLine(stage: UpdateStage) {
                 UpdateProblem.DOWNLOAD_FAILED -> R.string.update_failed_download
                 UpdateProblem.SIGNER_MISMATCH -> R.string.update_failed_signer
                 UpdateProblem.VERIFY_FAILED -> R.string.update_failed_verify
+                UpdateProblem.NO_INSTALLER -> R.string.updater_no_handler
                 UpdateProblem.INSTALL_FAILED -> R.string.update_failed_install
             }
         }
         Text(if(stage is UpdateStage.Downloading)stringResource(status,(stage.fraction*100).toInt()) else stringResource(status),
-            style=MaterialTheme.typography.bodySmall,modifier=live,minLines=2,
+            style=MaterialTheme.typography.bodySmall,modifier=if(stage is UpdateStage.Downloading) Modifier else live,minLines=2,
             color=if(stage is UpdateStage.Failed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         // Reserve the byte/rate lines before transfer and through verification,
         // including at 2x text. Empty slots are not accessibility nodes.

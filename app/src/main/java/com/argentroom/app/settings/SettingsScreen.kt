@@ -213,6 +213,15 @@ internal fun SettingsScreen(
                             enabled = updateUi.status != UpdateStatus.CHECKING,
                             onClick = { onUpdateAction(UpdateAction.CheckNow) })
                     }
+                    add {
+                        val labels = InstallerRoute.entries.associateWith { stringResource(installerRouteLabel(it)) }
+                        ChoiceRow(title = stringResource(R.string.updater_installer),
+                            selected = updateUi.installerRoute, options = InstallerRoute.entries,
+                            display = labels::getValue, icon = MaterialSymbols.SystemUpdate,
+                            note = stringResource(R.string.updater_installer_info),
+                            enabled = updateUi.channelSwitchEnabled,
+                            onSelect = { onUpdateAction(UpdateAction.SetInstallerRoute(it)) })
+                    }
                     val directOffer=updateUi.status==UpdateStatus.AVAILABLE&&updateUi.canDownload
                     reveal(directOffer) {
                         DirectUpdateCard(updateUi,onUpdateAction)

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updater_installer">更新安裝程式</string>
+    <string name="updater_builtin">使用內建安裝確認</string>
+    <string name="updater_preferred">跟隨 Android 預設應用程式</string>
+    <string name="updater_always_ask">每次由我選擇</string>
+    <string name="updater_using">安裝程式：%1$s</string>
+    <string name="updater_installer_info">僅分享已驗證的 APK。Android 會列出支援安裝套件的應用程式，請選擇信任的工具並手動確認。</string>
+    <string name="updater_pick">選擇安裝程式</string>
+    <string name="updater_open">開啟安裝程式</string>
+    <string name="updater_verified_handoff">套件已驗證。請前往安裝程式確認；僅開啟或返回不代表安裝成功。</string>
+    <string name="updater_no_handler">沒有可用的應用程式能開啟此套件。請改用上方的內建安裝方式並重試。</string>
+</resources>

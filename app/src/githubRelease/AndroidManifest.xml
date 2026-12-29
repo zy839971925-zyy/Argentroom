@@ -5,7 +5,18 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="replace"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="replace"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="replace"/>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
     <application>
+        <provider android:name=".update.OfficialApkProvider"
+            android:authorities="${applicationId}.officialapk"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/official_apk_paths"/>
+        </provider>
         <meta-data android:name="com.argentroom.app.GITHUB_UPDATES" android:value="true"/>
     </application>
 </manifest>

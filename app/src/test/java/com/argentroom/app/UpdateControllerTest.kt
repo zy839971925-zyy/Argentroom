@@ -18,6 +18,7 @@ class UpdateControllerTest {
     private val file = File("private-verified.apk")
     private var now = 1_000_000_000L
     private val prefs = object : UpdatePrefs {
+        override var installerRoute = InstallerRoute.SYSTEM_SESSION
         override var channel = ReleaseChannel.STABLE
         override var autoCheck = false; override var autoDownload = false
         override var lastAutoCheckMillis = 0L; override var lastAttemptMillis = 0L
@@ -29,6 +30,8 @@ class UpdateControllerTest {
         var verifyFail: VerifyFailure? = null; var hasCache = false; var online = true
         var unmeteredOK = true; var installOK = true; var settingsOK = true
         var downloads = 0; var fetches = 0; var installs = 0; var clears = 0; var verifies = 0
+        var preparedForExternal = 0
+        override suspend fun prepareExternal(apk: File, tag: String, asset: ApkAsset): String { preparedForExternal++; return "verified-handoff" }
         var opened = 0; var settings = 0; val policies = mutableListOf<Boolean>()
         var wait: CompletableDeferred<Unit>? = null; var waitCheck: CompletableDeferred<Unit>? = null
         var oldProgress: ((Long)->Unit)? = null
@@ -62,6 +65,35 @@ class UpdateControllerTest {
         override fun consumeInstallEvent() { installEvents.value = null }
     }
     private fun create(b: Fake) = UpdateController(scope, b, prefs) { now }
+    @Test fun verifiedExternalRouteNeedsExplicitOpenAndCancelDoesNotRestart() {
+        val b = Fake(); val c = create(b)
+        c.onAction(UpdateAction.SetInstallerRoute(InstallerRoute.ALWAYS_ASK))
+        c.onAction(UpdateAction.CheckNow); c.onAction(UpdateAction.DownloadNow)
+        assertEquals(UpdateStage.ExternalReady("verified-handoff", InstallerRoute.ALWAYS_ASK), c.state.value.offer!!.stage)
+        assertEquals(1, b.verifies); assertEquals(1, b.preparedForExternal); assertEquals(0, b.installs)
+        c.onAction(UpdateAction.ExternalOpened); c.onAction(UpdateAction.AutoCheck)
+        assertEquals(UpdateStage.Ready, c.state.value.offer!!.stage)
+        assertEquals(1, b.preparedForExternal); assertEquals(0, b.installs)
+    }
+    @Test fun noExternalHandlerAllowsExplicitFallbackWithVerifiedCachedBytes() {
+        val b = Fake(); val c = create(b)
+        c.onAction(UpdateAction.SetInstallerRoute(InstallerRoute.ANDROID_DEFAULT))
+        c.onAction(UpdateAction.CheckNow); c.onAction(UpdateAction.DownloadNow)
+        c.onAction(UpdateAction.ExternalUnavailable)
+        assertEquals(UpdateStage.Failed(UpdateProblem.NO_INSTALLER), c.state.value.offer!!.stage)
+        c.onAction(UpdateAction.SetInstallerRoute(InstallerRoute.SYSTEM_SESSION))
+        c.onAction(UpdateAction.Install)
+        assertEquals(1,b.downloads); assertEquals(2,b.verifies); assertEquals(1,b.installs)
+    }
+    @Test fun failedVerificationAndMissingPermissionNeverProduceExternalUri() {
+        val b = Fake(); val c = create(b)
+        c.onAction(UpdateAction.SetInstallerRoute(InstallerRoute.ALWAYS_ASK))
+        c.onAction(UpdateAction.CheckNow); b.permission=false; c.onAction(UpdateAction.DownloadNow)
+        assertEquals(UpdateStage.NeedsPermission,c.state.value.offer!!.stage)
+        b.verifyFail=VerifyFailure.WRONG_SIGNER; b.permission=true; c.onAction(UpdateAction.Install)
+        assertEquals(UpdateStage.Failed(UpdateProblem.SIGNER_MISMATCH), c.state.value.offer!!.stage)
+        assertEquals(0,b.preparedForExternal); assertEquals(0,b.installs)
+    }
     @Test fun directDownloadIsExplicitWithoutNotesAndRepeatedTapsDoNotRestart() {
         val b=Fake().apply { wait=CompletableDeferred() }
         prefs.autoCheck=true

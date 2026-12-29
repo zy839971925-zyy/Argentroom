@@ -109,6 +109,7 @@ class UpdatePermissionUiTest {
         val prefFile=app.getSharedPreferences(SharedUpdatePrefs.FILE,0)
         prefFile.edit().clear().putBoolean("auto_check",true).commit() // unrelated legacy bit must not opt in
         val prefs=SharedUpdatePrefs.create(app)
+        prefs.installerRoute = InstallerRoute.SYSTEM_SESSION // This regression exercises the built-in session specifically.
         assertTrue(prefs.autoCheck); assertFalse(prefs.autoDownload)
         assertEquals(ReleaseChannel.STABLE,prefs.channel) // backward-compatible default
         prefs.autoCheck=false // explicit choice survives restart rather than being overwritten by the new default

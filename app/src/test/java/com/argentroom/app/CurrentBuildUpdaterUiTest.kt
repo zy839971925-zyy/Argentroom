@@ -37,11 +37,13 @@ import org.robolectric.annotation.GraphicsMode
 class CurrentBuildUpdaterUiTest {
     @get:Rule(order=0) val host=ComposeHostActivityRule()
     @get:Rule(order=1) val compose=createComposeRule()
+    private var allowSource=false
     private val installed="2.0.1"
     private val next="v2.0.2"
     private val notes="虚拟测试版本的独立详细说明"
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
     private val prefs=object:UpdatePrefs{
+        override var installerRoute = InstallerRoute.SYSTEM_SESSION
         override var channel=ReleaseChannel.STABLE
         override var autoCheck=true
         override var autoDownload=false
@@ -82,7 +84,9 @@ class CurrentBuildUpdaterUiTest {
         override suspend fun verify(apk:File,tag:String):VerifyFailure?{
             assertEquals(file,apk);assertEquals(next,tag);verifies++;verification.await();return null
         }
-        override fun canRequestInstall()=false
+        override fun canRequestInstall()=allowSource
+        override suspend fun prepareExternal(apk: File, tag: String, asset: ApkAsset): String =
+            "content://com.argentroom.app.officialapk/verified/99a440c4-4a8d-49f6-9428-e00f72b81d58/Argentroom.apk"
         override fun openInstallSettings():Boolean=error("not authorized in this fixture")
         override suspend fun install(apk:File):Boolean{installs++;return false}
         override fun openRelease(info:UpdateInfo):Unit=error("no external link in this fixture")
@@ -116,6 +120,26 @@ class CurrentBuildUpdaterUiTest {
     private fun onePanel(){
         compose.onAllNodes(isDialog()).assertCountEquals(1)
         compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
+    }
+    @Test fun settingsSelectInstallerThenDirectUpdateEndsInExplicitChooserButton() {
+        allowSource=true
+        val (b,c)=start(false,settings=true)
+        control(R.string.updater_installer).performScrollTo().performClick()
+        control(R.string.updater_always_ask).performScrollTo().performClick()
+        compose.onNodeWithTag("ar_settings_direct_update").performScrollTo().performClick()
+        compose.runOnIdle { b.done.complete(Unit); b.verification.complete(Unit) }
+        control(R.string.updater_pick).assertIsDisplayed()
+        onePanel()
+        compose.runOnIdle {
+            assertTrue(c.state.value.offer!!.stage is UpdateStage.ExternalReady)
+            assertEquals(1,b.downloads); assertEquals(1,b.verifies); assertEquals(0,b.installs)
+        }
+        // The fake device has no APK handler. No automatic fallback / second download.
+        control(R.string.updater_pick).performClick()
+        compose.runOnIdle {
+            assertEquals(UpdateStage.Failed(UpdateProblem.NO_INSTALLER),c.state.value.offer!!.stage)
+            assertEquals(0,b.installs)
+        }
     }
     @Test fun noticeOfVirtualSuccessorDownloadsImmediatelyWithoutReadingNotes(){
         val (b,c)=start(false)

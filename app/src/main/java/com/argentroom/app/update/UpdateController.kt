@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class UpdateStatus { IDLE, CHECKING, UP_TO_DATE, WAITING_FOR_STABLE, AVAILABLE, FAILED }
-internal enum class UpdateProblem { DOWNLOAD_FAILED, SIGNER_MISMATCH, VERIFY_FAILED, INSTALL_FAILED }
+internal enum class UpdateProblem { DOWNLOAD_FAILED, SIGNER_MISMATCH, VERIFY_FAILED, INSTALL_FAILED, NO_INSTALLER }
 internal sealed interface UpdateStage {
     data object Offer : UpdateStage
     data object Preparing : UpdateStage // checking the immutable local cache, not verifying bytes yet
@@ -25,6 +25,7 @@ internal sealed interface UpdateStage {
         val bytesPerSecond: Long? = null) : UpdateStage
     data object Verifying : UpdateStage
     data object Ready : UpdateStage
+    data class ExternalReady(val uri: String, val route: InstallerRoute) : UpdateStage
     data object NeedsPermission : UpdateStage
     data object Installing : UpdateStage
     data class Failed(val problem: UpdateProblem) : UpdateStage
@@ -32,7 +33,7 @@ internal sealed interface UpdateStage {
 
 internal data class UpdateOffer(
     val info: UpdateInfo, val stage: UpdateStage = UpdateStage.Offer, val canInstallInApp: Boolean,
-    val showNotes: Boolean = true,
+    val showNotes: Boolean = true, val installerRoute: InstallerRoute = InstallerRoute.SYSTEM_SESSION,
 )
 
 internal data class UpdateUiState(
@@ -41,6 +42,7 @@ internal data class UpdateUiState(
     val latestTag: String? = null, val offer: UpdateOffer? = null,
     val notice: String? = null, val ready: Boolean = false,
     val channel: ReleaseChannel = ReleaseChannel.STABLE,
+    val installerRoute: InstallerRoute = InstallerRoute.SYSTEM_SESSION,
     val channelSwitchEnabled: Boolean = true,
     val stableFallback: Boolean = false,
     val canDownload: Boolean = false,
@@ -53,6 +55,9 @@ internal sealed interface UpdateAction {
     data class SetAutoCheck(val enabled: Boolean) : UpdateAction
     data class SetAutoDownload(val enabled: Boolean) : UpdateAction
     data object ShowOffer : UpdateAction
+    data class SetInstallerRoute(val route: InstallerRoute) : UpdateAction
+    data object ExternalOpened : UpdateAction
+    data object ExternalUnavailable : UpdateAction
     data object DownloadNow : UpdateAction
     data object NoticeShown : UpdateAction
     data object Install : UpdateAction
@@ -74,6 +79,7 @@ internal data class PreparedRelease(val tag: String, val size: Long, val sha: St
 }
 
 internal interface UpdatePrefs {
+    var installerRoute: InstallerRoute
     var channel: ReleaseChannel
     var autoCheck: Boolean
     var autoDownload: Boolean
@@ -96,6 +102,7 @@ internal interface UpdateBackend {
     suspend fun verify(apk: File, tag: String): VerifyFailure?
     fun canRequestInstall(): Boolean
     fun openInstallSettings(): Boolean
+    suspend fun prepareExternal(apk: File, tag: String, asset: ApkAsset): String? = null
     suspend fun install(apk: File): Boolean
     fun openRelease(info: UpdateInfo)
     suspend fun clearDownloads()
@@ -115,7 +122,7 @@ internal class UpdateController(
 ) {
     private val _state = MutableStateFlow(UpdateUiState(enabled = backend.canSelfUpdate(),
         currentVersion = backend.currentVersion(), autoCheck = backend.canSelfUpdate() && prefs.autoCheck,
-        autoDownload = backend.canSelfUpdate() && prefs.autoDownload, channel = prefs.channel))
+        autoDownload = backend.canSelfUpdate() && prefs.autoDownload, channel = prefs.channel, installerRoute = prefs.installerRoute))
     val state = _state.asStateFlow()
     private var latest: UpdateInfo? = null
     private var stage: UpdateStage = UpdateStage.Offer
@@ -173,6 +180,14 @@ internal class UpdateController(
                 syncPrefs()
                 if (prefs.autoDownload) maybePrepare(force = true)
             }
+            is UpdateAction.SetInstallerRoute -> if (stage != UpdateStage.Installing && transfer?.isActive != true) {
+                prefs.installerRoute = action.route
+                _state.update { it.copy(installerRoute = action.route, offer = it.offer?.copy(installerRoute = action.route)) }
+                if (stage is UpdateStage.ExternalReady) setStage(UpdateStage.Ready)
+            }
+            UpdateAction.ExternalOpened -> if (stage is UpdateStage.ExternalReady) setStage(UpdateStage.Ready)
+            UpdateAction.ExternalUnavailable -> if (stage is UpdateStage.ExternalReady)
+                setStage(UpdateStage.Failed(UpdateProblem.NO_INSTALLER))
             UpdateAction.ShowOffer -> latest?.let { info ->
                 if(_state.value.offer==null || (stage!=UpdateStage.Installing && transfer?.isActive!=true)) showOffer(info,notes=true)
             }
@@ -180,7 +195,7 @@ internal class UpdateController(
                 if (_state.value.offer != null && (transfer?.isActive==true || stage==UpdateStage.Installing)) return@let
                 // One deliberate user action opens the same update surface
                 // and begins the authenticated APK transfer. Notes are optional.
-                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, canDownload(info), showNotes=false)) }
+                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, canDownload(info), showNotes=false,installerRoute=prefs.installerRoute)) }
                 if (canDownload(info)) transfer(user = true)
             }
             UpdateAction.NoticeShown -> _state.update { it.copy(notice = null) }
@@ -337,7 +352,7 @@ internal class UpdateController(
     }
 
     private fun showOffer(info:UpdateInfo,notes:Boolean){
-        _state.update { it.copy(notice=null,offer=UpdateOffer(info,stage,canDownload(info),showNotes=notes)) }
+        _state.update { it.copy(notice=null,offer=UpdateOffer(info,stage,canDownload(info),showNotes=notes,installerRoute=prefs.installerRoute)) }
     }
 
     private fun canDownload(info:UpdateInfo):Boolean = info.isNewer && info.apk?.let {
@@ -423,6 +438,14 @@ internal class UpdateController(
             prefs.prepared = PreparedRelease(info.latestTag, asset.sizeBytes, requireNotNull(asset.sha256), info.prerelease)
             if (!user) { setStage(UpdateStage.Ready); return@launch }
             if (!backend.canRequestInstall()) { setStage(UpdateStage.NeedsPermission); return@launch }
+            val route = prefs.installerRoute
+            if (route != InstallerRoute.SYSTEM_SESSION) {
+                val handle = backend.prepareExternal(file, info.latestTag, asset)
+                if (ticket != epoch) return@launch
+                setStage(if (handle != null) UpdateStage.ExternalReady(handle, route)
+                    else UpdateStage.Failed(UpdateProblem.INSTALL_FAILED))
+                return@launch
+            }
             setStage(UpdateStage.Installing)
             if (!backend.install(file)) setStage(if (!backend.canRequestInstall()) UpdateStage.NeedsPermission
                 else UpdateStage.Failed(UpdateProblem.INSTALL_FAILED))

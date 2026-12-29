@@ -23,6 +23,10 @@ import kotlinx.coroutines.withContext
 
 /** SharedPreferences-backed [UpdatePrefs]; its own file, never in the backup allowlist. */
 internal class SharedUpdatePrefs(private val prefs: SharedPreferences) : UpdatePrefs {
+    override var installerRoute: InstallerRoute
+        get() = InstallerRoute.entries.firstOrNull { it.name == prefs.getString("installer_route", null) }
+            ?: InstallerRoute.ALWAYS_ASK
+        set(v) { prefs.edit().putString("installer_route", v.name).apply() }
     override var channel: ReleaseChannel
         get() = ReleaseChannel.fromStored(prefs.getString(KEY_CHANNEL, null))
         set(v) {
@@ -129,6 +133,9 @@ internal class AndroidUpdateBackend(
 
     override suspend fun verify(apk: File, tag: String) = UpdateInstaller.verify(app, apk, tag, io)
 
+    override suspend fun prepareExternal(apk: File, tag: String, asset: ApkAsset): String? = withContext(io) {
+        if (channelEnabled && canRequestInstall()) ExternalApkInstaller.prepare(app, apk, tag, asset) else null
+    }
     override suspend fun install(apk: File) = UpdateInstaller.install(app, apk, io)
 
     override fun openRelease(info: UpdateInfo) = AppUpdater.openRelease(app, info)

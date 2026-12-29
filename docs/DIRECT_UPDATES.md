@@ -28,3 +28,21 @@ Connectivity is determined by the device's actual route. No VPN is required by A
 Platform references: [GitHub releases REST API](https://docs.github.com/en/rest/releases/releases), [Android manifest merge priorities](https://developer.android.com/build/manage-manifests), [PackageInstaller.SessionParams](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams), [Google Play sensitive-permissions policy](https://support.google.com/googleplay/android-developer/answer/16558241).
 
 The installer callback is explicit and not exported. On operating systems that restrict background activity launches, the receiver does not start any UI: a one-shot system confirmation is delivered only to the matching install session's resumed, visible update dialog. Cancelling the system install keeps the verified package available.
+
+### Choosing an Android installer
+
+In **Settings → GitHub updates → Update installer**, choose **Ask each time** (initial
+setting), **Use my Android default**, or the existing **built-in confirmation**.
+The update dialog can change the same preference. This is a routing preference,
+not a private copy of the device's installed-app list. Ask each time uses Android's
+chooser even when a default is already set. Following the default honors a replacement
+that advertises a public `ACTION_VIEW` handler for APK files; a utility without this
+contract cannot be invoked. If no compatible handler is available, choose the built-in
+option and retry without downloading the verified bytes again.
+
+The direct-release channel, user unknown-source consent, asset digest, package, ABI,
+version and production signer checks apply before any handoff. The non-exported provider
+shares one immutable `content://` APK with temporary read permission only, never the
+download folder, image library or originals. The selected app may have its own Android
+install-source confirmation. Opening, cancelling or returning does not indicate installation
+succeeded. Automatic background downloads never present or open an installer.

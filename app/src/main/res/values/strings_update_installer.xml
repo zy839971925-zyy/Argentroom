@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updater_installer">Update installer</string>
+    <string name="updater_builtin">Confirm with the built-in installer</string>
+    <string name="updater_preferred">Use my Android default</string>
+    <string name="updater_always_ask">Ask each time</string>
+    <string name="updater_using">Installer: %1$s</string>
+    <string name="updater_installer_info">Only the verified APK is shared. Android shows compatible apps, including an installed alternative if supported. Choose an app you trust.</string>
+    <string name="updater_pick">Choose installer</string>
+    <string name="updater_open">Open installer</string>
+    <string name="updater_verified_handoff">APK verified. Open your installer to review the update; returning does not mean it was installed.</string>
+    <string name="updater_no_handler">No compatible app could open this APK. Choose the built-in installer above, then retry.</string>
+</resources>
