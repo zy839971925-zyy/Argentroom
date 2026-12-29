@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Actual camera look supported gamut and wide-source diagnostics
+on:
+  push:
+    branches: ['research/android-live-film-preview']
+    paths:
+      - 'tools/research/camera-look-color-diagnostic/**'
+      - '.github/workflows/camera-look-color-diagnostic.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-reuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: camera-live-look-proof-a760fc6e6e7d3e159c88c2e17b4c4f1b53fb032e
+          path: native-proof/
+          run-id: 52525511610
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+      - name: Reuse the verified engine output and exact original AGSL/matrix
+        run: |
+          set -euo pipefail
+          test "$(git hash-object app/src/main/java/com/argentroom/app/camera/CameraLiveLook.kt)" = "cb5435ac93703d0001cb242dea21566e3b15e4ab"
+          test "$(git hash-object app/src/main/java/com/argentroom/app/render/ImagePipeline.kt)" = "7c78c8291d4b3f9b1141488fda861a3e80cdea09"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          adb start-server
+          mkdir -p gpu-evidence
+          cp tools/research/camera-look-color-diagnostic/ProofInstrumentation.java tools/research/camera-look-hardware/ProofInstrumentation.java
+          bash tools/research/camera-look-hardware/build.sh native-proof/reports/camera-live-look/gpu-proof "$RUNNER_TEMP/look-proof" | tee gpu-evidence/build.txt
+          grep -Fq 97156d4cd1db9590627deba8abf85837b21344ae88335710a91d98198c462d87 gpu-evidence/build.txt
+      - name: Real API35 GPU supported SDR source and explicit wide source diagnostics
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 3072
+          script: bash tools/research/camera-look-color-diagnostic/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: actual-supported-gamut-look-diagnostic-${{ github.sha }}
+          path: gpu-evidence/
+          retention-days: 7

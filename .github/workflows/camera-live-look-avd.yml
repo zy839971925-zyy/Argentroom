@@ -32,10 +32,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          ./gradlew :app:assembleDebug -Pspk.abis=x86_64 --stacktrace
+          ./gradlew -Pspk.abis=x86_64 :app:assembleDebug :app:testDebugUnitTest --tests '*CameraLiveLookAdmissionTest' --stacktrace
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/
-          (cd apk && sha256sum app-debug.apk > SHA256SUMS)
+          cp app/build/test-results/testDebugUnitTest/TEST-com.argentroom.app.camera.CameraLiveLookAdmissionTest.xml apk/
+          (cd apk && sha256sum app-debug.apk TEST-com.argentroom.app.camera.CameraLiveLookAdmissionTest.xml > SHA256SUMS)
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apk/app-debug.apk | grep -E 'package:|native-code:'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -73,7 +74,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check Pillow==11.3.0
           mkdir -p avd-evidence
           free -m > avd-evidence/host-memory-before.txt
-      - name: Actual live look toggle, images, and two genuine RAW shutter/develop receipts
+      - name: Final actual source gate and status-chip control; unsupported ordinary RAW proof
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35

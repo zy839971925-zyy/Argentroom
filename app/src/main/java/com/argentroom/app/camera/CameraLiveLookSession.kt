@@ -4,6 +4,7 @@ package com.argentroom.app.camera
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.hardware.DataSpace
 import android.os.PowerManager
 import android.view.TextureView
 import android.view.View
@@ -29,7 +30,21 @@ import kotlinx.coroutines.withContext
 
 /** One observation of the actual CameraX surface request, not a guessed device capability. */
 internal data class CameraLookSurface(val serial:Long,val sdr:Boolean)
+private data class CameraLookSource(val serial:Long,val dataSpace:Int?)
 internal enum class CameraLiveLookStatus { OFF, PREPARING, ACTIVE, ORIGINAL }
+
+/** Never turn a requested mode or a finished bake into a claim that real
+ * preview pixels are affected. The renderer must report attachment. */
+internal fun cameraLiveLookStatus(
+    requested:Boolean, available:Boolean, failed:Boolean,
+    tableReady:Boolean, installed:Boolean,
+):CameraLiveLookStatus = when {
+    !requested -> CameraLiveLookStatus.OFF
+    !available||failed -> CameraLiveLookStatus.ORIGINAL
+    installed&&tableReady -> CameraLiveLookStatus.ACTIVE
+    !tableReady -> CameraLiveLookStatus.PREPARING
+    else -> CameraLiveLookStatus.ORIGINAL
+}
 
 internal fun isCameraLiveLookEligible(app:Context):Boolean {
     if(Build.VERSION.SDK_INT<33)return false
@@ -58,6 +73,26 @@ internal fun finderTexture(view:View):TextureView? {
     return visit(view)?.singleOrNull()
 }
 
+/** DynamicRange.SDR alone is not a color gamut. The TextureView's actual
+ * SurfaceTexture has a public latest-frame dataspace since API33. The
+ * inspected RenderEffect backend is proven for standard SDR RGB / YUV
+ * display input, not out-of-sRGB Display P3/BT2020 or unspecified sources.
+ * These ordinary YUV tags are color-converted by Android display composition;
+ * the LUT is applied to rendered display RGB, never to the original YUV. */
+@RequiresApi(33)
+internal fun cameraLiveLookStandardSdr(dataSpace:Int?):Boolean = when(dataSpace){
+    DataSpace.DATASPACE_SRGB,DataSpace.DATASPACE_SRGB_LINEAR,
+    DataSpace.DATASPACE_BT709,DataSpace.DATASPACE_BT601_525,
+    DataSpace.DATASPACE_BT601_625,DataSpace.DATASPACE_JFIF -> true
+    else -> false // unknown, wide gamut, extended/HDR: honest original finder
+}
+
+@RequiresApi(33)
+private fun observedCameraLookDataSpace(view:View):Int?=runCatching{
+    finderTexture(view)?.takeIf{it.isAttachedToWindow&&it.isAvailable&&it.isHardwareAccelerated}
+        ?.surfaceTexture?.dataSpace
+}.getOrNull()
+
 /** Installed solely on the compatible finder view. Revocation is synchronous;
  * any driver/renderer failure leaves the ordinary view untouched. */
 @RequiresApi(33)
@@ -83,7 +118,8 @@ private class FinderEffect(
         if(closed)return
         val texture=finderTexture(view)
         val ready=view.isAttachedToWindow&&view.isHardwareAccelerated&&
-            view.width>0&&view.height>0&&texture?.isAvailable==true&&texture.isHardwareAccelerated
+            view.width>0&&view.height>0&&texture?.isAvailable==true&&texture.isHardwareAccelerated&&
+            cameraLiveLookStandardSdr(observedCameraLookDataSpace(view))
         if(!ready){remove();return}
         if(!attached) {
             try {
@@ -128,11 +164,28 @@ internal fun rememberCameraLiveLook(
             }
         }
     }
+    // Metadata-only, bounded polling, only after the user opts in. No
+    // pixel readback, listener replacement or additional camera surface.
+    val observed by produceState<CameraLookSource?>(null,requested,visible,streaming,surface){
+        value=null
+        if(Build.VERSION.SDK_INT>=33&&requested&&visible&&streaming&&surface?.sdr==true){
+            while(true){
+                value=CameraLookSource(surface.serial,observedCameraLookDataSpace(preview))
+                delay(250)
+            }
+        }
+    }
+    val source=observed?.takeIf{it.serial==surface?.serial}
+    val standard=Build.VERSION.SDK_INT>=33&&cameraLiveLookStandardSdr(source?.dataSpace)
+    LaunchedEffect(source,requested){
+        if(requested&&source!=null&&source.dataSpace!=null)
+            Diag.i("camera live look source surface=${source.serial} dataspace=${source.dataSpace} compatible=$standard")
+    }
     val exports by ExportWorkRuntime.state.collectAsStateWithLifecycle()
     val exportBusy=exports is ExportRuntimeState.Running
     var cached by remember{mutableStateOf<Pair<SpCameraRecipe,CameraLiveLookTable>?>(null)}
     var failed by remember(requested,recipe){mutableStateOf(false)}
-    val available=requested&&visible&&allowed&&streaming&&surface?.sdr==true
+    val available=requested&&visible&&allowed&&streaming&&surface?.sdr==true&&standard
     val cube=cached?.takeIf{it.first==recipe}?.second
     // A changed recipe instantly removes its old effect. Native work is
     // cooperatively cancelled on camera closure, newer recipe or shutter.
@@ -167,11 +220,5 @@ internal fun rememberCameraLiveLook(
         }
         onDispose { binding?.close();installed=false }
     }
-    return when{
-        !requested -> CameraLiveLookStatus.OFF
-        !available||failed -> CameraLiveLookStatus.ORIGINAL
-        installed&&drawable -> CameraLiveLookStatus.ACTIVE
-        cube==null -> CameraLiveLookStatus.PREPARING
-        else -> CameraLiveLookStatus.ORIGINAL
-    }
+    return cameraLiveLookStatus(requested,available,failed,cube!=null,installed&&drawable)
 }

@@ -61,6 +61,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -70,6 +72,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -89,9 +93,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -526,6 +535,10 @@ private fun SpCameraContent(
         val cameraXSurfaceProvider=previewView.surfaceProvider
         preview.setSurfaceProvider { request ->
             if(observationsActive.get()){
+                // Fence a previous display effect before a replacement
+                // surface can deliver an unobserved color model.
+                if(android.os.Build.VERSION.SDK_INT>=33&&liveLookWanted)
+                    runCatching{previewView.setRenderEffect(null)}
                 lookSurface=CameraLookSurface(++lookSurfaceSerial,
                     request.dynamicRange==androidx.camera.core.DynamicRange.SDR)
             }
@@ -668,6 +681,8 @@ private fun SpCameraContent(
         previewView.previewStreamState.observe(lifecycleOwner, streamObserver)
         onDispose {
             observationsActive.set(false)
+            if(android.os.Build.VERSION.SDK_INT>=33&&liveLookWanted)
+                runCatching{previewView.setRenderEffect(null)}
             lookSurface=null
             nativePreviewEpoch.incrementAndGet()
             nativePreview.set(null)
@@ -1720,15 +1735,27 @@ private fun SpCameraContent(
                     square = square, spotMeter=metering==SpCameraMetering.SPOT_POINT,
                     approximateLook=liveLookStatus==CameraLiveLookStatus.ACTIVE,preview = preview,
                     instruments = {
-                        if(liveLookStatus!=CameraLiveLookStatus.OFF){
-                            androidx.compose.material3.Text(
-                                stringResource(when(liveLookStatus){
-                                    CameraLiveLookStatus.ACTIVE -> R.string.camera_live_look_active
-                                    CameraLiveLookStatus.PREPARING -> R.string.camera_live_look_preparing
-                                    else -> R.string.camera_live_look_original
-                                }),
-                                modifier=Modifier.align(Alignment.TopStart).padding(8.dp)
-                                    .background(SpStyle.ink.copy(alpha=.82f),androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        // The same labelled switch is visible in every
+                        // state; requested/available/actually attached are
+                        // distinct. This is an overlay on the live finder,
+                        // never a condition that disables the shutter.
+                        val lookLabel=stringResource(when(liveLookStatus){
+                            CameraLiveLookStatus.OFF -> R.string.camera_live_look_off
+                            CameraLiveLookStatus.ACTIVE -> R.string.camera_live_look_active
+                            CameraLiveLookStatus.PREPARING -> R.string.camera_live_look_preparing
+                            CameraLiveLookStatus.ORIGINAL -> R.string.camera_live_look_original
+                        })
+                        val lookAction=stringResource(R.string.camera_live_look_toggle)
+                        Box(Modifier.align(Alignment.TopStart).padding(8.dp)
+                            .widthIn(max=176.dp).sizeIn(minHeight=44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled=adjustable&&resumed,role=Role.Button){
+                                liveLookWanted=!liveLookWanted;studioTouch.select()
+                            }
+                            .semantics{contentDescription=lookAction;stateDescription=lookLabel},
+                            contentAlignment=Alignment.CenterStart){
+                            androidx.compose.material3.Text(lookLabel,
+                                modifier=Modifier.background(SpStyle.ink.copy(alpha=.82f),RoundedCornerShape(8.dp))
                                     .padding(horizontal=8.dp,vertical=5.dp),
                                 color=SpStyle.primary,style=SpDesign.caption,maxLines=2)
                         }
