@@ -131,3 +131,17 @@ trace records distinguish admission, physical frame matching, RAW layout,
 DNG structure/sample reconciliation, and private publication. Recoverable
 errors show an ordinary-language action; technical identifiers remain in
 the separate connection-details dialog and diagnostic report.
+
+### Older single-frame experimental paths
+
+A source audit found that the existing maximum RAW, independent full-sensor
+RAW, and same-frame CameraX RAW pair all reserve their own private capture
+stem, yet previously invoked the same denied strict hard-link admission
+before the camera request. Their sealed stage and final original also used
+hard links. The Android-safe claimed writer is now shared only for these
+specific valid still plans and their exact stage names. Existing serialized
+receipts, source digests and RAW-only publication policy are unchanged.
+Malformed/unrecognized, historical unclaimed or separate burst group
+transactions are not granted this ownership. Multi-frame night capture's
+separate group journal/derivative names still require independent work and
+genuine validation; this change does not qualify that experimental pipeline.

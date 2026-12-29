@@ -32,7 +32,7 @@ class NativeJpegRecoveryTest {
         val native=admission?.shotSettings?.shutterEvidence?.plan==CapturePlanRoute.NATIVE_JPEG
         admission?.let{if(native)files.recordNativeShutter(it)else files.recordOrdinaryShutter(it)}
         return files to FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG,
-            publishOwned=files.nativePublisher().takeIf{native})
+            publishOwned=if(native)files.nativePublisher()else null)
     }
     @Test fun verifiedNativeJpegRecoversExactBytesPrivatelyAfterProcessDeathBeforeRename()=directory{dir->
         val req=request();val (files,stage)=prepare(dir,req)

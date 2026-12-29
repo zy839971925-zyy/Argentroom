@@ -22,9 +22,10 @@ internal object FreshPairRecovery {
     }
     fun forAdmittedCapture(files:SpCameraCaptureFiles):FreshPairIntake?{
         if(!admitted(files))return null
-        val dir=checkNotNull(files.dng.parentFile)
-        return FreshPairIntake(FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG),
-            FreshPairStage(files.dng,FreshPairStage.Kind.RAW),dir)
+        val dir=checkNotNull(files.dng.parentFile).canonicalFile
+        val owned=files.claimedWriter()
+        return FreshPairIntake(FreshPairStage(File(dir,files.jpeg.name),FreshPairStage.Kind.JPEG,publishOwned=owned),
+            FreshPairStage(File(dir,files.dng.name),FreshPairStage.Kind.RAW,publishOwned=owned),dir)
     }
     /** A valid seal's bytes are re-read under the caller's recovered, no-live-
      * writer state. We do not enqueue or publish a print; the existing archive
@@ -37,8 +38,8 @@ internal object FreshPairRecovery {
         return buildMap{
             for(kind in FreshPairStage.Kind.entries){
                 val raw=kind==FreshPairStage.Kind.RAW
-                val stage=FreshPairStage(if(raw)files.dng else files.jpeg,kind)
-                if(stage.seal.isFile)stage.recover(files.original(raw))?.let{put(kind,it)}
+                val stage=FreshPairStage((if(raw)files.dng else files.jpeg).canonicalFile,kind,publishOwned=files.claimedWriter())
+                if(stage.seal.isFile)stage.recover(files.original(raw).canonicalFile)?.let{put(kind,it)}
             }
         }
     }
@@ -49,18 +50,18 @@ internal object FreshPairRecovery {
         if(!hasStage(files))return true
         if(nativeJpegAdmitted(files)){
             val raw=FreshPairStage(files.dng,FreshPairStage.Kind.RAW)
-            val jpg=FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG,publishOwned=files.nativePublisher())
+            val jpg=FreshPairStage(files.jpeg.canonicalFile,FreshPairStage.Kind.JPEG,publishOwned=files.claimedWriter())
             if(raw.hasMarkers()||raw.destination.exists()||files.original(true).exists())return false
             // Never let an unsealed native photo silently disappear or
             // become the original. The existing rescue catalog exposes it.
-            return if(jpg.seal.exists())jpg.recover(files.original(false))!=null else !jpg.hasMarkers()
+            return if(jpg.seal.exists())jpg.recover(files.original(false).canonicalFile)!=null else !jpg.hasMarkers()
         }
         if(!admitted(files))return false
         for(kind in FreshPairStage.Kind.entries){
             val raw=kind==FreshPairStage.Kind.RAW
-            val stage=FreshPairStage(if(raw)files.dng else files.jpeg,kind)
+            val stage=FreshPairStage((if(raw)files.dng else files.jpeg).canonicalFile,kind,publishOwned=files.claimedWriter())
             if(stage.seal.exists()){
-                if(stage.recover(files.original(raw))==null)return false
+                if(stage.recover(files.original(raw).canonicalFile)==null)return false
             }else if(stage.hasMarkers()&&(stage.destination.exists()||files.original(raw).exists()))return false
         }
         return true

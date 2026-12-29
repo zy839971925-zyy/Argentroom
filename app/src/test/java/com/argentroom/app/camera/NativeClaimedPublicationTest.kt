@@ -4,6 +4,8 @@ package com.argentroom.app.camera
 import com.argentroom.app.camera.maxraw.MaxRawStaging
 import com.argentroom.app.camera.maxraw.RawSize
 import com.argentroom.app.camera.maxraw.rawDigestHex
+import com.argentroom.app.camera.freshraw.FreshPairStage
+import com.argentroom.app.camera.freshraw.FreshPairRecovery
 import com.argentroom.app.look.ColourIntent
 import com.argentroom.app.look.FrameSpec
 import com.argentroom.engine.ColorSpace
@@ -37,18 +39,20 @@ class NativeClaimedPublicationTest{
             JvmCameraOriginalIo.syncDirectory(path)
         }
     }
-    private fun room(body:(File,NoLinks,SpCameraCaptureFiles)->Unit){
+    private fun room(request:SpCameraCaptureFiles.Request=req,body:(File,NoLinks,SpCameraCaptureFiles)->Unit){
         val dir=Files.createTempDirectory("native-private-claimed").toFile().canonicalFile
         val io=NoLinks()
         val capture=SpCameraCaptureFiles(dir,stem,CameraOriginalPromotion(io))
         try{
-            capture.prepare();assertTrue(capture.reserveStem());capture.recordNativeShutter(req)
+            capture.prepare();assertTrue(capture.reserveStem())
+            if(request.shotSettings?.shutterEvidence?.plan==CapturePlanRoute.NATIVE_OPTIC_RAW)capture.recordNativeShutter(request)
+            else capture.recordShutter(request)
             body(dir,io,capture)
             assertEquals(0,io.links)
         }finally{dir.deleteRecursively()}
     }
     private fun write(files:SpCameraCaptureFiles):MaxRawStaging{
-        val stage=MaxRawStaging(files.dng,publishOwned=files.nativePublisher())
+        val stage=MaxRawStaging(files.dng,publishOwned=checkNotNull(files.claimedWriter()))
         stage.begin()
         stage.part.outputStream().use{it.write(bytes);it.fd.sync()}
         stage.sealVerified(rawSize,MessageDigest.getInstance("SHA-256").digest(bytes).rawDigestHex())
@@ -94,5 +98,50 @@ class NativeClaimedPublicationTest{
         assertTrue(runCatching{stage.publish()}.isFailure)
         assertEquals("different original",files.dng.readText())
         assertEquals("KEEP",other.readText());assertArrayEquals(bytes,stage.part.readBytes())
+    }
+
+    @Test fun claimedLegacySingleRawPlansUseTheSameNoLinksCommitAndPreserveTheirExistingReceipts(){
+        for(plan in listOf(CapturePlanRoute.NATIVE_RAW,CapturePlanRoute.MAX_NATIVE)){
+            val settings=requireNotNull(req.shotSettings)
+            val evidence=requireNotNull(settings.shutterEvidence)
+            val legacy=req.copy(shotSettings=settings.copy(shutterEvidence=evidence.copy(
+                plan=plan,requestedMaximum=if(plan==CapturePlanRoute.MAX_NATIVE)CaptureExtent(32,24)else null)))
+            room(legacy){dir,io,files->
+                val stage=write(files)
+                val before=JvmCameraOriginalIo.state(stage.part)!!.key
+                val restarted=SpCameraCaptureFiles(dir,stem,CameraOriginalPromotion(io))
+                assertTrue(restarted.recoverMaximumRaw())
+                val preserved=restarted.retainDngOnly()
+                assertEquals(before,JvmCameraOriginalIo.state(preserved)!!.key)
+                assertArrayEquals(bytes,preserved.readBytes())
+                assertEquals(legacy,restarted.readShutter())
+                assertNull(restarted.readQueued())
+            }
+        }
+    }
+    @Test fun twoFreshPairStagesRemainSeparateAndNeverPublishASecondShutterDuringRecovery(){
+        val settings=requireNotNull(req.shotSettings)
+        val evidence=requireNotNull(settings.shutterEvidence)
+        val fresh=req.copy(dedicatedRawOnly=false,shotSettings=settings.copy(
+            shutterEvidence=evidence.copy(plan=CapturePlanRoute.FRESH_CAMERA_X)))
+        room(fresh){dir,io,files->
+            val owned=checkNotNull(files.claimedWriter())
+            // Completion-transport fixture; no claim of a decoded photographic DNG.
+            val stages=listOf(FreshPairStage(files.dng,FreshPairStage.Kind.RAW,publishOwned=owned),
+                FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG,publishOwned=owned))
+            val parts=listOf(bytes,bytes.reversedArray())
+            stages.zip(parts).forEachIndexed{index,(stage,payload)->
+                val part=stage.begin();part.outputStream().use{it.write(payload);it.fd.sync()}
+                stage.sealFromWriter(part,FreshPairStage.Proof(100L+index,32,24,1,
+                    part.length(),FreshPairStage.digest(part,part.length())))
+            }
+            val reopened=SpCameraCaptureFiles(dir,stem,CameraOriginalPromotion(io))
+            assertTrue(FreshPairRecovery.recoverSafe(reopened))
+            assertArrayEquals(parts[0],reopened.retainDngOnly().readBytes())
+            assertArrayEquals(parts[1],reopened.retainCompleted(false)!!.readBytes())
+            assertNull(reopened.readQueued())
+            assertEquals(fresh,reopened.readShutter())
+            assertFalse(reopened.hasFreshPairStaging())
+        }
     }
 }

@@ -80,8 +80,9 @@ internal class SpCameraCaptureFiles(
         val request=readShutter()?.takeIf{it.dedicatedRawOnly}?:return false
         val admitted=request.shotSettings?.rawFraming?:return false
         val (w,h) = admitted.fullSizes.singleOrNull()?.takeIf { admitted.strictFocalMatch } ?: return false
-        val staging = if(request.shotSettings?.shutterEvidence?.plan==CapturePlanRoute.NATIVE_OPTIC_RAW)
-            MaxRawStaging(dng,syncDirectory?:originalPromotion::syncDirectory,nativePublisher())
+        val publisher=claimedWriter()
+        val staging = if(publisher!=null)
+            MaxRawStaging(dng,syncDirectory?:originalPromotion::syncDirectory,publisher)
             else syncDirectory?.let { MaxRawStaging(dng, it) } ?: maxRawStaging
         return staging.recover(original(true), RawSize(w,h))
     }
@@ -129,7 +130,10 @@ internal class SpCameraCaptureFiles(
             // staging/shutter-recipes children, before the sealed record.
             originalPromotion.syncDirectory(checkNotNull(directory.parentFile))
             originalPromotion.syncDirectory(directory)
-            originalPromotion.publishShutterRecord(shutterTemporary,shutter,syncDirectory)
+            if(claimedPlan(request)!=null){
+                originalPromotion.syncDirectory(staging)
+                originalPromotion.publishClaimedPrivate(shutterTemporary,shutter,syncDirectory)
+            }else originalPromotion.publishShutterRecord(shutterTemporary,shutter,syncDirectory)
         }finally{
             // This call created this part exclusively. A different record
             // or any actual image is never removed on the failure path.
@@ -168,7 +172,7 @@ internal class SpCameraCaptureFiles(
             CapturePlanRoute.NATIVE_JPEG->!request.dedicatedRawOnly&&!request.useDng&&!shot.strictRaw&&!shot.requestedRaw
             else->false
         })
-        check(claim.isFile)
+        check(claimedPlan(request)==shot.plan)
         val dir=checkNotNull(shutter.parentFile)
         if(!dir.isDirectory&&!dir.mkdirs()&&!dir.isDirectory)throw IOException("camera shutter recipe directory unavailable")
         if(shutter.exists()||!shutterTemporary.createNewFile())throw IOException("camera shutter recipe already recorded")
@@ -181,36 +185,54 @@ internal class SpCameraCaptureFiles(
         }finally{shutterTemporary.delete()}
     }
 
-    private fun nativeClaimedPlan():CapturePlanRoute? {
-        if(!claim.isFile||java.nio.file.Files.isSymbolicLink(claim.toPath()))return null
-        val request=readShutter()?:return null
+    private fun claimedPlan(request:Request):CapturePlanRoute? {
+        if(!claim.isFile||java.nio.file.Files.isSymbolicLink(claim.toPath())||
+            java.nio.file.Files.isSymbolicLink(staging.toPath()))return null
         val shot=request.shotSettings?.shutterEvidence?:return null
         return shot.plan.takeIf {
             when(it){
-                CapturePlanRoute.NATIVE_OPTIC_RAW->request.dedicatedRawOnly&&request.useDng&&shot.strictRaw&&shot.requestedRaw
+                CapturePlanRoute.NATIVE_OPTIC_RAW,CapturePlanRoute.NATIVE_RAW,CapturePlanRoute.MAX_NATIVE->
+                    request.dedicatedRawOnly&&request.useDng&&shot.strictRaw&&shot.requestedRaw
+                CapturePlanRoute.FRESH_CAMERA_X->!request.dedicatedRawOnly&&request.useDng&&shot.strictRaw&&shot.requestedRaw&&!shot.quickJpeg
                 CapturePlanRoute.NATIVE_JPEG->!request.dedicatedRawOnly&&!request.useDng&&!shot.strictRaw&&!shot.requestedRaw
+                // A burst's separate group files and derivative have their own
+                // owners and commit protocol. Do not redirect them here.
                 else->false
             }
         }
     }
+    private fun claimedPlan():CapturePlanRoute?=readShutter()?.let(::claimedPlan)
 
-    /** No arbitrary destination: only these exact, adjacent private names,
-     * under the shared stem lock and the matching durable native admission. */
-    fun nativePublisher():(File,File)->Unit = { source,target->
-        synchronized(retentionGate){
-            val plan=nativeClaimedPlan()
-            val raw=plan==CapturePlanRoute.NATIVE_OPTIC_RAW
-            check(raw||plan==CapturePlanRoute.NATIVE_JPEG)
-            val prefix=if(raw)"$stem.maxraw" else "$stem.jpg.fresh"
-            val stage=staging.canonicalFile
-            val from=source.canonicalFile;val to=target.canonicalFile
-            check(!java.nio.file.Files.isSymbolicLink(source.toPath())&&!java.nio.file.Files.isSymbolicLink(target.toPath()))
-            val allowed=from.parentFile==stage&&to.parentFile==stage&&
-                ((from.name=="$prefix-seal-tmp"&&to.name=="$prefix-seal")||
-                    (from.name=="$prefix-part"&&to.name==(if(raw)dng.name else jpeg.name)))
-            check(allowed){"not a claimed native capture publication"}
-            originalPromotion.publishClaimedPrivate(from,to)
+    /** The older max/normal RAW and fresh single-shutter pair paths already
+     * own this same exclusive stem. Only these exact recognized admissions
+     * can use the Android-safe publication; unrelated legacy/unclaimed
+     * recovery keeps the existing no-replace hard-link semantics. */
+    fun claimedWriter():((File,File)->Unit)?=synchronized(retentionGate){
+        val plan=claimedPlan()?:return@synchronized null
+        val publish:(File,File)->Unit = { source,target->
+            synchronized(retentionGate){
+                check(claimedPlan()==plan)
+                val stage=staging.canonicalFile
+                val from=source.canonicalFile;val to=target.canonicalFile
+                check(!java.nio.file.Files.isSymbolicLink(source.toPath())&&!java.nio.file.Files.isSymbolicLink(target.toPath()))
+                val names=when(plan){
+                    CapturePlanRoute.NATIVE_JPEG->listOf("$stem.jpg.fresh" to jpeg.name)
+                    CapturePlanRoute.FRESH_CAMERA_X->listOf("$stem.jpg.fresh" to jpeg.name,"$stem.dng.fresh" to dng.name)
+                    else->listOf("$stem.maxraw" to dng.name)
+                }
+                val allowed=from.parentFile==stage&&to.parentFile==stage&&names.any{(prefix,dest)->
+                    (from.name=="$prefix-seal-tmp"&&to.name=="$prefix-seal")||
+                        (from.name=="$prefix-part"&&to.name==dest)
+                }
+                check(allowed){"not a claimed camera capture publication"}
+                originalPromotion.publishClaimedPrivate(from,to)
+            }
         }
+        publish
+    }
+    fun nativePublisher():(File,File)->Unit {
+        check(claimedPlan() in setOf(CapturePlanRoute.NATIVE_OPTIC_RAW,CapturePlanRoute.NATIVE_JPEG))
+        return checkNotNull(claimedWriter())
     }
 
     fun readShutter(): Request? = read(shutter)
@@ -364,8 +386,14 @@ internal class SpCameraCaptureFiles(
         val compatibility=claim.isFile && (ordinaryAdmission || readShutter()?.let {
             !it.dedicatedRawOnly && it.shotSettings?.shutterEvidence?.strictRaw==false
         }==true)
-        val native=nativeClaimedPlan()?.let{(it==CapturePlanRoute.NATIVE_OPTIC_RAW)==raw}==true
-        val retained=(if(native) originalPromotion.retainClaimedOrdinary(source,file,requireDirectorySync=true)
+        val claimed=claimedPlan()?.let {
+            when(it){
+                CapturePlanRoute.FRESH_CAMERA_X->true
+                CapturePlanRoute.NATIVE_JPEG->!raw
+                else->raw
+            }
+        }==true
+        val retained=(if(claimed) originalPromotion.retainClaimedOrdinary(source,file,requireDirectorySync=true)
             else if(compatibility) originalPromotion.retainClaimedOrdinary(source,file)
             else originalPromotion.retain(source,file))?:return@synchronized null
         if(hadStage)SpCaptureShotExif.retain(directory,retained,jpeg)

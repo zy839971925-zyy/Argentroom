@@ -97,7 +97,7 @@ internal class MaxRawStaging(
             if(part.exists()&&!Files.isSameFile(destination.toPath(),part.toPath())&&!matches(part,completion))return null
         }else{
             if(!matches(part,completion))return null
-            Files.createLink(destination.toPath(),part.toPath())
+            publishName(part,destination)
         }
         syncDirectory(directory)
         RetainedProof(destination,completion.length,completion.sha)

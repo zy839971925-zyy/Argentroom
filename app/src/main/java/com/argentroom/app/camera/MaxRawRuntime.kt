@@ -197,12 +197,15 @@ internal object MaxRawRuntime {
                 target = capture
                 CameraReviewAttempts.bind(reviewToken,capture.dng.name)
                 if (owner.cancelled.get()) return@launch
+                val claimedPublisher=if(nightFrames==0)withContext(ProcessDispatchers.io){
+                    checkNotNull(capture.claimedWriter())
+                }else null
                 val result = suspendCancellableCoroutine<MaxRawCapture.Outcome?> { continuation ->
                     owner.handle = MaxRawCapture.start(manager, MaxRawCapture.Request(
                         cameraId = logicalId, size = size, destination = journal?.frame(0) ?: capture.dng.absoluteFile,
                         exifOrientation = exifOrientation, reservedBytes = reservation?.bytes ?: 0,
                         confirmedZoom = 1f, expectedFocalMm = focalMm, expectedActiveId = physicalId, mode = mode,
-                        exposureIntent = exposureIntent,night=journal,
+                        exposureIntent = exposureIntent,night=journal,publishOwned=claimedPublisher,
                     ), onStalled = { reason ->
                         notices.value = ++noticeSequence to reason
                     }, onFinished = { outcome ->
