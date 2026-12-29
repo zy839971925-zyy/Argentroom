@@ -152,7 +152,21 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 @Stable
 internal class CameraLens(private val device: Camera, private val finder: PreviewView) {
     private val executor = ContextCompat.getMainExecutor(finder.context.applicationContext)
-    private val focusToken = LensToken()
+    private val focusToken=LensToken()
+    private var fixedFocus:Boolean?=null
+    private var ownsMeterRequest=false
+    fun setFixedFocus(value:Boolean?){fixedFocus=value}
+    private fun cancelOwnedMeter(){
+        if(!ownsMeterRequest)return
+        ownsMeterRequest=false
+        runCatching { device.cameraControl.cancelFocusAndMetering() }
+    }
+    /** UI timers clear their indicator only; CameraX owns timed 3A recovery.
+     * A second cancel from a visual timeout can reset continuous AF again. */
+    fun hideMeterIndicator(){
+        point=null
+        reading=FocusReading.METERED
+    }
     private val exposureToken = LensToken()
     private val zoomTracker = ZoomCommandTracker(device.cameraInfo.zoomState.value?.zoomRatio)
     var point by mutableStateOf<Offset?>(null)
@@ -347,24 +361,30 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
             FilmPoint(CameraFilmSpot(at.x/w,at.y/h,w.toFloat()/h),z,w,h) else null
         reading = FocusReading.SEARCHING
         focusSequence++
+        var asksForAf=false
         fun result(ok: Boolean) {
             if (!focusToken.accepts(token)) return
-            reading = focusReading(hold, ok)
-            if (!ok) runCatching { device.cameraControl.cancelFocusAndMetering() }
+            reading=meterOutcome(hold,ok,asksForAf)
+            if(!ok)cancelOwnedMeter()
         }
         runCatching {
             val p = finder.meteringPointFactory.createPoint(at.x, at.y)
-            val threeA = FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
+            val region=FocusMeteringAction.Builder(p,FocusMeteringAction.FLAG_AF).build()
+            asksForAf = fixedFocus!=true && device.cameraInfo.isFocusMeteringSupported(region)
+            val threeA=(if(asksForAf)FocusMeteringAction.FLAG_AF else 0) or
+                FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
             val request = FocusMeteringAction.Builder(p, threeA).apply {
-                if (hold) disableAutoCancel() else setAutoCancelDuration(4L, TimeUnit.SECONDS)
+                // CameraX 1.6.2 caps AF search at min(autoCancel, 5s).
+                // Allow its full AF timeout and let the framework release it;
+                // a UI timer must not abort a valid low-light focus search.
+                if(hold)disableAutoCancel() else setAutoCancelDuration(6L,TimeUnit.SECONDS)
             }.build()
             if (!device.cameraInfo.isFocusMeteringSupported(request)) {
                 result(false)
                 return
             }
-            val afRegion = FocusMeteringAction.Builder(p, FocusMeteringAction.FLAG_AF).build()
-            val asksForAf = device.cameraInfo.isFocusMeteringSupported(afRegion)
             val task = device.cameraControl.startFocusAndMetering(request)
+            ownsMeterRequest=true
             task.addListener({
                 if (focusToken.accepts(token)) {
                     val reading = runCatching { task.get() }.getOrNull()
@@ -377,13 +397,13 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     fun expireSearch() {
         if (reading != FocusReading.SEARCHING) return
         focusToken.next()
-        runCatching { device.cameraControl.cancelFocusAndMetering() }
+        cancelOwnedMeter()
         reading = FocusReading.REJECTED
     }
 
     fun release() {
         focusToken.next()
-        if (point != null) runCatching { device.cameraControl.cancelFocusAndMetering() }
+        cancelOwnedMeter()
         point = null
         reading = FocusReading.METERED
     }

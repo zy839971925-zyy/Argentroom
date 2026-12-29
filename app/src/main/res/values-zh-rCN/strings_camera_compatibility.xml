@@ -33,4 +33,6 @@
     <string name="capture_optic_manual">手动 · 焦距未知</string>
     <string name="capture_optic_route">请求的公开相机 → 物理输出</string>
     <string name="capture_optic_preview_ids">预览设备 / 报告镜头 / 物理帧（不是成片）</string>
+    <string name="camera_focus_meter_only">已设测光点 · 未触发自动对焦</string>
+    <string name="camera_focus_meter_only_held">测光点已保持 · 未触发自动对焦</string>
 </resources>

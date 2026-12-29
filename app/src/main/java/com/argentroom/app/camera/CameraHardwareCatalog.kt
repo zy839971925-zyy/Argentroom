@@ -40,6 +40,8 @@ internal data class CameraHardwareLens(
     /** Camera2 PRIVATE/SurfaceTexture normal-mode sizes for this specific module, not its parent. */
     val previewSizes: List<Size> = emptyList(),
     val maxDigitalZoom: Float? = null,
+    /** True only if both optical and control metadata establish fixed focus. */
+    val fixedFocus: Boolean? = null,
 ) {
     /** Lack of a physical capability alone is not a contradiction to an
      * actually bound logical RAW+JPEG capture. A listed stream is evidence of
@@ -146,6 +148,8 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             rawStreamMapReadable = ordinaryRaw.second,
             focalChoicesMm=focals,sensorDiagonalMm=diagonal,
             maxDigitalZoom=optional(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM)?.takeIf { it.isFinite() && it>=1f },
+            fixedFocus=fixedFocusFact(optional(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE),
+                optional(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)),
             previewSizes=runCatching { map?.getOutputSizes(android.graphics.SurfaceTexture::class.java)
                 ?.filter { it.width>0 && it.height>0 }?.distinct().orEmpty() }.getOrDefault(emptyList()),
             maximumModeRaw = maxRaw,

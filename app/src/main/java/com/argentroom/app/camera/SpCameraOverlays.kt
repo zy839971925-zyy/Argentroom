@@ -238,7 +238,7 @@ internal fun BoxScope.FocusOverlay(
 ) {
     val tap = point ?: return
     if (frame.width <= 0 || frame.height <= 0 || !tap.x.isFinite() || !tap.y.isFinite()) return
-    val locked = reading == FocusReading.HELD
+    val locked = reading.heldPoint()
     val density = LocalDensity.current
     // Clamp only the visible index, never CameraX's original metering point.
     val margin = with(density) { 30.dp.toPx() }
@@ -299,6 +299,8 @@ internal fun BoxScope.FocusOverlay(
     val badge = when {
         adjustingSensor && sensorEv != null -> stringResource(R.string.camera_drive_sensor_badge, formatSensorEv(sensorEv))
         dragging -> stringResource(R.string.spcam_ev_badge, formatEv(ev))
+        reading==FocusReading.METER_ONLY_HELD -> stringResource(R.string.camera_focus_meter_only_held)
+        reading==FocusReading.METER_ONLY -> stringResource(R.string.camera_focus_meter_only)
         locked -> stringResource(R.string.camera_drive_held)
         reading == FocusReading.REJECTED -> stringResource(R.string.camera_drive_focus_rejected)
         reading == FocusReading.SEARCHING -> stringResource(R.string.camera_drive_focus_pending)

@@ -109,7 +109,17 @@ internal enum class ShotDelay(val seconds: Int) {
     fun next(): ShotDelay = entries[(ordinal + 1) % entries.size]
 }
 
-internal enum class FocusReading { SEARCHING, METERED, HELD, REJECTED }
+internal enum class FocusReading { SEARCHING, METERED, HELD, REJECTED, METER_ONLY, METER_ONLY_HELD }
+internal fun FocusReading.heldPoint()=this==FocusReading.HELD||this==FocusReading.METER_ONLY_HELD
+internal fun fixedFocusFact(minimum:Float?,modes:IntArray?):Boolean? {
+    val distance=minimum?.takeIf{it.isFinite()&&it>=0f}?:return null
+    val list=modes?.takeIf{it.isNotEmpty()}?:return null
+    val active=list.any{it in 1..4} // CameraMetadata AUTO, MACRO, CONTINUOUS_VIDEO/PICTURE
+    return when {distance==0f&&!active -> true; distance>0f&&active -> false;else -> null}
+}
+internal fun meterOutcome(hold:Boolean,accepted:Boolean,askedAf:Boolean):FocusReading =
+    if(!accepted || askedAf)focusReading(hold,accepted)
+    else if(hold)FocusReading.METER_ONLY_HELD else FocusReading.METER_ONLY
 
 /** A disabled AF motor can report success. Never infer an AE or AWB lock
  * from FocusMeteringResult; "held" refers to the metering point only. */

@@ -33,4 +33,6 @@
     <string name="capture_optic_manual">Manual · unknown focal length</string>
     <string name="capture_optic_route">Requested public device → physical output</string>
     <string name="capture_optic_preview_ids">Preview device / reported module / physical frame (not still)</string>
+    <string name="camera_focus_meter_only">Metering point set · no AF trigger</string>
+    <string name="camera_focus_meter_only_held">Metering point held · no AF trigger</string>
 </resources>

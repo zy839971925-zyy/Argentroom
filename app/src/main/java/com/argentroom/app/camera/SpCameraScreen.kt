@@ -787,6 +787,8 @@ private fun SpCameraContent(
     val lens = remember(session, imageCapture, streaming, resumed) {
         if (session != null && streaming && resumed) CameraLens(session, previewView) else null
     }
+    val focusMount=selectedHardware?:activeHardware
+    LaunchedEffect(lens,focusMount?.fixedFocus){lens?.setFixedFocus(focusMount?.fixedFocus)}
     DisposableEffect(lens) { onDispose { lens?.close() } }
     val currentOpen by rememberUpdatedState<(Uri,List<BrowseFrame>?)->Unit> { source,frames ->
         // Freeze the actually acknowledged ordinary camera, not a moving

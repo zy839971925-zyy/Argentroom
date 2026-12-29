@@ -33,4 +33,6 @@
     <string name="capture_optic_manual">手動 · 焦距未知</string>
     <string name="capture_optic_route">要求的公開相機 → 實體輸出</string>
     <string name="capture_optic_preview_ids">預覽裝置 / 回報鏡頭 / 實體幀（不是成片）</string>
+    <string name="camera_focus_meter_only">已設測光點 · 未觸發自動對焦</string>
+    <string name="camera_focus_meter_only_held">測光點已保持 · 未觸發自動對焦</string>
 </resources>

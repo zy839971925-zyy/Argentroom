@@ -87,9 +87,9 @@ internal fun BoxScope.CameraFinder(
         if (reading == FocusReading.SEARCHING) {
             delay(6000)
             lens.expireSearch()
-        } else if (reading == FocusReading.METERED || reading == FocusReading.REJECTED) {
+        } else if (reading == FocusReading.METERED || reading == FocusReading.METER_ONLY || reading == FocusReading.REJECTED) {
             delay(if (reading == FocusReading.REJECTED) 1700 else 4000)
-            lens.release()
+            lens.hideMeterIndicator()
         }
     }
     Box(
@@ -113,14 +113,14 @@ internal fun BoxScope.CameraFinder(
                 enabled = inputEnabled,
                 onTap = {
                     onInteraction()
-                    if (lens?.reading == FocusReading.HELD) lens.release() else meter(it, false)
+                    if (lens?.reading?.heldPoint()==true) lens.release() else meter(it, false)
                 },
                 onLongPress = { meter(it, true) },
                 onDragStart = { down ->
                     onInteraction()
                     val p = lens?.point
                     val sensor = lens?.exposure
-                    if (p != null && sensor != null && reading != FocusReading.HELD) with(density) {
+                    if (p != null && sensor != null && reading?.heldPoint()!=true) with(density) {
                         val margin = 30.dp.toPx()
                         val x = p.x.coerceIn(margin, maxOf(margin, frame.width - margin))
                         val y = p.y.coerceIn(margin, maxOf(margin, frame.height - margin))

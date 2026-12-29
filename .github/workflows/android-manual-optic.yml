@@ -84,7 +84,7 @@ jobs:
             --tests '*CameraHardwareObservationsTest' --tests '*SpCameraSessionPolicyTest' \
             --tests '*CameraFinderBookmarkTest' --tests '*CameraCompatibility*' \
             --tests '*CameraFinderPointerTest' --tests '*SpCameraZoomTrackTest' \
-            --tests '*CameraCaptureEvidenceTest' --tests '*SpCameraBenchUiTest'
+            --tests '*CameraCaptureEvidenceTest' --tests '*SpCameraBenchUiTest' --tests '*CameraFocusLifecycleTest' --tests '*SpCameraDriveTest'
           python3 - <<'PYTEST'
           import glob,xml.etree.ElementTree as ET
           roots=[ET.parse(p).getroot() for p in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
