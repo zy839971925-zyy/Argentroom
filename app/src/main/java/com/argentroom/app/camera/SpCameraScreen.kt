@@ -9,7 +9,8 @@
  * (silverphase/SpDesign.kt: #181818 canvas, #FF9F0A accent, ChromeSurface glass) are reused so
  * the camera reads as part of the same app.
  *
- * The finder remains a live unfiltered preview. An optional separate analysis
+ * The finder defaults to a live unfiltered preview. An explicitly enabled SDR
+ * display-only approximate look is optional. A separate analysis
  * inset shows display luma and edge cues, or an approximate engine proof per
  * film selection. Only the saved source goes through full development.
  *
@@ -338,6 +339,9 @@ private fun SpCameraContent(
             setBackgroundColor(SpStyle.canvas.toArgb())
         }
     }
+    var liveLookWanted by remember { mutableStateOf(false) }
+    var lookSurface by remember { mutableStateOf<CameraLookSurface?>(null) }
+    var lookSurfaceSerial by remember { mutableLongStateOf(0L) }
     var retry by remember { mutableIntStateOf(0) }
     var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraIssue by remember { mutableStateOf(false) }
@@ -516,7 +520,17 @@ private fun SpCameraContent(
             return@DisposableEffect onDispose { observationsActive.set(false) }
         }
         previewUseCase.set(preview)
-        preview.setSurfaceProvider(previewView.surfaceProvider)
+        // Observe precisely the negotiated preview range; forward the very
+        // same SurfaceRequest to CameraX PreviewView. Look toggles do not
+        // rebind the camera, change capture, or add a stream.
+        val cameraXSurfaceProvider=previewView.surfaceProvider
+        preview.setSurfaceProvider { request ->
+            if(observationsActive.get()){
+                lookSurface=CameraLookSurface(++lookSurfaceSerial,
+                    request.dynamicRange==androidx.camera.core.DynamicRange.SDR)
+            }
+            cameraXSurfaceProvider.onSurfaceRequested(request)
+        }
         // RAW uses the largest *normal* stream the CameraX session can bind. High-res
         // normal-map selection is NOT Camera2 maximum-resolution sensor pixel mode.
         // JPEG uses quality mode with a real resolution request (Quick is latency-first).
@@ -654,6 +668,7 @@ private fun SpCameraContent(
         previewView.previewStreamState.observe(lifecycleOwner, streamObserver)
         onDispose {
             observationsActive.set(false)
+            lookSurface=null
             nativePreviewEpoch.incrementAndGet()
             nativePreview.set(null)
             previewUseCase.compareAndSet(preview,null)
@@ -1000,6 +1015,17 @@ private fun SpCameraContent(
         if (!visible && samples.value != null) samples.value = null
     }
     val adjustable = !busy && !armed && !reviewing && !presetOpen && !checking
+
+    // The look is a display-referred aid. No automatic film-metering guess
+    // or shutter-time framing is baked into it, and the user never waits for
+    // it to become ready before capture.
+    val liveLookRecipe=remember(app,liveLookWanted,filmId,filmicLc,exposureEv) {
+        if(!liveLookWanted)null else cameraSelection(filmId,SpCameraMetering.OFF,exposureEv,false,filmicLc)
+            .copy(shotSettings=AppSettings.from(app).cameraShotSettings())
+    }
+    val liveLookStatus=rememberCameraLiveLook(app,previewView,liveLookWanted,liveLookRecipe,
+        lookSurface,streaming,resumed&&!reviewing&&!issue,
+        busy||armed||developing>0||draggingEv)
 
     // A returning finder may settle on its original logic/physical route.
     // Missing catalog/zoom data is not a shutter gate. Never automatically
@@ -1560,6 +1586,8 @@ private fun SpCameraContent(
                         studioTouch.select()
                     },
                     onArchive = { cancelLatestEditor(); archiveOpen = true },
+                    liveLook=liveLookWanted,
+                    onLiveLook={liveLookWanted=!liveLookWanted;studioTouch.select()},
                 )
                 SpCamButton(
                     title = stringResource(R.string.camera_output_title), glyph = SpCamGlyph.OUTPUT,
@@ -1689,8 +1717,21 @@ private fun SpCameraContent(
                     countdown = countdown,
                     onCancel = { cancelTimer() },
                     curtain = if (currentEvent && drive.started) drive.serial else null,
-                    square = square, spotMeter=metering==SpCameraMetering.SPOT_POINT, preview = preview,
+                    square = square, spotMeter=metering==SpCameraMetering.SPOT_POINT,
+                    approximateLook=liveLookStatus==CameraLiveLookStatus.ACTIVE,preview = preview,
                     instruments = {
+                        if(liveLookStatus!=CameraLiveLookStatus.OFF){
+                            androidx.compose.material3.Text(
+                                stringResource(when(liveLookStatus){
+                                    CameraLiveLookStatus.ACTIVE -> R.string.camera_live_look_active
+                                    CameraLiveLookStatus.PREPARING -> R.string.camera_live_look_preparing
+                                    else -> R.string.camera_live_look_original
+                                }),
+                                modifier=Modifier.align(Alignment.TopStart).padding(8.dp)
+                                    .background(SpStyle.ink.copy(alpha=.82f),androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                    .padding(horizontal=8.dp,vertical=5.dp),
+                                color=SpStyle.primary,style=SpDesign.caption,maxLines=2)
+                        }
                         if (monitor && streaming && resumed && !busy && !reviewing && !armed) {
                             CameraMonitor(
                                 app, samples,

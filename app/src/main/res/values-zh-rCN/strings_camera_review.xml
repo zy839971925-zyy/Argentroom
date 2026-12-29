@@ -140,4 +140,10 @@
     <string name="camera_restore_cancelled">恢复已取消</string>
     <string name="camera_restore_index_failed">无法核验历史工程凭据</string>
     <string name="camera_restore_storage_stopped">因私有存储错误停止</string>
+    <string name="camera_live_look_toggle">实时胶片近似预览</string>
+    <string name="camera_live_look_note">仅 SDR 取景辅助，不等同 RAW 显影。每次进入默认关闭。不支持时保持原取景，快门无需等待。</string>
+    <string name="camera_live_look_active">近似胶片预览</string>
+    <string name="camera_live_look_preparing">生成预览中 · 原取景</string>
+    <string name="camera_live_look_original">原取景 · 暂不支持预览</string>
+    <string name="camera_live_look_accessibility">SDR取景器 · 近似胶片预览，实际显影独立</string>
 </resources>

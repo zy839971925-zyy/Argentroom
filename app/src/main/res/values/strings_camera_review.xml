@@ -144,4 +144,10 @@
     <string name="camera_restore_cancelled">Restore cancelled</string>
     <string name="camera_restore_index_failed">Could not verify previous project receipts</string>
     <string name="camera_restore_storage_stopped">Stopped after a private-storage error</string>
+    <string name="camera_live_look_toggle">Live film look (approximate)</string>
+    <string name="camera_live_look_note">SDR display aid only; not RAW development. Starts off every session. Unsupported previews stay original; capture never waits.</string>
+    <string name="camera_live_look_active">Approx. film look</string>
+    <string name="camera_live_look_preparing">Preparing look · original</string>
+    <string name="camera_live_look_original">Original finder · look unavailable</string>
+    <string name="camera_live_look_accessibility">SDR viewfinder · approximate film look, final development separate</string>
 </resources>
