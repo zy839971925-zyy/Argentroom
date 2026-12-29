@@ -63,11 +63,13 @@ internal fun GalleryTab(
     resumeTarget:LibraryResumeTarget?=null,
     onResumeEditing:(()->Unit)?=null,
     projection: LibraryQueryProjection? = null,
+    viewport: LibraryGridViewport? = null,
 ) {
     val ctx = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
     val aspects by vm.aspects.collectAsStateWithLifecycle()
+    val browsing = viewport ?: rememberLibraryGridViewport(query,galleryViewportScope(state.access,state.entries,query))
     // Access can change in system settings while the app is away: read it again on return.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
     // After one refusal Android may stop showing the prompt; the button then opens settings.
@@ -171,6 +173,7 @@ internal fun GalleryTab(
                         projected.current(vm.state.value.entries,query)?.let{vm.selectRange(it,anchor,to,base)}
                     },
                     onToggleDay = { if(projected.current(vm.state.value.entries,query)!=null) vm.toggleDay(it) },
+                    viewport = browsing,
                 )
             }
         }

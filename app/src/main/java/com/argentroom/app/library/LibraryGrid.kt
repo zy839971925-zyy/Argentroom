@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -126,6 +127,23 @@ private val GRID_SIDE = 6.dp
 private val JUSTIFIED_ROW_HEIGHT = 128.dp
 private val SQUARE_MIN_CELL = 104.dp
 
+/** A browse-only viewport survives a missing query result without retaining
+ * old interactive rows. The owning screen scopes it to the query and actual
+ * gallery access/folder/album; it is not a saved photo URI or grant. */
+internal class LibraryGridViewport(val scroll: LazyListState) {
+    var placed by mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberLibraryGridViewport(query: LibraryQuery, sourceScope: Any? = null): LibraryGridViewport =
+    key(query.copy(view = LibraryView.JUSTIFIED), sourceScope) {
+        val scroll = rememberLazyListState()
+        remember(scroll) { LibraryGridViewport(scroll) }
+    }
+
+internal fun galleryViewportScope(access: GalleryAccess, rows: List<LibraryEntry>, query: LibraryQuery): Any =
+    if (access == GalleryAccess.FULL) access else LibraryProjectionKey(rows,query)
+
 /**
  * The frames as one LazyColumn: sticky day headers when sorted by date, and under each either
  * justified rows (the photo-book look of the Pen board) or the square grid. Rows are packed
@@ -143,9 +161,11 @@ internal fun LibraryGrid(
     onToggleSelected: (String) -> Unit,
     onSelectRange: (anchor: String, to: String, base: Set<String>) -> Unit = { _, _, _ -> },
     onToggleDay: (List<String>) -> Unit = {},
+    viewport: LibraryGridViewport? = null,
 ) {
     val selecting = selection.isNotEmpty()
-    val listState = rememberLazyListState()
+    val browsing = viewport ?: rememberLibraryGridViewport(query)
+    val listState = browsing.scroll
     val currentSelection by rememberUpdatedState(selection)
     val currentRange by rememberUpdatedState(onSelectRange)
     val haptics by rememberUpdatedState(rememberSpHaptics())
@@ -173,21 +193,26 @@ internal fun LibraryGrid(
             completed = CompletedLibraryLayout(request, snapshot)
         }
         val snapshot = immediate ?: completed?.takeIf { request.canShowPrevious(it.request) }?.snapshot
-        val lines = snapshot?.lines.orEmpty()
-        // Keep the list state and drag lifecycle alive until an exact new pack
-        // arrives. Its interim empty list cannot expose a stale photo.
-        val intervals = snapshot?.intervals.orEmpty()
+        if (snapshot == null) {
+            // Do not measure an empty LazyColumn and reset its saved scroll
+            // position while source/query layout is unavailable. It must not
+            // offer old hit targets. Aspect-only reflow can still display the
+            // same proven rows with the previous packing.
+            LibraryQueryPending(Modifier.fillMaxSize())
+            return@BoxWithConstraints
+        }
+        val lines = snapshot.lines
+        val intervals = snapshot.intervals
         // Find the user's place in the shoot: scroll to the frame open in the editor, once per
         // visit, so a Refresh or a reflow does not yank the list back.
-        var placed by remember { mutableStateOf(false) }
         LaunchedEffect(lines, currentUri) {
-            if (placed || currentUri == null) return@LaunchedEffect
+            if (browsing.placed || currentUri == null) return@LaunchedEffect
             val index = lines.indexOfFirst { line ->
                 line is LibraryLine.Frames && line.row.entries.any { it.documentUri == currentUri }
             }
             if (index < 0) return@LaunchedEffect
             listState.scrollToItem(index)
-            placed = true
+            browsing.placed = true
         }
         val sidePx = with(density) { GRID_SIDE.toPx() }
         val edgePx = with(density) { 64.dp.toPx() }
@@ -359,13 +384,6 @@ internal fun LibraryGrid(
                         }
                     }
                 }
-            }
-        }
-        if (snapshot == null && entries.isNotEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val loading = stringResource(R.string.library_loading)
-                SpectraLoadingIndicator(color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.semantics { contentDescription = loading })
             }
         }
     }

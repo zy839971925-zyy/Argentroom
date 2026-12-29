@@ -338,6 +338,7 @@ internal fun AlbumDetail(
     // The album keeps the Library's view and order; filter and search belong to the folder.
     val albumQuery = query.copy(filter = null, text = "")
     val shown = entries?.let { rememberLibraryQueryProjection(it,albumQuery).current(it,albumQuery) }
+    val browsing = rememberLibraryGridViewport(albumQuery,album.id)
     val selecting = selection.isNotEmpty()
     val requestOriginalShare = rememberOriginalShareRequest { frames -> onExport(frames, vm::clearSelection) }
     var renaming by rememberSaveable { mutableStateOf(false) }
@@ -424,6 +425,7 @@ internal fun AlbumDetail(
                         onToggleSelected = vm::toggleSelected,
                         onSelectRange = { anchor, to, base -> vm.selectRange(shown, anchor, to, base) },
                         onToggleDay = vm::toggleDay,
+                        viewport = browsing,
                     )
                 }
             }

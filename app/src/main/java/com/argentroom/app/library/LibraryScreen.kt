@@ -301,7 +301,9 @@ internal fun LibraryScreen(
     onPickPhoto: (() -> Unit)? = null,
     onPickFile: (() -> Unit)? = null,
     projection: LibraryQueryProjection? = null,
+    viewport: LibraryGridViewport? = null,
 ) {
+    val browsing = viewport ?: rememberLibraryGridViewport(query,state.treeUri)
     val choose = onChooseFolder
     when {
         // C02: an empty Library offers the system photo picker first (no storage permission),
@@ -354,6 +356,7 @@ internal fun LibraryScreen(
                     shown, query, aspects, currentUri, selection, onOpen, onToggleSelected,
                     onSelectRange = { anchor, to, base -> onSelectRange(shown, anchor, to, base) },
                     onToggleDay = onToggleDay,
+                    viewport = browsing,
                 )
             }
         }

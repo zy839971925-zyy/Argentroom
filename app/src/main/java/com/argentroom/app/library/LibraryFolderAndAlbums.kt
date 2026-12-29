@@ -218,6 +218,9 @@ internal fun LibraryFolderAndAlbums(
         rememberLibraryQueryProjection(galleryState.entries,query,queryWorker) else null
     val folderReady = folderProjection?.current(state.entries,query) != null
     val galleryReady = galleryProjection?.current(galleryState.entries,query) != null
+    val folderViewport = rememberLibraryGridViewport(query,state.treeUri)
+    val galleryViewport = rememberLibraryGridViewport(query,
+        galleryViewportScope(galleryState.access,galleryState.entries,query))
     fun currentFolderFrames(): List<LibraryEntry>? {
         val live=vm.state.value
         if(live.treeUri==null || live.treeUri!=state.treeUri || live.unreadable)return null
@@ -537,6 +540,7 @@ internal fun LibraryFolderAndAlbums(
                                     },
                                     onToggleDay = { if(currentFolderFrames()!=null) vm.toggleDay(it) },
                                     projection = folderProjection,
+                                    viewport = folderViewport,
                                 )
                                 LibraryTab.GALLERY -> GalleryTab(
                                     vm = galleryVm,
@@ -556,6 +560,7 @@ internal fun LibraryFolderAndAlbums(
                                     },
                                     resumeTarget=galleryResume,onResumeEditing=onContinueEditing,
                                     projection=galleryProjection,
+                                    viewport=galleryViewport,
                                 )
                                 LibraryTab.ALBUMS -> AlbumsTab(
                                     albums = albums,

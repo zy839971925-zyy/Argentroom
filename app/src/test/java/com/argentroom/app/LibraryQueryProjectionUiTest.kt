@@ -162,4 +162,66 @@ class LibraryQueryProjectionUiTest{
         export.assertIsDisplayed().performClick()
         compose.runOnIdle{assertEquals(listOf(listOf(rows[1].documentUri)),exported)}
     }
+
+    @Test fun sourceMetadataRefreshKeepsScrolledLargeGalleryViewportWhileOldRowsAreUnavailable(){
+        val queue=Queue()
+        var current=listing("viewport")
+        var access=GalleryAccess.FULL
+        val model=GalleryViewModel({GalleryListing(current,emptyMap())},{access},Dispatchers.Unconfined)
+        var query by mutableStateOf(LibraryQuery(view=LibraryView.SQUARE))
+        compose.setContent{
+            val state by model.state.collectAsStateWithLifecycle()
+            val projection=rememberLibraryQueryProjection(state.entries,query,queue)
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalSpReduceMotion provides true){
+                    GalleryTab(model,query,{},null,onPickPhoto={},onPickFile={},
+                        onAccessUnavailable={},onSlideshow={},onOpenArchive={},
+                        onOpen={_,_->},projection=projection)
+                }
+            }
+        }
+        val scroll=compose.onNode(hasScrollToIndexAction())
+        compose.waitUntil(10000){model.state.value.entries.size==3000 && queue.pending()}
+        compose.runOnIdle{queue.drain()}
+        compose.waitUntil(10000){compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty()}
+        scroll.performScrollToIndex(80)
+        fun offset()=scroll.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
+        val before=offset()
+        assertTrue("Scrolled to a late actual lazy row",before>=75f)
+        // Only a metadata/revision change; order and criteria remain exact.
+        compose.runOnIdle{
+            current=current.mapIndexed{i,e->if(i==1500)e.copy(sourceRevision=LibraryRevision(987654L))else e}
+            model.refresh()
+        }
+        compose.waitForIdle()
+        assertTrue(queue.pending())
+        compose.onNode(hasScrollToIndexAction()).assertDoesNotExist()
+        repeat(6){compose.waitForIdle(); if(queue.pending())compose.runOnIdle{queue.drain()}}
+        compose.waitUntil(10000){compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty()}
+        val after=offset()
+        println("actual large gallery viewport before=$before after=$after")
+        assertEquals("Same unchanged order must not return the reader to the first photo",before,after,.01f)
+        // A genuinely new query has its own viewport, not the old index.
+        compose.runOnIdle{query=query.copy(text="other-2999")}
+        compose.waitForIdle();assertTrue(queue.pending())
+        scroll.assertDoesNotExist()
+        compose.runOnIdle{queue.drain()}
+        compose.waitUntil(10000){compose.onAllNodesWithContentDescription("other-2999.jpg").fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(0f,offset(),.01f)
+        compose.runOnIdle{query=query.copy(text="")}
+        compose.waitForIdle();assertTrue(queue.pending())
+        compose.runOnIdle{queue.drain()}
+        compose.waitUntil(10000){compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(0f,offset(),.01f)
+        scroll.performScrollToIndex(80)
+        // A revoked permission never carries its old viewport into a new grant.
+        compose.runOnIdle{access=GalleryAccess.NONE;model.refresh()}
+        compose.waitUntil(10000){model.state.value.access==GalleryAccess.NONE}
+        scroll.assertDoesNotExist()
+        compose.runOnIdle{access=GalleryAccess.FULL;model.refresh()}
+        compose.waitUntil(10000){model.state.value.entries.size==3000 && queue.pending()}
+        compose.runOnIdle{queue.drain()}
+        compose.waitUntil(10000){compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(0f,offset(),.01f)
+    }
 }
