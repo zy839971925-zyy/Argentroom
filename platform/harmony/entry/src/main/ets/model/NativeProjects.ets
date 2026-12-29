@@ -19,7 +19,7 @@ export interface LocalProject {
   raw:boolean; suffix:string; portableID:string; modified:number;
   pixelCeiling:number; recipe:Recipe;
 }
-export interface LocalProjectEntry { id:string;name:string;bytes:number;modified:number; }
+export interface LocalProjectEntry { id:string;name:string;bytes:number;modified:number;proofPath?:string;film:string;raw:boolean; }
 function validID(id:string):boolean { return /^[0-9a-fA-F-]{36}$/.test(id); }
 function validHash(s:string):boolean { return /^[0-9a-f]{64}$/.test(s); }
 function mkdir(path:string):void { if(!fileIo.accessSync(path)){fileIo.mkdirSync(path,true);} }
@@ -73,11 +73,40 @@ function validateRecord(r:LocalProject,id:string):void{
 }
 export class NativeProjects {
   private records:string;private originals:string;
-  constructor(root:string){
+  private proofs:string;
+  constructor(root:string,cache:string=''){
+    this.proofs=cache.length>0?cache+'/project-proofs':'';
     this.records=root+'/native-projects/records';
     this.originals=root+'/native-projects/originals';
   }
   sourcePath(r:LocalProject):string { return this.originals+'/'+r.sha256+'.'+r.suffix; }
+  // This disposable image belongs to one exact saved receipt, never to a
+  // filename or source alone. Saving without a proof must not reuse an older look.
+  private async proofPath(record:LocalProject):Promise<string>{
+    const key=await digestBytes(new util.TextEncoder().encodeInto(JSON.stringify(record)));
+    return this.proofs+'/'+record.id+'-'+key+'.jpg';
+  }
+  async storeProof(record:LocalProject,jpeg:ArrayBuffer):Promise<void>{
+    if(!this.proofs||jpeg.byteLength<4||jpeg.byteLength>128*1024){return;}
+    const data=new Uint8Array(jpeg);
+    if(data[0]!==255||data[1]!==216||data[data.length-2]!==255||data[data.length-1]!==217){return;}
+    validateRecord(record,record.id);
+    const path=await this.proofPath(record);
+    // Reject late completion for a version that has been superseded.
+    if(await this.proofPath(await this.read(record.id))!==path){return;}
+    mkdir(this.proofs);
+    const part=this.proofs+'/'+util.generateRandomUUID()+'.part';
+    try{
+      const file=fileIo.openSync(part,fileIo.OpenMode.CREATE|fileIo.OpenMode.WRITE_ONLY|fileIo.OpenMode.TRUNC);
+      try{writeAll(file.fd,data);}finally{fileIo.closeSync(file);}
+      fileIo.renameSync(part,path);
+    }finally{if(fileIo.accessSync(part)){fileIo.unlinkSync(part);}}
+    for(const name of await fileIo.listFile(this.proofs)){
+      if(name.startsWith(record.id+'-')&&name.endsWith('.jpg')&&this.proofs+'/'+name!==path){
+        fileIo.unlinkSync(this.proofs+'/'+name);
+      }
+    }
+  }
   private async read(id:string):Promise<LocalProject>{
     if(!validID(id)){throw new Error('工程标识无效');}
     const path=this.records+'/'+id+'.recipe';
@@ -108,7 +137,14 @@ export class NativeProjects {
       const id=name.substring(0,name.length-7);
       try{
         const r=await this.read(id);
-        entries.push({id:r.id,name:r.name,bytes:r.bytes,modified:r.modified});
+        let proofPath:string|undefined;
+        if(this.proofs){
+          try{
+            const candidate=await this.proofPath(r);
+            if(fileIo.accessSync(candidate)){proofPath=candidate;}
+          }catch(_cacheError){} // cache eviction never hides a valid project
+        }
+        entries.push({id:r.id,name:r.name,bytes:r.bytes,modified:r.modified,proofPath:proofPath,film:r.recipe.film,raw:r.raw});
       }catch(e){console.warn('Argentroom local project receipt could not be read');}
     }
     return entries.sort((a:LocalProjectEntry,b:LocalProjectEntry)=>b.modified-a.modified);
@@ -125,16 +161,24 @@ export class NativeProjects {
     validateRecord(record,id);
     if(!stat.isFile()){throw new Error('原片不是可保存的文件');}
     if(existingID.length>0){
-      const previous=await this.reopen(existingID);
+      // Check the receipt now and verify the shared original once below.
+      const previous=await this.read(existingID);
       if(previous.sha256!==record.sha256||previous.bytes!==record.bytes||previous.suffix!==record.suffix||
           previous.raw!==record.raw||previous.portableID!==record.portableID){
         throw new Error('不能用其他原片覆盖已有工程');
       }
     }else if((await fileIo.listFile(this.records)).filter((n:string)=>n.endsWith('.recipe')).length>=96){throw new Error('本机暗房工程已达96项上限');}
-    await verifySource(source.path,record.bytes,record.sha256);
     const dest=this.sourcePath(record);
-    if(fileIo.accessSync(dest)){await verifySource(dest,record.bytes,record.sha256);}
-    else{
+    if(fileIo.accessSync(dest)){
+      // Updating an open project normally reads the very same file. Avoid
+      // hashing that file three times before the receipt commit. A distinct
+      // incoming source must still independently match the existing original.
+      if(source.path!==dest){await verifySource(source.path,record.bytes,record.sha256);}
+      await verifySource(dest,record.bytes,record.sha256);
+    }else{
+      if(existingID.length>0){throw new Error('无法验证已有工程原片');}
+      // A fresh copy already hashes the entire input stream and verifies the
+      // staged file below. Keep the post-commit reopen check for both paths.
       let used=0;
       for(let name of await fileIo.listFile(this.originals)){
         const s=fileIo.statSync(this.originals+'/'+name);if(s.isFile()){used+=s.size;}

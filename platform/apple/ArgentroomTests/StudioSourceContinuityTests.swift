@@ -110,4 +110,73 @@ import UIKit
         studio.schedulePreview();try await settle(studio)
         XCTAssertTrue(studio.hasCurrentDevelopedPreview);XCTAssertTrue(studio.canExport)
     }
+    func testFilesOriginalEditedAndRestoredInFreshModelWithoutProviderOrThumbnail()async throws{
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let source=root.appendingPathComponent("P3-exif6.jpg")
+        let data=try JPEGColorTests.fixture(CGColorSpace.displayP3)
+        try data.write(to:source,options:.atomic)
+        let projects=root.appendingPathComponent("projects",isDirectory:true)
+        let studio=StudioModel(projectStore:StudioProjectStore(root:projects))
+        studio.openFile(source);try await settle(studio)
+        XCTAssertTrue(studio.supportsCreativeWhiteBalance)
+        studio.rotateClockwise();studio.recipe.filmEV=0.7
+        try await settle(studio)
+        let reference=try XCTUnwrap(studio.original?.pngData())
+        let printBytes=try XCTUnwrap(studio.developed?.pngData())
+        let saved=await studio.saveProject(name:"横幅",pixelCeiling:6_000_000,update:false)
+        XCTAssertTrue(saved)
+        let project=try XCTUnwrap(studio.activeProject)
+        defer{StudioPreviewCache.remove(project.id)}
+        try FileManager.default.removeItem(at:source)
+        StudioPreviewCache.remove(project.id)
+        let store=StudioProjectStore(root:projects)
+        let reopened=StudioModel(projectStore:store)
+        await reopened.refreshProjects()
+        XCTAssertEqual(reopened.projects,[project])
+        let opened=await reopened.openProject(project.id)
+        XCTAssertTrue(opened);try await settle(reopened)
+        XCTAssertEqual(reopened.recipe,studio.recipe)
+        XCTAssertEqual(reopened.referenceRotation,90)
+        XCTAssertEqual(reopened.activeProject?.pixelCeiling,6_000_000)
+        XCTAssertEqual(reopened.original?.pngData(),reference)
+        XCTAssertEqual(reopened.developed?.pngData(),printBytes)
+        XCTAssertTrue(reopened.canExport);XCTAssertFalse(reopened.hasUnsavedWork)
+        guard case let .photo(bytes,name)=try store.reopen(project.id).1 else{return XCTFail("Expected an encoded original")}
+        XCTAssertEqual(bytes,data);XCTAssertEqual(name,source.lastPathComponent)
+    }
+}
+
+extension StudioSourceContinuityTests {
+    func testCalibratedRawReferenceAndProofAgreeAfterProjectReopen()async throws{
+        let url=try XCTUnwrap(Bundle(for:Self.self).url(forResource:"sony_a7iii",withExtension:"arw",subdirectory:"Fixtures"))
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=StudioProjectStore(root:root)
+        let model=StudioModel(projectStore:store)
+        model.openFile(url);try await settle(model,seconds:90)
+        XCTAssertTrue(model.isRaw)
+        let initial=try XCTUnwrap(model.original?.pngData())
+        model.changeRawImport{$0=RawImportSettings(mode:.custom,temperature:3000,tint:1.3)}
+        try await settle(model,seconds:90)
+        let calibrated=try XCTUnwrap(model.original?.pngData())
+        XCTAssertNotEqual(initial,calibrated)
+        let proof=try XCTUnwrap(model.developed?.pngData())
+        let saved=await model.saveProject(name:"Sony WB",pixelCeiling:6_000_000,update:false)
+        XCTAssertTrue(saved)
+        let project=try XCTUnwrap(model.activeProject)
+        defer{StudioPreviewCache.remove(project.id)}
+        let fresh=StudioModel(projectStore:store)
+        let opened=await fresh.openProject(project.id)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(fresh.original?.pngData(),calibrated)
+        try await settle(fresh,seconds:90)
+        XCTAssertTrue(fresh.hasCurrentDevelopedPreview)
+        XCTAssertEqual(fresh.developed?.pngData(),proof)
+        XCTAssertEqual(fresh.original?.pngData(),calibrated)
+        fresh.changeRawImport{$0 = .standard}
+        try await settle(fresh,seconds:90)
+        XCTAssertEqual(fresh.original?.pngData(),initial)
+    }
 }

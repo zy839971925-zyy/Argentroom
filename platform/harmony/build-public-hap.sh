@@ -12,6 +12,8 @@ export PATH="$OHOS_PUBLIC_WORK/tools/node_modules/.bin:$PATH"
 export NPM_CONFIG_USERCONFIG="$OHOS_PUBLIC_WORK/tools/.npmrc"
 test -d "$OHOS_BASE_SDK_HOME/26.0.0/native"
 cd "$ROOT"
+PUBLIC_MIN="${ARGENTROOM_PUBLIC_COMPAT_MIN:-26}"
+case "$PUBLIC_MIN" in 12|26) ;; *) echo 'Explicit public minimum probe must be 12 or 26' >&2; exit 2;; esac
 # Only these three exact source files are transformed to the public SDK's
 # documented runtime, then restored even when the compiler fails.
 profiles="$(mktemp -d)"
@@ -25,7 +27,7 @@ restore_public_profiles() {
   rm -rf "$profiles"
 }
 trap restore_public_profiles EXIT
-python3 configure-public-runtime.py
+python3 configure-public-runtime.py "$PUBLIC_MIN"
 # Local N-API declaration package only, not a network dependency.
 mkdir -p entry/oh_modules
 ln -sfn ../src/main/cpp/types/libentry entry/oh_modules/libentry.so
@@ -57,9 +59,10 @@ esac
 HAP="$(find entry/build/default/outputs -name '*unsigned*.hap' -type f | head -1)"
 test -n "$HAP"
 # Prove bytecode, ARM64 shared library, real bundled assets, and module name.
-python3 - "$HAP" <<'PY'
+python3 - "$HAP" "$PUBLIC_MIN" <<'PY'
 import zipfile,pathlib,sys,struct,json,hashlib
 p=pathlib.Path(sys.argv[1])
+minimum=int(sys.argv[2])
 with zipfile.ZipFile(p) as z:
     n=z.namelist()
     assert "ets/modules.abc" in n
@@ -73,9 +76,15 @@ with zipfile.ZipFile(p) as z:
     assert m["app"]["bundleName"]=="com.argentroom.app"
     assert m["app"]["versionName"]=="2.0.0" and m["app"]["versionCode"]==49
     assert m["app"]["compileSdkType"]=="OpenHarmony" and m["app"]["apiReleaseType"]=="Beta"
+    assert m["app"]["minAPIVersion"]==minimum and m["app"]["targetAPIVersion"]==26, m["app"]
     assert len(m["module"]["deviceTypes"])==2 and set(m["module"]["deviceTypes"])=={"default","tablet"},m["module"]["deviceTypes"]
-    print("Actual version 2.0.0/49, public OpenHarmony Beta, deviceTypes",m["module"]["deviceTypes"])
+    print("Actual version 2.0.0/49, public OpenHarmony Beta, minimum",minimum,"target 26, deviceTypes",m["module"]["deviceTypes"])
     print("Module",m.get("app",{}).get("bundleName"),"ARM64 libentry",len(data),"ABC",z.getinfo("ets/modules.abc").file_size)
 print("UNSIGNED OpenHarmony compatibility HAP",p.stat().st_size,hashlib.sha256(p.read_bytes()).hexdigest())
 PY
-cp "$HAP" "$OHOS_PUBLIC_WORK/evidence/Argentroom-OpenHarmony-API26-UNSIGNED.hap"
+if [[ "$PUBLIC_MIN" == 12 ]]; then
+  DEST="Argentroom-OpenHarmony-API26-min12-PROBE-UNSIGNED.hap"
+else
+  DEST="Argentroom-OpenHarmony-API26-UNSIGNED.hap"
+fi
+cp "$HAP" "$OHOS_PUBLIC_WORK/evidence/$DEST"

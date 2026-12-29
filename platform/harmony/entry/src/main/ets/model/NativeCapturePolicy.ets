@@ -5,6 +5,19 @@ export interface NativeProfile {format:number;width:number;height:number}
 export interface NativeCapturePlan {photoIndex:number;previewIndex:number}
 export const DNG_FORMAT:number=4;
 export const JPEG_FORMAT:number=2000;
+/** Legacy base API number for pre-26 devices; on 26+ verify the
+ * documented API availability of pre-26 shared CameraKit extensions.
+ * Missing/failed optional capability checks never disable ordinary JPEG or
+ * import, and never create a guessed physical RAW capability. */
+export function supportsPublicCameraApi(api:number,required:number,available?:(v:number)=>boolean):boolean{
+  if(!Number.isInteger(api)||api<1||!Number.isInteger(required)||required<1||required>=26){return false;}
+  if(api<26){return api>=required;}
+  if(available!==undefined){
+    try{return available(required)===true;}catch(_error){return false;}
+  }
+  return false;
+}
+
 const NORMAL_PIXELS=12000000;
 const MAX_JPEG_PIXELS=48000000;
 const MAX_DNG_PIXELS=64000000;

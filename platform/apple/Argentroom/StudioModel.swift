@@ -82,6 +82,9 @@ final class StudioModel: ObservableObject {
     private var rawProxy: NativeRaw?
     private var rawProxyBalance:RawImportSettings?
     private var rawProxyShape:CropShape?
+    // The small, upright reference can outlive the linear input on memory
+    // pressure. Its calibration is independent of the render cache.
+    private var rawReferenceBalance=RawImportSettings.standard
     private var jpegProxyShape:CropShape?
     private var jpegProxyDiscarded=false
     // Source capability survives eviction of its independently decoded proxy.
@@ -291,9 +294,14 @@ final class StudioModel: ObservableObject {
     func refreshProjects() async {
         guard !projectBusy else{return}
         projectBusy=true;defer{projectBusy=false}
+        await reloadProjectCatalog()
+    }
+    private func reloadProjectCatalog() async {
         let store=projectStore
-        do{projects=try await cancellableWork{try store.list()};projectError=nil}
-        catch is CancellationError{}catch{projectError=error.localizedDescription}
+        do{
+            let catalog=try await cancellableWork{try store.catalog()}
+            projects=catalog.projects;projectError=catalog.warning
+        }catch is CancellationError{}catch{projectError=error.localizedDescription}
     }
     func refreshCameraOriginals() async {
         let directory=cameraDirectory,receipts=cameraReceiptDirectory
@@ -360,7 +368,8 @@ final class StudioModel: ObservableObject {
         else{return false}
         endAdjustment()
         let targetRecipe=recipe,store=projectStore,identity=photoIdentity
-        let id=update ? activeProject?.id:nil
+        let expected=update ? activeProject:nil
+        if update && expected==nil{projectError=StudioProjectFailure.missing.localizedDescription;return false}
         let foreignParent = !update && activeProject?.foreignRecipe != nil ? activeProject?.id:nil
         projectBusy=true;defer{projectBusy=false}
         do {
@@ -370,14 +379,17 @@ final class StudioModel: ObservableObject {
                     return try store.save(name:name,source:source,recipe:targetRecipe,pixelCeiling:pixelCeiling,
                         foreignManifest:manifest,compatibility:compatibility)
                 }
-                return try store.save(name:name,source:source,recipe:targetRecipe,pixelCeiling:pixelCeiling,updating:id)
+                return try store.save(name:name,source:source,recipe:targetRecipe,pixelCeiling:pixelCeiling,updating:expected?.id,expected:expected)
             }
             if photoIdentity==identity{
                 activeProject=result
                 if recipe==targetRecipe,renderedPreviewIdentity==identity,renderedPreviewRecipe==targetRecipe,let developed{StudioPreviewCache.save(developed,for:result)}
             }
-            projects=try await cancellableWork{try store.list()}
+            // The manifest is durable. A cancelled shelf refresh must not
+            // report a failed save and encourage a duplicate retry.
+            projects.removeAll{$0.id==result.id};projects.insert(result,at:0)
             projectError=nil
+            await reloadProjectCatalog()
             return true
         }catch is CancellationError{return false}
         catch{projectError=error.localizedDescription;return false}
@@ -402,7 +414,10 @@ final class StudioModel: ObservableObject {
             switch source{
             case .raw(let doc):
                 status="LibRaw · 重新打开工程"
-                let decoded=try await renderer.decodeRaw(doc,preview:true,pixelCeiling:2_000_000)
+                // Decode to the saved sensor calibration immediately. A
+                // full-frame project can reuse this exact linear input.
+                let decoded=try await renderer.decodeRaw(doc,preview:true,pixelCeiling:2_000_000,
+                    settings:project.recipe.rawSettings.decodeKey)
                 raster=try await renderer.reference(decoded);raw=doc;linear=decoded;data=nil
             case .photo(let original,_):
                 raster=try await cancellableWork{try Raster.decode(original,pixelCeiling:2_000_000,edgeCeiling:1400)}
@@ -411,7 +426,8 @@ final class StudioModel: ObservableObject {
             try Task.checkCancellation();guard revision==token else{return false}
             photoIdentity=token
             sourceData=data;sourceName=project.originalName;rawDocument=raw;rawProxy=linear
-            rawProxyBalance=linear == nil ? nil:.standard
+            rawReferenceBalance=project.recipe.rawSettings.decodeKey
+            rawProxyBalance=linear == nil ? nil:rawReferenceBalance
             rawProxyShape=nil;jpegProxyShape=nil;jpegProxyDiscarded=false
             sample=nil;proxy=raster;isRaw=project.isRaw;encodedManagedInput=data != nil && raster.isManagedLinearInput
             original=raster.image.map{UIImage(cgImage:$0)};uncroppedReference=original;referenceRotation=0;developed=nil;displayHistogram=nil
@@ -448,8 +464,15 @@ final class StudioModel: ObservableObject {
         }catch is CancellationError{return nil}
         catch{projectError=error.localizedDescription;return nil}
     }
+    /// The native share action must expose exactly the same readiness as
+    /// the existing writer, not silently do nothing on a visible enabled
+    /// button while a current reference or rotation is not yet available.
+    var canPrepareDerivedAndroidProject:Bool{
+        !projectBusy && !exporting && !busy && referenceRotation==recipe.resolvedRotation &&
+            activeProject?.foreignRecipe != nil && uncroppedReference?.cgImage != nil
+    }
     func derivedAndroidPackage(_ id:UUID)async->OriginalCameraPackage?{
-        guard !projectBusy,!exporting,!busy,referenceRotation==recipe.resolvedRotation,activeProject?.id==id,
+        guard canPrepareDerivedAndroidProject,activeProject?.id==id,
               let image=uncroppedReference?.cgImage else{return nil}
         projectBusy=true;defer{projectBusy=false}
         let store=projectStore,target=recipe,w=image.width,h=image.height
@@ -461,15 +484,17 @@ final class StudioModel: ObservableObject {
         }catch is CancellationError{return nil}
         catch{projectError=error.localizedDescription;return nil}
     }
-    func removeProject(_ id:UUID) async {
+    func removeProject(_ id:UUID,confirmed:StudioProject?=nil) async {
         guard !projectBusy,!exporting else{return}
         projectBusy=true;defer{projectBusy=false}
         let store=projectStore
         do {
-            try await cancellableWork{try store.remove(id)}
+            guard let expected=confirmed ?? projects.first(where:{$0.id==id}) else{throw StudioProjectFailure.missing}
+            try await cancellableWork{try store.remove(id,expected:expected)}
             if activeProject?.id==id{activeProject=nil}
             StudioPreviewCache.remove(id)
-            projects=try await cancellableWork{try store.list()};projectError=nil
+            projects.removeAll{$0.id==id};projectError=nil
+            await reloadProjectCatalog()
         }catch is CancellationError{}catch{projectError=error.localizedDescription}
     }
     private func refreshHistory(){canUndo = !undoStack.isEmpty;canRedo = !redoStack.isEmpty}
@@ -495,6 +520,7 @@ final class StudioModel: ObservableObject {
         // Calibration belongs to the sensor/scene, not the next unrelated
         // photograph. A saved project restores its own setting separately.
         suppressRecipePreview=true;historyRestoring=true
+        rawReferenceBalance = .standard
         recipe.rawImport=nil;recipe.crop=nil;recipe.manualRotation=nil;referenceRotation=0;jpegProxyShape=nil;jpegProxyDiscarded=false;uncroppedReference=nil
         suppressRecipePreview=false;historyRestoring=false
     }
@@ -716,7 +742,7 @@ final class StudioModel: ObservableObject {
         importingRaw=false;schedulePreview()
     }
 
-    func openPhotoRaw(_ identifier:String) {
+    func openPhotoRaw(_ identifier:String,requestAccess:Bool=true) {
         guard !exporting,!projectBusy,let renderer else{return}
         let token=beginPhotoReplacement("读取所选相册原始 RAW 资源")
         let prior=previewTask
@@ -724,7 +750,7 @@ final class StudioModel: ObservableObject {
             defer{endPhotoReplacement(token)}
             do{
                 await prior?.value;try Task.checkCancellation();guard revision==token else{return}
-                let document=try await PhotoLibraryRaw.copySelectedAsset(identifier)
+                let document=try await PhotoLibraryRaw.copySelectedAsset(identifier,requestAccess:requestAccess)
                 try Task.checkCancellation();guard token==revision else{return}
                 try await publishRaw(document,renderer:renderer,token:token)
             }catch is CancellationError{}catch{
@@ -748,6 +774,9 @@ final class StudioModel: ObservableObject {
     }
     func schedulePreview() {
         guard let proxy,let renderer,!exporting,!importingRaw else{return}
+        // The quiet interval begins at the edit, not at the completion
+        // of a superseded, possibly slow native decode.
+        let deadline=ContinuousClock.now.advanced(by:.milliseconds(160))
         let prior=previewTask;prior?.cancel()
         let token=revision;let target=recipe;let balance=target.rawSettings.decodeKey
         let shape=target.decodeCropShape
@@ -762,7 +791,8 @@ final class StudioModel: ObservableObject {
                 // for the preceding preview owner before allocating a new one.
                 await prior?.value
                 try Task.checkCancellation()
-                try await Task.sleep(nanoseconds:160_000_000)
+                try await Task.sleep(until:deadline,clock:.continuous)
+                try Task.checkCancellation()
                 guard token==revision,target==recipe else{return}
                 let r:Raster
                 var fullReference:CGImage?
@@ -782,9 +812,18 @@ final class StudioModel: ObservableObject {
                         // and crop, not an embedded JPEG or tiny old proxy.
                         croppedReference=try await renderer.reference(raw,crop:target.crop,rotation:target.resolvedRotation).image
                     }
-                    if target.resolvedRotation==0{fullReference=proxy.image}
+                    var upright=proxy
+                    if target.crop==nil && rawReferenceBalance != balance {
+                        // Never display the previous white balance beside
+                        // a newly calibrated full-frame proof. A promoted
+                        // deep crop must not be retained as a fit proxy.
+                        upright=try await renderer.reference(raw)
+                        try Task.checkCancellation();guard token==revision,target==recipe else{return}
+                        self.proxy=upright;rawReferenceBalance=balance
+                    }
+                    if target.resolvedRotation==0{fullReference=upright.image}
                     else{
-                        let angle=target.resolvedRotation,baseline=proxy
+                        let angle=target.resolvedRotation,baseline=upright
                         let turned=try await cancellableWork{try baseline.turnedReference(angle)}
                         fullReference=turned.image
                     }

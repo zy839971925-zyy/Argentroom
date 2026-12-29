@@ -142,14 +142,20 @@ final class StudioWindowResizeTests:XCTestCase {
         XCTAssertTrue(reference.waitForExistence(timeout:10),"Window geometry must not replace the input reference")
         // Explicitly choose another real stock in the compact workspace.
         let alternate=app.buttons["film.kodak_portra_160"].firstMatch
-        if !alternate.exists || !alternate.isHittable{
-            let shelf=app.scrollViews.allElementsBoundByIndex.filter{$0.frame.width>200&&$0.frame.height<250}.first
-            if let shelf{
-                for _ in 0..<4 where !alternate.isHittable{shelf.swipeRight()}
-                for _ in 0..<4 where !alternate.isHittable{shelf.swipeLeft()}
-            }
+        let results=app.descendants(matching:.any)["wide-film-search-results"].firstMatch
+        XCTAssertTrue(results.waitForExistence(timeout:12),"Filtered results stay vertical after keyboard dismissal")
+        XCTAssertEqual(narrowSearch.value as? String,"Portra")
+        let shelf=app.scrollViews["compact-film-shelf-scroll"].firstMatch
+        XCTAssertTrue(shelf.waitForExistence(timeout:12))
+        // Portra 160 precedes Portra 400. Reveal the earlier row in the
+        // actual vertical viewport before asking XCTest for an AX hit point.
+        for _ in 0..<4{
+            if alternate.exists && shelf.frame.contains(CGPoint(x:alternate.frame.midX,y:alternate.frame.midY)){break}
+            shelf.swipeDown()
         }
-        XCTAssertTrue(alternate.waitForExistence(timeout:12));XCTAssertTrue(alternate.isHittable)
+        XCTAssertTrue(alternate.waitForExistence(timeout:12))
+        XCTAssertTrue(shelf.frame.contains(CGPoint(x:alternate.frame.midX,y:alternate.frame.midY)))
+        XCTAssertTrue(alternate.isHittable)
         alternate.tap();XCTAssertTrue(alternate.isSelected)
         screenshot("window-real-raw-narrow-selected")
         XCTAssertTrue(expand(window,wide:wide));XCTAssertGreaterThan(window.frame.width,770)

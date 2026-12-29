@@ -218,3 +218,27 @@ final class CameraArchiveTests:XCTestCase{
     }
 
 }
+
+extension CameraArchiveTests {
+    func testGalleryPreviewIsBoundedAndRejectsChangedCameraFile()async throws{
+        let root=try workspace();defer{try? FileManager.default.removeItem(at:root)}
+        let (originals,receipts)=roots(root),data=try Raster.sampleChart().jpeg()
+        let file=try CameraOriginalStore.archive(data,requested:.jpeg,providerRaw:false,directory:originals,receiptDirectory:receipts)
+        let alternate=Date(timeIntervalSince1970:1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate:alternate],ofItemAtPath:file.url.path)
+        let entry=try XCTUnwrap(CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first)
+        XCTAssertEqual(entry.modified,file.modified)
+        let key=try XCTUnwrap(CameraLibraryThumbnail.Key(entry))
+        let image=await CameraLibraryThumbnail.shared.load(key)
+        let thumb=try XCTUnwrap(image)
+        XCTAssertLessThanOrEqual(max(thumb.width,thumb.height),320)
+        XCTAssertEqual(try Data(contentsOf:file.url),data)
+        try FileManager.default.setAttributes([.modificationDate:alternate.addingTimeInterval(10)],ofItemAtPath:file.url.path)
+        let stale=await CameraLibraryThumbnail.shared.load(key)
+        XCTAssertNil(stale)
+        try Data([1,2,3]).write(to:file.url,options:.atomic)
+        let changed=try XCTUnwrap(CameraOriginalStore.list(directory:originals,receiptDirectory:receipts).first)
+        XCTAssertNil(CameraLibraryThumbnail.Key(changed))
+        XCTAssertThrowsError(try CameraOriginalStore.open(entry,receiptDirectory:receipts))
+    }
+}

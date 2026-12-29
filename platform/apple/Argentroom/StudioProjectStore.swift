@@ -27,7 +27,7 @@ enum StudioProjectSource:Sendable {
 }
 
 enum StudioProjectFailure:LocalizedError {
-    case unavailable,invalid,capacity,missing,changed,wrongSource
+    case unavailable,invalid,capacity,missing,changed,wrongSource,conflict,unverifiedOwners
     var errorDescription:String? {
         switch self {
         case .unavailable:return "暗房工程储存不可用。"
@@ -36,6 +36,8 @@ enum StudioProjectFailure:LocalizedError {
         case .missing:return "未找到该工程或其原始文件。"
         case .changed:return "工程原始文件的校验不一致，未进行覆盖。"
         case .wrongSource:return "当前原片不属于该工程，请另存为新工程。"
+        case .conflict:return "工程已在其他窗口更新。请重新打开，或将当前调整另存为新版本。"
+        case .unverifiedOwners:return "部分工程暂时无法核验，无法确认原片归属。未删除工程或原片。"
         }
     }
 }
@@ -112,20 +114,38 @@ final class StudioProjectStore:@unchecked Sendable {
         try Self.validate(doc.project)
         return doc.project
     }
-    private func readAll(_ records:URL)throws->[StudioProject]{
-        guard FileManager.default.fileExists(atPath:records.path) else{return []}
+    struct Catalog:Sendable {
+        let projects:[StudioProject]
+        let unreadable:Int
+        var warning:String?{
+            unreadable==0 ? nil:"\(unreadable) 份工程暂时无法读取，已保留原文件。其他工程仍可使用。"
+        }
+    }
+    /// One damaged or newer manifest must not hide unrelated projects.
+    /// Unknown owners still count against capacity and protect shared bytes.
+    private func readCatalog(_ records:URL)throws->Catalog{
+        guard FileManager.default.fileExists(atPath:records.path) else{return Catalog(projects:[],unreadable:0)}
         let files=try FileManager.default.contentsOfDirectory(at:records,includingPropertiesForKeys:[.isRegularFileKey],options:[.skipsHiddenFiles])
             .filter{$0.pathExtension=="json"}
         guard files.count<=Self.maximumProjects else{throw StudioProjectFailure.capacity}
-        return try files.map(readManifest).sorted{
+        var projects=[StudioProject]()
+        for file in files{
+            try Task.checkCancellation()
+            do{projects.append(try readManifest(file))}
+            catch is CancellationError{throw CancellationError()}
+            catch{continue}
+        }
+        projects.sort{
             if $0.modified != $1.modified{return $0.modified>$1.modified}
             return $0.id.uuidString<$1.id.uuidString
         }
+        return Catalog(projects:projects,unreadable:files.count-projects.count)
     }
-    func list()throws->[StudioProject]{
+    func catalog()throws->Catalog{
         Self.lock.lock();defer{Self.lock.unlock()}
-        return try readAll(folders().0)
+        return try readCatalog(folders().0)
     }
+    func list()throws->[StudioProject]{try catalog().projects}
     /// Stream hash and optional copy, never relying on filename or write
     /// completion as content identity. Limits and cancellation apply to both.
     private static func digest(_ file:URL,copyTo output:FileHandle?=nil)throws->(String,Int){
@@ -153,18 +173,24 @@ final class StudioProjectStore:@unchecked Sendable {
         let enc=JSONEncoder();enc.outputFormatting=[.prettyPrinted,.sortedKeys]
         let data=try enc.encode(Manifest(schema:"org.argentroom.apple.studio-project",version:1,project:project))
         guard data.count<=32_768 else{throw StudioProjectFailure.invalid}
+        try Task.checkCancellation()
         try data.write(to:manifestURL(project.id,in:records),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
     }
-    func save(name:String,source:StudioProjectSource,recipe:Recipe,pixelCeiling:Int,updating id:UUID?=nil,foreignManifest:Data?=nil,compatibility:String="")throws->StudioProject{
+    func save(name:String,source:StudioProjectSource,recipe:Recipe,pixelCeiling:Int,updating id:UUID?=nil,expected:StudioProject?=nil,foreignManifest:Data?=nil,compatibility:String="")throws->StudioProject{
         Self.lock.lock();defer{Self.lock.unlock()}
         let (records,originals)=try folders()
-        let list=try readAll(records)
+        try Task.checkCancellation()
+        let catalog=try readCatalog(records)
+        let list=catalog.projects
         let title=try Self.cleanTitle(name)
         try StudioLookStore.validate(recipe)
         guard [3_000_000,6_000_000,12_000_000,24_000_000].contains(pixelCeiling) else{throw StudioProjectFailure.invalid}
         let prior=id.flatMap{id in list.first{$0.id==id}}
         if id != nil && prior==nil{throw StudioProjectFailure.missing}
-        if prior==nil && list.count>=Self.maximumProjects{throw StudioProjectFailure.capacity}
+        // Compare the whole revision under the same lock as publication.
+        // Independent iPad windows may have opened the same original.
+        if let expected,prior != expected{throw StudioProjectFailure.conflict}
+        if prior==nil && list.count+catalog.unreadable>=Self.maximumProjects{throw StudioProjectFailure.capacity}
         let originalName:String,knownHash:String,bytes:Int,raw:Bool
         switch source{
         case .raw(let doc):
@@ -206,7 +232,7 @@ final class StudioProjectStore:@unchecked Sendable {
             try write(project,in:records);committed=true;return project
         }
         let free=try originals.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey,.volumeAvailableCapacityKey])
-        if let available=free.volumeAvailableCapacityForImportantUsage ?? free.volumeAvailableCapacity.map{Int64($0)},
+        if let available=free.volumeAvailableCapacityForImportantUsage ?? free.volumeAvailableCapacity.map({Int64($0)}),
            available<Int64(bytes)+64*1024*1024{throw StudioProjectFailure.capacity}
         let temp=originals.appendingPathComponent("."+UUID().uuidString+".part")
         var published=false,ownsTarget=false
@@ -301,14 +327,19 @@ final class StudioProjectStore:@unchecked Sendable {
     }
     /// Explicit deletion of a project. Re-read every manifest under the
     /// lock; never remove a shared original while another project owns it.
-    func remove(_ id:UUID)throws{
+    func remove(_ id:UUID,expected:StudioProject?=nil)throws{
         Self.lock.lock();defer{Self.lock.unlock()}
         let (records,originals)=try folders()
-        let list=try readAll(records)
+        let catalog=try readCatalog(records)
+        let list=catalog.projects
         guard let project=list.first(where:{$0.id==id}) else{throw StudioProjectFailure.missing}
+        if let expected,project != expected{throw StudioProjectFailure.conflict}
+        let shared=list.contains{$0.id != id && $0.sourceHash==project.sourceHash}
+        guard shared || catalog.unreadable==0 else{throw StudioProjectFailure.unverifiedOwners}
+        try Task.checkCancellation()
         try FileManager.default.removeItem(at:manifestURL(id,in:records))
         if project.foreignRecipe != nil {try? FileManager.default.removeItem(at:foreignURL(id,in:records))}
-        if !list.contains(where:{$0.id != id && $0.sourceHash==project.sourceHash}){
+        if !shared{
             let source=sourceURL(project.sourceHash,in:originals)
             // A bad/unavailable source is never followed or recursively erased.
             do{

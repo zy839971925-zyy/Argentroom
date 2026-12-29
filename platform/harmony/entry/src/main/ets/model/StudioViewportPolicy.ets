@@ -20,3 +20,21 @@ export function studioViewport(width:number,height:number,searching:boolean=fals
   const cameraPanelHeight=Math.min(330,Math.max(136,h*0.40));
   return {wide,threeColumn,compactLandscape,panelWidth,panelHeight,exportHeight,cameraSide,cameraPanelWidth,cameraPanelHeight};
 }
+
+// Keep the grid scrollable even with the keyboard open. Compact landscape and
+// tablet windows move import / resume actions to an independently scrolling rail.
+export interface LibraryViewport {
+  side:boolean; railWidth:number; controlsHeight:number; columns:string; largeType:boolean
+}
+export function libraryViewport(width:number,height:number,fontScale:number):LibraryViewport{
+  const w=Number.isFinite(width)&&width>0?width:390;
+  const h=Number.isFinite(height)&&height>0?height:800;
+  const largeType=fontScale>=1.5;
+  const side=w>=760||(w>=540&&h<520);
+  const railWidth=side?Math.min(largeType?340:304,Math.floor(w*0.42)):0;
+  const available=w-32-(side?railWidth+12:0);
+  const count=Math.max(1,Math.min(5,Math.floor((available+10)/(largeType?244:164))));
+  const columns=count===1?'1fr':count===2?'1fr 1fr':count===3?'1fr 1fr 1fr':count===4?'1fr 1fr 1fr 1fr':'1fr 1fr 1fr 1fr 1fr';
+  const controlsHeight=Math.max(60,Math.min(largeType?360:304,(h-36)*0.50));
+  return {side,railWidth,controlsHeight,columns,largeType};
+}

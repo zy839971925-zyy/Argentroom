@@ -101,6 +101,9 @@ struct CameraArchiveEntry:Identifiable,Sendable {
     let container:CameraArchiveContainer
     let receipt:CameraArchiveReceipt?
     let state:CameraArchiveState
+    // The shutter receipt date is the display/sort date. The Files item
+    // can have a different modification date, even on first publication.
+    var fileModified:Date?=nil
     var canOpen:Bool{state != .unavailable && container != .unknown}
     /// An unexpected JPEG (or unidentified RAW flag) is still a private
     /// original. It must not automatically become the requested RAW workflow.
@@ -281,13 +284,16 @@ extension CameraOriginalStore {
             let candidate=present ? receiptURL:pendingURL
             let receipt=(present||pendingPresent) ? try? readReceipt(candidate,id:id,fileName:url.lastPathComponent):nil
             let state:CameraArchiveState
+    // The shutter receipt date is the display/sort date. The Files item
+    // can have a different modification date, even on first publication.
+    var fileModified:Date?=nil
             if (receiptRootExists && !receiptIsDir.boolValue) || ((present||pendingPresent) && receipt==nil) ||
                 (receipt != nil && receipt?.bytes != size){state = .unavailable}
             else if present{state = .sealed}
             else if pendingPresent{state = .pending}
             else{state = .unsealed}
             return CameraArchiveEntry(id:id,url:url,bytes:size,modified:receipt?.created ?? v.contentModificationDate ?? .distantPast,
-                container:receipt?.container ?? legacy,receipt:receipt,state:state)
+                container:receipt?.container ?? legacy,receipt:receipt,state:state,fileModified:v.contentModificationDate)
         }.sorted{$0.modified>$1.modified}
     }
     /// Snapshot under the provider coordinator and verify the actual bytes

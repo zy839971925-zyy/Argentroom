@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
+import {checkJourney} from './host-studio-journey-check.mjs';
 const [addon,assets,source,other]=process.argv.slice(2);
 const require=createRequire(import.meta.url),native=require(path.resolve(addon));
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'ar-local-project-'));
@@ -19,16 +20,18 @@ const specifier=pathToFileURL(path.resolve(addon)).href;
 try{
  const shim=`
  import fs from 'node:fs';import crypto from 'node:crypto';import {createRequire} from 'node:module';
- export let failCommit=false;
+ export let failCommit=false,originalBytesRead=0;
+ const originalFds=new Set();
+ export function clearCount(){originalBytesRead=0;}
  export function failNextCommit(){failCommit=true;}
  export const fileIo={
    OpenMode:{READ_ONLY:0,CREATE:64,WRITE_ONLY:1,TRUNC:512},
    accessSync:fs.existsSync,mkdirSync:(p,r)=>fs.mkdirSync(p,{recursive:r??false}),
    listFile:async p=>fs.readdirSync(p),
    statSync:p=>{let s=fs.statSync(p);return {size:s.size,isFile:()=>s.isFile(),mtime:s.mtimeMs/1000};},
-   openSync:(p,m)=>({fd:fs.openSync(p,m)}),
-   closeSync:f=>fs.closeSync(f.fd),
-   read:async (fd,b)=>fs.readSync(fd,new Uint8Array(b),0,b.byteLength,null),
+   openSync:(p,m)=>{const fd=fs.openSync(p,m);if(p.includes('/native-projects/originals/')&&!p.endsWith('.part'))originalFds.add(fd);return {fd};},
+   closeSync:f=>{originalFds.delete(f.fd);fs.closeSync(f.fd);},
+   read:async (fd,b)=>{const n=fs.readSync(fd,new Uint8Array(b),0,b.byteLength,null);if(originalFds.has(fd))originalBytesRead+=n;return n;},
    writeSync:(fd,b)=>fs.writeSync(fd,new Uint8Array(b),0,b.byteLength,null),
    fsyncSync:fs.fsyncSync,unlinkSync:fs.unlinkSync,
    renameSync:(a,b)=>{if(failCommit&&b.endsWith('.recipe')){failCommit=false;throw Error('test interrupted before receipt commit');}fs.renameSync(a,b);}
@@ -46,7 +49,8 @@ try{
    .replace("import { Recipe } from 'libentry.so';","type Recipe=any;");
  fs.writeFileSync(path.join(root,'model.ts'),model);
  const {NativeProjects}=await import(pathToFileURL(path.join(root,'model.ts')).href);
- const {failNextCommit}=await import(pathToFileURL(path.join(root,'shim.mjs')).href);
+ const io=await import(pathToFileURL(path.join(root,'shim.mjs')).href);
+ const {failNextCommit}=io;
  const library=path.join(root,'library');const store=new NativeProjects(library);
  const hash=shaFile(source),alternate=shaFile(other),portableID=randomUUID();
  const src={path:source,name:path.basename(source),sha256:hash,raw:true,portableID};
@@ -58,7 +62,15 @@ try{
  const a=await store.save(src,look,6_000_000);
  assert.equal(shaFile(store.sourcePath(a)),hash);assert.deepEqual(a.recipe,look);
  const update={...look,filmEV:1.1,frameLeaks:.3};
- const b=await store.save(src,update,12_000_000,a.id);
+ io.clearCount();
+ const b=await store.save({...src,path:store.sourcePath(a)},update,12_000_000,a.id);
+ assert.equal(io.originalBytesRead,2*a.bytes,'one full source check before commit and one after');
+ console.log('PASS same-path update read',io.originalBytesRead,'source bytes on',a.bytes,'byte original');
+ // Same hash claim, distinct incoming path. Its contents must still be checked.
+ const forged=path.join(root,'forged.raw');fs.copyFileSync(source,forged);
+ const forgedFd=fs.openSync(forged,'r+');const altered=Buffer.from([fs.readFileSync(source)[0]^1]);
+ fs.writeSync(forgedFd,altered,0,1,0);fs.closeSync(forgedFd);
+ await assert.rejects(store.save({...src,path:forged},look,6_000_000,a.id),/SHA-256/);
  assert.equal(a.id,b.id);assert.deepEqual(b.recipe,update);
  const c=await store.save(src,look,3_000_000);assert.notEqual(c.id,a.id);
  assert.equal(store.sourcePath(b),store.sourcePath(c));
@@ -93,6 +105,7 @@ try{
  assert.deepEqual(restored.rgba,original.rgba);assert.deepEqual(restored.reference,original.reference);
  const firstLook=await native.renderRaw(store.sourcePath(c),root,true,350000,1400000000,c.recipe,true);
  assert.notEqual(digest(Buffer.from(firstLook.rgba)),digest(Buffer.from(restored.rgba)));
+ await checkJourney({root,addon,assets,source,hash,io});
  assert.equal(shaFile(source),hash);assert.equal(shaFile(other),alternate);
  console.log('PASS native project save, explicit update, independent version, one shared exact source, process-style reopen/cap, portable identity, failed commit recovery, original mismatch, invalid adjustment, damaged file/receipt, actual RAW rendering byte-identical; '+restored.width+'x'+restored.height);
 }finally{native.releasePreview();fs.rmSync(root,{recursive:true,force:true});}

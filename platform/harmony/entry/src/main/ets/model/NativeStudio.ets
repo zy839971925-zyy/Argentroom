@@ -11,6 +11,7 @@ import native from 'libentry.so';
 import { Recipe, RenderResult, CameraProjectProjection } from 'libentry.so';
 import { CameraProjects, PortableCameraDocument } from './CameraProjects';
 import { NativeProjects, LocalProject, LocalSource } from './NativeProjects';
+import { studioProof } from './StudioProof';
 import { jpegOrientation } from './JPEGOrientation';
 import { mustUseRAW } from './PhotoKind';
 import { CaptureVault, CapturedSource } from './CaptureVault';
@@ -67,6 +68,9 @@ export interface CaptureEntry {
   name: string;
   bytes: number;
   modified: number;
+  proofURI?:string;
+  film?:string;
+  raw?:boolean;
 }
 export interface Raster {
   rgba: ArrayBuffer;
@@ -131,7 +135,7 @@ export class NativeStudio {
   private captureVault:CaptureVault;
   private cropRaster?: Raster;
   private cropRasterKey: string = '';
-  constructor(context: common.UIAbilityContext) { this.context = context; this.projects=new CameraProjects(context.filesDir);this.localProjects=new NativeProjects(context.filesDir);this.captureVault=new CaptureVault(context.filesDir); }
+  constructor(context: common.UIAbilityContext) { this.context = context; this.projects=new CameraProjects(context.filesDir);this.localProjects=new NativeProjects(context.filesDir,context.cacheDir);this.captureVault=new CaptureVault(context.filesDir); }
   async prepare(): Promise<Materials> {
     const rm = this.context.resourceManager;
     let manifest = JSON.parse(buffer.from(await rm.getRawFileContent('asset-manifest.json')).toString('utf8')) as AssetManifest;
@@ -215,7 +219,11 @@ export class NativeStudio {
     const names = fileIo.accessSync(dir) ? await fileIo.listFile(dir):[];
     const entries: CaptureEntry[] = [];
     const local = await this.localProjects.list();
-    for (const p of local) { entries.push({id:'native:'+p.id,name:'本机暗房 · '+p.name,bytes:p.bytes,modified:p.modified}); }
+    for (const p of local) {
+      let uri:string|undefined;
+      if(p.proofPath){try{uri=fileUri.getUriFromPath(p.proofPath);}catch(_e){}}
+      entries.push({id:'native:'+p.id,name:p.name,bytes:p.bytes,modified:p.modified,proofURI:uri,film:p.film,raw:p.raw});
+    }
     const projects = await this.projects.list();
     for (const p of projects) { entries.push({id:'project:'+p.id,name:'Android 工程 · '+p.name,bytes:p.bytes,modified:p.modified}); }
     for (const id of names) {
@@ -243,9 +251,30 @@ export class NativeStudio {
     }
     return document;
   }
-  async saveLocalProject(document:Document,recipe:Recipe,pixelCeiling:number,copy:boolean):Promise<Document>{
+  private async saveProjectProof(project:LocalProject,pixel:image.PixelMap):Promise<void>{
+    const info=await pixel.getImageInfo();
+    const bytes=pixel.getPixelBytesNumber(),w=info.size.width,h=info.size.height;
+    if(info.pixelFormat!==image.PixelMapFormat.RGBA_8888||bytes<4||bytes>16*1024*1024){return;}
+    const plane=new ArrayBuffer(bytes);
+    await pixel.readPixelsToBuffer(plane);
+    const proof=studioProof(plane,w,h,bytes===4*w*h?w*4:pixel.getBytesNumberPerRow());
+    const raster:Raster={width:proof.width,height:proof.height,rgba:proof.rgba};
+    const small=await this.toPixel(raster);
+    try{
+      const packer=image.createImagePacker();
+      try{
+        const data=await packer.packToData(small,{format:'image/jpeg',quality:82});
+        await this.localProjects.storeProof(project,data);
+      }finally{await packer.release();}
+    }finally{await small.release();}
+  }
+  async saveLocalProject(document:Document,recipe:Recipe,pixelCeiling:number,copy:boolean,preview?:image.PixelMap):Promise<Document>{
     const source:LocalSource={path:document.path,name:document.name,sha256:document.sha256,raw:document.raw,portableID:document.portableID};
     const project=await this.localProjects.save(source,recipe,pixelCeiling,copy?'':document.localID??'');
+    if(preview){
+      try{await this.saveProjectProof(project,preview);}
+      catch(_cacheError){console.warn('Argentroom saved the project without a library proof');}
+    }
     return this.localProjectDocument(project);
   }
   async openCaptured(id: string): Promise<Document> {

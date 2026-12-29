@@ -64,4 +64,95 @@ final class StudioProjectStoreTests:XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath:reopened.url.path))
         XCTAssertEqual(SHA256.hash(data:try Data(contentsOf:reopened.url)).map{String(format:"%02x",$0)}.joined(),doc.sha256)
     }
+    func testAnotherIPadWindowCannotOverwriteOrDeleteAChangedRevision()throws{
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let left=StudioProjectStore(root:root),right=StudioProjectStore(root:root)
+        let source=StudioProjectSource.photo(Data([32,65,89]),name:"A.jpg")
+        let initial=try left.save(name:"A",source:source,recipe:Recipe(),pixelCeiling:12_000_000)
+        let stale=try right.reopen(initial.id).0
+        var edited=initial.recipe;edited.filmEV=0.7
+        let current=try left.save(name:"A",source:source,recipe:edited,pixelCeiling:6_000_000,
+            updating:initial.id,expected:initial)
+        var other=stale.recipe;other.manualRotation=90
+        XCTAssertThrowsError(try right.save(name:"B",source:source,recipe:other,pixelCeiling:3_000_000,
+            updating:stale.id,expected:stale)){error in
+            guard case StudioProjectFailure.conflict=error else{return XCTFail("Wrong failure: \(error)")}
+        }
+        XCTAssertThrowsError(try right.remove(stale.id,expected:stale)){error in
+            guard case StudioProjectFailure.conflict=error else{return XCTFail("Wrong failure: \(error)")}
+        }
+        let fork=try right.save(name:"B",source:source,recipe:other,pixelCeiling:3_000_000)
+        let fresh=StudioProjectStore(root:root)
+        XCTAssertEqual(try fresh.reopen(initial.id).0,current)
+        XCTAssertEqual(try fresh.reopen(fork.id).0.recipe,other)
+        XCTAssertEqual(fork.sourceHash,current.sourceHash)
+    }
+
+    func testUnreadableOwnerDoesNotHideHealthyRecordsOrAllowSourceDeletion()throws{
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=StudioProjectStore(root:root)
+        let source=StudioProjectSource.photo(Data([7,8,9]),name:"A.jpg")
+        let first=try store.save(name:"A",source:source,recipe:Recipe(),pixelCeiling:3_000_000)
+        let second=try store.save(name:"B",source:source,recipe:Recipe(),pixelCeiling:6_000_000)
+        let file=root.appendingPathComponent("records").appendingPathComponent(first.id.uuidString+".json")
+        let original=try Data(contentsOf:file),unreadable=Data("{".utf8)
+        try unreadable.write(to:file,options:.atomic)
+        let restarted=StudioProjectStore(root:root)
+        let catalog=try restarted.catalog()
+        XCTAssertEqual(catalog.unreadable,1);XCTAssertNotNil(catalog.warning)
+        XCTAssertEqual(catalog.projects,[second])
+        XCTAssertThrowsError(try restarted.reopen(first.id))
+        let edited=try restarted.save(name:"B2",source:source,recipe:Recipe(),pixelCeiling:12_000_000,
+            updating:second.id,expected:second)
+        XCTAssertThrowsError(try restarted.remove(edited.id,expected:edited)){error in
+            guard case StudioProjectFailure.unverifiedOwners=error else{return XCTFail("Wrong failure: \(error)")}
+        }
+        XCTAssertEqual(try restarted.reopen(edited.id).0,edited)
+        XCTAssertEqual(try Data(contentsOf:file),unreadable)
+        try original.write(to:file,options:.atomic)
+        XCTAssertNil(try restarted.catalog().warning)
+        try restarted.remove(edited.id,expected:edited)
+        XCTAssertEqual(try restarted.reopen(first.id).0,first)
+    }
+
+    func testUnreadableRecordsStillCountTowardCapacity()throws{
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=StudioProjectStore(root:root)
+        let source=StudioProjectSource.photo(Data([7,8,9]),name:"A.jpg")
+        let current=try store.save(name:"A",source:source,recipe:Recipe(),pixelCeiling:3_000_000)
+        let records=root.appendingPathComponent("records")
+        for _ in 1..<StudioProjectStore.maximumProjects{
+            try Data("{}".utf8).write(to:records.appendingPathComponent(UUID().uuidString+".json"))
+        }
+        XCTAssertThrowsError(try store.save(name:"B",source:source,recipe:Recipe(),pixelCeiling:3_000_000)){error in
+            guard case StudioProjectFailure.capacity=error else{return XCTFail("Wrong failure: \(error)")}
+        }
+        XCTAssertEqual(try store.catalog().unreadable,StudioProjectStore.maximumProjects-1)
+        XCTAssertEqual(try store.list(),[current])
+        XCTAssertEqual(try store.reopen(current.id).0,current)
+    }
+
+    func testCancelledSaveLeavesPublishedRevisionAndNoStagingFiles()async throws{
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=StudioProjectStore(root:root)
+        let source=StudioProjectSource.photo(Data([3,4,5]),name:"A.jpg")
+        let project=try store.save(name:"A",source:source,recipe:Recipe(),pixelCeiling:3_000_000)
+        let interrupted=Task.detached{
+            withUnsafeCurrentTask{$0?.cancel()}
+            return try store.save(name:"B",source:source,recipe:Recipe(),pixelCeiling:6_000_000,
+                updating:project.id,expected:project)
+        }
+        do{_=try await interrupted.value;XCTFail("A cancelled save committed")}
+        catch is CancellationError{}
+        let fresh=StudioProjectStore(root:root)
+        XCTAssertEqual(try fresh.reopen(project.id).0,project)
+        for folder in ["records","originals"]{
+            let url=root.appendingPathComponent(folder)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:url.path).count,1)
+        }
+    }
 }

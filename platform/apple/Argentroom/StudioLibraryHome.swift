@@ -3,6 +3,7 @@ import SwiftUI
 import CryptoKit
 import UIKit
 import PhotosUI
+import Photos
 import Foundation
 import ImageIO
 
@@ -96,21 +97,28 @@ struct StudioLibraryHome: View {
     let openOriginal:(CameraArchiveEntry)->Void
     let resume:()->Void
     let sample:()->Void
-    let manage:()->Void
     @Binding var query:String
     @Binding var section:Int
     @Binding var returnAnchor:String?
     @Environment(\.dynamicTypeSize) private var dynamicType
     private let accent=Color(red:0.96,green:0.71,blue:0.39)
+    @State private var showingList=false
+    private var hasCatalog:Bool{!studio.projects.isEmpty || !studio.cameraOriginals.isEmpty}
     private var projects:[StudioProject]{
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
-        return studio.projects.filter{q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.originalName.localizedCaseInsensitiveContains(q)}
+        if q.isEmpty{return studio.projects}
+        let matchingFilms=Set(studio.films.filter{$0.name.localizedCaseInsensitiveContains(q)}.map(\.id))
+        return studio.projects.filter{$0.name.localizedCaseInsensitiveContains(q) ||
+            $0.originalName.localizedCaseInsensitiveContains(q) || matchingFilms.contains($0.recipe.film)}
     }
     private var originals:[CameraArchiveEntry]{
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
         return studio.cameraOriginals.filter{q.isEmpty || $0.url.lastPathComponent.localizedCaseInsensitiveContains(q) || $0.container.title.localizedCaseInsensitiveContains(q)}
     }
-    private var columns:[GridItem]{[GridItem(.adaptive(minimum:dynamicType.isAccessibilitySize ? 186:128),spacing:10,alignment:.top)]}
+    private var useList:Bool{showingList || dynamicType.isAccessibilitySize}
+    private var columns:[GridItem]{
+        [GridItem(useList ? .flexible():.adaptive(minimum:132),spacing:10,alignment:.top)]
+    }
     @ViewBuilder private var heading:some View{
         ViewThatFits(in:.horizontal){
             HStack(alignment:.firstTextBaseline){
@@ -130,11 +138,12 @@ struct StudioLibraryHome: View {
         if studio.hasPhoto {
             Button(action:resume){
                 HStack(spacing:14){
-                    if let preview=studio.developed ?? studio.original{
+                    if let preview=studio.hasCurrentDevelopedPreview ? studio.developed:studio.original{
                         Image(uiImage:preview).resizable().scaledToFill().frame(width:82,height:72).clipped()
                     }else{Image(systemName:"photo").frame(width:82,height:72)}
                     VStack(alignment:.leading,spacing:4){
                         Text("继续编辑").font(.headline)
+                        if studio.hasUnsavedWork{Text("配方尚未保存").font(.caption).foregroundStyle(accent)}
                         Text(studio.currentSourceTitle).foregroundStyle(Color.secondary).font(.footnote).lineLimit(2)
                     }
                     Spacer()
@@ -144,11 +153,13 @@ struct StudioLibraryHome: View {
         }
     }
     private var importActions:some View{
-        HStack(spacing:10){
-            PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current){
+        let stack=dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:8)):AnyLayout(HStackLayout(spacing:10))
+        return stack{
+            PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current,photoLibrary:.shared()){
                 Label("相册",systemImage:"photo.on.rectangle").font(.headline)
                     .frame(maxWidth:.infinity,minHeight:46)
-            }.buttonStyle(.bordered).accessibilityLabel("从相册导入照片")
+            }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
+                .accessibilityLabel("从相册导入照片")
             Button(action:openFiles){
                 Label("文件 / RAW",systemImage:"folder").font(.headline)
                     .frame(maxWidth:.infinity,minHeight:46)
@@ -156,15 +167,23 @@ struct StudioLibraryHome: View {
         }.disabled(studio.exporting || studio.projectBusy)
     }
     @ViewBuilder private var filtering:some View{
-        Picker("暗房库",selection:$section){
-            Text("全部").tag(0);Text("工程").tag(1);Text("原片").tag(2)
-        }.pickerStyle(.segmented).accessibilityIdentifier("library-filter")
-        if !studio.projects.isEmpty || !studio.cameraOriginals.isEmpty{
+        if hasCatalog {
+            HStack{
+                Picker("暗房库",selection:$section){
+                    Text("全部").tag(0);Text("工程").tag(1);Text("原片").tag(2)
+                }.pickerStyle(.segmented).accessibilityIdentifier("library-filter")
+                if !dynamicType.isAccessibilitySize{
+                    Button{showingList.toggle()}label:{
+                        Image(systemName:showingList ? "square.grid.2x2":"list.bullet").frame(width:44,height:44)
+                    }.accessibilityLabel(showingList ? "切换到网格":"切换到列表")
+                        .accessibilityIdentifier("library-display")
+                }
+            }
             HStack(spacing:9){
                 Image(systemName:"magnifyingglass").foregroundStyle(Color.secondary)
-                TextField("搜索工程或原片",text:$query).accessibilityIdentifier("library-search")
+                TextField("搜索工程、胶片或原片",text:$query).accessibilityIdentifier("library-search")
                 if !query.isEmpty{
-                    Button{query=""}label:{Image(systemName:"xmark.circle.fill").frame(minWidth:36,minHeight:36)}
+                    Button{query=""}label:{Image(systemName:"xmark.circle.fill").frame(minWidth:44,minHeight:44)}
                         .accessibilityLabel("清除搜索")
                 }
             }.padding(.horizontal,12).frame(minHeight:44)
@@ -176,7 +195,7 @@ struct StudioLibraryHome: View {
             Text("暗房工程").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns:columns,alignment:.leading,spacing:16){
                 ForEach(projects){p in
-                    StudioProjectTileButton(project:p,disabled:studio.projectBusy || studio.exporting){
+                    StudioProjectTileButton(project:p,list:useList,film:studio.films.first{$0.id==p.recipe.film}?.name,disabled:studio.projectBusy || studio.exporting){
                         returnAnchor="project:"+p.id.uuidString;openProject(p)
                     }.id("project:"+p.id.uuidString)
                 }
@@ -188,7 +207,7 @@ struct StudioLibraryHome: View {
             Text("相机原片").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns:columns,alignment:.leading,spacing:16){
                 ForEach(originals){p in
-                    StudioOriginalTileButton(entry:p,disabled:studio.projectBusy || studio.exporting){
+                    StudioOriginalTileButton(entry:p,list:useList,disabled:studio.projectBusy || studio.exporting){
                         returnAnchor="original:"+p.id.uuidString;openOriginal(p)
                     }.id("original:"+p.id.uuidString)
                 }
@@ -200,9 +219,14 @@ struct StudioLibraryHome: View {
             VStack(spacing:12){
                 Image(systemName:query.isEmpty ? "photo.on.rectangle":"magnifyingglass")
                     .font(.system(size:42,weight:.ultraLight)).foregroundStyle(Color.secondary)
-                Text(query.isEmpty ? "从第一张照片开始":"未找到匹配的项目").font(.title3.weight(.medium))
-                Text(query.isEmpty ? "拍摄或导入原片，独立保留每次显影。":"换一个名称再试试。")
-                    .font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
+                Text(hasCatalog ? "没有符合条件的照片":(studio.hasPhoto ? "还没有保存的工程":"从第一张照片开始"))
+                    .font(.title3.weight(.medium))
+                if hasCatalog {
+                    Button("显示全部"){query="";section=0}.frame(minHeight:44)
+                } else {
+                    Text("导入后选择「保存当前配方」，下次可用同一份原片继续显影。")
+                        .font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
+                }
 
             }.frame(maxWidth:.infinity).padding(.vertical,38)
         }
@@ -219,70 +243,88 @@ struct StudioLibraryHome: View {
         }.buttonStyle(.plain).foregroundStyle(Color.secondary)
          .accessibilityLabel("打开色彩测试图")
     }
-    private var bottomDock:some View{
-        let canCapture = !studio.exporting && UIImagePickerController.isSourceTypeAvailable(.camera)
-        return HStack{
-            Button(action:manage){
-                Image(systemName:"rectangle.stack").font(.system(size:22,weight:.medium)).frame(width:52,height:52)
-            }.buttonStyle(.plain).background(.ultraThinMaterial,in:Circle()).accessibilityLabel("管理暗房工程")
-            Spacer()
+    @ViewBuilder private var cameraAction:some View{
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
             Button(action:openCamera){
                 Label("拍摄",systemImage:"camera.fill").font(.headline.weight(.semibold))
                     .frame(minWidth:104,minHeight:52).padding(.horizontal,14)
-                    .foregroundStyle(canCapture ? Color.black:Color.secondary)
-                    .background(canCapture ? accent:Color.secondary.opacity(0.13),in:Capsule())
-            }.buttonStyle(.plain)
-             .accessibilityLabel("拍摄").accessibilityHint(canCapture ? "打开相机":"当前设备或任务状态不允许拍摄")
-             .disabled(!canCapture)
-        }.padding(.horizontal,20).padding(.bottom,4).background(.ultraThinMaterial)
+                    .foregroundStyle(Color.black).background(accent,in:Capsule())
+            }.buttonStyle(DarkroomPressStyle()).accessibilityLabel("拍摄")
+                .disabled(studio.exporting || studio.projectBusy)
+                .padding(.vertical,6).frame(maxWidth:.infinity)
+        }
     }
-    var body:some View {
+    private var tools:some View {
+        VStack(alignment:.leading,spacing:13){
+            heading
+            if dynamicType.isAccessibilitySize{sampleAction}
+            resumeCard
+            importActions
+            if !dynamicType.isAccessibilitySize{sampleAction}
+            filtering
+        }
+    }
+    private func catalog(side:Bool)->some View {
         ScrollViewReader { reader in
             ScrollView{
-                VStack(alignment:.leading,spacing:20){
-                    heading
-                    if dynamicType.isAccessibilitySize{sampleAction}
-                    resumeCard
-                    importActions
-                    if !dynamicType.isAccessibilitySize{sampleAction}
-                    filtering
+                VStack(alignment:.leading,spacing:18){
+                    if !side{tools}
                     projectGrid
                     originalGrid
                     emptyHint
                 }.padding(16).frame(maxWidth:1100).frame(maxWidth:.infinity)
             }.scrollDismissesKeyboard(.interactively)
              .accessibilityIdentifier("studio-library-home")
-             .safeAreaInset(edge:.bottom){bottomDock}
+             .refreshable{await studio.refreshProjects();await studio.refreshCameraOriginals()}
              .task{
                  await studio.refreshProjects();await studio.refreshCameraOriginals()
                  if let anchor=returnAnchor{reader.scrollTo(anchor,anchor:.center)}
              }
         }
     }
-
+    var body:some View {
+        GeometryReader{geo in
+            if geo.size.width>=860 && geo.size.height>=480 {
+                HStack(spacing:0) {
+                    ScrollView{tools.padding(16)}.scrollDismissesKeyboard(.interactively)
+                        .safeAreaInset(edge:.bottom){cameraAction}
+                        .frame(width:dynamicType.isAccessibilitySize ? 356:324)
+                        .background(.thinMaterial)
+                    Divider()
+                    catalog(side:true)
+                }
+            }else{
+                catalog(side:false).safeAreaInset(edge:.bottom){cameraAction}
+            }
+        }
+        .onChange(of:hasCatalog){_,available in if !available{section=0;query=""}}
+    }
 }
 
 /// Keep each grid's generic Button and accessibility modifiers local to a
 /// small View type rather than one large SwiftUI builder expression.
 private struct StudioProjectTileButton:View{
     let project:StudioProject
+    let list:Bool
+    let film:String?
     let disabled:Bool
     let action:()->Void
     var body:some View{
-        Button(action:action){StudioProjectTile(project:project)}
+        Button(action:action){StudioProjectTile(project:project,list:list,film:film)}
             .buttonStyle(.plain).disabled(disabled)
             .accessibilityIdentifier("library-project."+project.id.uuidString)
     }
 }
 private struct StudioOriginalTileButton:View{
     let entry:CameraArchiveEntry
+    let list:Bool
     let disabled:Bool
     let action:()->Void
     private var displayName:String{entry.url.lastPathComponent}
-    private var fileStatus:String{entry.canOpen ? "原始文件":"待核实"}
+    private var fileStatus:String{entry.detail}
     private var accessibilityTitle:String{[displayName,entry.container.title,fileStatus].joined(separator:" · ")}
     var body:some View{
-        Button(action:action){StudioOriginalTile(entry:entry)}
+        Button(action:action){StudioOriginalTile(entry:entry,list:list)}
             .buttonStyle(.plain).disabled(disabled || !entry.canOpen)
             .accessibilityLabel(accessibilityTitle)
             .accessibilityIdentifier("library-original."+entry.id.uuidString)
@@ -290,30 +332,46 @@ private struct StudioOriginalTileButton:View{
 }
 private struct StudioOriginalTile:View{
     let entry:CameraArchiveEntry
+    let list:Bool
+    @State private var loaded:(CameraLibraryThumbnail.Key,CGImage)?
     private var icon:String{entry.container == .rawContainer ? "camera.aperture":"photo"}
-    private var status:String{entry.canOpen ? "原始文件 · 待打开":"文件待核实"}
-    private var thumbnail:some View{
-        Rectangle().fill(Color.white.opacity(0.055)).aspectRatio(1,contentMode:.fit)
-            .overlay{
-                Image(systemName:icon).font(.system(size:32,weight:.light)).foregroundStyle(Color.secondary)
-            }
+    private var status:String{
+        switch entry.state{
+        case .sealed:return "打开时核验"
+        case .pending:return "等待恢复"
+        case .unsealed:return "无首次凭证"
+        case .unavailable:return "文件待核实"
+        }
     }
     var body:some View{
-        VStack(alignment:.leading,spacing:7){
-            ZStack(alignment:.bottomLeading){
-                thumbnail
-                Text(entry.container.title).font(.caption.weight(.semibold)).padding(6)
-                    .background(Color.black.opacity(0.75),in:RoundedRectangle(cornerRadius:5)).padding(6)
-            }.clipShape(RoundedRectangle(cornerRadius:9))
-            Text(entry.url.lastPathComponent).font(.subheadline.weight(.medium)).lineLimit(2)
-            Text(entry.modified,style:.date).font(.caption).foregroundStyle(Color.secondary)
-            Text(status).font(.caption).foregroundStyle(Color.secondary)
+        let key=CameraLibraryThumbnail.Key(entry)
+        let layout=list ? AnyLayout(HStackLayout(spacing:12)):AnyLayout(VStackLayout(alignment:.leading,spacing:7))
+        layout {
+            Rectangle().fill(Color.white.opacity(0.055)).aspectRatio(1,contentMode:.fit)
+                .overlay{
+                    if let loaded,loaded.0==key{
+                        Image(decorative:loaded.1,scale:1).resizable().scaledToFill()
+                    }else{Image(systemName:icon).font(.title).foregroundStyle(.secondary)}
+                }
+                .clipShape(RoundedRectangle(cornerRadius:9)).frame(width:list ? 78:nil)
+            VStack(alignment:.leading,spacing:4) {
+                Text(entry.container.title+" · "+status).font(.caption.weight(.medium))
+                Text(entry.url.lastPathComponent).font(.subheadline).lineLimit(2).truncationMode(.middle)
+                Text(entry.modified,style:.date).font(.caption).foregroundStyle(Color.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.task(id:key){
+            guard let key,loaded?.0 != key else{return}
+            do{try await Task.sleep(for:.milliseconds(180))}catch{return}
+            guard let image=await CameraLibraryThumbnail.shared.load(key),!Task.isCancelled else{return}
+            loaded=(key,image)
         }
     }
 }
 
 private struct StudioProjectTile:View{
     let project:StudioProject
+    let list:Bool
+    let film:String?
     private struct Loaded{let key:String;let image:UIImage}
     private struct LoadID:Hashable{let key:String?;let revision:Int}
     @State private var loaded:Loaded?
@@ -324,22 +382,28 @@ private struct StudioProjectTile:View{
         // SwiftUI starts its replacement task. Same exact content remains
         // visible during a refresh without flashing the placeholder.
         let preview=loaded.flatMap{$0.key==key ? $0.image:nil}
-        VStack(alignment:.leading,spacing:7){
+        let layout=list ? AnyLayout(HStackLayout(spacing:12)):AnyLayout(VStackLayout(alignment:.leading,spacing:7))
+        layout{
             ZStack(alignment:.bottomLeading){
                 Rectangle().fill(Color.white.opacity(0.055)).aspectRatio(1,contentMode:.fit)
                     .overlay{
                         if let preview{Image(uiImage:preview).resizable().scaledToFill().clipped()}
                         else{Image(systemName:"photo").font(.system(size:32,weight:.light)).foregroundStyle(.secondary)}
                     }.clipped()
-                Text(project.isRaw ? "RAW":"照片").font(.caption.weight(.semibold)).padding(6)
+                if !list {Text(project.isRaw ? "RAW":"照片").font(.caption.weight(.semibold)).padding(6)
                     .background(.black.opacity(0.75),in:RoundedRectangle(cornerRadius:5)).padding(6)
-                if preview==nil{
+                }
+                if preview==nil && !list{
                     Text("未生成小样").font(.caption2).padding(5).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:5))
                         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing).padding(5)
                 }
-            }.clipShape(RoundedRectangle(cornerRadius:9))
-            Text(project.name).font(.subheadline.weight(.medium)).lineLimit(2)
-            Text(project.modified,style:.date).font(.caption).foregroundStyle(.secondary)
+            }.clipShape(RoundedRectangle(cornerRadius:9)).frame(width:list ? 78:nil)
+            VStack(alignment:.leading,spacing:4) {
+                Text(project.name).font(.subheadline.weight(.medium)).lineLimit(2)
+                if let film{Text(film).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+                if list{Text(project.isRaw ? "RAW":"照片").font(.caption.weight(.medium))}
+                Text(project.modified,style:.date).font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading)
         }.task(id:LoadID(key:key,revision:revision)){
             guard let key else{return}
             let image=await StudioPreviewCache.load(project)

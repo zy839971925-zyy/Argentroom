@@ -4,10 +4,10 @@
 import { camera } from '@kit.CameraKit';
 import { image } from '@kit.ImageKit';
 import { common } from '@kit.AbilityKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { Document } from './NativeStudio';
 import { CameraDevelopIntent, snapshotCameraDevelop } from './CameraDevelopPreset';
-import { NativeProfile, NativeExposure, NativeZoom, NativeZoomUpdate, nativeCapturePlan, selectPhotoProfile, JPEG_FORMAT, DNG_FORMAT, exposureRange, exposureRequest, zoomRange, zoomRequest, zoomMatches } from './NativeCapturePolicy';
+import { NativeProfile, NativeExposure, NativeZoom, NativeZoomUpdate, nativeCapturePlan, selectPhotoProfile, JPEG_FORMAT, DNG_FORMAT, exposureRange, exposureRequest, zoomRange, zoomRequest, zoomMatches, supportsPublicCameraApi } from './NativeCapturePolicy';
 export interface NativeLens {
   label:string; device:camera.CameraDevice;
   preview:camera.Profile[];photos:camera.Profile[];
@@ -17,17 +17,34 @@ export interface NativeConfiguration {width:number;height:number;format:number;p
 function profiles(incoming:camera.Profile[]):NativeProfile[]{
   return incoming.map((p:camera.Profile):NativeProfile=>({format:Number(p.format),width:p.size.width,height:p.size.height}));
 }
-function lensLabel(d:camera.CameraDevice):string{
+function cameraApi(required:number):boolean{
+  try{
+    const api=deviceInfo.sdkApiVersion;
+    if(api>=26){
+      return supportsPublicCameraApi(api,required,(v:number):boolean=>deviceInfo.apiAvailable(v));
+    }
+    return supportsPublicCameraApi(api,required);
+  }catch(_error){return false;} // optional discovery must not stop ordinary capture
+}
+function lensLabel(d:camera.CameraDevice,extended:boolean):string{
   let label=d.cameraPosition===camera.CameraPosition.CAMERA_POSITION_FRONT?'前摄':
     d.cameraPosition===camera.CameraPosition.CAMERA_POSITION_FOLD_INNER?'内屏相机':
     d.cameraType===camera.CameraType.CAMERA_TYPE_ULTRA_WIDE?'超广角':
     d.cameraType===camera.CameraType.CAMERA_TYPE_WIDE_ANGLE?'广角':
     d.cameraType===camera.CameraType.CAMERA_TYPE_TELEPHOTO?'长焦':'后置相机';
-  if(d.isLogicalCamera===true){label+=' · 系统组合';}
-  const focal=d.lensEquivalentFocalLength;
-  if(focal&&focal.length>0){
-    const valid=focal.filter((n:number)=>Number.isFinite(n)&&n>0);
-    if(valid.length>0){label+=' · '+valid.join('/')+'mm';}
+  if(extended){
+    try{
+      // The direct shared-API version guard also makes the supported
+      // property availability visible to the ArkTS compatibility checker.
+      if(deviceInfo.sdkApiVersion>=24){
+        if(d.isLogicalCamera===true){label+=' · 系统组合';}
+        const focal=d.lensEquivalentFocalLength;
+        if(focal&&focal.length>0){
+          const valid=focal.filter((n:number)=>Number.isFinite(n)&&n>0);
+          if(valid.length>0){label+=' · '+valid.join('/')+'mm';}
+        }
+      }
+    }catch(_error){} // optional metadata cannot remove an otherwise usable lens
   }
   return label;
 }
@@ -87,9 +104,11 @@ export class NativeCamera {
   discover():NativeLens[]{
     const manager=camera.getCameraManager(this.context);
     const devices=manager.getSupportedCameras();
+    const extendedOutput=cameraApi(23);
+    const extendedRaw=cameraApi(24);
     // Only actual devices available through the public manager API. A
     // constituent of a logical camera is not itself necessarily openable.
-    try{
+    if(extendedOutput){try{
       const types=[camera.CameraType.CAMERA_TYPE_DEFAULT,camera.CameraType.CAMERA_TYPE_WIDE_ANGLE,
         camera.CameraType.CAMERA_TYPE_ULTRA_WIDE,camera.CameraType.CAMERA_TYPE_TELEPHOTO,camera.CameraType.CAMERA_TYPE_TRUE_DEPTH];
       for(const position of [camera.CameraPosition.CAMERA_POSITION_BACK,camera.CameraPosition.CAMERA_POSITION_FRONT,
@@ -97,7 +116,7 @@ export class NativeCamera {
         const found=manager.getCameraDevices(position,types,camera.ConnectionType.CAMERA_CONNECTION_BUILT_IN);
         for(const d of found){devices.push(d);}
       }
-    }catch(_e){} // older providers may publish only getSupportedCameras
+    }catch(_e){}} // older providers may publish only getSupportedCameras
     const seen=new Set<string>(),result:NativeLens[]=[];
     for(const d of devices){
       if(d.connectionType!==camera.ConnectionType.CAMERA_CONNECTION_BUILT_IN||seen.has(d.cameraId)){continue;}
@@ -105,12 +124,14 @@ export class NativeCamera {
       try{
         if(!manager.getSupportedSceneModes(d).includes(camera.SceneMode.NORMAL_PHOTO)){continue;}
         let capability:camera.CameraOutputCapability;
-        try{capability=manager.getSupportedFullOutputCapability(d,camera.SceneMode.NORMAL_PHOTO);}
-        catch(_e){capability=manager.getSupportedOutputCapability(d,camera.SceneMode.NORMAL_PHOTO);}
+        if(extendedOutput){
+          try{capability=manager.getSupportedFullOutputCapability(d,camera.SceneMode.NORMAL_PHOTO);}
+          catch(_e){capability=manager.getSupportedOutputCapability(d,camera.SceneMode.NORMAL_PHOTO);}
+        }else{capability=manager.getSupportedOutputCapability(d,camera.SceneMode.NORMAL_PHOTO);}
         const list=profiles(capability.photoProfiles);
-        const hasJPEG=selectPhotoProfile(list,JPEG_FORMAT,true)>=0,hasDNG=selectPhotoProfile(list,DNG_FORMAT,true)>=0;
+        const hasJPEG=selectPhotoProfile(list,JPEG_FORMAT,true)>=0,hasDNG=extendedRaw&&selectPhotoProfile(list,DNG_FORMAT,true)>=0;
         if((hasJPEG||hasDNG)&&capability.previewProfiles.length>0){
-          result.push({label:lensLabel(d),device:d,preview:capability.previewProfiles,photos:capability.photoProfiles,
+          result.push({label:lensLabel(d,extendedRaw),device:d,preview:capability.previewProfiles,photos:capability.photoProfiles,
             hasJPEG:hasJPEG,hasDNG:hasDNG});
         }
       }catch(_e){}
@@ -132,6 +153,9 @@ export class NativeCamera {
       surfaceID:string):Promise<NativeConfiguration>{
     await previous;await this.releaseCurrent();
     if(epoch!==this.generation){throw new Error('相机窗口已关闭');}
+    if(format===DNG_FORMAT&&!cameraApi(24)){
+      throw new Error('当前系统未开放 CameraKit DNG 拍摄；可以保留普通 JPEG 或导入真实 RAW。');
+    }
     const plan=nativeCapturePlan(profiles(lens.photos),profiles(lens.preview),format,full);
     if(plan.photoIndex<0||plan.previewIndex<0||surfaceID.length===0){throw new Error('没有可用的真实拍照/预览输出组合');}
     const photo=lens.photos[plan.photoIndex],preview=lens.preview[plan.previewIndex];

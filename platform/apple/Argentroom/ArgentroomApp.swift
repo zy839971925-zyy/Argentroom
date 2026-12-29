@@ -2,6 +2,7 @@
 import SwiftUI
 import Combine
 import PhotosUI
+import Photos
 import UIKit
 import UniformTypeIdentifiers
 
@@ -38,6 +39,7 @@ struct StudioView:View {
     @State private var showProjects=false
     @State private var showSourceStatus=false
     @State private var stockNotes:FilmStock?
+    @State private var viewingInput=false
     @State private var comparing=false
     @State private var splitComparing=false
     @State private var splitFraction=0.5
@@ -75,9 +77,11 @@ struct StudioView:View {
                     StudioLibraryHome(studio:studio,photo:$photo,openFiles:beginFiles,
                         openCamera:beginCamera,openProject:openLibraryProject,openOriginal:openLibraryOriginal,
                         resume:{surface = .darkroom},sample:{replaceIfNeeded{studio.openSample();surface = .darkroom}},
-                        manage:{showProjects=true},query:$libraryQuery,section:$librarySection,returnAnchor:$libraryReturnAnchor)
+                        query:$libraryQuery,section:$librarySection,returnAnchor:$libraryReturnAnchor)
                 } else if surface == .viewer {
-                    photoViewer
+                    StudioInspection(studio:studio,input:$viewingInput,showInfo:{showSourceStatus=true},
+                        export:{showExportOptions=true},save:{showProjects=true},
+                        edit:{resetComparison();surface = .darkroom})
                 } else {
                     GeometryReader{geo in
                 // An iPad keyboard must not force a landscape workspace into the phone dock.
@@ -127,6 +131,7 @@ struct StudioView:View {
                                             ScrollView{VStack(alignment:.leading,spacing:13){
                                                 if mobilePanel==0{filmShelf()}else{exportPanel}
                                             }.padding(12)}.scrollDismissesKeyboard(.interactively)
+                                             .accessibilityIdentifier(mobilePanel==0 ? "compact-film-shelf-scroll":"compact-export-scroll")
                                              .background(.thinMaterial,in:RoundedRectangle(cornerRadius:13))
                                         }
                                     }.frame(width:fullInspector || filmSearchActive ? nil:CGFloat(phone.inspectorWidth))
@@ -149,6 +154,7 @@ struct StudioView:View {
                                             if mobilePanel==0 {filmShelf()}else{exportPanel}
                                         }.padding(12)
                                     }.scrollDismissesKeyboard(.interactively)
+                                     .accessibilityIdentifier(mobilePanel==0 ? "compact-film-shelf-scroll":"compact-export-scroll")
                                      .frame(maxHeight:filmSearchActive ? .infinity : min(max(116,geo.size.height*0.29),dynamicType.isAccessibilitySize ? 310:255))
                                      .background(.thinMaterial,in:RoundedRectangle(cornerRadius:13))
                                 }
@@ -195,9 +201,11 @@ struct StudioView:View {
                                 .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
                         }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("暗房库更多操作")
                     } else {
-                        Button{searchingFilm=false;showFilmChooser=true}label:{Image(systemName:"film")}
-                            .accessibilityLabel("选择胶片").accessibilityIdentifier("open-material-chooser")
-                            .disabled(studio.exporting || studio.projectBusy)
+                        if surface == .darkroom {
+                            Button{searchingFilm=false;showFilmChooser=true}label:{Image(systemName:"film")}
+                                .accessibilityLabel("选择胶片").accessibilityIdentifier("open-material-chooser")
+                                .disabled(studio.exporting || studio.projectBusy)
+                        }
                         Button{showProjects=true}label:{Image(systemName:"rectangle.stack")}
                             .accessibilityLabel("暗房工程").accessibilityIdentifier("open-studio-projects")
                             .disabled(studio.exporting || studio.projectBusy)
@@ -239,14 +247,14 @@ struct StudioView:View {
                     // Begin the scope inside the UIKit delegate. The picker
                     // makes a provider copy, and the darkroom verifies its
                     // own independent source snapshot before processing.
-                    request=UUID();resetComparison();studio.openFile(url)
+                    request=UUID();resetComparison();viewingInput=true;studio.openFile(url)
                     surface = .viewer;importing=false
                 },onCancel:{importing=false})
                     .ignoresSafeArea()
             }
             .onOpenURL{url in
                 if !studio.exporting{
-                    replaceIfNeeded{request=UUID();resetComparison();studio.openFile(url);surface = .viewer}
+                    replaceIfNeeded{request=UUID();resetComparison();viewingInput=true;studio.openFile(url);surface = .viewer}
                 }
             }
             .sheet(isPresented:$showCameraPreset){
@@ -278,12 +286,22 @@ struct StudioView:View {
                     resetComparison();surface = .darkroom
                 }).presentationDetents([.large]).presentationDragIndicator(.visible)
             }
-            .onChange(of:surface){_,_ in request=UUID()}
+            .onChange(of:surface){_,destination in
+                request=UUID()
+                if destination != .viewer{viewingInput=false}
+            }
             .onChange(of:showProjects){_,visible in if visible{request=UUID()}}
             .onChange(of:studio.activeProject){_,project in
-                if let project{maxPixels=project.pixelCeiling}
+                if let project{maxPixels=project.pixelCeiling;viewingInput=false}
             }
-            .onChange(of:studio.photoIdentity){_,_ in maxPixels=studio.activeProject?.pixelCeiling ?? 12_000_000}
+            .onChange(of:studio.photoIdentity){_,_ in
+                maxPixels=studio.activeProject?.pixelCeiling ?? 12_000_000
+                // A different photograph must not inherit a hidden viewport,
+                // filtered catalog or an export panel from the last session.
+                resetComparison();findFilm="";searchingFilm=false
+                expandedDevelopPanel=false;mobilePanel=0;mobileDevelopGroup = .basic
+                inspectorVisible=true
+            }
             .onChange(of:photo){_,item in
                 guard let item else{return}
                 photo=nil
@@ -316,88 +334,41 @@ struct StudioView:View {
     private func openSelectedPhoto(_ item:PhotosPickerItem){
         let token=UUID();request=token
         let source=studio.photoIdentity,base=studio.recipe,origin=surface
-        if item.supportedContentTypes.contains(where:{$0.conforms(to:.rawImage)}) {
-            if let id=item.itemIdentifier{resetComparison();studio.openPhotoRaw(id);surface = .viewer}
-            else{studio.error="此相册资源包含 RAW，请从“文件”选择原始 RAW 文件以保留传感器数据。"}
-            return
+        let identifier=item.itemIdentifier
+        let advertisedRaw=item.supportedContentTypes.contains(where:{$0.conforms(to:.rawImage)})
+        func current()->Bool{
+            request==token && studio.photoIdentity==source && studio.recipe==base &&
+            surface==origin && !studio.projectBusy && !studio.exporting && !showProjects
         }
         Task{
-            do {if let data=try await item.loadTransferable(type:Data.self),request==token,
-                   studio.photoIdentity==source,studio.recipe==base,surface==origin,
-                   !studio.projectBusy,!studio.exporting,!showProjects {
-                resetComparison();studio.open(data);surface = .viewer
-            }}catch{if request==token{studio.error=error.localizedDescription}}
-        }
-    }
-    private var photoViewer:some View{
-        VStack(spacing:12){
-            ZStack{
-                Color.black
-                if let image=(comparing ? studio.original:studio.developed ?? studio.original){
-                    PhotoViewport(image:image,identity:studio.photoIdentity,
-                        accessibilityTitle:comparing || studio.developed == nil ? (studio.isRaw ? "实际线性 RAW 参考":"输入照片"):
-                            (studio.hasCurrentDevelopedPreview ? "实际光谱显影预览":"上一版显影，当前参数尚未渲染"),
-                        holdReference:comparing ? nil:studio.original)
-                        .clipped()
-                }else if studio.busy{
-                    VStack(spacing:10){ProgressView();Text(studio.status).font(.footnote).multilineTextAlignment(.center)}
-                        .padding()
-                }else{
-                    ContentUnavailableView("照片不可用",systemImage:"photo",description:Text("返回暗房库或重新选择原片。"))
-                }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            if studio.projectBusy {
-                Label(studio.status,systemImage:"hourglass").font(.footnote).foregroundStyle(.secondary)
-                    .padding(.horizontal,12).accessibilityLabel("正在读取新原片；现有照片尚未替换")
-            }else if studio.hasPhoto && !studio.hasCurrentDevelopedPreview && !studio.busy{
-                HStack{
-                    Text("当前参数尚未完成显影").font(.footnote).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("重新显影"){studio.schedulePreview()}.buttonStyle(.bordered)
-                }.padding(.horizontal,14)
+            // Query only the selected identifier with pre-existing permission.
+            // Do not turn a normal system picker interaction into a library
+            // access prompt. A known RAW never goes through its JPEG preview.
+            var knownRaw:Bool?
+            if !advertisedRaw,let identifier{
+                knownRaw=await Task.detached(priority:.userInitiated){
+                    PhotoLibraryRaw.authorizedOriginalExists(identifier)
+                }.value
             }
-            HStack(alignment:.center,spacing:8){
-                Button{showSourceStatus=true}label:{
-                    Label(studio.isRaw ? "RAW 原片":"照片",systemImage:"info.circle").font(.subheadline)
-                }.accessibilityLabel("显影与原片信息").buttonStyle(.bordered)
-                if studio.hasPhoto{
-                    Button{comparing.toggle()}label:{
-                        Label(comparing ? "线性参考":"显影",systemImage:comparing ? "photo":"circle.lefthalf.filled")
-                            .font(.subheadline).lineLimit(1)
-                    }.buttonStyle(.bordered).accessibilityLabel("切换显影与输入参考")
-                }
-                Spacer(minLength:2)
-                if studio.busy && !studio.exportCommitting{
-                    Button{studio.cancel()}label:{Image(systemName:"xmark.circle").frame(minWidth:44,minHeight:44)}
-                        .accessibilityLabel("取消显影")
-                }else{
-                    Text(studio.dimensions).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
-                }
-            }.padding(.horizontal,14)
-            if !studio.sourceReceipt.isEmpty {
-                Text(studio.sourceReceipt).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                    .lineLimit(2).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,14)
-                    .accessibilityLabel("原始文件校验 "+studio.sourceReceipt)
+            guard current() else{return}
+            switch PhotoLibraryRaw.route(advertisedRaw:advertisedRaw,
+                hasIdentifier:identifier != nil,authorizedRaw:knownRaw){
+            case .originalRaw(let requestAccess):
+                guard let identifier else{return}
+                resetComparison();viewingInput=true;studio.openPhotoRaw(identifier,requestAccess:requestAccess);surface = .viewer
+            case .requireFiles:
+                studio.error="此相册资源包含 RAW，请从“文件”选择原始 RAW 文件以保留传感器数据。"
+            case .pickerCurrent:
+                do{
+                    let data=try await item.loadTransferable(type:Data.self)
+                    guard current() else{return}
+                    guard let data,!data.isEmpty else{
+                        studio.error="相册未能交付这张照片，请重试或从“文件”导入。"
+                        return
+                    }
+                    resetComparison();viewingInput=true;studio.open(data);surface = .viewer
+                }catch{if current(){studio.error=error.localizedDescription}}
             }
-        }.safeAreaInset(edge:.bottom){
-            HStack(spacing:10){
-                Button{showExportOptions=true}label:{
-                    Image(systemName:"square.and.arrow.up").font(.title3).frame(width:52,height:48)
-                }.buttonStyle(.plain).background(.ultraThinMaterial,in:Capsule())
-                    .accessibilityLabel("导出照片").disabled(!studio.canExport)
-                Spacer(minLength:3)
-                Button{showProjects=true}label:{Image(systemName:studio.activeProject == nil ? "archivebox":"archivebox.fill").font(.title3).frame(width:48,height:48)}
-                    .buttonStyle(.plain).background(.ultraThinMaterial,in:Capsule())
-                    .accessibilityLabel(studio.activeProject == nil ? "保存为暗房工程":"管理已保存工程")
-                    .disabled(!studio.canSaveProject)
-                Button{resetComparison();surface = .darkroom}label:{
-                    ViewThatFits(in:.horizontal){
-                        Label("进入显影",systemImage:"slider.horizontal.3").font(.headline).fixedSize(horizontal:true,vertical:false)
-                        Image(systemName:"slider.horizontal.3").font(.title3)
-                    }.frame(minWidth:48,minHeight:48)
-                }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-                    .accessibilityLabel("进入显影").accessibilityIdentifier("viewer-edit").disabled(!studio.hasPhoto || studio.exporting || studio.projectBusy)
-            }.padding(.horizontal,16).padding(.bottom,4).background(.ultraThinMaterial)
         }
     }
     private func handle(_ label: String, identifier:String,value: Binding<Double>, bounds: StudioPanelWidth,
@@ -481,7 +452,7 @@ struct StudioView:View {
                             .keyboardShortcut("b",modifiers:.command)
                     }label:{
                         let symbol=splitComparing ? "rectangle.split.2x1":(comparing ? "photo":"circle.lefthalf.filled")
-                        if shortLandscape{Image(systemName:symbol).frame(minWidth:30,minHeight:34)}
+                        if shortLandscape{Image(systemName:symbol).frame(minWidth:32,minHeight:34)}
                         else{Label(splitComparing ? "对照":(comparing ? (studio.isRaw ? "线性参考":"原片"):"显影"),
                               systemImage:symbol).font(.caption.weight(.medium))}
                     }.buttonStyle(.bordered)
@@ -508,7 +479,7 @@ struct StudioView:View {
                                 Text("让光成为记忆").font(.title2.weight(.medium))
                                 Text("选择一张照片，沿底片与印相的路径显影。").font(.footnote).foregroundStyle(.secondary)
                                     .multilineTextAlignment(.center)
-                                PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current){
+                                PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current,photoLibrary:.shared()){
                                     Label("从相册开始",systemImage:"photo.on.rectangle")
                                 }.buttonStyle(.borderedProminent)
                                 Button("从文件导入 RAW"){beginFiles()}.buttonStyle(.bordered)
@@ -530,14 +501,27 @@ struct StudioView:View {
                 }.padding(.horizontal,8)
             }
             if !shortLandscape{
-                sourceStatusDetails().padding(.horizontal,7).padding(.vertical,4).frame(maxWidth:.infinity,alignment:.leading)
+                if dynamicType.isAccessibilitySize {
+                    // The full receipt is still available with the info button.
+                    HStack {
+                        Text(studio.status).font(.caption).lineLimit(1)
+                        if studio.busy && !studio.exportCommitting && !studio.projectBusy {
+                            Button("取消"){studio.cancel()}.frame(minHeight:44)
+                        }else if !studio.busy && studio.hasPhoto && !studio.hasCurrentDevelopedPreview {
+                            Button{studio.schedulePreview()}label:{Image(systemName:"arrow.clockwise").frame(width:44,height:44)}
+                                .accessibilityLabel("重新显影")
+                        }
+                    }
+                }else{
+                    sourceStatusDetails().padding(.horizontal,7).padding(.vertical,4).frame(maxWidth:.infinity,alignment:.leading)
+                }
             }
         }.padding(4)
     }
     private func sourceStatusDetails(expanded:Bool=false)->some View{
         VStack(alignment:.leading,spacing:5){
             HStack{
-                Circle().fill(studio.busy ? accent:.green).frame(width:6,height:6).accessibilityHidden(true)
+                Circle().fill(studio.busy ? accent:(studio.hasCurrentDevelopedPreview ? Color.green:Color.secondary)).frame(width:6,height:6).accessibilityHidden(true)
                 Text(studio.status).font(.caption.monospacedDigit()).lineLimit(expanded ? nil:3)
                 Spacer()
                 if studio.busy{ProgressView().controlSize(.small);if !studio.exportCommitting{Button("取消"){studio.cancel()}.font(.caption)}}
@@ -554,14 +538,15 @@ struct StudioView:View {
         VStack(alignment:.leading,spacing:10){
             filmHeading
             filmSearchField
-            if searchingFilm{
-                // All compact workspaces use the full-width vertical
-                // results while searching, without replacing the field.
-                // The keyboard remains open and no result is half off-screen.
+            if searchingFilm || !findFilm.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                // A filtered catalog remains a vertical result list even
+                // after choosing a film dismisses the keyboard. Returning
+                // to the centered horizontal rail could clip neighboring
+                // results outside the window (including their AX targets).
                 Text("搜索结果").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     .accessibilityIdentifier("wide-film-search-results")
                 LazyVStack(spacing:8){
-                    ForEach(stocks){stock in stockCard(stock,vertical:false)}
+                    ForEach(stocks){stock in compactFilmResult(stock)}
                 }
             }else{
                 ScrollViewReader{proxy in
@@ -581,6 +566,32 @@ struct StudioView:View {
                 }
             }
         }
+    }
+    private func compactFilmResult(_ stock:FilmStock)->some View{
+        let selected=studio.recipe.film==stock.id
+        return HStack(spacing:4){
+            Button{searchingFilm=false;studio.selectFilm(stock)}label:{
+                HStack(spacing:9){
+                    if !dynamicType.isAccessibilitySize,let image=StockArtwork.image(stock.id){
+                        Image(uiImage:image).resizable().scaledToFit().frame(width:64,height:39)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment:.leading,spacing:3){
+                        Text(stock.name).font(.subheadline.weight(.semibold))
+                            .lineLimit(dynamicType.isAccessibilitySize ? nil:2)
+                        Text(stock.iso.map{"ISO \($0)"} ?? stock.group).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:4)
+                    if selected{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent).accessibilityHidden(true)}
+                }.padding(.leading,10).frame(maxWidth:.infinity,minHeight:50,alignment:.leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(DarkroomPressStyle()).accessibilityLabel(stock.name)
+                .accessibilityAddTraits(selected ? .isSelected:[]).accessibilityIdentifier("film."+stock.id)
+                .disabled(studio.exporting || studio.projectBusy)
+            stockNoteAction(stock)
+        }.padding(.vertical,3)
+            .background(selected ? accent.opacity(0.17):Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+            .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected ? accent.opacity(0.8):.clear,lineWidth:1).allowsHitTesting(false))
     }
     private var filmSearchField:some View{
         HStack(spacing:8){

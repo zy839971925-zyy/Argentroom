@@ -40,7 +40,7 @@ targets:
             LSItemContentTypes: [com.argentroom.project]
         UILaunchScreen:
           UIColorName: LaunchBackground
-        NSPhotoLibraryUsageDescription: "仅在你选择 RAW+JPEG 相片时，读取所选相片的原始 RAW 资源；普通照片使用系统选择器。"
+        NSPhotoLibraryUsageDescription: "仅在你选择 RAW 或 RAW+JPEG 照片时请求读取所选原片。普通照片通过系统选择器导入。"
         NSPhotoLibraryAddUsageDescription: "仅将你主动导出的照片保存到系统相册。"
         NSCameraUsageDescription: "使用原生相机拍摄照片并在设备端显影。"
         UISupportedInterfaceOrientations:

@@ -12,6 +12,7 @@
 #include "runtime/stages/crop_resize.h"
 #if defined(AR_ENABLE_RAW)
 #include "raw_decoder.h"
+#include "RawReferenceByte.h"
 #endif
 #include <algorithm>
 #include <atomic>
@@ -75,7 +76,6 @@ struct ImageGuard {
     spk_image image{};
     ~ImageGuard(){spk_image_free(&image);}
 };
-uint8_t display_byte(float v) {return ar_display::byte(v);}
 }
 namespace {
 static_assert(AR_TONE_POINTS==SPK_TONE_MAX_PTS);
@@ -794,12 +794,14 @@ int32_t ar_linear_raw_reference_crop(const ARLinearRaw* raw,const AROptions* cro
         return fail(SPK_ERR_BAD_ARGS,"invalid reference crop");
     const size_t n=static_cast<size_t>(w)*h;
     if(n>max_pixels)return fail(SPK_ERR_OOM,"reference exceeds buffer limit");
+    if(cancelled(cancel))return fail(SPK_ERR_CANCELLED,"reference cancelled");
     std::unique_ptr<uint8_t,decltype(&std::free)> rgba(static_cast<uint8_t*>(std::malloc(n*4)),&std::free);
     if(!rgba)return fail(SPK_ERR_OOM,"reference allocation failed");
     // Same D50 ProPhoto primaries and viewing-white transform as the existing
     // engine digital-intermediate route; simple SDR display encoding, no film.
     constexpr double prophoto_to_xyz[9]={0x1.986c226809d49p-1,0x1.14e3bcd35a857p-3,0x1.0068db8bac70fp-5,0x1.26e978d4fdf3bp-2,0x1.6c7e28240b780p-1,0x1.a36e2eb1c4333p-14,-0x1.529d8bce9dd8dp-60,-0x1.7d26869097f3bp-61,0x1.a6594af4f0d84p-1};
     const auto& m=spk::kXYZ_to_RGB[SPK_CS_SRGB];
+    static const ar_reference::ByteEncoder encode;
     for(int y=0;y<h;++y)for(int x=0;x<w;++x){
         const size_t i=static_cast<size_t>(y)*w+x;
         const size_t upright=static_cast<size_t>(y+oy)*ow+x+ox;
@@ -809,10 +811,11 @@ int32_t ar_linear_raw_reference_crop(const ARLinearRaw* raw,const AROptions* cro
         for(int j=0;j<3;++j)for(int c=0;c<3;++c)xyz[j]+=prophoto_to_xyz[j*3+c]*raw->rgb[src*3+c];
         for(int j=0;j<3;++j){
             double v=0;for(int c=0;c<3;++c)v+=m[j*3+c]*xyz[c];
-            rgba.get()[i*4+j]=display_byte(spk::srgb_cctf_encode(static_cast<float>(std::max(0.,v))));
+            rgba.get()[i*4+j]=encode(static_cast<float>(std::max(0.,v)));
         }
         rgba.get()[i*4+3]=255;
     }
+    if(cancelled(cancel))return fail(SPK_ERR_CANCELLED,"reference cancelled");
     *output=ARImage{rgba.release(),w,h,n*4};last_error.clear();return SPK_OK;
 #else
     (void)raw;(void)crop;(void)cancel;return fail(SPK_ERR_INTERNAL,"native RAW support is not compiled in this build");

@@ -73,3 +73,32 @@ struct StudioContactLayout:Equatable {
         return StudioContactLayout(focused:focused,split:split,columns:columns,proofHeight:proofHeight)
     }
 }
+
+/// Measured after the navigation bar and safe area. Landscape phones use
+/// the same in-place canvas as tablets, with a narrower scrolling inspector.
+struct StudioInspectionLayout:Equatable {
+    let side:Bool
+    let controlWidth:Double
+    let detailHeight:Double
+    static func resolve(width:Double,height:Double,accessibility:Bool)->Self {
+        let w=max(1,width),h=max(1,height)
+        let side=w>=540 && (w>h*1.12 || w>=900)
+        let rail=min(accessibility ? 340:290,max(220,w*(accessibility ? 0.44:0.36)))
+        return Self(side:side,controlWidth:side ? rail:w,
+                    detailHeight:side ? h:min(h*0.40,accessibility ? 212:148))
+    }
+}
+
+/// A "2×" command always means two times fit, never native sensor pixels.
+struct StudioZoomAnchor:Equatable {
+    let x:Double
+    let y:Double
+    static func resolve(viewport:CGSize,content:CGSize,offset:CGPoint)->Self{
+        func coordinate(_ edge:CGFloat,_ total:CGFloat,_ origin:CGFloat)->Double{
+            guard total>edge,edge>0,origin.isFinite else{return 0.5}
+            return min(1,max(0,Double((origin+edge/2)/total)))
+        }
+        return Self(x:coordinate(viewport.width,content.width,offset.x),
+                    y:coordinate(viewport.height,content.height,offset.y))
+    }
+}

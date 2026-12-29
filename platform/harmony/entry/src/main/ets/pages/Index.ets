@@ -6,7 +6,8 @@ import { filmCover } from '../model/FilmCovers';
 import native from 'libentry.so';
 import { Recipe, RenderResult, DisplayHistogram, NativeToneCurve } from 'libentry.so';
 import { NativeCameraPage } from './NativeCameraPage';
-import { StudioViewport, studioViewport } from '../model/StudioViewportPolicy';
+import { opensOnInput, referenceIdentity } from '../model/StudioJourney';
+import { StudioViewport, studioViewport, LibraryViewport, libraryViewport } from '../model/StudioViewportPolicy';
 import { ProofStock, proofDefaults, proofVariant, selectedPaper, selectedRoute } from '../model/ContactProofPolicy';
 import { CameraDevelopIntent, CameraFramePreset, defaultCameraDevelop, validCameraDevelop, snapshotCameraDevelop, cameraDevelopExposure, standardDevelopRecipe, cameraDevelopRecipe } from '../model/CameraDevelopPreset';
 
@@ -53,6 +54,7 @@ struct Index {
   @State private holdingReference:boolean=false;
   @State private renderedRecipeKey:string="";
   @State private viewportWidth: number = 390;
+  @State private textScale:number=1;
   @State private viewportHeight: number = 800;
   @State private original: image.PixelMap | undefined = undefined;
   @State private developed: image.PixelMap | undefined = undefined;
@@ -148,6 +150,7 @@ struct Index {
   @State private libraryQuery:string='';
   @State private libraryFilter:number=0;
   private libraryReturnID:string="";
+  private libraryRequest:number=0;
   private libraryScroller:Scroller=new Scroller();
   @State private glass: boolean = false;
   private studio?: NativeStudio;
@@ -251,10 +254,14 @@ struct Index {
   private currentPreviewReady():boolean{
     return this.developed!==undefined && this.renderedRecipeKey===JSON.stringify(this.recipe());
   }
-  private referenceIdentity(r:Recipe):string{
-    const base=r.cropActive?'crop:'+r.cropCenterX+':'+r.cropCenterY+':'+r.cropSizeX+':'+r.cropSizeY+
-      ':'+r.rawWhiteBalance+':'+r.rawTemperature+':'+r.rawTint:'full';
-    return base+((r.manualRotation??0)!==0?':turn:'+r.manualRotation:'');
+  private enterDarkroom(panel:number):void{
+    if(!this.document||this.importing||this.exporting){return;}
+    this.comparing=false;this.holdingReference=false;
+    this.selectPanel(panel);this.surface=2;
+  }
+  private returnToViewer():void{
+    this.holdingReference=false;this.comparing=false;this.focusPanel=false;
+    this.stopFilmSearch();this.surface=1;
   }
   private async open(kind: number, savedID: string = '',nativeCapture?:Document): Promise<void> {
     if (!this.active || !this.ready || this.exporting || this.importing || this.contactVisible || this.contactClosing || !this.studio) { return; }
@@ -320,13 +327,15 @@ struct Index {
       if(kind!==4){this.nativeCaptureNote='';}
       this.original=stagedOriginal;stagedOriginal=undefined;
       this.developed=stagedOutput;stagedOutput=undefined;
-      this.comparing=false;this.holdingReference=false;this.isRaw=doc.raw;
+      this.comparing=opensOnInput(doc.retainedCapture,doc.localRecipe!==undefined||doc.portable!==undefined);
+      this.holdingReference=false;this.isRaw=doc.raw;this.focusPanel=false;this.stage=0;this.panel=0;
+      this.libraryReturnID=savedID;
       this.sourceName=doc.name+(doc.captureRecovered?
         (doc.captureRecoveryEvidence==='delivered-sha'?' · 中断恢复（交付原片 SHA 已核验）':
          doc.captureRecoveryEvidence==='picker-target'?' · 恢复拍摄目标（首次来源哈希缺失）':
          ' · 恢复后首次封存（旧拍摄未验证）'):(doc.retainedCapture?' · 已保全相机原片':''));
       this.applyNewRecipe(target);this.cap=doc.localPixelCeiling??12_000_000;
-      this.referenceKey=this.referenceIdentity(this.recipe());
+      this.referenceKey=referenceIdentity(this.recipe(),this.isRaw);
       const swapped=target.manualRotation===90||target.manualRotation===270;
       this.currentReferenceWidth=swapped?result.sourceHeight:result.sourceWidth;
       this.currentReferenceHeight=swapped?result.sourceWidth:result.sourceHeight;
@@ -355,10 +364,11 @@ struct Index {
   private async refreshLibrary():Promise<void>{
     const service=this.studio,lifetime=this.lifecycle;
     if(!this.active||!service){return;}
+    const request=++this.libraryRequest;
     try{
       const entries=await service.listCaptured();
-      if(this.active&&lifetime===this.lifecycle){this.captured=entries;}
-    }catch(e){if(this.active&&lifetime===this.lifecycle){this.status='暗房库读取失败：'+String(e);}}
+      if(this.active&&lifetime===this.lifecycle&&request===this.libraryRequest){this.captured=entries;}
+    }catch(e){if(this.active&&lifetime===this.lifecycle&&request===this.libraryRequest){this.status='暗房库读取失败：'+String(e);}}
   }
   private async showCameraOriginals(): Promise<void> {
     if(!this.active||!this.ready||this.exporting||this.importing){return;}
@@ -375,7 +385,7 @@ struct Index {
     if(this.hasUnsavedWork()){
       AlertDialog.show({title:'当前修改尚未存为工程',message:'更换照片会关闭当前工作。请先从工程面板保存，或明确放弃未保存调整。相机原片不会删除。',
         primaryButton:{value:'取消',action:()=>{}},
-        secondaryButton:{value:'继续',action:()=>{this.open(kind,id);}}});
+        secondaryButton:{value:'放弃修改并打开',action:()=>{this.open(kind,id);}}});
     }else{this.open(kind,id);}
   }
   private requestNativeCamera():void{
@@ -391,7 +401,8 @@ struct Index {
     return this.captured.filter((entry:CaptureEntry)=>{
       const project=entry.id.startsWith('native:')||entry.id.startsWith('project:');
       return (this.libraryFilter===0||(this.libraryFilter===1&&project)||(this.libraryFilter===2&&!project)) &&
-        (q.length===0||entry.name.toLowerCase().includes(q));
+        (q.length===0||entry.name.toLowerCase().includes(q)||
+          (entry.film!==undefined&&this.cameraPresetName(entry.film).toLowerCase().includes(q)));
     });
   }
   private async saveOriginal(): Promise<void> {
@@ -413,26 +424,32 @@ struct Index {
     // Capture the recipe at the explicit user action, rather than taking a
     // later live mutable slider value after an asynchronous file copy.
     const recipe=this.recipe();const cap=this.cap;
-    this.importing=true;this.projectSaveSource=doc;
+    const preview=this.currentPreviewReady()?this.developed:undefined;
+    let resume=false;
+    this.importing=true;this.projectSaveSource=doc;this.status='正在保存原片与显影配方';
     try{
-      const project=await service.saveLocalProject(doc,recipe,cap,copy);
+      const project=await service.saveLocalProject(doc,recipe,cap,copy,preview);
       if(this.active&&lifetime===this.lifecycle&&this.document===doc){
         this.document=project;
         // Original import path may be a temporary staging copy; the durable
         // project now owns independent original bytes. Release obsolete
         // native proxy and this temporary source only after commit.
-        const needsPreview=this.busy;
+        resume=this.busy;
         service.cancel();this.revision++;
         service.discard(doc);this.referenceKey='';
         this.sourceName=doc.name+' · 已保存暗房工程';
         this.status=copy?'新暗房版本已保存 · 共用原片':'暗房工程已校验保存 · 原片与配方';
-        if(needsPreview){this.schedule();}
+        if(project.localID){this.libraryReturnID='native:'+project.localID;}
+        if(this.surface===0){await this.refreshLibrary();}
       }
     }catch(e){
       if(this.active&&lifetime===this.lifecycle){this.status='工程保存未完成：'+String(e);}
     }finally{
       this.projectSaveSource=undefined;
-      if(this.active&&lifetime===this.lifecycle){this.importing=false;}
+      if(this.active&&lifetime===this.lifecycle){
+        this.importing=false;
+        if(resume){this.schedule();}
+      }
       else{service.discard(doc);}
     }
   }
@@ -625,16 +642,15 @@ struct Index {
     let output: image.PixelMap | undefined;
     let reference: image.PixelMap | undefined;
     try {
-      const baseRefKey=this.cropActive?'crop:'+this.cropCenterX+':'+this.cropCenterY+':'+this.cropSizeX+':'+this.cropSizeY+
-        ':'+this.rawWhiteBalance+':'+this.rawTemperature+':'+this.rawTint:'full';
-      const refKey=baseRefKey+(this.manualRotation!==0?':turn:'+this.manualRotation:'');
-      const needReference=this.original===undefined||this.referenceKey!==refKey;
       const target=this.recipe();
+      const refKey=referenceIdentity(target,doc.raw);
+      const needReference=this.original===undefined||this.referenceKey!==refKey;
       const r = await service.render(doc, this.pixels, true, 2_000_000, target, needReference);
       if (!this.active || token !== this.revision) { return; }
       output = await service.toPixel({ rgba: r.rgba, width: r.width, height: r.height });
       if (!this.active || token !== this.revision) { return; }
-      if (needReference && r.reference.byteLength > 0) {
+      if (needReference) {
+        if(r.reference.byteLength===0){throw new Error('缺少与当前构图匹配的输入参考');}
         reference = await service.toPixel({ rgba:r.reference,width:r.refWidth,height:r.refHeight,encoding:r.referenceEncoding });
       }
       if (!this.active || token !== this.revision) { return; }
@@ -701,6 +717,9 @@ struct Index {
   private viewport():StudioViewport {
     return studioViewport(this.viewportWidth,this.viewportHeight,this.filmSearching);
   }
+  private useThreeColumns():boolean{
+    return this.viewport().threeColumn&&this.textScale<1.5;
+  }
   private selectPanel(value:number):void {
     if(value!==0){this.stopFilmSearch();}
     this.panel=value;this.focusPanel=false;
@@ -709,7 +728,10 @@ struct Index {
   private DocumentDetails(){
     Scroll(){
       Column({space:12}){
-        Text('当前工程与相机收据').fontSize(23).fontWeight(FontWeight.Medium).fontColor('#F4F0EA')
+        Text('工程与原片').fontSize(23).fontWeight(FontWeight.Medium).fontColor('#F4F0EA')
+        Text(this.importing?this.status:(this.hasUnsavedWork()?'配方尚未保存':this.status))
+          .fontSize(14).fontColor(this.accent).width('100%')
+        if(!this.importing&&this.hasUnsavedWork()){Text(this.status).fontSize(13).fontColor('#D5CFC5')}
         if(this.sourceName.length>0){Text(this.sourceName).fontSize(14).fontColor('#F4F0EA').copyOption(CopyOptions.LocalDevice)}
         if(this.nativeCaptureNote.length>0){Text(this.nativeCaptureNote).fontSize(13).fontColor(this.accent)}
         if(this.receipt.length>0){Text(this.receipt).fontSize(13).fontColor('#D5CFC5').copyOption(CopyOptions.LocalDevice)}
@@ -745,7 +767,7 @@ struct Index {
       if(this.original || this.developed){
         Row({space:5}){
           Text(this.comparing||this.holdingReference||!this.developed?'输入参考':(this.currentPreviewReady()?'光谱显影':'上一版显影')).fontSize(12).fontColor('#AAA49B').layoutWeight(1)
-          Button(this.comparing?'显影':'原图').fontSize(12).height(44).backgroundColor(this.card).fontColor(this.accent)
+          Button(this.comparing?'查看显影':'查看原图').fontSize(12).height(44).backgroundColor(this.card).fontColor(this.accent)
             .onClick(()=>{this.comparing=!this.comparing;})
             .accessibilityText(this.comparing?'当前原片，切换显影照片':'当前显影，切换输入参考')
         }.width('100%')
@@ -783,7 +805,7 @@ struct Index {
             Button('重新显影').fontSize(12).height(44).backgroundColor('#35302B').onClick(()=>this.schedule());
           }
         }.width('100%')
-        if(!this.viewport().compactLandscape&&this.sourceName.length>0){
+        if(this.surface===2&&!this.viewport().compactLandscape&&this.sourceName.length>0){
           Text(this.sourceName).fontSize(11).fontColor('#BBB5AB').maxLines(1)
             .textOverflow({overflow:TextOverflow.Ellipsis})
         }
@@ -1521,7 +1543,7 @@ struct Index {
     if(this.surface===2){
       if(this.filmSearching){this.stopFilmSearch();return true;}
       if(this.focusPanel){this.focusPanel=false;return true;}
-      this.surface=1;this.comparing=false;this.stopFilmSearch();return true;
+      this.returnToViewer();return true;
     }
     if(this.surface===1){this.comparing=false;this.showCameraOriginals();return true;}
     return this.importing||this.exporting;
@@ -1648,12 +1670,15 @@ struct Index {
       }
     }.padding(18).width('100%').height('100%').backgroundColor(this.card)
   }
+  private activeDock(value:number):boolean{
+    return this.panel===value||(value===1&&this.panel===0&&this.useThreeColumns());
+  }
   @Builder
   private DockChoice(value:number,label:string,side:boolean){
     Button(label).layoutWeight(side?0:1).height(48)
       .width(side?52:'100%').fontSize(side?12:14)
-      .fontColor(this.panel===value?this.accent:'#F4F0EA').backgroundColor('#292620')
-      .accessibilityText(label+'面板'+(this.panel===value?'，已选择':''))
+      .fontColor(this.activeDock(value)?this.accent:'#F4F0EA').backgroundColor('#292620')
+      .accessibilityText(label+'面板'+(this.activeDock(value)?'，已选择':''))
       .onClick(()=>this.selectPanel(value))
   }
   @Builder
@@ -1666,98 +1691,151 @@ struct Index {
       }.padding(3).width(58)
     }.height('100%').width(58).scrollBar(BarState.Auto).backgroundColor(this.card).borderRadius(22)
   }
+  private libraryViewport():LibraryViewport{
+    return libraryViewport(this.viewportWidth,this.viewportHeight,this.textScale);
+  }
+  private libraryKind(entry:CaptureEntry):string{
+    if(entry.id.startsWith('native:')){return entry.raw?'RAW 工程':'照片工程';}
+    return entry.id.startsWith('project:')?'Android 工程':'相机原片';
+  }
   @Builder
-  private LibraryHome(){
-    Column({space:this.viewportHeight<520?5:14}){
-      Row({space:8}){
-        Column({space:4}){
-          Text('暗房库').fontSize(28).fontWeight(FontWeight.Bold).fontColor('#F4F0EA')
-          Text(String(this.captured.length)+' 原片与工程').fontSize(12).fontColor('#AAA49B')
-        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        if(this.viewportHeight<520){
-          Button('刷新').height(44).fontSize(12).backgroundColor(this.card)
-            .accessibilityText('刷新暗房库').onClick(()=>{this.refreshLibrary();})
-          if(this.document){
-            Button('继续').height(44).backgroundColor(this.card).enabled(!this.importing&&!this.exporting).onClick(()=>{this.surface=2;})
+  private LibraryControls(){
+    Scroll(){
+      Column({space:10}){
+        Row({space:8}){
+          Text('暗房库').fontSize(23).fontWeight(FontWeight.Bold).fontColor('#F4F0EA').layoutWeight(1)
+          Button('刷新').height(44).fontSize(13).backgroundColor('#35302B')
+            .accessibilityText('刷新暗房库').enabled(this.ready&&!this.importing)
+            .onClick(()=>{this.refreshLibrary();})
+        }.width('100%')
+        Row({space:6}){
+          Button('相册').height(48).fontSize(14).layoutWeight(1).backgroundColor('#35302B')
+            .accessibilityText('从系统相册选取照片').onClick(()=>this.requestOpen(0))
+          Button('文件').height(48).fontSize(14).layoutWeight(1).backgroundColor('#35302B')
+            .accessibilityText('从文件导入照片、RAW 或工程').onClick(()=>this.requestOpen(1))
+          if(!this.libraryViewport().largeType){
+            this.LibraryCamera()
           }
-          Button('拍摄').height(44).backgroundColor(this.accent).fontColor('#211A13')
-            .bindMenu([{value:'系统相机 · 默认',action:()=>this.requestOpen(2)},{value:'原生相机 · 实验',action:()=>this.requestNativeCamera()},{value:'拍摄显影预设',action:()=>this.openCameraPreset()}])
-            .enabled(this.ready&&!this.importing&&!this.exporting&&!this.nativeCameraClosing)
-        }else{
-          Button('刷新').height(44).fontSize(13).backgroundColor(this.card)
-            .accessibilityText('刷新暗房库').onClick(()=>{this.refreshLibrary();})
+        }.width('100%').enabled(this.ready&&!this.importing&&!this.exporting)
+        if(this.libraryViewport().largeType){
+          Row(){this.LibraryCamera()}.width('100%')
         }
-      }.width('100%')
-      if(this.document&&this.viewportHeight>=520){
-        Row({space:10}){
-          if(this.developed){
-            Image(this.developed).width(84).height(64).objectFit(ImageFit.Cover).borderRadius(8)
-          }else if(this.original){
-            Image(this.original).width(84).height(64).objectFit(ImageFit.Cover).borderRadius(8)
-          }
-          Column({space:4}){
-            Text('继续编辑').fontSize(17).fontWeight(FontWeight.Medium).fontColor('#F4F0EA')
-            Text(this.sourceName).fontSize(12).fontColor('#AAA49B').maxLines(2)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button('继续').height(44).backgroundColor('#35302B').enabled(!this.importing&&!this.exporting).onClick(()=>{this.surface=2;})
-        }.padding(10).backgroundColor(this.card).borderRadius(12).width('100%')
+        Text('文件支持 RAW、照片和 .argentroom 工程').fontSize(12).fontColor('#C6BFB5').width('100%')
+        if(this.document){
+          Row({space:8}){
+            if(this.developed&&!this.libraryViewport().largeType){
+              Image(this.developed).width(56).height(56).objectFit(ImageFit.Contain).borderRadius(6).accessibilityLevel('no')
+            }
+            Column({space:4}){
+              Text(this.hasUnsavedWork()?'修改未保存':'上次编辑').fontSize(14).fontColor(this.accent)
+              Text(this.sourceName).fontSize(12).fontColor('#F4F0EA').maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            Button('继续').height(46).fontSize(13).backgroundColor('#45382B')
+              .accessibilityText('继续编辑 '+this.sourceName).enabled(!this.importing&&!this.exporting)
+              .onClick(()=>this.enterDarkroom(this.panel))
+          }.padding(6).backgroundColor('#2A2622').borderRadius(12).width('100%')
+        }
+        Row({space:6}){
+          if(this.busy||this.importing){LoadingProgress().width(18).height(18).color(this.accent)}
+          Text(this.status).fontSize(12).fontColor('#C6BFB5').layoutWeight(1)
+        }.width('100%')
+      }.alignItems(HorizontalAlign.Start).padding(10).width('100%')
+    }.width('100%').backgroundColor(this.card).borderRadius(16).scrollBar(BarState.Auto)
+  }
+  @Builder
+  private LibraryCamera(){
+    Button('拍摄').height(48).fontSize(14).layoutWeight(1).backgroundColor(this.accent).fontColor('#211A13')
+      .accessibilityText('选择系统相机、原生相机或拍摄显影预设')
+      .bindMenu([{value:'系统相机 · 默认',action:()=>this.requestOpen(2)},{value:'原生相机 · 实验',action:()=>this.requestNativeCamera()},{value:'拍摄显影预设',action:()=>this.openCameraPreset()}])
+      .enabled(this.ready&&!this.importing&&!this.exporting&&!this.nativeCameraClosing&&!this.cameraPresetSaving)
+  }
+  @Builder
+  private LibraryCard(entry:CaptureEntry){
+    Column({space:6}){
+      Stack(){
+        if(entry.proofURI){
+          Image(entry.proofURI??'').width('100%').height('100%').objectFit(ImageFit.Contain).accessibilityLevel('no')
+        }else{
+          Column({space:6}){
+            Text(this.libraryKind(entry)).fontSize(14).fontColor(this.accent).fontWeight(FontWeight.Medium)
+            Text('打开时核验原片').fontSize(11).fontColor('#C6BFB5')
+          }.width('100%').justifyContent(FlexAlign.Center)
+        }
+      }.height(this.libraryViewport().side?148:116).width('100%').backgroundColor('#161513').borderRadius(8).clip(true)
+      Text(entry.name).fontSize(13).fontColor('#F4F0EA').maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis})
+      if(entry.film){
+        Text(this.cameraPresetName(entry.film??'')).fontSize(12).fontColor(this.accent).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
       }
-      Row({space:8}){
-        Button('相册').height(48).layoutWeight(1).backgroundColor(this.card).onClick(()=>this.requestOpen(0))
-        Button('文件 / RAW').height(48).layoutWeight(1).backgroundColor(this.card).onClick(()=>this.requestOpen(1))
-      }.width('100%').enabled(this.ready&&!this.importing&&!this.exporting)
-      Row({space:5}){
-        ForEach(['全部','工程','原片'],(label:string,index:number)=>{
-          Button(label).height(44).layoutWeight(1).fontSize(14)
-            .fontColor(this.libraryFilter===index?this.accent:'#F4F0EA').backgroundColor(this.libraryFilter===index?'#3B3022':this.card)
-            .accessibilityText(label+(this.libraryFilter===index?'，已选择':'')).onClick(()=>{this.libraryFilter=index;})
-        },(label:string)=>label)
-      }.width('100%')
+      Text(this.libraryKind(entry)+' · '+(entry.bytes/1048576).toFixed(1)+' MiB').fontSize(11).fontColor('#C6BFB5')
+    }.padding(8).alignItems(HorizontalAlign.Start).width('100%').backgroundColor(this.card).borderRadius(14)
+      .accessibilityGroup(true).accessibilityText('打开'+this.libraryKind(entry)+'，'+entry.name+(entry.film?'，'+this.cameraPresetName(entry.film??''):''))
+      .enabled(!this.importing&&!this.exporting).onClick(()=>this.requestOpen(3,entry.id))
+  }
+  @Builder
+  private LibraryRoll(){
+    Column({space:8}){
       if(this.captured.length>0){
-        Search({placeholder:'搜索原片或工程',value:this.libraryQuery}).height(44)
+        Search({placeholder:'搜索照片、工程或胶片',value:this.libraryQuery}).height(48)
           .onChange((value:string)=>{this.libraryQuery=value;}).backgroundColor(this.card)
+        if(this.viewportHeight>=350||this.libraryFilter!==0){
+          Row({space:5}){
+            ForEach(['全部','工程','原片'],(label:string,index:number)=>{
+              Button(label).height(44).layoutWeight(1).fontSize(14)
+                .fontColor(this.libraryFilter===index?this.accent:'#F4F0EA').backgroundColor(this.libraryFilter===index?'#3B3022':this.card)
+                .accessibilityText(label+(this.libraryFilter===index?'，已选择':'')).onClick(()=>{this.libraryFilter=index;})
+            },(label:string)=>label)
+          }.width('100%')
+        }
       }
       if(this.libraryEntries().length===0){
-        Column({space:12}){
-          Text(this.captured.length===0?'从第一张照片开始':'没有匹配的项目').fontSize(20).fontWeight(FontWeight.Medium).fontColor('#F4F0EA')
-          Text('独立保留原片与光谱显影配方。').fontSize(13).fontColor('#AAA49B')
-        }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
+        Scroll(){
+          Column({space:12}){
+            Text(this.captured.length===0?'从第一张照片开始':'没有匹配的项目').fontSize(20).fontWeight(FontWeight.Medium).fontColor('#F4F0EA')
+            Text(this.captured.length===0?'从文件或相册选片，查看原图后进入显影。保存工程即可在这里继续。':'试试其他文件名或胶片。')
+              .fontSize(14).fontColor('#C6BFB5').textAlign(TextAlign.Center)
+            if(this.captured.length>0){
+              Button('显示全部').height(44).fontColor(this.accent).backgroundColor(this.card)
+                .onClick(()=>{this.libraryQuery='';this.libraryFilter=0;})
+            }
+          }.padding(12).width('100%')
+        }.layoutWeight(1).width('100%')
       }else{
         Grid(this.libraryScroller){
           ForEach(this.libraryEntries(),(entry:CaptureEntry)=>{
-            GridItem(){
-              Column({space:6}){
-                Column({space:8}){
-                  Text(entry.id.startsWith('native:')||entry.id.startsWith('project:')?'工程':'RAW / 照片')
-                    .fontSize(15).fontColor(this.accent).fontWeight(FontWeight.Medium)
-                  Text('打开后验证原片').fontSize(10).fontColor('#AAA49B')
-                }.height(96).width('100%').justifyContent(FlexAlign.Center).backgroundColor('#282624').borderRadius(8)
-                Text(entry.name).fontSize(13).fontColor('#F4F0EA').maxLines(2)
-                Text((entry.bytes/1048576).toFixed(1)+' MB').fontSize(11).fontColor('#AAA49B')
-              }.padding(7).alignItems(HorizontalAlign.Start).width('100%').accessibilityText(entry.name)
-              .onClick(()=>{this.libraryReturnID=entry.id;this.requestOpen(3,entry.id);})
-            }
-          },(entry:CaptureEntry)=>entry.id)
-        }.columnsTemplate(this.viewportWidth>1000?'1fr 1fr 1fr 1fr 1fr':(this.viewportWidth>600?'1fr 1fr 1fr':'1fr 1fr')).columnsGap(10).rowsGap(10)
+            GridItem(){this.LibraryCard(entry)}
+          },(entry:CaptureEntry)=>entry.id+':'+entry.modified+':'+(entry.proofURI??''))
+        }.columnsTemplate(this.libraryViewport().columns).columnsGap(10).rowsGap(10)
           .layoutWeight(1).width('100%').scrollBar(BarState.Auto)
-          .onAppear(()=>{const index=this.libraryEntries().findIndex((entry:CaptureEntry)=>entry.id===this.libraryReturnID);if(index>=0){this.libraryScroller.scrollToIndex(index,false,ScrollAlign.CENTER);}})
+          .onAppear(()=>{
+            const index=this.libraryEntries().findIndex((entry:CaptureEntry)=>entry.id===this.libraryReturnID);
+            if(index>=0){this.libraryScroller.scrollToIndex(index,false,ScrollAlign.CENTER);}
+          })
       }
-      if(this.viewportHeight>=520){
-      Row({space:8}){
-        Text(this.status).fontSize(12).fontColor('#AAA49B').layoutWeight(1).maxLines(2)
-        Button('拍摄').height(52).fontSize(17).fontWeight(FontWeight.Medium).backgroundColor(this.accent).fontColor('#211A13')
-          .bindMenu([{value:'系统相机 · 默认',action:()=>this.requestOpen(2)},{value:'原生相机 · 实验',action:()=>this.requestNativeCamera()},{value:'拍摄显影预设',action:()=>this.openCameraPreset()}])
-          .enabled(this.ready&&!this.importing&&!this.exporting&&!this.nativeCameraClosing)
-      }.padding(8).width('100%').backgroundColor(this.card).borderRadius(14)
-      }
-    }.padding(4).width('100%').height('100%')
+    }.width('100%').height('100%')
+  }
+  @Builder
+  private LibraryHome(){
+    if(this.libraryViewport().side){
+      Row({space:12}){
+        Column(){this.LibraryControls()}.width(this.libraryViewport().railWidth).height('100%')
+        Column(){this.LibraryRoll()}.layoutWeight(1).height('100%')
+      }.width('100%').height('100%').padding(4).alignItems(VerticalAlign.Top)
+    }else{
+      Column({space:10}){
+        Column(){this.LibraryControls()}.width('100%').constraintSize({maxHeight:this.libraryViewport().controlsHeight})
+        Column(){this.LibraryRoll()}.layoutWeight(1).width('100%')
+      }.width('100%').height('100%').padding(4)
+    }
   }
   @Builder
   private ViewerHome(){
     Column({space:9}){
       Row({space:8}){
-        Button('返回').height(44).backgroundColor(this.card).onClick(()=>this.showCameraOriginals())
-        Text(this.sourceName).fontSize(16).fontColor('#F4F0EA').layoutWeight(1).maxLines(2)
+        Button('返回').height(44).backgroundColor(this.card).accessibilityText('返回暗房库').onClick(()=>this.showCameraOriginals())
+        Column({space:3}){
+          Text(this.sourceName).fontSize(15).fontColor('#F4F0EA').maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
+          Text((this.isRaw?'RAW':'照片')+' · '+(this.hasUnsavedWork()?'配方未保存':'已保存配方')).fontSize(12).fontColor(this.accent).maxLines(1)
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       }.width('100%')
       Column(){this.Canvas();}.layoutWeight(1).width('100%')
       Row({space:8}){
@@ -1765,10 +1843,10 @@ struct Index {
           .accessibilityText('保存工程与原片信息').onClick(()=>{this.showDocumentDetails=true;})
           .bindSheet($$this.showDocumentDetails,this.DocumentDetails(),{height:SheetSize.LARGE,showClose:true,backgroundColor:this.card})
         Blank()
-        Button('出片').height(48).backgroundColor(this.card).enabled(!this.importing&&!this.exporting).onClick(()=>{this.panel=2;this.surface=2;})
-        Button('进入显影').height(48).backgroundColor(this.accent).fontColor('#211A13')
+        Button('出片').height(48).backgroundColor(this.card).enabled(!this.importing&&!this.exporting).onClick(()=>this.enterDarkroom(2))
+        Button(this.textScale>=1.5||this.viewportWidth<370?'编辑':'进入显影').height(48).fontSize(14).accessibilityText('进入光谱暗房编辑').backgroundColor(this.accent).fontColor('#211A13')
           .enabled(this.document!==undefined&&!this.importing&&!this.exporting)
-          .onClick(()=>{this.surface=2;this.panel=0;})
+          .onClick(()=>this.enterDarkroom(0))
       }.padding(7).backgroundColor(this.card).borderRadius(14).width('100%')
     }.height('100%').width('100%')
   }
@@ -1796,7 +1874,7 @@ struct Index {
       }else{
       Row({ space: 9 }) {
         Button('返回').height(44).backgroundColor(this.card).accessibilityText('返回照片')
-          .onClick(()=>{this.surface=1;this.focusPanel=false;this.stopFilmSearch();})
+          .onClick(()=>this.returnToViewer())
         Text('光谱暗房').fontSize(17).fontWeight(FontWeight.Medium).fontColor('#F4F0EA').layoutWeight(1)
         Button('工程').height(44).fontSize(13).backgroundColor(this.card).onClick(()=>{this.showDocumentDetails=true;})
           .bindSheet($$this.showDocumentDetails,this.DocumentDetails(),{height:SheetSize.LARGE,showClose:true,backgroundColor:this.card})
@@ -1812,6 +1890,15 @@ struct Index {
             else{this.Inspector();}
           }.width(this.viewport().panelWidth).height('100%').enabled(!this.importing)
           this.SideDock()
+        }.layoutWeight(1).width('100%')
+      }else if(this.useThreeColumns()){
+        Row({space:12}){
+          Column(){this.Shelf(true)}.width(236).height('100%').enabled(!this.importing)
+          Column(){this.Canvas()}.layoutWeight(1).height('100%')
+          Column(){
+            if(this.panel===2){this.ExportPanel()}
+            else{this.Inspector()}
+          }.width(this.viewport().panelWidth).height('100%').enabled(!this.importing)
         }.layoutWeight(1).width('100%')
       }else if (this.viewport().wide) {
         Row({ space: 12 }) {
@@ -1843,7 +1930,7 @@ struct Index {
       // Normal windows keep the familiar floating row, short landscape uses side dock.
       if(!this.viewport().compactLandscape&&(!this.filmSearching||this.viewport().wide)){
         Row({space:6}){
-          this.DockChoice(0,'胶片',false)
+          if(!this.useThreeColumns()){this.DockChoice(0,'胶片',false)}
           this.DockChoice(1,'显影',false)
           this.DockChoice(2,'出片',false)
           if(!this.viewport().wide&&this.panel!==0){
@@ -1861,6 +1948,7 @@ struct Index {
       .bindSheet($$this.showStockInfo,this.StockNotes(),{height:SheetSize.LARGE,showClose:true,backgroundColor:this.card})
       .backgroundColor(this.canvasBackground).onAreaChange((_old: Area, next: Area) => {
         this.viewportWidth = Number(next.width); this.viewportHeight = Number(next.height);
+        this.textScale=this.getUIContext().fp2px(16)/this.getUIContext().vp2px(16);
       })
   }
 }

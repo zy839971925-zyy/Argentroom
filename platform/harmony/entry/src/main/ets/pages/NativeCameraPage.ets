@@ -179,10 +179,11 @@ export struct NativeCameraPage {
       Row({space:8}){
         Select(this.lenses.map((lens:NativeLens):SelectOption=>({value:lens.label})))
           .selected(this.selected).value(this.lenses[this.selected]?.label??'镜头')
+          .accessibilityText('选择可用镜头，当前'+(this.lenses[this.selected]?.label??'未连接'))
           .layoutWeight(1).height(48).fontColor('#F4F0EA').backgroundColor('#2F2924')
           .enabled(this.lenses.length>0&&!this.closing&&!this.configuring&&!this.shooting&&!this.zooming)
           .onSelect((index:number)=>{
-            if(index===this.selected){return;}
+            if(index===this.selected||index<0||index>=this.lenses.length){return;}
             this.selected=index;const lens=this.lenses[index];
             if(this.format===DNG_FORMAT&&!lens.hasDNG){this.format=JPEG_FORMAT;}
             if(this.format===JPEG_FORMAT&&!lens.hasJPEG){this.format=DNG_FORMAT;}
@@ -192,13 +193,18 @@ export struct NativeCameraPage {
       Row({space:8}){
         Button('JPEG').layoutWeight(1).height(48).fontColor(this.format===JPEG_FORMAT?'#211A13':'#F4F0EA')
           .backgroundColor(this.format===JPEG_FORMAT?this.accent:'#2F2924')
+          .accessibilityText(this.format===JPEG_FORMAT?'JPEG，已选择':'JPEG 拍摄')
           .enabled((this.lenses[this.selected]?.hasJPEG??false)&&!this.closing&&!this.configuring&&!this.shooting&&!this.zooming)
           .onClick(()=>{if(this.format!==JPEG_FORMAT){this.format=JPEG_FORMAT;this.configure();}})
-        Button('尝试 DNG').layoutWeight(1).height(48).fontColor(this.format===DNG_FORMAT?'#211A13':'#F4F0EA')
+        Button('DNG').layoutWeight(1).height(48).fontColor(this.format===DNG_FORMAT?'#211A13':'#F4F0EA')
           .backgroundColor(this.format===DNG_FORMAT?this.accent:'#2F2924')
+          .accessibilityText((this.lenses[this.selected]?.hasDNG??false)?(this.format===DNG_FORMAT?'DNG，已选择':'尝试 DNG 拍摄'):'该镜头未公开 DNG 输出')
           .enabled((this.lenses[this.selected]?.hasDNG??false)&&!this.closing&&!this.configuring&&!this.shooting&&!this.zooming)
           .onClick(()=>{if(this.format!==DNG_FORMAT){this.format=DNG_FORMAT;this.configure();}})
       }.width('100%')
+      if(this.lenses.length>0&&!this.lenses[this.selected]?.hasDNG){
+        Text('此镜头未提供 DNG 拍摄，可从文件导入 RAW。').fontSize(12).fontColor('#C9BCAF').width('100%')
+      }
       Row({space:8}){
         Button(this.full?'已选最高可用请求':'标准像素请求').fontSize(12).height(44)
           .fontColor('#F4F0EA').backgroundColor('#2F2924')
@@ -216,7 +222,7 @@ export struct NativeCameraPage {
             Text('拍摄测光补偿').fontSize(12).fontColor('#F4F0EA')
             Blank()
             Text('系统 '+exposureLabel(this.exposure.actual)).fontSize(12).fontColor(this.accent)
-            Button('归零').height(40).fontSize(12).fontColor('#F4F0EA').backgroundColor('#2F2924')
+            Button('归零').height(44).accessibilityText('重置拍摄测光补偿').fontSize(12).fontColor('#F4F0EA').backgroundColor('#2F2924')
               .enabled(!this.closing&&!this.configuring&&!this.shooting&&!this.zooming&&this.exposure.minimum<=0&&this.exposure.maximum>=0)
               .onClick(()=>this.commitExposure(0))
           }.width('100%')
@@ -248,7 +254,7 @@ export struct NativeCameraPage {
               if(mode===SliderChangeMode.End||mode===SliderChangeMode.Click){this.commitZoom(v);}
             })
           if(this.zoom.minimum<=1&&this.zoom.maximum>=1){
-            Button('1×').height(40).fontSize(12).fontColor('#F4F0EA').backgroundColor('#2F2924')
+            Button('1×').height(44).accessibilityText('恢复一倍变焦').fontSize(12).fontColor('#F4F0EA').backgroundColor('#2F2924')
               .enabled(!this.closing&&!this.configuring&&!this.shooting&&!this.zooming)
               .onClick(()=>this.commitZoom(1))
           }

@@ -48,5 +48,12 @@ DATA="$(xcrun simctl get_app_container "$DEVICE" com.argentroom.fixture data)"
 mkdir -p "$DATA/Documents"
 cp "$FIXTURE" "$DATA/Documents/Argentroom-Test-Sony-A7III.ARW"
 echo "250784580ea527442c09004417bb0eead484f2bf3ee8f9121a776ac65bb50d0f  $DATA/Documents/Argentroom-Test-Sony-A7III.ARW" | shasum -a 256 -c
+PROJECT="$ROOT/ArgentroomTests/Fixtures/android-standard-materials.argentroom"
+if [[ "${2:-}" == "--require-android-project" || -f "$PROJECT" ]]; then
+    test -f "$PROJECT"
+    echo "b127ea35d3cf135cb046c83688b69d9627f9fe1b047963ac16de789f4abf08c6  $PROJECT" | shasum -a 256 -c
+    cp "$PROJECT" "$DATA/Documents/Argentroom-Test-Android-Project.argentroom"
+    echo "b127ea35d3cf135cb046c83688b69d9627f9fe1b047963ac16de789f4abf08c6  $DATA/Documents/Argentroom-Test-Android-Project.argentroom" | shasum -a 256 -c
+fi
 xcrun simctl terminate "$DEVICE" com.argentroom.fixture || true
-echo "Verified original in independent simulator Files container (not production app)."
+echo "Verified original and optional exact Android test document in independent simulator Files container (not production app)."

@@ -613,6 +613,8 @@ struct NativeCamera:View{
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @AppStorage("argentroom-camera-grid") private var grid=false
+    @State private var settings=false
     @State private var shutterLens:String?
     @State private var shutterAngle:Double?
     @State private var develop=CameraDevelopIntent.standard
@@ -696,9 +698,13 @@ struct NativeCamera:View{
         }
     }
     private var captureSettings:some View{
-        ViewThatFits(in:.horizontal){
-            HStack(spacing:10){resolutionControl;exposureControl}
-            VStack(spacing:7){resolutionControl;exposureControl}
+        // One set of actual controls per finder. Do not instantiate the
+        // full nested settings tree twice just to choose an axis.
+        VStack(spacing:8){
+            resolutionControl
+            exposureControl
+            developControl
+            cameraFooter
         }
     }
     private var developControl:some View{
@@ -746,9 +752,43 @@ struct NativeCamera:View{
         }.disabled(!controller.canCapture || shutterLens != controller.activeLens || shutterAngle == nil).accessibilityLabel("拍摄照片")
     }
     private var cameraFooter:some View{
-        Text("原片已独立保存在“文件”中的 Argentroom Originals，可在暗房工程再次打开；显影不覆盖原片。")
+        Text("拍摄后，原片会存入“文件”中的 Argentroom Originals。底片曝光只影响显影。")
             .font(.caption2).multilineTextAlignment(.center).padding(8)
             .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:12))
+    }
+    private var finderTools:some View{
+        HStack(spacing:8){
+            closeControl
+            Spacer(minLength:0)
+            Button{grid.toggle()}label:{
+                Image(systemName:"grid").frame(width:44,height:44)
+                    .foregroundStyle(grid ? Color.yellow:Color.white)
+            }.background(.ultraThinMaterial,in:Circle())
+                .accessibilityLabel("取景九宫格").accessibilityAddTraits(grid ? .isSelected:[])
+                .accessibilityIdentifier("camera-guide")
+            Button{settings.toggle()}label:{
+                Image(systemName:settings ? "chevron.down":"slider.horizontal.3").frame(width:44,height:44)
+            }.background(.ultraThinMaterial,in:Circle())
+                .accessibilityLabel(settings ? "收起拍摄设置":"展开拍摄设置")
+                .accessibilityIdentifier("camera-settings")
+        }.buttonStyle(.plain)
+    }
+    private var cameraControls:some View{
+        VStack(spacing:7){
+            // Unconfirmed RAW fallback must be visible and actionable even
+            // with the optional camera controls collapsed.
+            formatControl
+            if settings{captureSettings}
+            lensControl
+        }.frame(maxWidth:.infinity)
+    }
+    private var shutterBar:some View{
+        VStack(spacing:4){
+            shutter
+            Text(controller.canCapture ? controller.source.title : controller.status)
+                .font(.caption.weight(.semibold)).multilineTextAlignment(.center)
+                .lineLimit(2).accessibilityHidden(true)
+        }
     }
     var body:some View{
         GeometryReader{geo in
@@ -766,38 +806,42 @@ struct NativeCamera:View{
                     })
                     .frame(width:layout.side ? max(1,geo.size.width-CGFloat(layout.panelWidth)) : geo.size.width,
                            height:geo.size.height)
-                    .clipped().frame(maxWidth:.infinity,alignment:.leading)
-                    .ignoresSafeArea()
+                    .clipped()
+                    .overlay{if grid{CameraFinderGuide()}}
+                    .accessibilityElement(children:.ignore)
+                    .accessibilityLabel("相机取景器")
+                    .accessibilityHint("双击请求中央对焦和测光")
+                    .accessibilityAction{
+                        if controller.ready{controller.focus(at:CGPoint(x:0.5,y:0.5),lens:controller.activeLens)}
+                    }
+                    .frame(maxWidth:.infinity,alignment:.leading)
                 if layout.side{
                     HStack(spacing:0){
                         Spacer(minLength:0)
                         VStack(spacing:6){
-                            HStack{closeControl;Spacer();Text("相机").font(.headline)}
+                            finderTools
                             ScrollView{
-                                VStack(spacing:9){cameraStatus;lensControl;developControl;captureSettings;formatControl;cameraFooter}
-                                    .frame(maxWidth:.infinity)
+                                VStack(spacing:9){cameraStatus;cameraControls}
                             }.accessibilityIdentifier("native-camera-settings-scroll")
                             shutter
                         }.padding(9).frame(width:CGFloat(layout.panelWidth)).frame(maxHeight:.infinity)
                          .background(.black.opacity(0.88))
                     }
                 }else{
-                    VStack(spacing:10){
-                        HStack{closeControl;Spacer();cameraStatus}
+                    VStack(spacing:8){
+                        finderTools
                         Spacer(minLength:0)
-                        if dynamicType.isAccessibilitySize || geo.size.height<540{
-                            ScrollView{VStack(spacing:8){developControl;lensControl;captureSettings;formatControl;cameraFooter}}
-                                .frame(maxHeight:max(100,geo.size.height*0.30))
-                                .accessibilityIdentifier("native-camera-settings-scroll")
-                            shutter
-                        }else{
-                            lensControl
-                            developControl
-                            captureSettings
-                            HStack(spacing:16){formatControl;shutter}
-                            cameraFooter
-                        }
-                    }.padding()
+                        ScrollView{
+                            VStack(spacing:8){
+                                if settings || !controller.canCapture{cameraStatus}
+                                cameraControls
+                            }
+                        }.scrollBounceBehavior(.basedOnSize)
+                            .frame(maxHeight:min(geo.size.height*0.54,
+                                settings || !controller.canCapture || dynamicType.isAccessibilitySize ? 370:118))
+                            .accessibilityIdentifier("native-camera-settings-scroll")
+                        shutterBar
+                    }.padding(.horizontal,14).padding(.vertical,6)
                 }
             }.foregroundStyle(.white)
         }
@@ -823,6 +867,21 @@ struct NativeCamera:View{
             else if phase == .active{controller.start()}
         }
         .onDisappear{controller.onPhoto=nil;controller.stop()}
+    }
+}
+
+/// A framing aid only. It is never baked into the archived bytes.
+private struct CameraFinderGuide:View {
+    var body:some View{
+        Canvas{context,size in
+            var lines=Path()
+            for step in 1...2{
+                let x=size.width*CGFloat(step)/3,y=size.height*CGFloat(step)/3
+                lines.move(to:CGPoint(x:x,y:0));lines.addLine(to:CGPoint(x:x,y:size.height))
+                lines.move(to:CGPoint(x:0,y:y));lines.addLine(to:CGPoint(x:size.width,y:y))
+            }
+            context.stroke(lines,with:.color(.white.opacity(0.55)),lineWidth:0.75)
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -903,13 +962,31 @@ private struct CameraDevelopFilmList:View{
     let films:[FilmStock]
     @Binding var selected:String
     @State private var query=""
+    @FocusState private var queryFocused:Bool
     private var filtered:[FilmStock]{
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
         return films.filter{q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.id.localizedCaseInsensitiveContains(q)}
     }
     var body:some View{
-        List(filtered){stock in
-            Button{selected=stock.id;dismiss()}label:{
+        VStack(spacing:0){
+            // Keep the field in the actual content. UIKit can hide a
+            // navigation-bar .searchable field inside an iPad form sheet,
+            // even while the first catalog rows are already visible.
+            HStack(spacing:8){
+                Image(systemName:"magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("搜索胶片名称",text:$query)
+                    .textFieldStyle(.plain).focused($queryFocused)
+                    .submitLabel(.search).onSubmit{queryFocused=false}
+                    .accessibilityIdentifier("camera-preset-search")
+                if !query.isEmpty{
+                    Button{query=""}label:{Image(systemName:"xmark.circle.fill").frame(minWidth:44,minHeight:44)}
+                        .buttonStyle(.plain).accessibilityLabel("清空胶片搜索")
+                }
+            }.padding(.horizontal,14).frame(minHeight:44)
+                .background(.thinMaterial,in:RoundedRectangle(cornerRadius:12))
+                .padding(.horizontal,16).padding(.vertical,8)
+            List(filtered){stock in
+            Button{queryFocused=false;selected=stock.id;dismiss()}label:{
                 HStack{
                     VStack(alignment:.leading,spacing:3){
                         Text(stock.name).font(.body)
@@ -921,7 +998,7 @@ private struct CameraDevelopFilmList:View{
                 }.frame(minHeight:44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(selected==stock.id ? .isSelected:[])
              .accessibilityIdentifier("camera-preset-stock."+stock.id)
+            }.scrollDismissesKeyboard(.interactively)
         }.navigationTitle("选择胶片").navigationBarTitleDisplayMode(.inline)
-         .searchable(text:$query,prompt:"搜索胶片名称")
     }
 }

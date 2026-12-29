@@ -10,14 +10,20 @@ try{
  const preset=fs.readFileSync(new URL('./entry/src/main/ets/model/CameraDevelopPreset.ets',import.meta.url),'utf8').replace("import { Recipe } from 'libentry.so';","");
  fs.writeFileSync(path.join(dir,'preset.ts'),preset);
  const shim=`
- export const events=[];export const outputs=[];export const config={failOutput:false,failCapture:false,failRotate:false,failExposure:false,badExposure:false,unsupportedExposure:false,unsupportedZoom:false,failZoom:false,neverZoom:false,invalidZoomRead:false};
- export const rear={cameraId:'rear',cameraPosition:1,cameraType:0,connectionType:0,isLogicalCamera:true,lensEquivalentFocalLength:[23]};
+ export const events=[];export const outputs=[];export const apiQueries=[];
+ export const config={failOutput:false,failCapture:false,failRotate:false,failExposure:false,badExposure:false,unsupportedExposure:false,unsupportedZoom:false,failZoom:false,neverZoom:false,invalidZoomRead:false,api:26,allowExtensions:true,failApi:false,failAvailability:false,failLensMetadata:false};
+ export const deviceInfo={
+   get sdkApiVersion(){if(config.failApi)throw Error('no device metadata');return config.api;},
+   apiAvailable(v){if(config.failAvailability)throw Error('unavailable check');return config.allowExtensions&&config.api>=v;}
+ };
+ export const rear={cameraId:'rear',cameraPosition:1,cameraType:0,connectionType:0,isLogicalCamera:true,get lensEquivalentFocalLength(){if(config.failLensMetadata)throw Error('optional field unavailable');return [23];}};
  export const tele={cameraId:'tele',cameraPosition:1,cameraType:3,connectionType:0,lensEquivalentFocalLength:[75]};
  export const remote={cameraId:'remote',cameraPosition:1,cameraType:0,connectionType:2};
  const profile=(format,width,height)=>({format,size:{width,height}});
  const cameraManager={
-  getSupportedCameras(){return [rear,remote];},getCameraDevices(p,t,c){return p===1?[rear,tele]:[];},getSupportedSceneModes(){return [1];},
-  getSupportedFullOutputCapability(d){return {previewProfiles:[profile(1003,1600,1200)],photoProfiles:d.cameraId==='rear'?[profile(4,4000,3000),profile(2000,4000,3000)]:[profile(2000,3000,2000)]};},
+  getSupportedCameras(){return [rear,remote];},getCameraDevices(p,t,c){apiQueries.push('extra');return p===1?[rear,tele]:[];},getSupportedSceneModes(){return [1];},
+  getSupportedFullOutputCapability(d){apiQueries.push('full');return {previewProfiles:[profile(1003,1600,1200)],photoProfiles:d.cameraId==='rear'?[profile(4,4000,3000),profile(2000,4000,3000)]:[profile(2000,3000,2000)]};},
+  getSupportedOutputCapability(d){apiQueries.push('legacy');return {previewProfiles:[profile(1003,1600,1200)],photoProfiles:[profile(2000,4000,3000)]};},
   createCameraInput(d){return {open:async()=>{events.push('open:'+d.cameraId);},close:async()=>{events.push('input.close');}};},
   createPreviewOutput(p,s){return {getPreviewRotation(){return 90;},setPreviewRotation(r,l){events.push('rotation:'+r+':'+l);},release:async()=>{events.push('preview.release');}};},
   createPhotoOutput(p){let listener;const out={profile:p,on:(e,f)=>{listener=f;events.push('listener.on');},off:(e,f)=>{if(listener===f)listener=undefined;events.push('listener.off');},
@@ -36,17 +42,56 @@ try{
  fs.writeFileSync(path.join(dir,'shim.mjs'),shim);
  const src=fs.readFileSync(new URL('./entry/src/main/ets/model/NativeCamera.ets',import.meta.url),'utf8')
  .replace("from '@kit.CameraKit'","from './shim.mjs'").replace("from '@kit.ImageKit'","from './shim.mjs'")
- .replace(/import \{ common \} from '@kit.AbilityKit';\n/,'').replace(/import \{ BusinessError \} from '@kit.BasicServicesKit';\n/,'')
+ .replace(/import \{ common \} from '@kit.AbilityKit';\n/,'').replace(/import \{ BusinessError, deviceInfo \} from '@kit.BasicServicesKit';\n/,"import {deviceInfo} from './shim.mjs';\n")
  .replace(/import \{ Document \} from '.\/NativeStudio';\n/,'')
  .replace('CameraDevelopIntent, snapshotCameraDevelop','snapshotCameraDevelop').replace("from './CameraDevelopPreset'","from './preset.ts'")
  .replace('NativeProfile, NativeExposure, NativeZoom, NativeZoomUpdate, nativeCapturePlan','nativeCapturePlan').replace("from './NativeCapturePolicy'","from './policy.ts'");
  fs.writeFileSync(path.join(dir,'camera.ts'),src);
  const {NativeCamera}=await import(pathToFileURL(path.join(dir,'camera.ts')).href);
- const {events,outputs,config}=await import(pathToFileURL(path.join(dir,'shim.mjs')).href);
+ const {events,outputs,config,apiQueries}=await import(pathToFileURL(path.join(dir,'shim.mjs')).href);
  const delay=()=>new Promise(resolve=>setImmediate(resolve));
  const received=[];let hold=false,complete;
  const raw=Uint8Array.of(73,73,42,0,7,8,9);
  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+ // Run the actual NativeCamera discovery path on representative lower
+ // API levels. Unsupported extension checks are never prerequisites for
+ // ordinary JPEG preparation/callback; explicit unavailable DNG is rejected.
+ const compatReceived=[];
+ const compat=new NativeCamera({},async(data,name,develop)=>{
+   const bytes=new Uint8Array(data);compatReceived.push(digest(bytes));
+   return {path:'compat-private',name,sha256:digest(bytes),raw:bytes[0]===73,retainedCapture:true};
+ });
+ for(const api of [12,20,22]){
+   config.api=api;apiQueries.length=0;
+   const supported=compat.discover();
+   assert.equal(supported.length,1);assert(supported[0].hasJPEG&&!supported[0].hasDNG);
+   assert(!supported[0].label.includes('mm'));assert.deepEqual(apiQueries,['legacy']);
+ }
+ config.api=23;apiQueries.length=0;
+ const api23=compat.discover();assert.equal(api23.length,2);assert(api23.every(x=>x.hasJPEG&&!x.hasDNG));
+ assert(apiQueries.includes('full')&&apiQueries.includes('extra'));
+ config.api=24;apiQueries.length=0;
+ const api24=compat.discover();assert.equal(api24.length,2);assert(api24[0].hasDNG);
+ assert(api24[1].label.includes('75mm'));
+ config.failLensMetadata=true;
+ const noFocal=compat.discover();assert.equal(noFocal.length,2);assert(noFocal[0].hasJPEG);
+ assert(!noFocal[0].label.includes('mm'));config.failLensMetadata=false;
+ for(const failure of ['allowExtensions','failAvailability','failApi']){
+   config.api=26;apiQueries.length=0;config[failure]=failure!=='allowExtensions';
+   const supported=compat.discover();assert.equal(supported.length,1);
+   assert(supported[0].hasJPEG&&!supported[0].hasDNG);assert.deepEqual(apiQueries,['legacy']);
+   config[failure]=failure==='allowExtensions';
+ }
+ config.api=12;
+ const base=compat.discover()[0];await assert.rejects(compat.configure(base,4,true,'surface'),/未开放 CameraKit DNG/);
+ await compat.configure(base,2000,false,'surface');
+ const compatShot=compat.capture();await delay();const compatJpeg=Uint8Array.of(255,216,255,8);let compatRelease=0;
+ outputs.at(-1).emit(null,{main:{getComponent:async()=>({byteBuffer:compatJpeg.buffer})},release:async()=>compatRelease++});
+ const compatDoc=await compatShot;assert(!compatDoc.raw);assert.equal(compatDoc.sha256,digest(compatJpeg));
+ assert.deepEqual(compatReceived,[digest(compatJpeg)]);assert.equal(compatRelease,1);await compat.close();
+ console.log('PASS actual controller lower-API discovery and ordinary JPEG callback, explicit unsupported RAW rejects; 23/24 capability separation and 26 failed availability safely use legacy. This is simulated CameraKit, not device validation.');
+ config.api=26;apiQueries.length=0;events.length=0;outputs.length=0;
+
  const service=new NativeCamera({},async(data,name,develop)=>{const bytes=new Uint8Array(data);received.push({sha:digest(bytes),name,develop});if(hold)await new Promise(resolve=>{complete=resolve;});return {path:'private',name,sha256:digest(bytes),raw:bytes[0]===73,retainedCapture:true};});
  const lenses=service.discover();assert.equal(lenses.length,2);assert.equal(lenses[0].device.cameraId,'rear');assert(lenses[0].hasDNG&&!lenses[1].hasDNG);assert(lenses[0].label.includes('23mm'));
  const create=()=>{let released=0;return{main:{getComponent:async()=>({byteBuffer:raw.buffer})},release:async()=>{released++;},get count(){return released;}};};

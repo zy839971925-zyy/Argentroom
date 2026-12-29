@@ -103,3 +103,35 @@ final class StudioLayoutTests:XCTestCase {
         }
     }
 }
+
+extension StudioLayoutTests {
+    func testInspectionAlwaysHasRoomForPhotoAndActions(){
+        for large in [false,true]{
+            for w in [320.0,390,540,568,670,844,900,1024,1366]{
+                for h in [220.0,310,440,670,900,1200]{
+                    let m=StudioInspectionLayout.resolve(width:w,height:h,accessibility:large)
+                    XCTAssertGreaterThanOrEqual(m.controlWidth,4*44+3*4+20)
+                    if m.side{
+                        XCTAssertGreaterThanOrEqual(w-m.controlWidth,280)
+                        XCTAssertEqual(m.detailHeight,h)
+                    }else{
+                        XCTAssertEqual(m.controlWidth,w)
+                        XCTAssertGreaterThanOrEqual(h-m.detailHeight-66,64)
+                    }
+                }
+            }
+        }
+    }
+    func testZoomAnchorBelongsToOriginalBoundsAndClampsOverscroll(){
+        let before=StudioZoomAnchor.resolve(viewport:CGSize(width:320,height:510),
+            content:CGSize(width:640,height:480),offset:CGPoint(x:320,y:-15))
+        XCTAssertEqual(before,StudioZoomAnchor(x:0.75,y:0.5))
+        let after=StudioZoomAnchor.resolve(viewport:CGSize(width:510,height:320),
+            content:CGSize(width:1020,height:640),offset:CGPoint(x:510,y:160))
+        XCTAssertEqual(after,before)
+        XCTAssertEqual(StudioZoomAnchor.resolve(viewport:.zero,content:.zero,offset:.zero),
+                       StudioZoomAnchor(x:0.5,y:0.5))
+        XCTAssertEqual(StudioZoomAnchor.resolve(viewport:CGSize(width:260,height:240),
+            content:CGSize(width:520,height:480),offset:CGPoint(x:-200,y:480)),StudioZoomAnchor(x:0,y:1))
+    }
+}
