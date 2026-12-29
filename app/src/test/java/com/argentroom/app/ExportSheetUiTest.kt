@@ -300,6 +300,51 @@ class ExportSheetUiTest {
         compose.onNode(exportButton()).performScrollTo()
     }
 
+    // Inspect actual published Compose geometry, not an inferred text-metrics mock.
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun compactChineseRouteTouchProof() = inspectRoute("zh", 2f)
+
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun compactEnglishRouteTouchProof() = inspectRoute("en", 2f)
+
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun normalChineseRouteTouchProof() = inspectRoute("normal-zh", 1f)
+
+    private fun inspectRoute(name: String, factor: Float) {
+        val options = mutableStateOf(jpeg.copy(renderMode = ExportRenderMode.DEFAULT))
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, factor)) {
+                    ExportSheet(options.value, { options.value = it }, ColorSpace.SRGB, {}, false, {}, false, {},
+                        onDismiss = {}, onExport = {}, inSheet = false, defaultFastRender = true)
+                }
+            }
+        }
+        val rail = compose.onNodeWithTag("ar_export_route_exact")
+        fun record(stage: String): Float {
+            val rect = rail.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val dir = System.getenv("ARGENTROOM_ROUTE_PROOF")?.let { java.io.File(it).apply { mkdirs() } }
+            if (dir != null) {
+                val bmp = compose.onRoot().captureToImage().asAndroidBitmap()
+                try { dir.resolve("$name-$stage.png").outputStream().use { check(bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) } }
+                finally { bmp.recycle() }
+                dir.resolve("$name-$stage.txt").writeText("Exact hit target px at mdpi: $rect; fontScale=$factor")
+            }
+            return rect.top
+        }
+        val start = record("inherited")
+        rail.performClick().assertIsSelected()
+        val changed = record("explicit")
+        println("EXPOSURE_STUDIO_ROUTE $name $start -> $changed, delta=${changed - start} dp")
+        assertEquals("Switching routes must not move the active tap target", start, changed, 1f)
+        assertEquals(ExportRenderMode.EXACT, options.value.renderMode)
+        compose.onNodeWithTag("ar_export_route_follow_settings").performScrollTo().performClick()
+        assertEquals(ExportRenderMode.DEFAULT, options.value.renderMode)
+    }
+
     @Config(qualifiers = "zh-rCN-w320dp-h640dp-port-mdpi")
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun routeIsVisibleOnFirstScreenAndOnlyChangesExportChoices() {

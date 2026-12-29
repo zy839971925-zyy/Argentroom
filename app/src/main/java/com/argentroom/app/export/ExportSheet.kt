@@ -30,6 +30,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -73,7 +74,9 @@ import androidx.compose.ui.Modifier
 import com.argentroom.app.render.rememberLeasedImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalResources
@@ -666,42 +669,60 @@ private fun ExportRouteControl(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            Modifier.padding(horizontal = if (LocalDensity.current.fontScale >= 1.35f) 8.dp else 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        BoxWithConstraints(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = if (LocalDensity.current.fontScale >= 1.35f) 8.dp else 14.dp, vertical = 12.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.export_route_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                if (mode != ExportRenderMode.DEFAULT) {
-                    TextButton(
-                        onClick = { onChange(ExportRenderMode.DEFAULT) },
-                        modifier = Modifier.spControlId("ar_export_route_follow_settings"),
-                    ) { Text(stringResource(R.string.export_route_reset)) }
+            val title = stringResource(R.string.export_route_title)
+            val follow = stringResource(R.string.export_route_reset)
+            val titleStyle = MaterialTheme.typography.titleSmall
+            val actionStyle = MaterialTheme.typography.labelLarge
+            val measurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            // A TextButton is measured before a weighted sibling. At a large type size
+            // its translation can consume the whole Row; the heading then wraps by letter
+            // and the rail just tapped moves out of the viewport. Decide before either state
+            // is shown using each real localized one-line width, never the current selection.
+            val inlineReset = remember(maxWidth, density, measurer, titleStyle, actionStyle, title, follow) {
+                val titlePx = measurer.measure(title, titleStyle, maxLines = 1).size.width
+                val actionPx = measurer.measure(follow, actionStyle, maxLines = 1).size.width
+                with(density) {
+                    titlePx + maxOf(58.dp.roundToPx(), actionPx + 32.dp.roundToPx()) + 8.dp.roundToPx() <= maxWidth.roundToPx()
                 }
             }
-            SpOptionRail(
-                options = listOf(
-                    true to stringResource(R.string.export_route_fast),
-                    false to stringResource(R.string.export_route_exact),
-                ),
-                current = isFast, role = Role.RadioButton, repeatSelection = true,
-                labelStyle = MaterialTheme.typography.labelLarge,
-                controlId = { if (it) "ar_export_route_fast" else "ar_export_route_exact" },
-                onSelect = { onChange(if (it) ExportRenderMode.FAST else ExportRenderMode.EXACT) },
-            )
-            Text(
-                stringResource(if (isFast) R.string.export_route_fast_note else R.string.export_route_exact_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
+            val reset: @Composable () -> Unit = {
+                TextButton(
+                    onClick = { onChange(ExportRenderMode.DEFAULT) },
+                    modifier = Modifier.spControlId("ar_export_route_follow_settings"),
+                ) { Text(follow) }
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = if (inlineReset) 48.dp else 32.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, style = titleStyle, modifier = Modifier.weight(1f).semantics { heading() })
+                    if (inlineReset && mode != ExportRenderMode.DEFAULT) reset()
+                }
+                SpOptionRail(
+                    options = listOf(
+                        true to stringResource(R.string.export_route_fast),
+                        false to stringResource(R.string.export_route_exact),
+                    ),
+                    current = isFast, role = Role.RadioButton, repeatSelection = true,
+                    labelStyle = MaterialTheme.typography.labelLarge,
+                    controlId = { if (it) "ar_export_route_fast" else "ar_export_route_exact" },
+                    onSelect = { onChange(if (it) ExportRenderMode.FAST else ExportRenderMode.EXACT) },
+                )
+                Text(
+                    stringResource(if (isFast) R.string.export_route_fast_note else R.string.export_route_exact_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!inlineReset && mode != ExportRenderMode.DEFAULT) {
+                    Box(Modifier.align(Alignment.End)) { reset() }
+                }
+            }
         }
     }
 }
@@ -714,16 +735,18 @@ private fun ExportDisclosure(
     controlId: String,
     onToggle: () -> Unit,
 ) {
-    val angle by animateFloatAsState(
-        if (expanded) 180f else 0f,
-        if (LocalSpReduceMotion.current) SpMotion.snap() else SpMotion.smooth028(),
+    val reduce = LocalSpReduceMotion.current
+    val target = if (expanded) 180f else 0f
+    val description = stringResource(if (expanded) R.string.widget_state_expanded else R.string.widget_state_collapsed)
+    val angle = animateFloatAsState(
+        target, if (reduce) SpMotion.snap() else SpMotion.smooth028(),
         label = "exportDisclosureChevron",
     )
     Surface(
         onClick = onToggle,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId(controlId),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId(controlId).semantics { stateDescription = description },
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -739,7 +762,7 @@ private fun ExportDisclosure(
                 )
             }
             Icon(
-                SpectraIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(20.dp).rotate(angle),
+                SpectraIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = if (reduce) target else angle.value },
                 tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
