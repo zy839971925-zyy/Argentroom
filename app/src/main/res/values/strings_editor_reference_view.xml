@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ref_show_original">Show original</string>
+    <string name="ref_show_input">Show development input</string>
+    <string name="ref_return_developed">Return to developed photo</string>
+    <string name="ref_return_compare">Return to split comparison</string>
+    <string name="ref_state_input">Development input with creative white balance</string>
+    <string name="ref_state_developed">Developed photo</string>
+    <string name="ref_state_split">Split comparison</string>
+</resources>

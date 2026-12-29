@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,7 @@ internal fun EditorTopBar(
     /** Compare and hold-for-original have a photo to act on (off while the Crop tab draws its own canvas). */
     compareEnabled: Boolean = hasPhoto,
     beforeIncludesArtisticBalance:Boolean=false,
+    reference: ReferenceViewAccess? = null,
     /** Histogram and clipping warnings have a preview to draw on (off while Crop or Frame draws its own canvas). */
     viewTogglesEnabled: Boolean = hasPhoto,
     histogram: Boolean,
@@ -226,21 +228,26 @@ internal fun EditorTopBar(
             // Compare: tap for the split view, hold for the original while the finger is down.
             // Beside a camera cutout with no room, it moves into More (holding the photo
             // still shows the original).
+            val returnLabel = reference?.action(beforeIncludesArtisticBalance, compare)
+            val referenceShowing = reference?.showing == true
+            val sourceState = reference?.description(beforeIncludesArtisticBalance, compare)
             if (compareInBar) HoldIconButton(
-                onClick = onToggleCompare,
+                onClick = { if (referenceShowing) reference?.clear() else onToggleCompare() },
                 onHoldStart = { onPeekOriginal(true) },
                 onHoldEnd = { onPeekOriginal(false) },
-                holdLabel=stringResource(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_hold_label else R.string.studio_hold_original),
+                onAccessibleHold = reference?.let { it::toggle },
+                holdLabel=returnLabel ?: stringResource(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_hold_label else R.string.studio_hold_original),
                 enabled = compareEnabled,
                 modifier = fade
                     .helpSpot(LocalQuickHelp.current, HelpSpot.COMPARE)
-                    .semantics { toggleableState = ToggleableState(compare) },
+                    .semantics { toggleableState = ToggleableState(compare); if (sourceState != null) stateDescription = sourceState },
             ) {
                 Icon(
-                    SpectraIcons.Compare, contentDescription = stringResource(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_compare_label else R.string.editor_compare),
+                    if (referenceShowing) SpectraIcons.Cancel else SpectraIcons.Compare,
+                    contentDescription = if (referenceShowing) returnLabel else stringResource(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_compare_label else R.string.editor_compare),
                     tint = when {
                         !compareEnabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                        compare -> MaterialTheme.colorScheme.primary
+                        compare || referenceShowing -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                 )
@@ -304,6 +311,13 @@ internal fun EditorTopBar(
                         ViewToggleItem(stringResource(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_compare_label else R.string.editor_compare), SpectraIcons.Compare, compare, compareEnabled) {
                             menuOpen = false; onToggleCompare()
                         }
+                    }
+                    if (reference != null) {
+                        DropdownMenuItem(
+                            text = { Text(reference.action(beforeIncludesArtisticBalance, compare)) },
+                            enabled = compareEnabled,
+                            onClick = { menuOpen = false; reference.toggle() },
+                        )
                     }
                     ViewToggleItem(stringResource(R.string.editor_histogram), SpectraIcons.Histogram, histogram, viewTogglesEnabled) {
                         menuOpen = false; onToggleHistogram()
