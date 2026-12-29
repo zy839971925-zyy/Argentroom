@@ -3,6 +3,12 @@ package com.argentroom.app.camera.freshraw
 
 import android.graphics.ImageFormat
 import android.graphics.Rect
+import android.util.Size
+import com.argentroom.app.camera.NativeDngSamples
+import com.argentroom.app.camera.NativeRaw16InputStream
+import com.argentroom.app.camera.nativeRaw16Extent
+import com.argentroom.app.camera.nativeDirectRaw16Supported
+import com.argentroom.app.camera.nativeBayerPattern
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics as C
 import android.hardware.camera2.CaptureRequest as Q
@@ -12,6 +18,10 @@ import android.hardware.camera2.TotalCaptureResult
 import android.os.Build
 import android.os.SystemClock
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import com.argentroom.app.diagnostics.Diag
+import com.argentroom.app.camera.maxraw.NativeExposureIntent
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -20,11 +30,12 @@ import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Explicit experimental Auto CameraX in-memory RAW callback avoids CameraX
- * 1.6.2's cached disk DngCreator. The default shutter and the dedicated
+ * Auto CameraX in-memory RAW callback avoids CameraX's cached disk DngCreator
+ * (observed in 1.6.2 and 1.7.0). The default shutter and the dedicated
  * physical Camera2 routes are unchanged.
  *
- * A real session callback must call [observe]; [arm] precedes a single
+ * The actual 1.7.0 public still callback is installed on ImageCapture.
+ * [arm] precedes a single
  * capture. No reflection, restricted CameraX implementation APIs or latest
  * preview metadata. Device support for delivering the exact still result
  * through Camera2Interop must be verified before product enablement.
@@ -58,6 +69,10 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
         val focalMm: Float?,
         val cropRegion: Rect?,
         val exifOrientation: Int,
+        val aeIndex: Int? = null,
+        val pixelMode: Int? = null,
+        val matchedRawSamples: Int = 0,
+        val actualSensorExposure: NativeExposureIntent? = null,
     )
 
     internal sealed interface Outcome {
@@ -90,9 +105,30 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
         else -> null
     }
 
-    fun observe(session: CameraCaptureSession, request: Q, result: TotalCaptureResult) {
+    /** CameraX 1.7.0's actual CaptureConfigAdapter registers this callback
+     * specifically for the still request. Preview's legacy session callback
+     * did NOT deliver the actual still result on the API35 AVD. Never feed
+     * preview-as-still metadata and never submit Camera2 requests from it. */
+    @androidx.annotation.OptIn(markerClass=[ExperimentalCamera2Interop::class])
+    fun installStillObserver(builder:ImageCapture.Builder){
+        builder.setInterop(Camera2Interop.forImageCapture { interop ->
+            interop.setStillCaptureCallback(Executor { task -> task.run() },
+                object:CameraCaptureSession.CaptureCallback(){
+                    override fun onCaptureCompleted(session:CameraCaptureSession,request:Q,
+                        result:TotalCaptureResult){
+                        runCatching{observe(session,request,result)}.onFailure{
+                            Diag.w("fresh still metadata callback unavailable: "+it.javaClass.simpleName)
+                        }
+                    }
+                })
+        })
+    }
+
+    private fun observe(session: CameraCaptureSession, request: Q, result: TotalCaptureResult) {
         val shutter=activeShutter.get() ?: return
-        if (shutter.ticket.session !== session)return
+        val same=shutter.ticket.session === session
+        Diag.i("fresh dedicated still callback frame="+result.frameNumber+" sameSession="+same)
+        if (!same)return
         // The physical sensor's timestamp is authoritative for a physically
         // bound stream. Approximate-sync devices need not use the logical
         // sensor's timestamp for every underlying physical result.
@@ -132,10 +168,11 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
 
     private fun sameFrameCalibration(shutter: Shutter, result: TotalCaptureResult, ts: Long): Calibration? {
         val logical = getCharacteristics(shutter.logicalCameraId) ?: return null
-        val active = if(Build.VERSION.SDK_INT>=28)
+        val active = if(Build.VERSION.SDK_INT>=29)
             result.get(R.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null
         val id=shutter.boundPhysicalId
         if(id==null){
+            if(Build.VERSION.SDK_INT>=31&&result.cameraId!=shutter.logicalCameraId)return null
             // Logical RAW output uses the logical camera's documented
             // same-frame characteristics/metadata. An observed active
             // physical ID is NOT proof of the RAW sensor used by this stream.
@@ -206,40 +243,61 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
             if (!supportedNormalRaw(c, r, image.width, image.height)) return Outcome.Refused("stream-geometry")
             val exposure = r.get(R.SENSOR_EXPOSURE_TIME)?.takeIf { it > 0 } ?: return Outcome.Refused("exposure-missing")
             val iso = r.get(R.SENSOR_SENSITIVITY)?.takeIf { it > 0 } ?: return Outcome.Refused("iso-missing")
+            // Use the exact backing RAW_SENSOR plane, including the
+            // legal last-row layout that DngCreator.writeImage may reject.
+            // Do not pass packed RAW10/12 or CameraX's cropped JPEG buffer.
+            if(image.planes.size!=1)return Outcome.Refused("raw-plane-count")
+            val plane=image.planes.single()
+            if(!nativeRaw16Extent(image.width,image.height,plane.rowStride,
+                    plane.pixelStride,plane.buffer.remaining().toLong()))
+                return Outcome.Refused("raw-plane-layout")
+            val cfa=nativeBayerPattern(c.get(C.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT))
+                ?:return Outcome.Refused("unsupported-cfa")
+            val samples=NativeDngSamples.fromPlane(plane.buffer,image.width,image.height,
+                plane.rowStride,plane.pixelStride)
+            val aeIndex=r.get(R.CONTROL_AE_EXPOSURE_COMPENSATION)
+            val aeStep=c.get(C.CONTROL_AE_COMPENSATION_STEP)
+            val actualCompensation=if(aeIndex!=null&&aeStep!=null)
+                NativeExposureIntent.from(aeIndex,aeStep.numerator,aeStep.denominator)else null
             val receipt = Receipt(shutter.logicalCameraId, calibration.physical,
                 calibration.observedActivePhysical, match.frame, timestamp,
                 image.width, image.height, exposure, iso,
                 r.get(R.LENS_FOCAL_LENGTH)?.takeIf { it.isFinite() && it > 0f },
-                r.get(R.SCALER_CROP_REGION)?.let(::Rect), orientation)
+                r.get(R.SCALER_CROP_REGION)?.let(::Rect), orientation,
+                aeIndex,if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_PIXEL_MODE)else null,
+                samples.size,actualCompensation)
             val stage = FreshDngStageWriter.write(privateDirectory, cancelled = cancelled,
                 reserve=rawStage?.let{stage->{stage.begin()}}) { out ->
-                // Critical invariant: immutable same-shutter metadata enters a
-                // FRESH DngCreator for this exact physical image, then closes.
+                // One writer for one actual sensor result, never previous
+                // shot metadata. Standard Android's direct/stream API only.
                 DngCreator(c, r).use { creator ->
                     creator.setOrientation(orientation)
-                    creator.writeImage(out, image)
+                    if(nativeDirectRaw16Supported(plane.buffer,image.width,image.height,
+                            plane.rowStride,plane.pixelStride)){
+                        creator.writeImage(out,image)
+                    }else{
+                        NativeRaw16InputStream(plane.buffer,image.width,image.height,
+                            plane.rowStride,plane.pixelStride).use{
+                            creator.writeInputStream(out,Size(image.width,image.height),it,0)
+                        }
+                    }
                 }
             }
             when (stage) {
                 is FreshDngStage.Complete -> {
-                    // Do not commit a merely TIFF-shaped payload. Verify
-                    // actual ordinary 2x2 Bayer writer geometry independently.
-                    val cfa=when(c.get(C.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)){
-                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB -> listOf(0,1,1,2)
-                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG -> listOf(1,0,2,1)
-                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG -> listOf(1,2,0,1)
-                        android.hardware.camera2.CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR -> listOf(2,1,1,0)
-                        else -> return Outcome.Refused("unsupported-cfa")
-                    }
                     if(!com.argentroom.app.camera.maxraw.verifyMaximumBayerDng(stage.file,
                         com.argentroom.app.camera.maxraw.RawSize(image.width,image.height),cfa))
                         Outcome.Refused("dng-geometry")
+                    else if(!NativeDngSamples.verify(stage.file,image.width,image.height,samples))
+                        Outcome.Refused("dng-samples")
                     else Outcome.Written(stage, receipt)
                 }
                 is FreshDngStage.Incomplete -> Outcome.Refused("stage-incomplete", stage)
             }
-        } catch (_: Exception) {
-            Outcome.Refused("native-capture-error")
+        } catch (_: OutOfMemoryError) {
+            Outcome.Refused("memory")
+        } catch (failure: Exception) {
+            Outcome.Refused("native-capture-"+failure.javaClass.simpleName)
         } finally {
             closeTicket(shutter)
             // ImageProxy is the sole owner; never close the underlying Image

@@ -207,7 +207,7 @@ internal object SpCameraIntake {
                             if(focal!=null){
                                 val native=runCatching{CameraNativeEvidence(CaptureExtent(facts.width,facts.height),
                                     facts.logicalCameraId,facts.calibrationPhysicalId,facts.sensorTimestamp,focal,
-                                    null,false,facts.exifOrientation)}.getOrNull()
+                                    facts.pixelMode,false,facts.exifOrientation,facts.actualSensorExposure)}.getOrNull()
                                 if(native!=null)recipe=recipe.copy(shotSettings=recipe.shotSettings?.copy(nativeCapture=native))
                             }
                         }
@@ -224,7 +224,9 @@ internal object SpCameraIntake {
             }
             val accepted=runCatching{intake.start(request.proof,capture,shutter,lane.asExecutor(),
                 cancelled=stopped::get,event={event->worker.launch{process(event)}},started=::onCaptureStarted,
-                progress=::onCaptureProcessProgressed)}.getOrDefault(false)
+                progress=::onCaptureProcessProgressed,observe={ facts->
+                    Diag.i("camera shot=$token trace=${recipe.shotSettings?.shutterEvidence?.trace} fresh $facts")
+                })}.getOrDefault(false)
             if(!accepted){
                 stopped.set(true);request.proof.cancel(shutter)
                 worker.launch{observedFailure=observedFailure?:CameraCaptureFailure.PREPARE;intake.timeout()?.let(::process)}

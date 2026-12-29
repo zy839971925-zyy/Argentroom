@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithTag
@@ -260,6 +262,36 @@ class CameraOutputRecipesUiTest {
         proof("camera-native-raw-opt-in")
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle{assertTrue(native);assertEquals(listOf(true),applied)}
+    }
+
+    @Test fun perShotCalibrationIsAnExplicitVisibleDraftOutsideSensorExperiments(){
+        val app=RuntimeEnvironment.getApplication()
+        var opened by mutableStateOf(true)
+        var fresh by mutableStateOf(false)
+        var applied=0
+        RuntimeEnvironment.setFontScale(2f)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
+                    if(opened)CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,
+                        freshRawMode=fresh,onFreshRawModeChange={fresh=it;applied++},
+                        onDismiss={opened=false}){_,_->opened=false}
+                }
+            }
+        }
+        val label=app.getString(R.string.camera_fresh_raw_title)
+        compose.onAllNodesWithText(label).assertCountEquals(1)
+        compose.onNodeWithTag("ar_camera_experiments").assertDoesNotExist()
+        compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().assertIsOff()
+        compose.onNodeWithText(app.getString(R.string.camera_fresh_raw_note)).performScrollTo().assertIsDisplayed()
+        proof("camera-per-shot-visible-large")
+        compose.onNodeWithText(label).performScrollTo().performClick().assertIsOn()
+        compose.runOnIdle{assertFalse(fresh);assertEquals(0,applied)}
+        compose.onNodeWithText(app.getString(R.string.editor_cancel)).performClick()
+        compose.runOnIdle{assertFalse(fresh);assertEquals(0,applied);opened=true}
+        compose.onNodeWithText(label).performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle{assertTrue(fresh);assertEquals(1,applied)}
     }
 
     @Test fun freshCameraXAndIndependentNativeModesAreExplicitMutuallyExclusiveDrafts() {

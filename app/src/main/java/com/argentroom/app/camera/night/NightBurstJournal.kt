@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera.night
 
+import com.argentroom.app.camera.cameraOriginalIo
 import com.argentroom.app.camera.maxraw.MaxRawStaging
 import com.argentroom.app.camera.maxraw.RawSize
 import java.io.File
 import java.io.FileOutputStream
 import java.io.ByteArrayOutputStream
-import java.nio.channels.FileChannel
 import java.nio.file.Files
-import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.Properties
 import kotlin.math.abs
@@ -84,7 +83,7 @@ internal class NightBurstJournal(
     private val shutterBytes:ByteArray?=null,
     val captureStem:String?=null,
     private val expectedShutterHash:String?=shutterBytes?.let(::hashBytes),
-    private val sync:(File)->Unit={dir->FileChannel.open(dir.toPath(),StandardOpenOption.READ).use{it.force(true)}},
+    private val sync:(File)->Unit=cameraOriginalIo()::syncDirectory,
 ) {
     private val admission=File(directory,"admitted.properties")
     private val completion=File(directory,"complete.properties")
@@ -110,7 +109,7 @@ internal class NightBurstJournal(
             .joinToString(""){"%02x".format(it.toInt() and 255)}
         /** Reopen a real existing private group, never infer its dimensions,
          * sensor/recipe or ownership from camera filenames and directory size. */
-        fun open(directory:File,sync:(File)->Unit={d->FileChannel.open(d.toPath(),StandardOpenOption.READ).use{it.force(true)}}):NightBurstJournal?=runCatching{
+        fun open(directory:File,sync:(File)->Unit=cameraOriginalIo()::syncDirectory):NightBurstJournal?=runCatching{
             check(directory.isDirectory&&!Files.isSymbolicLink(directory.toPath()))
             val admitted=File(directory,"admitted.properties")
             check(admitted.isFile&&!Files.isSymbolicLink(admitted.toPath())&&admitted.length() in 1..16384)
@@ -136,19 +135,43 @@ internal class NightBurstJournal(
         require(index in 0 until plan.frameCount);return File(directory,"frame-%02d.dng".format(java.util.Locale.ROOT,index))
     }
     private fun record(index:Int)=File(directory,"frame-%02d.properties".format(java.util.Locale.ROOT,index))
+    private fun frameStaging(index:Int):MaxRawStaging{
+        val dest=frame(index)
+        val stem=dest.nameWithoutExtension
+        return MaxRawStaging(dest,sync){source,target->
+            NightPrivateCommit.inGroup(directory){
+                check(load(admission)?.let(::matchesBase)==true)
+                check((source.name=="$stem.maxraw-seal-tmp"&&target.name=="$stem.maxraw-seal")||
+                    (source.name=="$stem.maxraw-part"&&target==dest)){"not this night frame"}
+                NightPrivateCommit.publish(directory,source,target,sync)
+            }
+        }
+    }
+
+    /** The live writer owns only this frame, until both writer proof and
+     * journal receipt finish. Reopened archive recovery cannot claim it early. */
+    fun <T> withFrameWriter(index:Int,write:(MaxRawStaging)->T):T =
+        NightPrivateCommit.inGroup(directory){
+            check(load(admission)?.let(::matchesBase)==true)
+            write(frameStaging(index))
+        }
+
     private fun writeOnce(target:File,p:Properties){
         val bytes=ByteArrayOutputStream().use{out->p.store(out,null);out.toByteArray()}
         writeOnce(target,bytes)
     }
-    private fun writeOnce(target:File,bytes:ByteArray){
+    private fun writeOnce(target:File,bytes:ByteArray)=NightPrivateCommit.inGroup(directory){
         requireOwnedDir()
         val tmp=File(directory,target.name+".part")
         check(!target.exists()&&tmp.createNewFile()){"record conflict"}
-        var linked=false
         try{
             FileOutputStream(tmp).use{it.write(bytes);it.fd.sync()}
-            Files.createLink(target.toPath(),tmp.toPath());linked=true;sync(directory);tmp.delete()
-        }finally{if(!linked)tmp.delete()}
+            NightPrivateCommit.publish(directory,tmp,target,sync)
+        }finally{
+            // This invocation exclusively created the part. After rename it
+            // has vanished; a directory sync failure never erases the final.
+            tmp.delete()
+        }
     }
     private fun Properties.base(){
         setProperty("schema","2");setProperty("logical",plan.logicalId);setProperty("count",plan.frameCount.toString());setProperty("width",plan.width.toString())
@@ -160,7 +183,7 @@ internal class NightBurstJournal(
         val expected=Properties().apply{base()}
         return expected.stringPropertyNames().all{p.getProperty(it)==expected.getProperty(it)}
     }
-    fun begin(){
+    fun begin()=NightPrivateCommit.inGroup(directory){
         requireOwnedDir()
         check(directory.listFiles()?.isEmpty()==true&&directory.usableSpace>=plan.diskBytes){"burst directory occupied or low space"}
         if(captureStem!=null)writeOnce(frozenShutter,checkNotNull(shutterBytes))
@@ -239,18 +262,18 @@ internal class NightBurstJournal(
         val facts=parseFacts(p);require(facts.valid)
         NightBurstOriginal(index,retained.file,retained.sha256,retained.bytes,facts)
     }.getOrNull()
-    fun recoveredRetainedFiles(checkpoint:()->Unit={}):List<NightBurstRetained>{
-        if(load(admission)?.let(::matchesBase)!=true)return emptyList()
-        return (0 until plan.frameCount).mapNotNull{index->
+    fun recoveredRetainedFiles(checkpoint:()->Unit={}):List<NightBurstRetained> = NightPrivateCommit.inGroup(directory){
+        if(load(admission)?.let(::matchesBase)!=true)return@inGroup emptyList()
+        (0 until plan.frameCount).mapNotNull{index->
             checkpoint()
             val existing=runCatching{readRetained(index,true,requireNotNull(load(record(index))),checkpoint)}.getOrNull()
             checkpoint()
             if(existing!=null){
-                val stage=MaxRawStaging(frame(index),sync)
+                val stage=frameStaging(index)
                 if(stage.exists())runCatching{stage.confirmRetained(RawSize(plan.width,plan.height),existing.bytes,existing.sha256)}
                 existing
             } else {
-                val stage=MaxRawStaging(frame(index),sync)
+                val stage=frameStaging(index)
                 stage.recoverRetained(RawSize(plan.width,plan.height))?.let{proof->
                     val kept=NightBurstRetained(index,proof.file,proof.sha256,proof.length)
                     // A surviving DNG with the writer proof but without a
@@ -270,7 +293,7 @@ internal class NightBurstJournal(
         return (0 until plan.frameCount).mapNotNull{checkpoint();readFrame(it,rehash=true,checkpoint=checkpoint)}.also{checkpoint()}
     }
     fun recoveredComplete(checkpoint:()->Unit={}):List<NightBurstOriginal>?{
-        // A linked completion after an interrupted directory fsync is not
+        // A renamed completion after an interrupted directory fsync is not
         // a durable result until recovery can actually sync the directory
         // and revalidate all same-frame receipts and source bytes.
         val p=load(completion)?.takeIf(::matchesBase)?:return null

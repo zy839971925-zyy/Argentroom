@@ -127,8 +127,9 @@ internal fun CameraRequestedCaptureContent(request:CameraRequestedCapture){
 }
 
 /**
- * Only recorded, user-visible image geometry. No device identifiers, filenames, paths,
- * locations, EXIF timestamps or photo data leave the report. Copy is strictly user-initiated.
+ * Only recorded image geometry and an optional anonymous per-shutter
+ * correlation code. No device identifiers, filenames, paths, locations,
+ * EXIF timestamps or photo data leave the report. Copy is user-initiated.
  */
 @Composable
 private fun CaptureSummary(report: CameraCaptureReport, cameraSurface: Boolean) {
@@ -179,6 +180,15 @@ internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface
     fun add(label:String,value:String?){if(!value.isNullOrBlank())rows+=label to value}
     add(stringResource(R.string.capture_evidence_actual_input),input)
     rows+=shutterRequestRows(choice)
+    // Truthful provenance, distinct from the recorded DNG's own ISO/time.
+    // Neither a RAW preference nor its container proves per-shutter metadata.
+    val rawWriter=if(report.input==CaptureActualInput.DNG)when(choice?.plan){
+        CapturePlanRoute.FRESH_CAMERA_X -> if(report.nativeCapture!=null)R.string.capture_evidence_raw_writer_fresh
+            else R.string.capture_evidence_raw_writer_unspecified
+        CapturePlanRoute.UNITY,CapturePlanRoute.CROP,CapturePlanRoute.OPTICAL -> R.string.capture_evidence_raw_writer_compat
+        else -> null
+    }else null
+    rawWriter?.let{add(stringResource(R.string.capture_evidence_raw_writer),stringResource(it))}
     report.nativeCapture?.let{native->
         add(stringResource(R.string.capture_evidence_native_camera),
             if(native.physicalId!=null)"${native.cameraId} / ${native.physicalId}" else native.cameraId)

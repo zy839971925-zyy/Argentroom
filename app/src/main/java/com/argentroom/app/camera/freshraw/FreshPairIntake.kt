@@ -10,7 +10,7 @@ import com.argentroom.app.camera.SpCameraCaptureResult.SavedImage
 import java.io.File
 import java.util.concurrent.Executor
 
-/** Independent transaction adapter, not invoked by SpCameraIntake or UI.
+/** Private same-shutter transaction adapter used by SpCameraIntake.
  * The one public CameraX callback invocation identifies both formats.
  * Their raw sensor timestamps may differ on approximate-sync physical
  * devices; never associate two separate shutter invocations by proximity.
@@ -37,7 +37,8 @@ internal class FreshPairIntake(private val jpeg:FreshPairStage,private val raw:F
     @ExperimentalGetImage
     fun start(proof:FreshCameraXRawProof,capture:ImageCapture,shutter:FreshCameraXRawProof.Shutter,
         executor:Executor,cancelled:()->Boolean,event:(Event)->Unit,
-        started:(()->Unit)?=null,progress:((Int)->Unit)?=null):Boolean {
+        started:(()->Unit)?=null,progress:((Int)->Unit)?=null,
+        observe:((String)->Unit)?=null):Boolean {
         synchronized(this){
             if(bound||Build.VERSION.SDK_INT<26||capture.outputFormat!=ImageCapture.OUTPUT_FORMAT_RAW_JPEG||
                 jpeg.occupied()||raw.occupied())return false
@@ -45,16 +46,28 @@ internal class FreshPairIntake(private val jpeg:FreshPairStage,private val raw:F
         }
         proof.start(capture,shutter,executor,directory,cancelled,
             companion={image->when(val outcome=FreshCompanionJpeg.write(image,jpeg,cancelled)){
-                is FreshCompanionJpeg.Outcome.Complete->accept(SavedImage.JPEG,outcome.file,outcome.proof)?.let(event)
-                is FreshCompanionJpeg.Outcome.Refused->fail()?.let(event)
+                is FreshCompanionJpeg.Outcome.Complete->{
+                    observe?.invoke("companion width="+outcome.proof.width+" height="+outcome.proof.height)
+                    accept(SavedImage.JPEG,outcome.file,outcome.proof)?.let(event)
+                }
+                is FreshCompanionJpeg.Outcome.Refused->{
+                    observe?.invoke("companion-refused reason="+outcome.reason)
+                    fail()?.let(event)
+                }
             }},done={outcome->when(outcome){
                 is FreshCameraXRawProof.Outcome.Written->{
                     val r=outcome.receipt;val s=outcome.stage
                     val p=FreshPairStage.Proof(r.sensorTimestamp,r.width,r.height,r.exifOrientation,s.bytes,s.sha256)
+                    observe?.invoke("raw-frame frame="+r.frame+" exposureNs="+r.exposureTimeNs+
+                        " iso="+r.sensitivityIso+" aeIndex="+r.aeIndex+" pixelMode="+r.pixelMode+
+                        " width="+r.width+" height="+r.height+" samples="+r.matchedRawSamples)
                     accept(SavedImage.DNG,s.file,p,r)?.let(event)
                 }
-                is FreshCameraXRawProof.Outcome.Refused->fail()?.let(event)
-            }}, rawStage=raw,pairError={fail()?.let(event)},started=started,progress=progress)
+                is FreshCameraXRawProof.Outcome.Refused->{
+                    observe?.invoke("raw-refused reason="+outcome.reason)
+                    fail()?.let(event)
+                }
+            }}, rawStage=raw,pairError={observe?.invoke("pair-error");fail()?.let(event)},started=started,progress=progress)
         return true
     }
     /** The writer closed and synced a completed reserved private file.

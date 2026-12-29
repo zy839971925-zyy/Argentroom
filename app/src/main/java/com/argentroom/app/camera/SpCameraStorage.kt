@@ -84,6 +84,18 @@ internal object SpCameraStorage {
         return capture
     }
 
+    /** A restored portable project preserves its historical date, but shares
+     * the live camera's exact per-stem reservation and recovery fencing. */
+    fun reservePortableStem(context:Context,stem:String,
+        promotion:CameraOriginalPromotion):SpCameraCaptureFiles?{
+        require(SpCameraCaptureFiles.shutterDate("$stem.dng",PREFIX)!=null)
+        val capture=SpCameraCaptureFiles(directory(context),stem,promotion)
+        capture.prepare()
+        if(!capture.reservePortableStem())return null
+        processCaptures.add(capture.jpeg.absolutePath)
+        return capture
+    }
+
     /** Only an exact retained URI can recover its own original shutter recipe. */
     fun retainedShutter(context: Context, uri: Uri): SpCameraCaptureFiles.Request? {
         if (!isRetainedOriginal(context, uri)) return null

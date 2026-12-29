@@ -73,4 +73,8 @@
     <string name="capture_evidence_film_ev">Manual film exposure compensation</string>
     <string name="capture_evidence_meter_disclosure">Hardware AE is separate. Only recorded scene-linear decisions have an EV here; an absent value is not zero. Film compensation changes film exposure, not necessarily final print brightness.</string>
     <string name="capture_evidence_fresh_raw_route">Same-frame CameraX RAW request</string>
+    <string name="capture_evidence_raw_writer">RAW calibration</string>
+    <string name="capture_evidence_raw_writer_compat">Compatibility writer · per-shot metadata not independently verified</string>
+    <string name="capture_evidence_raw_writer_fresh">Verified same-shutter sensor metadata</string>
+    <string name="capture_evidence_raw_writer_unspecified">Same-frame writer · detailed proof not recorded</string>
 </resources>

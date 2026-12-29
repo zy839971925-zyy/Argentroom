@@ -28,7 +28,7 @@
     <string name="camera_native_raw_reframe">已选择兼容 RAW 镜头，请确认新取景后再按快门。</string>
     <string name="camera_native_raw_ev_unavailable">当前硬件 EV 无法确认传入原生 RAW，未自动重拍。</string>
     <string name="camera_native_raw_ev_retained">无法确认实际快门的硬件 EV；真实 RAW 已私下保留，未自动显影。</string>
-    <string name="camera_fresh_raw_title">同帧 CameraX RAW（实验）</string>
-    <string name="camera_fresh_raw_note">仅自动后摄，首版限定经确认的普通传感器流不超过 2000 万像素。使用此次传感器实际同帧元数据生成全新 DNG，并保留同次快门 JPEG。默认关闭，取决于设备固件；无法确认时保全已有真实原片，不自动切换 JPEG 或二次拍摄。</string>
+    <string name="camera_fresh_raw_title">逐拍 RAW 校准（实验）</string>
+    <string name="camera_fresh_raw_note">默认关闭。符合条件的自动后摄普通 RAW（≤ 2000 万像素）将用本次实际传感器参数重新生成 DNG。固件及可用资源因设备而异；不可用时可关闭本实验回普通拍摄。曝光后未收到 RAW 时私下保留同拍 JPEG，不自动补拍。</string>
     <string name="camera_fresh_raw_refused">当前 RAW 会话尚未确认。请等待取景稳定或关闭实验模式，本次未拍摄。</string>
 </resources>

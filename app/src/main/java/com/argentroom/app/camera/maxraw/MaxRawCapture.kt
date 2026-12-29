@@ -617,16 +617,21 @@ internal object MaxRawCapture {
                 var original:NightBurstOriginal?=null
                 var error: String? = null
                 try {
-                    out = writeDng(i, metadata.first, metadata.second,destination)
-                    if(night!=null){
-                        if(nightEvidence!=null){
-                            original=NightBurstOriginal(nightIndex,out.first,out.second,out.first.length(),nightEvidence)
-                            spec.night?.seal(original!!)
-                        }else{
-                            spec.night?.retain(NightBurstRetained(nightIndex,out.first,out.second,out.first.length()))
+                    if(night==null){
+                        out=writeDng(i,metadata.first,metadata.second,destination)
+                    }else{
+                        val journal=checkNotNull(spec.night)
+                        journal.withFrameWriter(nightIndex){staging->
+                            val written=writeDng(i,metadata.first,metadata.second,destination,staging)
+                            out=written
+                            if(nightEvidence!=null){
+                                original=NightBurstOriginal(nightIndex,written.first,written.second,written.first.length(),nightEvidence)
+                                journal.seal(checkNotNull(original))
+                            }else{
+                                journal.retain(NightBurstRetained(nightIndex,written.first,written.second,written.first.length()))
+                            }
+                            staging.confirmRetained(spec.size,written.first.length(),written.second)
                         }
-                        MaxRawStaging(destination,::syncMaximumRawDirectory)
-                            .confirmRetained(spec.size,out.first.length(),out.second)
                     }
                 }
                 catch (e: Exception) { error = "write_" + e.javaClass.simpleName }
@@ -693,9 +698,9 @@ internal object MaxRawCapture {
             watch("night_seal_or_close",15000)
         }
 
-        private fun writeDng(i: Image, calibration: C, r: R, destination:File): Pair<File,String> {
-            val staging = MaxRawStaging(destination, ::syncMaximumRawDirectory,
-                spec.publishOwned.takeIf{night==null})
+        private fun writeDng(i: Image, calibration: C, r: R, destination:File,
+            groupStage:MaxRawStaging?=null): Pair<File,String> {
+            val staging = groupStage ?: MaxRawStaging(destination, ::syncMaximumRawDirectory,spec.publishOwned)
             staging.begin()
             val tmp = staging.part
             val digest = MessageDigest.getInstance("SHA-256")

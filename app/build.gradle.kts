@@ -24,6 +24,8 @@ val keystoreProps = Properties().apply {
 val hasReleaseKeystore = keystorePropsFile.exists() &&
     keystoreProps.getProperty("storeFile") != null
 
+val devStorageInstrumentation = providers.gradleProperty("argentroom.devStorageInstrumentation").orNull == "true"
+
 android {
     namespace = "com.argentroom.app"
     // The app module strips the packaged .so with this NDK's llvm-strip. AGP 9 defaults to
@@ -59,8 +61,8 @@ android {
         applicationId = "com.argentroom.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 50
-        versionName = "2.0.1"
+        versionCode = 51
+        versionName = "2.0.2"
         testInstrumentationRunner = "com.argentroom.app.ReleaseCandidateSmokeInstrumentation"
         ndk { abiFilters += ((project.findProperty("spk.abis") as String?)?.split(",")?.map { it.trim() } ?: listOf("arm64-v8a")) }
     }
@@ -153,6 +155,13 @@ android {
     // The gate APK must target the minified release variant that is later
     // externally signed, not AGP's default debug app.
     testBuildType = "release"
+    // AOSP self-instrumenting test: use the already locked debug app's actual
+    // UID and filesystem, without resolving the obsolete AndroidTest variant
+    // dependency graph or changing any formal test/signing configuration.
+    if (devStorageInstrumentation) {
+        sourceSets.getByName("debug").kotlin.srcDir("src/privateStorageAndroidTest/java")
+        sourceSets.getByName("debug").manifest.srcFile("src/privateStorageAndroidTest/AndroidManifest.xml")
+    }
     // Robolectric Compose UI tests (#280) read real string resources.
     testOptions {
         unitTests.isIncludeAndroidResources = true
