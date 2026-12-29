@@ -410,6 +410,7 @@ private fun SpCameraContent(
     val mainHardware = lensChoices.singleOrNull { it.mainMatch }
         ?: lensChoices.singleOrNull { it.id == observedMainId }
         ?: lensChoices.singleOrNull()?.takeIf { it.physicalId == null }
+    val opticAnchors=remember(mainHardware,separateCameras){ opticalAnchors(mainHardware,separateCameras) }
     val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, useFront) {
         value = null
         if (!useFront) mainHardware?.logicalId?.let { id ->
@@ -1702,6 +1703,9 @@ private fun SpCameraContent(
                                 onTick = { studioTouch.select() },
                                 showLiveReadout = !filmsOpen,
                                 pendingRatio = lens?.takeIf { it.settingZoom }?.desiredZoom,
+                                physicalAnchors=opticAnchors,pinned=menuLens,
+                                reportedModule=currentOptics?.takeIf{opticalState?.physicalId!=null},
+                                onSelectOptic=::selectHardware,
                                 onDraggingChange = { if(it)cancelFinderBookmark();lens?.setZoomDragging(it) },
                                 onZoom = { cancelFinderBookmark();lens?.zoom(it) },
                             )

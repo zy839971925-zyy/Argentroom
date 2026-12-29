@@ -103,4 +103,23 @@ class CameraOpticRecoveryTest {
         val failed=requireNotNull(z.enqueue(3.12345f));assertTrue(z.complete(failed,3.12345f,false))
         assertFalse(z.confirmed);assertNotNull(z.enqueue(3.12345f))
     }
+
+    @Test fun anchorsUseSensorFieldNotFocalOrDigitalShortcuts(){
+        fun fixed(id:String,f:Float,diag:Double)=l("group",id).copy(actualFocalMm=f,
+            focalChoicesMm=listOf(f),sensorDiagonalMm=diag)
+        val main=fixed("main",6f,9.0)
+        val near=fixed("near",12f,6.0)
+        val far=fixed("far",17.2f,6.0)
+        val bad=fixed("bad",3f,Double.NaN);val variable=near.copy(id="zoom",physicalId="zoom",focalChoicesMm=listOf(12f,15f))
+        val anchors=opticalAnchors(main,listOf(far,near,main,bad,variable))
+        assertEquals(listOf(1f,3f,4.3f),anchors.map{opticMarkLabel(it.ratio)})
+        assertEquals(listOf(main,near,far),anchors.map{it.route})
+        assertTrue(opticalAnchors(null,listOf(main,far)).isEmpty())
+        assertTrue(opticalAnchors(variable,listOf(main,far)).isEmpty())
+        val stereo=near.copy(id="other",physicalId="other")
+        assertEquals(listOf(main,far),uniqueOpticMarks(opticalAnchors(main,listOf(main,near,stereo,far))).map{it.route})
+        assertEquals(listOf(1f),visibleOpticMarks(emptyList(),4))
+        assertEquals(listOf(1f,4.3f),visibleOpticMarks(listOf(1f,3f,4.3f),2))
+        assertEquals(listOf(1f),SpZoomTrack.from(.6f,100f)!!.shortcuts(4))
+    }
 }

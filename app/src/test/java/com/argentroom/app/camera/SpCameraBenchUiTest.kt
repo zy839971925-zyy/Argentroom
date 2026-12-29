@@ -146,6 +146,14 @@ class SpCameraBenchUiTest {
                                         CameraZoomRing(
                                             .55f, 8f, ratio, adjustable, 0f, true,
                                             onTick = { ratchets++ },
+                                            physicalAnchors=listOf(.55f,1f,2f,5f).map { q->
+                                                OpticAnchor(q,CameraHardwareLens("test$q","test$q",null,false,
+                                                    null,null,emptyList(),emptyList(),null))
+                                            },
+                                            onSelectOptic={route->
+                                                val value=route.logicalId.removePrefix("test").toFloat()
+                                                requests+=value;ratio=value
+                                            },
                                         ) { requests += it; ratio = it }
                                     }
                                     FrameMask(square, true, 0f, true) { square = !square }

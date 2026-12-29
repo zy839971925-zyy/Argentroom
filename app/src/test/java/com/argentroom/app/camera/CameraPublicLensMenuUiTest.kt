@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.Density
 import com.argentroom.app.ComposeHostActivityRule
 import com.argentroom.app.R
 import com.argentroom.app.ui.SpektraTheme
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -70,5 +71,30 @@ class CameraPublicLensMenuUiTest {
         compose.runOnIdle{assertEquals(wide,chosen)}
         // Selection never pretends this module is RAW-capable.
         compose.onNodeWithContentDescription(description+"14 mm").assertExists()
+    }
+
+    @Test fun physicalShortcutsRequestExactModuleAndDoNotDigitalZoomToTele(){
+        val main=lens("M",23,6f,true).copy(sensorDiagonalMm=9.0)
+        val near=lens("T",69,12f,false).copy(sensorDiagonalMm=6.0)
+        val far=lens("P",99,17.2f,true).copy(sensorDiagonalMm=6.0)
+        val anchors=opticalAnchors(main,listOf(main,near,far))
+        var chosen by mutableStateOf<CameraHardwareLens?>(null)
+        val commands=mutableListOf<Float>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,2f)){
+                SpektraTheme(dark=true,dynamicColor=false) {
+                    CameraZoomRing(1f,8f,1f,true,0f,true,{},physicalAnchors=anchors,
+                        pinned=chosen,onSelectOptic={chosen=it},onZoom={commands+=it})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("4.3×").performClick()
+        compose.runOnIdle{assertEquals(far,chosen);assertTrue(commands.isEmpty())}
+        compose.onNodeWithContentDescription("4.3×").performClick()
+        compose.runOnIdle{assertEquals(listOf(1f),commands)}
+        compose.onNodeWithContentDescription("3×").performClick()
+        compose.runOnIdle{assertEquals(near,chosen)}
+        compose.onNodeWithContentDescription("2×").assertDoesNotExist()
+        compose.onNodeWithContentDescription("5×").assertDoesNotExist()
     }
 }

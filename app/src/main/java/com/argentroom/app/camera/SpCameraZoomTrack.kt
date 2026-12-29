@@ -10,24 +10,14 @@ import kotlin.math.pow
  * not claims about the device's physical cameras. Equal travel doubles the
  * ratio at both ends of the ring. Never integrate from lagging LiveData.
  */
-internal class SpZoomTrack private constructor(val low: Float, val high: Float) {
+internal class SpZoomTrack private constructor(val low: Float, val high: Float, opticalStops:List<Float>) {
     private val lower = log2(low)
     private val upper = log2(high)
     private val turnsPerDp = ((upper - lower) / 220f).coerceIn(1f / 80f, 1f / 38f)
 
-    private val marks = buildList {
-        if (low < .95f) add(low)
-        add(1f)
-        if (high >= 1.1f) add(minOf(high, 2f))
-        if (high >= 2.8f) add(minOf(high, 5f))
-    }
+    private val marks = opticalStops.filter { it.isFinite() && it in low..high }.distinct().sorted().ifEmpty{listOf(1f)}
 
-    fun shortcuts(slots: Int): List<Float> = when {
-        slots <= 1 -> listOf(1f)
-        slots >= marks.size -> marks
-        slots == 2 -> listOf(1f, marks.last())
-        else -> listOf(marks.first(), 1f, marks.last())
-    }
+    fun shortcuts(slots: Int): List<Float> = visibleOpticMarks(marks,slots)
 
     fun nearest(stops: List<Float>, current: Float): Float =
         stops.minBy { abs(log2(current / it)) }
@@ -77,10 +67,10 @@ internal class SpZoomTrack private constructor(val low: Float, val high: Float) 
     }
 
     companion object {
-        fun from(min: Float, max: Float): SpZoomTrack? {
+        fun from(min: Float, max: Float, opticalStops:List<Float> = emptyList(), usableWithoutZoom:Boolean=false): SpZoomTrack? {
             if (!min.isFinite() || !max.isFinite() || min <= 0f || min > 1f || max < 1f) return null
-            if (max - min < .05f) return null
-            return SpZoomTrack(min, max)
+            if (max - min < .05f && !usableWithoutZoom) return null
+            return SpZoomTrack(min, max,opticalStops)
         }
     }
 }

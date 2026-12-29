@@ -55,3 +55,40 @@ internal fun opticRetry(attempts:List<OpticBindAttempt>,index:Int,failed:OpticBi
     experiment || index==attempts.lastIndex -> OpticRetry.EXHAUSTED
     else -> OpticRetry.NEXT
 }
+
+/** A physical shortcut is a request for this module, not a zoom command on
+ * some other camera. Relative focal length alone is invalid across sensors. */
+internal data class OpticAnchor(val ratio:Float,val route:CameraHardwareLens)
+internal fun opticalModule(l:CameraHardwareLens?)=l?.let { it.front to (it.physicalId?:it.logicalId) }
+internal fun opticalAnchors(default:CameraHardwareLens?,routes:List<CameraHardwareLens>):List<OpticAnchor>{
+    fun field(l:CameraHardwareLens?):Double? {
+        l?:return null
+        // Multiple physical focal lengths are not individually selectable
+        // with a CameraX zoom-ratio command. Keep the module in the menu.
+        if(l.focalChoicesMm.distinct().size>1)return null
+        val f=l.actualFocalMm?.takeIf{it.isFinite()&&it>0}?:return null
+        return l.sensorDiagonalMm?.takeIf{it.isFinite()&&it>0}?.let{f/it}
+    }
+    val ref=field(default)?:return emptyList()
+    return routes.asSequence().filter{it.front==default?.front}
+        .mapNotNull{route ->
+            val q=field(route)?.let{it/ref}?.takeIf{it.isFinite()&&it in .01..100.0}?:return@mapNotNull null
+            OpticAnchor(q.toFloat(),route)
+        }.distinctBy{opticalModule(it.route)}.sortedBy{it.ratio}.toList()
+}
+
+/** No equally labelled control may select an arbitrary sensor. Ambiguous
+ * same-FOV modules remain separate, selectable entries in the lens menu. */
+internal fun opticMarkLabel(ratio:Float):Float = (kotlin.math.round(ratio*10f)/10f).takeIf { it>0f }?:ratio
+internal fun uniqueOpticMarks(available:List<OpticAnchor>)=available.groupBy{opticMarkLabel(it.ratio)}
+    .values.mapNotNull{it.singleOrNull()}.sortedBy{it.ratio}
+internal fun visibleOpticMarks(values:List<Float>,slots:Int):List<Float> {
+    if(values.isEmpty())return listOf(1f)
+    if(values.size<=slots)return values
+    val center=values.minBy{kotlin.math.abs(kotlin.math.ln(it))}
+    if(slots<=1)return listOf(center)
+    val output=mutableSetOf(center,values.last())
+    if(slots>=3)output.add(values.first())
+    for(it in values)if(output.size<slots)output.add(it)
+    return output.sorted()
+}

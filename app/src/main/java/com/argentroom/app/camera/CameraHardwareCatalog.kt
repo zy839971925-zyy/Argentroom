@@ -189,7 +189,9 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             }
             val choices=runCatching {
                 val children=if(Build.VERSION.SDK_INT>=28)c.physicalCameraIds else emptySet()
-                if(children.isEmpty())listOf(make(id,null,c,front))
+                if(children.isEmpty())listOf(make(id,null,c,front).copy(mainMatch=!front && id==defaultBackId))
+                // The default standalone rear device is an actual unity reference,
+                // even if the HAL also exposes independent tele/ultrawide IDs.
                 else {
                     val logicalFocal=runCatching{c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()}.getOrNull()
                     val logicalSize=runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
