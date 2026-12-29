@@ -196,4 +196,61 @@ class SpSingleLivePaneMotionUiTest{
             }
         }finally{compose.mainClock.autoAdvance=true}
     }
+
+    @Test fun reducedMotionKeepsActiveDragAndOnlyCurrentCloseMayComplete(){
+        var reduced by mutableStateOf(false)
+        var stale=0
+        var current=0
+        lateinit var state:SpMorphState
+        compose.setContent{
+            val actual=rememberSpMorphState(reduced)
+            SideEffect{state=actual}
+            Box(Modifier.fillMaxSize())
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance=false
+        fun step(ms:Long=32L, action:()->Unit){
+            compose.runOnUiThread{action();Snapshot.sendApplyNotifications()}
+            compose.mainClock.advanceTimeBy(ms)
+        }
+        try{
+            step(400){state.open()}
+            step{state.track(.55f)}
+            compose.runOnUiThread{
+                assertEquals(.55f,state.gestureProgress,.0001f)
+                assertEquals(.55f,state.progress.value,.0001f)
+            }
+            step{reduced=true}
+            compose.runOnUiThread{
+                assertEquals(1f,state.progress.value,.0001f)
+                assertEquals(.55f,state.fade.value,.0001f)
+                assertEquals(.55f,state.gestureProgress,.0001f)
+                assertFalse(state.progress.isRunning)
+            }
+            step{state.track(.71f)}
+            step{reduced=false}
+            compose.runOnUiThread{
+                assertEquals(1f,state.fade.value,.0001f)
+                assertEquals(.71f,state.progress.value,.0001f)
+                assertEquals(.71f,state.gestureProgress,.0001f)
+            }
+            step(400){state.release(0f){fail("Opening drag must not close")}}
+            step(48){state.close{stale++}}
+            step(48){state.open()}
+            step(48){state.close{current++}}
+            compose.runOnUiThread{
+                assertTrue(state.progress.value in 0f..1f)
+                assertTrue(state.progress.isRunning)
+                assertEquals(0,stale);assertEquals(0,current)
+            }
+            step{reduced=true}
+            compose.runOnUiThread{
+                assertEquals(0f,state.progress.value,.0001f);assertEquals(0f,state.fade.value,.0001f)
+                assertFalse(state.visible);assertFalse(state.progress.isRunning)
+                assertEquals(0,stale);assertEquals(1,current)
+            }
+            step(400){reduced=false}
+            compose.runOnUiThread{assertEquals(0,stale);assertEquals(1,current);assertFalse(state.visible)}
+        }finally{compose.mainClock.autoAdvance=true}
+    }
 }

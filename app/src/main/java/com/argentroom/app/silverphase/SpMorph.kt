@@ -64,6 +64,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.draw.drawWithContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -78,7 +79,7 @@ internal fun Modifier.spOriginOf(into: (SpOrigin) -> Unit, radiusPx: Float = -1f
     }
 
 @Stable
-internal class SpMorphState(private val scope: CoroutineScope) {
+internal class SpMorphState(private val scope: CoroutineScope, initiallyReduced: Boolean = false) {
     /** Geometry progress: 0 = folded into its origin, 1 = fully open. */
     val progress = Animatable(0f)
     /** Opacity of the whole morph; < 1 only during a Reduce Motion fade. */
@@ -87,7 +88,8 @@ internal class SpMorphState(private val scope: CoroutineScope) {
     var isOpen by mutableStateOf(false)
         private set
     var origin by mutableStateOf<SpOrigin?>(null)
-    var reduceMotion by mutableStateOf(false)
+    var reduceMotion by mutableStateOf(initiallyReduced)
+        private set
     var dropMotion = false
     /** Composed while open or still folding away; changes only at the edges, not per frame. */
     val visible by derivedStateOf { isOpen || progress.value > 0f || fade.value > 0f }
@@ -104,13 +106,65 @@ internal class SpMorphState(private val scope: CoroutineScope) {
     /** Layoutlib / preview rendering: no frame clock to animate on, so morphs land at once. */
     internal var instant = false
 
+    // A new main-thread command supersedes the previous transaction, including its
+    // completion callback. Cancelling only Animatable would leave the other property and
+    // callback from an older command alive (e.g. close → reopen → close or preference change).
+    private var motionJob: Job? = null
+    private var generation = 0L
+    private var pendingClose: (() -> Unit)? = null
+
+    private fun move(block: suspend (Long) -> Unit) {
+        val token = ++generation
+        motionJob?.cancel()
+        // Same-frame snaps whenever the Animatable's mutex is free. A completion can
+        // synchronously open a new panel, so do not replace its job with the completed one.
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) { block(token) }
+        if (generation == token) motionJob = job else job.cancel()
+    }
+
+    private fun finishClose(token: Long) {
+        if (generation != token || isOpen) return
+        val callback = pendingClose
+        pendingClose = null
+        callback?.invoke()
+    }
+
+    /**
+     * Changing the accessibility preference must stop an already-running geometry spring.
+     * During a gesture, transfer the same fraction between geometry and opacity instead
+     * of jumping to either end. Returning to regular motion never replays an old transition.
+     */
+    fun updateReduceMotion(reduced: Boolean) {
+        if (reduceMotion == reduced) return
+        reduceMotion = reduced
+        val drag = tracked.takeIf { !it.isNaN() }
+        move { token ->
+            if (drag != null) {
+                if (reduced) {
+                    progress.snapTo(1f)
+                    fade.snapTo(drag)
+                } else {
+                    progress.snapTo(drag)
+                    fade.snapTo(1f)
+                }
+            } else if (isOpen) {
+                progress.snapTo(1f)
+                fade.snapTo(1f)
+            } else {
+                fade.snapTo(0f)
+                progress.snapTo(0f)
+                finishClose(token)
+            }
+        }
+    }
+
     fun open(from: SpOrigin? = origin, initialVelocity: Float = progress.velocity) {
         if (from != null) origin = from
         isOpen = true
         tracked = Float.NaN
-        if (instant) { scope.launch(start = CoroutineStart.UNDISPATCHED) { progress.snapTo(1f); fade.snapTo(1f) }; return }
-        scope.launch {
-            if (reduceMotion) {
+        pendingClose = null
+        move {
+            if (instant || reduceMotion) {
                 progress.snapTo(1f)
                 fade.snapTo(1f)
             } else {
@@ -123,15 +177,16 @@ internal class SpMorphState(private val scope: CoroutineScope) {
     fun close(initialVelocity: Float = progress.velocity, onClosed: () -> Unit = {}) {
         isOpen = false
         tracked = Float.NaN
-        scope.launch {
-            if (reduceMotion) {
+        pendingClose = onClosed
+        move { token ->
+            if (instant || reduceMotion) {
                 fade.snapTo(0f)
                 progress.snapTo(0f)
             } else {
                 progress.animateTo(0f, if (dropMotion) menuSpring(false) else SpMotion.smooth028(0.001f), initialVelocity)
                 fade.snapTo(0f)
             }
-            if (!isOpen) onClosed()
+            finishClose(token)
         }
     }
 
@@ -139,17 +194,22 @@ internal class SpMorphState(private val scope: CoroutineScope) {
     fun dismissNow() {
         isOpen = false
         tracked = Float.NaN
-        scope.launch { progress.snapTo(0f); fade.snapTo(0f) }
+        pendingClose = null
+        move { fade.snapTo(0f); progress.snapTo(0f) }
     }
 
     /** A gesture drives the morph directly (swipe-down, predictive back). [p] in 0..1. */
     fun track(p: Float) {
         val v = p.coerceIn(0f, 1f)
         tracked = v
-        // Undispatched: the snap lands in the same frame as the touch event whenever the
-        // Animatable's mutex is free (it is, except right after a running spring is cancelled).
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            if (reduceMotion) fade.snapTo(v) else progress.snapTo(v)
+        move {
+            if (reduceMotion) {
+                progress.snapTo(1f)
+                fade.snapTo(v)
+            } else {
+                progress.snapTo(v)
+                fade.snapTo(1f)
+            }
         }
     }
 
@@ -175,10 +235,10 @@ internal class SpMorphState(private val scope: CoroutineScope) {
 internal fun rememberSpMorphState(reduceMotion: Boolean, menu: Boolean = false): SpMorphState {
     val scope = rememberCoroutineScope()
     val inspection = androidx.compose.ui.platform.LocalInspectionMode.current
-    val s = remember { SpMorphState(scope).also { it.reduceMotion = reduceMotion; it.instant = inspection } }
+    val s = remember { SpMorphState(scope, reduceMotion).also { it.instant = inspection } }
     // Written after composition, never during it (no state write inside the composing frame).
     val drop = menu
-    SideEffect { s.reduceMotion = reduceMotion; s.dropMotion = drop }
+    SideEffect { s.dropMotion = drop; s.updateReduceMotion(reduceMotion) }
     return s
 }
 
