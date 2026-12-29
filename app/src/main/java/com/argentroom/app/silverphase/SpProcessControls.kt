@@ -79,6 +79,28 @@ internal interface SpEditorHost : SpMaterialHost {
     fun setDigitalIntermediateBlueCompensation(on: Boolean) { state.digitalIntermediateBlueCompensation = on }
 }
 
+/** Same source-bound, virtual film exposure meter in both editor workspaces.
+ * This does not touch Camera2 sensor AE or invent a new RAW measurement. */
+@Composable
+internal fun SpMeteringControls(host: SpEditorHost) {
+    val s = host.state
+    val meter = if (s.autoExposure) s.autoExposureMethod else "custom"
+    SpChoice(
+        spS(R.string.sp_metering_mode), meter,
+        listOf("custom" to spS(R.string.sp_auto_exposure_off_raw_baseline)) +
+            com.argentroom.app.look.editorMeters.map { it to com.argentroom.app.look.meteringMethodLabel(it) },
+        enabled = host.enabled, help = R.string.sp_help_metering,
+        reselectOptions = setOf("spot_point", "adaptive_matrix"),
+    ) { id -> host.setMeteringMethod(id.takeUnless { it == "custom" }) }
+    if (s.autoExposure && s.meteringAnchor?.method == s.autoExposureMethod) {
+        SpHelp(spS(R.string.meter_locked_ev, requireNotNull(s.meteringAnchor).ev))
+        SpHelp(spS(R.string.meter_anchor_hint))
+        androidx.compose.material3.OutlinedButton(onClick = { host.setMeteringMethod(meter) }, enabled = host.enabled) {
+            androidx.compose.material3.Text(spS(R.string.meter_remeter))
+        }
+    }
+}
+
 private const val GLARE_BASE_PERCENT = 0.03 // argentroom glare.percent default = glare amount 1
 
 
@@ -125,22 +147,7 @@ internal fun ColumnScope.SpProcessControls(
             SpJpegInputChoice(host)
             SpLatitudeSection(host.latitude, onRetry = host::retryLatitude)
             SpSectionTitle(spS(R.string.sp_metering_exposure))
-            // A matrix meter and the newer balanced meter are different engine
-            // algorithms. Show the stored id accurately, even after a round-trip.
-            val meter = if (s.autoExposure) s.autoExposureMethod else "custom"
-            SpChoice(
-                spS(R.string.sp_metering_mode), meter,
-                listOf("custom" to spS(R.string.sp_auto_exposure_off_raw_baseline)) +
-                    com.argentroom.app.look.editorMeters.map { it to com.argentroom.app.look.meteringMethodLabel(it) },
-                enabled = en, help = R.string.sp_help_metering,
-            ) { id -> if(id!=meter||id=="spot_point"||id=="adaptive_matrix")host.setMeteringMethod(id.takeUnless { it == "custom" }) }
-            if(s.autoExposure&&s.meteringAnchor?.method==s.autoExposureMethod){
-                SpHelp(spS(R.string.meter_locked_ev,requireNotNull(s.meteringAnchor).ev))
-                SpHelp(spS(R.string.meter_anchor_hint))
-                androidx.compose.material3.OutlinedButton(onClick={host.setMeteringMethod(meter)},enabled=en){
-                    androidx.compose.material3.Text(spS(R.string.meter_remeter))
-                }
-            }
+            SpMeteringControls(host)
             val linked = !printBypassed && s.printExposureCompensation
             num(spS(R.string.sp_exposure_compensation_ev), s.exposureCompensationEv.toDouble(), -4.0, 4.0, 0.0, step = 1.0 / 3, help = if (linked) R.string.light_linked else R.string.sp_help_exposure_comp) {
                 s.exposureCompensationEv = it.toFloat()

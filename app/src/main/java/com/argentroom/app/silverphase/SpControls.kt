@@ -203,6 +203,9 @@ internal fun SpChoice(
     options: List<Pair<String, String>>,
     enabled: Boolean = true,
     @StringRes help: Int? = null,
+    // Meter/point tools may explicitly re-invoke a selected choice; all other
+    // choice rows retain the old "same choice is a no-op" contract.
+    reselectOptions: Set<String> = emptySet(),
     onChange: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -214,14 +217,10 @@ internal fun SpChoice(
         if (enabled) 1f else 0.45f, if (reduce) SpMotion.snap() else SpMotion.easeOut(200), label = "choiceEnabled",
     )
     val press = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize).graphicsLayer { alpha = rowAlpha },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SpHelpLabel(title, help, helpOpen, { helpOpen = !helpOpen }, Modifier.width(SpDesign.labelWidth))
-            Box(Modifier.weight(1f)) {
+    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+    val choose: (String) -> Unit = { id -> if (id != value || id in reselectOptions) onChange(id) }
+    @Composable fun field(modifier: Modifier) {
+            Box(modifier) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize)
                         .spOriginOf({ origin = it }, radiusPx = 0f)
@@ -232,7 +231,7 @@ internal fun SpChoice(
                             val o = origin
                             if (overlay != null && o != null) {
                                 overlay.showMenu(o, options.map { (id, label) ->
-                                    SpMenuItem(label, checked = id == value) { if (id != value) onChange(id) }
+                                    SpMenuItem(label, checked = id == value) { choose(id) }
                                 })
                             } else open = true
                         }
@@ -246,7 +245,7 @@ internal fun SpChoice(
                         Modifier.weight(1f).spPressFeedback(press, enabled),
                         transitionSpec = spSwapTransition(reduce), contentAlignment = Alignment.CenterStart, label = "choiceValue",
                     ) { label ->
-                        Text(label, style = SpDesign.selectedValue, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(label, style = SpDesign.selectedValue, maxLines = if (stacked) 4 else 2, overflow = TextOverflow.Ellipsis)
                     }
                     SpGlyphIcon(SpGlyph.UP_DOWN, SpStyle.primary, Modifier.spPressFeedback(press, enabled, SpMotion.PRESS_SCALE_GLYPH).size(10.dp))
                 }
@@ -260,10 +259,28 @@ internal fun SpChoice(
                             trailingIcon = if (id == value) {
                                 { SpGlyphIcon(SpGlyph.CHECK, SpStyle.primary, Modifier.size(14.dp)) }
                             } else null,
-                            onClick = { open = false; if (id != value) onChange(id) },
+                            onClick = { open = false; choose(id) },
                         )
                     }
                 }
+            }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        if (stacked) {
+            // At accessibility sizes let the label and current value use the
+            // full panel width rather than squeeze into the old 92dp column.
+            Column(Modifier.fillMaxWidth().graphicsLayer { alpha = rowAlpha }) {
+                SpHelpLabel(title, help, helpOpen, { helpOpen = !helpOpen }, Modifier.fillMaxWidth(), maxLines = 3)
+                field(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize).graphicsLayer { alpha = rowAlpha },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SpHelpLabel(title, help, helpOpen, { helpOpen = !helpOpen }, Modifier.width(SpDesign.labelWidth))
+                field(Modifier.weight(1f))
             }
         }
         SpHelpReveal(helpOpen, help)

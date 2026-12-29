@@ -6,7 +6,7 @@
     <string name="sp_about_param">About “%1$s”</string>
     <string name="sp_add_favorite">Add to Favorites</string>
     <string name="sp_as_shot">As Shot</string>
-    <string name="sp_auto_exposure_off_raw_baseline">Auto exposure off (RAW baseline)</string>
+    <string name="sp_auto_exposure_off_raw_baseline">Film auto metering off</string>
     <string name="sp_back">Back</string>
     <string name="sp_back_to_library">Back to Library</string>
     <string name="sp_balanced">Balanced</string>

@@ -47,6 +47,8 @@ internal fun SpSimpleLight(
 ) {
     val s = host.state
     SpJpegInputChoice(host)
+    // No need to switch to Professional just to change a JPEG's film meter.
+    SpMeteringControls(host)
     val print = !host.scanFilm && !host.digitalIntermediate
     if (print) {
         // The linked print intentionally holds a neutral card near its old value.

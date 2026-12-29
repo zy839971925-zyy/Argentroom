@@ -125,6 +125,13 @@ class SpMaterialBrowserUiTest {
             state.scanFilm = false
             state.digitalIntermediate = true
         }
+        val requestedMeters = mutableListOf<String?>()
+        val meterTools = com.argentroom.app.editor.EditorToolViewModel()
+        override fun setMeteringMethod(method: String?) {
+            requestedMeters += method
+            if (method == "spot_point") meterTools.onAction(com.argentroom.app.editor.EditorToolAction.PickExposure)
+            else super<SpEditorHost>.setMeteringMethod(method)
+        }
         override fun interaction(active: Boolean) = Unit
         override var showProfile: ((Boolean) -> Unit)? = null
         var opener: (Boolean) -> Unit = {}
@@ -946,6 +953,93 @@ class SpMaterialBrowserUiTest {
         link.performScrollTo().assertIsOff().performClick()
         compose.runOnIdle { assertEquals(before, s.snapshot()); s.scanFilm = true }
         link.assertDoesNotExist()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun jpegSimpleMeteringUsesRealModesAndAllowsScrollAtTwoTimesText() {
+        val s = host.state
+        host.jpegHdrEvidence = com.argentroom.app.render.JpegHdrInputEvidence.NO_GAIN_MAP
+        s.exposureCompensationEv = .35f
+        s.autoExposure = true
+        s.autoExposureMethod = "matrix"
+        var scroll: androidx.compose.foundation.ScrollState? = null
+        screen {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                val position = rememberScrollState()
+                scroll = position
+                Column(Modifier.fillMaxSize().verticalScroll(position)) { SpSimpleLight(host) }
+            }
+        }
+        label(R.string.photo_input_rendered_hint).assertExists()
+        val control = compose.onNodeWithContentDescription(app.getString(R.string.sp_metering_mode))
+        control.performScrollTo().assertIsDisplayed()
+        System.getenv("ARGENTROOM_METER_PROOFS")?.let { path ->
+            val dir=java.io.File(path);dir.mkdirs()
+            val bmp=compose.onRoot().captureToImage().asAndroidBitmap()
+            try { dir.resolve("simple-jpeg-meter-2x.png").outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG,100,it)) } }
+            finally { bmp.recycle() }
+        }
+        control.performClick()
+        compose.onNode(hasText(app.getString(R.string.sp_auto_exposure_off_raw_baseline)) and
+            hasAnyAncestor(isPopup())).performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertFalse(s.autoExposure)
+            assertEquals(.35f, s.exposureCompensationEv, 0f)
+            assertEquals("cinestill_800t", s.filmProfile);assertEquals("kodak_2383", s.printProfile)
+            assertEquals(listOf<String?>(null), host.requestedMeters)
+        }
+        control.performScrollTo().performClick()
+        compose.onNode(hasText(app.getString(R.string.spcam_metering_matrix)) and
+            hasAnyAncestor(isPopup())).performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(s.autoExposure)
+            assertEquals("matrix",s.toParams().camera.autoExposureMethod)
+            assertTrue(s.toParams().camera.autoExposure)
+        }
+        val old=compose.runOnIdle{checkNotNull(scroll).value}
+        control.performTouchInput {
+            down(center)
+            repeat(4){moveBy(androidx.compose.ui.geometry.Offset(0f,-26f))}
+            up()
+        }
+        compose.runOnIdle{
+            assertTrue(checkNotNull(scroll).value>old)
+            assertEquals(listOf(null,"matrix"),host.requestedMeters)
+        }
+    }
+
+    @Test fun selectedPointCanRequestANewActualOverlayWithoutMutatingLockedRecipe() {
+        val s = host.state
+        s.autoExposure = true; s.autoExposureMethod = "spot_point"
+        val previous = com.argentroom.app.look.ExposureMeterAnchor("spot_point",1.35f,.24f,.81f,90)
+        s.meteringAnchor = previous
+        val before = s.snapshot()
+        screen {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){
+                SpProcessControls(SpStage.CAMERA,host,remember{SpUiKeys()})
+            }
+        }
+        val control=compose.onNodeWithContentDescription(app.getString(R.string.sp_metering_mode))
+        control.performScrollTo().assertIsDisplayed().performClick()
+        val item=compose.onNode(hasText(app.getString(R.string.meter_point)) and hasAnyAncestor(isPopup()))
+        item.performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle{
+            assertEquals(listOf("spot_point"),host.requestedMeters)
+            assertEquals(com.argentroom.app.editor.EditorOverlayTool.EXPOSURE_SAMPLE,host.meterTools.current.overlay)
+            assertEquals(before,s.snapshot())
+            host.meterTools.onAction(com.argentroom.app.editor.EditorToolAction.CloseSample)
+            assertFalse(host.meterTools.current.sampleOpen)
+        }
+        control.performScrollTo().performClick()
+        item.performScrollTo().performClick()
+        compose.runOnIdle{
+            assertEquals(listOf("spot_point","spot_point"),host.requestedMeters)
+            assertTrue(host.meterTools.current.sampleExposure)
+            assertEquals(previous,s.meteringAnchor)
+            assertEquals(before,s.snapshot())
+            assertTrue(s.toParams().camera.autoExposureLocked)
+            assertEquals(1.35f,s.toParams().camera.autoExposureLockEv,0f)
+        }
     }
 
     @Test fun jpegInputChoiceUsesActualEvidenceAndPreservesTheRestOfTheRecipe(){

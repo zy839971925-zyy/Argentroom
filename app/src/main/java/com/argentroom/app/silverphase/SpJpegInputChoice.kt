@@ -17,5 +17,7 @@ internal fun SpJpegInputChoice(host:SpEditorHost){
         }
     }else if(evidence==JpegHdrInputEvidence.UNSUPPORTED_GAIN_MAP){
         SpHelp(spS(R.string.photo_input_hdr_unavailable))
+    }else if(evidence==JpegHdrInputEvidence.NO_GAIN_MAP){
+        SpHelp(spS(R.string.photo_input_rendered_hint))
     }
 }

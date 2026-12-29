@@ -5,4 +5,5 @@
     <string name="photo_input_hdr_reconstructed">重建 HDR</string>
     <string name="photo_input_hdr_help">在胶片显影前选择嵌入的 SDR 照片，或展开已验证的 HDR 增益图。这不会恢复传感器 RAW，也不会修改原文件。</string>
     <string name="photo_input_hdr_unavailable">当前增益图暂无法可靠重建，使用兼容图像进行显影。</string>
+    <string name="photo_input_rendered_hint">已渲染照片 · 输入已包含相机或软件的色彩与阶调，可在下方切换胶片测光；不能恢复已丢失的 RAW 细节。</string>
 </resources>
