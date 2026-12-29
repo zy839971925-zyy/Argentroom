@@ -159,7 +159,7 @@ android {
     // UID and filesystem, without resolving the obsolete AndroidTest variant
     // dependency graph or changing any formal test/signing configuration.
     if (devStorageInstrumentation) {
-        sourceSets.getByName("debug").java.srcDir("src/privateStorageAndroidTest/java")
+        sourceSets.getByName("debug").kotlin.srcDir("src/privateStorageAndroidTest/java")
         sourceSets.getByName("debug").manifest.srcFile("src/privateStorageAndroidTest/AndroidManifest.xml")
     }
     // Robolectric Compose UI tests (#280) read real string resources.

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p avd-evidence
+# Preserve the real failure before the hosted emulator is destroyed.
+trap 'rc=$?; adb logcat -d -v threadtime > avd-evidence/logcat.txt || true; exit "$rc"' EXIT
 adb shell getenforce | tr -d '\r' | tee avd-evidence/selinux.txt
 grep -Fx Enforcing avd-evidence/selinux.txt
 adb install -t apk/app-debug.apk

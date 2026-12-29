@@ -99,8 +99,9 @@ jobs:
                           def set = android.sourceSets.getByName(name)
                           def probe = app.file('src/privateStorageAndroidTest').canonicalFile.toPath()
                           assert set.java.srcDirs.every { !it.canonicalFile.toPath().startsWith(probe) }
+                          assert set.kotlin.srcDirs.every { !it.canonicalFile.toPath().startsWith(probe) }
                           assert !set.manifest.srcFile.canonicalFile.toPath().startsWith(probe)
-                          println("ORDINARY_SOURCE_SET " + name + " " + set.java.srcDirs + " " + set.manifest.srcFile)
+                          println("ORDINARY_SOURCE_SET " + name + " java=" + set.java.srcDirs + " kotlin=" + set.kotlin.srcDirs + " " + set.manifest.srcFile)
                       }
                   }
               }
@@ -133,6 +134,15 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk apk/
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml apk/app-debug.apk > apk/self-manifest.txt
           grep -F NightPortablePrivateStorageInstrumentation apk/self-manifest.txt
+          python3 - <<'PYDEX'
+          import zipfile
+          with zipfile.ZipFile("apk/app-debug.apk") as apk:
+              dex = [apk.read(n) for n in apk.namelist() if n.endswith(".dex")]
+          for cls in ("NightPortablePrivateStorageInstrumentation", "NightPortablePrivateStorageChecks"):
+              descriptor = ("Lcom/argentroom/app/" + cls + ";").encode()
+              assert any(descriptor in blob for blob in dex), "Missing actual DEX class " + cls
+              print("PACKAGED_DEV_CLASS", cls)
+          PYDEX
           git diff --exit-code -- '**/gradle.lockfile' gradle/verification-metadata.xml
           (cd apk && sha256sum app-debug.apk cc0-camera-fixture.dng > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
