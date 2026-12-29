@@ -943,6 +943,7 @@ struct StudioView:View {
                     ForEach(studio.compatiblePapers){paper in Text(paper.name).tag(paper.id)}
                 }.pickerStyle(.menu)
                 dial("相纸亮度",value:$studio.recipe.paperEV,range:-3...3,suffix:" EV")
+                printOpticsControls
                 Toggle(isOn:Binding(get:{studio.canExpandPrintHighlights && studio.recipe.highlightExpansionEnabled},
                     set:{studio.recipe.printHighlightExpansion=$0})){
                     VStack(alignment:.leading,spacing:3){
@@ -955,6 +956,26 @@ struct StudioView:View {
                  .accessibilityHint("相纸光学高光扩展，非屏幕 HDR")
             }
     }
+    @ViewBuilder private var printOpticsControls:some View{
+        let optics=studio.recipe.resolvedPrintOptics
+        DisclosureGroup("光学印放校准"){
+            Text("底片平面等效柔化半径和两段密度曲线 γ。旧配方保留原计算，升级会改变印放结果。")
+                .font(.caption).foregroundStyle(.secondary)
+            if optics.lensModel==1{
+                dial("放大机柔化 σ",value:Binding(get:{studio.recipe.resolvedPrintOptics.lensMicrometers},
+                    set:{v in studio.updateOptics{$0.lensMicrometers=v}}),
+                    range:0...20,suffix:" μm",signed:false,precision:1)
+            }else{
+                Text(String(format:"旧配方柔化参数 %.2f μm（未生效）",optics.lensMicrometers)).font(.caption)
+                Button("启用物理柔化模型"){studio.updateOptics{$0.activateLens()}}
+            }
+            Toggle("按底片 γ 校准中灰",isOn:Binding(get:{studio.recipe.resolvedPrintOptics.midgrayModel==1},
+                set:{v in studio.updateOptics{$0.midgrayModel=v ? 1:0}}))
+                .accessibilityIdentifier("print-midgray-model")
+            dial("相纸 γ",value:Binding(get:{studio.recipe.resolvedPrintOptics.paperGamma},
+                set:{v in studio.updateOptics{$0.paperGamma=v}}),range:0.05...3,suffix:"",signed:false)
+        }
+    }
     @ViewBuilder private var cameraToneControls:some View{
             dial("高光",value:$studio.recipe.highlights,range:-100...100,suffix:"")
             dial("阴影",value:$studio.recipe.shadows,range:-100...100,suffix:"")
@@ -965,6 +986,8 @@ struct StudioView:View {
         if studio.recipe.developmentAvailable(.film) || studio.recipe.developmentAvailable(.printFilm) || studio.recipe.resolvedDevelopment.remembered {
             NativeDevelopmentInspector(studio:studio,accent:accent)
         }
+        dial("底片 γ",value:Binding(get:{studio.recipe.resolvedPrintOptics.filmGamma},
+            set:{v in studio.updateOptics{$0.filmGamma=v}}),range:0.05...3,suffix:"",signed:false)
     }
     @ViewBuilder private var halationControls:some View{
         dial("高光光晕",value:$studio.recipe.halo,range:0...4,suffix:"")

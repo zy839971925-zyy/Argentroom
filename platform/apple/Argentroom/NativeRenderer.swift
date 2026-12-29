@@ -564,6 +564,25 @@ struct NativeDevelopment:Equatable,Codable,Sendable{
     }
     var remembered:Bool{filmSeconds != 0 || printSeconds != 0}
 }
+// Versions describe the physical calculation, not a display-style label.
+struct NativePrintOptics: Equatable, Codable, Sendable {
+    var lensMicrometers:Double=0
+    var lensModel:Int=0
+    var midgrayModel:Int=0
+    var filmGamma:Double=1
+    var paperGamma:Double=1
+    static let fresh=NativePrintOptics(lensModel:1,midgrayModel:1)
+    var valid:Bool{
+        [0,1].contains(lensModel) && [0,1].contains(midgrayModel) &&
+        lensMicrometers.isFinite && abs(lensMicrometers)<=Double(Float.greatestFiniteMagnitude) &&
+        (lensModel==0 || (0...20).contains(lensMicrometers)) &&
+        filmGamma.isFinite && (0.05...3).contains(filmGamma) &&
+        paperGamma.isFinite && (0.05...3).contains(paperGamma)
+    }
+    mutating func activateLens(){
+        lensMicrometers=min(20,max(0,lensMicrometers));lensModel=1
+    }
+}
 struct Recipe: Equatable, Codable, Sendable {
     var film = "fujifilm_velvia_100"
     var filmEV = 0.0
@@ -592,6 +611,10 @@ struct Recipe: Equatable, Codable, Sendable {
     var resolvedDisplayGrade:NativeDisplayGrade{displayGrade ?? NativeDisplayGrade()}
     var development:NativeDevelopment?=nil
     var resolvedDevelopment:NativeDevelopment{development ?? NativeDevelopment()}
+    // Synthesized Optional decoding of old documents is nil (historical).
+    // Only a genuinely new recipe opts into the corrected physical models.
+    var printOptics:NativePrintOptics? = .fresh
+    var resolvedPrintOptics:NativePrintOptics{printOptics ?? NativePrintOptics()}
     func developmentAvailable(_ family:NativeDevelopmentFamily)->Bool{
         film.withCString{f in paperID.withCString{p in
             ar_camera_project_development_available(f,p,resolvedRoute.rawValue,family.rawValue)==1
@@ -623,6 +646,12 @@ struct Recipe: Equatable, Codable, Sendable {
         opts.halation_amount=Float(halo);opts.headroom_ev=Float(headroom)
         opts.fast=fast ? 1:0;opts.grain=grain ? 1:0;opts.auto_exposure=autoExposure ? 1:0
         opts.print_extended_range=highlightExpansionEnabled ? 1:0
+        let optics=resolvedPrintOptics
+        opts.enlarger_lens_blur_um=Float(optics.lensMicrometers)
+        opts.lens_blur_model=Int32(clamping:optics.lensModel)
+        opts.print_midgray_model=Int32(clamping:optics.midgrayModel)
+        opts.film_gamma=Float(optics.filmGamma);opts.print_gamma=Float(optics.paperGamma)
+        if !optics.valid{opts.print_midgray_model = -1} // fail closed
         opts.output_route=outputRoute?.rawValue ?? 0
         opts.digital_blue_compensation=(digitalBlueCompensation ?? false) ? 1:0
         opts.grade_saturation=Float(resolvedDisplayGrade.saturation)

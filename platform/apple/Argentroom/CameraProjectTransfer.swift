@@ -48,6 +48,9 @@ final class CameraProjectTransfer:@unchecked Sendable {
             r.halo=info.halation;r.headroom=info.headroom
             r.grain=info.grain != 0;r.autoExposure=info.auto_exposure != 0
             r.printHighlightExpansion=info.print_extended_range != 0
+            r.printOptics=info.optics_known != 0 ? NativePrintOptics(
+                lensMicrometers:info.enlarger_lens_blur_um,lensModel:Int(info.lens_blur_model),
+                midgrayModel:Int(info.print_midgray_model),filmGamma:info.film_gamma,paperGamma:info.print_gamma):nil
             r.outputRoute=r.film.withCString{
                 NativeOutputRoute(rawValue:ar_camera_project_effective_route($0,info.scan_film,info.digital_intermediate))
             }
@@ -83,6 +86,9 @@ final class CameraProjectTransfer:@unchecked Sendable {
     static func derivedManifest(_ original:Data,current:Recipe,uprightWidth:Int,uprightHeight:Int)throws->Data{
         let info=try projection(original)
         guard info.recipe_state==2 else{throw StudioError.native("原 Android 工程没有可回写的已编辑配方。")}
+        guard info.has_unmapped_optics==0 else{
+            throw StudioError.native("原工程含未知光学模型；可复制原件，但不能回写派生配方。")
+        }
         let base=try mappedRecipe(info)
         try StudioLookStore.validate(current)
         let changedMaterials = current.film != base.film || current.paperID != base.paperID
@@ -91,6 +97,15 @@ final class CameraProjectTransfer:@unchecked Sendable {
         e.output_route=current.outputRoute?.rawValue ?? 0
         e.material_edr_known=current.printHighlightExpansion == nil ? 0:1
         e.print_extended_range=current.highlightExpansionEnabled ? 1:0
+        if let o=current.printOptics{
+            let old=base.resolvedPrintOptics
+            e.optics_known=1;e.enlarger_lens_blur_um=o.lensMicrometers;e.lens_blur_model=Int32(o.lensModel)
+            e.print_midgray_model=Int32(o.midgrayModel);e.film_gamma=o.filmGamma;e.print_gamma=o.paperGamma
+            if o.lensMicrometers != old.lensMicrometers || o.lensModel != old.lensModel{e.mask |= UInt32(AR_PROJECT_EDIT_ENLARGER_LENS)}
+            if o.midgrayModel != old.midgrayModel{e.mask |= UInt32(AR_PROJECT_EDIT_MIDGRAY)}
+            if o.filmGamma != old.filmGamma{e.mask |= UInt32(AR_PROJECT_EDIT_FILM_GAMMA)}
+            if o.paperGamma != old.paperGamma{e.mask |= UInt32(AR_PROJECT_EDIT_PRINT_GAMMA)}
+        }
         if let selected=current.outputRoute, selected != base.resolvedRoute{
             e.mask |= UInt32(AR_PROJECT_EDIT_ROUTE)
         }
@@ -216,6 +231,7 @@ final class CameraProjectTransfer:@unchecked Sendable {
         if info.has_unmapped_display_look != 0{omitted.append("高级显示调色")}
         if info.has_unmapped_curve != 0{omitted.append("活动自定义曲线/反差")}
         if info.has_unmapped_development != 0{omitted.append("未支持的冲洗时间")}
+        if info.has_unmapped_optics != 0{omitted.append("未知光学模型（仅预览；派生工程不可回写）")}
         if info.has_unmapped_stock_balance != 0{omitted.append("胶片专属白平衡补偿")}
         let base=info.recipe_state==2
             ? "Android 工程：原片和完整配方已保留；载入当前支持的显影参数，其他高级控制可能不同。"

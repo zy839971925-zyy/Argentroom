@@ -290,6 +290,11 @@ struct PrintingParams {
     DiffusionFilterParams diffusion_filter;
     double pixel_size_um = 0.0;
 
+    // Spatial optical projection expressed in output sampling pixels after
+    // mapping the negative-plane physical sigma through the actual film pitch.
+    // Zero never allocates the linear-irradiance plane.
+    double lens_blur_sigma_px = 0.0;
+
     // Enlarger PREFLASH (a uniform pre-exposure flash of the print paper before
     // the image exposure). Mirrors printing.py::_compute_raw_preflash, which adds
     // a constant per-print-channel raw_preflash 3-vector to `raw` AFTER the midgray

@@ -21,6 +21,7 @@ struct Materials {
 
 };
 struct FilmRebate { std::string format; double fog, leaks; }; // empty = off
+struct EnlargerLens { double micrometers; int model; };
 struct Changes {
     std::optional<double> filmEV, paperEV, highlights, shadows, whites, blacks;
     std::optional<double> halation, headroom;
@@ -40,6 +41,10 @@ struct Changes {
     std::optional<ARToneCurve> toneCurve;
     bool nativeDevelopmentKnown=false;
     std::optional<int> filmDevelopment,printDevelopment;
+    bool nativeOpticsKnown=false;
+    std::optional<EnlargerLens> enlargerLens;
+    std::optional<int> printMidgray;
+    std::optional<double> filmGamma,printGamma;
     std::optional<Materials> materials;
     std::optional<FilmRebate> frame;
 };

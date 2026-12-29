@@ -252,6 +252,7 @@ export class CameraProjects {
     if (m.displayLookPending) { omitted.push('高级显示调色'); }
     if (m.toneCurvePending) { omitted.push('活动自定义曲线/反差'); }
     if (m.developmentPending) { omitted.push('未支持的冲洗时间'); }
+    if (m.opticsPending) { omitted.push('未知光学模型（仅预览；派生工程不可回写）'); }
     if (m.stockBalancePending) { omitted.push('胶片专属白平衡补偿'); }
     return (m.recipeState===2?'Android 原配方完整保留 · 仅映射当前支持的控制':'Android 原片已保留 · 使用本机默认显影')+
       (omitted.length>0?' · 待适配 '+omitted.join('、'):' · 高级控制可能不同');

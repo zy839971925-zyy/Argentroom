@@ -28,6 +28,11 @@ export interface Recipe {
   toneCurve?:NativeToneCurve;
   filmDevelopmentSeconds?:number;
   printDevelopmentSeconds?:number;
+  lensBlurMicrometers?:number;
+  lensBlurModel?:number;
+  printMidgrayModel?:number;
+  filmGamma?:number;
+  printGamma?:number;
   rawWhiteBalance?: number;
   rawTemperature?: number;
   rawTint?: number;
@@ -87,6 +92,7 @@ export interface CameraProjectProjection {
   displayLookPending?:boolean;
   toneCurvePending?:boolean;
   developmentPending?:boolean;
+  opticsPending?:boolean;
   stockBalancePending?:boolean;
   recipe: Recipe;
 }

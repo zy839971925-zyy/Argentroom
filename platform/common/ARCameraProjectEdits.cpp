@@ -182,6 +182,14 @@ std::string editTokens(const std::string& s,const ARCameraProjectInfo& info,cons
     check(!info.tone_curve_known||!effect(info.tone_curve)||c.nativeToneKnown,
           "legacy native project did not represent the original active tone curve");
     check(!info.has_unmapped_curve,"unmapped tone curve; preserve the original recipe");
+    check(!info.has_unmapped_optics&&info.optics_known,"unmapped optical revision; preserve the original recipe");
+    const bool opticsEdit=c.enlargerLens.has_value()||c.printMidgray.has_value()||
+        c.filmGamma.has_value()||c.printGamma.has_value();
+    // Even dormant non-unity controls can become active after material or
+    // route changes. A legacy native view cannot claim it represented them.
+    check(c.nativeOpticsKnown||(!opticsEdit&&info.lens_blur_model==0&&
+        info.print_midgray_model==0&&info.film_gamma==1&&info.print_gamma==1),
+        "legacy native project did not represent optical revisions");
     const bool toneEdit=c.toneCurve.has_value();
     if(toneEdit){
         check(c.nativeToneKnown&&info.tone_curve_known&&!info.has_unmapped_curve,
@@ -339,7 +347,7 @@ std::string editTokens(const std::string& s,const ARCameraProjectInfo& info,cons
             check(stringValue(enlarger,"illuminant","TH-KG3")=="TH-KG3"&&
                   numericValue(enlarger,"yFilterShift")==0&&numericValue(enlarger,"mFilterShift")==0&&
                   numericValue(enlarger,"preflashExposure")==0&&numericValue(enlarger,"preflashYFilterShift")==0&&
-                  numericValue(enlarger,"preflashMFilterShift")==0&&numericValue(enlarger,"lensBlur")==0&&
+                  numericValue(enlarger,"preflashMFilterShift")==0&&
                   flagValue(enlarger,"printExposureCompensation",true),"unsupported precision enlarger controls");
             if(const auto* diffusion=child(enlarger,"diffusion"))
                 check(!flagValue(*diffusion,"active"),"unsupported enlarger diffusion");
@@ -414,7 +422,7 @@ std::string editTokens(const std::string& s,const ARCameraProjectInfo& info,cons
             const auto& enlarger=r.at("enlarger");
             check(stringValue(enlarger,"paperGrade","2")=="2"&&stringValue(enlarger,"illuminant","TH-KG3")=="TH-KG3"&&
                 numericValue(enlarger,"yFilterShift")==0&&numericValue(enlarger,"mFilterShift")==0&&
-                numericValue(enlarger,"preflashExposure")==0&&numericValue(enlarger,"lensBlur")==0&&
+                numericValue(enlarger,"preflashExposure")==0&&
                 numericValue(enlarger,"preflashYFilterShift")==0&&numericValue(enlarger,"preflashMFilterShift")==0&&
                 flagValue(enlarger,"printExposureCompensation",true),"unsupported precision enlarger controls");
             if(const auto* diffusion=child(enlarger,"diffusion"))
@@ -423,6 +431,39 @@ std::string editTokens(const std::string& s,const ARCameraProjectInfo& info,cons
     }
     if(c.filmDevelopment&&f!=info.film_development_seconds)put(r,"filmDevelopmentSeconds",std::to_string(f));
     if(c.printDevelopment&&p!=info.print_development_seconds)put(r,"printDevelopmentSeconds",std::to_string(p));
+    if(c.enlargerLens){
+        check(nextRoute==AR_ROUTE_PRINT,"lens PSF requires physical printing");
+        const auto lens=*c.enlargerLens;
+        // Activation is deliberate. A historical inert value can be kept
+        // unchanged; switching a live control off must not rewrite its value.
+        check(lens.model==1||(lens.model==0&&lens.micrometers==info.enlarger_lens_blur_um),
+              "legacy lens value must be preserved");
+        const auto& enlarger=r.at("enlarger");
+        if(lens.micrometers!=info.enlarger_lens_blur_um)
+            put(enlarger,"lensBlur",number(lens.micrometers,0,20));
+        if(lens.model!=info.lens_blur_model){
+            if(lens.model==1)number(lens.micrometers,0,20);
+            put(enlarger,"lensBlurModelVersion",std::to_string(lens.model));
+        }
+    }
+    if(c.printMidgray){
+        check(nextRoute==AR_ROUTE_PRINT&&(*c.printMidgray==0||*c.printMidgray==1),
+            "midgray revision requires physical printing");
+    }
+    if(c.filmGamma||c.printGamma){
+        check(!c.printGamma||nextRoute==AR_ROUTE_PRINT,"paper gamma requires physical printing");
+        const std::string film=c.filmGamma?number(*c.filmGamma,.05,3):"";
+        const std::string paper=c.printGamma?number(*c.printGamma,.05,3):"";
+        if(const auto* e=child(r,"experimental")){
+            if(c.filmGamma)put(*e,"filmGammaFactor",film);
+            if(c.printGamma)put(*e,"printGammaFactor",paper);
+        }else{
+            std::string exp="{";
+            if(c.filmGamma)exp+="\"filmGammaFactor\":"+film;
+            if(c.printGamma){if(c.filmGamma)exp+=",";exp+="\"printGammaFactor\":"+paper;}
+            put(r,"experimental",exp+"}");
+        }
+    }
     if(c.printEDR) {
         const auto current=material(info.film_id,true);
         const auto next=c.materials?material(c.materials->film,true):current;
@@ -433,9 +474,20 @@ std::string editTokens(const std::string& s,const ARCameraProjectInfo& info,cons
         // scan / reversal or silver-paper effect. Keep dormant original
         // flags untouched unless the user selected a real colour print route.
         check(destinationRoute==AR_ROUTE_PRINT&&!next.silver&&material(paper,false).printEDR,"highlight recovery requires a colour print with a bundled expansion table");
-        if(const auto* settings=child(r,"print"))
-            put(*settings,"extendedDynamicRange",*c.printEDR?"true":"false");
-        else put(r,"print",*c.printEDR?"{\"extendedDynamicRange\":true}":"{\"extendedDynamicRange\":false}");
+    }
+    if(c.printEDR||c.printMidgray){
+        if(const auto* settings=child(r,"print")){
+            if(c.printEDR)put(*settings,"extendedDynamicRange",*c.printEDR?"true":"false");
+            if(c.printMidgray)put(*settings,"midgrayReferenceModelVersion",std::to_string(*c.printMidgray));
+        }else{
+            std::string settingsJson="{";
+            if(c.printEDR)settingsJson+=*c.printEDR?"\"extendedDynamicRange\":true":"\"extendedDynamicRange\":false";
+            if(c.printMidgray){
+                if(c.printEDR)settingsJson+=",";
+                settingsJson+="\"midgrayReferenceModelVersion\":"+std::to_string(*c.printMidgray);
+            }
+            put(r,"print",settingsJson+"}");
+        }
     }
     if(c.frame) {
         check(!info.has_unmapped_geometry&&!info.has_unmapped_masks&&!info.has_unmapped_stamp,
@@ -553,6 +605,11 @@ int32_t ar_camera_project_edit_manifest(const uint8_t* original,size_t length,co
         c.nativeGradeKnown=flag(e->grade_known);
         c.nativeCreativeWBKnown=flag(e->creative_wb_known);
         c.nativeDevelopmentKnown=flag(e->development_known);
+        c.nativeOpticsKnown=flag(e->optics_known);
+        if(e->mask&AR_PROJECT_EDIT_ENLARGER_LENS)c.enlargerLens=ar::portable::EnlargerLens{e->enlarger_lens_blur_um,e->lens_blur_model};
+        if(e->mask&AR_PROJECT_EDIT_MIDGRAY)c.printMidgray=e->print_midgray_model;
+        if(e->mask&AR_PROJECT_EDIT_FILM_GAMMA)c.filmGamma=e->film_gamma;
+        if(e->mask&AR_PROJECT_EDIT_PRINT_GAMMA)c.printGamma=e->print_gamma;
         if(e->mask&AR_PROJECT_EDIT_FILM_DEVELOPMENT)c.filmDevelopment=e->film_development_seconds;
         if(e->mask&AR_PROJECT_EDIT_PRINT_DEVELOPMENT)c.printDevelopment=e->print_development_seconds;
         c.nativeToneKnown=flag(e->tone_curve_known);

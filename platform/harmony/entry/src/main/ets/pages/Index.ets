@@ -92,6 +92,13 @@ struct Index {
   @State private filmDevelopment:number=0;
   @State private printDevelopment:number=0;
   @State private showDevelopment:boolean=false;
+  @State private lensBlurMicrometers:number=0;
+  @State private lensBlurModel:number=0;
+  @State private printMidgrayModel:number=0;
+  @State private filmGamma:number=1;
+  @State private printGamma:number=1;
+  @State private showOptics:boolean=false;
+  private opticsExplicit:boolean=false;
   private developmentExplicit:boolean=false;
   @State private tone:NativeToneCurve={active:false,contrast:0,master:[],red:[],green:[],blue:[]};
   @State private showTone:boolean=false;
@@ -216,6 +223,11 @@ struct Index {
       digitalBlueCompensation:this.diBlueExplicit?this.digitalBlueCompensation:undefined,
       filmDevelopmentSeconds:this.developmentExplicit?this.filmDevelopment:undefined,
       printDevelopmentSeconds:this.developmentExplicit?this.printDevelopment:undefined,
+      lensBlurMicrometers:this.opticsExplicit?this.lensBlurMicrometers:undefined,
+      lensBlurModel:this.opticsExplicit?this.lensBlurModel:undefined,
+      printMidgrayModel:this.opticsExplicit?this.printMidgrayModel:undefined,
+      filmGamma:this.opticsExplicit?this.filmGamma:undefined,
+      printGamma:this.opticsExplicit?this.printGamma:undefined,
       toneCurve:this.toneExplicit?this.copyTone(this.tone):undefined,
       gradeSaturation:this.gradeExplicit?this.gradeSat:undefined,
       gradeVibrance:this.gradeExplicit?this.gradeVib:undefined,
@@ -237,6 +249,9 @@ struct Index {
         this.digitalBlueCompensation=r.digitalBlueCompensation??false;
         this.developmentExplicit=r.filmDevelopmentSeconds!==undefined;
         this.filmDevelopment=r.filmDevelopmentSeconds??0;this.printDevelopment=r.printDevelopmentSeconds??0;
+        this.opticsExplicit=r.lensBlurModel!==undefined;
+        this.lensBlurMicrometers=r.lensBlurMicrometers??0;this.lensBlurModel=r.lensBlurModel??0;
+        this.printMidgrayModel=r.printMidgrayModel??0;this.filmGamma=r.filmGamma??1;this.printGamma=r.printGamma??1;
         this.toneExplicit=r.toneCurve!==undefined;
         this.tone=r.toneCurve?this.copyTone(r.toneCurve):{active:false,contrast:0,master:[],red:[],green:[],blue:[]};
         this.toneSelected=0;this.drawToneCurve();
@@ -1305,6 +1320,7 @@ struct Index {
           }
           else if(this.stage===2) {
         this.DevelopmentPanel()
+        this.Dial('底片 γ',this.filmGamma,0.05,3,(v:number)=>{this.opticsExplicit=true;this.filmGamma=v;})
         this.Dial('高光光晕', this.halo, 0, 4, (v: number) => { this.halo = v; })
         this.Dial('光晕余量 · EV', this.headroom, 0, 8, (v: number) => { this.headroom = v; })
         Row() {
@@ -1343,6 +1359,27 @@ struct Index {
               .onClick(()=>{this.showNote(this.compatiblePapers()[this.paperIndex()-1]);})
           }
           this.Dial('相纸亮度 · EV', this.paperEV, -3, 3, (v: number) => { this.paperEV = v; })
+          Button(this.showOptics?'收起光学印放校准':'光学印放校准').height(42).backgroundColor('#35302B')
+            .accessibilityText('光学印放校准').onClick(()=>{this.showOptics=!this.showOptics;})
+          if(this.showOptics){
+            Text('按真实底片平面柔化半径及两段密度曲线 γ 计算；升级会改变历史印放结果。')
+              .fontSize(12).fontColor('#AAA49B')
+            if(this.lensBlurModel===1){
+              this.Dial('放大机柔化 σ · μm',this.lensBlurMicrometers,0,20,(v:number)=>{this.opticsExplicit=true;this.lensBlurMicrometers=v;})
+            }else{
+              Text('旧配方柔化参数 '+this.lensBlurMicrometers.toFixed(2)+' μm（未生效）').fontSize(12).fontColor('#AAA49B')
+              Button('启用物理柔化模型').height(44).backgroundColor('#35302B').onClick(()=>{
+                this.opticsExplicit=true;this.lensBlurMicrometers=Math.min(20,Math.max(0,this.lensBlurMicrometers));
+                this.lensBlurModel=1;this.schedule();
+              })
+            }
+            Row(){
+              Text('按底片 γ 校准中灰').fontSize(14).fontColor('#F4F0EA').layoutWeight(1)
+              Toggle({type:ToggleType.Switch,isOn:this.printMidgrayModel===1}).selectedColor(this.accent)
+                .onChange((v:boolean)=>{this.opticsExplicit=true;this.printMidgrayModel=v?1:0;this.schedule();})
+            }
+            this.Dial('相纸 γ',this.printGamma,0.05,3,(v:number)=>{this.opticsExplicit=true;this.printGamma=v;})
+          }
           Row() {
             Column({space:3}) {
               Text('相纸高光扩展').fontSize(14).fontColor('#F4F0EA')

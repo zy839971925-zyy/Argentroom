@@ -114,6 +114,11 @@ int32_t render_rgb(ARContext* context, spk_image source, const AROptions& o,
         o.output_route<AR_ROUTE_LEGACY_AUTO||o.output_route>AR_ROUTE_DI||
         (o.digital_blue_compensation!=0&&o.digital_blue_compensation!=1)||
         !ar_grade::valid(o.grade_saturation,o.grade_vibrance,o.grade_gamut)||o.grade_worker_limit<0||o.grade_worker_limit>3||
+        !std::isfinite(o.enlarger_lens_blur_um)||o.lens_blur_model<0||o.lens_blur_model>1||
+        (o.lens_blur_model==1&&(o.enlarger_lens_blur_um<0||o.enlarger_lens_blur_um>20))||
+        o.print_midgray_model<0||o.print_midgray_model>1||
+        !(o.film_gamma==0||(std::isfinite(o.film_gamma)&&o.film_gamma>=.05f&&o.film_gamma<=3.f))||
+        !(o.print_gamma==0||(std::isfinite(o.print_gamma)&&o.print_gamma>=.05f&&o.print_gamma<=3.f))||
         !ar_wb::valid(o.creative_temperature,o.creative_tint)||!ar_turn::valid(o.manual_rotation)||!ar_curve::valid_state(o.tone_curve)||
         ar_development::stored(AR_DEVELOPMENT_FILM,o.film_development_seconds)<0||
         ar_development::stored(AR_DEVELOPMENT_PRINT,o.print_development_seconds)<0)
@@ -163,6 +168,12 @@ int32_t render_rgb(ARContext* context, spk_image source, const AROptions& o,
     p.exposure_compensation_ev=o.film_ev;
     p.print_exposure=std::exp2(o.print_ev);
     p.extended_dynamic_range=o.print_extended_range;
+    p.density_curve_gamma=o.film_gamma==0?1:o.film_gamma;
+    if(printing){
+        p.print_density_curve_gamma=o.print_gamma==0?1:o.print_gamma;
+        p.print_midgray_reference_model=o.print_midgray_model;
+        p.enlarger_lens_blur=o.lens_blur_model==1?o.enlarger_lens_blur_um:0;
+    }
     p.fast_render=o.fast?1:0;
     p.grain_active=o.grain?1:0;
     p.auto_exposure=o.auto_exposure?1:0;

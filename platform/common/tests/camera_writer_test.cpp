@@ -47,6 +47,14 @@ int main(int argc,char** argv) {
             c.nativeDevelopmentKnown=true;c.outputRoute=AR_ROUTE_DI;c.currentNativeRoute=AR_ROUTE_DI;
         } else if (kind=="development-dormant"){
             c.nativeDevelopmentKnown=true;c.materials=Materials{"kodak_portra_400","kodak_2383",true,AR_ROUTE_PRINT};
+        } else if(kind=="optical-revision"){
+            c.nativeOpticsKnown=true;c.currentNativeRoute=AR_ROUTE_PRINT;
+            c.enlargerLens=EnlargerLens{12.25,1};c.printMidgray=1;
+            c.filmGamma=.75;c.printGamma=1.25;
+        } else if(kind=="optical-ev"){
+            c.nativeOpticsKnown=true;c.currentNativeRoute=AR_ROUTE_PRINT;c.filmEV=1.75;
+        } else if(kind=="optical-old-client"){
+            c.currentNativeRoute=AR_ROUTE_PRINT;c.filmEV=1.75;
         } else if (kind=="tone-mixed" || kind=="tone-dormant" || kind=="tone-neutral") {
             c.nativeToneKnown=true;c.toneCurve=ARToneCurve{};
             if(kind!="tone-neutral"){

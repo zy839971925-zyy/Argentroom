@@ -62,6 +62,11 @@ typedef struct {
      * approximating filter. Original defaults remain inactive. */
     ARToneCurve tone_curve;
     int32_t film_development_seconds,print_development_seconds;
+    // Additive source ABI; rebuild native clients together with the core.
+    // Legacy model 0 leaves the stored lens value optically inert. Zero
+    // gamma is the historic aggregate-init sentinel for unity.
+    float enlarger_lens_blur_um,film_gamma,print_gamma;
+    int32_t lens_blur_model,print_midgray_model;
 } AROptions;
 
 typedef struct {

@@ -45,6 +45,9 @@ typedef struct {
     ARToneCurve tone_curve;
     int32_t development_known,has_unmapped_development;
     int32_t film_development_seconds,print_development_seconds;
+    int32_t optics_known,has_unmapped_optics;
+    double enlarger_lens_blur_um,film_gamma,print_gamma;
+    int32_t lens_blur_model,print_midgray_model;
 } ARCameraProjectInfo;
 
 /* Validates schema/version, exact bounded source identity and the currently
@@ -81,7 +84,9 @@ enum {
     AR_PROJECT_EDIT_ROTATION=1u<<22,
     AR_PROJECT_EDIT_TONE_CURVE=1u<<23,
     AR_PROJECT_EDIT_FILM_DEVELOPMENT=1u<<24, AR_PROJECT_EDIT_PRINT_DEVELOPMENT=1u<<25,
-    AR_PROJECT_EDIT_ALL=(1u<<26)-1
+    AR_PROJECT_EDIT_ENLARGER_LENS=1u<<26, AR_PROJECT_EDIT_MIDGRAY=1u<<27,
+    AR_PROJECT_EDIT_FILM_GAMMA=1u<<28, AR_PROJECT_EDIT_PRINT_GAMMA=1u<<29,
+    AR_PROJECT_EDIT_ALL=(1u<<30)-1
 };
 typedef struct {
     uint32_t mask;
@@ -112,6 +117,9 @@ typedef struct {
     ARToneCurve tone_curve;
     int32_t development_known;
     int32_t film_development_seconds,print_development_seconds;
+    int32_t optics_known;
+    double enlarger_lens_blur_um,film_gamma,print_gamma;
+    int32_t lens_blur_model,print_midgray_model;
 } ARProjectEdits;
 typedef struct { uint8_t* bytes;size_t length; } AREditedManifest;
 /* 0 success, 1 invalid/no supported edit, 2 allocation failure. Caller owns

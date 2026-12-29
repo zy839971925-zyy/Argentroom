@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <new>
 #include <stdexcept>
@@ -57,7 +58,7 @@ struct Task {
     std::vector<uint8_t> rgba;
     int w=0,h=0,cap=0,encoding=0;
     uint64_t budget=0,retainedPixels=0;
-    bool raw=false,proxy=false,includeReference=true,analyzeDisplay=false,success=false,printEDRSpecified=false,diBlueSpecified=false,gradeSpecified=false,creativeWBSpecified=false,rotationSpecified=false,toneSpecified=false,developmentSpecified=false;
+    bool raw=false,proxy=false,includeReference=true,analyzeDisplay=false,success=false,printEDRSpecified=false,diBlueSpecified=false,gradeSpecified=false,creativeWBSpecified=false,rotationSpecified=false,toneSpecified=false,developmentSpecified=false,opticsSpecified=false;
     AROptions options{};
     RawBalance balance;
     Cancel cancel;
@@ -163,6 +164,18 @@ void recipe(napi_env e,napi_value v,Task& t){
         const int pi=ar_development_stored(AR_DEVELOPMENT_PRINT,integer(e,paperTime,0,540));
         if(fi<0||pi<0)throw std::runtime_error("invalid discrete development times");
         t.developmentSpecified=true;t.options.film_development_seconds=fi;t.options.print_development_seconds=pi;
+    }
+    const auto lens=optional("lensBlurMicrometers"),lensModel=optional("lensBlurModel"),
+        mid=optional("printMidgrayModel"),fg=optional("filmGamma"),pg=optional("printGamma");
+    if(lens||lensModel||mid||fg||pg){
+        if(!lens||!lensModel||!mid||!fg||!pg)throw std::runtime_error("incomplete optical revisions");
+        const int lm=integer(e,lensModel,0,1),mm=integer(e,mid,0,1);
+        const double blur=num(e,lens),filmGamma=num(e,fg),paperGamma=num(e,pg);
+        if(!std::isfinite(blur)||std::abs(blur)>std::numeric_limits<float>::max()||
+           (lm==1&&(blur<0||blur>20))||filmGamma<.05||filmGamma>3||paperGamma<.05||paperGamma>3)
+            throw std::runtime_error("invalid optical revisions");
+        t.opticsSpecified=true;t.options.lens_blur_model=lm;t.options.print_midgray_model=mm;
+        t.options.enlarger_lens_blur_um=float(blur);t.options.film_gamma=float(filmGamma);t.options.print_gamma=float(paperGamma);
     }
     if(auto value=optional("toneCurve")){
         t.options.tone_curve=readTone(e,value);t.toneSpecified=true;
@@ -535,6 +548,7 @@ napi_value inspectProject(napi_env e,napi_callback_info call){
         setBool(e,result,"displayLookPending",info.has_unmapped_display_look!=0);
         setBool(e,result,"toneCurvePending",info.has_unmapped_curve!=0);
         setBool(e,result,"developmentPending",info.has_unmapped_development!=0);
+        setBool(e,result,"opticsPending",info.has_unmapped_optics!=0);
         setBool(e,result,"stockBalancePending",info.has_unmapped_stock_balance!=0);
         setString(look,"film",info.film_id);setString(look,"paperID",info.print_id);
         setNumber(look,"filmEV",info.film_ev);setNumber(look,"paperEV",info.paper_ev);
@@ -553,6 +567,11 @@ napi_value inspectProject(napi_env e,napi_callback_info call){
             setNumber(look,"creativeTemperature",info.creative_temperature);
             setNumber(look,"creativeTint",info.creative_tint);
             setInt(e,look,"manualRotation",info.rotation);
+            if(info.optics_known){
+                setNumber(look,"lensBlurMicrometers",info.enlarger_lens_blur_um);
+                setInt(e,look,"lensBlurModel",info.lens_blur_model);setInt(e,look,"printMidgrayModel",info.print_midgray_model);
+                setNumber(look,"filmGamma",info.film_gamma);setNumber(look,"printGamma",info.print_gamma);
+            }
             if(info.development_known){
                 setInt(e,look,"filmDevelopmentSeconds",info.film_development_seconds);
                 setInt(e,look,"printDevelopmentSeconds",info.print_development_seconds);
@@ -561,6 +580,11 @@ napi_value inspectProject(napi_env e,napi_callback_info call){
                 auto tone=toneValue(e,info.tone_curve);
                 AR_NAPI(napi_set_named_property(e,look,"toneCurve",tone));
             }
+        }else{
+            // Original-only or reset container has no edited optical
+            // recipe; this is a genuinely fresh native development.
+            setNumber(look,"lensBlurMicrometers",0);setInt(e,look,"lensBlurModel",1);
+            setInt(e,look,"printMidgrayModel",1);setNumber(look,"filmGamma",1);setNumber(look,"printGamma",1);
         }
         setInt(e,look,"rawWhiteBalance",info.raw_white_balance);setNumber(look,"rawTemperature",info.raw_temperature);
         setNumber(look,"rawTint",info.raw_tint);setString(look,"frameFormat",info.frame_format);
@@ -614,6 +638,8 @@ napi_value deriveProjectManifest(napi_env e,napi_callback_info call){
         ARCameraProjectInfo info{};
         if(ar_camera_project_manifest(static_cast<const uint8_t*>(data),length,&info)||info.recipe_state!=2)
             throw std::runtime_error("original Android project has no compatible edited recipe");
+        if(info.has_unmapped_optics)
+            throw std::runtime_error("原工程含未知光学模型；可复制原件，但不能回写派生配方。");
         auto target=a[1];Task t;t.raw=info.is_raw!=0;recipe(e,target,t);
         const bool changedMaterials=t.film!=info.film_id||t.paper!=info.print_id;
         const bool changedFrame=t.frame!=info.frame_format||
@@ -679,6 +705,17 @@ napi_value deriveProjectManifest(napi_env e,napi_callback_info call){
                 if(mode!=3)throw std::runtime_error("only explicit custom RAW white balance changes can return to Android");
                 edits.mask|=AR_PROJECT_EDIT_RAW_WB;edits.raw_temperature=temp;edits.raw_tint=tint;
             }
+        }
+        if(t.opticsSpecified){
+            edits.optics_known=1;
+            edits.enlarger_lens_blur_um=num(e,prop(e,target,"lensBlurMicrometers"));
+            edits.lens_blur_model=t.options.lens_blur_model;edits.print_midgray_model=t.options.print_midgray_model;
+            edits.film_gamma=num(e,prop(e,target,"filmGamma"));edits.print_gamma=num(e,prop(e,target,"printGamma"));
+            if(edits.enlarger_lens_blur_um!=info.enlarger_lens_blur_um||edits.lens_blur_model!=info.lens_blur_model)
+                edits.mask|=AR_PROJECT_EDIT_ENLARGER_LENS;
+            if(edits.print_midgray_model!=info.print_midgray_model)edits.mask|=AR_PROJECT_EDIT_MIDGRAY;
+            if(edits.film_gamma!=info.film_gamma)edits.mask|=AR_PROJECT_EDIT_FILM_GAMMA;
+            if(edits.print_gamma!=info.print_gamma)edits.mask|=AR_PROJECT_EDIT_PRINT_GAMMA;
         }
         if(t.developmentSpecified){
             edits.development_known=1;edits.film_development_seconds=t.options.film_development_seconds;

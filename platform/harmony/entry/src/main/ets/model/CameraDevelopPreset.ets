@@ -30,6 +30,7 @@ export function cameraDevelopExposure(value:number):string{return (value>=-0.049
 export function standardDevelopRecipe():Recipe{
   return {film:'fujifilm_velvia_100',filmEV:0,paperID:'',paperEV:0,highlights:0,shadows:0,whites:0,blacks:0,
     halo:1,headroom:4,fast:true,grain:false,autoExposure:true,rawWhiteBalance:0,rawTemperature:6504,rawTint:1,
+    lensBlurMicrometers:0,lensBlurModel:1,printMidgrayModel:1,filmGamma:1,printGamma:1,
     frameFormat:'',frameFog:0,frameLeaks:0,cropActive:false,cropCenterX:0.5,cropCenterY:0.5,cropSizeX:0.7,cropSizeY:0.5};
 }
 export function cameraDevelopRecipe(value:CameraDevelopIntent|undefined,knownID:string,positive:boolean):Recipe|undefined{

@@ -64,6 +64,7 @@ struct StudioLookStore {
               recipe.displayGrade?.valid ?? true,
               recipe.toneCurve?.valid ?? true,
               recipe.development?.valid ?? true,
+              recipe.printOptics?.valid ?? true,
               recipe.creativeWhiteBalance?.valid ?? true,
               recipe.outputRoute != .digitalIntermediate || NativeOutputRoute.auto(recipe.film) != .directScan
         else{throw StudioLookError.invalidRecipe}

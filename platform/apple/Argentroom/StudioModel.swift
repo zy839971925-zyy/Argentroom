@@ -549,6 +549,11 @@ final class StudioModel: ObservableObject {
         var next=recipe.resolvedToneCurve;edit(&next)
         if let state=next.native(),let canonical=NativeToneCurve(native:state){recipe.toneCurve=canonical}
     }
+    func updateOptics(_ edit:(inout NativePrintOptics)->Void){
+        guard !exporting else{return}
+        var optical=recipe.resolvedPrintOptics;edit(&optical)
+        if optical.valid{recipe.printOptics=optical}
+    }
     func resetAdjustments(){
         endAdjustment()
         var next=Recipe();next.film=recipe.film;next.paperID=recipe.paperID;next.fast=recipe.fast
@@ -556,6 +561,15 @@ final class StudioModel: ObservableObject {
         if recipe.displayGrade != nil{next.displayGrade=NativeDisplayGrade()}
         if recipe.toneCurve != nil{next.toneCurve=NativeToneCurve()}
         if recipe.development != nil{next.development=NativeDevelopment()}
+        next.printOptics=recipe.printOptics // no implicit model upgrade
+        if var o=next.printOptics{
+            o.filmGamma=1
+            if recipe.resolvedRoute == .paperPrint{
+                o.paperGamma=1
+                if o.lensModel==1{o.lensMicrometers=0}
+            }
+            next.printOptics=o
+        }
         if recipe.creativeWhiteBalance != nil{next.creativeWhiteBalance=NativeCreativeWB()}
         next.printHighlightExpansion=canExpandPrintHighlights && recipe.printHighlightExpansion != nil ? false:recipe.printHighlightExpansion
         next.digitalBlueCompensation=recipe.resolvedRoute == .digitalIntermediate && recipe.digitalBlueCompensation != nil ? false:recipe.digitalBlueCompensation

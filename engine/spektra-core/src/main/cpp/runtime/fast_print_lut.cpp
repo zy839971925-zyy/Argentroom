@@ -22,10 +22,12 @@
 #include <utility>
 
 #include "kernels/fast_math.h"
+#include "kernels/exponential_filter.h"
 #include "kernels/parallel.h"
 #include "model/color_output.h"
 #include "model/spectral.h"
 #include "runtime/stages/printing.h"
+#include "runtime/stage_timer.h"
 
 namespace spk {
 namespace fast {
@@ -197,6 +199,7 @@ std::shared_ptr<const PrintScanLut> print_scan_lut(const Profile& film, const Pr
     pp.allow_gpu = false;
     pp.allow_gpu_diffusion_fft = false;
     pp.diffusion_filter.active = false;
+    pp.lens_blur_sigma_px = 0.0; // a synthetic LUT lattice has no optical neighbours
     pp.contrast_mask.active = false;
     pp.use_enlarger_lut = false;
     pp.gpu_raw_in = nullptr;
@@ -348,6 +351,61 @@ void apply_print_scan_lut(const PrintScanLut& lut, const float* film_density, in
             }
             tetra(lut.scan, pd, l2);
             float* o = xyz_out + static_cast<size_t>(p) * 3;
+            o[0] = fast_exp2f(l2[0]);
+            o[1] = fast_exp2f(l2[1]);
+            o[2] = fast_exp2f(l2[2]);
+        }
+    });
+}
+
+void apply_print_scan_lut_with_lens(const PrintScanLut& lut,
+                                    const float* film_density,
+                                    int width, int height, double sigma_px,
+                                    float* xyz_out) {
+    const int npix = width * height;
+    if (!(sigma_px > 0.0)) {
+        apply_print_scan_lut(lut, film_density, npix, xyz_out);
+        return;
+    }
+    // The original Fast expose table is logarithmic (light+1e-10).
+    // Decode light, blur the light, then return to the same log coordinate.
+    // The 1D paper curves and scanner remain the existing Fast approximation.
+    std::vector<double> exposure(static_cast<size_t>(npix) * 3);
+    parallel_for(0, npix, [&](int a, int b) {
+        for (int p = a; p < b; ++p) {
+            const size_t offset = static_cast<size_t>(p) * 3;
+            float lr[3];
+            tetra(lut.expose, film_density + offset, lr);
+            for (int c = 0; c < 3; ++c)
+                exposure[offset + c] = std::max(0.0, std::pow(10.0, double(lr[c])) - 1e-10);
+        }
+    });
+    {
+        ScopedStage _lens(STG_LENS_BLUR);
+        const double sg[3] = {sigma_px, sigma_px, sigma_px};
+        gaussian_blur_per_channel_d(exposure.data(), width, height, 3, sg);
+    }
+    const int cn = lut.curve_n;
+    const float cmax = static_cast<float>(cn - 1) - 1e-4f;
+    const float* curve = lut.curve.data();
+    parallel_for(0, npix, [&](int a, int b) {
+        for (int p = a; p < b; ++p) {
+            const size_t offset = static_cast<size_t>(p) * 3;
+            float lr[3], pd[3], l2[3];
+            for (int c = 0; c < 3; ++c)
+                lr[c] = float(std::log10(std::max(0.0, exposure[offset + c]) + 1e-10));
+            for (int c = 0; c < 3; ++c) {
+                float v = (lr[c] - lut.curve_lo[c]) * lut.curve_scale[c];
+                if (!(v > 0.0f)) v = 0.0f;
+                if (v > cmax) v = cmax;
+                const int i = static_cast<int>(v);
+                const float t = v - static_cast<float>(i);
+                const float y0 = curve[static_cast<size_t>(i) * 3 + c];
+                const float y1 = curve[static_cast<size_t>(i + 1) * 3 + c];
+                pd[c] = y0 + t * (y1 - y0);
+            }
+            tetra(lut.scan, pd, l2);
+            float* o = xyz_out + offset;
             o[0] = fast_exp2f(l2[0]);
             o[1] = fast_exp2f(l2[1]);
             o[2] = fast_exp2f(l2[2]);

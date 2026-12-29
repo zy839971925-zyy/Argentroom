@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -65,6 +66,7 @@ void initialise(ARCameraProjectInfo& out){
     copy(out.film_id,"fujifilm_velvia_100");
     out.auto_exposure=1;out.halation=1;out.headroom=4;
     out.raw_temperature=6504;out.raw_tint=1;
+    out.film_gamma=1;out.print_gamma=1;
 }
 }
 
@@ -191,6 +193,26 @@ extern "C" int32_t ar_camera_project_manifest(const uint8_t* bytes,size_t count,
         }catch(...){out.has_unmapped_development=1;}
         const auto& print=object(recipe,"enlarger");
         out.paper_ev=std::log2(num(child(print,"printExposure"),1,1.0/256.0,256));
+        // Keep unknown optics as preserved foreign bytes, never a falsely
+        // equivalent derived recipe. Old unversioned lens values were inert.
+        try{
+            const auto revision=[](const Value* v){return v?int32_t(uint_field(*v,1)):0;};
+            const int lens=revision(child(print,"lensBlurModelVersion"));
+            const double maximum=std::numeric_limits<float>::max();
+            const double blur=num(child(print,"lensBlur"),0,lens==1?0:-maximum,lens==1?20:maximum);
+            int midgray=0;
+            if(const auto* p=child(recipe,"print")){
+                require(p->is_object());midgray=revision(child(*p,"midgrayReferenceModelVersion"));
+            }
+            double filmGamma=1,paperGamma=1;
+            if(const auto* e=child(recipe,"experimental")){
+                require(e->is_object());
+                filmGamma=num(child(*e,"filmGammaFactor"),1,.05,3);
+                paperGamma=num(child(*e,"printGammaFactor"),1,.05,3);
+            }
+            out.optics_known=1;out.lens_blur_model=lens;out.enlarger_lens_blur_um=blur;
+            out.print_midgray_model=midgray;out.film_gamma=filmGamma;out.print_gamma=paperGamma;
+        }catch(...){out.has_unmapped_optics=1;}
         const auto& hal=object(recipe,"halation");
         out.halation=num(child(hal,"halationAmount"),1,0,4);
         if(!boolean(child(hal,"active"),true))out.halation=0;

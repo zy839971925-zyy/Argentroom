@@ -32,6 +32,10 @@
 
 namespace spk {
 
+// Map the configurable effective film-plane optical sigma onto the real
+// raster pitch. Centralized for identical render and band-planning geometry.
+double print_lens_sigma_px(double sigma_um, double pixel_size_um) noexcept;
+
 // expose(): developed film density_cmy (npix,3) -> log_raw_print (npix,3).
 //   `film`  supplies channel_density / base_density (the negative's dyes).
 //   `print_profile` supplies log_sensitivity (the paper's spectral response).

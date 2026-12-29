@@ -170,6 +170,9 @@ typedef struct {
     float print_exposure;
     int32_t print_exposure_compensation;  /* bool */
     float y_filter_neutral, m_filter_neutral, c_filter_neutral;
+    /* Equivalent negative-plane Gaussian sigma in micrometres, 0..20.
+     * Spatial projection of transmitted light before paper development.
+     * Zero is the unchanged historical pipeline. */
     float enlarger_lens_blur;
     float preflash_y_filter_shift, preflash_m_filter_shift;
     /* enlarger diffusion filter */
@@ -539,6 +542,12 @@ typedef struct {
      * Zero preserves all historic meter behavior. */
     int32_t auto_exposure_locked;
     float auto_exposure_lock_ev;
+    /* 0 = historic paper-gamma midgray reference; 1 = the actual film's
+     * density-curve gamma. Existing recipes/other native clients keep 0 until
+     * explicit migration. The paper gamma still develops the paper itself.
+     * Additive ABI tail: all native clients must be rebuilt. */
+    int32_t print_midgray_reference_model;
+    int32_t print_midgray_reference_reserved; /* zero, explicit alignment */
 } spk_params;
 
 /* Initialise `p` to the physical defaults that mirror a default-constructed
@@ -808,7 +817,7 @@ const char* spk_last_error_message(void);
  *
  * EXCLUDED EFFECTS: spatial/stochastic effects cannot be captured by a 3D LUT and
  * are FORCED OFF for baking regardless of the params: grain, halation (with its
- * in-emulsion scatter), camera/enlarger diffusion glare, DIR-coupler spatial
+ * in-emulsion scatter), camera/enlarger diffusion and lens blur, glare, DIR-coupler spatial
  * diffusion, and scanner unsharp. The pointwise color science is kept: spectral
  * upsampling, density curves, pointwise DIR couplers, printing, scanning, and the
  * output color-space transform. This is also noted in the `.cube` header.
