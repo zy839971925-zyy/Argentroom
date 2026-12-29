@@ -86,8 +86,29 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p apk
-          ./gradlew -Pspk.abis=x86_64 :app:sourceSets :app:processDebugMainManifest :app:processReleaseMainManifest > apk/ordinary-source-sets.txt
-          ! grep -F 'privateStorageAndroidTest' apk/ordinary-source-sets.txt
+          # AGP 9 removed the historical :sourceSets task. Read the real
+          # configured source set and manifest from its live DSL in a one-off
+          # verification init script; no build file or lock is rewritten.
+          cat > "$RUNNER_TEMP/private-storage-source-proof.gradle" <<'GRADLE'
+          gradle.projectsEvaluated {
+              def app = gradle.rootProject.findProject(':app')
+              app.tasks.register('reportOrdinaryPrivateStorageSources') {
+                  doLast {
+                      def android = app.extensions.getByName('android')
+                      ['debug', 'release'].each { name ->
+                          def set = android.sourceSets.getByName(name)
+                          def probe = app.file('src/privateStorageAndroidTest').canonicalFile.toPath()
+                          assert set.java.srcDirs.every { !it.canonicalFile.toPath().startsWith(probe) }
+                          assert !set.manifest.srcFile.canonicalFile.toPath().startsWith(probe)
+                          println("ORDINARY_SOURCE_SET " + name + " " + set.java.srcDirs + " " + set.manifest.srcFile)
+                      }
+                  }
+              }
+          }
+          GRADLE
+          ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/private-storage-source-proof.gradle" -Pspk.abis=x86_64 :app:reportOrdinaryPrivateStorageSources :app:processDebugMainManifest :app:processReleaseMainManifest > apk/ordinary-source-sets.txt
+          grep -F 'ORDINARY_SOURCE_SET debug' apk/ordinary-source-sets.txt
+          grep -F 'ORDINARY_SOURCE_SET release' apk/ordinary-source-sets.txt
           for variant in Debug Release
           do
             files=$(find app/build/intermediates -path "*process${variant}MainManifest*/AndroidManifest.xml" -type f)
