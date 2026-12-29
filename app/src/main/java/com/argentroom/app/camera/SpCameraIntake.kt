@@ -207,7 +207,7 @@ internal object SpCameraIntake {
                             if(focal!=null){
                                 val native=runCatching{CameraNativeEvidence(CaptureExtent(facts.width,facts.height),
                                     facts.logicalCameraId,facts.calibrationPhysicalId,facts.sensorTimestamp,focal,
-                                    null,false,facts.exifOrientation)}.getOrNull()
+                                    facts.pixelMode,false,facts.exifOrientation,facts.actualSensorExposure)}.getOrNull()
                                 if(native!=null)recipe=recipe.copy(shotSettings=recipe.shotSettings?.copy(nativeCapture=native))
                             }
                         }

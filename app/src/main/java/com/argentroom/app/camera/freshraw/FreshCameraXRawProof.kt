@@ -18,6 +18,10 @@ import android.hardware.camera2.TotalCaptureResult
 import android.os.Build
 import android.os.SystemClock
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import com.argentroom.app.diagnostics.Diag
+import com.argentroom.app.camera.maxraw.NativeExposureIntent
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -30,7 +34,8 @@ import java.util.concurrent.atomic.AtomicReference
  * (observed in 1.6.2 and 1.7.0). The default shutter and the dedicated
  * physical Camera2 routes are unchanged.
  *
- * A real session callback must call [observe]; [arm] precedes a single
+ * The actual 1.7.0 public still callback is installed on ImageCapture.
+ * [arm] precedes a single
  * capture. No reflection, restricted CameraX implementation APIs or latest
  * preview metadata. Device support for delivering the exact still result
  * through Camera2Interop must be verified before product enablement.
@@ -67,6 +72,7 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
         val aeIndex: Int? = null,
         val pixelMode: Int? = null,
         val matchedRawSamples: Int = 0,
+        val actualSensorExposure: NativeExposureIntent? = null,
     )
 
     internal sealed interface Outcome {
@@ -99,9 +105,30 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
         else -> null
     }
 
-    fun observe(session: CameraCaptureSession, request: Q, result: TotalCaptureResult) {
+    /** CameraX 1.7.0's actual CaptureConfigAdapter registers this callback
+     * specifically for the still request. Preview's legacy session callback
+     * did NOT deliver the actual still result on the API35 AVD. Never feed
+     * preview-as-still metadata and never submit Camera2 requests from it. */
+    @androidx.annotation.OptIn(markerClass=[ExperimentalCamera2Interop::class])
+    fun installStillObserver(builder:ImageCapture.Builder){
+        builder.setInterop(Camera2Interop.forImageCapture { interop ->
+            interop.setStillCaptureCallback(Executor { task -> task.run() },
+                object:CameraCaptureSession.CaptureCallback(){
+                    override fun onCaptureCompleted(session:CameraCaptureSession,request:Q,
+                        result:TotalCaptureResult){
+                        runCatching{observe(session,request,result)}.onFailure{
+                            Diag.w("fresh still metadata callback unavailable: "+it.javaClass.simpleName)
+                        }
+                    }
+                })
+        })
+    }
+
+    private fun observe(session: CameraCaptureSession, request: Q, result: TotalCaptureResult) {
         val shutter=activeShutter.get() ?: return
-        if (shutter.ticket.session !== session)return
+        val same=shutter.ticket.session === session
+        Diag.i("fresh dedicated still callback frame="+result.frameNumber+" sameSession="+same)
+        if (!same)return
         // The physical sensor's timestamp is authoritative for a physically
         // bound stream. Approximate-sync devices need not use the logical
         // sensor's timestamp for every underlying physical result.
@@ -145,6 +172,7 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
             result.get(R.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) else null
         val id=shutter.boundPhysicalId
         if(id==null){
+            if(Build.VERSION.SDK_INT>=31&&result.cameraId!=shutter.logicalCameraId)return null
             // Logical RAW output uses the logical camera's documented
             // same-frame characteristics/metadata. An observed active
             // physical ID is NOT proof of the RAW sensor used by this stream.
@@ -227,14 +255,17 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
                 ?:return Outcome.Refused("unsupported-cfa")
             val samples=NativeDngSamples.fromPlane(plane.buffer,image.width,image.height,
                 plane.rowStride,plane.pixelStride)
+            val aeIndex=r.get(R.CONTROL_AE_EXPOSURE_COMPENSATION)
+            val aeStep=c.get(C.CONTROL_AE_COMPENSATION_STEP)
+            val actualCompensation=if(aeIndex!=null&&aeStep!=null)
+                NativeExposureIntent.from(aeIndex,aeStep.numerator,aeStep.denominator)else null
             val receipt = Receipt(shutter.logicalCameraId, calibration.physical,
                 calibration.observedActivePhysical, match.frame, timestamp,
                 image.width, image.height, exposure, iso,
                 r.get(R.LENS_FOCAL_LENGTH)?.takeIf { it.isFinite() && it > 0f },
                 r.get(R.SCALER_CROP_REGION)?.let(::Rect), orientation,
-                r.get(R.CONTROL_AE_EXPOSURE_COMPENSATION),
-                if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_PIXEL_MODE)else null,
-                samples.size)
+                aeIndex,if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_PIXEL_MODE)else null,
+                samples.size,actualCompensation)
             val stage = FreshDngStageWriter.write(privateDirectory, cancelled = cancelled,
                 reserve=rawStage?.let{stage->{stage.begin()}}) { out ->
                 // One writer for one actual sensor result, never previous

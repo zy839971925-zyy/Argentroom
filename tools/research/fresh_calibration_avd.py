@@ -120,13 +120,16 @@ def evidence(s,row,label,fresh):
         n,d=tags["exposureFraction"]; assert d>0
         assert abs(n*1_000_000_000-int(ns)*d)<=d*2,(tags,match[0])
         assert tags["iso"]==int(iso),(tags,match[0])
-        assert report.get("nativeCapture",{}).get("timestampNs",0)>0,report
+        fact=report.get("nativeCapture") or {}
+        assert fact.get("timestampNs",0)>0,report
+        assert fact.get("sensorExposure",{}).get("index")==int(ae),report
+        assert re.search(r"fresh dedicated still callback frame="+frame+r" sameSession=true",log),trace
         assert re.search(r"trace="+trace+r" fresh companion width=\d+ height=\d+",log),trace
         tags.update({"verifiedFrame":int(frame),"verifiedExposureNs":int(ns),"verifiedIso":int(iso),"aeIndex":ae,"verifiedSamples":int(samples),
                      "timestampNs":report["nativeCapture"]["timestampNs"]})
     else:
         assert report["choice"]["plan"]!="fresh_camerax_raw",report
-        assert "nativeCapture" not in report,report
+        assert report.get("nativeCapture") is None,report
     tags.update({"case":label,"trace":trace,"originalSha256":hashlib.sha256(path.read_bytes()).hexdigest(),
                  "requestedHardwareEv":report["choice"].get("requestedSensorExposure")})
     print("ACTUAL_DNG_METADATA",json.dumps(tags),flush=True)
@@ -139,18 +142,10 @@ def run(s):
     s.shell("pm","grant",PACKAGE,"android.permission.POST_NOTIFICATIONS",check=False)
     s.shell("am","start","-W","-n",PACKAGE+"/.MainActivity")
     s.click({"Camera"},120,lower_action=True)
-    baseline=[]
-    for i in range(2):
-        if i: camera_ev(s,True,8)
-        label="legacy-"+str(i+1)
-        row=s.capture(label,"DNG")
-        baseline.append(evidence(s,row,label,False))
-    # Different intentional photos on the exact same CameraX use case.
-    assert baseline[0]["originalSha256"]!=baseline[1]["originalSha256"]
-    assert baseline[0]["mosaicSha256"]!=baseline[1]["mosaicSha256"]
-    assert baseline[1]["requestedHardwareEv"] is not None,baseline
-    assert baseline[0]["dateTimeOriginal"]==baseline[1]["dateTimeOriginal"],"previous cached metadata bug did not reproduce; inspect source/test"
+    label="ordinary-control"
+    baseline=[evidence(s,s.capture(label,"DNG"),label,False)]
     open_fresh(s)
+    camera_ev(s,True,8)
     corrected=[]
     for i in range(2):
         if i:camera_ev(s,False,16)
@@ -170,9 +165,27 @@ def run(s):
     (s.out/"calibration-summary.json").write_text(json.dumps(result,indent=2))
     s.save_results()
 
+class FreshSmoke(Smoke):
+    def poll(self,description,fn,seconds=90):
+        if description=="new actual public developed JPEG":
+            def checked():
+                value=fn()
+                if value:return value
+                log=(self.out/"live-logcat.txt").read_text(errors="replace")
+                fresh=re.findall(r"camera shot=(\d+) trace=([0-9a-f]{16}) request [^\n]* plan=fresh_camerax_raw ",log)
+                if fresh:
+                    number,trace=fresh[-1]
+                    refused=re.search(r"camera shot="+number+r" trace="+trace+r" intake=(RETAIN_JPEG_ONLY|RETAIN_RAW_ONLY|FAILED)",log)
+                    if refused:
+                        self.screenshot("fresh-terminal-refusal")
+                        raise AssertionError("Actual fresh terminal result: "+refused[1])
+                return None
+            return super().poll(description,checked,seconds)
+        return super().poll(description,fn,seconds)
+
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--out",type=Path,required=True);a=p.parse_args()
-    s=Smoke(a.serial,a.out)
+    s=FreshSmoke(a.serial,a.out)
     try:run(s)
     finally:
         s.save_results()

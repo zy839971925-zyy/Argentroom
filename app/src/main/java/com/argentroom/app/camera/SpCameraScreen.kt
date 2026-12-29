@@ -510,7 +510,6 @@ private fun SpCameraContent(
             observeCameraOptics(previewBuilder,onNativePreview=if(useNativeOrdinary||useFreshAuto) { evidence->
                 if(observationsActive.get()&&nativePreviewEpoch.get()==previewEpoch) nativePreview.set(previewEpoch to evidence)
             }else null,requestedPhysicalId=selectedHardware?.physicalId,
-                onStillMetadata=if(useFreshAuto)freshProof::observe else null,
                 onSessionClosed=if(useFreshAuto)freshProof::sessionClosed else null,
                 onFinderFrame={frame->if(observationsActive.get())runCatching{finderFrameFacts.record(previewEpoch,frame)};Unit}) { next ->
                 if (observationsActive.get() && next != previousObservation.getAndSet(next)) {
@@ -563,7 +562,13 @@ private fun SpCameraContent(
                     )
                     .build(),
             )
-            .apply { pinPhysicalOutput(this,selectedHardware?.physicalId); if (raw) setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG) }
+            .apply {
+                pinPhysicalOutput(this,selectedHardware?.physicalId)
+                if(raw){
+                    setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
+                    if(useFreshAuto)freshProof.installStillObserver(this)
+                }
+            }
             .build()
         }
         // RAW+JPEG only on the back camera (Silverphase: no RAW for the front/portrait capture).
