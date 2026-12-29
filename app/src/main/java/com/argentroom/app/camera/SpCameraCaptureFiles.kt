@@ -77,10 +77,12 @@ internal class SpCameraCaptureFiles(
      * is still required and never authorizes gallery publication by itself. */
     fun recoverMaximumRaw(syncDirectory: ((File) -> Unit)? = null): Boolean {
         if (!hasMaximumRawStaging()) return false
-        val admitted = readShutter()?.takeIf { it.dedicatedRawOnly }?.shotSettings?.rawFraming
-            ?: return false
+        val request=readShutter()?.takeIf{it.dedicatedRawOnly}?:return false
+        val admitted=request.shotSettings?.rawFraming?:return false
         val (w,h) = admitted.fullSizes.singleOrNull()?.takeIf { admitted.strictFocalMatch } ?: return false
-        val staging = syncDirectory?.let { MaxRawStaging(dng, it) } ?: maxRawStaging
+        val staging = if(request.shotSettings?.shutterEvidence?.plan==CapturePlanRoute.NATIVE_OPTIC_RAW)
+            MaxRawStaging(dng,syncDirectory?:originalPromotion::syncDirectory,nativePublisher())
+            else syncDirectory?.let { MaxRawStaging(dng, it) } ?: maxRawStaging
         return staging.recover(original(true), RawSize(w,h))
     }
 
@@ -155,6 +157,60 @@ internal class SpCameraCaptureFiles(
             move(shutterTemporary, shutter)
             runCatching { originalPromotion.syncDirectory(dir) }
         } finally { shutterTemporary.delete() }
+    }
+
+    /** Native multi-optic route uses only Android-permitted private rename.
+     * Its immutable claim, admission and completion receipts are independent. */
+    fun recordNativeShutter(request:Request)=synchronized(retentionGate){
+        val shot=checkNotNull(request.shotSettings?.shutterEvidence)
+        require(when(shot.plan){
+            CapturePlanRoute.NATIVE_OPTIC_RAW->request.dedicatedRawOnly&&request.useDng&&shot.strictRaw&&shot.requestedRaw
+            CapturePlanRoute.NATIVE_JPEG->!request.dedicatedRawOnly&&!request.useDng&&!shot.strictRaw&&!shot.requestedRaw
+            else->false
+        })
+        check(claim.isFile)
+        val dir=checkNotNull(shutter.parentFile)
+        if(!dir.isDirectory&&!dir.mkdirs()&&!dir.isDirectory)throw IOException("camera shutter recipe directory unavailable")
+        if(shutter.exists()||!shutterTemporary.createNewFile())throw IOException("camera shutter recipe already recorded")
+        try{
+            writeRequestBytes(request,shutterTemporary)
+            originalPromotion.syncDirectory(checkNotNull(directory.parentFile))
+            originalPromotion.syncDirectory(directory)
+            originalPromotion.syncDirectory(staging)
+            originalPromotion.publishClaimedPrivate(shutterTemporary,shutter)
+        }finally{shutterTemporary.delete()}
+    }
+
+    private fun nativeClaimedPlan():CapturePlanRoute? {
+        if(!claim.isFile||java.nio.file.Files.isSymbolicLink(claim.toPath()))return null
+        val request=readShutter()?:return null
+        val shot=request.shotSettings?.shutterEvidence?:return null
+        return shot.plan.takeIf {
+            when(it){
+                CapturePlanRoute.NATIVE_OPTIC_RAW->request.dedicatedRawOnly&&request.useDng&&shot.strictRaw&&shot.requestedRaw
+                CapturePlanRoute.NATIVE_JPEG->!request.dedicatedRawOnly&&!request.useDng&&!shot.strictRaw&&!shot.requestedRaw
+                else->false
+            }
+        }
+    }
+
+    /** No arbitrary destination: only these exact, adjacent private names,
+     * under the shared stem lock and the matching durable native admission. */
+    fun nativePublisher():(File,File)->Unit = { source,target->
+        synchronized(retentionGate){
+            val plan=nativeClaimedPlan()
+            val raw=plan==CapturePlanRoute.NATIVE_OPTIC_RAW
+            check(raw||plan==CapturePlanRoute.NATIVE_JPEG)
+            val prefix=if(raw)"$stem.maxraw" else "$stem.jpg.fresh"
+            val stage=staging.canonicalFile
+            val from=source.canonicalFile;val to=target.canonicalFile
+            check(!java.nio.file.Files.isSymbolicLink(source.toPath())&&!java.nio.file.Files.isSymbolicLink(target.toPath()))
+            val allowed=from.parentFile==stage&&to.parentFile==stage&&
+                ((from.name=="$prefix-seal-tmp"&&to.name=="$prefix-seal")||
+                    (from.name=="$prefix-part"&&to.name==(if(raw)dng.name else jpeg.name)))
+            check(allowed){"not a claimed native capture publication"}
+            originalPromotion.publishClaimedPrivate(from,to)
+        }
     }
 
     fun readShutter(): Request? = read(shutter)
@@ -308,7 +364,9 @@ internal class SpCameraCaptureFiles(
         val compatibility=claim.isFile && (ordinaryAdmission || readShutter()?.let {
             !it.dedicatedRawOnly && it.shotSettings?.shutterEvidence?.strictRaw==false
         }==true)
-        val retained=(if(compatibility) originalPromotion.retainClaimedOrdinary(source,file)
+        val native=nativeClaimedPlan()?.let{(it==CapturePlanRoute.NATIVE_OPTIC_RAW)==raw}==true
+        val retained=(if(native) originalPromotion.retainClaimedOrdinary(source,file,requireDirectorySync=true)
+            else if(compatibility) originalPromotion.retainClaimedOrdinary(source,file)
             else originalPromotion.retain(source,file))?:return@synchronized null
         if(hadStage)SpCaptureShotExif.retain(directory,retained,jpeg)
         if (raw && deferDngCleanup) {

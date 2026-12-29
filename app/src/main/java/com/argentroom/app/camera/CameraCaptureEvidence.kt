@@ -35,7 +35,7 @@ internal enum class CapturePlanRoute(val wire:String,val raw:Boolean=false){
     UNCONFIRMED("zoom_unconfirmed"),NO_LENS_RAW("active_lens_no_raw"),
     CROP("linear_raw_crop",true),OPTICAL("optical_raw",true),
     ZOOM_JPEG("non_unity_zoom_jpeg"),UNITY("unity_raw",true),
-    MAX_NATIVE("native_max_raw",true), NATIVE_RAW("native_full_raw",true), NATIVE_JPEG("native_jpeg"), FRESH_CAMERA_X("fresh_camerax_raw",true),
+    MAX_NATIVE("native_max_raw",true), NATIVE_RAW("native_full_raw",true), NATIVE_OPTIC_RAW("native_optic_raw",true), NATIVE_JPEG("native_jpeg"), FRESH_CAMERA_X("fresh_camerax_raw",true),
     NIGHT_BURST_RAW("night_burst_raw",true), NIGHT_RAW_FRAME("night_raw_frame",true);
     companion object{
         fun read(code:String)=entries.firstOrNull{it.wire==code}

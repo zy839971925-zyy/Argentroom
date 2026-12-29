@@ -26,7 +26,12 @@ internal class MaxRawStaging(
     private val syncDirectory: (File) -> Unit = { directory ->
         FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
     },
+    private val publishOwned:((File,File)->Unit)?=null,
 ) {
+    private fun publishName(source:File,target:File){
+        if(publishOwned!=null)publishOwned.invoke(source,target)
+        else Files.createLink(target.toPath(),source.toPath())
+    }
     private val directory = requireNotNull(destination.parentFile)
     private val stem = destination.nameWithoutExtension
     val part = File(directory, "$stem.maxraw-part")
@@ -60,7 +65,7 @@ internal class MaxRawStaging(
                 it.fd.sync()
             }
         }
-        Files.createLink(seal.toPath(), temporarySeal.toPath())
+        publishName(temporarySeal,seal)
         syncDirectory(directory)
         temporarySeal.delete()
         sealedByWriter = true
@@ -70,7 +75,7 @@ internal class MaxRawStaging(
      * The recovery entry point instead revalidates the file's content. */
     fun publish(keepProof:Boolean=false): File {
         check(sealedByWriter && seal.isFile && part.isFile)
-        Files.createLink(destination.toPath(), part.toPath())
+        publishName(part,destination)
         syncDirectory(directory)
         // Ordinary one-frame captures retain their historical lifecycle.
         // Burst files keep the writer's durable proof until a *separate*
@@ -126,7 +131,7 @@ internal class MaxRawStaging(
             return true
         }
         if (!matches(part, completed)) return false
-        Files.createLink(destination.toPath(), part.toPath())
+        publishName(part,destination)
         syncDirectory(directory)
         clearProven()
         return true

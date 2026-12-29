@@ -29,10 +29,12 @@ class NativeJpegRecoveryTest {
     private fun prepare(dir:File,admission:SpCameraCaptureFiles.Request?):Pair<SpCameraCaptureFiles,FreshPairStage>{
         val files=SpCameraCaptureFiles(dir,"Argentroom_20261229_102030_000")
         files.prepare();assertTrue(files.reserveStem())
-        admission?.let{files.recordOrdinaryShutter(it)}
-        return files to FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG)
+        val native=admission?.shotSettings?.shutterEvidence?.plan==CapturePlanRoute.NATIVE_JPEG
+        admission?.let{if(native)files.recordNativeShutter(it)else files.recordOrdinaryShutter(it)}
+        return files to FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG,
+            publishOwned=files.nativePublisher().takeIf{native})
     }
-    @Test fun verifiedNativeJpegRecoversExactBytesPrivatelyAfterProcessDeathBeforeLink()=directory{dir->
+    @Test fun verifiedNativeJpegRecoversExactBytesPrivatelyAfterProcessDeathBeforeRename()=directory{dir->
         val req=request();val (files,stage)=prepare(dir,req)
         val source=actualJpegFixture()
         stage.begin().writeBytes(source)

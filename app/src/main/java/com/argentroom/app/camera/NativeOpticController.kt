@@ -99,7 +99,7 @@ internal class NativeOpticController private constructor(
     private data class Flight(
         val trace:String, val files:SpCameraCaptureFiles, var recipe:SpCameraRecipe, val orientation:Int,
         val appOnly:Boolean, val reviewToken:Long,
-        var captureResult:R?=null, var image:Image?=null, var parentFrame:Long=-1, var submitted:Boolean=false,
+        var captureResult:R?=null, var image:Image?=null, var parentFrame:Long=-1, var submitted:Boolean=false,var completedFile:Boolean=false,
     )
     private var flight:Flight?=null
     private val generationTag="generation=$generation"
@@ -312,7 +312,7 @@ internal class NativeOpticController private constructor(
                     tuple.route.child?.takeIf{mutable.value.previewConfirmed}?.let(::safeId),
                     tuple.route.child?.takeIf{mutable.value.previewConfirmed}?.let(::safeId))
                 val settings=evidence.forShutter(kotlin.random.Random.nextInt(1,1000000)).copy(
-                    shutterEvidence=CameraShutterEvidence(if(raw)CapturePlanRoute.NATIVE_RAW else CapturePlanRoute.NATIVE_JPEG,
+                    shutterEvidence=CameraShutterEvidence(if(raw)CapturePlanRoute.NATIVE_OPTIC_RAW else CapturePlanRoute.NATIVE_JPEG,
                         raw,false,1f,1f,tuple.route.equivalentMm,
                         tuple.route.equivalentMm.takeIf{mutable.value.previewConfirmed},mutable.value.actualFocalMm,
                         null,strictRaw=raw,requestedOptic=optic,trace=trace),
@@ -323,8 +323,7 @@ internal class NativeOpticController private constructor(
                 CameraReviewAttempts.bind(review,files.dng.name)
                 // Dedicated RAW recovery uses exactly the configured size.
                 val admission=SpCameraDevelop.shutterRequest(frozen,raw,choice==CameraSaveChoice.APP_ONLY,raw)
-                if(raw)files.recordShutter(admission,::syncMaximumRawDirectory)
-                else files.recordOrdinaryShutter(admission)
+                files.recordNativeShutter(admission)
                 val pending=Flight(trace,files,frozen,exif,choice==CameraSaveChoice.APP_ONLY,review)
                 flight=pending
                 val r=checkNotNull(reader)
@@ -404,6 +403,7 @@ internal class NativeOpticController private constructor(
                 check(Build.VERSION.SDK_INT<34||result.get(R.SCALER_RAW_CROP_REGION)==null)
                 check(image.cropRect==Rect(0,0,image.width,image.height))
                 writeRaw(pending,result,image)
+                pending.completedFile=true
                 val native=focal?.let{
                     CameraNativeEvidence(CaptureExtent(image.width,image.height),tuple.route.parent,tuple.route.child,
                         image.timestamp,it,pixelMode,false,pending.orientation)
@@ -413,6 +413,7 @@ internal class NativeOpticController private constructor(
                     rawFraming=settings.rawFraming.copy(expectedFocalMm=focal?:settings.rawFraming.expectedFocalMm)))
             } else {
                 val written=writeJpeg(pending,image)
+                pending.completedFile=true
                 val jpegEvidence=runCatching{
                     CameraNativeJpegEvidence(CaptureExtent(image.width,image.height),written.first,
                         tuple.route.parent,tuple.route.child,result.frameNumber,focal,written.second)
@@ -441,7 +442,7 @@ internal class NativeOpticController private constructor(
         log("trace=${pending.trace} raw16 stride=${plane.rowStride} pixelStride=${plane.pixelStride}")
         val imageSamples=NativeDngSamples.fromPlane(plane.buffer,image.width,image.height,plane.rowStride,plane.pixelStride)
         val size=RawSize(image.width,image.height)
-        val target=MaxRawStaging(pending.files.dng,::syncMaximumRawDirectory)
+        val target=MaxRawStaging(pending.files.dng,::syncMaximumRawDirectory,pending.files.nativePublisher())
         val c=checkNotNull(characteristics)
         val pattern=checkNotNull(nativeBayerPattern(c.get(C.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)))
         target.begin()
@@ -481,7 +482,7 @@ internal class NativeOpticController private constructor(
         // Reuse the already-reviewed durable single-file writer. The new
         // explicit native JPEG plan grants only JPEG recovery, never a RAW
         // pair or an automatic print after a crash.
-        val stage=FreshPairStage(pending.files.jpeg.canonicalFile,FreshPairStage.Kind.JPEG,::syncMaximumRawDirectory)
+        val stage=FreshPairStage(pending.files.jpeg.canonicalFile,FreshPairStage.Kind.JPEG,::syncMaximumRawDirectory,pending.files.nativePublisher())
         val part=stage.begin()
         val digest=MessageDigest.getInstance("SHA-256")
         FileOutputStream(part).use{file->
@@ -513,7 +514,7 @@ internal class NativeOpticController private constructor(
         flight=null;pending.image?.close();pending.image=null
         val raw=tuple.format==NativeOpticFormat.RAW
         val file=if(raw)pending.files.dng else pending.files.jpeg
-        if(file.isFile&&file.length()>0)runCatching{
+        if(pending.completedFile&&file.isFile&&file.length()>0)runCatching{
             SpCameraDevelop.retainLateOriginal(app,pending.files,pending.recipe,raw)
         }else pending.files.discardUncapturedShutter()
         log("trace=${pending.trace} stopped failure=$failure")

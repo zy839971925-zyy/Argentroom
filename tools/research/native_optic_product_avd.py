@@ -45,7 +45,7 @@ def run(s):
     native_entry(s)
     raw=s.capture("actual-native-raw","DNG")
     report=raw["captureReport"]
-    assert report["choice"]["plan"]=="native_full_raw" and report["choice"]["strictRaw"] is True, report
+    assert report["choice"]["plan"]=="native_optic_raw" and report["choice"]["strictRaw"] is True, report
     assert re.fullmatch(r"[0-9a-f]{16}",report["choice"]["trace"]),report
     fact=report["nativeCapture"]
     assert fact["raw"] and fact["maximum"] is False and fact["timestampNs"]>0, fact
@@ -79,7 +79,7 @@ def run(s):
     s.poll("regular preview after native cancellation",lambda:s.node({"Take Photo"}),100)
     assert s.originals()==before and s.prints()==prints,"lens or format selection automatically shot"
     final=s.capture("regular-after-native","DNG")
-    assert final["captureReport"]["choice"]["plan"]!="native_full_raw",final
+    assert final["captureReport"]["choice"]["plan"]!="native_optic_raw",final
     camera=s.shell("dumpsys","media.camera")
     s.out.joinpath("camera-service-after.txt").write_text(camera)
     s.results.append({"case":"ownership-return","ordinaryBefore":first["verifiedBoundOriginal"],

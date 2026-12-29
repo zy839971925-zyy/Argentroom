@@ -106,3 +106,16 @@ serial are not logged.
 - [Camera preview sensor and display orientation](https://developer.android.com/media/camera/camera2/camera-preview)
 - [RAW_SENSOR image plane](https://developer.android.com/reference/android/media/Image)
 - [AOSP DngCreator JNI source (direct/stream buffer contract and max-mode dimension classification)](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/jni/android_hardware_camera2_DngCreator.cpp)
+
+### Android private filesystem publication
+
+A real Android 15 untrusted-app run rejected `link(2)` on the native shutter
+receipt (SELinux, app-data file). This is a real app-path failure, not a mobile
+sensor capability. The native optic route uses the existing exclusive private
+capture-stem claim and shared lock, publishes only fixed adjacent receipt and
+staging names with atomic rename, checks actual inode/size, and fsyncs the
+file and relevant directories. A completed encoding is not acknowledged if
+publication is unconfirmed; its proof and bytes remain recoverable privately.
+No external path, replacement of occupied targets, hard-link permission,
+root, or SELinux policy change is required. The separate historical experimental
+maximum RAW/fresh-pair paths retain their prior behavior.

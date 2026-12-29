@@ -43,7 +43,7 @@ internal fun CapturePlanRoute.label():Int=when(this){
     CapturePlanRoute.ZOOM_JPEG->R.string.capture_evidence_zoom_jpeg
     CapturePlanRoute.UNITY->R.string.capture_evidence_unity
     CapturePlanRoute.MAX_NATIVE->R.string.capture_evidence_max_route
-    CapturePlanRoute.NATIVE_RAW->R.string.capture_evidence_native_route
+    CapturePlanRoute.NATIVE_RAW,CapturePlanRoute.NATIVE_OPTIC_RAW->R.string.capture_evidence_native_route
     CapturePlanRoute.NATIVE_JPEG->R.string.camera_native_optics_jpeg_receipt
     CapturePlanRoute.FRESH_CAMERA_X->R.string.capture_evidence_fresh_raw_route
     CapturePlanRoute.NIGHT_BURST_RAW->R.string.capture_evidence_night_burst_route

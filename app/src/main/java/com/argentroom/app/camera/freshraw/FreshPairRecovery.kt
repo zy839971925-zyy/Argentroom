@@ -49,7 +49,7 @@ internal object FreshPairRecovery {
         if(!hasStage(files))return true
         if(nativeJpegAdmitted(files)){
             val raw=FreshPairStage(files.dng,FreshPairStage.Kind.RAW)
-            val jpg=FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG)
+            val jpg=FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG,publishOwned=files.nativePublisher())
             if(raw.hasMarkers()||raw.destination.exists()||files.original(true).exists())return false
             // Never let an unsealed native photo silently disappear or
             // become the original. The existing rescue catalog exposes it.

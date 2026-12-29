@@ -117,7 +117,7 @@ class MaxRawStagingTest {
 
     @Test fun fsyncFailureAfterLinkLeavesProofForNextProcess() = room { dir,capture,_ ->
         var calls=0
-        val stage = MaxRawStaging(capture.dng) { if (++calls==2) error("simulated directory fsync failure") }
+        val stage = MaxRawStaging(capture.dng, syncDirectory={ if (++calls==2) error("simulated directory fsync failure") })
         capture.recordShutter(request())
         write(stage)
         assertTrue(runCatching { stage.publish() }.isFailure)

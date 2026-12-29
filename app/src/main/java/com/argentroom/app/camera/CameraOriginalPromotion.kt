@@ -129,7 +129,7 @@ internal class CameraOriginalPromotion(private val io:CameraOriginalIo){
      * replace a different pre-existing private original or delete a source on
      * error. A device without directory fsync can still keep a normal photo.
      */
-    fun retainClaimedOrdinary(source:File,target:File):File? {
+    fun retainClaimedOrdinary(source:File,target:File,requireDirectorySync:Boolean=false):File? {
         val stageDir=checkNotNull(source.parentFile)
         val destDir=checkNotNull(target.parentFile)
         val staged=io.state(source)
@@ -139,6 +139,10 @@ internal class CameraOriginalPromotion(private val io:CameraOriginalIo){
             if(archived==null)return null
             io.syncFile(target)
             if(!same(archived,io.state(target)))fail("camera archived original changed")
+            if(requireDirectorySync){
+                io.syncDirectory(destDir)
+                if(stageDir.isDirectory)io.syncDirectory(stageDir)
+            }
             return target
         }
         if(!valid(staged)){
@@ -159,9 +163,32 @@ internal class CameraOriginalPromotion(private val io:CameraOriginalIo){
             if(io.state(target)!=null||!source.renameTo(target))fail("could not retain camera original")
         }
         if(!same(staged,io.state(target))||io.state(source)!=null)fail("camera archive identity unconfirmed")
-        runCatching{io.syncDirectory(destDir)}
-        runCatching{io.syncDirectory(stageDir)}
+        if(requireDirectorySync){
+            io.syncDirectory(destDir)
+            io.syncDirectory(stageDir)
+            if(!same(staged,io.state(target)))fail("camera archived original changed after sync")
+        }else{
+            runCatching{io.syncDirectory(destDir)}
+            runCatching{io.syncDirectory(stageDir)}
+        }
         return target
+    }
+
+    /** Android's untrusted_app domain may legitimately deny hard links even
+     * within its own sandbox. Only the capture owner's *exclusive private
+     * claim* authorizes this method. It isn't a public no-replace primitive:
+     * all competing app writers serialize on that stem; target must be absent.
+     * Publish the identical synced regular inode by same-directory rename. */
+    fun publishClaimedPrivate(source:File,target:File,sync:((File)->Unit)?=null){
+        val dir=checkNotNull(source.parentFile)
+        check(dir==target.parentFile&&source!=target)
+        val staged=io.state(source)
+        if(!valid(staged)||io.state(target)!=null)fail("private capture publication occupied or incomplete")
+        if(!same(staged,io.state(source))||io.state(target)!=null||!source.renameTo(target))
+            fail("private capture publication failed")
+        if(!same(staged,io.state(target))||io.state(source)!=null)fail("private capture publication identity changed")
+        (sync?:io::syncDirectory)(dir)
+        if(!same(staged,io.state(target)))fail("private capture publication changed after sync")
     }
 
     fun syncDirectory(path:File)=io.syncDirectory(path)
