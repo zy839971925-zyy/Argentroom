@@ -127,7 +127,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     val effectiveAvailable = selectedReadout?.let { cameraCropPixels(it.width,it.height,rawCropFactor,squareCapture) }
         ?: nativeOffer?.estimatedPrintPixels ?: availablePixels
     val selectablePixels = nativeOffer?.limitChoicePixels ?: effectiveAvailable
-    val experimentChoices=onNativeRawModeChange!=null||onFreshRawModeChange!=null||onNightRawModeChange!=null||
+    val experimentChoices=onNativeRawModeChange!=null||onNightRawModeChange!=null||
         (onMaxRawChange!=null&&(maxRawChoices.isNotEmpty()||separatelyAdvertisedRawPixels!=null))
     val experimentalDraft=nativeDraft||freshDraft||nightDraft||selectedReadout!=null
     fun clearMaxReadout(){maxReadoutDraft=null;sensorExplicit=true}
@@ -158,6 +158,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
         }
     }
     val sectionIds=buildList{
+        if(onFreshRawModeChange!=null)add(R.string.camera_fresh_raw_title)
         add(R.string.sp_edge_show)
         add(R.string.camera_output_pixels)
         add(R.string.camera_output_stamp_title)
@@ -205,8 +206,26 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CameraOutputReceipt(draft, limit, effectiveAvailable,
                     awaitingNativeCrop = nativeOffer?.nativeRawSource != null)
+                // The existing exact-per-shot RAW writer is opt-in, but
+                // belongs where photographers select capture output. It no
+                // longer requires hunting through the sensor experiments.
+                if(onFreshRawModeChange!=null){
+                    Surface(shape=RoundedCornerShape(17.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier=sectionAnchor(R.string.camera_fresh_raw_title).fillMaxWidth()){
+                        Column(Modifier.padding(horizontal=12.dp,vertical=8.dp),
+                            verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            CaptureOutputSwitch(stringResource(R.string.camera_fresh_raw_title),freshDraft,
+                                modifier=Modifier.spControlId("ar_camera_fresh_raw_control")){
+                                freshDraft=it
+                                if(it){nativeDraft=false;nightDraft=false;clearMaxReadout()}
+                            }
+                            Text(stringResource(R.string.camera_fresh_raw_note),style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if(experimentChoices&&(experimentalDraft||nativeReadoutForced)){
-                    StudioQuietButton(onClick={jumpToSection(R.string.camera_compat_experiments_title)},
+                    StudioQuietButton(onClick={jumpToSection(if(freshDraft)R.string.camera_fresh_raw_title else R.string.camera_compat_experiments_title)},
                         modifier=Modifier.fillMaxWidth().spControlId("ar_camera_active_experiment")){
                         Text(stringResource(R.string.camera_compat_experiments_selection,experimentSummary),
                             style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
@@ -424,11 +443,6 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         if(onNativeRawModeChange!=null){
                             CaptureOutputSwitch(stringResource(R.string.camera_native_raw_title),nativeDraft){nativeDraft=it;if(it){freshDraft=false;nightDraft=false;clearMaxReadout()}}
                             Text(stringResource(R.string.camera_native_raw_note),style=MaterialTheme.typography.bodySmall,
-                                color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if(onFreshRawModeChange!=null){
-                            CaptureOutputSwitch(stringResource(R.string.camera_fresh_raw_title),freshDraft){freshDraft=it;if(it){nativeDraft=false;nightDraft=false;clearMaxReadout()}}
-                            Text(stringResource(R.string.camera_fresh_raw_note),style=MaterialTheme.typography.bodySmall,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if(onNightRawModeChange!=null){

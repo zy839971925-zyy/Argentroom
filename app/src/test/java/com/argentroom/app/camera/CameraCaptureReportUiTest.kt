@@ -202,6 +202,42 @@ class CameraCaptureReportUiTest {
         compose.onNode(isDialog()).assertDoesNotExist()
         text(R.string.capture_evidence_title).assertHasClickAction()
     }
+    @Test fun rawWriterProvenanceRequiresActualDngAndFreshReceiptAtLargeText(){
+        RuntimeEnvironment.setFontScale(2f)
+        val legacy=report().copy(input=CaptureActualInput.DNG,fallback=CaptureFallback.NONE,
+            sourceHeader=CaptureSourceHeader(null,6.75f,24))
+        val state=mutableStateOf(legacy)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalSpReduceMotion provides true,LocalDensity provides Density(1f,2f)){
+                    CameraCaptureReportDialog(state.value,onClose={})
+                }
+            }
+        }
+        text(R.string.capture_evidence_raw_writer).performScrollTo().assertIsDisplayed()
+        text(R.string.capture_evidence_raw_writer_compat).assertIsDisplayed()
+        text(R.string.capture_evidence_raw_writer_fresh).assertDoesNotExist()
+        compose.runOnIdle{
+            state.value=legacy.copy(choice=legacy.choice!!.copy(plan=CapturePlanRoute.FRESH_CAMERA_X))
+        }
+        text(R.string.capture_evidence_raw_writer_unspecified).performScrollTo().assertIsDisplayed()
+        text(R.string.capture_evidence_raw_writer_fresh).assertDoesNotExist()
+        compose.runOnIdle{
+            state.value=state.value.copy(nativeCapture=CameraNativeEvidence(
+                CaptureExtent(1856,1392),"0",null,327074159905L,3.3f,0,false,6))
+        }
+        text(R.string.capture_evidence_raw_writer_fresh).performScrollTo().assertIsDisplayed()
+        text(R.string.capture_evidence_raw_writer_compat).assertDoesNotExist()
+        if(System.getenv("ARGENTROOM_CAPTURE_EVIDENCE_PROOFS")=="1"){
+            val image=compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+            File("build/reports/capture-evidence").also{it.mkdirs()}.resolve("fresh-writer-verified-large.png").outputStream().use{
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        compose.runOnIdle{state.value=report()}
+        text(R.string.capture_evidence_raw_writer).assertDoesNotExist()
+    }
+
     @Test fun recordedCalibrationIsAccessibleAndRemovedForJpegAtLargeText(){
         RuntimeEnvironment.setFontScale(2f)
         val path=System.getenv("ARGENTROOM_DNG_CALIBRATION_FIXTURES")

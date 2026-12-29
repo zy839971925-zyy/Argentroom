@@ -73,4 +73,8 @@
     <string name="capture_evidence_film_ev">手动底片曝光补偿</string>
     <string name="capture_evidence_meter_disclosure">相机硬件 AE 是独立的。这里只显示已记录的场景线性测光 EV，未记录不代表零。底片曝光补偿不一定等于最终成片亮度变化。</string>
     <string name="capture_evidence_fresh_raw_route">同帧 CameraX RAW 请求</string>
+    <string name="capture_evidence_raw_writer">RAW 校准方式</string>
+    <string name="capture_evidence_raw_writer_compat">兼容写入 · 未独立核验逐拍参数</string>
+    <string name="capture_evidence_raw_writer_fresh">已核验本次快门的同帧传感器参数</string>
+    <string name="capture_evidence_raw_writer_unspecified">同帧写入 · 详细校准凭证未记录</string>
 </resources>
