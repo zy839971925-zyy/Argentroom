@@ -34,6 +34,36 @@ class CameraRecoveryRegressionTest {
         assertEquals(listOf(wide),opticStreamSizes(listOf(parent,wide),setOf(wide)))
         assertTrue(opticStreamSizes(listOf(parent),setOf(wide)).isEmpty())
     }
+    @Test fun automaticWideStopRequiresMatchingParentAndRealZoomOutRange(){
+        fun optic(id:String,f:Float,diagonal:Double)=CameraHardwareLens(
+            "0-$id","0",id,false,null,f,emptyList(),emptyList(),null,
+            focalChoicesMm=listOf(f),sensorDiagonalMm=diagonal)
+        val main=optic("2",5.56f,kotlin.math.hypot(8.257,6.193))
+        val wide=optic("3",1.6f,kotlin.math.hypot(3.674,2.760))
+        val stop=opticalAnchors(main,listOf(main,wide)).first()
+        assertEquals(.64637f,stop.ratio,.0001f)
+        assertEquals(.6f,opticMarkLabel(stop.ratio),0f)
+        assertTrue(canUseLogicalStop(stop,"0",.6f..10f))
+        assertFalse(canUseLogicalStop(stop,"0",1f..10f))
+        assertFalse(canUseLogicalStop(stop,"4",.5f..10f))
+        assertFalse(canUseLogicalStop(stop,null,null))
+        val curve=(0..30).map{zoomTransition(1f,stop.ratio,it/30f)}
+        assertEquals(1f,curve.first(),0f)
+        assertEquals(stop.ratio,curve.last(),0f)
+        assertTrue(curve.zipWithNext().all{(a,b)->a>=b})
+    }
+    @Test fun nightSuggestionRequiresFreshExposureInCurrentSession(){
+        val slot=FinderFrameFacts()
+        slot.reset(1)
+        slot.record(1,7,200,4,2,2,100,10_000_000L)
+        assertFalse(slot.suggestNight(1,300))
+        slot.record(1,8,400,4,2,2,800,10_000_000L)
+        assertTrue(slot.suggestNight(1,500))
+        assertFalse(slot.suggestNight(1,600_000_000L))
+        assertFalse(slot.suggestNight(2,500))
+        slot.reset(2)
+        assertFalse(slot.suggestNight(2,800))
+    }
     @Test fun zoomIsMonotonicAndFrameRateIndependent(){
         val once=followZoom(.6f,2f,16)
         val twice=followZoom(followZoom(.6f,2f,8),2f,8)

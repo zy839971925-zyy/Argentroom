@@ -49,6 +49,12 @@ internal class FinderFrameFacts {
             r.get(CaptureResult.CONTROL_AE_STATE),r.get(CaptureResult.CONTROL_AWB_STATE),
             r.get(CaptureResult.SENSOR_SENSITIVITY),r.get(CaptureResult.SENSOR_EXPOSURE_TIME))
     }
+    // Read once when opening the output sheet. Never enable a burst or
+    // change the capture recipe based on an approximate preview exposure.
+    @Synchronized fun suggestNight(epoch:Long,nowNs:Long):Boolean {
+        if(owner!=epoch || frame<0 || nowNs-capturedNs !in 0L..500_000_000L)return false
+        return (iso?:0)>=800 || ((iso?:0)>=400 && (exposureNs?:0L)>=30_000_000L)
+    }
     @Synchronized fun summary(epoch:Long,nowNs:Long):String {
         if(owner!=epoch||frame<0||capturedNs>nowNs)return "preview3A=unknown"
         return "previewFrame=$frame previewAgeMs=${(nowNs-capturedNs)/1_000_000L} af=$af ae=$ae awb=$awb" +

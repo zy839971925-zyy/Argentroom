@@ -101,3 +101,14 @@ internal fun followZoom(previous:Float,target:Float,elapsedMs:Long):Float {
     return (previous*2f.pow(log2(target/previous)*fraction))
         .coerceIn(minOf(previous,target),maxOf(previous,target))
 }
+
+internal fun canUseLogicalStop(stop:OpticAnchor,parent:String?,range:ClosedFloatingPointRange<Float>?)=
+    range!=null && stop.route.physicalId!=null && stop.route.logicalId==parent && !stop.route.front &&
+        stop.ratio in range && stop.ratio<=1f && stop.ratio>0f
+
+internal fun zoomTransition(from:Float,to:Float,fraction:Float):Float {
+    if(fraction<=0f)return from
+    if(fraction>=1f)return to
+    val progress=fraction*fraction*(3f-2f*fraction)
+    return (from*2f.pow(log2(to/from)*progress)).coerceIn(minOf(from,to),maxOf(from,to))
+}

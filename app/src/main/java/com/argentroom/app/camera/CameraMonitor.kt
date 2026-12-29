@@ -44,11 +44,16 @@ import kotlinx.coroutines.asExecutor
 
 /** Optional low-resolution stream. Never hold an ImageProxy across rendering
  * or ask PreviewView to read a full-screen bitmap back onto the UI thread. */
-internal fun meterStream(front: Boolean, delivery: MeterSampleHandoff<MeterSample>,physicalId:String?=null): ImageAnalysis {
+internal fun meterStream(front: Boolean, delivery: MeterSampleHandoff<MeterSample>,physicalId:String?=null, sizes:List<Size> = emptyList()): ImageAnalysis {
     val useCase = ImageAnalysis.Builder()
         .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
             ResolutionStrategy(Size(320, 240), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
-        ).build())
+        ).apply {
+            if(physicalId!=null && sizes.isNotEmpty()){
+                val allowed=sizes.toSet()
+                setResolutionFilter{ offered,_ -> opticStreamSizes(offered,allowed) }
+            }
+        }.build())
         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
         .apply{pinPhysicalOutput(this,physicalId)}

@@ -45,6 +45,7 @@ internal data class CameraHardwareLens(
     /** Trust for *displaying* relative fields of view, independent from any RAW capability. */
     val unityOpticalReference:Boolean=false,
     val reportedLogicalMulti:Boolean?=null,
+    val analysisSizes:List<Size> = emptyList(),
 ) {
     /** Lack of a physical capability alone is not a contradiction to an
      * actually bound logical RAW+JPEG capture. A listed stream is evidence of
@@ -148,6 +149,7 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             reportedLogicalMulti = if(Build.VERSION.SDK_INT<28) false else optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA),
             jpegSizes = ordinary(ImageFormat.JPEG).first,
+            analysisSizes = ordinary(ImageFormat.YUV_420_888).first,
             reportsRawCapability = optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             rawStreamMapReadable = ordinaryRaw.second,

@@ -29,6 +29,24 @@ class NativeOpticUiTest {
         NativeOpticRoute("0",id,listOf(5f),mm,90,if(raw)listOf(Size(4096,3072))else emptyList(),
             listOf(Size(4096,3072)),listOf(Size(640,480)),listOf(0,1,1,2))))
     private fun str(id:Int,vararg values:Any)=RuntimeEnvironment.getApplication().getString(id,*values)
+    @Test fun failedOpticOffersSystemCameraWithoutStartingAnExposure(){
+        var screen by mutableIntStateOf(0)
+        var exposures=0
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false){
+                when(screen){
+                    0->OpticRecoveryDialog(native={screen=2},system={screen=1},dismiss={screen=3})
+                    1->SystemCameraReturn(close={screen=3},open={_,_->exposures++})
+                    else->Unit
+                }
+            }
+        }
+        compose.onNodeWithText(str(R.string.camera_system_title)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(str(R.string.camera_system_import)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.camera_system_launch)).assertIsDisplayed()
+        compose.onNodeWithText(str(android.R.string.cancel)).performClick()
+        compose.runOnIdle { assertEquals(3,screen);assertEquals(0,exposures) }
+    }
     @Test fun separatePhysicalOpticsAndFormatAtLargeTextNeverTriggerAShot(){
         val wide=module("1",18,false);val tele=module("2",75,true)
         var selected by mutableStateOf<NativeOpticModule?>(null)

@@ -651,7 +651,7 @@ private fun SpCameraContent(
                     )
                     boundMeter = delivery
                     meterDelivery = delivery
-                    val meter = meterStream(useFront, delivery,selectedHardware?.physicalId)
+                    val meter = meterStream(useFront, delivery,selectedHardware?.physicalId,child?.analysisSizes.orEmpty())
                     analysis = meter
                     prov.bindToLifecycle(lifecycleOwner, selector, preview, c, meter)
                 }
@@ -1245,7 +1245,11 @@ private fun SpCameraContent(
             } finally { checking = false }
         }
     }
+    // In Auto, a wide stop can stay in the same logical session when
+    // Android actually advertises zoom-out. A menu selection always pins.
+    var autoStop by remember(lens,imageCapture){mutableStateOf<OpticAnchor?>(null)}
     fun selectHardware(choice: CameraHardwareLens?) {
+        autoStop=null
         if (!adjustable || (choice == menuLens&&!basicPreview&&!opticExhausted)) return
         Diag.i("optic select requested=${diagnosticOpticId(choice?.physicalId?:choice?.logicalId)?:"auto"} "+
             "focalMm=${choice?.actualFocalMm} equivMm=${choice?.equivalentMm}")
@@ -1258,6 +1262,52 @@ private fun SpCameraContent(
         pendingExposure = null
         lensChoice = choice
         studioTouch.select()
+    }
+    fun selectStop(choice:CameraHardwareLens){
+        val anchor=opticAnchors.singleOrNull{it.route==choice}
+        val parent=opticalState?.logicalCameraId
+        if(menuLens==null && !basicPreview && ordinarySession && lens!=null &&
+            anchor!=null && canUseLogicalStop(anchor,parent,finderRange)){
+            cancelFinderBookmark()
+            autoStop=anchor
+        }else selectHardware(choice)
+    }
+    LaunchedEffect(autoStop,lens,imageCapture,adjustable,resumed){
+        val stop=autoStop?:return@LaunchedEffect
+        if(!adjustable || !resumed || lens==null){autoStop=null;return@LaunchedEffect}
+        val start=zoom?.zoomRatio?:1f
+        val target=stop.ratio
+        val expected=stop.route.physicalId
+        Diag.i("optic auto-stop wanted=${diagnosticOpticId(expected)} from=$start target=$target")
+        if(!reduceMotion && start!=target){
+            val begin=androidx.compose.runtime.withFrameNanos{it}
+            do {
+                val t=androidx.compose.runtime.withFrameNanos{((it-begin)/190000000f).coerceIn(0f,1f)}
+                if(autoStop!=stop)return@LaunchedEffect
+                lens.zoom(zoomTransition(start,target,t))
+            }while(t<1f)
+        }
+        lens.zoom(target)
+        // Keep a short grace period for the physical result to catch up.
+        // Neither a successful CameraControl future nor a label proves optics.
+        for(step in 0 until 24){
+            delay(50)
+            if(autoStop!=stop)return@LaunchedEffect
+            val seen=opticalState
+            val actual=lens.confirmedRatio()
+            if(actual!=null && kotlin.math.abs(actual-target)<.001f &&
+                seen?.logicalCameraId==stop.route.logicalId && seen.physicalId==expected &&
+                opticsMatchesConfirmedZoom(seen.zoomRatio,actual) &&
+                physicalLensProof(stop.route,seen)!=PhysicalLensProof.CONTRADICTED){
+                Diag.i("optic auto-stop active=${diagnosticOpticId(expected)} ratio=$actual focalMm=${seen.focalMm}")
+                autoStop=null
+                return@LaunchedEffect
+            }
+        }
+        if(autoStop==stop && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value){
+            Diag.i("optic auto-stop unconfirmed, retry pinned child=${diagnosticOpticId(expected)}")
+            selectHardware(stop.route)
+        }else autoStop=null
     }
     fun enterNativeOptic(requestRaw:Boolean){
         if(android.os.Build.VERSION.SDK_INT<28||useFront||!adjustable||!resumed||
@@ -1311,7 +1361,7 @@ private fun SpCameraContent(
     }
     val canShoot = cameraCanExpose(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
-        reviewing || checking || presetOpen || issue || mismatch || fallbackPrompt || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
+        reviewing || checking || presetOpen || issue || autoStop!=null || mismatch || fallbackPrompt || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
     )
     fun cancelTimer() {
         scheduled = null
@@ -1844,6 +1894,7 @@ private fun SpCameraContent(
                     onInteraction = ::cancelFinderBookmark,
                     onDragging = { if(it)cancelFinderBookmark();draggingEv = it },
                     onZoom = { factor, pinch ->
+                        autoStop=null
                         cancelFinderBookmark()
                         val z=zoom
                         if(z!=null && finderRange!=null && z.zoomRatio in finderRange && finderRange.endInclusive>finderRange.start)
@@ -1929,9 +1980,9 @@ private fun SpCameraContent(
                                 pendingRatio = lens?.takeIf { it.settingZoom }?.desiredZoom,
                                 physicalAnchors=opticAnchors,pinned=menuLens,
                                 reportedModule=currentOptics?.takeIf{opticalState?.physicalId!=null},
-                                onSelectOptic=::selectHardware,
-                                onDraggingChange = { if(it)cancelFinderBookmark();lens?.setZoomDragging(it) },
-                                onZoom = { cancelFinderBookmark();lens?.gestureZoom(it) },
+                                onSelectOptic=::selectStop,
+                                onDraggingChange = { if(it){autoStop=null;cancelFinderBookmark()};lens?.setZoomDragging(it) },
+                                onZoom = { autoStop=null;cancelFinderBookmark();lens?.gestureZoom(it) },
                             )
                         }
                     }
@@ -2027,6 +2078,10 @@ private fun SpCameraContent(
                 nativeReadoutEnabled = rawRequested,
                 freshRawMode=freshRawMode,
                 nightRawMode=nightRawMode,
+                suggestNight=remember(imageCapture){
+                    flashMode==ImageCapture.FLASH_MODE_OFF &&
+                        finderFrameFacts.suggestNight(nativePreviewEpoch.get(),android.os.SystemClock.elapsedRealtimeNanos())
+                },
                 onNightRawModeChange=if(rawRequested&&!useFront&&android.os.Build.VERSION.SDK_INT>=28&&
                     (nightRawMode||nativeCandidates.any{it.size.pixels<=20_000_000L&&it.size.width%2==0&&it.size.height%2==0})){ enabled->
                     pendingZoomAfterRebind=zoom?.zoomRatio?:1f;pendingExposure=lens?.exposure?.ev

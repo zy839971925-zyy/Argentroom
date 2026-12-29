@@ -105,6 +105,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     freshRawMode:Boolean=false,
     onFreshRawModeChange:((Boolean)->Unit)?=null,
     nightRawMode:Boolean=false,
+    suggestNight:Boolean=false,
     onNightRawModeChange:((Boolean)->Unit)?=null,
     savedSetups: List<CameraSavedSetup> = emptyList(),
     onSavedSetupsChange: ((List<CameraSavedSetup>) -> Unit)? = null,
@@ -157,7 +158,9 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
             }
         }
     }
+    val prominentNight=suggestNight && onNightRawModeChange!=null
     val sectionIds=buildList{
+        if(prominentNight)add(R.string.camera_night_raw_title)
         if(onFreshRawModeChange!=null)add(R.string.camera_fresh_raw_title)
         add(R.string.sp_edge_show)
         add(R.string.camera_output_pixels)
@@ -206,6 +209,19 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CameraOutputReceipt(draft, limit, effectiveAvailable,
                     awaitingNativeCrop = nativeOffer?.nativeRawSource != null)
+                if(prominentNight){
+                    Surface(shape=RoundedCornerShape(17.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier=sectionAnchor(R.string.camera_night_raw_title).fillMaxWidth()){
+                        Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)){
+                            CaptureOutputSwitch(stringResource(R.string.camera_night_raw_title),nightDraft){
+                                nightDraft=it
+                                if(it){nativeDraft=false;freshDraft=false;clearMaxReadout()}
+                            }
+                            Text(stringResource(R.string.camera_night_raw_note),style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 // The existing exact-per-shot RAW writer is opt-in, but
                 // belongs where photographers select capture output. It no
                 // longer requires hunting through the sensor experiments.
@@ -225,7 +241,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                     }
                 }
                 if(experimentChoices&&(experimentalDraft||nativeReadoutForced)){
-                    StudioQuietButton(onClick={jumpToSection(if(freshDraft)R.string.camera_fresh_raw_title else R.string.camera_compat_experiments_title)},
+                    StudioQuietButton(onClick={jumpToSection(if(freshDraft)R.string.camera_fresh_raw_title else if(nightDraft&&prominentNight)R.string.camera_night_raw_title else R.string.camera_compat_experiments_title)},
                         modifier=Modifier.fillMaxWidth().spControlId("ar_camera_active_experiment")){
                         Text(stringResource(R.string.camera_compat_experiments_selection,experimentSummary),
                             style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
@@ -445,7 +461,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                             Text(stringResource(R.string.camera_native_raw_note),style=MaterialTheme.typography.bodySmall,
                                 color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if(onNightRawModeChange!=null){
+                        if(onNightRawModeChange!=null && !prominentNight){
                             CaptureOutputSwitch(stringResource(R.string.camera_night_raw_title),nightDraft){
                                 nightDraft=it
                                 if(it){nativeDraft=false;freshDraft=false;maxReadoutDraft=null;sensorExplicit=true}
