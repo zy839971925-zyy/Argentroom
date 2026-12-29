@@ -24,13 +24,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.spSwapTransition
@@ -74,8 +69,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -227,7 +220,8 @@ internal fun ExportSharePill(
     ) {
         TextTooltip(stringResource(R.string.editor_tooltip_export_gallery)) {
             Button(
-                onClick = { if (!exporting) onExport() },
+                onClick = onExport,
+                enabled = !exporting,
                 shapes = ButtonDefaults.shapes(
                     shape = connectedShape(0, 2),
                     pressedShape = RoundedCornerShape(
@@ -240,8 +234,8 @@ internal fun ExportSharePill(
                 // at every fraction.
                 colors = if (exporting) {
                     ButtonDefaults.buttonColors(
-                        containerColor = scheme.primaryContainer,
-                        contentColor = scheme.onPrimaryContainer,
+                        disabledContainerColor = scheme.primaryContainer,
+                        disabledContentColor = scheme.onPrimaryContainer,
                     )
                 } else {
                     ButtonDefaults.buttonColors()
@@ -298,7 +292,8 @@ internal fun ExportSharePill(
         }
         TextTooltip(shareLabel) {
             FilledTonalButton(
-                onClick = { if (!exporting) onShare() },
+                onClick = onShare,
+                enabled = !exporting,
                 shapes = ButtonDefaults.shapes(
                     shape = connectedShape(1, 2),
                     pressedShape = RoundedCornerShape(
@@ -461,36 +456,11 @@ private fun ExportProgressPillContent(
             else percent.runningExportLabel(fraction)
         val type = MaterialTheme.typography.titleMedium.copy(fontFamily = ProofFace, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
         val inset = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
-        if (unknown || LocalSpReduceMotion.current) {
-            Text(
-                caption, color = text, textAlign = TextAlign.Center, modifier = inset,
-                style = if (unknown) MaterialTheme.typography.labelLarge else type,
-            )
+        if (unknown) {
+            Text(caption, color = text, textAlign = TextAlign.Center, modifier = inset,
+                style = MaterialTheme.typography.labelLarge)
         } else {
-            // Animate only the changed wheels with spring-damped motion so digits roll
-            // smoothly like a mechanical counter while keeping TalkBack atomic.
-            Row(inset.clearAndSetSemantics {
-                this.text = AnnotatedString(caption)
-            }) {
-                caption.forEachIndexed { index, ch ->
-                    androidx.compose.runtime.key(caption.length - index) {
-                        if (!ch.isDigit()) {
-                            Text(ch.toString(), color = text, style = type)
-                        } else {
-                            AnimatedContent(
-                                targetState = ch, modifier = Modifier.clipToBounds(),
-                                transitionSpec = {
-                                    val slide = com.argentroom.app.silverphase.SpMotion.smooth028(IntOffset.VisibilityThreshold)
-                                    (slideInVertically(slide) { it } + fadeIn(tween(110)))
-                                        .togetherWith(slideOutVertically(slide) { -it } + fadeOut(tween(90)))
-                                        .using(null)
-                                },
-                                label = "exportWheel",
-                            ) { digit -> Text(digit.toString(), color = text, style = type) }
-                        }
-                    }
-                }
-            }
+            ExportReading(caption, percent, type, text, inset, LocalSpReduceMotion.current)
         }
     }
 }
