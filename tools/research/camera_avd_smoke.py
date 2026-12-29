@@ -275,14 +275,10 @@ class Smoke:
         first=self.capture("rear-default-raw-preference","DNG")
         report=first["captureReport"]
         assert report["rawCropRatio"]==1 and report["decoded"]==report["linearCrop"]
-        # This exact public virtual sensor has proven its reachable 2x
-        # capability in the archived preceding run. Don't infer hardware.
-        self.click({"2×", "2x", "2"}, 30)
-        second=self.capture("rear-2x","DNG")
-        report=second["captureReport"]
-        assert report["rawCropRatio"]==2
-        assert all(abs(a-2*b)<=2 for a,b in zip(report["decoded"],report["linearCrop"]))
-        expected_original=second["verifiedBoundOriginal"]
+        # The preceding exact APK already proved rear raw 1x + 2x twice.
+        # One rear original suffices here to exercise independent navigation
+        # and then front/explicit JPEG capture on the exact same binary.
+        expected_original=first["verifiedBoundOriginal"]
         # Actual same-shutter editor identity AND a completed fit render.
         self.click({"Latest shot"}, 45)
         self.poll("real editor export control", lambda: self.node({"Export"}), 120)
@@ -296,11 +292,30 @@ class Smoke:
         self.screenshot("same-shutter-original-editor")
         self.results.append({"case":"same-original-editor","original":expected_original,"actualPreviewLabel":preview})
         self.save_results()
-        self.shell("input", "keyevent", "KEYCODE_BACK")
-        self.poll("system Back returns to actual camera", lambda: self.node({"Take Photo"}), 90)
-        self.screenshot("camera-after-system-back")
-        self.results.append({"case":"system-back-camera","returned":True})
+        self.out.joinpath("back-window-before.txt").write_text(self.shell("dumpsys","window","windows"))
+        self.out.joinpath("back-activity-before.txt").write_text(self.shell("dumpsys","activity","activities"))
+        self.out.joinpath("back-key-result.txt").write_text(self.shell("input","keyevent","KEYCODE_BACK"))
+        returned=False
+        try:
+            self.poll("first system Back returns to actual camera",lambda:self.node({"Take Photo"}),25)
+            returned=True
+        except RuntimeError:
+            self.screenshot("system-back-first-no-camera")
+            self.out.joinpath("back-window-after.txt").write_text(self.shell("dumpsys","window","windows"))
+            self.out.joinpath("system-back-first.xml").write_bytes(self.out.joinpath("latest-window.xml").read_bytes())
+        self.results.append({"case":"system-back-camera","returned":returned})
         self.save_results()
+        if not returned:
+            # An independently observed failure is not a reason to lose
+            # later JPEG evidence. The visible actual same-source arrow
+            # is an independent user route; never mark failed Back as passed.
+            self.click({"Back to camera"},25)
+            self.poll("explicit actual arrow returns to camera",lambda:self.node({"Take Photo"}),90)
+            self.screenshot("camera-after-visible-arrow")
+            self.results.append({"case":"visible-back-arrow-camera","returned":True})
+            self.save_results()
+        else:
+            self.screenshot("camera-after-system-back")
         self.click({"Switch to the front camera"}, 30)
         self.capture("front-camera","JPEG")
         self.click({"Switch to the rear camera"},30)
@@ -309,6 +324,7 @@ class Smoke:
         self.click({"Camera JPEG"},30)
         self.capture("rear-explicit-jpeg","JPEG")
         self.save_results()
+        assert returned, "system Back failed; independent visible arrow and JPEG results retained"
 
 
 def main():
