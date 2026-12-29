@@ -70,6 +70,10 @@ std::atomic<void*> g_libraw_progress_context{nullptr};
 using LibRawOpenAttemptObserver = void (*)(void*);
 std::atomic<LibRawOpenAttemptObserver> g_libraw_open_attempt_observer{nullptr};
 std::atomic<void*> g_libraw_open_attempt_context{nullptr};
+using MetadataNormalizationObserver = void (*)(bool, std::size_t, void*);
+std::atomic<MetadataNormalizationObserver> g_metadata_normalization_observer{nullptr};
+std::atomic<void*> g_metadata_normalization_context{nullptr};
+std::atomic<bool> g_refuse_metadata_private_map{false};
 using ProcessedAreaRowObserver = void (*)(void*);
 std::atomic<ProcessedAreaRowObserver> g_processed_area_row_observer{nullptr};
 std::atomic<void*> g_processed_area_row_context{nullptr};
@@ -102,6 +106,26 @@ void notifyLibRawOpenAttemptForTest() noexcept {
         observer(g_libraw_open_attempt_context.load(std::memory_order_relaxed));
     }
 }
+void setMetadataNormalizationObserverForTest(
+        MetadataNormalizationObserver observer, void* context) noexcept {
+    g_metadata_normalization_context.store(context, std::memory_order_relaxed);
+    g_metadata_normalization_observer.store(observer, std::memory_order_release);
+}
+
+void refuseMetadataPrivateMapForTest(bool refuse) noexcept {
+    g_refuse_metadata_private_map.store(refuse, std::memory_order_release);
+}
+
+bool metadataPrivateMapRefusedForTest() noexcept {
+    return g_refuse_metadata_private_map.load(std::memory_order_acquire);
+}
+
+void notifyMetadataNormalizationForTest(bool privateCow, std::size_t copiedBytes) noexcept {
+    const auto observer = g_metadata_normalization_observer.load(std::memory_order_acquire);
+    if (observer != nullptr) observer(privateCow, copiedBytes,
+        g_metadata_normalization_context.load(std::memory_order_relaxed));
+}
+
 void setProcessedAreaRowObserverForTest(
         ProcessedAreaRowObserver observer, void* context) noexcept {
     g_processed_area_row_context.store(context, std::memory_order_relaxed);
@@ -1724,7 +1748,9 @@ bool preflightLibRawOpen(const uint8_t* data, size_t length,
 //
 // `*input`/`*inputLength` are replaced with the owned, rewritten copy only when
 // something was rewritten; `*rounded` reports that. `owned` may already hold
-// the input (the fd path), in which case it is rewritten in place.
+// the input (the bounded vector fd path), in which case it is rewritten in
+// place. An exclusive unlinked MAP_PRIVATE snapshot may normalize its own
+// COW pages and must return to read-only protection before LibRaw can open it.
 struct RoundedBlackIfds {
     std::array<std::uint32_t,
                dngsniff::PrimaryImageInfo::kMaxFractionalBlackPayloads>
@@ -1734,99 +1760,144 @@ struct RoundedBlackIfds {
 
 bool prepareLibRawInput(const uint8_t** input, size_t* inputLength,
                         std::vector<uint8_t>* owned, RoundedBlackIfds* rounded,
-                        DecodeResult* failure) {
+                        DecodeResult* failure, RawInputSnapshot* snapshot = nullptr) {
     *rounded = RoundedBlackIfds{};
     const dngsniff::PrimaryImageInfo first =
         dngsniff::primaryImageInfoOf(*input, *inputLength);
     if (first.recognizedTiff && (first.fractionalBlackPayloadCount != 0U ||
                                  first.collapsibleLinearBlackCount != 0U)) {
-        if (owned->data() != *input) {
-            owned->assign(*input, *input + *inputLength);
-        }
-        uint8_t* bytes = owned->data();
-        const size_t length = owned->size();
-        const bool bigEndian = length >= 2U && bytes[0] == 'M';
-        const auto put32 = [&](size_t at, std::uint32_t value) {
-            if (bigEndian) {
-                bytes[at] = static_cast<uint8_t>(value >> 24);
-                bytes[at + 1U] = static_cast<uint8_t>(value >> 16);
-                bytes[at + 2U] = static_cast<uint8_t>(value >> 8);
-                bytes[at + 3U] = static_cast<uint8_t>(value);
-            } else {
-                bytes[at] = static_cast<uint8_t>(value);
-                bytes[at + 1U] = static_cast<uint8_t>(value >> 8);
-                bytes[at + 2U] = static_cast<uint8_t>(value >> 16);
-                bytes[at + 3U] = static_cast<uint8_t>(value >> 24);
-            }
-        };
-        const auto put16 = [&](size_t at, std::uint16_t value) {
-            if (bigEndian) {
-                bytes[at] = static_cast<uint8_t>(value >> 8);
-                bytes[at + 1U] = static_cast<uint8_t>(value);
-            } else {
-                bytes[at] = static_cast<uint8_t>(value);
-                bytes[at + 1U] = static_cast<uint8_t>(value >> 8);
-            }
-        };
-        dngsniff::Reader reader;
-        reader.p = bytes;
-        reader.n = length;
-        reader.be = bigEndian;
-        for (std::size_t payload = 0U;
-             payload < first.fractionalBlackPayloadCount; ++payload) {
-            const size_t valuesAt = first.fractionalBlackPayloads[payload].first;
-            const std::uint32_t count =
-                first.fractionalBlackPayloads[payload].second;
-            if (!reader.in(valuesAt, static_cast<size_t>(count) * 8U)) {
-                *failure = precisionMetadataFailure(
-                    "DNG fractional BlackLevel payload is out of bounds before LibRaw open");
-                return false;
-            }
-            for (std::uint32_t index = 0U; index < count; ++index) {
-                const size_t at = valuesAt + static_cast<size_t>(index) * 8U;
-                const std::uint32_t numerator = reader.u32(at);
-                const std::uint32_t denominator = reader.u32(at + 4U);
-                if (denominator == 0U) {
+        // Exactly the same checked rewrites for caller-owned byte copies
+        // and for a private snapshot. Keep originals and the scratch file
+        // invariant: only this mapping's validated metadata pages may differ.
+        auto normalize = [&](uint8_t* bytes, const size_t length) {
+            const bool bigEndian = length >= 2U && bytes[0] == 'M';
+            const auto put32 = [&](size_t at, std::uint32_t value) {
+                if (bigEndian) {
+                    bytes[at] = static_cast<uint8_t>(value >> 24);
+                    bytes[at + 1U] = static_cast<uint8_t>(value >> 16);
+                    bytes[at + 2U] = static_cast<uint8_t>(value >> 8);
+                    bytes[at + 3U] = static_cast<uint8_t>(value);
+                } else {
+                    bytes[at] = static_cast<uint8_t>(value);
+                    bytes[at + 1U] = static_cast<uint8_t>(value >> 8);
+                    bytes[at + 2U] = static_cast<uint8_t>(value >> 16);
+                    bytes[at + 3U] = static_cast<uint8_t>(value >> 24);
+                }
+            };
+            const auto put16 = [&](size_t at, std::uint16_t value) {
+                if (bigEndian) {
+                    bytes[at] = static_cast<uint8_t>(value >> 8);
+                    bytes[at + 1U] = static_cast<uint8_t>(value);
+                } else {
+                    bytes[at] = static_cast<uint8_t>(value);
+                    bytes[at + 1U] = static_cast<uint8_t>(value >> 8);
+                }
+            };
+            dngsniff::Reader reader;
+            reader.p = bytes;
+            reader.n = length;
+            reader.be = bigEndian;
+            for (std::size_t payload = 0U;
+                 payload < first.fractionalBlackPayloadCount; ++payload) {
+                const size_t valuesAt = first.fractionalBlackPayloads[payload].first;
+                const std::uint32_t count =
+                    first.fractionalBlackPayloads[payload].second;
+                if (!reader.in(valuesAt, static_cast<size_t>(count) * 8U)) {
                     *failure = precisionMetadataFailure(
-                        "DNG fractional BlackLevel has a zero denominator before LibRaw open");
+                        "DNG fractional BlackLevel payload is out of bounds before LibRaw open");
                     return false;
                 }
-                const std::uint64_t value =
-                    dngsniff::roundedRational(numerator, denominator);
-                put32(at, static_cast<std::uint32_t>(value));
-                put32(at + 4U, 1U);
+                for (std::uint32_t index = 0U; index < count; ++index) {
+                    const size_t at = valuesAt + static_cast<size_t>(index) * 8U;
+                    const std::uint32_t numerator = reader.u32(at);
+                    const std::uint32_t denominator = reader.u32(at + 4U);
+                    if (denominator == 0U) {
+                        *failure = precisionMetadataFailure(
+                            "DNG fractional BlackLevel has a zero denominator before LibRaw open");
+                        return false;
+                    }
+                    const std::uint64_t value =
+                        dngsniff::roundedRational(numerator, denominator);
+                    put32(at, static_cast<std::uint32_t>(value));
+                    put32(at + 4U, 1U);
+                }
             }
-        }
-        // A uniform LinearRaw black repeat becomes the 1x1 model it already
-        // is: BlackLevelRepeatDim (1, 1) and BlackLevel shortened to its first
-        // repeat cell's per-sample values, which stay where they are stored.
-        for (std::size_t index = 0U;
-             index < first.collapsibleLinearBlackCount; ++index) {
-            const auto& collapse = first.collapsibleLinearBlacks[index];
-            if (!reader.in(collapse.repeatEntry, 12U) ||
-                !reader.in(collapse.blackEntry, 12U) ||
-                reader.u16(collapse.repeatEntry) != 0xC619U ||
-                reader.u16(collapse.blackEntry) != 0xC61AU) {
+            // A uniform LinearRaw black repeat becomes the 1x1 model it already
+            // is: BlackLevelRepeatDim (1, 1) and BlackLevel shortened to its first
+            // repeat cell's per-sample values, which stay where they are stored.
+            for (std::size_t index = 0U;
+                 index < first.collapsibleLinearBlackCount; ++index) {
+                const auto& collapse = first.collapsibleLinearBlacks[index];
+                if (!reader.in(collapse.repeatEntry, 12U) ||
+                    !reader.in(collapse.blackEntry, 12U) ||
+                    reader.u16(collapse.repeatEntry) != 0xC619U ||
+                    reader.u16(collapse.blackEntry) != 0xC61AU) {
+                    *failure = precisionMetadataFailure(
+                        "DNG LinearRaw BlackLevel repeat is out of bounds before LibRaw open");
+                    return false;
+                }
+                put16(collapse.repeatEntry + 8U, 1U);
+                put16(collapse.repeatEntry + 10U, 1U);
+                put32(collapse.blackEntry + 4U, collapse.samples);
+            }
+            const dngsniff::PrimaryImageInfo second =
+                dngsniff::primaryImageInfoOf(bytes, length);
+            if (second.fractionalBlackPayloadCount != 0U ||
+                second.collapsibleLinearBlackCount != 0U) {
                 *failure = precisionMetadataFailure(
-                    "DNG LinearRaw BlackLevel repeat is out of bounds before LibRaw open");
+                    "DNG BlackLevel normalization did not converge before LibRaw open");
                 return false;
             }
-            put16(collapse.repeatEntry + 8U, 1U);
-            put16(collapse.repeatEntry + 10U, 1U);
-            put32(collapse.blackEntry + 4U, collapse.samples);
+            return true;
+        };
+        bool mapped = false;
+        if (snapshot != nullptr && snapshot->data() == *input &&
+            snapshot->size() == *inputLength) {
+            const auto editResult =
+#if defined(SFRAW_TESTING)
+                sfraw::test::metadataPrivateMapRefusedForTest()
+                ? snapshot->editPrivateMetadata(normalize, &::mprotect,
+                    [](void*,size_t,int,int,int,off_t)->void* { return MAP_FAILED; })
+                :
+#endif
+                snapshot->editPrivateMetadata(normalize);
+            switch (editResult) {
+                case RawInputSnapshot::EditResult::unavailable:
+                    break; // OS refused temporary write access: existing copy.
+                case RawInputSnapshot::EditResult::edited:
+                    *input = snapshot->data();
+                    *inputLength = snapshot->size();
+                    mapped = true;
+                    break;
+                case RawInputSnapshot::EditResult::rejected:
+                    return false;
+                case RawInputSnapshot::EditResult::restore_failed:
+                    *failure = precisionMetadataFailure(
+                        "RAW private metadata snapshot could not be safely sealed read-only");
+                    return false;
+            }
         }
-        const dngsniff::PrimaryImageInfo second =
-            dngsniff::primaryImageInfoOf(bytes, length);
-        if (second.fractionalBlackPayloadCount != 0U ||
-            second.collapsibleLinearBlackCount != 0U) {
-            *failure = precisionMetadataFailure(
-                "DNG BlackLevel normalization did not converge before LibRaw open");
-            return false;
+        std::size_t copiedBytes = 0U;
+        if (!mapped) {
+            if (owned->data() != *input) {
+                copiedBytes = *inputLength;
+                owned->assign(*input, *input + *inputLength);
+            }
+            if (!normalize(owned->data(), owned->size())) return false;
+            *input = owned->data();
+            *inputLength = owned->size();
         }
-        *input = bytes;
-        *inputLength = length;
         rounded->offsets = first.fractionalBlackIfds;
         rounded->count = first.fractionalBlackIfdCount;
+#if defined(SFRAW_TESTING)
+        sfraw::test::notifyMetadataNormalizationForTest(mapped, copiedBytes);
+#elif defined(__ANDROID__)
+        __android_log_print(ANDROID_LOG_INFO, "sfraw",
+            "DNG BlackLevel normalization=%s encoded_copy_bytes=%zu",
+            mapped ? "private-cow" : "owned", copiedBytes);
+#else
+        (void)copiedBytes;
+#endif
     }
     return preflightLibRawOpen(*input, *inputLength, failure);
 }
@@ -3387,12 +3458,13 @@ DecodeResult decodeFromFd(int fd, const DecodeOptions& options) try {
             std::chrono::steady_clock::now() - ioAt).count();
         const uint8_t* data = snapshot.data();
         size_t length = snapshot.size();
-        // The mapped snapshot is read-only; a fractional BlackLevel (#271) is
-        // rewritten into an owned copy, which must outlive `raw` below.
+        // Fractional BlackLevel (#271) can use private COW metadata pages,
+        // restoring read-only protection before LibRaw construction. Only a
+        // protection refusal needs the old extra full owned input copy.
         std::vector<uint8_t> normalizedInput;
         RoundedBlackIfds blackRounded;
         if (!prepareLibRawInput(&data, &length, &normalizedInput,
-                                &blackRounded, &result)) {
+                                &blackRounded, &result, &snapshot)) {
             return result;
         }
         // Keep large decoder state on the heap, after the snapshot owner.

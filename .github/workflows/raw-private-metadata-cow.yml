@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Independent development proof only: no sign, release, merge, secrets, or app build matrix.
+name: RAW private metadata COW and platform link evidence
+on:
+  push:
+    branches: ['research/raw-private-metadata-cow']
+permissions:
+  contents: read
+concurrency:
+  group: raw-private-metadata-cow-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  raw-host:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/raw-private-metadata-cow'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            sanitizers: 'ON'
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            sanitizers: 'OFF'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Fixed public original fractional-BlackLevel Bayer fixtures
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p evidence "$RUNNER_TEMP/raw-fixtures"
+          { uname -a; clang++ --version; cmake --version; } | tee evidence/host.log
+          cd "$RUNNER_TEMP/raw-fixtures"
+          base=https://storage.googleapis.com/hdrplusdata/20171106_subset/results_20171023
+          curl -fL --retry 2 --retry-max-time 90 --max-time 90 "$base/0030_20151214_101221_477/merged.dng" -o 0030.dng
+          echo 'a4d69d8fe03fe1d7a6b241f004ccf378c7ea16acc0a96ba35e56f345f0369113  0030.dng' > "$GITHUB_WORKSPACE/evidence/original.sha256"
+          if [[ "${{ matrix.arch }}" == aarch64 ]]; then
+            curl -fL --retry 2 --retry-max-time 90 --max-time 90 "$base/0382_20150924_093447_259/merged.dng" -o 0382.dng
+            curl -fL --retry 2 --retry-max-time 90 --max-time 90 "$base/0127_20161018_111029_303/merged.dng" -o 0127.dng
+            printf '%s\n' '3a2166fec364ac40b671fab808282750dab848d241a24ddb7adc19256eea0956  0382.dng' 'a44f77c8936653c19e85189391cbce1ba8dfdb43885b0ca8ec2ceb73dcc60465  0127.dng' >> "$GITHUB_WORKSPACE/evidence/original.sha256"
+          fi
+          sha256sum -c "$GITHUB_WORKSPACE/evidence/original.sha256" | tee "$GITHUB_WORKSPACE/evidence/source-before.log"
+      - name: Build actual pinned LibRaw and limited affected native contracts
+        run: |
+          set -euo pipefail
+          cmake -S lib/libraw/src/test/host -B "$RUNNER_TEMP/raw-cow" -G Ninja \
+            -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release \
+            -DSFRAW_HOST_ENABLE_SANITIZERS=${{ matrix.sanitizers }} -DSFRAW_HOST_ENABLE_OPENMP=OFF | tee evidence/configure.log
+          targets=(sfraw_raw_snapshot_metadata_test)
+          if [[ "${{ matrix.arch }}" == x86_64 ]]; then targets+=(sfraw_raw_precision_contract_test sfraw_decoder_resource_limits_test); fi
+          cmake --build "$RUNNER_TEMP/raw-cow" --parallel 2 --target "${targets[@]}" | tee evidence/build.log
+          file "$RUNNER_TEMP/raw-cow/sfraw_raw_snapshot_metadata_test" | tee -a evidence/host.log
+      - name: Actual protected-map lifecycle, old-copy pixels, unchanged original and disk snapshot
+        env:
+          ASAN_OPTIONS: abort_on_error=1:detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          LC_ALL: C
+          OMP_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/raw-cow"; f="$RUNNER_TEMP/raw-fixtures"
+          "$root/sfraw_raw_snapshot_metadata_test" "$f/"*.dng 2>&1 | tee evidence/cow-parity.log
+          if [[ "${{ matrix.arch }}" == x86_64 ]]; then
+            "$root/sfraw_raw_precision_contract_test" 2>&1 | tee evidence/precision-contract.log
+            "$root/sfraw_decoder_resource_limits_test" 2>&1 | tee evidence/resource-limits.log
+          else
+            # Actual isolated Linux ARM64 process measurements; no assertion of
+            # speed, mobile thermal behavior, or battery from a host benchmark.
+            for round in 1 2 3; do
+              if [[ "$round" == 2 ]]; then order='cow copy'; else order='copy cow'; fi
+              for route in $order; do
+                "$root/sfraw_raw_snapshot_metadata_test" --bench "$f/0030.dng" "$route"
+              done
+            done | tee evidence/alternating-bench.log
+            python3 - <<'PY' | tee evidence/bench-median.txt
+          import statistics
+          rows=[dict(x.split('=',1) for x in l.split()[1:]) for l in open('evidence/alternating-bench.log') if l.startswith('BENCH ')]
+          assert len(rows)==6
+          assert len({(r['w'],r['h'],r['digest'],r['source_bytes']) for r in rows})==1
+          for route in ['copy','cow']:
+              group=[r for r in rows if r['route']==route]
+              assert len(group)==3
+              assert all(int(r['copied'])==(int(r['source_bytes']) if route=='copy' else 0) for r in group)
+              print(route,{k:statistics.median(float(r[k]) for r in group) for k in ['peak_kib','cpu_ms','wall_ms']})
+          PY
+          fi
+          cd "$f"
+          sha256sum -c "$GITHUB_WORKSPACE/evidence/original.sha256" | tee "$GITHUB_WORKSPACE/evidence/source-after.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: raw-cow-host-${{ matrix.arch }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn
+  android-native-link:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/raw-private-metadata-cow'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Compile actual Android RAW library once, prove ARM64 ELF
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14' gradle/wrapper/gradle-wrapper.properties
+          ./gradlew --no-daemon -Pspk.abis=arm64-v8a :lib:libraw:assembleDebug --stacktrace |& tee evidence/android-native.log
+          aar=$(find lib/libraw/build/outputs/aar -name '*debug.aar' -print -quit)
+          test -n "$aar"
+          unzip -l "$aar" | tee evidence/aar-files.txt
+          test "$(unzip -Z1 "$aar" | grep -E '^jni/[^/]+/libsfraw.so$')" = 'jni/arm64-v8a/libsfraw.so'
+          unzip -p "$aar" jni/arm64-v8a/libsfraw.so > "$RUNNER_TEMP/libsfraw.so"
+          readelf -h "$RUNNER_TEMP/libsfraw.so" | tee evidence/android-elf.txt
+          grep -q 'AArch64' evidence/android-elf.txt
+          sha256sum "$RUNNER_TEMP/libsfraw.so" | tee evidence/android-native-sha.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: raw-cow-android-link-${{ github.sha }}
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn

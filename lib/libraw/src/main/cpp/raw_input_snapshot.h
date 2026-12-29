@@ -34,6 +34,7 @@ class RawInputSnapshot final {
  public:
     RawInputSnapshot() = default;
     ~RawInputSnapshot() {
+        if (editingMap_ != MAP_FAILED) ::munmap(editingMap_, length_);
         if (mapped_ != MAP_FAILED) ::munmap(mapped_, length_);
         if (scratch_ >= 0) ::close(scratch_);
     }
@@ -41,9 +42,74 @@ class RawInputSnapshot final {
     RawInputSnapshot& operator=(const RawInputSnapshot&) = delete;
 
     const uint8_t* data() const noexcept {
-        return static_cast<const uint8_t*>(mapped_);
+        return usable_ && !editing_ ? static_cast<const uint8_t*>(mapped_) : nullptr;
     }
     size_t size() const noexcept { return length_; }
+
+    enum class EditResult { unavailable, edited, rejected, restore_failed };
+
+    // One call-local, unlinked snapshot owns every mapping. Create a
+    // temporary MAP_PRIVATE writable view of the SAME scratch only when
+    // metadata normalization is necessary. The original read-only view is
+    // retained until protection of the new view is demonstrably read-only.
+    // This avoids assuming that a failed mprotect(RW) changed no pages:
+    // POSIX permits partial protection changes on some errors.
+    template<class Edit, class Protect = decltype(&::mprotect),
+             class Map = decltype(&::mmap)>
+    EditResult editPrivateMetadata(Edit&& edit, Protect protect = &::mprotect,
+                                   Map map = &::mmap) {
+        if (!usable_ || editing_ || edited_ || mapped_ == MAP_FAILED || editingMap_ != MAP_FAILED ||
+            length_ == 0U)
+            return EditResult::unavailable;
+        editingMap_ = map(nullptr,length_,PROT_READ | PROT_WRITE,MAP_PRIVATE,scratch_,0);
+        if (editingMap_ == MAP_FAILED) return EditResult::unavailable;
+        editing_ = true;
+        auto discardEdit = [&]() noexcept {
+            if (::munmap(editingMap_,length_) != 0) {
+                usable_ = false;
+                return false; // Destructor retains ownership of this view.
+            }
+            editingMap_ = MAP_FAILED;
+            return true;
+        };
+        auto restore = [&]() noexcept {
+            if (protect(editingMap_,length_,PROT_READ) == 0) return true;
+            // Never pass any view to LibRaw after failed restoration. The
+            // failed writable mapping is discarded; the destructor will
+            // also retry its cleanup if unmapping itself was refused.
+            usable_ = false;
+            (void)discardEdit();
+            editing_ = false;
+            return false;
+        };
+        bool accepted;
+        try {
+            accepted = edit(static_cast<uint8_t*>(editingMap_), length_);
+        } catch (...) {
+            if (restore()) (void)discardEdit();
+            editing_ = false;
+            throw;
+        }
+        if (!restore()) return EditResult::restore_failed;
+        if (!accepted) {
+            const bool removed = discardEdit();
+            editing_ = false;
+            return removed ? EditResult::rejected : EditResult::restore_failed;
+        }
+        // Only a successfully validated, read-only private view can become
+        // the decoder's source. No full encoded-input copy or shared write.
+        if (::munmap(mapped_,length_) != 0) {
+            usable_ = false;
+            (void)discardEdit();
+            editing_ = false;
+            return EditResult::restore_failed;
+        }
+        mapped_ = editingMap_;
+        editingMap_ = MAP_FAILED;
+        editing_ = false;
+        edited_ = true;
+        return EditResult::edited;
+    }
 
     bool load(int sourceFd, int scratchFd, const DecodeOptions& options,
               DecodeResult* result) {
@@ -54,6 +120,8 @@ class RawInputSnapshot final {
             result->error = message;
             return false;
         };
+        if (scratch_ >= 0 || mapped_ != MAP_FAILED || length_ != 0U)
+            return fail("RAW snapshot is single-use");
         struct stat sourceStat{}, scratchStat{};
         if (sourceFd < 0 || scratchFd < 0 ||
             ::fstat(sourceFd, &sourceStat) != 0 ||
@@ -140,13 +208,18 @@ class RawInputSnapshot final {
             return fail("failed to map RAW scratch input",
                         errno == ENOMEM ? SFRAW_ERR_NO_MEMORY : SFRAW_ERR_INPUT);
         }
+        usable_ = true;
         return true;
     }
 
  private:
     int scratch_ = -1;
     void* mapped_ = MAP_FAILED;
+    void* editingMap_ = MAP_FAILED;
     size_t length_ = 0;
+    bool usable_ = false;
+    bool editing_ = false;
+    bool edited_ = false;
 };
 
 }  // namespace argentroom
