@@ -55,7 +55,25 @@ internal data class PhotoInfo(
     val hasLocation: Boolean,
     val captureReport:com.argentroom.app.camera.CameraCaptureReport?=null,
     val captureRequest:com.argentroom.app.camera.CameraRequestedCapture?=null,
+    /** A file's stored width/height is not the upright decoded or cropped image. */
+    val dimensionsFromDecode:Boolean=false,
 )
+
+internal data class PhotoInfoDimensions(val width:Int,val height:Int,val decoded:Boolean)
+
+/** Never combine one axis from the decoder and the other from a file tag. */
+internal fun selectPhotoInfoDimensions(
+    decodedWidth:Int?,decodedHeight:Int?,fileWidth:Int?,fileHeight:Int?,
+):PhotoInfoDimensions?=when{
+    decodedWidth!=null&&decodedHeight!=null&&decodedWidth>0&&decodedHeight>0->
+        PhotoInfoDimensions(decodedWidth,decodedHeight,true)
+    fileWidth!=null&&fileHeight!=null&&fileWidth>0&&fileHeight>0->
+        PhotoInfoDimensions(fileWidth,fileHeight,false)
+    else->null
+}
+
+internal val PhotoInfo.dimensionsLabelRes:Int
+    get()=if(dimensionsFromDecode)R.string.photo_info_decoded_dimensions else R.string.photo_info_stored_dimensions
 
 internal object PhotoInfoFormat {
     /** Builds [PhotoInfo] from an EXIF tag lookup ([tag] returns null for an absent tag). */
@@ -84,7 +102,7 @@ internal object PhotoInfoFormat {
         if (width != null && height != null && width > 0 && height > 0) {
             v[PhotoInfoField.DIMENSIONS] = dimensions(width, height)
         }
-        return PhotoInfo(v, sizeBytes?.takeIf { it >= 0 }, hasLocation)
+        return PhotoInfo(v, sizeBytes?.takeIf { it >= 0 }, hasLocation, dimensionsFromDecode=false)
     }
 
     /** "Fujifilm X-T5", without repeating the make when the model already starts with it. */
@@ -196,17 +214,19 @@ internal fun readPhotoInfo(
     val exifWidth = exif?.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)?.takeIf { it > 0 }
     val exifHeight = exif?.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)?.takeIf { it > 0 }
     val shotExif = withSourceShotExif(context, uri, exif?.let(ShotExif::read).orEmpty())
+    val dimensions=selectPhotoInfoDimensions(decodedWidth,decodedHeight,exifWidth,exifHeight)
     return PhotoInfoFormat.build(
         tag = { t -> if (t in ShotExif.tagSet) shotExif[t] else exif?.getAttribute(t) },
         fileName = name,
         sizeBytes = size,
-        width = decodedWidth ?: exifWidth,
-        height = decodedHeight ?: exifHeight,
+        width = dimensions?.width,
+        height = dimensions?.height,
         hasLocation = exif?.latLong != null,
     ).let{info->
         val report=if(isCurrent()&&com.argentroom.app.camera.SpCameraStorage.isRetainedOriginal(context,uri))
             com.argentroom.app.camera.CameraPrintLedger(context).latestCaptureReportForOriginal(uri,isCurrent)else null
         val request=if(report==null&&isCurrent()) com.argentroom.app.camera.CameraRequestedCapture.read(context,uri) else null
-        info.copy(captureReport=report.takeIf{isCurrent()},captureRequest=request.takeIf{isCurrent()})
+        info.copy(captureReport=report.takeIf{isCurrent()},captureRequest=request.takeIf{isCurrent()},
+            dimensionsFromDecode=dimensions?.decoded==true)
     }
 }

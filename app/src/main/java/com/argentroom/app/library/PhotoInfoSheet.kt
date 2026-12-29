@@ -115,7 +115,7 @@ internal fun PhotoInfoContent(info: PhotoInfo) {
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
                             Text(
-                                stringResource(field.labelRes),
+                                stringResource(if(field==PhotoInfoField.DIMENSIONS)info.dimensionsLabelRes else field.labelRes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

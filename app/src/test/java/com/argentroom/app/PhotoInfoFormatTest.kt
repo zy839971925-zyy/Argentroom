@@ -83,4 +83,18 @@ class PhotoInfoFormatTest {
             rows.single().second,
         )
     }
+    @Test fun dimensionOriginsKeepTheTwoAxesTogether(){
+        assertEquals(PhotoInfoDimensions(1376,1840,true),
+            selectPhotoInfoDimensions(1376,1840,1856,1392))
+        assertEquals(PhotoInfoDimensions(1856,1392,false),
+            selectPhotoInfoDimensions(1376,null,1856,1392))
+        assertEquals(PhotoInfoDimensions(1856,1392,false),
+            selectPhotoInfoDimensions(null,1840,1856,1392))
+        assertNull(selectPhotoInfoDimensions(1376,null,null,1392))
+        assertNull(selectPhotoInfoDimensions(0,1840,1856,-1))
+        val metadata=PhotoInfoFormat.build({null},"frame.DNG",null,1856,1392,false)
+        assertEquals(R.string.photo_info_stored_dimensions,metadata.dimensionsLabelRes)
+        assertEquals(R.string.photo_info_decoded_dimensions,metadata.copy(dimensionsFromDecode=true).dimensionsLabelRes)
+    }
+
 }
