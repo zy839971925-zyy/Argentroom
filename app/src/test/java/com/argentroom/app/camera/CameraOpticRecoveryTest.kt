@@ -104,6 +104,26 @@ class CameraOpticRecoveryTest {
         assertFalse(z.confirmed);assertNotNull(z.enqueue(3.12345f))
     }
 
+    @Test fun threePublicBayerCandidatesRemainDistinctAndNeverClaimMaximumMode(){
+        // Anonymous, public-facing geometry reported by a contemporary triple-camera HAL.
+        // Capability input only: these rows are not same-shutter samples or proof of physical RAW.
+        fun sensor(id:String,mm:Float,w:Double,h:Double)=l("group",id).copy(actualFocalMm=mm,
+            focalChoicesMm=listOf(mm),sensorDiagonalMm=kotlin.math.hypot(w,h),rawSizes=listOf(Size(4096,3072)),
+            reportsRawCapability=true,rawStreamMapReadable=true)
+        val main=sensor("m",6.620f,9.994,7.496).copy(unityOpticalReference=true)
+        val ultrawide=sensor("w",2.570f,5.014,3.760)
+        val tele=sensor("t",17.100f,8.192,6.144)
+        val all=listOf(tele,main,ultrawide);val anchors=opticalAnchors(finderOpticalUnity(all,null),publicCameraLensChoices(all))
+        assertEquals(listOf(ultrawide,main,tele),anchors.map{it.route})
+        assertEquals(.77386f,anchors[0].ratio,.0001f);assertEquals(3.15136f,anchors[2].ratio,.0001f)
+        assertEquals(listOf(.8f,1f,3.2f),anchors.map{opticMarkLabel(it.ratio)})
+        assertTrue(all.all{it.largestRaw==12_582_912L && it.maximumModeRaw==null && it.opticalRawSupport==true})
+        // ERROR_CAMERA_CLOSED is a session event, not a RAW/JPEG capability claim.
+        val closed=cameraXCaptureFailure(androidx.camera.core.ImageCapture.ERROR_CAMERA_CLOSED)
+        assertEquals(CameraCaptureFailure.SESSION,closed);assertTrue(closed.retrySameCameraSession())
+        assertFalse(closed.canTryBasicConnection());assertTrue(CameraCaptureFailure.REJECTED.canTryBasicConnection())
+    }
+
     @Test fun finderUnityIsNotRawEligibilityOrFirstListedFocal(){
         val wide=l("default","wide").copy(mainMatch=true) // legacy RAW evidence is not a UI unity designation
         val main=l("default","main").copy(unityOpticalReference=true,rawSizes=emptyList())

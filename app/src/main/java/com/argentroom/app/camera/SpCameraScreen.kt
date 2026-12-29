@@ -1443,6 +1443,7 @@ private fun SpCameraContent(
     // An actual failed ordinary dual-output request can be followed by an
     // explicitly chosen simpler connection, never an automatic second shot.
     val currentFailure=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.FAILED
+    val retrySameSession=adjustable&&resumed&&ordinarySession&&currentFailure&&drive.failure.retrySameCameraSession()
     val tryBasicNext=adjustable&&resumed&&ordinarySession&&rawRequested&&!basicPreview&&currentFailure&&
         drive.failure.canTryBasicConnection()&&
         imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
@@ -1578,12 +1579,20 @@ private fun SpCameraContent(
                     },
                     connectionAction = when{
                         opticExhausted -> R.string.camera_manual_use_auto
+                        retrySameSession->R.string.camera_session_reopen
                         tryBasicNext->R.string.camera_compat_try_jpeg
                         retryPreference->R.string.camera_compat_retry_raw
                         else->null
                     },
                     onConnectionAction = when {
                         opticExhausted -> ({selectHardware(null)})
+                        retrySameSession -> ({
+                            if(dismissedFailureSerial!=drive.serial && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value){
+                                // Same selected hardware, compatibility level and RAW preference. This reopens the finder only.
+                                pendingZoomAfterRebind=lens?.confirmedRatio();pendingExposure=lens?.exposure?.ev
+                                dismissedFailureSerial=drive.serial;retry++;studioTouch.select()
+                            }
+                        })
                         tryBasicNext -> ({enterBasicFinder();studioTouch.select()})
                         retryPreference -> ({
                             if(!SpCameraIntake.state.value.busy&&!MaxRawRuntime.busy.value){

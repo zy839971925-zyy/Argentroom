@@ -39,4 +39,5 @@
     <string name="camera_manual_format_detail">This bound lens cannot deliver RAW for this shot. JPEG uses the same lens; your RAW preference is kept for other lenses. Nothing has been captured yet.</string>
     <string name="camera_manual_format_jpeg">Use JPEG here</string>
     <string name="camera_manual_format_raw">Keep RAW</string>
+    <string name="camera_session_reopen">Reopen the same lens</string>
 </resources>

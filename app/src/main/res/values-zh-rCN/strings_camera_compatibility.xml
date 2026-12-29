@@ -39,4 +39,5 @@
     <string name="camera_manual_format_detail">当前镜头配置无法交付这张 RAW。可以保持同一镜头改拍 JPEG，其他镜头仍按原来的 RAW 偏好。此时还没有拍摄。</string>
     <string name="camera_manual_format_jpeg">此镜头用 JPEG</string>
     <string name="camera_manual_format_raw">保留 RAW</string>
+    <string name="camera_session_reopen">重新连接此镜头</string>
 </resources>

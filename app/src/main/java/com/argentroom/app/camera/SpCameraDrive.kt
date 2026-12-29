@@ -26,7 +26,11 @@ internal enum class SpDrivePhase { IDLE, ARMING, EXPOSING, FILING, QUEUED, RETAI
 /** Only an observed failure stage, never a guess at the physical camera. */
 internal enum class CameraCaptureFailure { PREPARE, SESSION, REJECTED, WRITE, TIMEOUT, FILING }
 internal fun CameraCaptureFailure?.canTryBasicConnection():Boolean =
-    this==CameraCaptureFailure.SESSION || this==CameraCaptureFailure.REJECTED || this==CameraCaptureFailure.TIMEOUT
+    this==CameraCaptureFailure.REJECTED || this==CameraCaptureFailure.TIMEOUT
+
+/** CameraX ERROR_CAMERA_CLOSED says nothing about actual RAW capability. Never recommend
+ * weakening the output format just because that particular session was closed. */
+internal fun CameraCaptureFailure?.retrySameCameraSession():Boolean = this==CameraCaptureFailure.SESSION
 
 /** QUEUED means only "original written and journal accepted". The developer
  * owns the completely separate public-gallery success / failure notification. */
