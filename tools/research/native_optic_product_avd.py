@@ -70,6 +70,8 @@ def run(s):
     s.shell("am","start","-W","-n",PACKAGE+"/.MainActivity")
     s.click({"Camera"},120,lower_action=True)
     first=s.capture("regular-before-native","DNG")
+    repeat=s.capture("regular-repeat-before-native","DNG")
+    assert first["verifiedBoundOriginal"]!=repeat["verifiedBoundOriginal"],"ordinary repeat reused an older negative"
     native_entry(s)
     raw=s.capture_native("actual-native-raw","DNG")
     report=raw["captureReport"]
@@ -124,10 +126,23 @@ def run(s):
         final=s.capture("regular-after-explicit-reconnect","DNG")
         report=final["captureReport"]
     assert report["input"]=="DNG" and report["fallback"]=="NONE" and report["precision"]["route"]=="LIBRAW_NATIVE",report
+    repeated_final=s.capture("regular-repeat-after-native","DNG")
+    assert final["verifiedBoundOriginal"]!=repeated_final["verifiedBoundOriginal"]
+    # Verify real per-format CameraX callbacks for these four distinct
+    # photographer exposures via exact anonymous trace + intake shot token.
+    log=s.out.joinpath("live-logcat.txt").read_text(errors="replace")
+    for case in (first,repeat,final,repeated_final):
+        trace=case["captureReport"]["choice"]["trace"]
+        request=re.search(r"camera shot=(\d+) trace="+trace+r" request ",log)
+        assert request,"missing actual ordinary request trace "+trace
+        number=request[1]
+        assert re.search(r"camera shot="+number+r" saved jpeg .*dualRaw=true",log),"missing JPEG callback "+trace
+        assert re.search(r"camera shot="+number+r" trace="+trace+r" savedDngBytes=[1-9][0-9]*",log),"missing actual RAW callback "+trace
     camera=s.shell("dumpsys","media.camera")
     s.out.joinpath("camera-service-after.txt").write_text(camera)
     s.results.append({"case":"ownership-return","ordinaryBefore":first["verifiedBoundOriginal"],
         "nativeRaw":raw["verifiedBoundOriginal"],"nativeJpeg":jpeg["verifiedBoundOriginal"],
+        "ordinaryRepeatedBefore":repeat["verifiedBoundOriginal"],"ordinaryRepeatedAfter":repeated_final["verifiedBoundOriginal"],
         "ordinaryAfter":final["verifiedBoundOriginal"],"firstOrdinaryReturnInput":first_return,
         "automaticExposure":False})
     s.save_results()

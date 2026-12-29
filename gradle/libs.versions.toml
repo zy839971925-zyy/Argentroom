@@ -36,7 +36,9 @@ androidxTestExtJunit = "1.3.0"
 metricsPerformance = "1.0.0"
 # CameraX for the in-app camera ("拍摄直出", camera/SpCameraScreen.kt). Newest stable on Google
 # Maven, 2026-11-15 (1.7.0 is still rc). Check the stable channel before bumping.
-camerax = "1.6.2"
+# 1.7.0 stable delivers each actual RAW/JPEG save result; 1.6.2 suppressed
+# the first format's callback under simultaneous-output completion ordering.
+camerax = "1.7.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

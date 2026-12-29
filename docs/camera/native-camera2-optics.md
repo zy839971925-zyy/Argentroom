@@ -160,3 +160,36 @@ clearly indicated as JPEG; the ordinary same-lens reconnect requests no
 exposure. Device/HAL-specific RAW callback failures still require genuine
 verification. Real AVD acceptance requires actual RAW on return or after
 one explicit reconnect and a new photographer-initiated shutter.
+
+### Actual CameraX 1.6.2 double-save callback defect
+
+The failed ordinary return shot on Android 15 logged two actual non-null
+CaptureNode images and two ProcessingNode disk integrations but only one
+final result (JPEG). The closed native CameraDevice was already released
+before the regular device opened. The observed missing RAW callback is
+therefore not evidence of missing sensor data.
+
+Google Maven's released camera-core 1.5.3 and 1.6.2 source jars both condition
+the per-format disk result callback on both output-format completion flags.
+The flags are an explicitly non-thread-safe HashMap. The first processed
+format can lose its result callback outright. The real 1.7.0 stable source
+removes this gate and delivers each completed file's own callback. The
+[AOSP upstream diff](https://android.googlesource.com/platform/frameworks/support/+/401a24e1727b2c18a7650db613c1796ebf43f256%5E2..401a24e1727b2c18a7650db613c1796ebf43f256/)
+documents the change. Google Maven's metadata lists 1.7.0 as the newest
+stable line; 1.8.0-alpha01 is not chosen.
+
+Verified official source SHA-256:
+- 1.5.3: `477f524f76a08526505dd3e80a97134cefc5fff1b96c0308dea86f4d71325b70`
+- 1.6.2: `9803a0c47248a567c99dbc1b95e07afb8ccc5a7e097ce3f76dd126be3a53ee44`
+- 1.7.0: `6197f193cf2378e78b0b44868ded0d0ff6f6189ac19773da1e7fa52667aca248`
+
+Every direct 1.7.0 camera AAR verified from Google Maven declares minSdk24,
+minCompileSdk36 and minimum AGP8.9.1. Argentroom minSdk24/compileSdk37/AGP9.5
+therefore satisfies these artifact requirements. Transitive camera-core,
+common, pipe, lifecycle and video resolution is verified in the runtime
+configuration. The version change does not make CameraX's independent
+cached DNG calibration writer or hidden vendor physical lenses qualified;
+the native same-frame adapter independently covers those boundaries.
+Accept this upgrade only on real repeated ordinary RAW/JPEG results and
+actual Camera2→CameraX return. No missing companion is inferred from
+length, another exposure, or an unverified staging pathname.

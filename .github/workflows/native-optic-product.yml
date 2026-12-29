@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-optic-product-${{ github.ref }}
+  group: native-optic-product-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   compile-x86:
@@ -69,6 +69,20 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./gradlew -Pspk.abis=x86_64 :app:dependencies --configuration debugRuntimeClasspath > resolved-camera-runtime.txt
+          python3 - <<'PYRESOLVE'
+          import re
+          names={'camera-core','camera-camera2','camera-camera2-pipe','camera-common','camera-lifecycle','camera-view','camera-video'}
+          seen=set()
+          for line in open('resolved-camera-runtime.txt'):
+              match=re.search(r'androidx\.camera:([^:\s]+):([^\s]+)(?: -> ([^\s]+))?',line)
+              if not match or match[1] not in names:continue
+              actual=(match[3] or match[2]).strip('[]')
+              assert actual=='1.7.0',line
+              seen.add(match[1])
+          assert seen==names,seen
+          print('ACTUAL_CAMERAX_RUNTIME',sorted(seen))
+          PYRESOLVE
           ./gradlew -Pspk.abis=x86_64 :app:assembleDebug :app:testDebugUnitTest \
             --tests '*NativeOpticPolicyTest' --tests '*NativeOpticUiTest' --tests '*NativeDngSamplesTest' --tests '*NativeRaw16InputStreamTest' --tests '*NativeJpegRecoveryTest' --tests '*NativeClaimedPublicationTest' \
             --tests '*CameraPublicLensMenuUiTest' --tests '*CameraPublicLensPolicyTest' \
@@ -76,6 +90,7 @@ jobs:
             --tests '*CameraLateCompanionClaimTest' --tests '*FreshPairIntakeTest' --tests '*SpCameraDriveTest' --stacktrace
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/
+          cp resolved-camera-runtime.txt apk/
           (cd apk && sha256sum app-debug.apk > SHA256SUMS)
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apk/app-debug.apk | grep -E 'package:|native-code:'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
