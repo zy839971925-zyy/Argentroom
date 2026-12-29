@@ -323,6 +323,7 @@ private fun SpCameraContent(
         runCatching{app.getSystemService(android.hardware.camera2.CameraManager::class.java)?.getCameraCharacteristics(id)}.getOrNull()
     }}
     val nativePreview=remember{java.util.concurrent.atomic.AtomicReference<Pair<Long,NativePreviewEvidence>?>()}
+    val finderFrameFacts=remember { FinderFrameFacts() }
     val nativePreviewEpoch=remember{java.util.concurrent.atomic.AtomicLong()}
     val previewUseCase=remember{java.util.concurrent.atomic.AtomicReference<Preview?>()}
 
@@ -475,6 +476,7 @@ private fun SpCameraContent(
         boundRawGeometry = if(basicPreview)null else cameraFixedRawGeometry(app, prov, selector, selectedHardware)
         opticalState = null
         val previewEpoch=nativePreviewEpoch.incrementAndGet()
+        finderFrameFacts.reset(previewEpoch)
         nativePreview.set(null)
         previewUseCase.set(null)
         val observationsActive = java.util.concurrent.atomic.AtomicBoolean(true)
@@ -500,7 +502,8 @@ private fun SpCameraContent(
                 if(observationsActive.get()&&nativePreviewEpoch.get()==previewEpoch) nativePreview.set(previewEpoch to evidence)
             }else null,requestedPhysicalId=selectedHardware?.physicalId,
                 onStillMetadata=if(useFreshAuto)freshProof::observe else null,
-                onSessionClosed=if(useFreshAuto)freshProof::sessionClosed else null) { next ->
+                onSessionClosed=if(useFreshAuto)freshProof::sessionClosed else null,
+                onFinderFrame={frame->if(observationsActive.get())finderFrameFacts.record(previewEpoch,frame)}) { next ->
                 if (observationsActive.get() && next != previousObservation.getAndSet(next)) {
                     observationsUi.post {
                         if (observationsActive.get()) opticalState = next
@@ -626,7 +629,7 @@ private fun SpCameraContent(
             val prevRes = preview.resolutionInfo?.resolution
             val capRes = capture.resolutionInfo?.resolution
             Diag.i(
-                "camera bound front=$useFront format=${if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) "RAW_JPEG" else "JPEG"} " +
+                "camera bound generation=$previewEpoch front=$useFront format=${if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) "RAW_JPEG" else "JPEG"} " +
                     "preview=${prevRes?.width}x${prevRes?.height} capture=${capRes?.width}x${capRes?.height} " +
                     "lens=${selectedHardware?.id ?: "auto"} compatibleOptic=$compatibleOptic ordinaryRaw=${boundRawGeometry?.first} " +
                     "maxModeRaw=${selectedHardware?.maximumModeRaw} readout=${selectedHardware?.maximumReadout}",
@@ -1360,6 +1363,10 @@ private fun SpCameraContent(
             appOnly = destination == CameraSaveChoice.APP_ONLY,
             shutterRotation = deviceRotation,
             freshRequest=freshRequest,
+            finderTrace="generation=${nativePreviewEpoch.get()} requested=${diagnosticOpticId(menuLens?.physicalId?:menuLens?.logicalId)?:"auto"} " +
+                "previewDevice=${diagnosticOpticId(observed?.logicalCameraId)} previewChild=${diagnosticOpticId(observed?.physicalId)} " +
+                "previewChildResult=${diagnosticOpticId(observed?.physicalOutputResultId)} " +
+                finderFrameFacts.summary(nativePreviewEpoch.get(),android.os.SystemClock.elapsedRealtimeNanos()),
         ) {
             attached.get() && !inspecting && resumed && streaming && cameraOpen && !cameraIssue && !lens.adjusting && imageCapture === capture &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -1604,14 +1611,13 @@ private fun SpCameraContent(
                     },
                     lensControl = {
                         if (separateCameras.isNotEmpty()) CameraLensDial(
-                            separateCameras, menuLens, adjustable, ::selectHardware,
-                        ) else if (currentOptics != null) {
-                            // Only observed metadata, informational rather than a
-                            // second duplicate lens chooser for this logical camera.
-                            val mm = currentOptics.equivalentMm
-                            if (mm != null) androidx.compose.material3.Text("$mm mm",
-                                style = com.argentroom.app.silverphase.SpDesign.parameter,
-                                color = com.argentroom.app.silverphase.SpStyle.primary)
+                            separateCameras, menuLens, adjustable,
+                            finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),select=::selectHardware,
+                        ) else {
+                            val note=finderOpticLabel(streaming && !opticExhausted,null,opticalState,lensChoices)
+                            androidx.compose.material3.Text(liveFinderOpticText(note),
+                                style=com.argentroom.app.silverphase.SpDesign.parameter,
+                                color=com.argentroom.app.silverphase.SpStyle.primary)
                         }
                     },
                     sourceLabel = when {

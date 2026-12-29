@@ -354,6 +354,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     fun meter(at: Offset, hold: Boolean) {
         if (!at.x.isFinite() || !at.y.isFinite()) return
         val token = focusToken.next()
+        val began=android.os.SystemClock.elapsedRealtime()
         point = at
         val w=finder.width;val h=finder.height
         val z=confirmedRatio()
@@ -365,6 +366,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         fun result(ok: Boolean) {
             if (!focusToken.accepts(token)) return
             reading=meterOutcome(hold,ok,asksForAf)
+            com.argentroom.app.diagnostics.Diag.i("camera meter request=$token asksAf=$asksForAf hold=$hold outcome=$reading elapsedMs=${android.os.SystemClock.elapsedRealtime()-began}")
             if(!ok)cancelOwnedMeter()
         }
         runCatching {

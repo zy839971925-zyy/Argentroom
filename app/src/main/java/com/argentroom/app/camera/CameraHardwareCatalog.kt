@@ -44,6 +44,7 @@ internal data class CameraHardwareLens(
     val fixedFocus: Boolean? = null,
     /** Trust for *displaying* relative fields of view, independent from any RAW capability. */
     val unityOpticalReference:Boolean=false,
+    val reportedLogicalMulti:Boolean?=null,
 ) {
     /** Lack of a physical capability alone is not a contradiction to an
      * actually bound logical RAW+JPEG capture. A listed stream is evidence of
@@ -144,6 +145,8 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             // as candidates, never as proof that CameraX can bind a RAW.
             // The actual saved native DNG is still checked before development.
             rawSizes = ordinaryRaw.first,
+            reportedLogicalMulti = if(Build.VERSION.SDK_INT<28) false else optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA),
             jpegSizes = ordinary(ImageFormat.JPEG).first,
             reportsRawCapability = optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW),
@@ -309,6 +312,7 @@ internal fun observeCameraOptics(
     requestedPhysicalId:String? = null,
     onStillMetadata: ((android.hardware.camera2.CameraCaptureSession,android.hardware.camera2.CaptureRequest,android.hardware.camera2.TotalCaptureResult)->Unit)?=null,
     onSessionClosed: ((android.hardware.camera2.CameraCaptureSession)->Unit)?=null,
+    onFinderFrame: ((android.hardware.camera2.CaptureResult) -> Unit)?=null,
     onOptics: (CameraOpticsObservation) -> Unit,
 ) {
     val extender=androidx.camera.camera2.interop.Camera2Interop.Extender(builder)
@@ -355,6 +359,7 @@ internal fun observeCameraOptics(
                 val evIndex = runCatching {
                     result.get(android.hardware.camera2.CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION)
                 }.getOrNull()
+                if(intent==previewIntent)onFinderFrame?.invoke(physicalResult ?: result)
                 onOptics(CameraOpticsObservation(id, focal, zoom, evIndex, if(physicalResult!=null)id else null,session.device.id))
                 if(intent==previewIntent)onNativePreview?.invoke(NativePreviewEvidence(session,result,android.os.SystemClock.elapsedRealtimeNanos()))
             }

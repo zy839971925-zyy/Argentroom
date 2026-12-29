@@ -73,6 +73,16 @@ class CameraPublicLensMenuUiTest {
         compose.onNodeWithContentDescription(description+"14 mm").assertExists()
     }
 
+    @Test fun requestedAndObservedAreSeparateAndActualResultUpdatesWithoutReselecting(){
+        val m=lens("7",75,11f,true)
+        var reading by mutableStateOf(FinderOpticLabel(FinderOpticProof.NOT_CONFIRMED))
+        compose.setContent { SpektraTheme(dark=true,dynamicColor=false){
+            CameraLensDial(listOf(m),m,true,finder=reading){}
+        }}
+        compose.onNodeWithText(label(R.string.camera_optic_not_confirmed)).assertExists()
+        compose.runOnIdle{reading=FinderOpticLabel(FinderOpticProof.CONFIRMED,"7",75,11f)}
+        compose.onNodeWithText(label(R.string.camera_optic_live,"#7 · ≈75 mm")).assertExists()
+    }
     @Test fun proactiveManualFormatOfferNeverShootsAndRejectionNeverFires() {
         val gate=ManualOpticFormatConsent();val shots=mutableListOf<CameraSaveChoice>()
         compose.setContent { SpektraTheme(dark=true,dynamicColor=false) {

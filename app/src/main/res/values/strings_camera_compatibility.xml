@@ -40,4 +40,9 @@
     <string name="camera_manual_format_jpeg">Use JPEG here</string>
     <string name="camera_manual_format_raw">Keep RAW</string>
     <string name="camera_session_reopen">Reopen the same lens</string>
+    <string name="camera_optic_wait">Connecting…</string>
+    <string name="camera_optic_unknown">Preview lens: unknown</string>
+    <string name="camera_optic_not_confirmed">Requested lens unconfirmed</string>
+    <string name="camera_optic_live">Preview: %1$s</string>
+    <string name="camera_optic_active">Active (HAL): %1$s</string>
 </resources>

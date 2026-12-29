@@ -40,4 +40,9 @@
     <string name="camera_manual_format_jpeg">此镜头用 JPEG</string>
     <string name="camera_manual_format_raw">保留 RAW</string>
     <string name="camera_session_reopen">重新连接此镜头</string>
+    <string name="camera_optic_wait">连接中…</string>
+    <string name="camera_optic_unknown">预览镜头未知</string>
+    <string name="camera_optic_not_confirmed">所选镜头未确认</string>
+    <string name="camera_optic_live">取景：%1$s</string>
+    <string name="camera_optic_active">系统报告：%1$s</string>
 </resources>

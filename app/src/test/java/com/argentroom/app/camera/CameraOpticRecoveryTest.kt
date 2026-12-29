@@ -152,4 +152,28 @@ class CameraOpticRecoveryTest {
         assertEquals(listOf(1f,4.3f),visibleOpticMarks(listOf(1f,3f,4.3f),2))
         assertEquals(listOf(1f),SpZoomTrack.from(.6f,100f)!!.shortcuts(4))
     }
+    @Test fun liveFinderSeparatesSystemActiveSelectionPhysicalProofAndDirectDevices(){
+        val direct=l("L",null).copy(reportedLogicalMulti=false)
+        val p=l("L","T");val catalog=listOf(direct,p)
+        fun sample(child:String?,proven:String?=null,parent:String="L")=
+            CameraOpticsObservation(child,10.9f,1f,physicalOutputResultId=proven,logicalCameraId=parent)
+        assertEquals(FinderOpticProof.IDLE,finderOpticLabel(false,p,sample("T","T"),catalog).proof)
+        assertEquals(FinderOpticProof.UNKNOWN,finderOpticLabel(true,p,null,catalog).proof)
+        assertEquals(FinderOpticProof.NOT_CONFIRMED,finderOpticLabel(true,p,sample("T"),catalog).proof)
+        assertEquals(FinderOpticProof.NOT_CONFIRMED,finderOpticLabel(true,p,sample("T","T","old"),catalog).proof)
+        assertEquals(FinderOpticProof.LOGICAL_ACTIVE,finderOpticLabel(true,null,sample("T"),catalog).proof)
+        assertEquals(FinderOpticLabel(FinderOpticProof.CONFIRMED,"T",75,10.9f),finderOpticLabel(true,p,sample("T","T"),catalog))
+        assertEquals(FinderOpticProof.UNKNOWN,finderOpticLabel(true,null,sample(null),listOf(p)).proof)
+        assertEquals("L",finderOpticLabel(true,null,sample(null),listOf(direct)).id)
+        assertNull(diagnosticOpticId("a/path/file"))
+    }
+    @Test fun shutterOnlyFrameSnapshotRejectsStaleGenerationAndNeverLogsByFrame(){
+        val slot=FinderFrameFacts()
+        slot.reset(1L);slot.record(1L,32L,100L,4,2,2)
+        assertEquals("previewFrame=32 previewAgeMs=4 af=4 ae=2 awb=2",slot.summary(1L,4_000_100L))
+        slot.reset(2L);slot.record(1L,33L,500L,4,2,2)
+        assertEquals("preview3A=unknown",slot.summary(2L,600L))
+        slot.record(2L,12L,900L,null,1,null);slot.record(2L,10L,1200L,2,0,99)
+        assertEquals("previewFrame=12 previewAgeMs=0 af=null ae=1 awb=null",slot.summary(2L,1400L))
+    }
 }
