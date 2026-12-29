@@ -32,7 +32,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitCancellation
+import kotlin.coroutines.coroutineContext
 
 /** Every channel at the top of the scale: nothing left to print. */
 internal const val CLIP_HIGH_ALL: Int = 0xF0FF2D2D.toInt()
@@ -82,22 +83,34 @@ internal fun classifyClipping(pixels: IntArray, out: IntArray, count: Int) {
  * The bitmap itself is full size. Do not also allocate a managed IntArray(w*h):
  * that one scratch array alone costs 96 MB on a 6000×4000 image.
  */
-internal suspend fun computeClipMask(bmp: Bitmap, default: CoroutineDispatcher): Bitmap? =
-    withContext(default) {
-        val lease = acquirePreviewLease(bmp) ?: return@withContext null
-        lease.use {
-            val w = it.value.width
-            val h = it.value.height
+internal suspend fun computeClipMask(bmp:Bitmap,default:CoroutineDispatcher):Bitmap? =
+    computeClipMask(bmp,default){w,h->Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)}
+
+// Only the allocation seam is injectable; production preserves the
+// existing two-argument API and the same ARGB bitmap/classification.
+internal suspend fun computeClipMask(
+    bmp: Bitmap, default: CoroutineDispatcher,
+    allocate: (Int, Int) -> Bitmap,
+): Bitmap? {
+    val lease = acquirePreviewLease(bmp) ?: return null
+    return lease.use { held ->
+        // A completed native mask may be discarded by prompt cancellation
+        // before the caller resumes. Its ownership must travel with the
+        // dispatcher handoff, just as an independently rendered preview.
+        withOwnedContext(default, dispose = { mask:Bitmap -> if(!mask.isRecycled)mask.recycle() }) {
+            val renderContext=coroutineContext
+            val w = held.value.width
+            val h = held.value.height
             val bandRows = encodedBandRows(w, h)
             val strip = IntArray(w * bandRows)
             disposeOnFailure(
-                owned = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888),
+                owned = allocate(w,h),
                 dispose = { mask -> mask.recycle() },
             ) { mask ->
-                withEncodedBitmapRows(it.value) { encoded ->
+                withEncodedBitmapRows(held.value) { encoded ->
                     var y = 0
                     while (y < h) {
-                        ensureActive()
+                        renderContext.ensureActive()
                         val count = minOf(bandRows, h - y)
                         encoded.readBand(y, strip, count)
                         classifyClipping(strip, strip, count * w)
@@ -105,11 +118,12 @@ internal suspend fun computeClipMask(bmp: Bitmap, default: CoroutineDispatcher):
                         y += count
                     }
                 }
-                ensureActive()
+                renderContext.ensureActive()
                 mask
             }
         }
     }
+}
 
 /**
  * The clip mask for [bitmap] while [enabled], else null. Keyed by bitmap identity, so a new
@@ -122,13 +136,25 @@ internal fun rememberClipMask(bitmap: Bitmap?, enabled: Boolean): Bitmap? {
     val dispatchers = rememberAppDispatchers()
     LaunchedEffect(bitmap, enabled) {
         if (!enabled || bitmap == null) return@LaunchedEffect
-        mask = try {
+        val produced = try {
             computeClipMask(bitmap, dispatchers.default)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
             Diag.w("clipping overlay unavailable: ${failure.message}")
             null
+        } ?: return@LaunchedEffect
+        // The effect owns the displayed result even if the next frame
+        // never composes. Replacement, split compare, disable and route
+        // departure all cancel this same effect. The child draw lease
+        // delays physical recycle until its final composed reader leaves.
+        try {
+            ensureActive()
+            mask = produced
+            awaitCancellation()
+        } finally {
+            if(mask===produced)mask=null
+            retirePreviewBitmap(produced)
         }
     }
     return mask

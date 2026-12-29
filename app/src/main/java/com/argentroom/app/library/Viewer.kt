@@ -553,7 +553,9 @@ fun ZoomableImage(
             }
         }
 
-        val overlayImage = remember(overlay) { overlay?.asImageBitmap() }
+        // The clipping producer retires its old mask on source/option
+        // change; hold the same composed draw lease as the base image.
+        val overlayImage = overlay?.let { rememberLeasedImage(it) }
         if (overlayImage != null && !peekShown) {
             Image(
                 bitmap = overlayImage,
