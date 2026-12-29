@@ -126,7 +126,7 @@ def evidence(s,row,label,fresh):
                      "timestampNs":report["nativeCapture"]["timestampNs"]})
     else:
         assert report["choice"]["plan"]!="fresh_camerax_raw",report
-        assert "nativeCapture" not in report,report
+        assert report.get("nativeCapture") is None,report
     tags.update({"case":label,"trace":trace,"originalSha256":hashlib.sha256(path.read_bytes()).hexdigest(),
                  "requestedHardwareEv":report["choice"].get("requestedSensorExposure")})
     print("ACTUAL_DNG_METADATA",json.dumps(tags),flush=True)
