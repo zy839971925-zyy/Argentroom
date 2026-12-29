@@ -374,6 +374,8 @@ private suspend fun exportBatchPhoto(
     onImageDecoded: ((ParamsState, Float) -> Unit)?,
     onCommitted: (Uri?) -> Unit,
 ): Uri {
+    val evidenceId = ExportEdgeEvidence.newTraceId()
+    val imageStartedNs = System.nanoTime()
     val app = context.applicationContext
     val io = ProcessDispatchers.io
     // A fresh state per photo: the shared look (with this photo's own, absent, crop and shape
@@ -444,12 +446,14 @@ private suspend fun exportBatchPhoto(
     }
     val frameCaption = FrameCaptions.text(border.captionLook, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))
     ExportWorkRuntime.reportStage(ExportStage.DECODE)
+    val decodeStartedNs = System.nanoTime()
     val image = try {
         decodeSourceRequest(request, EXPORT_MAX_EDGE_PX, io).image
     } catch (failure: Throwable) {
         if (failure !is CancellationException) onDecodeFailure?.invoke(failure)
         throw failure
     }
+    val decodeDoneNs = System.nanoTime()
     var sceneTap: SceneLuma? = null
     // All active geometric adjustments remain; retired semantic records are inert.
     val adjustments = edit.adjustments
@@ -479,7 +483,21 @@ private suspend fun exportBatchPhoto(
                 late.close()
             },
         ) { cancellation ->
-            engine.simulate(image, params, RenderKind.EXPORT, cancellation)
+            engine.simulate(image, params, RenderKind.EXPORT, cancellation).also { result ->
+                // The camera print follows this batch route, not EditorExportAction.
+                // Read the render-local snapshot before this native worker is released.
+                runCatching {
+                    DiagLog.log('I', "export-route trace=$evidenceId render=${result.renderId} kind=batch " +
+                        "source=${source.kind.name} input=${image.width}x${image.height} " +
+                        "render=${result.width}x${result.height} format=${descriptor.format.name} " +
+                        "encoder=${descriptor.encoder.name} gpuRequested=${params.settings.gpuExport} " +
+                        "fast=${params.settings.fastRender} fastNoise=${params.settings.fastExportNoise}")
+                    engine.exportStageSummary(result.renderId)?.let { stages ->
+                        DiagLog.log('I', "export-batch-engine trace=$evidenceId render=${result.renderId} ms $stages")
+                    } ?: DiagLog.log('I', "export-batch-engine trace=$evidenceId render=${result.renderId} stages=unavailable")
+                    ExportEdgeEvidence.logDecoded(evidenceId,result.renderId,image)
+                }
+            }
         }.also { rendered ->
             sceneTap = runCatching {
                 captureSceneTapForGainmap(context, image, params, rendered.width, rendered.height, descriptor)
@@ -488,6 +506,8 @@ private suspend fun exportBatchPhoto(
     } finally {
         image.close()
     }
+    val simulateDoneNs = System.nanoTime()
+    var encodeStartedNs = simulateDoneNs
     ExportWorkRuntime.reportStage(ExportStage.GRADE)
     var bitmap: Bitmap? = null
     try {
@@ -501,7 +521,7 @@ private suspend fun exportBatchPhoto(
                 val full = simResultToBitmapGradedForExport(
                     res, cctf, state.saturation, state.vibrance, state.gamutCompress, adjustments,
                     ProcessDispatchers.default,
-                    filmicLc = state.filmicLc,
+                    filmicLc = state.filmicLc, evidenceId = evidenceId,
                 )
                 bitmap = full
                 val prepared = res.finishPackedBitmap(descriptor) { gainSource ->
@@ -527,6 +547,7 @@ private suspend fun exportBatchPhoto(
                         }
                     } ?: full
                     if (sized.isMutable) sharpenBitmapInPlace(sized, sharpen)
+                    ExportEdgeEvidence.logBitmap(evidenceId,res.renderId, ExportEdgeEvidence.Stage.PHOTO, sized)
                     val layout = FilmBorderGeometry.layout(
                         border,
                         sized.width,
@@ -557,14 +578,17 @@ private suspend fun exportBatchPhoto(
                             attachRenderedGainmap(gainSource, framed, descriptor, layout, sceneTap)
                         }
                     }
+                    ExportEdgeEvidence.logBitmap(evidenceId,res.renderId, ExportEdgeEvidence.Stage.FINAL_BITMAP, framed)
                     framed
                 }
                 ExportWorkRuntime.reportStage(ExportStage.ENCODE)
+                encodeStartedNs = System.nanoTime()
                 withContext(io) {
                     savePreparedToGallery(
                         app, prepared, descriptor, options.jpegQuality, srcExif,
                         displayName = baseName, onCommitted = onCommitted, onPrepared = source.onPrepared,
                         onReserved = source.onReserved,onEncodedGeometry=source.onEncodedGeometry,
+                        diagnosticRenderId = res.renderId, diagnosticTraceId = evidenceId,
                     )
                 }
             }
@@ -575,9 +599,10 @@ private suspend fun exportBatchPhoto(
                 res.withExportGrade(
                     cctf, state.saturation, state.vibrance, state.gamutCompress,
                     adjustments, ProcessDispatchers.default,
-                    filmicLc = state.filmicLc,
+                    filmicLc = state.filmicLc, evidenceId = evidenceId,
                 ) { Unit }
                 ExportWorkRuntime.reportStage(ExportStage.ENCODE)
+                encodeStartedNs = System.nanoTime()
                 withContext(io) {
                     if (descriptor.encoder == OutputEncoder.NATIVE_PNG16) {
                         saveSimResultAsPng16(app, res, descriptor, displayName = baseName, onCommitted = onCommitted)
@@ -587,6 +612,14 @@ private suspend fun exportBatchPhoto(
                 }
             }
             else -> error("batch export cannot encode ${descriptor.encoder}")
+        }
+        val publishedNs = System.nanoTime()
+        runCatching {
+            fun elapsed(a: Long,b: Long) = (b-a)/1_000_000L
+            DiagLog.log('I', "export-batch-timeline trace=$evidenceId render=${res.renderId} " +
+                "setupMs=${elapsed(imageStartedNs,decodeStartedNs)} decodeMs=${elapsed(decodeStartedNs,decodeDoneNs)} " +
+                "simulateAndTapMs=${elapsed(decodeDoneNs,simulateDoneNs)} gradeAndFrameMs=${elapsed(simulateDoneNs,encodeStartedNs)} " +
+                "encodePublishMs=${elapsed(encodeStartedNs,publishedNs)} totalMs=${elapsed(imageStartedNs,publishedNs)}")
         }
         SimResult.reportOutcome(res.renderId, AppRenderOutcome.CONSUMED)
         return published

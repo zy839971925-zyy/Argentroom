@@ -50,3 +50,45 @@ Standards used for the audit: [AndroidBitmapInfo](https://developer.android.com/
 1. With one nonprivate photograph and unchanged recipe/size/border, save an ordinary SDR **JPEG** (not Ultra HDR) and **PNG**, then reopen both finished photos at matching zoom. If the grid is present in only one, note which one. If both show it, optionally repeat once with the film border off. Do not remove any pixels or use a screenshot as the original.
 2. In 2.0.1: **设置 → 诊断与错误日志 → 设备与 GPU**. Only the **GPU (Vulkan)** line is needed for first-pass driver triage; there is no need to upload the entire log or any photograph. The line contains the Vulkan device name, vendor and product IDs, API and opaque driver version, maximum compute group invocation count and storage buffer range. That limit is not the actual group size used per pass. No assumption about the active driver's build should be made from the handset's name.
 3. Xiaomi identifies the [18 Pro platform](https://www.mi.com/global/product/xiaomi-18-pro/specs/) as Snapdragon 8 Elite Gen 6 with Adreno. [Qualcomm's platform specifications](https://www.qualcomm.com/smartphones/products/8-series/snapdragon-8-elite-gen-6-mobile-platform) list Vulkan 1.4. Neither identifies a defect in that particular phone or Android driver. In the released app, choosing **精确** does *not* force CPU-only; both Fast and Exact allow GPU export. An actual backend comparison requires the separate developer probe/connected harness.
+
+
+## Export breadcrumbs (next diagnostic candidate)
+
+The camera's immediate print uses `runBatchExport`, not the editor's
+single-photo native stage tracing. An idle-storage-retired message does not mean
+a Vulkan stage executed. The camera/batch route now reads
+`exportStageSummary(renderId)` on the exact native worker **before** dispatch
+returns. The existing native record already checks both render ID and EXPORT
+kind; an absent/truncated record is not an observed CPU-only route. Format,
+encoder, render dimensions and requested settings are logged beside it.
+Restored editor payloads are distinguished from fresh engine renders.
+
+The export-only `export-edge` breadcrumbs record the top eight and next eight
+rows at each available stage: decoded, rendered, graded, packed, resized and
+sharpened photo, and final bitmap (after border). This is one scratch row and
+no copies of a whole frame; reads are bounded to 16 rows and width 32768.
+Each record reports sample count, near-white count, nonfinite and nonopaque
+counts, and longest horizontal near-white run. These are **observations**, not
+an artifact detector: intentional white film/paper borders, skies, or grain
+can legitimately contribute. Float values are in engine space (decoded
+scene-linear or displayed CCTF); Bitmap reads are sRGB ints by the Android
+API contract. Compare same domain/recipe only. No thresholds block publishing
+and no pixels, file names, URIs, digests, or coordinates are logged.
+
+The actual JPEG/PNG writer additionally records verified staged header dimensions
+and encoded byte length after successful publication, without re-decoding the
+whole image or affecting signing/rendering. Those metadata are not pixel validation:
+if a file shows a gap unseen in the last bitmap, compare the published JPEG/PNG
+themselves using the same recipe and dimensions. There is no added decode path
+or GPU blacklist.
+
+References: [Android Bitmap](https://developer.android.com/reference/android/graphics/Bitmap#getPixels(int[],%20int,%20int,%20int,%20int,%20int,%20int)),
+[Khronos CPU readback sync examples](https://docs.vulkan.org/guide/latest/synchronization_examples.html).
+
+
+A process-local anonymous numeric `trace` ID links all breadcrumbs for one
+export, even if the native render ID is zero (restored payload). The separate
+`render` field correlates only with actual native render outcomes. Batch paths
+also log monotonic per-photo setup, decode, simulate+tap, grade+frame, encode+
+publish and total durations. Those timings include the diagnostic observations
+that run within them; they are not phone benchmark claims.

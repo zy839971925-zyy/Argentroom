@@ -175,15 +175,23 @@ class ExportLocationHandoffTest {
                 val expected = IntArray(w*8)
                 bitmap.getPixels(expected,0,w,0,0,w,8)
                 for (p in expected) assertTrue((p and 255) in 48..102)
+                assertEquals(ExportEdgeEvidence.Rail(w*8,0,0,0,0),
+                    requireNotNull(ExportEdgeEvidence.scanBitmap(bitmap)).top)
                 for (format in listOf(ExportFormat.PNG, ExportFormat.JPEG)) {
                     val descriptor = ExportOptions(format,95,ExportSize.FULL,0,"edge")
                         .outputDescriptor(ColorSpace.SRGB,true,35)
-                    val uri = saveToGallery(app, bitmap, descriptor, displayName = "edge_$format")
+                    var encoded: com.argentroom.app.camera.CaptureExtent? = null
+                    val uri = savePreparedToGallery(app, bitmap, descriptor, displayName = "edge_$format",
+                        onEncodedGeometry = { encoded = it }, diagnosticRenderId = result.renderId,
+                        diagnosticTraceId = ExportEdgeEvidence.newTraceId())
+                    assertEquals(com.argentroom.app.camera.CaptureExtent(w,h),encoded)
                     val row = rows.media.getValue(uri)
                     assertFalse(row.pending)
                     val decoded = checkNotNull(BitmapFactory.decodeFile(row.file.path))
                     try {
                         assertEquals(w,decoded.width);assertEquals(h,decoded.height)
+                        assertEquals(ExportEdgeEvidence.Rail(w*8,0,0,0,0),
+                            requireNotNull(ExportEdgeEvidence.scanBitmap(decoded)).top)
                         val actual = IntArray(w*8)
                         decoded.getPixels(actual,0,w,0,0,w,8)
                         val tolerance = if (format == ExportFormat.PNG) 0 else 5

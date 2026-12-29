@@ -255,6 +255,8 @@ internal suspend fun savePreparedToGallery(
     onPrepared: ((Long, String) -> Unit)? = null,
     onReserved: (Uri) -> Unit = {},
     onEncodedGeometry:((com.argentroom.app.camera.CaptureExtent)->Unit)?=null,
+    diagnosticRenderId: Long? = null,
+    diagnosticTraceId: Long? = null,
 ): Uri {
     descriptor.requireExportable(Build.VERSION.SDK_INT)
     require(descriptor.encoder == OutputEncoder.ANDROID_BITMAP_PNG ||
@@ -354,9 +356,10 @@ internal suspend fun savePreparedToGallery(
         } else {
             EncodedArtifact.fromHashedStage(stage, writtenBytes, ExportCache.hex(writeDigest.digest()))
         }
-        if(onEncodedGeometry!=null)runCatching{
-            com.argentroom.app.camera.encodedImageExtent(artifact.file)?.let(onEncodedGeometry)
-        }
+        val extent = if (onEncodedGeometry != null || diagnosticRenderId != null) {
+            runCatching { com.argentroom.app.camera.encodedImageExtent(artifact.file) }.getOrNull()
+        } else null
+        if (onEncodedGeometry != null) runCatching { extent?.let(onEncodedGeometry) }
         ensureExportActive()
         onPrepared?.invoke(artifact.length, artifact.sha256)
         val published = publishStagedToGallery(
@@ -368,6 +371,13 @@ internal suspend fun savePreparedToGallery(
             onCommitted,
             onReserved,
         )
+        // The completed artifact passed the existing gallery commit. This is
+        // a header/size observation, not a decoded-pixel correctness claim.
+        if (diagnosticRenderId != null) runCatching {
+            DiagLog.log('I', "export-encoded trace=$diagnosticTraceId render=$diagnosticRenderId format=${format.name} " +
+                "bitmap=${outW}x${outH} encoded=${extent?.let { "${it.width}x${it.height}" } ?: "unknown"} " +
+                "bytes=${artifact.length} published=true")
+        }
         onStaged(artifact.file, artifact.length, artifact.sha256)
         return published
     } finally {

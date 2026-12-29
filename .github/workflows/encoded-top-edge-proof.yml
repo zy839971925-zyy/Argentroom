@@ -59,12 +59,24 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
           key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
-      - name: Verify encoded top rail after EXIF and gallery publication
+      - name: Build actual host JNI for camera/batch route evidence
         run: |
-          ./gradlew :app:testDebugUnitTest -Pspk.abis=arm64-v8a --tests '*ExportLocationHandoffTest.finalEncodedTopRailStaysOpaqueOnOddWidthAndShortJpegBlocks' --stacktrace
+          set -euo pipefail
+          python tools/research/build_jpeg_source_host_jni.py --out "$RUNNER_TEMP/top-edge-host" --jdk-include "$JAVA_HOME/include" --jobs 2
+      - name: Verify encoded top rail after EXIF and gallery publication
+        env:
+          ARGENTROOM_EXPORT_EDGE_PROOF: "1"
+        run: |
+          set -euo pipefail
+          export ARGENTROOM_JPEG_HOST_ENGINE_ASSETS="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/top-edge-host${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ./gradlew :app:testDebugUnitTest -Pspk.abis=arm64-v8a --tests '*ExportLocationHandoffTest.finalEncodedTopRailStaysOpaqueOnOddWidthAndShortJpegBlocks' --tests '*ExportEdgeEvidenceTest' --tests '*ActualGalleryJpegRoundTripTest.actualRenderedCameraExposureReceiptObservesTheFrozenNativeParametersOnly' --stacktrace
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: top-rail-xml
-          path: app/build/test-results/testDebugUnitTest/TEST-*ExportLocationHandoffTest.xml
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-*ExportLocationHandoffTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*ExportEdgeEvidenceTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*ActualGalleryJpegRoundTripTest.xml
           retention-days: 7
