@@ -2,6 +2,7 @@
 package com.argentroom.tools.opticprobe;
 
 import android.app.*; import android.content.*; import android.graphics.ImageFormat;
+import android.graphics.Bitmap; import android.graphics.BitmapFactory; import org.json.JSONArray;
 import android.hardware.camera2.*; import android.hardware.camera2.params.*;
 import android.media.*; import android.os.*; import android.util.Size; import android.view.*;
 import java.io.*; import java.nio.*; import java.security.*; import java.util.*; import java.util.concurrent.*;
@@ -40,6 +41,44 @@ public final class Probe extends Instrumentation {
         }
         return hex(digest.digest());
     }
+    static JSONObject inventory(CameraManager m) throws Exception {
+        JSONArray routes=new JSONArray();
+        for(String parent:m.getCameraIdList()){
+            CameraCharacteristics logical;
+            try{logical=m.getCameraCharacteristics(parent);}catch(Exception unread){routes.put(new JSONObject().put("parent",parent).put("readable",false));continue;}
+            ArrayList<String> sources=new ArrayList<>();sources.add(null);sources.addAll(logical.getPhysicalCameraIds());
+            for(String child:sources){
+                JSONObject e=new JSONObject().put("parent",parent).put("child",child==null?JSONObject.NULL:child);routes.put(e);
+                try{
+                    CameraCharacteristics c=child==null?logical:m.getCameraCharacteristics(child);
+                    StreamConfigurationMap map=c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                    e.put("readable",true).put("facing",c.get(CameraCharacteristics.LENS_FACING));
+                    JSONArray focal=new JSONArray();float[] f=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    if(f!=null)for(float mm:f)if(Float.isFinite(mm)&&mm>0)focal.put(mm);
+                    e.put("actualFocalMm",focal);android.util.SizeF diag=c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                    if(diag!=null)e.put("sensorDiagonalMm",Math.hypot(diag.getWidth(),diag.getHeight()));
+                    if(map!=null)for(int fmt:new int[]{ImageFormat.RAW_SENSOR,ImageFormat.JPEG}){
+                        JSONArray dims=new JSONArray();for(Size z:sizes(map,fmt))dims.put(z.toString());
+                        e.put(fmt==ImageFormat.RAW_SENSOR?"ordinaryRawCandidateSizes":"jpegCandidateSizes",dims);
+                    }
+                }catch(Exception ex){e.put("readable",false);}
+            }
+        }
+        return new JSONObject().put("advertisedOnlyNotBound",true).put("routes",routes);
+    }
+    static void writeJpeg(Image image,File target, JSONObject report)throws Exception{
+        check(image.getFormat()==ImageFormat.JPEG && image.getPlanes().length==1,"not JPEG");
+        ByteBuffer data=image.getPlanes()[0].getBuffer().duplicate();check(data.remaining()>=4,"empty JPEG");
+        int off=data.position();check((data.get(off)&255)==255 && (data.get(off+1)&255)==216,"invalid JPEG header");
+        try(FileOutputStream f=new FileOutputStream(target)){
+            byte[] block=new byte[32768];while(data.hasRemaining()){int n=Math.min(block.length,data.remaining());data.get(block,0,n);f.write(block,0,n);}f.getFD().sync();}
+        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
+        BitmapFactory.decodeFile(target.getPath(),bounds);
+        check(bounds.outWidth==image.getWidth() && bounds.outHeight==image.getHeight(),"encoded JPEG dimensions mismatch");
+        BitmapFactory.Options small=new BitmapFactory.Options();small.inSampleSize=4;
+        Bitmap b=BitmapFactory.decodeFile(target.getPath(),small);check(b!=null,"JPEG decode failed");
+        try{report.put("jpegDecodeWidth",b.getWidth()).put("jpegDecodeHeight",b.getHeight());}finally{b.recycle();}
+    }
     @Override public void onStart(){
         Bundle ret=new Bundle(); Viewfinder screen=null; ImageReader reader=null;Image captured=null;
         CameraDevice camera=null;CameraCaptureSession session=null;
@@ -49,15 +88,21 @@ public final class Probe extends Instrumentation {
         File out=null; int code=Activity.RESULT_CANCELED;
         try {
             Context ctx=getTargetContext();CameraManager m=ctx.getSystemService(CameraManager.class);String[] ids=m.getCameraIdList();
+            if("true".equals(args.getString("inventory"))){
+                ret.putString("stream","CAMERA2_PUBLIC_INVENTORY "+inventory(m));code=Activity.RESULT_OK;return;
+            }
+            String requestedFormat=args.getString("format","raw");
+            check(requestedFormat.equals("raw")||requestedFormat.equals("jpeg"),"unknown requested format");
+            boolean jpeg=requestedFormat.equals("jpeg");int format=jpeg?ImageFormat.JPEG:ImageFormat.RAW_SENSOR;
             String id=args.getString("camera"),child=args.getString("physical");
             if(id==null)for(String a:ids){CameraCharacteristics c=m.getCameraCharacteristics(a); StreamConfigurationMap map=c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-                if(Objects.equals(c.get(CameraCharacteristics.LENS_FACING),CameraCharacteristics.LENS_FACING_BACK)&&map!=null&&sizes(map,ImageFormat.RAW_SENSOR).length>0){id=a;break;}}
-            check(id!=null&&Arrays.asList(ids).contains(id),"no public parent supporting RAW");
+                if(Objects.equals(c.get(CameraCharacteristics.LENS_FACING),CameraCharacteristics.LENS_FACING_BACK)&&map!=null&&sizes(map,format).length>0){id=a;break;}}
+            check(id!=null&&Arrays.asList(ids).contains(id),"no public parent for requested format");
             final String parent=id;CameraCharacteristics logical=m.getCameraCharacteristics(parent);
             if(child!=null)check(logical.getPhysicalCameraIds().contains(child),"requested child is not advertised by parent");
             CameraCharacteristics source=child==null?logical:m.getCameraCharacteristics(child);
             StreamConfigurationMap map=source.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);check(map!=null,"no stream map");
-            Size raw=pick(sizes(map,ImageFormat.RAW_SENSOR),20000000); // diagnostic budget, not sensor limit
+            Size raw=pick(sizes(map,format),20000000); // diagnostic budget, not sensor limit
             Size win=pick(map.getOutputSizes(SurfaceHolder.class),1280*720);
             screen=(Viewfinder)startActivitySync(new Intent(ctx,Viewfinder.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("w",win.getWidth()).putExtra("h",win.getHeight()));Surface surface=waitFor(screen.surfaceReady);
@@ -68,7 +113,7 @@ public final class Probe extends Instrumentation {
                 public void onError(CameraDevice c,int e){c.close();opened.completeExceptionally(new IOException("camera error "+e));}
             });
             camera=waitFor(opened);
-            reader=ImageReader.newInstance(raw.getWidth(),raw.getHeight(),ImageFormat.RAW_SENSOR,2);
+            reader=ImageReader.newInstance(raw.getWidth(),raw.getHeight(),format,2);
             CompletableFuture<Image> image=new CompletableFuture<>();
             reader.setOnImageAvailableListener(r->{try{Image i=r.acquireNextImage();if(i!=null&&(closed.get()||!image.complete(i)))i.close();}
                 catch(RuntimeException ex){image.completeExceptionally(ex);}},handler);
@@ -98,11 +143,16 @@ public final class Probe extends Instrumentation {
                 .put("activeStillLogicalOnly",r.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID))
                 .put("calibrationCamera",calibration.getCameraId()).put("sameFrame",true)
                 .put("actualFocalMm",calibration.get(CaptureResult.LENS_FOCAL_LENGTH));
+            rec.put("requestedFormat",requestedFormat).put("width",captured.getWidth()).put("height",captured.getHeight());
+            if(jpeg){
+                out=new File(ctx.getCacheDir(),"native-optic-evidence.jpg");writeJpeg(captured,out,rec);
+            }else{
             rec.put("sensorPlaneLE",planeDigest(captured,rec));
             out=new File(ctx.getCacheDir(),"native-optic-evidence.dng");
             try(DngCreator creator=new DngCreator(source,calibration);FileOutputStream stream=new FileOutputStream(out)){
                 creator.writeImage(stream,captured);stream.getFD().sync();}
             check(out.length()>raw.getWidth()*raw.getHeight(),"incomplete DNG");
+            }
             try(FileOutputStream s=new FileOutputStream(new File(ctx.getCacheDir(),"native-optic-evidence.json"))){s.write(rec.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             ret.putString("stream","CAMERA2_NATIVE_SHUTTER_WRITTEN "+rec);code=Activity.RESULT_OK;
         }catch(Throwable ex){if(out!=null)out.delete();ret.putString("stream","NATIVE_OPTIC_REFUSED "+ex);}

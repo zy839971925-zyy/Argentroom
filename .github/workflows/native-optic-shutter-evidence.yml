@@ -44,9 +44,16 @@ jobs:
           adb -s emulator-5554 install -t "$RUNNER_TEMP/optic-build/probe.apk"
           pkg=com.argentroom.tools.opticprobe
           adb -s emulator-5554 shell pm grant "$pkg" android.permission.CAMERA
+          timeout 30 adb -s emulator-5554 shell am instrument -w -e inventory true "$pkg/.Probe" | tee "$RUNNER_TEMP/native-inventory.txt"
+          grep -q 'CAMERA2_PUBLIC_INVENTORY' "$RUNNER_TEMP/native-inventory.txt"
           set +e
           timeout 75 adb -s emulator-5554 shell am instrument -w "$pkg/.Probe" | tee "$RUNNER_TEMP/native-proof.txt"
           set -e
           grep -q 'CAMERA2_NATIVE_SHUTTER_WRITTEN' "$RUNNER_TEMP/native-proof.txt"
           for ext in dng json; do adb -s emulator-5554 exec-out run-as "$pkg" cat "cache/native-optic-evidence.$ext" > "$RUNNER_TEMP/native.$ext"; done
           "$RUNNER_TEMP/optic-py/bin/python" tools/native-optic-probe/verify.py "$RUNNER_TEMP/native.dng" "$RUNNER_TEMP/native.json"
+          # A second, explicitly JPEG transaction, not an automatic substitute for a failed RAW.
+          timeout 75 adb -s emulator-5554 shell am instrument -w -e format jpeg "$pkg/.Probe" | tee "$RUNNER_TEMP/native-jpeg.txt"
+          grep -q 'CAMERA2_NATIVE_SHUTTER_WRITTEN' "$RUNNER_TEMP/native-jpeg.txt"
+          adb -s emulator-5554 exec-out run-as "$pkg" cat cache/native-optic-evidence.json > "$RUNNER_TEMP/native-jpeg.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["requestedFormat"]=="jpeg" and r["sameFrame"] and r["jpegDecodeWidth"]>0 and "sensorPlaneLE" not in r' "$RUNNER_TEMP/native-jpeg.json"
