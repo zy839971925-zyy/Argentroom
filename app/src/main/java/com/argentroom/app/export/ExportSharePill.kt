@@ -220,7 +220,7 @@ internal fun ExportSharePill(
     ) {
         TextTooltip(stringResource(R.string.editor_tooltip_export_gallery)) {
             Button(
-                onClick = onExport,
+                onClick = { if (!exporting) onExport() },
                 enabled = !exporting,
                 shapes = ButtonDefaults.shapes(
                     shape = connectedShape(0, 2),
@@ -292,7 +292,7 @@ internal fun ExportSharePill(
         }
         TextTooltip(shareLabel) {
             FilledTonalButton(
-                onClick = onShare,
+                onClick = { if (!exporting) onShare() },
                 enabled = !exporting,
                 shapes = ButtonDefaults.shapes(
                     shape = connectedShape(1, 2),

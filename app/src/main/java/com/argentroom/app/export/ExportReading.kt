@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -21,7 +22,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import com.argentroom.app.silverphase.SpMotion
 import java.text.NumberFormat
 import kotlin.math.ceil
@@ -61,7 +61,7 @@ internal fun ExportReading(
             val bounds = layout.getBoundingBox(charIndex)
             val left = floor(bounds.left).toInt()
             val width = with(density) { (ceil(bounds.right).toInt() - left).coerceAtLeast(1).toDp() }
-            val slot = Modifier.align(Alignment.TopLeft).absoluteOffset { IntOffset(left, 0) }.width(width)
+            val slot = Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { IntOffset(left, 0) }.width(width)
             if (reduce) {
                 Text(actual[place].toString(), modifier = slot, style = style,
                     color = color, softWrap = false, textAlign = TextAlign.Center)

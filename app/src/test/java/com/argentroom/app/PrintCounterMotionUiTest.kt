@@ -83,6 +83,7 @@ class PrintCounterMotionUiTest {
         compose.onNodeWithText("86%").assertExists()
     }
     @Test fun rtlPercentIsOneAccessibleReadingAndKeepsItsBoundsAtLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
         val nf=NumberFormat.getPercentInstance(Locale.forLanguageTag("ar-EG"))
         var v by mutableStateOf(9)
         compose.setContent {
