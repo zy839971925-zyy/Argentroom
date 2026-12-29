@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="photo_drop_ready">Release to open this photo</string>
+    <string name="photo_drop_busy">Cannot open a photo during this operation</string>
+</resources>
