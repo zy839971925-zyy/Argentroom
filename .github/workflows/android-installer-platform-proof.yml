@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Isolated API35 transport proof. No release workflow, signing credentials,
+# software updates or third-party production installer automation.
+name: APK installer cross-UID platform proof
+on:
+  push:
+    branches: ['research/android-installer-platform-proof']
+permissions:
+  contents: read
+jobs:
+  transport:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/android-installer-platform-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Prepare real API35 virtual device
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          printf 'no\n' | avdmanager create avd --force --name installer-proof --package 'system-images;android-35;google_apis;x86_64' --device 'pixel_6'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Acquire and independently verify official transport fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/official-v2.0.1.apk"
+          sha="$(gh api repos/zy839971925-zyy/Argentroom/releases/tags/v2.0.1 --jq '.assets[] | select(.name=="Argentroom-v2.0.1.apk") | .digest')"
+          test "${sha#sha256:}" != "$sha"
+          [[ "${sha#sha256:}" =~ ^[0-9a-f]{64}$ ]]
+          curl -fL --retry 2 -o "$file" 'https://github.com/zy839971925-zyy/Argentroom/releases/download/v2.0.1/Argentroom-v2.0.1.apk'
+          printf '%s  %s\n' "${sha#sha256:}" "$file" | sha256sum -c -
+          mkdir -p avd-proof
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$file" | tee avd-proof/fixture-certificate.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 9e872928865be610c16c5eae357ef37d167074bb368882df122ebb6c487592e4' avd-proof/fixture-certificate.txt
+          # Use the signed APK as opaque bytes only. Never install an ARM64 release
+          # onto our x86 emulator, nor modify UpdateDistribution / UpdateVerifier.
+      - name: Compile actual app handoff with disposable overlay; build separate read-only receiver
+        run: |
+          set -euo pipefail
+          base=tools/research/installer-avd
+          mkdir -p app/src/debug/assets app/src/debug/java/com/argentroom/app/update
+          cp "$RUNNER_TEMP/official-v2.0.1.apk" app/src/debug/assets/test-only-official.apk
+          cp "$base/InstallerHandoffProbeActivity.kt" app/src/debug/java/com/argentroom/app/update/
+          cp app/src/githubRelease/AndroidManifest.xml app/src/debug/AndroidManifest.xml
+          sed -i '/<application>/a\        <activity android:name=".update.InstallerHandoffProbeActivity" android:exported="true"/>' app/src/debug/AndroidManifest.xml
+          ./gradlew :app:assembleDebug -Pspk.abis=x86_64 --stacktrace
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          jar="$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p "$RUNNER_TEMP/reader-classes" "$RUNNER_TEMP/reader-dex"
+          "$bt/aapt2" link --manifest "$base/handler/AndroidManifest.xml" -I "$jar" -o "$RUNNER_TEMP/reader-unsigned.apk"
+          javac -source 8 -target 8 -classpath "$jar" -d "$RUNNER_TEMP/reader-classes" "$base/handler/ReadOnlyActivity.java"
+          "$bt/d8" --lib "$jar" --min-api 30 --output "$RUNNER_TEMP/reader-dex" $(find "$RUNNER_TEMP/reader-classes" -name '*.class')
+          (cd "$RUNNER_TEMP/reader-dex"; zip -X "$RUNNER_TEMP/reader-unsigned.apk" classes.dex)
+          "$bt/zipalign" -f 4 "$RUNNER_TEMP/reader-unsigned.apk" "$RUNNER_TEMP/reader-aligned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/reader-test.jks" -storepass test-only -keypass test-only -keyalg RSA -keysize 2048 -alias reader -dname 'CN=Disposable Android Probe' -validity 2
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/reader-test.jks" --ks-pass pass:test-only --out "$RUNNER_TEMP/reader-test.apk" "$RUNNER_TEMP/reader-aligned.apk"
+      - name: Exercise OS chooser and read-only content grant on actual Android
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/emulator/emulator" -avd installer-proof -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -cores 4 -memory 4096 >avd-proof/emulator.log 2>&1 &
+          pid=$!
+          trap 'adb -s emulator-5554 emu kill || true; wait "$pid" || true' EXIT
+          timeout 180 adb -s emulator-5554 wait-for-device
+          for _ in $(seq 1 150); do
+            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 35
+          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          sleep 7
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0
+          adb -s emulator-5554 shell settings put global window_animation_scale 0
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0
+          adb -s emulator-5554 install -t app/build/outputs/apk/debug/app-debug.apk
+          adb -s emulator-5554 install -t "$RUNNER_TEMP/reader-test.apk"
+          python3 tools/research/installer-avd/run.py --fixture "$RUNNER_TEMP/official-v2.0.1.apk" --out avd-proof
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: apk-platform-proof-${{ github.sha }}
+          path: avd-proof/
+          if-no-files-found: warn
+          retention-days: 7
