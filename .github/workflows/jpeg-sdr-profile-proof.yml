@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Real SDR JPEG profile ingress evidence
+on:
+  push:
+    branches: ['research/android-jpeg-sdr-ingress']
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/android-jpeg-sdr-ingress'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Pinned Android tools and source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdkmanager --install "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - name: Restore checksum-pinned Android15 Robolectric runtime
+        id: robolectric-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify the test runtime and prefetch only when absent
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          base=android-all-instrumented-$version
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          module="org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dir"; cd "$dir"
+          # SHA-512 values from the official Maven Central artifacts. Re-check
+          # even on cache hit; retry transient HTTP responses with finite backoff.
+          for spec in             jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c             pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659
+          do
+            ext=${spec%%:*}; hash=${spec#*:}; file="$base.$ext"
+            if [[ ! -f "$file" ]]; then
+              for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2
+              do
+                rm -f "$file.pending"
+                if curl --fail --location --silent --show-error --connect-timeout 20 --retry 1 --retry-delay 5 --retry-max-time 45 --max-time 240 --output "$file.pending" "$root/$module/$file" &&
+                  printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -
+                then
+                  mv "$file.pending" "$file"; break
+                fi
+              done
+              [[ -f "$file" ]]
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+
+      - name: Retain only verified Android15 test runtime
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Restore pinned Android 9 and 10 test runtimes
+        id: old-sdk-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric/android-all-instrumented/9-robolectric-4913185-2-i7/
+            ~/.m2/repository/org/robolectric/android-all-instrumented/10-robolectric-5803371-i7/
+          key: argent-sdr-api28-29-locked-24687b9-d8907eec
+      - name: Verify every legacy runtime byte from official Maven checksum
+        run: |
+          set -euo pipefail
+          while read -r version jarSha pomSha; do
+            module="org/robolectric/android-all-instrumented/$version"
+            dir="$HOME/.m2/repository/$module"
+            mkdir -p "$dir"
+            for ext in jar pom; do
+              hash="$jarSha"; test "$ext" != pom || hash="$pomSha"
+              file="android-all-instrumented-$version.$ext"
+              if [[ ! -f "$dir/$file" ]]; then
+                for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+                  if curl -fsSL --retry 2 --retry-max-time 80 --max-time 250 -o "$dir/$file.pending" "$root/$module/$file" &&
+                    printf '%s  %s\n' "$hash" "$dir/$file.pending" | sha512sum -c -; then
+                    mv "$dir/$file.pending" "$dir/$file"; break
+                  fi
+                done
+              fi
+              printf '%s  %s\n' "$hash" "$dir/$file" | sha512sum -c -
+              printf '%s\n' "$hash" > "$dir/$file.sha512"
+            done
+          done <<'PINNED'
+          9-robolectric-4913185-2-i7 24687b9ea919eb20f5e27e47274f2aa711e98eb332d4769d34044a3b4952a71393831d0a3f61ba726dc8fe220673a76138c11a0716f304999e5b029146fe88eb 0c0048dd6cb9dc1fc81038ae9ef77383c842941e17ca5e961d0f9d3f0dda91c2ce31ca8ca11634e613927dbcc75259e39ed5e39ad5406a0ed4316576e0dc7a77
+          10-robolectric-5803371-i7 d8907eec0646ae1b71ec306cc61449c76c61a7a08eaca44eb4aa30937cfcf5dcaf7d0938cbea76b3bd85a83646b012ff499faa11cea45e32df7aff62e791951f fbb699a6687ff884eb29a200529d237cfa2e7bfabf80f75699d396fccb4017dc2555739b829d2925d5a5b8ea4b0a6a041ab95406ba3e6b39f01c905edc7b7c8d
+          PINNED
+      - name: Retain only checked legacy SDK runtime
+        if: steps.old-sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric/android-all-instrumented/9-robolectric-4913185-2-i7/
+            ~/.m2/repository/org/robolectric/android-all-instrumented/10-robolectric-5803371-i7/
+          key: argent-sdr-api28-29-locked-24687b9-d8907eec
+      - name: Generate independent ICC oracle from public documented source photos
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/argent-sdr-source"; mkdir -p "$root"
+          base=https://storage.googleapis.com/hdrplusdata/20171106_subset/results_20171023
+          for id in 0127_20161018_111029_303 0382_20150924_093447_259 0030_20151214_101221_477; do
+            curl -fSL --retry 2 --connect-timeout 20 --max-time 120 "$base/$id/final.jpg" -o "$root/$id.jpg"
+          done
+          python -m pip install --disable-pip-version-check --only-binary=:all: pillow==11.3.0 numpy==2.2.6
+          python tools/research/jpeg_sdr_profile_fixtures.py "$root" "$RUNNER_TEMP/argent-sdr-fixtures"
+          hdr="$RUNNER_TEMP/argent-hdr-fixtures"; mkdir -p "$hdr"
+          base=https://raw.githubusercontent.com/MishaalRahmanGH/Ultra_HDR_Samples/de109721ca479b2b0f31cc709e70b614531b413f/Originals
+          for id in 01 05; do curl -fSL --retry 2 --max-time 120 "$base/Ultra_HDR_Samples_Originals_$id.jpg" -o "$hdr/ultrahdr-$id.jpg"; done
+          printf '%s  %s\n' b52c5f4b9f7c8e831ebe78c3338d6ed1b9a4d3aa4b6c30be7a1851294e094403 "$hdr/ultrahdr-01.jpg" | sha256sum -c -
+          printf '%s  %s\n' 9db9e5476c9075dfcdb2ba88843c3f81ceba1b515db2ad7cef415828026ba852 "$hdr/ultrahdr-05.jpg" | sha256sum -c -
+      - name: Build actual optical CPU JNI, no new package dependency
+        run: |
+          python tools/research/build_jpeg_source_host_jni.py --out "$RUNNER_TEMP/jpeg-sdr-host" --jdk-include "$JAVA_HOME/include" --jobs 2
+      - name: Run normal source decode, colour and legacy fallback tests
+        run: |
+          set -euo pipefail
+          export ARGENTROOM_JPEG_SDR_PROOF="$RUNNER_TEMP/argent-sdr-fixtures"
+          export ARGENTROOM_JPEG_HOST_ENGINE_ASSETS="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
+          export ARGENTROOM_JPEG_HDR_FIXTURES="$RUNNER_TEMP/argent-hdr-fixtures"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/jpeg-sdr-host${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ./gradlew :app:testDebugUnitTest -Pspk.abis=arm64-v8a \
+            --tests '*JpegSdrProfileProofTest' \
+            --tests '*BitmapInputProfileTest' \
+            --tests '*BitmapOrientationIngressTest' \
+            --tests '*JpegHdrInputEvidenceTest' \
+            --tests '*JpegSourceContractTest.actualLegacyGainPlaneSceneInputDoesNotDependOnDisplayCapacityMetadata' --stacktrace
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: jpeg-sdr-profile-xml
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-*JpegSdrProfileProofTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*BitmapInputProfileTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*BitmapOrientationIngressTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*JpegHdrInputEvidenceTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*JpegSourceContractTest.xml
+          retention-days: 7

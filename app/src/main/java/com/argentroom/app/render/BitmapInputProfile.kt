@@ -13,10 +13,11 @@ import kotlin.math.abs
  * silently discard part of a Display P3 or Adobe RGB negative's colour range.
  * This is a change of coordinates, never a correction of a film's hue.
  *
- * Keep framework ColorSpace references off the pre-26 path. Our private NDK
- * reader additionally requires API 30+ for the bitmap flags.
+ * Keep framework ColorSpace references off the pre-26 path. Only the
+ * private NDK reader requires API 30+ for bitmap flags; the framework
+ * matrix/TRC math and colour-managed software strips do not.
  */
-@RequiresApi(30)
+@RequiresApi(26)
 internal object BitmapInputProfile {
     /**
      * The source is an opaque SDR 8-bit bitmap. No HDR EOTFs, extended ranges,
@@ -98,4 +99,65 @@ internal inline fun tryOpaqueWideBands(
     if (src.isRecycled) return false
     val terms = BitmapInputProfile.table(src.colorSpace) ?: return false
     return tryOpaqueRows(src, bandRows, isCancelled) { y, rows -> convert(y, rows, terms) }
+}
+
+
+/**
+ * Bounded read-only wide SDR fallback. Each strip is copied at 1:1 into
+ * a like-tagged bitmap by EncodedBitmapRows, then copied as raw bytes to
+ * a plain strip. No full-frame pixel array or shared source retagging;
+ * all RGB samples use the same Float products/add order as the former
+ * getColor-per-pixel fallback and native reader.
+ *
+ * The caller may restart at row zero on any refusal. Never use this
+ * shortcut with a gain map, nonopaque or unfamiliar input profile.
+ */
+@RequiresApi(26)
+internal fun convertOpaqueWideSdrBands(
+    src: Bitmap, target: java.nio.FloatBuffer, terms: FloatArray,
+    isCancelled: () -> Boolean,
+): Boolean {
+    if (src.isRecycled || src.hasAlpha() ||src.config != Bitmap.Config.ARGB_8888 ||
+        (android.os.Build.VERSION.SDK_INT >= 34 && src.hasGainmap()) ||
+        terms.size != 3*256*3) return false
+    val w = src.width
+    val h = src.height
+    if (w <= 0 || h <= 0 || w.toLong()*h*3 > target.remaining()) return false
+    return try {
+        val rowCount = encodedBandRows(w,h)
+        val encoded = IntArray(w*rowCount)
+        val linear = FloatArray(w*rowCount*3)
+        val out = target.duplicate()
+        withEncodedBitmapRows(src) { rows ->
+            var y = 0
+            while (y < h) {
+                if (isCancelled()) throw java.util.concurrent.CancellationException("profile band conversion cancelled")
+                val n = minOf(rowCount,h-y)
+                rows.readBand(y,encoded,n)
+                var i = 0
+                for (k in 0 until w*n) {
+                    val argb = encoded[k]
+                    check(argb ushr 24 == 255) { "opaque profile strip returned transparent samples" }
+                    val r = (argb ushr 16) and 255
+                    val g = (argb ushr 8) and 255
+                    val b = argb and 255
+                    for (c in 0..2) linear[i++] = terms[3*r+c] + terms[3*(256+g)+c] + terms[3*(512+b)+c]
+                }
+                out.put(linear,0,w*n*3)
+                y += n
+            }
+        }
+        if (isCancelled()) throw java.util.concurrent.CancellationException("profile band conversion cancelled")
+        true
+    } catch (cancelled: java.util.concurrent.CancellationException) {
+        throw cancelled
+    } catch (_: IllegalArgumentException) {
+        false
+    } catch (_: IllegalStateException) {
+        false
+    } catch (_: LinkageError) {
+        false
+    } catch (_: OutOfMemoryError) {
+        false
+    }
 }
