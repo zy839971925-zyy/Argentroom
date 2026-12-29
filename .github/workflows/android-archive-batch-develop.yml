@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Scoped UI and source-meter regressions, no shipping APK or signing material.
+name: Retained originals batch development evidence
+on:
+  push:
+    branches: ['product/android-archive-batch-develop']
+permissions:
+  contents: read
+jobs:
+  affected:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/product/android-archive-batch-develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+      - name: Install pinned Android tools
+        run: sdkmanager --install "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Restore checksum-pinned Android15 Robolectric runtime
+        id: robolectric-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify the test runtime and prefetch only when absent
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          base=android-all-instrumented-$version
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          url="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dir"; cd "$dir"
+          # SHA-512 values from the official Maven Central artifacts. Re-check
+          # even on cache hit; retry transient HTTP responses with finite backoff.
+          for spec in             jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c             pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659
+          do
+            ext=${spec%%:*}; hash=${spec#*:}; file="$base.$ext"
+            if [[ ! -f "$file" ]]; then
+              curl --fail --location --silent --show-error --retry 3 --retry-delay 15 --retry-max-time 180 --max-time 240 --output "$file.pending" "$url/$file"
+              printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -
+              mv "$file.pending" "$file"
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+
+      - name: Pin actual camera JPEG fixture bytes and build production host optical JNI
+        run: |
+          set -euo pipefail
+          export ARGENTROOM_JPEG_SOURCE_CONTRACT="$RUNNER_TEMP/argentroom-archive-jpeg"
+          mkdir -p "$ARGENTROOM_JPEG_SOURCE_CONTRACT"
+          proof="$GITHUB_WORKSPACE/app/build/reports/archive-develop"
+          mkdir -p "$proof"
+          base=https://storage.googleapis.com/hdrplusdata/20171106_subset/results_20171023
+          curl -fSL --retry 2 --retry-max-time 90 --max-time 60 "$base/0006_20160727_200154_366/final.jpg" -o "$ARGENTROOM_JPEG_SOURCE_CONTRACT/indoor-0006.jpg"
+          curl -fSL --retry 2 --retry-max-time 90 --max-time 60 "$base/0043_20160825_193900_964/final.jpg" -o "$ARGENTROOM_JPEG_SOURCE_CONTRACT/scene-0043.jpg"
+          printf '%s  %s\n' b115870ca7b9b9607c1b5266fea4e3f29e3cceefb9ed6833cd48bfa2ddee8137 "$ARGENTROOM_JPEG_SOURCE_CONTRACT/indoor-0006.jpg" | sha256sum -c -
+          printf '%s  %s\n' 2b5a500bcd7d37ec9d20e748eb9f824116d77d6e9ae79c2c17eae3dacf689c0a "$ARGENTROOM_JPEG_SOURCE_CONTRACT/scene-0043.jpg" | sha256sum -c -
+          host="$RUNNER_TEMP/spektra-file-host"
+          python tools/research/build_jpeg_source_host_jni.py --out "$host" --jdk-include "$JAVA_HOME/include" --jobs 2 | tee "$proof/host-jni-build.log"
+          export ARGENTROOM_JPEG_HOST_ENGINE_ASSETS="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
+          export ARGENTROOM_ARCHIVE_DEVELOP_PROOFS=1
+          export LD_LIBRARY_PATH="$host${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
+            --tests '*CameraArchiveDevelopTest' --tests '*CameraArchiveDevelopUiTest' \
+            --tests '*ActualArchiveDevelopmentTest' \
+            --tests '*CameraProjectBatchBackupUiTest.actualSelectionPickerCancelThenProgressAndVerifiedBatchResultAtLargeText'
+      - name: Preserve actual UI and archive test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: archive-develop-proof-${{ github.sha }}
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/archive-develop/
+          if-no-files-found: warn
+          retention-days: 7

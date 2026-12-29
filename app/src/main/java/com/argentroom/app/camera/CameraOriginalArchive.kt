@@ -3,6 +3,16 @@ package com.argentroom.app.camera
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import com.argentroom.engine.ColorSpace
+import com.argentroom.app.export.*
+import com.argentroom.app.look.FrameSpec
+import com.argentroom.app.settings.AppSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -179,6 +189,18 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
     var pendingCopy by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingProject by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingBatch by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    // A true selection snapshot, including file identity. Never restore a
+    // dismissed confirmation by guessing visible files after process death.
+    var pendingDevelop by remember { mutableStateOf<List<CameraOriginalEntry>?>(null) }
+    var developOptions by remember { mutableStateOf(
+        AppSettings.from(app).let { settings ->
+            ExportOptions(settings.exportFormat.takeIf(::archiveDevelopSupports) ?: ExportFormat.JPEG,
+                settings.exportQuality, ExportSize.FULL, 2048, "").withFrame(FrameSpec.NONE)
+        }) }
+    var keepDevelopGps by remember { mutableStateOf(AppSettings.from(app).exportKeepGps) }
+    val development by BatchExportTracker.state.collectAsStateWithLifecycle()
+    val archiveDevelopProgress = development?.takeIf { it.archiveRows != null }
+    var awaitingDevelopPermission by remember { mutableStateOf(false) }
     var pendingRestoreSelection by rememberSaveable { mutableStateOf(false) }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -194,10 +216,33 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
     var showDetails by rememberSaveable { mutableStateOf(initialBrowse?.showDetails==true) }
     var copying by remember { mutableStateOf(false) }
     var projectBusy by remember { mutableStateOf(false) }
-    val busy=copying||projectBusy||batchRunning!=null||batchRestoring!=null
-    val awaiting=pendingCopy!=null||pendingProject!=null||pendingBatch!=null||pendingRestoreSelection
+    val busy=copying||projectBusy||batchRunning!=null||batchRestoring!=null||archiveDevelopProgress?.finished==false
+    val awaiting=pendingCopy!=null||pendingProject!=null||pendingBatch!=null||pendingRestoreSelection||awaitingDevelopPermission
     var status by remember { mutableStateOf<Int?>(null) }
     var lastRestored by rememberSaveable { mutableStateOf<String?>(null) }
+    fun startDevelopment() {
+        val snapshot = pendingDevelop ?: return
+        val id = runCatching { startCameraArchiveDevelopment(app, snapshot, developOptions, keepDevelopGps) }
+            .onFailure { Diag.w("archive development could not start: ${it.javaClass.simpleName}") }.getOrNull()
+        if (id == null) status = R.string.archive_develop_start_failed
+        else {
+            pendingDevelop = null
+            selecting = false; selected = arrayListOf(); status = null
+        }
+    }
+    val developmentPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        awaitingDevelopPermission = false
+        if (granted) startDevelopment() else status=R.string.archive_develop_permission
+    }
+    fun confirmDevelopment() {
+        if (awaitingDevelopPermission || pendingDevelop == null) return
+        if (Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(app,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            awaitingDevelopPermission = true
+            runCatching { developmentPermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) }
+                .onFailure { awaitingDevelopPermission = false; status=R.string.archive_develop_permission }
+        } else startDevelopment()
+    }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { target ->
         val source = pendingCopy?.let(Uri::parse)
         pendingCopy = null
@@ -305,7 +350,9 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
         return
     }
     Dialog(onDismissRequest = {
-        if(!busy&&!awaiting){
+        if (pendingDevelop != null && !awaiting) pendingDevelop = null
+        else if (archiveDevelopProgress != null) onClose()
+        else if(!busy&&!awaiting){
             if(batchFinished!=null)CameraProjectBatchRuntime.acknowledge(batchFinished.id)
             else if(restoreFinished!=null)closeRestore(restoreFinished)
             else onClose()
@@ -316,6 +363,24 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                 .heightIn(max = 620.dp).clip(RoundedCornerShape(24.dp)).background(SpStyle.canvas).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (archiveDevelopProgress != null) {
+                CameraArchiveDevelopProgressPanel(archiveDevelopProgress, onBackground = onClose,
+                    onDone = { BatchExportTracker.acknowledge(archiveDevelopProgress); revision++ })
+                return@Column
+            }
+            val developing = pendingDevelop
+            if (developing != null) {
+                Text(stringResource(R.string.archive_develop_title), style=SpDesign.panelTitle, color=SpStyle.primary)
+                Box(Modifier.weight(1f,fill=false).fillMaxWidth()) {
+                    ExportSheet(developOptions, { developOptions=it }, ColorSpace.SRGB, {}, true, {},
+                        keepDevelopGps, { keepDevelopGps=it }, { pendingDevelop=null }, ::confirmDevelopment,
+                        photoCount=developing.size, inSheet=false, archiveOriginals=true,
+                        confirmUnavailableText=if(awaitingDevelopPermission) stringResource(R.string.archive_develop_permission) else null)
+                }
+                status?.let { Text(stringResource(it),style=SpDesign.label,color=SpStyle.primary) }
+                ArchiveAction(R.string.spcam_back,!awaiting,Modifier.fillMaxWidth().testTag("camera.archive.develop.back")){pendingDevelop=null;status=null}
+                return@Column
+            }
             if(batchRunning!=null){
                 CameraBatchProjectProgressPanel(batchRunning)
                 return@Column
@@ -486,6 +551,13 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                 }
             }
             if(selecting){
+                ArchiveTextAction(stringResource(R.string.archive_develop_selected,selected.size),
+                    !busy&&!awaiting&&selected.isNotEmpty()&&development?.finished!=false,
+                    Modifier.fillMaxWidth().testTag("camera.archive.develop"), selected=true){
+                    val snapshot=archiveDevelopSelection(shown,selectedSet)
+                    if(snapshot==null)status=R.string.archive_develop_selection_changed
+                    else { pendingDevelop=snapshot;status=null }
+                }
                 ArchiveTextAction(stringResource(R.string.camera_batch_backup_selected,selected.size),
                     !busy&&!awaiting&&selected.isNotEmpty(),Modifier.fillMaxWidth()){
                     // Preserve the visible archive order, not the tap order.
@@ -495,6 +567,52 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
             }
             ArchiveAction(R.string.spcam_back, !busy&&!awaiting, Modifier.fillMaxWidth(), onClick=onClose)
         }
+    }
+}
+
+@Composable
+private fun ColumnScope.CameraArchiveDevelopProgressPanel(
+    progress: BatchExportProgress, onBackground: () -> Unit, onDone: () -> Unit,
+) {
+    val rows = progress.archiveRows.orEmpty()
+    Text(stringResource(R.string.archive_develop_title),style=SpDesign.panelTitle,color=SpStyle.primary)
+    Text(stringResource(R.string.archive_develop_summary, progress.done, progress.failed, progress.total),
+        style=SpDesign.label,color=SpStyle.accent,
+        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+    LinearProgressIndicator(progress={rows.count { it.outcome != ArchiveDevelopOutcome.WAITING }.toFloat()/maxOf(1,rows.size)},
+        modifier=Modifier.fillMaxWidth())
+    if (!progress.finished) {
+        progress.current?.let { Text(it,style=SpDesign.help,color=SpStyle.primary) }
+        ExportStageSignal(runId=progress.runId,style=SpDesign.caption,color=SpStyle.secondaryText)
+    }
+    LazyColumn(Modifier.weight(1f,fill=false).fillMaxWidth().testTag("camera.archive.develop.results"),
+        verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        items(rows) { row ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SpStyle.well).padding(10.dp)) {
+                Text(row.name,style=SpDesign.caption,color=SpStyle.primary)
+                val label=when(row.outcome) {
+                    ArchiveDevelopOutcome.WAITING -> R.string.archive_develop_waiting
+                    ArchiveDevelopOutcome.PUBLISHED -> R.string.archive_develop_published
+                    ArchiveDevelopOutcome.MISSING_ORIGINAL -> R.string.archive_develop_missing
+                    ArchiveDevelopOutcome.CHANGED_ORIGINAL -> R.string.archive_develop_changed
+                    ArchiveDevelopOutcome.NO_RECIPE -> R.string.archive_develop_no_recipe
+                    ArchiveDevelopOutcome.MISSING_MATERIAL -> R.string.archive_develop_material
+                    ArchiveDevelopOutcome.FAILED -> R.string.archive_develop_failed
+                    ArchiveDevelopOutcome.NOT_RUN -> R.string.archive_develop_not_run
+                }
+                Text(stringResource(label),style=SpDesign.label,
+                    color=if(row.outcome==ArchiveDevelopOutcome.PUBLISHED)SpStyle.accent else SpStyle.secondaryText)
+            }
+        }
+    }
+    Text(stringResource(R.string.archive_develop_result_note),style=SpDesign.help,color=SpStyle.secondaryText)
+    if(progress.finished){
+        ArchiveAction(R.string.tool_done,true,Modifier.fillMaxWidth(),onClick=onDone)
+    }else{
+        ArchiveAction(R.string.library_export_stop,true,Modifier.fillMaxWidth()){
+            BatchExportTracker.cancel(progress)
+        }
+        ArchiveAction(R.string.archive_develop_background,true,Modifier.fillMaxWidth(),onClick=onBackground)
     }
 }
 

@@ -21,4 +21,23 @@
     <string name="camera_lens_unconfirmed">The requested physical lens is not verified. Try Auto or another lens. No photo was taken.</string>
     <string name="camera_raw_evidence_invalid">Cannot verify this shutter’s capture intent. No exposure was started.</string>
     <string name="camera_lens_raw_identity_unknown">RAW lens identity cannot be verified. Choose Auto or explicitly choose JPEG.</string>
+
+    <string name="archive_develop_title">Develop selected originals</string>
+    <string name="archive_develop_selected">Develop selected · %1$d</string>
+    <string name="archive_develop_contract">Each original uses its own last saved edit, including crop, exposure and film border. JPEG or PNG only; missing edits are skipped. Each successful render adds a new photo, never overwrites the old print.</string>
+    <string name="archive_develop_summary">%1$d published · %2$d failed · %3$d selected</string>
+    <string name="archive_develop_waiting">Queued / developing</string>
+    <string name="archive_develop_published">New photo saved</string>
+    <string name="archive_develop_missing">Original is missing</string>
+    <string name="archive_develop_changed">Original changed since selection</string>
+    <string name="archive_develop_no_recipe">No readable saved edit</string>
+    <string name="archive_develop_material">Saved film or paper is unavailable</string>
+    <string name="archive_develop_failed">Could not develop or save</string>
+    <string name="archive_develop_not_run">Stopped before completion</string>
+    <string name="archive_develop_start_failed">An export is already running, or this selection cannot be opened. Try again.</string>
+    <string name="archive_develop_permission">Gallery write permission is required to save the new photos.</string>
+    <string name="archive_develop_selection_changed">The archive selection changed. Select the originals again.</string>
+    <string name="archive_develop_result_note">Originals and their working recipes are unchanged. Results that were already saved remain in the gallery.</string>
+    <string name="archive_develop_background">Continue in background</string>
+    <string name="archive_develop_open_results">See results in Original Archive</string>
 </resources>

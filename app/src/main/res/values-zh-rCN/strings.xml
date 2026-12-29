@@ -21,4 +21,23 @@
     <string name="camera_lens_unconfirmed">无法确认所选物理镜头，请尝试系统自动或其他镜头。未拍摄照片。</string>
     <string name="camera_raw_evidence_invalid">无法核实本次快门的拍摄意图，未执行快门。</string>
     <string name="camera_lens_raw_identity_unknown">无法核实该 RAW 镜头身份，请切换自动或手动选择 JPEG。</string>
+
+    <string name="archive_develop_title">批量显影原片</string>
+    <string name="archive_develop_selected">显影所选原片 · %1$d</string>
+    <string name="archive_develop_contract">每张原片沿用自己的最近保存配方，包括裁切、曝光、片边。支持 JPEG 或 PNG；无保存配方的原片跳过。每次成功显影新增成片，不覆盖旧成片。</string>
+    <string name="archive_develop_summary">已入库 %1$d · 失败 %2$d · 所选 %3$d</string>
+    <string name="archive_develop_waiting">等待 / 显影中</string>
+    <string name="archive_develop_published">新成片已保存</string>
+    <string name="archive_develop_missing">原片已不存在</string>
+    <string name="archive_develop_changed">原片在选择后发生变更</string>
+    <string name="archive_develop_no_recipe">没有可读取的保存配方</string>
+    <string name="archive_develop_material">保存配方的胶片或相纸不可用</string>
+    <string name="archive_develop_failed">显影或保存失败</string>
+    <string name="archive_develop_not_run">停止，未完成此张</string>
+    <string name="archive_develop_start_failed">另一项导出正在运行，或当前选择无法读取；请重试。</string>
+    <string name="archive_develop_permission">保存新成片需要相册写入权限。</string>
+    <string name="archive_develop_selection_changed">原片选择已变化，请重新选择。</string>
+    <string name="archive_develop_result_note">原片和现有编辑配方不变，已保存的成片仍在相册中。</string>
+    <string name="archive_develop_background">后台继续</string>
+    <string name="archive_develop_open_results">在原片库查看结果</string>
 </resources>

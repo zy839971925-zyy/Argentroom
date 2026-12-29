@@ -143,6 +143,7 @@ fun ExportSheet(
     confirmUnavailableText: String? = null,
     confirmNoticeText: String? = null,
     onCancelConfirmation: (() -> Unit)? = null,
+    archiveOriginals: Boolean = false,
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var savingPreset by remember { mutableStateOf(false) }
@@ -254,10 +255,15 @@ fun ExportSheet(
             }
             // The first viewport owns the route and action. The remaining file
             // settings scroll together, including on narrow or large-text displays.
+            if (archiveOriginals) {
+                Text(stringResource(R.string.archive_develop_contract), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (manyPhotos) {
                 StudioButton(
                     onClick = onExport,
-                    enabled = !isSceneLinear && confirmUnavailableText == null,
+                    enabled = !isSceneLinear && confirmUnavailableText == null &&
+                        (!archiveOriginals || com.argentroom.app.camera.archiveDevelopSupports(options.format)),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId("ar_export_confirm"),
                 ) {
                     Icon(SpectraIcons.Export, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -360,7 +366,10 @@ fun ExportSheet(
             Dropdown(
                 label = stringResource(R.string.tool_export_format),
                 selected = options.format,
-                options = ExportFormat.entries.filter { !manyPhotos || it != ExportFormat.SCENE_LINEAR_TIFF },
+                options = ExportFormat.entries.filter {
+                    (!manyPhotos || it != ExportFormat.SCENE_LINEAR_TIFF) &&
+                        (!archiveOriginals || com.argentroom.app.camera.archiveDevelopSupports(it))
+                },
                 display = { resources.getString(it.labelRes()) },
                 onSelect = { onOptionsChange(options.copy(format = it)) },
                 anchorModifier = Modifier.spControlId("ar_export_format"),
@@ -452,8 +461,8 @@ fun ExportSheet(
             HorizontalDivider()
 
             // One control surface per photo. A batch has no editor rail of its own.
-            val batchCanFrame = manyPhotos && !options.format.isHighBitDepth() && !isSceneLinear
-            if (manyPhotos && !batchCanFrame) {
+            val batchCanFrame = manyPhotos && !archiveOriginals && !options.format.isHighBitDepth() && !isSceneLinear
+            if (manyPhotos && !archiveOriginals && !batchCanFrame) {
                 Text(
                     stringResource(R.string.tool_export_border_high_bit_note),
                     style = MaterialTheme.typography.bodySmall,

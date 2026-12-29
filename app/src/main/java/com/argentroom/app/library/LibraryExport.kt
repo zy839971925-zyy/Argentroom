@@ -320,7 +320,7 @@ internal fun LibraryExportProgress(modifier: Modifier = Modifier) {
 
 @Composable
 private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier) {
-    if (p.finished) {
+    if (p.finished && p.archiveRows == null) {
         LaunchedEffect(p) {
             delay(RESULT_SHOWN_MS)
             BatchExportTracker.acknowledge(p)
@@ -360,7 +360,10 @@ private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier) {
                         }
                     }
                 }
-                if (p.finished) {
+                if (p.finished && p.archiveRows != null) {
+                    Text(stringResource(R.string.archive_develop_open_results), modifier = Modifier.weight(.65f).padding(horizontal = 6.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (p.finished) {
                     TextButton(onClick = { BatchExportTracker.acknowledge(p) }) {
                         Text(stringResource(R.string.tool_done))
                     }

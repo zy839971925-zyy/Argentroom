@@ -26,7 +26,7 @@
 package com.argentroom.app.export
 
 import com.argentroom.app.*
-import com.argentroom.app.camera.SpCameraStorage
+import com.argentroom.app.camera.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
@@ -78,6 +78,8 @@ internal data class BatchExportSource(
     val onEncodedGeometry:((com.argentroom.app.camera.CaptureExtent)->Unit)?=null,
     /** Observe only the exact immutable camera parameters being rendered, not a second meter. */
     val onCaptureDevelopExposure:((com.argentroom.engine.CameraParams)->Unit)?=null,
+    // An immutable selection of a canonical retained camera original, never a public print.
+    val archiveOriginal: CameraOriginalEntry? = null,
 )
 
 /**
@@ -163,15 +165,17 @@ internal data class BatchExportProgress(
     val cancelled: Boolean = false,
     /** A half-frame pair export (HalfFramePair.kt): one picture made of two photos. */
     val pair: Boolean = false,
+    val archiveRows: List<ArchiveDevelopRow>? = null,
 ) {
     /** 1-based position of the photo being rendered now. */
     val position: Int get() = (done + failed + 1).coerceAtMost(total)
 }
 
 /** Bound only after admission: a rejected request must not replace another job's controls. */
-internal data class BatchExportStart(val total: Int, val first: String, val pair: Boolean = false) {
+internal data class BatchExportStart(val total: Int, val first: String, val pair: Boolean = false,
+    val archiveRows: List<ArchiveDevelopRow>? = null) {
     fun bind(runId: Long): BatchExportProgress =
-        BatchExportProgress(runId, total, 0, 0, first, finished = false, pair = pair)
+        BatchExportProgress(runId, total, 0, 0, first, finished = false, pair = pair, archiveRows = archiveRows)
 }
 
 /** Process-wide progress of the one batch that can run at a time. */
@@ -212,6 +216,8 @@ internal object BatchExportTracker {
             shown.copy(
                 current = null, finished = true, cancelled = cancelled,
                 failed = if (cancelled) shown.failed else shown.total - shown.done,
+                archiveRows = settleArchiveDevelopRows(shown.archiveRows,
+                    if (cancelled) ArchiveDevelopOutcome.NOT_RUN else ArchiveDevelopOutcome.FAILED),
             ),
         )
     }
@@ -286,10 +292,16 @@ internal suspend fun runBatchExport(
     var failed = 0
     var lastPublished: Uri? = null
     var finished = false
+    val archiveRows = progress.archiveRows?.toMutableList()
+    require(archiveRows == null || archiveRows.size == total)
+    fun markArchive(index: Int, outcome: ArchiveDevelopOutcome) {
+        archiveRows?.let { it[index] = it[index].copy(outcome = outcome) }
+    }
     try {
         for ((index, source) in sources.withIndex()) {
             currentCoroutineContext().ensureActive()
-            BatchExportTracker.publish(progress.copy(done = done, failed = failed, current = source.name))
+            BatchExportTracker.publish(progress.copy(done = done, failed = failed, current = source.name,
+                archiveRows = archiveRows?.toList()))
             ExportWorkRuntime.reportBatchPhoto(index, total)
             ExportWorkRuntime.reportStage(ExportStage.SETUP)
             // Set by the writer once the file is in the gallery, so a photo that was published
@@ -302,6 +314,7 @@ internal suspend fun runBatchExport(
                 ) { uri ->
                     committed = true
                     lastPublished = uri
+                    markArchive(index, ArchiveDevelopOutcome.PUBLISHED)
                     // A public provider commit already won. Bookkeeping failure
                     // cannot convert it into a second publication or a retry.
                     runCatching { source.onPublished(uri) }
@@ -315,7 +328,14 @@ internal suspend fun runBatchExport(
                 // but do not misreport a fully published batch as cancelled on its final frame.
                 if (index != sources.lastIndex) throw cancel
             } catch (failure: Throwable) {
-                if (committed) done++ else failed++
+                if (committed) done++ else {
+                    // Some lower-level IO/ledger APIs surface cancelled reads
+                    // as ordinary failures. The archive must not label them
+                    // as failed developments if cancellation already won.
+                    if (archiveRows != null) currentCoroutineContext().ensureActive()
+                    failed++
+                    markArchive(index, (failure as? ArchiveDevelopException)?.outcome ?: ArchiveDevelopOutcome.FAILED)
+                }
                 Diag.w("batch export: photo ${index + 1} of $total failed: ${failure.javaClass.simpleName}")
             } finally {
                 // Between photos, hand back the GPU buffers a full-resolution render holds, as
@@ -324,11 +344,13 @@ internal suspend fun runBatchExport(
             }
         }
         finished = true
-        BatchExportTracker.publish(progress.copy(done = done, failed = failed, current = null, finished = true))
+        BatchExportTracker.publish(progress.copy(done = done, failed = failed, current = null, finished = true,
+            archiveRows = archiveRows?.toList()))
     } finally {
         if (!finished) {
             BatchExportTracker.publish(
-                progress.copy(done = done, failed = failed, current = null, finished = true, cancelled = true),
+                progress.copy(done = done, failed = failed, current = null, finished = true, cancelled = true,
+                    archiveRows = settleArchiveDevelopRows(archiveRows, ArchiveDevelopOutcome.NOT_RUN)),
             )
         }
     }
@@ -376,6 +398,14 @@ private suspend fun exportBatchPhoto(
 ): Uri {
     val app = context.applicationContext
     val io = ProcessDispatchers.io
+    val owner = currentCoroutineContext()[kotlinx.coroutines.Job]
+    val originalDigest = source.archiveOriginal?.let { original ->
+        // No fallback to a public developed JPEG, even for a missing or damaged RAW.
+        require(archiveDevelopSupports(options.format) && edits is BatchEditSource.OwnEdits &&
+            source.uri == original.uri && source.metadataUri == original.uri &&
+            source.kind == (if (original.raw) SourceKind.RAW else SourceKind.PHOTO))
+        withContext(io) { archiveDevelopDigest(app, original) { owner?.isActive != false } }
+    }
     // A fresh state per photo: the shared look (with this photo's own, absent, crop and shape
     // masks), or this photo's own whole edit.
     val edit = when (edits) {
@@ -393,9 +423,24 @@ private suspend fun exportBatchPhoto(
     ).also { ColorManagement.requireIccBytes(app, it) }
     val cctf = descriptor.engineCctfEncoding ?: false
     val longEdge = options.targetLongEdge()
-    val border = (if (options.useGlobalFrame && state.cameraOutputFrame != null)
-        options.resolveFrameDefault(requireNotNull(state.cameraOutputFrame)) else options)
-        .effectiveFrame(engineFilmEdge = state.filmEdge.active)
+    val border = if (source.archiveOriginal != null) archiveDevelopFrame(options, state)
+        else (if (options.useGlobalFrame && state.cameraOutputFrame != null)
+            options.resolveFrameDefault(requireNotNull(state.cameraOutputFrame)) else options)
+            .effectiveFrame(engineFilmEdge = state.filmEdge.active)
+    val archivePrint = source.archiveOriginal?.let {
+        CameraPrintPublication(app, source.uri, archiveDevelopVersionRecipe(state, border),
+            edit.rotation.degrees, isCurrent = { owner?.isActive != false })
+    }
+    val encodedPrepared: ((Long, String) -> Unit)? = if (archivePrint != null)
+        { bytes, digest -> archivePrint.prepared(bytes, digest, checkNotNull(originalDigest)) }
+        else source.onPrepared
+    val reserved: (Uri) -> Unit = if (archivePrint != null) archivePrint::reserved else source.onReserved
+    val committed: (Uri?) -> Unit = { row ->
+        // The exact gallery commit owns the counted success even if sealing
+        // the recoverable version receipt later fails.
+        onCommitted(row)
+        archivePrint?.published(row)
+    }
     val sharpen = options.effectiveSharpen()
     val baseName = batchExportBaseName(
         options.customName,
@@ -563,8 +608,8 @@ private suspend fun exportBatchPhoto(
                 withContext(io) {
                     savePreparedToGallery(
                         app, prepared, descriptor, options.jpegQuality, srcExif,
-                        displayName = baseName, onCommitted = onCommitted, onPrepared = source.onPrepared,
-                        onReserved = source.onReserved,onEncodedGeometry=source.onEncodedGeometry,
+                        displayName = baseName, onCommitted = committed, onPrepared = encodedPrepared,
+                        onReserved = reserved,onEncodedGeometry=source.onEncodedGeometry,
                     )
                 }
             }
