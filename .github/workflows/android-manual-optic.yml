@@ -72,6 +72,12 @@ jobs:
         env:
           ARGENTROOM_DESK_PROOFS: "1"
         run: |
+          export ARGENTROOM_DNG_CALIBRATION_FIXTURES="$RUNNER_TEMP/camera-public-dng"
+          mkdir -p "$ARGENTROOM_DNG_CALIBRATION_FIXTURES"
+          curl --fail --silent --show-error --location --connect-timeout 12 --max-time 75 --retry 2 \
+            'https://storage.googleapis.com/hdrplusdata/20171106_subset/results_20171023/0006_20160727_200154_366/merged.dng' \
+            -o "$ARGENTROOM_DNG_CALIBRATION_FIXTURES/indoor-merged.dng"
+          printf '%s  %s\n' 351f17adc1ef738b9cb3405e6978531e9db3e893a4dde462cafa8b34d2c980e5 "$ARGENTROOM_DNG_CALIBRATION_FIXTURES/indoor-merged.dng" | sha256sum -c -
           ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
             --tests '*CameraOpticRecoveryTest' --tests '*CameraPublicLensMenuUiTest' \
             --tests '*CameraPublicLensPolicyTest' --tests '*CameraPhysicalOutputConfigTest' \
