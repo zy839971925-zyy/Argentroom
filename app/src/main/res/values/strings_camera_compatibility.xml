@@ -45,4 +45,5 @@
     <string name="camera_optic_not_confirmed">Requested lens unconfirmed</string>
     <string name="camera_optic_live">Preview: %1$s</string>
     <string name="camera_optic_active">Active (HAL): %1$s</string>
+    <string name="camera_optic_ticket">Shot diagnostic code</string>
 </resources>

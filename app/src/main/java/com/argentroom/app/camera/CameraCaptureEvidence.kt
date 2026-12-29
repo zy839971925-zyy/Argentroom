@@ -84,6 +84,8 @@ internal data class CameraShutterEvidence(
     // distinguish a RAW preference from the strict experimental contract.
     val strictRaw:Boolean = requestedRaw && !quickJpeg,
     val requestedOptic:RequestedOpticReceipt?=null,
+    /** Optional random per-shutter ID only. No device identity, path, or capture time. */
+    val trace:String?=null,
 ){
     init{
         require(listOfNotNull(requestedZoom,confirmedZoom).all{it.isFinite()&&it in .01f..1000f})
@@ -91,6 +93,7 @@ internal data class CameraShutterEvidence(
         require(previewFocalMm==null||previewFocalMm.isFinite()&&previewFocalMm in .01f..10000f)
         require(plan!=CapturePlanRoute.MAX_NATIVE||requestedMaximum!=null)
         require(!strictRaw || requestedRaw && !quickJpeg)
+        require(trace==null || validCaptureTrace(trace)!=null)
     }
     fun json()=JSONObject().put("plan",plan.wire).put("requestedRaw",requestedRaw)
         .put("quickJpeg",quickJpeg).put("strictRaw",strictRaw).putNullable("requestedZoom",requestedZoom?.toDouble())
@@ -101,6 +104,7 @@ internal data class CameraShutterEvidence(
         .putNullable("requestedMaximum",requestedMaximum?.json()).apply {
             requestedSensorExposure?.let { put("requestedSensorExposure",it.json()) }
             requestedOptic?.let {put("requestedOptic",it.json())}
+            trace?.let{put("trace",it)}
         }
     companion object{
         fun read(json:JSONObject):CameraShutterEvidence?=runCatching{
@@ -114,12 +118,15 @@ internal data class CameraShutterEvidence(
                     .also { require(it.index != 0) } else null,
                 if(json.has("strictRaw")) requireNotNull(json.get("strictRaw") as? Boolean)
                     else json.getBoolean("requestedRaw") && !json.getBoolean("quickJpeg"),
-                RequestedOpticReceipt.read(json.optJSONObject("requestedOptic")),
+                RequestedOpticReceipt.read(json.optJSONObject("requestedOptic")),validCaptureTrace(json.opt("trace") as? String),
             )
         }.getOrNull()
     }
 }
 
+private val tracePattern=Regex("[0-9a-f]{16}")
+internal fun validCaptureTrace(value:String?)=value?.takeIf(tracePattern::matches)
+internal fun newCaptureTrace()=java.util.UUID.randomUUID().toString().replace("-","").take(16)
 private fun NativeExposureIntent.json() = JSONObject().put("index",index).put("numerator",numerator).put("denominator",denominator)
 private fun JSONObject.readNativeExposure(): NativeExposureIntent? = runCatching {
     // JSON integer fields must actually be integral. Malformed optional

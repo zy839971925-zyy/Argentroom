@@ -45,4 +45,5 @@
     <string name="camera_optic_not_confirmed">所选镜头未确认</string>
     <string name="camera_optic_live">取景：%1$s</string>
     <string name="camera_optic_active">系统报告：%1$s</string>
+    <string name="camera_optic_ticket">本次快门诊断码</string>
 </resources>

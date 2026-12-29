@@ -503,7 +503,7 @@ private fun SpCameraContent(
             }else null,requestedPhysicalId=selectedHardware?.physicalId,
                 onStillMetadata=if(useFreshAuto)freshProof::observe else null,
                 onSessionClosed=if(useFreshAuto)freshProof::sessionClosed else null,
-                onFinderFrame={frame->if(observationsActive.get())finderFrameFacts.record(previewEpoch,frame)}) { next ->
+                onFinderFrame={frame->if(observationsActive.get())runCatching{finderFrameFacts.record(previewEpoch,frame)};Unit}) { next ->
                 if (observationsActive.get() && next != previousObservation.getAndSet(next)) {
                     observationsUi.post {
                         if (observationsActive.get()) opticalState = next

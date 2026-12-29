@@ -59,6 +59,7 @@ private fun shutterRequestRows(choice:CameraShutterEvidence?):List<Pair<String,S
     val rows=mutableListOf<Pair<String,String>>()
     fun add(label:String,value:String?){if(!value.isNullOrBlank())rows+=label to value}
     choice?.let{
+        add(stringResource(R.string.camera_optic_ticket),it.trace)
         add(stringResource(R.string.capture_evidence_shutter_mode),when{
             it.quickJpeg->stringResource(R.string.capture_evidence_quick)
             it.requestedRaw->"RAW"
