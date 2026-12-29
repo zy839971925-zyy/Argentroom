@@ -159,6 +159,7 @@ internal fun SpCameraScreen(
     // disposable preview; the actual destination will own it at RESUMED.
     val entryBookmark=remember{finderResume}
     var initialResume by remember{mutableStateOf(entryBookmark)}
+    var nativeOptic by remember{mutableStateOf(entryBookmark?.nativeOptic)}
     val entryLifecycle=LocalLifecycleOwner.current
     LaunchedEffect(entryLifecycle,entryBookmark){
         if(entryBookmark!=null){
@@ -225,10 +226,16 @@ internal fun SpCameraScreen(
                     },
                 )
             }
+            nativeOptic != null && android.os.Build.VERSION.SDK_INT >= 28 -> NativeOpticContent(
+                prefs=prefs, entry=requireNotNull(nativeOptic), previousOriginal=previousOriginal,
+                onReturn={nativeOptic=null;initialResume=null},onOpenInEditor=onOpenInEditor,
+                onResumeConsumed={initialResume=null},
+            )
             else -> SpCameraContent(
                 prefs = prefs, onClose = onClose, onOpenInEditor = onOpenInEditor,
                 previousOriginal = previousOriginal, initialFinderResume=initialResume,
                 onFinderResumeConsumed={initialResume=null},
+                onNativeOptic={nativeOptic=it},
             )
         }
         if (!granted || !hasHardware) {
@@ -255,6 +262,7 @@ private fun SpCameraContent(
     previousOriginal: Uri?,
     initialFinderResume:CameraFinderBookmark?,
     onFinderResumeConsumed:()->Unit,
+    onNativeOptic:(NativeOpticBookmark)->Unit,
 ) {
     val finderResume=remember{initialFinderResume}
     LaunchedEffect(Unit){onFinderResumeConsumed()}
@@ -273,6 +281,7 @@ private fun SpCameraContent(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false; MaxRawRuntime.cancel() }
     val reduceMotion = LocalSpReduceMotion.current
     val maxBusy by MaxRawRuntime.busy.collectAsStateWithLifecycle()
+    val nativeOwned by NativeOpticOwnership.nativeHeld.collectAsStateWithLifecycle()
     val normalActive by MaxRawRuntime.normalActive.collectAsStateWithLifecycle()
     val nightActive by MaxRawRuntime.nightActive.collectAsStateWithLifecycle()
     val nightFusing by MaxRawRuntime.nightFusing.collectAsStateWithLifecycle()
@@ -460,9 +469,9 @@ private fun SpCameraContent(
     val samples = remember(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic) {
         mutableStateOf<MeterSample?>(null)
     }
-    DisposableEffect(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic,opticExhausted) {
+    DisposableEffect(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic,opticExhausted,nativeOwned) {
         if(opticExhausted) return@DisposableEffect onDispose { }
-        if (maxBusy) return@DisposableEffect onDispose { }
+        if (maxBusy || nativeOwned || NativeOpticOwnership.nativeHeld.value) return@DisposableEffect onDispose { }
         val prov = provider
         if (prov == null || noLens) return@DisposableEffect onDispose { }
         val explicitSelector = runCatching { selectedHardware?.selector() }.getOrNull()
@@ -635,6 +644,8 @@ private fun SpCameraContent(
                     "maxModeRaw=${selectedHardware?.maximumModeRaw} readout=${selectedHardware?.maximumReadout}",
             )
         }
+        val cameraXOwner=Any()
+        if(cam!=null)NativeOpticOwnership.cameraXBound(cameraXOwner,cam)
         camera = cam
         boundFinderSession=cam?.let{actualCameraFinderSession(it,useFront,selectedHardware)}
         imageCapture = if (cam != null) capture else null
@@ -664,7 +675,9 @@ private fun SpCameraContent(
             cam?.cameraInfo?.zoomState?.removeObserver(zoomObserver)
             previewView.previewStreamState.removeObserver(streamObserver)
             analysis?.let { it.clearAnalyzer(); runCatching { prov.unbind(it) } }
+            NativeOpticOwnership.expectCameraXClose(cam)
             runCatching { prov.unbind(preview, capture) }
+            NativeOpticOwnership.cameraXUnbound(cameraXOwner)
             streamConfigRejected=false
             camera = null
             boundFinderSession=null
@@ -1610,9 +1623,19 @@ private fun SpCameraContent(
                         else -> null
                     },
                     lensControl = {
-                        if (separateCameras.isNotEmpty()) CameraLensDial(
+                        if (separateCameras.isNotEmpty() || android.os.Build.VERSION.SDK_INT>=28) CameraLensDial(
                             separateCameras, menuLens, adjustable,
-                            finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),select=::selectHardware,
+                            finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),
+                            openNative=if(android.os.Build.VERSION.SDK_INT>=28) {{
+                                if(adjustable && resumed && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value){
+                                    cancelFinderBookmark()
+                                    NativeOpticOwnership.expectCameraXClose(camera)
+                                    onNativeOptic(NativeOpticBookmark(menuLens?.physicalId?:menuLens?.logicalId,
+                                        if(prefersRaw&&!quick)NativeOpticFormat.RAW else NativeOpticFormat.JPEG,
+                                        exposureEv,filmicLc))
+                                }
+                            }} else null,
+                            select=::selectHardware,
                         ) else {
                             val note=finderOpticLabel(streaming && !opticExhausted,null,opticalState,lensChoices)
                             androidx.compose.material3.Text(liveFinderOpticText(note),

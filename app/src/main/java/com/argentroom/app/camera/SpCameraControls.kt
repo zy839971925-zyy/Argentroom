@@ -849,6 +849,7 @@ internal fun CameraLensDial(
     current: CameraHardwareLens?,
     enabled: Boolean,
     finder:FinderOpticLabel?=null,
+    openNative: (() -> Unit)?=null,
     select: (CameraHardwareLens?) -> Unit,
 ) {
     var open by remember(enabled, current) { mutableStateOf(false) }
@@ -874,6 +875,13 @@ internal fun CameraLensDial(
                 open = false
                 if (enabled) select(choice)
             }
+            if(openNative!=null) DropdownMenuItem(
+                text={Column{
+                    Text(stringResource(R.string.camera_native_optics),style=SpDesign.parameter,color=glassPalette().ink)
+                    Text(stringResource(R.string.camera_native_optics_menu_note),style=SpDesign.help,color=glassPalette().ink.copy(alpha=.78f))
+                }},
+                onClick={open=false;if(enabled)openNative()},
+            )
         }
     }
 }

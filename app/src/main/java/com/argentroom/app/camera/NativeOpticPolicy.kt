@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.argentroom.app.camera
+
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
+import android.os.Build
+import android.util.Size
+import android.view.SurfaceHolder
+import androidx.annotation.RequiresApi
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/** A public route describes a candidate, not a proven stream combination.
+ * A hidden physical child is NEVER independently opened. */
+internal data class NativeOpticRoute(
+    val parent: String,
+    val child: String?,
+    val focalChoices: List<Float>,
+    val equivalentMm: Int?,
+    val orientation: Int?,
+    val raw: List<Size>,
+    val jpeg: List<Size>,
+    val preview: List<Size>,
+    val bayer: List<Int>?,
+) {
+    val sensor: String get() = child ?: parent
+}
+internal data class NativeOpticModule(val sensor: String, val routes: List<NativeOpticRoute>) {
+    val equivalentMm get() = routes.firstNotNullOfOrNull { it.equivalentMm }
+    val rawAdvertised get() = routes.any { it.raw.isNotEmpty() }
+    val jpegAdvertised get() = routes.any { it.jpeg.isNotEmpty() }
+}
+internal enum class NativeOpticFormat(val imageFormat: Int) {
+    RAW(ImageFormat.RAW_SENSOR), JPEG(ImageFormat.JPEG)
+}
+internal data class NativeOpticTuple(
+    val route: NativeOpticRoute, val format: NativeOpticFormat, val image: Size, val preview: Size,
+) {
+    val previewMatchesStill get()=abs(preview.ratio()/image.ratio()-1.0)<=.02
+}
+private fun Size.area() = width.toLong() * height
+private fun Size.validNativeSize() = width in 1..32768 && height in 1..32768
+private fun Size.ratio() = maxOf(width,height).toDouble()/minOf(width,height)
+
+/** Direct standalone IDs are tried before pinned child outputs; every retry
+ * must preserve the same public physical sensor and explicitly chosen format. */
+internal fun nativeOpticModules(routes: List<NativeOpticRoute>): List<NativeOpticModule> =
+    routes.distinctBy { it.parent to it.child }.groupBy { it.sensor }
+        .map { (id, candidates) ->
+            NativeOpticModule(id,candidates.sortedWith(compareBy({ it.child != null }, { it.parent })))
+        }.sortedWith(compareBy({ it.equivalentMm ?: Int.MAX_VALUE }, { it.sensor }))
+
+/** A finite ordinary-pixel-mode negotiation. Prefer highest advertised
+ * ordinary RAW, below that a conservative readout of this exact same sensor.
+ * These are not maximum-mode/UHR stream maps and may be refused by the HAL.
+ * A different preview aspect is not silently treated as the same framing. */
+internal fun nativeOpticAttempts(module: NativeOpticModule, format: NativeOpticFormat): List<NativeOpticTuple> {
+    val routes = module.routes.flatMap { r ->
+        if(r.sensor!=module.sensor || r.orientation !in listOf(0,90,180,270)) return@flatMap emptyList()
+        val still=(if(format==NativeOpticFormat.RAW)r.raw.takeIf{r.bayer!=null}.orEmpty() else r.jpeg)
+            .filter { it.validNativeSize() }.distinct().sortedByDescending { it.area() }
+        val captureSizes=listOfNotNull(still.firstOrNull(),
+            still.firstOrNull{it.area()<=20_000_000L},still.getOrNull(1),still.lastOrNull()).distinct()
+        val previews=r.preview.filter{it.validNativeSize()}.distinct()
+        captureSizes.flatMap { size ->
+            val exact=previews.filter{abs(it.ratio()/size.ratio()-1.0)<=.02}.sortedByDescending{it.area()}
+            // Some modules publish only a different PRIVATE aspect. Keep an
+            // honest candidate (with a finder warning) instead of excluding
+            // the sensor entirely. The retained RAW stays uncropped.
+            val matching=if(exact.isNotEmpty())exact else previews.sortedWith(
+                compareBy<Size>{abs(it.ratio()/size.ratio()-1.0)}.thenByDescending{it.area()})
+            val nominal=matching.firstOrNull{it.area()<=1920L*1080L}
+                ?: matching.lastOrNull()
+            val smaller=matching.firstOrNull{it.area()<=1280L*720L}
+            listOfNotNull(nominal,smaller).distinct().map{NativeOpticTuple(r,format,size,it)}
+        }
+    }
+    // Try a primary candidate for each real route before multiple readout
+    // sizes on one parent. A HAL's first advertised combination may fail.
+    val grouped=routes.groupBy{it.route.parent to it.route.child}.values
+    val maxDepth=grouped.maxOfOrNull{it.size}?:0
+    return (0 until maxDepth).flatMap{depth->grouped.mapNotNull{it.getOrNull(depth)}}.take(8)
+}
+
+internal fun nativeBayerPattern(cfa:Int?):List<Int>?=when(cfa){
+    CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB->listOf(0,1,1,2)
+    CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG->listOf(1,0,2,1)
+    CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG->listOf(1,2,0,1)
+    CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR->listOf(2,1,1,0)
+    else->null
+}
+
+@RequiresApi(28)
+internal fun nativeOpticCatalog(manager:CameraManager):List<NativeOpticModule>{
+    fun characteristics(id:String)=runCatching{manager.getCameraCharacteristics(id)}.getOrNull()
+    fun make(parent:String,child:String?,c:CameraCharacteristics):NativeOpticRoute?=runCatching{
+        // No front mirror ambiguity in the new rear-only optical workbench.
+        // CameraX continues to serve the front camera as before.
+        if(c.get(CameraCharacteristics.LENS_FACING)!=CameraMetadata.LENS_FACING_BACK)return null
+        val map=c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        fun ordinary(format:Int):List<Size>{
+            val normal=runCatching{map?.getOutputSizes(format)?.toList().orEmpty()}.getOrDefault(emptyList())
+            val high=runCatching{map?.getHighResolutionOutputSizes(format)?.toList().orEmpty()}.getOrDefault(emptyList())
+            return (normal+high).distinct().filter{it.validNativeSize()}
+        }
+        val focals=runCatching{c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)}
+            .getOrNull()?.filter{it.isFinite()&&it>0f}?.distinct()?.sorted().orEmpty()
+        val sensor=c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val equivalent=if(sensor!=null&&sensor.width>0f&&sensor.height>0f&&focals.size==1)
+            (focals.single()*hypot(36.0,24.0)/hypot(sensor.width.toDouble(),sensor.height.toDouble()))
+                .takeIf{it.isFinite()&&it in 1.0..1200.0}?.roundToInt() else null
+        NativeOpticRoute(parent,child,focals,equivalent,c.get(CameraCharacteristics.SENSOR_ORIENTATION),
+            ordinary(ImageFormat.RAW_SENSOR),ordinary(ImageFormat.JPEG),
+            runCatching{map?.getOutputSizes(SurfaceHolder::class.java)?.toList().orEmpty()}.getOrDefault(emptyList()),
+            nativeBayerPattern(c.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)))
+    }.getOrNull()
+    val ids=runCatching{manager.cameraIdList.toList()}.getOrDefault(emptyList())
+    val routes=buildList{
+        for(id in ids){
+            val c=characteristics(id)?:continue
+            val children=runCatching{c.physicalCameraIds}.getOrDefault(emptySet())
+            if(children.isEmpty()){
+                // Ambiguous logical metadata is not a manual physical route.
+                val logical=runCatching{c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                    ?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA)}.getOrNull()
+                if(logical!=true)make(id,null,c)?.let(::add)
+            }else{
+                children.sorted().forEach{child->characteristics(child)?.let{make(id,child,it)}?.let(::add)}
+            }
+        }
+    }
+    return nativeOpticModules(routes)
+}
+
+/** Basic transport checks; they never infer packed RAW10/12 from word16.
+ * The last row is permitted to omit its end padding, as Android specifies. */
+internal fun nativeRaw16Extent(width:Int,height:Int,rowStride:Int,pixelStride:Int,remaining:Long):Boolean{
+    if(width !in 1..32768||height !in 1..32768||pixelStride<2||rowStride<2||remaining<0)return false
+    val row=(width-1L)*pixelStride+2
+    return row<=rowStride && (height-1L)*rowStride+row<=remaining
+}
+
+internal fun nativeSameFrame(parentFrame:Long, sourceFrame:Long, expectedTimestamp:Long?, imageTimestamp:Long,
+    expectedFormat:Int, imageFormat:Int, expectedWidth:Int, expectedHeight:Int, imageWidth:Int,imageHeight:Int)=
+    parentFrame>=0L&&parentFrame==sourceFrame&&imageTimestamp>0&&imageTimestamp==expectedTimestamp&&
+        expectedFormat==imageFormat&&expectedWidth==imageWidth&&expectedHeight==imageHeight
+
+internal fun nativeRearExif(sensor:Int,deviceRotation:Int):Int?=
+    when(((sensor-quarterDegrees(deviceRotation))%360+360)%360){ 0->1;90->6;180->3;270->8;else->null }

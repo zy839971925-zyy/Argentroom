@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Actual user-facing CameraX → native Camera2 → CameraX on an official AVD.
+No fake metadata or injected camera original. A single simulated rear sensor
+does not demonstrate real OEM physical-child behavior."""
+import argparse, json, re
+from pathlib import Path
+from camera_avd_smoke import Smoke, PACKAGE
+
+def matching_node(smoke,predicate,click=True):
+    root=smoke.nodes()
+    parents={child:parent for parent in root.iter() for child in parent}
+    for node in root.iter("node"):
+        if node.get("package")!=PACKAGE or node.get("enabled")!="true" or not predicate(node):
+            continue
+        actual=node
+        while click and actual.get("clickable")!="true":
+            actual=parents.get(actual)
+            if actual is None or actual.get("package")!=PACKAGE or actual.get("enabled")!="true":
+                break
+        if actual is not None and smoke.bounds(actual) and (not click or actual.get("clickable")=="true"):
+            return actual
+    return None
+
+def click_pred(smoke,desc,pred):
+    node=smoke.poll(desc,lambda:matching_node(smoke,pred),90)
+    a,b,c,d=smoke.bounds(node)
+    smoke.shell("input","tap",str((a+c)//2),str((b+d)//2))
+    return node
+
+def native_entry(s):
+    click_pred(s,"physical lens menu",lambda n:n.get("content-desc","").startswith("Camera lenses · "))
+    s.click({"Native physical optics"},90)
+    s.poll("native module picker",lambda:s.node({"Choose a physical lens"},clickable=False),90)
+    # Exact visible module row from the real Android API, not a guessed OEM ID.
+    click_pred(s,"public rear module",lambda n:bool(re.fullmatch(r"(?:\d+ mm equivalent · .+|Camera \S+)",n.get("text",""))))
+    s.poll("native real preview ready",lambda:s.node({"Take Photo"}),100)
+
+def run(s):
+    assert s.shell("getprop","ro.kernel.qemu").strip()=="1"
+    s.shell("pm","grant",PACKAGE,"android.permission.CAMERA")
+    s.shell("pm","grant",PACKAGE,"android.permission.POST_NOTIFICATIONS",check=False)
+    s.shell("am","start","-W","-n",PACKAGE+"/.MainActivity")
+    s.click({"Camera"},120,lower_action=True)
+    first=s.capture("regular-before-native","DNG")
+    native_entry(s)
+    raw=s.capture("actual-native-raw","DNG")
+    report=raw["captureReport"]
+    assert report["choice"]["plan"]=="native_full_raw" and report["choice"]["strictRaw"] is True, report
+    assert re.fullmatch(r"[0-9a-f]{16}",report["choice"]["trace"]),report
+    fact=report["nativeCapture"]
+    assert fact["raw"] and fact["maximum"] is False and fact["timestampNs"]>0, fact
+    assert len(raw["originals"])==1,raw
+    s.click({"JPEG"},60)
+    jpeg=s.capture("actual-native-jpeg","JPEG")
+    assert jpeg["captureReport"]["choice"]["plan"]=="user_jpeg",jpeg
+    assert len(jpeg["originals"])==1,jpeg
+    # Real route and file identity when returning from the native camera's editor.
+    s.click({"Latest shot"},45)
+    s.poll("native original entered normal shared editor",lambda:s.node({"Export"}),120)
+    expected=jpeg["verifiedBoundOriginal"]
+    def editor_ready():
+        nodes=[n for n in s.nodes().iter("node") if n.get("package")==PACKAGE]
+        return any(expected in n.get("text","") for n in nodes) and any("Fit-to-window preview" in n.get("text","") for n in nodes)
+    s.poll("native source exact editor identity and preview",editor_ready,180)
+    s.screenshot("native-exact-original-editor")
+    s.click({"Back to camera"},45)
+    s.poll("same native lens restored after editor",lambda:matching_node(s,lambda n:"Physical preview confirmed" in n.get("text",""),False),90)
+    s.poll("same native ready",lambda:s.node({"Take Photo"}),90)
+    s.screenshot("native-restored-jpeg")
+    # Interrupt a newly selected RAW connection and restore ordinary camera,
+    # no native auto-shot, no overlapping active app CameraDevice.
+    raw_btn=s.poll("RAW button",lambda:s.node({"RAW"}),30)
+    back=s.poll("return regular",lambda:s.node({"Return to regular camera"}),30)
+    x1,y1,x2,y2=s.bounds(raw_btn);a,b,c,d=s.bounds(back)
+    before=s.originals().copy();prints=s.prints().copy()
+    s.shell("sh","-c",f"input tap {(x1+x2)//2} {(y1+y2)//2}; input tap {(a+c)//2} {(b+d)//2}")
+    s.poll("regular preview after native cancellation",lambda:s.node({"Take Photo"}),100)
+    assert s.originals()==before and s.prints()==prints,"lens or format selection automatically shot"
+    final=s.capture("regular-after-native","DNG")
+    assert final["captureReport"]["choice"]["plan"]!="native_full_raw",final
+    camera=s.shell("dumpsys","media.camera")
+    s.out.joinpath("camera-service-after.txt").write_text(camera)
+    s.results.append({"case":"ownership-return","ordinaryBefore":first["verifiedBoundOriginal"],
+        "nativeRaw":raw["verifiedBoundOriginal"],"nativeJpeg":jpeg["verifiedBoundOriginal"],
+        "ordinaryAfter":final["verifiedBoundOriginal"],"automaticExposure":False})
+    s.save_results()
+    print("ACTUAL_NATIVE_PRODUCT_AVD",json.dumps(s.results[-1]),flush=True)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--out",type=Path,required=True);a=p.parse_args()
+    s=Smoke(a.serial,a.out)
+    try: run(s)
+    finally:
+        s.save_results()
+        try: s.screenshot("native-final")
+        except Exception: pass

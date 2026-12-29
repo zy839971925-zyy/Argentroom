@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_native_optics">Native physical optics</string>
+    <string name="camera_native_optics_menu_note">Camera2 direct capture · preview</string>
+    <string name="camera_native_optics_back">Return to regular camera</string>
+    <string name="camera_native_optics_choose">Choose a physical lens</string>
+    <string name="camera_native_optics_note">Public Camera2 modules only. The listed capabilities are candidates; no JPEG or different lens will replace your RAW choice.</string>
+    <string name="camera_native_optics_limit">Native focal length · regular sensor readout · no digital zoom yet. Return to the regular camera for its complete controls.</string>
+    <string name="camera_native_optics_creative">Film exposure and metering</string>
+    <string name="camera_native_optics_wait_owner">Waiting for the previous camera to close…</string>
+    <string name="camera_native_optics_no_tuple">No supported preview / still candidate for this format. Choose another lens, or explicitly select JPEG.</string>
+    <string name="camera_native_optics_connecting">Connecting to the selected lens…</string>
+    <string name="camera_native_optics_confirmed">Physical preview confirmed</string>
+    <string name="camera_native_optics_unconfirmed">Preview ready · physical identity not yet verified</string>
+    <string name="camera_native_optics_capturing">Capturing from the selected lens…</string>
+    <string name="camera_native_optics_writing">Pairing sensor frame and saving original…</string>
+    <string name="camera_native_optics_retry">Reconnect this lens and format</string>
+    <string name="camera_native_optics_failed">Selected camera connection or capture failed (%1$s). No substitute shot was taken.</string>
+    <string name="camera_native_optics_preview_aspect">Preview and still aspect ratios differ; the saved sensor frame remains whole.</string>
+</resources>
