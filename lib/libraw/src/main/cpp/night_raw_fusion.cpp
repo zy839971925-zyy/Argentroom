@@ -115,6 +115,44 @@ static F shifted(Frame& f,int y,int z){
   }return v;
 }
 
+// A restrained residual Wiener pass on *temporally supported* shadows only.
+// Each Bayer phase has its own mean. One shared gain, driven by the strongest
+// phase, protects coloured edges. No spatial feedback between pixels/bands.
+// The 3-cell temporal halo + 1 spatial cell fits the existing 4-cell halo.
+static void cleanShadow(const Frame& ref,const F& average,const F& weight,
+                        size_t i,std::array<float,4>& out) {
+    const int w=ref.w;
+    if(weight[i]<1.95f || *std::max_element(out.begin(),out.end())>=.22f)return;
+    float sum[4]={}, energy[4]={};
+    float samples=0.f;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        const size_t k=size_t(int64_t(i)+y*w+x);
+        // Unsupported neighbours include occlusion, saturation, frame edges.
+        if(weight[k]<1.95f)return;
+        samples+=weight[k];
+        for(int c=0;c<4;c++){
+            const float delta=average[4*k+c]-out[c];
+            sum[c]+=delta;
+            energy[c]+=delta*delta;
+        }
+    }
+    float ratio=0.f, peak=0.f;
+    for(int c=0;c<4;c++){
+        const float mean=out[c]+sum[c]/9.f;
+        peak=std::max(peak,mean);
+        const float residual=std::max(ref.noise(mean,c)*(9.f/samples),1.e-10f);
+        const float variance=std::max(0.f,(energy[c]-sum[c]*sum[c]/9.f)*.125f);
+        ratio=std::max(ratio,variance/residual);
+    }
+    // Fade through texture, high contrast and midtones. Keep at least 38%
+    // of the centre even on a perfectly flat patch. High detail stays exact.
+    if(ratio>=4.f)return;
+    const float flat=std::clamp((4.f-ratio)/2.5f,0.f,1.f);
+    const float dark=std::clamp((.22f-peak)/.16f,0.f,1.f);
+    const float gain=std::min(.62f,1.f/std::max(ratio,1.f))*flat*dark;
+    for(int c=0;c<4;c++)out[c]+=sum[c]*(gain/9.f);
+}
+
 } // namespace
 
 FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const FusionRequest& p) try {
@@ -198,16 +236,24 @@ FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const Fusio
         }
         // Preserve reference native code exactly when no companion contributed,
         // including clipped values and negative scene noise below black.
+        for(size_t k=0;k<wt.size();k++)
+            for(int c=0;c<4;c++)total[4*k+c]/=wt[k];
         auto original=ref.codes(y,z);
         std::vector<uint8_t> packed(original.size()*2);
         for(int j=y;j<z;++j){cancelled(p);size_t row=size_t(j-y0)*w;
             for(int x=0;x<w;x++){
                 const bool touched=wt[row+x]>1.f;
                 result.supportedCells+=touched?1:0;
+                std::array<float,4> code{};
+                if(touched){
+                    std::copy_n(total.data()+4*(row+x),4,code.begin());
+                    if(j>y0 && j+1<y1 && x>0 && x+1<w)
+                        cleanShadow(ref,total,wt,row+x,code);
+                }
                 for(int c=0;c<4;c++){
                     size_t codeIndex=size_t((j-y)*2+c/2)*w*2+x*2+c%2;
                     uint16_t value=original[codeIndex];
-                    if(touched)value=roundCode((total[(row+x)*4+c]/wt[row+x])*scale+p.black[c]);
+                    if(touched)value=roundCode(code[c]*scale+p.black[c]);
                     packed[codeIndex*2]=uint8_t(value);packed[codeIndex*2+1]=uint8_t(value>>8);
                 }
             }

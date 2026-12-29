@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="camera_night_raw_title">夜景 RAW · 3 帧（实验）</string>
-  <string name="camera_night_raw_note">仅支持已验证的后置普通 RAW、关闭闪光灯及拍摄 EV 0。拍摄时锁定曝光、对焦及白平衡，请保持稳定。标定不支持或运动过大时保留各原片，不自动改用 JPEG 或单帧。</string>
+  <string name="camera_night_raw_note">静止暗部会加强降噪，运动区域优先保留参考帧。仅支持已验证的后置普通 RAW、关闭闪光灯及拍摄 EV 0。拍摄时锁定曝光、对焦及白平衡，请保持稳定。标定不支持或运动过大时保留各原片，不自动改用 JPEG 或单帧。</string>
   <string name="camera_night_raw_unavailable">当前镜头、构图、拍摄曝光设置或资源不能验证夜景 RAW 连拍。未开始曝光。</string>
   <string name="camera_night_raw_busy">正在拍摄三张真实 RAW 原片…</string>
   <string name="camera_night_raw_fusing">正在配准并融合真实传感器 RAW 码值…</string>

@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 internal enum class NativeOpticPhase { OPENING, CONFIGURING, READY, CAPTURING, WRITING, FAILED, CLOSING }
-internal enum class NativeOpticFailure { OPEN, TUPLE, SESSION, TIMEOUT, FRAME, WRITE, QUEUE }
+internal enum class NativeOpticFailure { OPEN, TUPLE, SESSION, TIMEOUT, FRAME, GEOMETRY, WRITE, QUEUE }
 internal data class NativeOpticStatus(
     val phase:NativeOpticPhase=NativeOpticPhase.OPENING,
     val previewConfirmed:Boolean=false,
@@ -414,10 +414,23 @@ internal class NativeOpticController private constructor(
             if(raw){
                 pending.stage="ordinary_geometry"
                 val pixelMode=if(Build.VERSION.SDK_INT>=31)result.get(R.SENSOR_PIXEL_MODE)else null
-                check(pixelMode==null||pixelMode==M.SENSOR_PIXEL_MODE_DEFAULT)
-                check(Build.VERSION.SDK_INT<31||result.get(R.SENSOR_RAW_BINNING_FACTOR_USED)!=true)
-                check(Build.VERSION.SDK_INT<34||result.get(R.SCALER_RAW_CROP_REGION)==null)
-                check(image.cropRect==Rect(0,0,image.width,image.height))
+                val binning=if(Build.VERSION.SDK_INT>=31)result.get(R.SENSOR_RAW_BINNING_FACTOR_USED)else null
+                val crop=if(Build.VERSION.SDK_INT>=34)result.get(R.SCALER_RAW_CROP_REGION)else null
+                val sensor=checkNotNull(characteristics)
+                val pre=sensor.get(C.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE)
+                val pixel=sensor.get(C.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+                val buffer=Rect(0,0,image.width,image.height)
+                val imageCrop=image.cropRect
+                val reason=ordinaryGeometryIssue(pixelMode,binning,crop,imageCrop,buffer,pre,pixel)
+                log("trace=${pending.trace} geometry=${reason?:"ok"} mode=$pixelMode binning=$binning "+
+                    "rawCrop=$crop bufferCrop=$imageCrop pre=$pre pixels=$pixel actual=${image.width}x${image.height} "+
+                    "iso=${result.get(R.SENSOR_SENSITIVITY)} exposureNs=${result.get(R.SENSOR_EXPOSURE_TIME)}")
+                if(reason!=null){
+                    pending.stage=reason
+                    image.close()
+                    fail(NativeOpticFailure.GEOMETRY,false)
+                    return
+                }
                 writeRaw(pending,result,image)
                 pending.completedFile=true
                 val native=focal?.let{
@@ -445,8 +458,8 @@ internal class NativeOpticController private constructor(
                 failure=if(id==null)NativeOpticFailure.QUEUE else null)}
             if(closeRequested.get())stop()
         }catch(e:Exception){
-            image.close();log("trace=${pending.trace} writer-refused stage=${pending.stage} error=${e.javaClass.simpleName}")
-            fail(NativeOpticFailure.WRITE,false)
+            image.close();log("trace=${pending.trace} writer-refused stage=${pending.stage} error=${e.javaClass.simpleName} at=${e.stackTrace.firstOrNull()?.lineNumber}")
+            fail(if(pending.stage=="ordinary_geometry")NativeOpticFailure.GEOMETRY else NativeOpticFailure.WRITE,false)
         }catch(e:OutOfMemoryError){
             image.close();fail(NativeOpticFailure.WRITE,false)
         }

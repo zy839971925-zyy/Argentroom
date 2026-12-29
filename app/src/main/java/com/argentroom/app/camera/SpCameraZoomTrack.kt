@@ -91,3 +91,13 @@ internal class FinderZoomFrames {
     fun drain():Float?=pending.also { pending=null }
     fun cancel(){pending=null}
 }
+
+/** Time based, so a 120 Hz finder follows the same curve as a 60 Hz one.
+ * Log space gives identical pacing for 0.6→1.2 and 2→4. */
+internal fun followZoom(previous:Float,target:Float,elapsedMs:Long):Float {
+    if(!target.isFinite() || target<=0f)return previous
+    if(!previous.isFinite() || previous<=0f || abs(log2(target/previous))<.001f)return target
+    val fraction=1f-kotlin.math.exp(-elapsedMs.coerceIn(1L,96L).toFloat()/24f)
+    return (previous*2f.pow(log2(target/previous)*fraction))
+        .coerceIn(minOf(previous,target),maxOf(previous,target))
+}

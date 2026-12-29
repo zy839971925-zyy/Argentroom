@@ -207,6 +207,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     }
     private val expireZoom = Runnable {
         if (zoomTracker.timeout()) {
+            com.argentroom.app.diagnostics.Diag.w("zoom timeout ratio=$desiredZoom")
             syncZoomState()
             settingZoom = false
             issue = R.string.camera_drive_zoom_failed
@@ -228,7 +229,31 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     // packets before exposing Compose state and before calling CameraControl.
     // ZoomCommandTracker then limits slow HALs to one in-flight request + tail.
     private val pinchFrames=FinderZoomFrames()
-    private val presentPinch=Runnable { pinchFrames.drain()?.let(::zoom) }
+    var reducedMotion=false
+    private var followTarget:Float?=null
+    private var lastStepMs=0L
+    private var framePending=false
+    private val followFrame=Runnable { advanceGesture() }
+    private fun advanceGesture(){
+        framePending=false
+        val target=followTarget?:return
+        val now=android.os.SystemClock.uptimeMillis()
+        val next=if(reducedMotion)target else followZoom(desiredZoom,target,now-lastStepMs)
+        lastStepMs=now
+        zoom(next)
+        if(next==target)followTarget=null
+        else {
+            framePending=true
+            finder.postOnAnimation(followFrame)
+        }
+    }
+    fun gestureZoom(value:Float){
+        if(!value.isFinite() || value<=0f)return
+        if(!zoomingGesture || reducedMotion){zoom(value);return}
+        followTarget=value
+        if(!framePending)advanceGesture()
+    }
+    private val presentPinch=Runnable { pinchFrames.drain()?.let(::gestureZoom) }
     fun previewPinch(value:Float) {
         if(pinchFrames.offer(value)) finder.postOnAnimation(presentPinch)
     }
@@ -238,7 +263,15 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
         pinchFrames.drain()?.let(::zoom)
     }
     fun setZoomDragging(active: Boolean) {
-        if(!active)finishPinchFrame()
+        if(active && !zoomingGesture)lastStepMs=android.os.SystemClock.uptimeMillis()-12
+        if(!active){
+            finder.removeCallbacks(followFrame)
+            framePending=false
+            val last=followTarget
+            followTarget=null
+            last?.let(::zoom)
+            finishPinchFrame()
+        }
         zoomTracker.setDragging(active)
         zoomingGesture = active
     }
@@ -341,7 +374,10 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
                 return
             }
             settingZoom = false
-            if (!ok) issue = R.string.camera_drive_zoom_failed
+            if (!ok) {
+                com.argentroom.app.diagnostics.Diag.w("zoom rejected ratio=$ratio")
+                issue = R.string.camera_drive_zoom_failed
+            }
         }
         runCatching {
             val task = device.cameraControl.setZoomRatio(ratio)
@@ -412,6 +448,9 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun close() {
         cancelPinchFrame()
+        finder.removeCallbacks(followFrame)
+        followTarget=null
+        framePending=false
         timer.removeCallbacks(expireExposure)
         timer.removeCallbacks(expireZoom)
         clearFilmSpot()

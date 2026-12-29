@@ -116,7 +116,7 @@ internal fun CameraZoomRing(
         val matched=anchors.firstOrNull{opticalModule(it.route)==knownModule}?.ratio
         val nearest = track.nearest(marks,shownGlobal)
         val exactMatch = marks.any { abs(log2(shownGlobal / it)) < 0.01f }
-        val target = marks.indexOf(nearest).toFloat()
+        val target = marks.indexOf(matched?.takeIf{it in marks}?:nearest).toFloat()
         val position by animateFloatAsState(
             target, if (reduceMotion) tween(0) else SpMotion.smooth028(), label = "lensIndex",
         )
@@ -211,13 +211,14 @@ internal fun CameraZoomRing(
         ) {
             val amber = SpStyle.accent
             val silver = SpStyle.primary
-            val step = log2(shown)
+            val step by animateFloatAsState(log2(shownGlobal),
+                if(reduceMotion || dragging)tween(0) else tween(105),label="zoomRuler")
             Canvas(Modifier.fillMaxSize()) {
                 val cx = size.width / 2
                 // Subtle resting ruler ticks hint at continuous horizontal scrubbing;
                 // expand to full opacity during an active drag.
                 val rulerAlpha = 0.24f + 0.76f * open
-                val pitch = 5.dp.toPx()
+                val pitch = (4.5f + 1.5f * open).dp.toPx()
                 val phase = if (reduceMotion) 0f else step * 16f
                 for (i in phase.toInt() - 21..phase.toInt() + 21) {
                     val x = cx + (i - phase) * pitch * sign
@@ -227,11 +228,12 @@ internal fun CameraZoomRing(
                     val top = 3.dp.toPx()
                     drawLine(silver, Offset(x, top), Offset(x, top + length), 1.dp.toPx(), alpha = edge * rulerAlpha)
                 }
+                val cursor=cx+(position-(marks.size-1)/2f)*size.width/marks.size*sign*(1f-open)
                 val indexHeight = (3.dp + 3.dp * open).toPx()
                 drawLine(
                     amber,
-                    Offset(cx, size.height - 3.dp.toPx()),
-                    Offset(cx, size.height - 3.dp.toPx() - indexHeight),
+                    Offset(cursor, size.height - 3.dp.toPx()),
+                    Offset(cursor, size.height - 3.dp.toPx() - indexHeight),
                     2.dp.toPx(),
                     alpha = 0.45f + 0.55f * open,
                 )
@@ -244,6 +246,8 @@ internal fun CameraZoomRing(
                 for (mark in marks) {
                     val isCurrent = if(anchors.isEmpty())exactMatch else matched==mark
                     val markLabel = formatZoom(opticMarkLabel(mark))
+                    val weight by animateFloatAsState(if(isCurrent)1f else 0f,
+                        if(reduceMotion)tween(0) else SpMotion.smooth028(),label="opticWeight")
                     Box(
                         Modifier.weight(1f).height(SpDesign.hitSize)
                             .spClickable(enabled = enabled) {
@@ -260,8 +264,11 @@ internal fun CameraZoomRing(
                     ) {
                         Text(
                             markLabel,
-                            style = style, color = if (isCurrent) amber else silver,
-                            maxLines = 1, softWrap = false, modifier = Modifier.rotate(rotation),
+                            style = style, color = androidx.compose.ui.graphics.lerp(silver,amber,weight),
+                            maxLines = 1, softWrap = false, modifier = Modifier.graphicsLayer {
+                                scaleX=1f+.09f*weight
+                                scaleY=scaleX
+                            }.rotate(rotation),
                         )
                     }
                 }
@@ -269,7 +276,11 @@ internal fun CameraZoomRing(
             if (dragging || open > 0f) {
                 Text(
                     formatZoom(shownGlobal, dragging = true), style = style, color = amber, maxLines = 1,
-                    modifier = Modifier.graphicsLayer { alpha = open }.rotate(rotation).clearAndSetSemantics {},
+                    modifier = Modifier.graphicsLayer {
+                        alpha=open
+                        scaleX=.87f+.13f*open
+                        scaleY=scaleX
+                    }.rotate(rotation).clearAndSetSemantics {},
                 )
             }
         }

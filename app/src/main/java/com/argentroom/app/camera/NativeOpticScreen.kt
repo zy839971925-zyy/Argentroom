@@ -64,6 +64,7 @@ internal fun NativeOpticContent(
     prefs:SpCameraPrefs,entry:NativeOpticBookmark,previousOriginal:Uri?,
     onReturn:()->Unit,onOpenInEditor:(Uri,List<BrowseFrame>?,CameraFinderBookmark)->Unit,
     onResumeConsumed:()->Unit,
+    onSystemCamera:(NativeOpticBookmark)->Unit={},
 ){
     val ctx=LocalContext.current
     val app=ctx.applicationContext
@@ -326,6 +327,9 @@ internal fun NativeOpticContent(
                         Text(if(status?.phase==NativeOpticPhase.FAILED)nativeFailureText(status.failure)
                             else nativeStatusText(tuple,status,chosen!=null,catalog!=null),
                             style=SpDesign.parameter,color=SpStyle.primary)
+                        TextButton(enabled=editable,onClick={onSystemCamera(NativeOpticBookmark(chosen,format,exposure,filmicLc))}){
+                            Text(stringResource(R.string.camera_system_title))
+                        }
                         if(status?.phase==NativeOpticPhase.FAILED){
                             TextButton(enabled=editable&&status.released,onClick={retry++}){
                                 Text(stringResource(R.string.camera_native_optics_retry))
@@ -333,6 +337,10 @@ internal fun NativeOpticContent(
                             TextButton(enabled=editable,onClick={selectOpen=true}){
                                 Text(stringResource(R.string.camera_native_optics_choose))
                             }
+                            if(format==NativeOpticFormat.RAW && module?.jpegAdvertised==true)
+                                TextButton(enabled=editable&&status.released,onClick={format=NativeOpticFormat.JPEG}){
+                                    Text(stringResource(R.string.camera_switch_jpeg))
+                                }
                             if(status.trace!=null)TextButton(onClick={diagnosticOpen=true}){
                                 Text(stringResource(R.string.camera_native_optics_failure_details))
                             }
@@ -424,6 +432,7 @@ private fun nativeFailureText(reason:NativeOpticFailure?):String=stringResource(
     NativeOpticFailure.TUPLE->R.string.camera_native_optics_error_tuple
     NativeOpticFailure.FRAME->R.string.camera_native_optics_error_frame
     NativeOpticFailure.TIMEOUT->R.string.camera_native_optics_error_timeout
+    NativeOpticFailure.GEOMETRY->R.string.camera_raw_geometry_failure
     NativeOpticFailure.WRITE->R.string.camera_native_optics_error_write
     NativeOpticFailure.QUEUE->R.string.camera_native_optics_error_queue
     null->R.string.camera_native_optics_error_connection

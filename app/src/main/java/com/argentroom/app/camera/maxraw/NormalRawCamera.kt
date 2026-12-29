@@ -173,10 +173,20 @@ internal object NormalRawCamera {
             r.get(R.CONTROL_AWB_STATE) == M.CONTROL_AWB_STATE_SEARCHING ||
             (Build.VERSION.SDK_INT >= 31 && (r.get(R.SCALER_ROTATE_AND_CROP) ?: 0) != M.SCALER_ROTATE_AND_CROP_NONE))
             throw NormalRawRejected("raw_3a")
+        val rawRegion=if(Build.VERSION.SDK_INT>=34)r.get(R.SCALER_RAW_CROP_REGION)else null
+        val geometry=com.argentroom.app.camera.ordinaryGeometryIssue(
+            if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_PIXEL_MODE)else null,
+            if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_RAW_BINNING_FACTOR_USED)else null,
+            rawRegion,i.cropRect,Rect(0,0,i.width,i.height),
+            c.get(C.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE),c.get(C.SENSOR_INFO_PIXEL_ARRAY_SIZE))
+        if(geometry!=null){
+            com.argentroom.app.diagnostics.Diag.w("ordinary still geometry=$geometry rawCrop=$rawRegion buffer=${i.width}x${i.height}")
+            throw NormalRawRejected(geometry)
+        }
         normalFrameFailure(mode, id, r.get(R.LENS_FOCAL_LENGTH), r.get(R.SENSOR_TIMESTAMP),
             i.timestamp, RawSize(i.width,i.height), r.get(R.SCALER_CROP_REGION) == Rect(0,0,full.width(),full.height()),
             zoom, defaultMode(c,r), Build.VERSION.SDK_INT >= 31 && r.get(R.SENSOR_RAW_BINNING_FACTOR_USED) == true,
-            Build.VERSION.SDK_INT >= 34 && r.get(R.SCALER_RAW_CROP_REGION) != null)?.let { throw NormalRawRejected(it) }
+            false /* already checked in sensor coordinates */)?.let { throw NormalRawRejected(it) }
         return r
     }
 }

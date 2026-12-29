@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="camera_night_raw_title">Night RAW · 3 frames (experimental)</string>
-  <string name="camera_night_raw_note">Ordinary verified rear RAW only, flash off and camera EV 0. Hold steady while exposure, focus and white balance are locked. Unsupported calibration or motion leaves the original frames; there is no automatic JPEG or single-frame replacement.</string>
+  <string name="camera_night_raw_note">Aligned shadows receive extra noise reduction. Moving areas keep the reference frame. Ordinary verified rear RAW only, flash off and camera EV 0. Hold steady while exposure, focus and white balance are locked. Unsupported calibration or motion leaves the original frames; there is no automatic JPEG or single-frame replacement.</string>
   <string name="camera_night_raw_unavailable">This lens, framing, exposure setting or current resources cannot verify a night RAW burst. No exposure was started.</string>
   <string name="camera_night_raw_busy">Capturing three verified RAW frames…</string>
   <string name="camera_night_raw_fusing">Aligning and fusing actual RAW sensor samples…</string>

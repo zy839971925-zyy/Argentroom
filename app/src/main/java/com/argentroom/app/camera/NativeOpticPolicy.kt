@@ -180,3 +180,23 @@ internal fun nativeRearExif(sensor:Int,deviceRotation:Int):Int?=
  * tuple. The renderer may change it only after the actual close fence. */
 internal fun nativeDisplayedTuple(owned:NativeOpticTuple?,released:Boolean,requested:NativeOpticTuple?)=
     owned.takeUnless{released}?:requested
+
+/** Only for DEFAULT, non-CROPPED_RAW tuples from nativeDngNormalSizes.
+ * RAW crop uses sensor coordinates. Image.cropRect uses buffer coordinates.
+ * Accept a redundant full readout, never a translated or partial readout.
+ * A zero sentinel needs independent evidence from both static extents. */
+internal fun ordinaryGeometryIssue(
+    mode:Int?, binning:Boolean?, raw:android.graphics.Rect?, image:android.graphics.Rect,
+    full:android.graphics.Rect, pre:android.graphics.Rect?, pixels:Size?,
+):String? {
+    if(mode!=null && mode!=CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT)return "pixel_mode"
+    if(binning==true)return "raw_binning"
+    if(full.isEmpty || full.left!=0 || full.top!=0)return "buffer_size"
+    val pixelMatch=pixels?.width==full.width() && pixels.height==full.height()
+    val preMatch=pre!=null && pre.width()==full.width() && pre.height()==full.height()
+    if(!pixelMatch && !preMatch)return "sensor_size"
+    val redundantZero=pre==full && pixelMatch && raw==android.graphics.Rect()
+    if(raw!=null && !redundantZero && raw!=pre && !(pixelMatch && raw==full))return "raw_crop"
+    if(image!=full)return "buffer_crop"
+    return null
+}

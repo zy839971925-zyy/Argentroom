@@ -230,11 +230,15 @@ internal object MaxRawRuntime {
                     val token=RawDecoder.newCancellation()
                     owner.fusion=token
                     try{
+                        val fusionStart=android.os.SystemClock.elapsedRealtime()
                         val merged=withContext(ProcessDispatchers.io){
                             NightBurstFusion.fuse(app,group,reference=nightFrames/2,cancellation=token)
                         }
                         if(owner.cancelled.get())return@launch
                         withContext(ProcessDispatchers.io){
+                            val receipt=merged.receipt
+                            Diag.i("night fusion filter=shadow_v1 frames=$nightFrames support=${receipt.supportedCells} "+
+                                "cells=${receipt.totalCells} shifts=${receipt.shiftCells} elapsedMs=${android.os.SystemClock.elapsedRealtime()-fusionStart}")
                             NightBurstVault.production.stageVerifiedDerivative(capture,group,merged){owner.cancelled.get()||token.isCancellationRequested}
                         }
                         if(owner.cancelled.get())return@launch

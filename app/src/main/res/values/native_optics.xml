@@ -35,4 +35,14 @@
     <string name="camera_native_optics_inventory_empty">No manually accessible public rear module was reported. Return to the regular camera.</string>
     <string name="camera_raw_fallback_print">RAW did not arrive. This shot used its JPEG companion. Reopen the same lens to try RAW again.</string>
     <string name="camera_native_optics_original_finder">Original finder · live film look only in regular camera</string>
+    <string name="camera_raw_geometry_failure">The RAW frame does not match the sensor readout. No DNG was saved. Try JPEG or the system camera.</string>
+    <string name="camera_switch_jpeg">Switch to JPEG</string>
+    <string name="camera_optic_recheck">Lens not confirmed</string>
+    <string name="camera_optic_recheck_note">The requested view could not be verified. Try this lens directly with Camera2 or use your system camera.</string>
+    <string name="camera_system_title">System camera</string>
+    <string name="camera_system_note">In the camera app, choose a lens and Pro RAW (DNG) or high resolution if available. Save the photo, then return here and select the original. Supported combinations vary by device.</string>
+    <string name="camera_system_return">Select your saved original. If the camera saved two files, choose the DNG for RAW development.</string>
+    <string name="camera_system_failed">Could not open the camera or document. Try again or select an existing photo.</string>
+    <string name="camera_system_launch">Open camera</string>
+    <string name="camera_system_import">Choose original</string>
 </resources>

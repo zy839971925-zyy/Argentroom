@@ -35,4 +35,14 @@
     <string name="camera_native_optics_inventory_empty">裝置未回報可手動直連的公開後置鏡頭，請返回一般相機。</string>
     <string name="camera_raw_fallback_print">本次未收到 RAW，已使用同次快門的 JPEG。可重連此鏡頭，再嘗試 RAW。</string>
     <string name="camera_native_optics_original_finder">原始取景 · 即時底片預覽僅在一般相機中可用</string>
+    <string name="camera_raw_geometry_failure">RAW 畫幅與感光元件讀出不符，未產生 DNG。可嘗試 JPEG 或系統相機。</string>
+    <string name="camera_switch_jpeg">切換至 JPEG</string>
+    <string name="camera_optic_recheck">尚未確認鏡頭</string>
+    <string name="camera_optic_recheck_note">無法確認目前畫面來自所選鏡頭。可以使用 Camera2 直連這顆鏡頭，或前往系統相機。</string>
+    <string name="camera_system_title">系統相機拍攝</string>
+    <string name="camera_system_note">開啟系統相機，選擇鏡頭，在專業模式開啟 RAW（DNG），或選擇高畫素模式。儲存後返回這裡，選擇原片顯影。可用鏡頭與格式組合由裝置決定。</string>
+    <string name="camera_system_return">請選擇剛儲存的原片。若同時儲存兩張相片，選 DNG 可進行 RAW 顯影。</string>
+    <string name="camera_system_failed">無法開啟相機或讀取檔案。請重試或直接選擇現有原片。</string>
+    <string name="camera_system_launch">開啟系統相機</string>
+    <string name="camera_system_import">選擇原片顯影</string>
 </resources>
