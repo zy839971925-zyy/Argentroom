@@ -32,7 +32,7 @@ class LibraryProviderTest {
         repeat(40) { id ->
             docs.addRow(arrayOf<Any?>(id + 1, "IMG_$id.jpg", "image/jpeg", 999L, 13L, 2000L, 400, 300, 90, generation, owner))
         }
-        return docs.use { PhoneGallery.readRows(collection, it, CancellationSignal(), restricted, version) }
+        return docs.use { PhoneGallery.readRows(collection, it, CancellationSignal(), restricted=restricted, version=version) }
     }
 
     @Test fun aCaptureDateIsNotTheRevisionAndEpochIsQueriedOncePerVolume() {
