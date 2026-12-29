@@ -1644,6 +1644,7 @@ private fun SpCameraContent(
                         }
                     },
                     sourceLabel = when {
+                        nativeOwned -> stringResource(R.string.camera_native_optics_wait_owner)
                         maxBusy -> stringResource(if(nightActive){if(nightFusing)R.string.camera_night_raw_fusing else R.string.camera_night_raw_busy} else if(normalActive)R.string.camera_native_raw_busy else R.string.camera_max_raw_busy)
                         !streaming -> "…"
                         basicPreview -> stringResource(R.string.camera_compat_basic_label)

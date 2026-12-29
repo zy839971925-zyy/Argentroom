@@ -50,6 +50,16 @@ class NativeOpticPolicyTest {
         assertTrue(a.size<=8)
     }
 
+    @Test fun overlappingMaximumGeometryDoesNotAuthorizeAnOrdinaryDng(){
+        val binned=Size(4096,3072);val full=Size(8192,6144);val cropped=Size(2048,1536)
+        assertEquals(listOf(binned),nativeDngSizeChoices(listOf(full,binned,cropped),
+            listOf(full,binned),listOf(full)))
+        val route=route("0","2",75,raw=listOf(full)).copy(dngRaw=emptyList())
+        val module=nativeOpticModules(listOf(route)).single()
+        assertTrue(module.rawAdvertised)
+        assertTrue(nativeOpticAttempts(module,NativeOpticFormat.RAW).isEmpty())
+    }
+
     @Test fun aDifferentPreviewAspectIsAnExplicitNotHiddenDifference(){
         val m=nativeOpticModules(listOf(route("0","2",75,preview=listOf(Size(1920,1080))))).single()
         val a=nativeOpticAttempts(m,NativeOpticFormat.RAW)

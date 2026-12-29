@@ -47,6 +47,7 @@ internal data class CameraShotSettings(
     val shutterEvidence:CameraShutterEvidence?=null,
     val nativeCapture:CameraNativeEvidence?=null,
     val filmSpot:CameraFilmSpot?=null,
+    val nativeJpegCapture:CameraNativeJpegEvidence?=null,
 ) {
     fun applyDefaults(state: ParamsState, availableProfiles: List<String>) {
         colourIntent.applyTo(state)
@@ -91,6 +92,7 @@ internal data class CameraShotSettings(
         shutterEvidence?.let{put("shutterEvidence",it.json())}
         nativeCapture?.let{put("nativeCapture",it.json())}
         filmSpot?.let{put("filmSpot",it.json())}
+        nativeJpegCapture?.let{put("nativeJpegCapture",it.json())}
     }.toString()
 
     companion object {
@@ -137,6 +139,7 @@ internal data class CameraShotSettings(
                 shutterEvidence,
                 json.optJSONObject("nativeCapture")?.let(CameraNativeEvidence::read),
                 json.optJSONObject("filmSpot")?.let(CameraFilmSpot::read),
+                json.optJSONObject("nativeJpegCapture")?.let(CameraNativeJpegEvidence::read),
             ).also { require(outputPreset == null || outputPreset.outputFrame() == it.frame) }
         }.getOrNull()
     }

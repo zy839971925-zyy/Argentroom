@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           ./gradlew -Pspk.abis=x86_64 :app:assembleDebug :app:testDebugUnitTest \
-            --tests '*NativeOpticPolicyTest' --tests '*NativeOpticUiTest' \
+            --tests '*NativeOpticPolicyTest' --tests '*NativeOpticUiTest' --tests '*NativeDngSamplesTest' --tests '*NativeRaw16InputStreamTest' --tests '*NativeJpegRecoveryTest' \
             --tests '*CameraPublicLensMenuUiTest' --tests '*CameraPublicLensPolicyTest' \
             --tests '*CameraRawRegressionTest' --stacktrace
           mkdir -p apk

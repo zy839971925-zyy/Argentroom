@@ -29,10 +29,10 @@ def click_pred(smoke,desc,pred):
 
 def native_entry(s):
     click_pred(s,"physical lens menu",lambda n:n.get("content-desc","").startswith("Camera lenses · "))
-    s.click({"Native physical optics"},90)
+    click_pred(s,"native optics menu entry",lambda n:any("Native physical optics" in n.get(k,"") for k in ("text","content-desc")))
     s.poll("native module picker",lambda:s.node({"Choose a physical lens"},clickable=False),90)
     # Exact visible module row from the real Android API, not a guessed OEM ID.
-    click_pred(s,"public rear module",lambda n:bool(re.fullmatch(r"(?:\d+ mm equivalent · .+|Camera \S+)",n.get("text",""))))
+    click_pred(s,"public rear module",lambda n:bool(re.match(r"^(?:\d+ mm equivalent · .+|Camera \S+)",n.get("text",""))))
     s.poll("native real preview ready",lambda:s.node({"Take Photo"}),100)
 
 def run(s):
@@ -52,7 +52,9 @@ def run(s):
     assert len(raw["originals"])==1,raw
     s.click({"JPEG"},60)
     jpeg=s.capture("actual-native-jpeg","JPEG")
-    assert jpeg["captureReport"]["choice"]["plan"]=="user_jpeg",jpeg
+    assert jpeg["captureReport"]["choice"]["plan"]=="native_jpeg",jpeg
+    jf=jpeg["captureReport"]["nativeJpegCapture"]
+    assert jf["frame"]>=0 and jf["encoded"]==jpeg["originals"][0]["dimensions"] and jf["cameraId"]==fact["cameraId"],jf
     assert len(jpeg["originals"])==1,jpeg
     # Real route and file identity when returning from the native camera's editor.
     s.click({"Latest shot"},45)
@@ -64,7 +66,7 @@ def run(s):
     s.poll("native source exact editor identity and preview",editor_ready,180)
     s.screenshot("native-exact-original-editor")
     s.click({"Back to camera"},45)
-    s.poll("same native lens restored after editor",lambda:matching_node(s,lambda n:"Physical preview confirmed" in n.get("text",""),False),90)
+    s.poll("same native lens restored after editor",lambda:matching_node(s,lambda n:any(t in n.get("text","") for t in ("Physical preview confirmed","Public camera ID confirmed")),False),90)
     s.poll("same native ready",lambda:s.node({"Take Photo"}),90)
     s.screenshot("native-restored-jpeg")
     # Interrupt a newly selected RAW connection and restore ordinary camera,

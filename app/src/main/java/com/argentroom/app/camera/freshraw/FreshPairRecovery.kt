@@ -14,6 +14,12 @@ internal object FreshPairRecovery {
         val shot=request.shotSettings?.shutterEvidence?:return false
         return request.useDng&&!request.dedicatedRawOnly&&shot.requestedRaw&&!shot.quickJpeg&&shot.plan==CapturePlanRoute.FRESH_CAMERA_X
     }
+    private fun nativeJpegAdmitted(files:SpCameraCaptureFiles):Boolean{
+        val request=files.readShutter()?:return false
+        val shot=request.shotSettings?.shutterEvidence?:return false
+        return !request.useDng&&!request.dedicatedRawOnly&&!shot.requestedRaw&&!shot.strictRaw&&
+            shot.plan==CapturePlanRoute.NATIVE_JPEG
+    }
     fun forAdmittedCapture(files:SpCameraCaptureFiles):FreshPairIntake?{
         if(!admitted(files))return null
         val dir=checkNotNull(files.dng.parentFile)
@@ -41,6 +47,14 @@ internal object FreshPairRecovery {
      * unsealed part is kept private; it cannot block another proven sibling. */
     fun recoverSafe(files:SpCameraCaptureFiles):Boolean{
         if(!hasStage(files))return true
+        if(nativeJpegAdmitted(files)){
+            val raw=FreshPairStage(files.dng,FreshPairStage.Kind.RAW)
+            val jpg=FreshPairStage(files.jpeg,FreshPairStage.Kind.JPEG)
+            if(raw.hasMarkers()||raw.destination.exists()||files.original(true).exists())return false
+            // Never let an unsealed native photo silently disappear or
+            // become the original. The existing rescue catalog exposes it.
+            return if(jpg.seal.exists())jpg.recover(files.original(false))!=null else !jpg.hasMarkers()
+        }
         if(!admitted(files))return false
         for(kind in FreshPairStage.Kind.entries){
             val raw=kind==FreshPairStage.Kind.RAW
@@ -61,6 +75,6 @@ internal object FreshPairRecovery {
         require(entries.size<=32768){"too many camera stage entries"}
         val pattern=Regex("(Argentroom_\\d{8}_\\d{6}_\\d{3}(?:_\\d+)?)\\.(?:dng|jpg)\\.fresh-(?:seal|part|seal-tmp)")
         return entries.asSequence().filter{it.isFile&&it.lastModified()<beforeMillis}.mapNotNull{pattern.matchEntire(it.name)?.groupValues?.get(1)}
-            .distinct().map{SpCameraCaptureFiles(cameraDirectory,it)}.filter(::admitted).toList()
+            .distinct().map{SpCameraCaptureFiles(cameraDirectory,it)}.filter{admitted(it)||nativeJpegAdmitted(it)}.toList()
     }
 }

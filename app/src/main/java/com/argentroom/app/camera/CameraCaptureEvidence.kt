@@ -35,7 +35,7 @@ internal enum class CapturePlanRoute(val wire:String,val raw:Boolean=false){
     UNCONFIRMED("zoom_unconfirmed"),NO_LENS_RAW("active_lens_no_raw"),
     CROP("linear_raw_crop",true),OPTICAL("optical_raw",true),
     ZOOM_JPEG("non_unity_zoom_jpeg"),UNITY("unity_raw",true),
-    MAX_NATIVE("native_max_raw",true), NATIVE_RAW("native_full_raw",true), FRESH_CAMERA_X("fresh_camerax_raw",true),
+    MAX_NATIVE("native_max_raw",true), NATIVE_RAW("native_full_raw",true), NATIVE_JPEG("native_jpeg"), FRESH_CAMERA_X("fresh_camerax_raw",true),
     NIGHT_BURST_RAW("night_burst_raw",true), NIGHT_RAW_FRAME("night_raw_frame",true);
     companion object{
         fun read(code:String)=entries.firstOrNull{it.wire==code}
@@ -168,6 +168,32 @@ internal data class CameraNativeEvidence(
                 if(j.isNull("physicalId"))null else j.getString("physicalId"),j.getLong("timestampNs"),
                 j.getDouble("focalMm").toFloat(),j.intOrNull("pixelMode"),j.getBoolean("maximum"),j.getInt("orientation"),
                 j.optJSONObject("sensorExposure")?.readNativeExposure())
+        }.getOrNull()
+    }
+}
+
+/** Actual still identity for explicit native JPEG (not EXIF guess or
+ * preview selection). The controller records it only after the exact
+ * Image/CaptureResult match and successful encoded writer. Frame number is
+ * local to that session; no image timestamp or device serial in this receipt. */
+internal data class CameraNativeJpegEvidence(
+    val image:CaptureExtent,val encoded:CaptureExtent,val cameraId:String,val physicalId:String?,
+    val frame:Long,val focalMm:Float?,val orientation:Int,
+){
+    init{
+        require(diagnosticOpticId(cameraId)!=null&&(physicalId==null||diagnosticOpticId(physicalId)!=null))
+        require(frame>=0&&orientation in setOf(0,1,3,6,8))
+        require(focalMm==null||focalMm.isFinite()&&focalMm in .01f..10000f)
+        require(image==encoded||image.width==encoded.height&&image.height==encoded.width)
+    }
+    fun json()=JSONObject().put("image",image.json()).put("encoded",encoded.json())
+        .put("cameraId",cameraId).putNullable("physicalId",physicalId).put("frame",frame)
+        .putNullable("focalMm",focalMm?.toDouble()).put("orientation",orientation)
+    companion object{
+        fun read(j:JSONObject)=runCatching{
+            CameraNativeJpegEvidence(CaptureExtent.read(j.getJSONArray("image")),CaptureExtent.read(j.getJSONArray("encoded")),
+                j.getString("cameraId"),if(j.isNull("physicalId"))null else j.getString("physicalId"),
+                j.getLong("frame"),j.floatOrNull("focalMm"),j.getInt("orientation"))
         }.getOrNull()
     }
 }
@@ -361,12 +387,14 @@ internal data class CameraCaptureReport(
     val encoded:CaptureExtent?,
     val nativeCapture:CameraNativeEvidence?=null,
     val developExposure:CaptureDevelopExposure?=null,
+    val nativeJpegCapture:CameraNativeJpegEvidence?=null,
 ){
     init{
         require(rawCropRatio.isFinite()&&rawCropRatio in 1f..100f)
         require(input==CaptureActualInput.DNG||rawPrecision==null&&rawCropRatio==1f)
         require(input==CaptureActualInput.JPEG||sourceHeader.jpegFile==null&&fallback==CaptureFallback.NONE)
         require(nativeCapture==null||input==CaptureActualInput.DNG)
+        require(nativeJpegCapture==null||input==CaptureActualInput.JPEG&&choice?.plan==CapturePlanRoute.NATIVE_JPEG&&fallback==CaptureFallback.NONE)
         require(pixelLimit.pixels==null||render.photo.pixels<=requireNotNull(pixelLimit.pixels))
     }
     fun json()=JSONObject().put("version",1).putNullable("choice",choice?.json())
@@ -378,6 +406,7 @@ internal data class CameraCaptureReport(
         .put("canvas",render.canvas.json()).putNullable("encoded",encoded?.json())
         .putNullable("nativeCapture",nativeCapture?.json()).apply{
             developExposure?.let{put("developExposure",it.json())}
+            nativeJpegCapture?.let{put("nativeJpegCapture",it.json())}
         }
     companion object{
         fun read(json:JSONObject?):CameraCaptureReport?=runCatching{
@@ -392,7 +421,8 @@ internal data class CameraCaptureReport(
                 CaptureDecodedGeometry(CaptureExtent.read(j.getJSONArray("decoded")),CaptureExtent.read(j.getJSONArray("linearCrop"))),
                 CaptureRenderGeometry(CaptureExtent.read(j.getJSONArray("rendered")),CaptureExtent.read(j.getJSONArray("photo")),CaptureExtent.read(j.getJSONArray("canvas"))),
                 j.extentOrNull("encoded"),j.optJSONObject("nativeCapture")?.let(CameraNativeEvidence::read),
-                j.optJSONObject("developExposure")?.let(CaptureDevelopExposure::read))
+                j.optJSONObject("developExposure")?.let(CaptureDevelopExposure::read),
+                j.optJSONObject("nativeJpegCapture")?.let(CameraNativeJpegEvidence::read))
         }.getOrNull()
     }
 }
@@ -413,7 +443,8 @@ internal class CameraAttemptFacts(val input:CaptureActualInput,val fallback:Capt
             if(input==CaptureActualInput.DNG)settings.rawFraming.zoom else 1f,
             CaptureSourceHeader.read(original,input),
             precision.takeIf{input==CaptureActualInput.DNG},checkNotNull(decoded),checkNotNull(rendered),encoded,
-            settings.nativeCapture.takeIf{input==CaptureActualInput.DNG},developExposure)
+            settings.nativeCapture.takeIf{input==CaptureActualInput.DNG},developExposure,
+            settings.nativeJpegCapture.takeIf{input==CaptureActualInput.JPEG&&settings.shutterEvidence?.plan==CapturePlanRoute.NATIVE_JPEG})
     }.getOrNull()
 }
 

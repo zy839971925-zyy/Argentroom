@@ -17,4 +17,10 @@
     <string name="camera_native_optics_retry">Reconnect this lens and format</string>
     <string name="camera_native_optics_failed">Selected camera connection or capture failed (%1$s). No substitute shot was taken.</string>
     <string name="camera_native_optics_preview_aspect">Preview and still aspect ratios differ; the saved sensor frame remains whole.</string>
+    <string name="camera_native_optics_jpeg_receipt">Native Camera2 JPEG</string>
+    <string name="camera_native_optics_direct_confirmed">Public camera ID confirmed</string>
+    <string name="camera_native_optics_reconnected">Same connection reopened; no replacement exposure</string>
+    <string name="camera_native_optics_still_frame">Same-session still frame</string>
+    <string name="camera_native_optics_inventory">Reading public camera inventory…</string>
+    <string name="camera_native_optics_actual_focal">Actual focal length %1$s mm</string>
 </resources>

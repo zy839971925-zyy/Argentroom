@@ -85,6 +85,7 @@ internal fun NativeOpticContent(
     val attempts=remember(module,format){module?.let{nativeOpticAttempts(it,format)}.orEmpty()}
     var attemptIndex by remember(module,format){mutableIntStateOf(0)}
     var retry by remember{mutableIntStateOf(0)}
+    var reconnected by remember(module,format){mutableStateOf(false)}
     val tuple=attempts.getOrNull(attemptIndex)
     val ownerHeld by NativeOpticOwnership.nativeHeld.collectAsStateWithLifecycle()
     val drained by NativeOpticOwnership.cameraXDrained.collectAsStateWithLifecycle()
@@ -123,6 +124,11 @@ internal fun NativeOpticContent(
         if(currentController!=null&&controller===currentController&&status?.released==true&&status.retryTuple&&
             status.phase==NativeOpticPhase.FAILED&&attemptIndex+1<attempts.size&&resumed){
             attemptIndex++
+        }else if(currentController!=null&&controller===currentController&&status?.released==true&&
+            status.phase==NativeOpticPhase.FAILED&&status.failure==NativeOpticFailure.SESSION&&
+            !reconnected&&resumed){
+            // One reconnect of precisely this tuple is not another exposure.
+            reconnected=true;retry++
         }
     }
 
@@ -230,7 +236,7 @@ internal fun NativeOpticContent(
         status={
             NativeOpticSelector(module,format,editable,
                 status=if(!drained||ownerHeld&&currentController==null)stringResource(R.string.camera_native_optics_wait_owner)
-                    else nativeStatusText(tuple,status,chosen!=null,catalog!=null),
+                    else nativeStatusText(tuple,status,chosen!=null,catalog!=null)+(if(reconnected) " · "+stringResource(R.string.camera_native_optics_reconnected) else ""),
                 chooseLens={selectOpen=true},
                 chooseFormat={if(format!=it){format=it;touch.select()}},
             )
@@ -324,19 +330,24 @@ private fun closeScreenBlocked(status:NativeOpticStatus?)=status?.released==true
 
 @Composable
 private fun nativeStatusText(tuple:NativeOpticTuple?,status:NativeOpticStatus?,chosen:Boolean,known:Boolean):String{
-    if(tuple==null)return stringResource(if(chosen&&known)R.string.camera_native_optics_no_tuple else R.string.camera_native_optics_choose)
+    if(tuple==null)return stringResource(if(!known)R.string.camera_native_optics_inventory
+        else if(chosen)R.string.camera_native_optics_no_tuple else R.string.camera_native_optics_choose)
     val dims="${tuple.image.width} × ${tuple.image.height}"
     if(status?.phase==NativeOpticPhase.FAILED)
-        return stringResource(R.string.camera_native_optics_failed,status.failure?.name.orEmpty())
+        return listOfNotNull(stringResource(R.string.camera_native_optics_failed,status.failure?.name.orEmpty()),
+            status.trace?.let{"#$it"}).joinToString(" · ")
     val phase=when(status?.phase){
-        NativeOpticPhase.READY -> if(status.previewConfirmed)R.string.camera_native_optics_confirmed else R.string.camera_native_optics_unconfirmed
+        NativeOpticPhase.READY -> if(status.previewConfirmed){
+            if(tuple.route.child==null)R.string.camera_native_optics_direct_confirmed else R.string.camera_native_optics_confirmed
+        }else R.string.camera_native_optics_unconfirmed
         NativeOpticPhase.CAPTURING -> R.string.camera_native_optics_capturing
         NativeOpticPhase.WRITING -> R.string.camera_native_optics_writing
         NativeOpticPhase.CLOSING -> R.string.camera_native_optics_wait_owner
         else -> R.string.camera_native_optics_connecting
     }
     return listOfNotNull(stringResource(phase),"${tuple.format} · $dims",
-        status?.actualFocalMm?.let{"${String.format(java.util.Locale.US,"%.2f",it)} mm"},
+        status?.actualFocalMm?.let{stringResource(R.string.camera_native_optics_actual_focal,
+            String.format(java.util.Locale.US,"%.2f",it))},
         status?.trace?.takeIf{status.phase==NativeOpticPhase.WRITING||status.failure!=null}?.let{"#$it"})
         .joinToString(" · ")
 }

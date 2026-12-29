@@ -17,4 +17,10 @@
     <string name="camera_native_optics_retry">重新连接当前镜头及格式</string>
     <string name="camera_native_optics_failed">所选镜头连接或拍摄失败（%1$s）。没有自动补拍其他镜头或格式。</string>
     <string name="camera_native_optics_preview_aspect">取景流与拍摄画幅不同；原片及显影仍保留实际完整画幅。</string>
+    <string name="camera_native_optics_jpeg_receipt">原生 Camera2 JPEG</string>
+    <string name="camera_native_optics_direct_confirmed">公开相机连接已核实</string>
+    <string name="camera_native_optics_reconnected">同镜头同格式已尝试重连，未自动补拍</string>
+    <string name="camera_native_optics_still_frame">同一相机连接的实际快门帧</string>
+    <string name="camera_native_optics_inventory">正在读取设备公开的镜头信息…</string>
+    <string name="camera_native_optics_actual_focal">实际焦距 %1$s mm</string>
 </resources>

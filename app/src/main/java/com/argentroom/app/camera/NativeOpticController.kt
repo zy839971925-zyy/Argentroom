@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics as C
 import android.hardware.camera2.CameraDevice
@@ -26,6 +27,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
 import androidx.annotation.MainThread
+import androidx.exifinterface.media.ExifInterface
+import com.argentroom.app.camera.freshraw.FreshPairStage
 import androidx.annotation.RequiresApi
 import com.argentroom.app.camera.maxraw.MaxRawStaging
 import com.argentroom.app.camera.maxraw.RawSize
@@ -34,7 +37,6 @@ import com.argentroom.app.camera.maxraw.syncMaximumRawDirectory
 import com.argentroom.app.camera.maxraw.verifyMaximumBayerDng
 import com.argentroom.app.diagnostics.Diag
 import java.io.FileOutputStream
-import java.nio.file.Files
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
@@ -135,7 +137,10 @@ internal class NativeOpticController private constructor(
             val normal=map.getOutputSizes(tuple.format.imageFormat)?.toList().orEmpty()
             val high=runCatching{map.getHighResolutionOutputSizes(tuple.format.imageFormat)?.toList().orEmpty()}.getOrDefault(emptyList())
             check(tuple.image in normal+high && tuple.preview in map.getOutputSizes(android.view.SurfaceHolder::class.java)?.toList().orEmpty())
-            if(tuple.format==NativeOpticFormat.RAW)check(nativeBayerPattern(source.get(C.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT))==tuple.route.bayer && tuple.route.bayer!=null)
+            if(tuple.format==NativeOpticFormat.RAW){
+                check(nativeBayerPattern(source.get(C.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT))==tuple.route.bayer && tuple.route.bayer!=null)
+                check(tuple.image in nativeDngNormalSizes(source,normal+high))
+            }
             val turn=source.get(C.SENSOR_ORIENTATION)
             check(turn in listOf(0,90,180,270))
             parentCharacteristics=parent;characteristics=source
@@ -159,7 +164,9 @@ internal class NativeOpticController private constructor(
                 }
                 override fun onClosed(closed:CameraDevice){
                     if(device===closed){device=null}
-                    opening=false;stopping=true
+                    opening=false
+                    if(!stopping)mutable.update{it.copy(phase=NativeOpticPhase.FAILED,failure=NativeOpticFailure.SESSION,retryTuple=!configured)}
+                    stopping=true
                     // A device may terminate requests without still callbacks.
                     // Preserve a completed file, discard only an unexposed claim.
                     flight?.let{abortFlight(it,NativeOpticFailure.SESSION)}
@@ -233,6 +240,9 @@ internal class NativeOpticController private constructor(
             else if(parent.availableCaptureRequestKeys?.contains(key)==true)runCatching{b.set(key,value)}
         }
         optional(Q.CONTROL_ENABLE_ZSL,false)
+        if(template==CameraDevice.TEMPLATE_STILL_CAPTURE&&tuple.format==NativeOpticFormat.RAW&&
+            c.get(C.STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES)?.contains(M.STATISTICS_LENS_SHADING_MAP_MODE_ON)==true)
+            optional(Q.STATISTICS_LENS_SHADING_MAP_MODE,M.STATISTICS_LENS_SHADING_MAP_MODE_ON)
         val afModes=c.get(C.CONTROL_AF_AVAILABLE_MODES)
         if(afModes?.contains(M.CONTROL_AF_MODE_CONTINUOUS_PICTURE)==true)
             optional(Q.CONTROL_AF_MODE,M.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
@@ -302,7 +312,7 @@ internal class NativeOpticController private constructor(
                     tuple.route.child?.takeIf{mutable.value.previewConfirmed}?.let(::safeId),
                     tuple.route.child?.takeIf{mutable.value.previewConfirmed}?.let(::safeId))
                 val settings=evidence.forShutter(kotlin.random.Random.nextInt(1,1000000)).copy(
-                    shutterEvidence=CameraShutterEvidence(if(raw)CapturePlanRoute.NATIVE_RAW else CapturePlanRoute.JPEG,
+                    shutterEvidence=CameraShutterEvidence(if(raw)CapturePlanRoute.NATIVE_RAW else CapturePlanRoute.NATIVE_JPEG,
                         raw,false,1f,1f,tuple.route.equivalentMm,
                         tuple.route.equivalentMm.takeIf{mutable.value.previewConfirmed},mutable.value.actualFocalMm,
                         null,strictRaw=raw,requestedOptic=optic,trace=trace),
@@ -390,6 +400,9 @@ internal class NativeOpticController private constructor(
             if(raw){
                 val pixelMode=if(Build.VERSION.SDK_INT>=31)result.get(R.SENSOR_PIXEL_MODE)else null
                 check(pixelMode==null||pixelMode==M.SENSOR_PIXEL_MODE_DEFAULT)
+                check(Build.VERSION.SDK_INT<31||result.get(R.SENSOR_RAW_BINNING_FACTOR_USED)!=true)
+                check(Build.VERSION.SDK_INT<34||result.get(R.SCALER_RAW_CROP_REGION)==null)
+                check(image.cropRect==Rect(0,0,image.width,image.height))
                 writeRaw(pending,result,image)
                 val native=focal?.let{
                     CameraNativeEvidence(CaptureExtent(image.width,image.height),tuple.route.parent,tuple.route.child,
@@ -398,7 +411,14 @@ internal class NativeOpticController private constructor(
                 val settings=checkNotNull(pending.recipe.shotSettings)
                 pending.recipe=pending.recipe.copy(shotSettings=settings.copy(nativeCapture=native,
                     rawFraming=settings.rawFraming.copy(expectedFocalMm=focal?:settings.rawFraming.expectedFocalMm)))
-            } else writeJpeg(pending,image)
+            } else {
+                val written=writeJpeg(pending,image)
+                val jpegEvidence=runCatching{
+                    CameraNativeJpegEvidence(CaptureExtent(image.width,image.height),written.first,
+                        tuple.route.parent,tuple.route.child,result.frameNumber,focal,written.second)
+                }.getOrNull()
+                pending.recipe=pending.recipe.copy(shotSettings=pending.recipe.shotSettings?.copy(nativeJpegCapture=jpegEvidence))
+            }
             log("trace=${pending.trace} same-frame=true frame=${result.frameNumber} source=${safeId(tuple.route.sensor)} focal=$focal actual=${image.width}x${image.height} format=${tuple.format}")
             image.close()
             val id=SpCameraDevelop.submit(app,pending.files,pending.recipe,raw,pending.appOnly,dedicatedRawOnly=raw)
@@ -419,6 +439,7 @@ internal class NativeOpticController private constructor(
         val plane=image.planes.single()
         check(nativeRaw16Extent(image.width,image.height,plane.rowStride,plane.pixelStride,plane.buffer.remaining().toLong()))
         log("trace=${pending.trace} raw16 stride=${plane.rowStride} pixelStride=${plane.pixelStride}")
+        val imageSamples=NativeDngSamples.fromPlane(plane.buffer,image.width,image.height,plane.rowStride,plane.pixelStride)
         val size=RawSize(image.width,image.height)
         val target=MaxRawStaging(pending.files.dng,::syncMaximumRawDirectory)
         val c=checkNotNull(characteristics)
@@ -427,45 +448,64 @@ internal class NativeOpticController private constructor(
         val digest=MessageDigest.getInstance("SHA-256")
         FileOutputStream(target.part).use{file->
             val bytes=DigestOutputStream(file,digest)
-            DngCreator(c,result).use{writer->writer.setOrientation(pending.orientation);writer.writeImage(bytes,image)}
+            DngCreator(c,result).use{writer->
+                writer.setOrientation(pending.orientation)
+                if(nativeDirectRaw16Supported(plane.buffer,image.width,image.height,plane.rowStride,plane.pixelStride)){
+                    writer.writeImage(bytes,image)
+                    log("trace=${pending.trace} dng-transport=direct")
+                }else{
+                    // Android's legal last-row extent or unusual pixel
+                    // spacing may be refused by DngCreator's direct path.
+                    NativeRaw16InputStream(plane.buffer,image.width,image.height,plane.rowStride,plane.pixelStride).use{
+                        writer.writeInputStream(bytes,tuple.image,it,0)
+                    }
+                    log("trace=${pending.trace} dng-transport=packed-row-stream")
+                }
+            }
             bytes.flush();file.fd.sync()
         }
         // Independent actual DNG dimensions, CFA, payload extent. A wrong
         // calibration or corrupt layout cannot be sealed as a usable original.
         check(verifyMaximumBayerDng(target.part,size,pattern))
+        check(NativeDngSamples.verify(target.part,size.width,size.height,imageSamples)) { "DNG sample mismatch" }
+        log("trace=${pending.trace} raw-samples-matched=${imageSamples.size}")
         target.sealVerified(size,digest.digest().rawDigestHex())
         target.publish()
     }
-    private fun writeJpeg(pending:Flight,image:Image){
+    private fun writeJpeg(pending:Flight,image:Image):Pair<CaptureExtent,Int>{
         check(image.format==ImageFormat.JPEG&&image.planes.size==1)
         val buffer=image.planes.single().buffer.duplicate()
         check(buffer.remaining()>=4)
         val index=buffer.position()
         check((buffer.get(index).toInt() and 255)==255 && (buffer.get(index+1).toInt() and 255)==216)
-        val dst=pending.files.jpeg
-        val part=java.io.File(checkNotNull(dst.parentFile),dst.name+".native-part")
-        check(!dst.exists()&&part.createNewFile())
-        var complete=false
-        try{
-            FileOutputStream(part).use{file->
-                val bytes=ByteArray(32768)
-                while(buffer.hasRemaining()){val n=minOf(bytes.size,buffer.remaining());buffer.get(bytes,0,n);file.write(bytes,0,n)}
-                file.fd.sync()
-            }
-            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-            BitmapFactory.decodeFile(part.absolutePath,bounds)
-            check((bounds.outWidth==image.width&&bounds.outHeight==image.height)||
-                    (bounds.outWidth==image.height&&bounds.outHeight==image.width))
-            val small=BitmapFactory.decodeFile(part.absolutePath,BitmapFactory.Options().apply{inSampleSize=8})
-            check(small!=null);small.recycle()
-            complete=true
-            Files.createLink(dst.toPath(),part.toPath());syncMaximumRawDirectory(checkNotNull(dst.parentFile))
-            part.delete()
-        }finally{
-            // Do not destroy a valid completed original merely because an
-            // atomic publication link failed. Incomplete output is not a photo.
-            if(!complete)part.delete()
+        // Reuse the already-reviewed durable single-file writer. The new
+        // explicit native JPEG plan grants only JPEG recovery, never a RAW
+        // pair or an automatic print after a crash.
+        val stage=FreshPairStage(pending.files.jpeg.canonicalFile,FreshPairStage.Kind.JPEG,::syncMaximumRawDirectory)
+        val part=stage.begin()
+        val digest=MessageDigest.getInstance("SHA-256")
+        FileOutputStream(part).use{file->
+            val hashing=DigestOutputStream(file,digest)
+            val bytes=ByteArray(32768)
+            while(buffer.hasRemaining()){val n=minOf(bytes.size,buffer.remaining());buffer.get(bytes,0,n);hashing.write(bytes,0,n)}
+            hashing.flush();file.fd.sync()
         }
+        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeFile(part.absolutePath,bounds)
+        check((bounds.outWidth==image.width&&bounds.outHeight==image.height)||
+                (bounds.outWidth==image.height&&bounds.outHeight==image.width))
+        val small=BitmapFactory.decodeFile(part.absolutePath,BitmapFactory.Options().apply{inSampleSize=8})
+        check(small!=null);small.recycle()
+        // Preserve the camera's encoded original and genuine EXIF (the HAL
+        // may rotate samples instead of using EXIF). Never re-encode JPEG.
+        val exif=ExifInterface(part)
+        val actualOrientation=exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL)
+        check(actualOrientation in setOf(0,1,3,6,8))
+        val proof=FreshPairStage.Proof(image.timestamp,bounds.outWidth,bounds.outHeight,
+            if(actualOrientation==0)1 else actualOrientation,part.length(),digest.digest().rawDigestHex())
+        stage.sealFromWriter(part,proof)
+        stage.publishWriter()
+        return CaptureExtent(bounds.outWidth,bounds.outHeight) to actualOrientation
     }
 
     private fun abortFlight(pending:Flight,failure:NativeOpticFailure){

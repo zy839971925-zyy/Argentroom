@@ -25,6 +25,8 @@ internal data class NativeOpticRoute(
     val jpeg: List<Size>,
     val preview: List<Size>,
     val bayer: List<Int>?,
+    // Public advertisement is distinct from DngCreator-compatible geometry.
+    val dngRaw:List<Size> = raw,
 ) {
     val sensor: String get() = child ?: parent
 }
@@ -60,8 +62,8 @@ internal fun nativeOpticModules(routes: List<NativeOpticRoute>): List<NativeOpti
 internal fun nativeOpticAttempts(module: NativeOpticModule, format: NativeOpticFormat): List<NativeOpticTuple> {
     val routes = module.routes.flatMap { r ->
         if(r.sensor!=module.sensor || r.orientation !in listOf(0,90,180,270)) return@flatMap emptyList()
-        val still=(if(format==NativeOpticFormat.RAW)r.raw.takeIf{r.bayer!=null}.orEmpty() else r.jpeg)
-            .filter { it.validNativeSize() }.distinct().sortedByDescending { it.area() }
+        val still=(if(format==NativeOpticFormat.RAW)r.dngRaw.takeIf{r.bayer!=null}.orEmpty() else r.jpeg)
+            .filter { it.validNativeSize()&&it.area()<=120_000_000L }.distinct().sortedByDescending { it.area() }
         val captureSizes=listOfNotNull(still.firstOrNull(),
             still.firstOrNull{it.area()<=20_000_000L},still.getOrNull(1),still.lastOrNull()).distinct()
         val previews=r.preview.filter{it.validNativeSize()}.distinct()
@@ -93,6 +95,27 @@ internal fun nativeBayerPattern(cfa:Int?):List<Int>?=when(cfa){
     else->null
 }
 
+/** DngCreator's native writer classifies UHR from image dimensions; a
+ * coincident ordinary/maximum sensor-array extent is ambiguous even if the
+ * desired request used DEFAULT. Only ordinary full-buffer geometry is valid. */
+internal fun nativeDngNormalSizes(c:CameraCharacteristics,advertised:List<Size>):List<Size>{
+    val pixel=runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)}.getOrNull()
+    val pre=runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE)}
+        .getOrNull()?.let{Size(it.width(),it.height())}
+    val full=listOfNotNull(pixel,pre).filter{it.validNativeSize()}
+    if(full.isEmpty())return emptyList()
+    val ultra=Build.VERSION.SDK_INT>=31&&runCatching{c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+        ?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR)}.getOrNull()==true
+    val ambiguous=if(ultra)listOfNotNull(
+        runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE_MAXIMUM_RESOLUTION)}.getOrNull(),
+        runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE_MAXIMUM_RESOLUTION)}
+            .getOrNull()?.let{Size(it.width(),it.height())},
+    )else emptyList()
+    return nativeDngSizeChoices(advertised,full,ambiguous)
+}
+internal fun nativeDngSizeChoices(advertised:List<Size>,full:List<Size>,ambiguous:List<Size>)=
+    advertised.filter{it.validNativeSize()&&it in full&&it !in ambiguous}.distinct()
+
 @RequiresApi(28)
 internal fun nativeOpticCatalog(manager:CameraManager):List<NativeOpticModule>{
     fun characteristics(id:String)=runCatching{manager.getCameraCharacteristics(id)}.getOrNull()
@@ -112,10 +135,12 @@ internal fun nativeOpticCatalog(manager:CameraManager):List<NativeOpticModule>{
         val equivalent=if(sensor!=null&&sensor.width>0f&&sensor.height>0f&&focals.size==1)
             (focals.single()*hypot(36.0,24.0)/hypot(sensor.width.toDouble(),sensor.height.toDouble()))
                 .takeIf{it.isFinite()&&it in 1.0..1200.0}?.roundToInt() else null
+        val ordinaryRaw=ordinary(ImageFormat.RAW_SENSOR)
         NativeOpticRoute(parent,child,focals,equivalent,c.get(CameraCharacteristics.SENSOR_ORIENTATION),
-            ordinary(ImageFormat.RAW_SENSOR),ordinary(ImageFormat.JPEG),
+            ordinaryRaw,ordinary(ImageFormat.JPEG),
             runCatching{map?.getOutputSizes(SurfaceHolder::class.java)?.toList().orEmpty()}.getOrDefault(emptyList()),
-            nativeBayerPattern(c.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)))
+            nativeBayerPattern(c.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)),
+            dngRaw=nativeDngNormalSizes(c,ordinaryRaw))
     }.getOrNull()
     val ids=runCatching{manager.cameraIdList.toList()}.getOrDefault(emptyList())
     val routes=buildList{

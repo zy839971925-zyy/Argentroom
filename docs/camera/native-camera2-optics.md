@@ -1,0 +1,108 @@
+# Native physical optics (Android, opt-in preview)
+
+Argentroom's normal CameraX camera retains its existing controls, capture and
+compatibility behavior. The lens menu offers a separate **Native physical
+optics** workbench on API 28+. The photographer chooses a rear sensor and RAW
+or JPEG. This is a real live Camera2 session, not a shutter-only camera swap.
+
+## Why use this separate path?
+
+CameraX 1.6.2 filters its inventory, and its ordinary RAW+JPEG file writer does
+not establish the exact child characteristics plus physical capture result
+needed for a calibrated child DNG. A CameraManager logical device can expose
+physical children unavailable as independently opened CameraDevices. Reading
+a sensor's characteristics is not the same as being allowed to open it; an
+advertised stream size is not proof that an actual two-output session is
+accepted.
+
+The native catalog directly uses CameraManager.getCameraIdList() and
+CameraCharacteristics.getPhysicalCameraIds(). A direct listed ID may be
+opened. A non-listed child may only use a public parent and pinned preview and
+still OutputConfigurations. Aliases group only by identical Android sensor ID,
+not marketing model, equivalent focal length or position. No Xiaomi or other
+manufacturer-specific IDs are guessed.
+
+A bounded negotiation tries a few alternative preview/still sizes and direct /
+pinned routes for the **same sensor and chosen format**. Unknown or rejected
+RAW stays RAW intent; choosing JPEG is a separate user action. Native RAW is
+ordinary RAW_SENSOR16 with a regular 2x2 Bayer CFA, not packed RAW10/12, opaque
+RAW, maximum pixel mode, CROPPED_RAW or a claim of a 50 MP mode.
+
+## Session and original ownership
+
+* CameraX and Camera2 have mutually exclusive owners. A live CameraX bind and
+  pending CameraState.CLOSED callbacks are fenced before opening native
+  Camera2. CameraDevice.onClosed plus completed image/writer ownership are
+  required before restarting CameraX or opening the next native device.
+* Both preview and still output are explicitly pinned to the same requested
+  physical child, when using a public parent. The first preview result allows
+  a normal native shutter independently of AF/AE convergence. An unavailable
+  preview child result is shown honestly, not fabricated.
+* A native RAW still owns only its actual RAW_SENSOR Image and same-request
+  TotalCaptureResult. API 28-30's physicalCameraResults and API 31+'s
+  physicalCameraTotalResults are distinguished. A child result from the same
+  parent frame and exact positive Image timestamp is mandatory for calibration.
+  Unrelated logical timestamp, guessed lens, stale image or wrong geometry
+  cannot authorize a DNG. DngCreator receives that child's characteristics.
+* The native RAW writer validates actual row/pixel stride bounds (last row
+  padding need not exist), fresh TIFF Bayer structure, and a bounded sparse
+  sample comparison between the true Image buffer and serialized TIFF mosaic.
+  AOSP's direct writer rejects non-contiguous per-pixel stride and assumes
+  full padded rowStride × height capacity (including the final row), which
+  is stronger than Image.Plane's public contract. Valid RAW_SENSOR16 layouts
+  outside that subset go through DngCreator.writeInputStream with a bounded
+  tightly packed row stream, no image-sized intermediate allocation. Normal
+  contiguous buffers retain the direct path. Ambiguous normal/UHR dimensions
+  and actual grouped or cropped RAW results are not mislabelled as ordinary
+  full-sensor Bayer.
+  This detects a class of writer/stride/layout corruption; it cannot establish
+  that a vendor HAL delivered a good image in the first place. Complete bytes
+  are sealed with SHA-256, then atomically linked into the existing private
+  source and developing journal. Incomplete/unverified bytes remain in the
+  existing explicit recovery catalog, without a public developed print.
+* Native JPEG is one explicit single-format capture. Preserve actual encoded
+  bytes and EXIF, verify decoded bounds and a sampled decode, stage/seal using
+  the existing FreshPairStage single-file transport. Recovery requires a
+  matching native JPEG shutter receipt; it never grants an automatic print
+  merely from bytes present on disk. The normal camera and native RAW retain
+  their independent source identities and film recipes.
+* Reconnect once after a real session loss, on the same optics and format;
+  reconnect is never an automatic second exposure. The user may manually retry
+  the same route or return to ordinary CameraX. No requested sensor/format is
+  silently replaced.
+* The normal film recipe, output preset / print ceiling, private archive,
+  original editor and camera thumbnail are reused. Returning from the editor
+  restores the chosen native module and format as a session-only bookmark.
+
+## Limits of the current workbench
+
+This first native mode intentionally retains the actual native focal field
+without digital zoom, preview LUT, maximum-resolution mode, multi-frame
+fusion, region AF or manual sensor AE overrides. It is rear-only; CameraX
+keeps the full regular camera including the front sensor. If the actual
+supported preview and still aspect ratios differ, the app displays a warning
+and retains the whole still source. An ordinary capture cannot become unable to
+shoot because an optional external diagnostic or native experimental tuple
+is unavailable. The normal readout candidate limit (120 MP) and writer size
+limits are explicit implementation bounds, not phone sensor specifications.
+
+No virtual Android device proves compatibility with Xiaomi 14, 17 Pro, 12
+Pro or 18 Pro physical child HALs. The reported 18 Pro screenshot's regular
+colored stripes/blocks require correlation with the same capture DNG and
+actual plane layout; a valid preview or raw capability advertisement alone
+cannot identify the exact failing stage. Through each anonymous capture trace,
+compare request, preview and actual same-frame proof, raw writer, LibRaw
+decode, develop and final encode. The image, file path, location and device
+serial are not logged.
+
+## Official API contracts
+
+- [CameraCharacteristics physical-camera inventory](https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics#getPhysicalCameraIds())
+- [Camera2 multi-camera public outputs](https://developer.android.com/media/camera/camera2/multi-camera)
+- [OutputConfiguration.setPhysicalCameraId](https://developer.android.com/reference/android/hardware/camera2/params/OutputConfiguration#setPhysicalCameraId(java.lang.String))
+- [TotalCaptureResult child frame results and API boundaries](https://developer.android.com/reference/android/hardware/camera2/TotalCaptureResult)
+- [CameraDevice close resource fence](https://developer.android.com/reference/android/hardware/camera2/CameraDevice#close())
+- [Android DngCreator.writeImage](https://developer.android.com/reference/android/hardware/camera2/DngCreator#writeImage(java.io.OutputStream,android.media.Image))
+- [Camera preview sensor and display orientation](https://developer.android.com/media/camera/camera2/camera-preview)
+- [RAW_SENSOR image plane](https://developer.android.com/reference/android/media/Image)
+- [AOSP DngCreator JNI source (direct/stream buffer contract and max-mode dimension classification)](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/jni/android_hardware_camera2_DngCreator.cpp)
