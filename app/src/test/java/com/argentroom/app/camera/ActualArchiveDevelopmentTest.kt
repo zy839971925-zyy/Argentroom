@@ -8,6 +8,8 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import java.io.FileNotFoundException
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.argentroom.app.export.*
@@ -118,19 +120,96 @@ class ActualArchiveDevelopmentTest {
         assertTrue(BatchExportTracker.acknowledgeArchive(progress))
     }
 
+
+    @Test fun sameActualOriginalTwiceCreatesVerifiedDeskVersionsAndDeletionPreservesCurrentRecipe()=runBlocking {
+        val folder=System.getenv("ARGENTROOM_JPEG_SOURCE_CONTRACT")
+        val assets=System.getenv("ARGENTROOM_JPEG_HOST_ENGINE_ASSETS")
+        assumeTrue("requires pinned physical-camera JPEG and real optical JNI",folder!=null&&assets!=null)
+        bindCameraTestProviders(app)
+        val source=File(checkNotNull(folder),"indoor-0006.jpg")
+        val sourceSha="b115870ca7b9b9607c1b5266fea4e3f29e3cceefb9ed6833cd48bfa2ddee8137"
+        assertEquals(sourceSha,hash(source))
+        val capture=SpCameraStorage.newCapture(app,1725123470000L)
+        source.copyTo(capture.jpeg)
+        val file=checkNotNull(capture.retainCompleted(false))
+        val original=CameraOriginalArchive.list(app).originals.single()
+        val key=checkNotNull(Recipes.keyFor(original.uri))
+        val gallery=Gallery().also{p->p.attachInfo(app,ProviderInfo().apply{authority=MediaStore.AUTHORITY})
+            ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY,p)}
+        val films=listOf("fujifilm_velvia_100","kodak_portra_400")
+        val edits=films.mapIndexed{i,film->Presets.toJsonString(ParamsState().apply{
+            filmProfile=film;printProfile="kodak_2383";scanFilm=false;grainActive=false
+            exposureCompensationEv=if(i==0).4f else -.4f
+            crop=i==0;cropSize=.8f to .65f
+            cameraOutputFrame=FrameSpec(if(i==0)FilmBorder.PRINT_WHITE else FilmBorder.STRIP_135)
+            outputColorSpace=ColorSpace.SRGB
+        })}
+        val outputs=mutableListOf<Uri>()
+        SpektraEngine(checkNotNull(assets)).use{engine->
+            for(i in edits.indices){
+                assertTrue(Recipes.saveJson(app,key,edits[i],original.name,if(i==0)90 else 0))
+                val prog=BatchExportStart(1,original.name,archiveRows=listOf(ArchiveDevelopRow(original.name))).bind(1300L+i)
+                val result=runBatchExport(app,engine,archiveDevelopSources(listOf(original)),BatchEditSource.OwnEdits{
+                    archiveDevelopEdit(Recipes.peek(app,key),engine.listProfiles())
+                },ExportOptions(if(i==0)ExportFormat.JPEG else ExportFormat.PNG,92,ExportSize.SMALL,2048,""),
+                    false,System.currentTimeMillis(),prog,fastNoiseOverride=false)
+                assertTrue("$result",result is ExportTerminalOutcome.Success)
+                outputs+=Uri.parse(checkNotNull((result as ExportTerminalOutcome.Success).publishedUri))
+                val done=checkNotNull(BatchExportTracker.state.value)
+                assertEquals(ArchiveDevelopOutcome.PUBLISHED,done.archiveRows!!.single().outcome)
+                assertTrue(BatchExportTracker.acknowledgeArchive(done))
+            }
+        }
+        assertEquals(2,outputs.distinct().size)
+        val ledger=CameraPrintLedger(app)
+        val candidates=ledger.printDeskCandidates(original.uri)
+        assertEquals(outputs.reversed(),candidates.map{it.row})
+        assertEquals(2,gallery.publishes);assertEquals(0,gallery.deletes)
+        assertNotEquals(hash(gallery.rows[outputs[0]]!!.file),hash(gallery.rows[outputs[1]]!!.file))
+        for((i,candidate)in candidates.withIndex()){
+            val proven=ledger.verifyDeskPrint(original.uri,candidate){true}
+            assertEquals(DeskPrintStatus.VERIFIED,proven.status)
+            assertEquals(films[1-i],proven.recipe?.filmId)
+            val bitmap=checkNotNull(candidate.identity.fitDeskPreview(app,candidate.row,1024){true})
+            try{
+                val row=gallery.rows[candidate.row]!!
+                println("ACTUAL_PRINT_DESK source=$sourceSha output=${candidate.identity.digest} film=${proven.recipe?.filmId} bytes=${row.file.length()} preview=${bitmap.width}x${bitmap.height}")
+            }finally{bitmap.recycle()}
+        }
+        // Exactly one published row disappears. No replacement row/image,
+        // no stale recipe application, and the other remains fully verified.
+        gallery.rows.remove(outputs.last())
+        val refreshed=ledger.printDeskCandidates(original.uri)
+        assertFalse(refreshed[0].observedPublic)
+        assertEquals(DeskPrintStatus.UNAVAILABLE,ledger.verifyDeskPrint(original.uri,refreshed[0]){true}.status)
+        assertNull(refreshed[0].identity.fitDeskPreview(app,refreshed[0].row,1024){true})
+        assertEquals(DeskPrintStatus.VERIFIED,ledger.verifyDeskPrint(original.uri,refreshed[1]){true}.status)
+        assertEquals(outputs.first(),DeskPrintSelection.initial(refreshed).a)
+        assertNull(DeskPrintSelection.initial(refreshed).b)
+        assertEquals(sourceSha,hash(file))
+        assertEquals(edits.last(),Recipes.peek(app,key)!!.params.toString(2))
+        assertEquals(sourceSha to file.length(),archiveDevelopDigest(app,original){true})
+        println("ACTUAL_PRINT_DESK deletion_rejected=true surviving_verified=true current_recipe_unchanged=true source_unchanged=true")
+    }
     private data class Row(val file:File,var pending:Int)
     private inner class Gallery:ContentProvider(){
         val rows=linkedMapOf<Uri,Row>()
         var publishes=0;var deletes=0
         override fun onCreate()=true
-        override fun getType(uri:Uri)="image/jpeg"
+        override fun getType(uri:Uri)=if(rows[uri]?.file?.extension=="png")"image/png" else "image/jpeg"
+        override fun openFile(uri:Uri,mode:String):ParcelFileDescriptor{
+            val file=rows[uri]?.file?:throw FileNotFoundException("row removed")
+            if(mode!="r"||!file.isFile)throw FileNotFoundException("not readable")
+            return ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         override fun insert(uri:Uri,values:ContentValues?):Uri {
             require(values?.getAsInteger(MediaStore.Images.Media.IS_PENDING)==1)
             val row=Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,(990L+rows.size).toString())
-            val file=File(app.cacheDir,"archive-render-${rows.size}.jpg")
+            val ext=if(values?.getAsString(MediaStore.MediaColumns.MIME_TYPE)=="image/png")"png" else "jpg"
+            val file=File(app.cacheDir,"archive-render-${rows.size}.$ext")
             rows[row]=Row(file,1)
             shadowOf(app.contentResolver).registerOutputStreamSupplier(row){file.outputStream()}
-            shadowOf(app.contentResolver).registerInputStreamSupplier(row){file.inputStream()}
+            shadowOf(app.contentResolver).registerInputStreamSupplier(row){rows[row]?.file?.inputStream()?:throw FileNotFoundException("row removed")}
             return row
         }
         override fun query(uri:Uri,projection:Array<out String>?,selection:String?,selectionArgs:Array<out String>?,sortOrder:String?):Cursor {

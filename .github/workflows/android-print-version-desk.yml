@@ -4,6 +4,11 @@ name: Published print version desk evidence
 on:
   push:
     branches: ['product/android-print-version-desk']
+    paths:
+      - 'app/src/main/java/com/argentroom/app/camera/CameraPrint*.kt'
+      - 'app/src/main/java/com/argentroom/app/camera/CameraOriginalArchive.kt'
+      - 'app/src/main/res/**/strings_camera_print_desk.xml'
+      - 'app/src/test/java/com/argentroom/app/camera/CameraPrintDesk*Test.kt'
 permissions:
   contents: read
 jobs:
