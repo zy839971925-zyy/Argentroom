@@ -1151,6 +1151,14 @@ private fun SpCameraContent(
         lensChoice = choice
         studioTouch.select()
     }
+    // RAW is a preference for Auto. An explicitly selected *manual optic* is a separate
+    // decision: never perform a JPEG under that RAW choice without the photographer opting in.
+    val formatConsent=remember(menuLens?.id,session,imageCapture,resumed,rawRequested,useNativeOrdinary,effectiveMaxRaw) { ManualOpticFormatConsent() }
+    val manualJpegOnly=menuLens!=null && rawRequested && !useNativeOrdinary && effectiveMaxRaw==null &&
+        imageCapture?.let{it.outputFormat!=ImageCapture.OUTPUT_FORMAT_RAW_JPEG}==true
+    LaunchedEffect(formatConsent,manualJpegOnly,streaming,resumed,reviewing,presetOpen) {
+        if(manualJpegOnly && streaming && resumed && !reviewing && !presetOpen)formatConsent.onKnownJpeg()
+    }
     val canShoot = cameraCanExpose(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
         reviewing || checking || presetOpen || issue || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
@@ -1161,6 +1169,10 @@ private fun SpCameraContent(
     }
     fun take(destination: CameraSaveChoice) {
         val capture = imageCapture ?: return
+        // Accepted JPEG is scoped to the real, currently selected session; RAW preference
+        // remains intact on returning to Auto or choosing another optic.
+        val rawRequested = cameraRawRequested(useFront,prefersRaw,quick) && !formatConsent.accepted
+        if (formatConsent.open) return
         if (MaxRawRuntime.busy.value || inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
         cancelFinderBookmark()
         // A confirmed zoom callback can arrive before the next Compose frame.
@@ -1246,7 +1258,7 @@ private fun SpCameraContent(
         // advertised native RAW size. At digital zoom, a verified main lens
         // is photographed at 1x and the frozen desired field is cropped in
         // scene-linear pixels. Never use this path for another physical lens.
-        effectiveMaxRaw?.let { requested ->
+        effectiveMaxRaw?.takeUnless{formatConsent.accepted}?.let { requested ->
             val main = mainHardware
             val focal = main?.actualFocalMm
             val manager = app.getSystemService(android.hardware.camera2.CameraManager::class.java)
@@ -1284,7 +1296,7 @@ private fun SpCameraContent(
         // preview/crop and known native-aspect centered viewport. This route
         // restarts the camera once, never exposes a hidden JPEG or repeats a
         // failed shutter; CameraX remains unchanged for ordinary users.
-        if(useNativeOrdinary&&prefersRaw&&!quick&&!useFront&&session!=null&&confirmed!=null&&shutterEvidence!=null){
+        if(useNativeOrdinary&&rawRequested&&session!=null&&confirmed!=null&&shutterEvidence!=null){
             val latestPreview=nativePreview.get()?.takeIf{it.first==nativePreviewEpoch.get()}?.second
             val previewInfo=previewUseCase.get()?.resolutionInfo
             val candidate=nativeReadoutCandidate(nativeCandidates,shotOptics?.logicalId,
@@ -1323,6 +1335,7 @@ private fun SpCameraContent(
         if(nightRawMode){feedback.say(R.string.camera_night_raw_unavailable);return}
         val ordinary=ordinaryCameraShutter(shotPlan, capture.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG && frozenFraming!=null,
             rawRequested, selectedHardware?.physicalId!=null)
+        if(ordinary.jpegInsteadOfPreferredRaw && menuLens!=null && !formatConsent.beforeShutter(destination))return
         if(ordinary.jpegInsteadOfPreferredRaw) feedback.say(R.string.camera_compat_jpeg)
         // Check an explicitly selected same-frame experiment before issuing
         // any shutter. If preflight fails, the still-unstarted ordinary route
@@ -1359,6 +1372,7 @@ private fun SpCameraContent(
         }
     }
     fun shoot() {
+        if(formatConsent.open)return
         if (scheduled != null) {
             cancelTimer()
             return
@@ -1776,6 +1790,9 @@ private fun SpCameraContent(
             },
         )
 
+        if(formatConsent.open)ManualOpticFormatDialog(
+            onJpeg={val armedDestination=formatConsent.chooseJpeg();if(armedDestination!=null)take(armedDestination)},
+            onKeepRaw=formatConsent::dismiss)
         if (presetOpen) {
             var outputSetups by remember { mutableStateOf(prefs.outputSetups) }
             CameraOutputDialog(outputPreset, outputPixels, ordinaryReadout.estimatedPrintPixels,

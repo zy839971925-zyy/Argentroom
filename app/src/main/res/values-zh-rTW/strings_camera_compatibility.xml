@@ -35,4 +35,8 @@
     <string name="capture_optic_preview_ids">預覽裝置 / 回報鏡頭 / 實體幀（不是成片）</string>
     <string name="camera_focus_meter_only">已設測光點 · 未觸發自動對焦</string>
     <string name="camera_focus_meter_only_held">測光點已保持 · 未觸發自動對焦</string>
+    <string name="camera_manual_format_title">這個鏡頭改拍 JPEG？</string>
+    <string name="camera_manual_format_detail">目前的鏡頭設定無法提供這張 RAW。可以保持同一鏡頭改拍 JPEG，其他鏡頭仍保留原本的 RAW 偏好。此時還沒有拍攝。</string>
+    <string name="camera_manual_format_jpeg">此鏡頭用 JPEG</string>
+    <string name="camera_manual_format_raw">保留 RAW</string>
 </resources>

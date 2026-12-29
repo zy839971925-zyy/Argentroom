@@ -73,6 +73,22 @@ class CameraPublicLensMenuUiTest {
         compose.onNodeWithContentDescription(description+"14 mm").assertExists()
     }
 
+    @Test fun proactiveManualFormatOfferNeverShootsAndRejectionNeverFires() {
+        val gate=ManualOpticFormatConsent();val shots=mutableListOf<CameraSaveChoice>()
+        compose.setContent { SpektraTheme(dark=true,dynamicColor=false) {
+            if(gate.open)ManualOpticFormatDialog({gate.chooseJpeg()?.let{shots+=it}},gate::dismiss)
+        } }
+        compose.runOnIdle{gate.onKnownJpeg();assertTrue(!gate.beforeShutter(CameraSaveChoice.ALBUM))}
+        compose.onNodeWithText(label(R.string.camera_manual_format_raw)).performClick()
+        compose.runOnIdle{gate.onKnownJpeg();assertTrue(!gate.open);assertTrue(shots.isEmpty())
+            assertTrue(!gate.beforeShutter(CameraSaveChoice.APP_ONLY))}
+        compose.onNodeWithText(label(R.string.camera_manual_format_jpeg)).performClick()
+        compose.runOnIdle{assertEquals(listOf(CameraSaveChoice.APP_ONLY),shots);assertEquals(null,gate.chooseJpeg())
+            assertTrue(gate.beforeShutter(CameraSaveChoice.APP_ONLY))}
+        val next=ManualOpticFormatConsent();next.onKnownJpeg()
+        assertEquals(null,next.chooseJpeg()) // Selecting JPEG before pressing the shutter never triggers a capture.
+    }
+
     @Test fun physicalShortcutsRequestExactModuleAndDoNotDigitalZoomToTele(){
         val main=lens("M",23,6f,true).copy(sensorDiagonalMm=9.0)
         val near=lens("T",69,12f,false).copy(sensorDiagonalMm=6.0)
