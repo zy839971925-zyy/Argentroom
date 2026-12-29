@@ -4,9 +4,14 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 DEVICE="${1:?pass an already booted simulator UDID}"
-FIXTURE="$(find "$ROOT/ArgentroomTests/Fixtures" -type f -iname '*.arw' | head -1)"
-test -f "$FIXTURE"
-echo "250784580ea527442c09004417bb0eead484f2bf3ee8f9121a776ac65bb50d0f  $FIXTURE" | shasum -a 256 -c
+MODE="${2:-}"
+FIXTURE="$ROOT/ArgentroomTests/Fixtures/sony_a7iii.arw"
+# The Android document round trip selects only its pinned .argentroom file.
+# The two-source Files tests continue to require the exact separate Sony ARW.
+if [[ "$MODE" != "--android-project-only" ]]; then
+    test -f "$FIXTURE"
+    echo "250784580ea527442c09004417bb0eead484f2bf3ee8f9121a776ac65bb50d0f  $FIXTURE" | shasum -a 256 -c
+fi
 BUNDLE="$ROOT/build/ArgentroomFixture.app"
 mkdir -p "$BUNDLE"
 cat > "$ROOT/build/FixtureHost.swift" <<'SWIFT'
@@ -46,14 +51,16 @@ xcrun simctl install "$DEVICE" "$BUNDLE"
 xcrun simctl launch "$DEVICE" com.argentroom.fixture
 DATA="$(xcrun simctl get_app_container "$DEVICE" com.argentroom.fixture data)"
 mkdir -p "$DATA/Documents"
-cp "$FIXTURE" "$DATA/Documents/Argentroom-Test-Sony-A7III.ARW"
-echo "250784580ea527442c09004417bb0eead484f2bf3ee8f9121a776ac65bb50d0f  $DATA/Documents/Argentroom-Test-Sony-A7III.ARW" | shasum -a 256 -c
+if [[ "$MODE" != "--android-project-only" ]]; then
+    cp "$FIXTURE" "$DATA/Documents/Argentroom-Test-Sony-A7III.ARW"
+    echo "250784580ea527442c09004417bb0eead484f2bf3ee8f9121a776ac65bb50d0f  $DATA/Documents/Argentroom-Test-Sony-A7III.ARW" | shasum -a 256 -c
+fi
 PROJECT="$ROOT/ArgentroomTests/Fixtures/android-standard-materials.argentroom"
-if [[ "${2:-}" == "--require-android-project" || -f "$PROJECT" ]]; then
+if [[ "$MODE" == "--require-android-project" || "$MODE" == "--android-project-only" || -f "$PROJECT" ]]; then
     test -f "$PROJECT"
     echo "b127ea35d3cf135cb046c83688b69d9627f9fe1b047963ac16de789f4abf08c6  $PROJECT" | shasum -a 256 -c
     cp "$PROJECT" "$DATA/Documents/Argentroom-Test-Android-Project.argentroom"
     echo "b127ea35d3cf135cb046c83688b69d9627f9fe1b047963ac16de789f4abf08c6  $DATA/Documents/Argentroom-Test-Android-Project.argentroom" | shasum -a 256 -c
 fi
 xcrun simctl terminate "$DEVICE" com.argentroom.fixture || true
-echo "Verified original and optional exact Android test document in independent simulator Files container (not production app)."
+echo "Verified selected exact CC0 test document(s) in independent simulator Files container (not production app)."
