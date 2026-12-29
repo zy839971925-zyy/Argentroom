@@ -86,6 +86,26 @@ private fun gainBoost(gainSample01: Float, logMin: Float, logMax: Float, gamma: 
     return 2.0.pow(logBoost.toDouble()).toFloat()
 }
 
+/** Bounded exact memo of a single scalar *Float code*. No quantization,
+ * approximate exp2, or cross-image sharing. Every miss runs the original
+ * expression. Offset/epsilon arithmetic still happens per channel. */
+private class SharedScalarBoostMemo(
+    private val logMin: Float, private val logMax: Float, private val gamma: Float,
+) {
+    private val key = IntArray(4096) { 0x7fc00000 }
+    private val value = FloatArray(key.size)
+
+    fun boost(g: Float): Float {
+        val bits = g.toRawBits()
+        val slot = (bits xor (bits ushr 11) xor (bits ushr 20)) and (key.size - 1)
+        if (key[slot] == bits) return value[slot]
+        val result = gainBoost(g, logMin, logMax, gamma)
+        key[slot] = bits
+        value[slot] = result
+        return result
+    }
+}
+
 private fun applyGainBoost(sdrLinear: Float, boost: Float, epsSdr: Float, epsHdr: Float): Float =
     (((sdrLinear.coerceAtLeast(0f) + epsSdr) * boost) - epsHdr).coerceIn(0f, 64f)
 
@@ -203,6 +223,8 @@ internal fun convertSdrBandWithGainMap(
     // Optional native linear RGB in the source primaries, overwritten in place.
     linearBase: Boolean = false,
     alphaPlane: AlphaGainPlane? = null,
+    // Internal A/B switch: preserve the exact existing branch as a bit oracle.
+    allowScalarMemo: Boolean = true,
 ) {
     require(alphaPlane == null || (singleChannel && alphaPlane.width == gw && alphaPlane.height == gh))
     val logMin = params.logMin
@@ -214,6 +236,8 @@ internal fun convertSdrBandWithGainMap(
     val invH = 1f / totalHeight
     val gainSample = FloatArray(3)
     val sharedBoost = singleChannel && logMin.identical3() && logMax.identical3() && gamma.identical3()
+    val memo = if (allowScalarMemo && sharedBoost && width.toLong() * rows >= 16_384)
+        SharedScalarBoostMemo(logMin[0], logMax[0], gamma[0]) else null
     // Horizontal coordinates are identical in every row of this band. Cache
     // just the original Float coordinates and integer neighbours (12 B/column).
     // Bilinear sums below retain the original multiplication and addition order.
@@ -261,7 +285,8 @@ internal fun convertSdrBandWithGainMap(
             val hg: Float
             val hb: Float
             if (sharedBoost) {
-                val boost = gainBoost(gainSample[0], logMin[0], logMax[0], gamma[0])
+                val boost = if (memo != null) memo.boost(gainSample[0])
+                    else gainBoost(gainSample[0], logMin[0], logMax[0], gamma[0])
                 hr = applyGainBoost(rl, boost, epsSdr[0], epsHdr[0])
                 hg = applyGainBoost(gl, boost, epsSdr[1], epsHdr[1])
                 hb = applyGainBoost(bl, boost, epsSdr[2], epsHdr[2])
