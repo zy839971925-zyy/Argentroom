@@ -104,6 +104,16 @@ class CameraOpticRecoveryTest {
         assertFalse(z.confirmed);assertNotNull(z.enqueue(3.12345f))
     }
 
+    @Test fun finderUnityIsNotRawEligibilityOrFirstListedFocal(){
+        val wide=l("default","wide").copy(mainMatch=true) // legacy RAW evidence is not a UI unity designation
+        val main=l("default","main").copy(unityOpticalReference=true,rawSizes=emptyList())
+        val others=listOf(wide,main)
+        assertEquals(main,finderOpticalUnity(others,null))
+        assertEquals(wide,finderOpticalUnity(others,wide.id))
+        assertNull(finderOpticalUnity(listOf(wide),null))
+        assertNull(finderOpticalUnity(listOf(main,wide.copy(unityOpticalReference=true)),null))
+    }
+
     @Test fun anchorsUseSensorFieldNotFocalOrDigitalShortcuts(){
         fun fixed(id:String,f:Float,diag:Double)=l("group",id).copy(actualFocalMm=f,
             focalChoicesMm=listOf(f),sensorDiagonalMm=diag)

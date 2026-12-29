@@ -410,7 +410,8 @@ private fun SpCameraContent(
     val mainHardware = lensChoices.singleOrNull { it.mainMatch }
         ?: lensChoices.singleOrNull { it.id == observedMainId }
         ?: lensChoices.singleOrNull()?.takeIf { it.physicalId == null }
-    val opticAnchors=remember(mainHardware,separateCameras){ opticalAnchors(mainHardware,separateCameras) }
+    val finderUnity=finderOpticalUnity(lensChoices,observedMainId)
+    val opticAnchors=remember(finderUnity,separateCameras){ opticalAnchors(finderUnity,separateCameras) }
     val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, useFront) {
         value = null
         if (!useFront) mainHardware?.logicalId?.let { id ->

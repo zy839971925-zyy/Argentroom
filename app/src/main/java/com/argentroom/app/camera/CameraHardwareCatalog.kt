@@ -42,6 +42,8 @@ internal data class CameraHardwareLens(
     val maxDigitalZoom: Float? = null,
     /** True only if both optical and control metadata establish fixed focus. */
     val fixedFocus: Boolean? = null,
+    /** Trust for *displaying* relative fields of view, independent from any RAW capability. */
+    val unityOpticalReference:Boolean=false,
 ) {
     /** Lack of a physical capability alone is not a contradiction to an
      * actually bound logical RAW+JPEG capture. A listed stream is evidence of
@@ -193,26 +195,30 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             }
             val choices=runCatching {
                 val children=if(Build.VERSION.SDK_INT>=28)c.physicalCameraIds else emptySet()
-                if(children.isEmpty())listOf(make(id,null,c,front).copy(mainMatch=!front && id==defaultBackId))
+                if(children.isEmpty())listOf(make(id,null,c,front).copy(mainMatch=!front && id==defaultBackId,unityOpticalReference=!front && id==defaultBackId))
                 // The default standalone rear device is an actual unity reference,
                 // even if the HAL also exposes independent tele/ultrawide IDs.
                 else {
-                    val logicalFocal=runCatching{c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()}.getOrNull()
+                    val logicalFocals=runCatching{c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()}.getOrDefault(emptyList())
+                    val logicalFocal=logicalFocals.firstOrNull()
                     val logicalSize=runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
                     val entries=children.sorted().map{physical->
                         val child=characteristics(physical)
                         val lens=child?.let{runCatching{make(id,physical,it,front)}.getOrNull()}?:unknown(id,physical,front)
                         val childSize=runCatching{child?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
-                        val main=id==defaultBackId&&!front&&logicalFocal!=null&&
+                        val sizeAndFocalMatch=id==defaultBackId&&!front&&logicalFocal!=null&&
                             lens.actualFocalMm!=null&&kotlin.math.abs(logicalFocal-lens.actualFocalMm)<.05f&&
                             logicalSize!=null&&childSize!=null&&
                             kotlin.math.abs(logicalSize.width-childSize.width)<.05f&&
-                            kotlin.math.abs(logicalSize.height-childSize.height)<.05f&&lens.rawSizes.isNotEmpty()
-                        lens.copy(mainMatch=main)
+                            kotlin.math.abs(logicalSize.height-childSize.height)<.05f
+                        lens.copy(mainMatch=sizeAndFocalMatch&&lens.rawSizes.isNotEmpty(),
+                            unityOpticalReference=sizeAndFocalMatch&&logicalFocals.distinct().size==1&&lens.focalChoicesMm.distinct().size==1)
                     }
                     // Never auto-pin when optional metadata cannot identify
                     // exactly one actual native optic.
-                    if(entries.count{it.mainMatch}==1)entries else entries.map{it.copy(mainMatch=false)}
+                    val oneRaw=entries.count{it.mainMatch}==1
+                    val oneOptic=entries.count{it.unityOpticalReference}==1
+                    entries.map{it.copy(mainMatch=oneRaw&&it.mainMatch,unityOpticalReference=oneOptic&&it.unityOpticalReference)}
                 }
             }.getOrElse{listOf(unknown(id,null,front))}
             addAll(choices)

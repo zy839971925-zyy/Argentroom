@@ -92,3 +92,10 @@ internal fun visibleOpticMarks(values:List<Float>,slots:Int):List<Float> {
     for(it in values)if(output.size<slots)output.add(it)
     return output.sorted()
 }
+
+
+/** Actual unity observation takes priority over static naming, particularly on variable-optical
+ * parents. Never infer a baseline by picking the first/smallest focal length. */
+internal fun finderOpticalUnity(routes:List<CameraHardwareLens>,observedAtUnity:String?):CameraHardwareLens? =
+    routes.singleOrNull{observedAtUnity!=null && it.id==observedAtUnity}
+        ?:routes.singleOrNull{it.unityOpticalReference}
