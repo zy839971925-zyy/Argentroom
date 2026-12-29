@@ -86,7 +86,7 @@ class CurrentBuildUpdaterUiTest {
         }
         override fun canRequestInstall()=allowSource
         override suspend fun prepareExternal(apk: File, tag: String, asset: ApkAsset): String =
-            "content://com.argentroom.app.officialapk/verified/99a440c4-4a8d-49f6-9428-e00f72b81d58/Argentroom.apk"
+            "content://com.argentroom.app.officialapk/verified/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Argentroom.apk"
         override fun openInstallSettings():Boolean=error("not authorized in this fixture")
         override suspend fun install(apk:File):Boolean{installs++;return false}
         override fun openRelease(info:UpdateInfo):Unit=error("no external link in this fixture")

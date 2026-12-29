@@ -74,6 +74,7 @@ internal fun installerRouteLabel(route: InstallerRoute) = when (route) {
     InstallerRoute.ALWAYS_ASK -> R.string.updater_always_ask
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) {
     val stage = offer.stage
@@ -150,8 +151,9 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     enabled=!busy && stage!=UpdateStage.Installing) {
                     Text(stringResource(R.string.screen_settings_update_view))
                 }
-                if (offer.canInstallInApp && !busy && stage != UpdateStage.Installing) {
-                    TextButton(onClick = { picking = !picking }, modifier = Modifier.testTag("update-installer-options")) {
+                if (offer.canInstallInApp) {
+                    val routeEnabled = !busy && stage != UpdateStage.Installing
+                    TextButton(enabled = routeEnabled, onClick = { picking = !picking }, modifier = Modifier.testTag("update-installer-options")) {
                         Text(stringResource(R.string.updater_using, stringResource(installerRouteLabel(offer.installerRoute))))
                     }
                     if (picking) Column(Modifier.fillMaxWidth().selectableGroup()) {
@@ -159,7 +161,7 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                         InstallerRoute.entries.forEach { route ->
                             val selected = route == offer.installerRoute
                             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                                selected, role = Role.RadioButton,
+                                selected, enabled = routeEnabled, role = Role.RadioButton,
                                 onClick = { picking = false; onAction(UpdateAction.SetInstallerRoute(route)) }
                             ), verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected, onClick = null)

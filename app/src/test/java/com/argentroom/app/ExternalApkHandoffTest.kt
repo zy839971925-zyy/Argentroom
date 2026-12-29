@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ExternalApkHandoffTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
-    private val uri get() = Uri.parse("content://${context.packageName}.officialapk/verified/99a440c4-4a8d-49f6-9428-e00f72b81d58/Argentroom.apk")
+    private val uri get() = Uri.parse("content://${context.packageName}.officialapk/verified/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Argentroom.apk")
 
     @Test fun preferredAppUsesAndroidResolutionAndOnlyOneTemporaryReadGrant() {
         val i = ExternalApkInstaller.intent(context, uri, InstallerRoute.ANDROID_DEFAULT, "Choose")
@@ -41,6 +41,33 @@ class ExternalApkHandoffTest {
             uri.toString().replace("Argentroom.apk","other.apk"), "file:///tmp/update.apk", "https://example.com/test.apk")
         for (candidate in candidates) assertFalse(ExternalApkInstaller.validUri(context, Uri.parse(candidate)))
         assertTrue(ExternalApkInstaller.validUri(context, uri))
+    }
+    @Test fun preparedFileProviderHandoffReadsTheSameBytesAndNeverExposesPrivatePaths() {
+        val authority = context.packageName + ".officialapk"
+        val info = android.content.pm.ProviderInfo().apply {
+            this.authority = authority; name = OfficialApkProvider::class.java.name
+            packageName = context.packageName; applicationInfo = context.applicationInfo
+            exported = false; grantUriPermissions = true
+            metaData = android.os.Bundle().apply { putInt("android.support.FILE_PROVIDER_PATHS", R.xml.official_apk_paths) }
+        }
+        org.robolectric.Shadows.shadowOf(context.packageManager).addOrUpdateProvider(info)
+        val provider = OfficialApkProvider()
+        provider.attachInfo(context, info)
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(authority, provider)
+        val content = ByteArray(8192) { (it * 7).toByte() }
+        val tag = "v2.0.2"
+        val digest = UpdateVerifier.sha256Hex(content)
+        val asset = ApkAsset(AppUpdater.apkName(tag), AppUpdater.apkDownloadUrl(tag), content.size.toLong(), digest)
+        val root = java.io.File(context.noBackupFilesDir, "updater").also { it.mkdirs() }
+        val source = java.io.File(root, "$tag-$digest.apk").apply { writeBytes(content) }
+        val output = Uri.parse(requireNotNull(ExternalApkInstaller.prepare(context, source, tag, asset)))
+        assertEquals(output.toString(), ExternalApkInstaller.prepare(context, source, tag, asset))
+        assertTrue(ExternalApkInstaller.validUri(context, output))
+        assertArrayEquals(content, requireNotNull(context.contentResolver.openInputStream(output)).use { it.readBytes() })
+        assertTrue(runCatching { provider.openFile(output, "rw").close() }.isFailure)
+        assertTrue(runCatching { provider.delete(output, null, null) }.isFailure)
+        val unrelated = java.io.File(context.cacheDir, "original-photo.dng").apply { writeBytes(content) }
+        assertNull(ExternalApkInstaller.prepare(context, unrelated, tag, asset))
     }
     @Test fun preferenceRemembersRouteNotAnInventoryOfInstalledApps() {
         val p = context.getSharedPreferences("route-test", 0)

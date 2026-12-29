@@ -183,7 +183,9 @@ internal class UpdateController(
             is UpdateAction.SetInstallerRoute -> if (stage != UpdateStage.Installing && transfer?.isActive != true) {
                 prefs.installerRoute = action.route
                 _state.update { it.copy(installerRoute = action.route, offer = it.offer?.copy(installerRoute = action.route)) }
-                if (stage is UpdateStage.ExternalReady) setStage(UpdateStage.Ready)
+                if (stage is UpdateStage.ExternalReady ||
+                    (stage as? UpdateStage.Failed)?.problem == UpdateProblem.NO_INSTALLER && prefs.prepared != null)
+                    setStage(UpdateStage.Ready)
             }
             UpdateAction.ExternalOpened -> if (stage is UpdateStage.ExternalReady) setStage(UpdateStage.Ready)
             UpdateAction.ExternalUnavailable -> if (stage is UpdateStage.ExternalReady)
