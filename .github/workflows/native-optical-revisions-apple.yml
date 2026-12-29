@@ -2,13 +2,18 @@
 name: Native optical revision roundtrip • Apple
 on:
   push:
-    branches: ['research/native-optical-revisions']
+    branches: ['research/native-optical-revisions-macos15']
 permissions:
   contents: read
 jobs:
   swift-native:
-    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/native-optical-revisions'
-    runs-on: macos-26
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/native-optical-revisions-macos15'
+    # The former job was cancelled *before runner acquisition*. Official
+    # macos-15 ARM64 runner image includes Xcode 26.3 and iOS 26.2.
+    # This is a single alternate capacity attempt, not a product change.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -20,6 +25,9 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(uname -m)" = arm64
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-path
           command -v xcodegen || brew install xcodegen
           command -v cmake || brew install cmake
           command -v ninja || brew install ninja
