@@ -93,28 +93,77 @@ final class StudioAndroidRoundTripTests:XCTestCase{
         return target.exists && target.isHittable
     }
 
+    // AX on the actual SwiftUI Slider reports its physical EV (e.g. 0.984,
+    // adjacent "+0.98 EV"), not a reliable normalized position. Demand the
+    // same planned physical edit interval and use a real drag if the standard
+    // normalized XCTest adjustment undershoots it.
+    @MainActor private func exposure(_ slider:XCUIElement)throws->Double{
+        let text=try XCTUnwrap(slider.value as? String)
+        let ev=try XCTUnwrap(Double(text),"Actual visible exposure is not a numeric AX value")
+        guard ev.isFinite && (-4.0...4.0).contains(ev) else{
+            XCTFail("Visible exposure is outside its physical control range")
+            throw RoundTripFailure.unavailable
+        }
+        return ev
+    }
+
+    @MainActor private func enterExposure(_ app:XCUIApplication)throws->XCUIElement{
+        let ev=app.sliders["底片曝光"].firstMatch
+        if !ev.exists {
+            let edit=app.buttons["viewer-edit"]
+            // On a newly imported image the native viewer has this button;
+            // on reopening a saved darkroom the editor may already be active.
+            if edit.waitForExistence(timeout:12),edit.isHittable,edit.isEnabled{edit.tap()}
+        }
+        let panel=app.buttons["mobile-panel-1"]
+        if panel.exists&&panel.isHittable{panel.tap()}
+        let basic=app.buttons["mobile-develop-basic"].firstMatch
+        if basic.exists&&basic.isHittable && !basic.isSelected{basic.tap()}
+        guard reveal(app,ev,inspector:true) else{
+            proof("iPad-Android-exposure-unreachable",app:app)
+            XCTFail("A real editable exposure slider must be reachable")
+            throw RoundTripFailure.unavailable
+        }
+        return ev
+    }
+
     @MainActor func testIPadActualAndroidFileEditSaveReopenAndPrepareDerivedShare()throws{
         guard UIDevice.current.userInterfaceIdiom == .pad else{XCTFail("Dedicated iPad destination required");return}
         let app=XCUIApplication()
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         try selectActualAndroidFile(app)
-        let receipt=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","SHA-256 50bc64ee8cfbb")).firstMatch
-        XCTAssertTrue(receipt.waitForExistence(timeout:100),"Actual original source must be verified and decoded")
+        // This is the real visible 12-hex source receipt, not a hidden
+        // accessibility child. The separate byte verifier below tests the
+        // full original SHA, private original, receipt and returned container.
+        let receipt=app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","SHA-256 50bc64ee8cfb")).firstMatch
+        guard receipt.waitForExistence(timeout:100) else{
+            proof("iPad-Android-file-import-missing-receipt",app:app)
+            XCTFail("Actual original source must be verified and decoded")
+            throw RoundTripFailure.unavailable
+        }
         proof("iPad-Android-file-imported",app:app)
 
-        let edit=app.buttons["viewer-edit"]
-        XCTAssertTrue(edit.waitForExistence(timeout:90));XCTAssertTrue(edit.isHittable&&edit.isEnabled);edit.tap()
-        let panel=app.buttons["mobile-panel-1"]
-        if panel.exists&&panel.isHittable {panel.tap()}
-        let basic=app.buttons["mobile-develop-basic"].firstMatch
-        if basic.exists&&basic.isHittable && !basic.isSelected{basic.tap()}
-        let ev=app.sliders["底片曝光"].firstMatch
-        XCTAssertTrue(reveal(app,ev,inspector:true),"A real editable exposure slider must be reachable")
-        let initial=try XCTUnwrap(ev.value as? String)
+        let ev=try enterExposure(app)
+        let initial=try exposure(ev)
+        XCTAssertEqual(initial,0.5,accuracy:0.011,"The actual Android fixture's initial exposure must be imported")
         ev.adjust(toNormalizedSliderPosition:0.80)
-        let adjusted=try XCTUnwrap(ev.value as? String)
-        XCTAssertNotEqual(adjusted,initial,"Change exactly one creative film-exposure control")
+        var adjusted=try exposure(ev)
+        for _ in 0..<3{
+            if (1.5...3.2).contains(adjusted){break}
+            // Real slider/knob gesture in the visible inspector. The
+            // first/last track end is inset on SwiftUI's system Slider.
+            let current=(adjusted+4.0)/8.0
+            let from=ev.coordinate(withNormalizedOffset:CGVector(dx:CGFloat(0.04+0.92*current),dy:0.50))
+            let to=ev.coordinate(withNormalizedOffset:CGVector(dx:CGFloat(0.04+0.92*0.80),dy:0.50))
+            from.press(forDuration:0.08,thenDragTo:to)
+            adjusted=try exposure(ev)
+        }
+        guard (1.5...3.2).contains(adjusted),abs(adjusted-initial)>0.01 else{
+            proof("iPad-Android-film-EV-not-in-requested-range",app:app)
+            XCTFail("Actual physical exposure must change into the original +1.5...+3.2 EV target; got \(adjusted)")
+            throw RoundTripFailure.unavailable
+        }
         proof("iPad-Android-edited-film-EV",app:app)
         let histogram=app.descendants(matching:.any)["native-display-histogram"].firstMatch
         XCTAssertTrue(histogram.waitForExistence(timeout:100),"An actual source render must complete")
@@ -123,26 +172,38 @@ final class StudioAndroidRoundTripTests:XCTestCase{
         XCTAssertTrue(library.waitForExistence(timeout:12));XCTAssertTrue(library.isHittable);library.tap()
         let save=app.buttons["save-studio-project"].firstMatch
         XCTAssertTrue(reveal(app,save));XCTAssertTrue(save.isHittable&&save.isEnabled);save.tap()
-        let confirmation=app.descendants(matching:.any)["studio-project-save-confirmed"].firstMatch
-        var saved=false
-        for _ in 0..<6{
-            if confirmation.waitForExistence(timeout:5)&&reveal(app,confirmation){saved=true;break}
-            if reveal(app,confirmation){saved=true;break}
+        // This is a static status label: the actual corresponding AX
+        // snapshot showed the label without a clickable accessibility trait.
+        let confirmation=app.staticTexts["studio-project-save-confirmed"].firstMatch
+        guard confirmation.waitForExistence(timeout:45) else{
+            proof("iPad-Android-save-missing-confirmation",app:app)
+            XCTFail("Saving must actually finish and show the confirmation")
+            throw RoundTripFailure.unavailable
         }
-        XCTAssertTrue(saved,"Saving must actually finish and show the confirmation")
+        XCTAssertEqual(confirmation.label,"已保存当前配方 · 原片不变")
+        XCTAssertFalse(confirmation.frame.isEmpty)
+        XCTAssertTrue(confirmation.frame.intersects(app.frame))
         proof("iPad-Android-project-saved",app:app)
 
         app.terminate();app.launch()
         XCTAssertTrue(library.waitForExistence(timeout:15));library.tap()
         let project=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","studio-project.")).firstMatch
-        XCTAssertTrue(reveal(app,project),"Saved project must be present after process restart")
-        XCTAssertTrue(project.isHittable&&project.isEnabled);project.tap()
-        XCTAssertTrue(receipt.waitForExistence(timeout:100),"Reopened same real original SHA")
-        XCTAssertTrue(edit.waitForExistence(timeout:12));XCTAssertTrue(edit.isHittable);edit.tap()
-        if panel.exists&&panel.isHittable{panel.tap()}
-        if basic.exists&&basic.isHittable && !basic.isSelected{basic.tap()}
-        XCTAssertTrue(reveal(app,ev,inspector:true))
-        XCTAssertEqual(adjusted,ev.value as? String,"The edited exposure, not the Android initial one, must reopen")
+        guard reveal(app,project),project.isHittable,project.isEnabled else{
+            proof("iPad-Android-saved-project-unreachable",app:app)
+            XCTFail("Saved project must be present after process restart")
+            throw RoundTripFailure.unavailable
+        }
+        project.tap()
+        guard receipt.waitForExistence(timeout:100) else{
+            proof("iPad-Android-reopen-missing-receipt",app:app)
+            XCTFail("Reopened same real original SHA")
+            throw RoundTripFailure.unavailable
+        }
+        let reopenedSlider=try enterExposure(app)
+        let reopened=try exposure(reopenedSlider)
+        XCTAssertEqual(adjusted,reopened,accuracy:0.001,"The edited exposure, not the Android initial one, must reopen")
+        let observed=XCTAttachment(string:"ARGENTROOM_ACTUAL_FILM_EV v1\ninitial=\(initial)\nedited=\(adjusted)\nreopened=\(reopened)\n")
+        observed.name="iPad-Android-observed-film-EV";observed.lifetime = .keepAlways;add(observed)
         proof("iPad-Android-project-reopened",app:app)
 
         // Let the current RAW reference finish before the real backflow

@@ -8,6 +8,7 @@ No import bypass, mock render, or modification of app data is used.
 import argparse
 import hashlib
 import json
+import math
 import pathlib
 import re
 import struct
@@ -95,7 +96,30 @@ def watch(device, destination, seconds):
     raise RuntimeError("No completed actual derived share was observed")
 
 
-def verify(container, fixture, provider_file, shared, output):
+def observed_exposure(attachments):
+    prefix = b"ARGENTROOM_ACTUAL_FILM_EV v1\n"
+    observations = []
+    for file in attachments.iterdir():
+        if not file.is_file() or file.is_symlink() or file.stat().st_size > 1024:
+            continue
+        data = file.read_bytes()
+        if not data.startswith(prefix):
+            continue
+        pairs = [line.split("=", 1) for line in data[len(prefix):].decode("utf-8").strip().splitlines()]
+        assert len(pairs) == 3 and all(len(pair) == 2 for pair in pairs)
+        fields = dict(pairs)
+        assert set(fields) == {"initial", "edited", "reopened"}
+        values = {k: float(v) for k, v in fields.items()}
+        assert all(math.isfinite(v) for v in values.values())
+        assert abs(values["initial"] - .5) <= .011
+        assert 1.5 <= values["edited"] <= 3.2
+        assert abs(values["edited"] - values["reopened"]) <= .001
+        observations.append(values)
+    assert len(observations) == 1, "Expected one actual UI measurement attachment"
+    return observations[0]
+
+
+def verify(container, fixture, provider_file, shared, output, observed_attachments=None):
     baseline, original_manifest, source, original_doc = actual_fixture(fixture)
     # Independent Files provider retains the exact Android input, untouched.
     assert provider_file.read_bytes() == baseline
@@ -119,6 +143,10 @@ def verify(container, fixture, provider_file, shared, output):
     # The simulator accessibility control may quantize the requested position.
     ev = project["recipe"]["filmEV"]
     assert isinstance(ev, (int, float)) and 1.5 <= ev <= 3.2 and ev != 0.5
+    observed = observed_exposure(observed_attachments) if observed_attachments else None
+    if observed is not None:
+        assert abs(ev - observed["edited"]) <= .001
+        assert abs(ev - observed["reopened"]) <= .001
     data = shared.read_bytes()
     manifest, payload, doc = package(data)
     actual = doc["recipe"]["camera"]["exposureCompensationEv"]
@@ -136,6 +164,7 @@ def verify(container, fixture, provider_file, shared, output):
         original_android_package_sha256=BASE_SHA,
         imported_manifest_sha256=MANIFEST_SHA,
         actual_native_project_film_ev=ev, actual_derived_android_film_ev=actual,
+        actual_native_ui_exposure=observed,
         derived_package_bytes=len(data), derived_package_sha256=sha(data),
         derived_manifest_sha256=sha(manifest),
         unchanged_original_payload_bytes=len(source),
@@ -157,11 +186,12 @@ def main():
     v = s.add_parser("verify")
     for name in ("container", "fixture", "provider_file", "shared", "output"):
         v.add_argument(name, type=pathlib.Path)
+    v.add_argument("--observed-attachments", type=pathlib.Path)
     a = p.parse_args()
     if a.mode == "watch":
         watch(a.device, a.destination, a.seconds)
     else:
-        verify(a.container, a.fixture, a.provider_file, a.shared, a.output)
+        verify(a.container, a.fixture, a.provider_file, a.shared, a.output, a.observed_attachments)
 
 
 if __name__ == "__main__":
