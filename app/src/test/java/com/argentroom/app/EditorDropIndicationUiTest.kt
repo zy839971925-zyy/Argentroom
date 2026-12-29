@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.view.DragEvent
 import android.view.View
 import androidx.compose.foundation.layout.*
@@ -47,8 +46,16 @@ class EditorDropIndicationUiTest {
     private val factory = DragEvent::class.java.declaredMethods.single {
         it.name == "obtain" && it.parameterTypes.size == 12
     }.apply { isAccessible=true }
-    private fun event(action:Int,desc:ClipDescription,data:ClipData?) =
-        factory.invoke(null,action,60f,100f,0f,0f,0,null,desc,data,null,null,false) as DragEvent
+    // API35 ViewRootImpl#setDragFocus synthesizes ENTERED/EXITED directly on the focused
+    // ViewHandler. ViewGroup.dispatchDragEvent intentionally has no such action cases.
+    private val focusHandler = View::class.java.getDeclaredMethod("callDragEventHandler",DragEvent::class.java)
+        .apply { isAccessible=true }
+    private fun focusEvent(action:Int) = action==DragEvent.ACTION_DRAG_ENTERED || action==DragEvent.ACTION_DRAG_EXITED
+    private fun event(action:Int,desc:ClipDescription,data:ClipData?):DragEvent {
+        val isFocus=focusEvent(action)
+        return factory.invoke(null,action,if(isFocus)0f else 60f,if(isFocus)0f else 100f,
+            0f,0f,0,null,desc,data,null,null,false) as DragEvent
+    }
     private fun save(name:String){
         val b=compose.onRoot().captureToImage().asAndroidBitmap()
         File("build/reports/drop-proof",name+".png").also { it.parentFile!!.mkdirs() }
@@ -66,8 +73,14 @@ class EditorDropIndicationUiTest {
         val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".sharedsources",src)
         val clip=ClipData(ClipDescription("photo",arrayOf("image/png")),ClipData.Item(uri))
         var data=clip
-        fun send(action:Int):Boolean=compose.runOnUiThread {
-            androidView.dispatchDragEvent(event(action,data.description,if(action==DragEvent.ACTION_DROP)data else null))
+        fun send(action:Int):Boolean {
+            val result=compose.runOnUiThread {
+                val native=event(action,data.description,if(action==DragEvent.ACTION_DROP)data else null)
+                if(focusEvent(action)) focusHandler.invoke(androidView,native) as Boolean
+                else androidView.dispatchDragEvent(native)
+            }
+            compose.waitForIdle()
+            return result
         }
         fun enter(){
             // A new Android drag starts in a separate user event, after the frame that
