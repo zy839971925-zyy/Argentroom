@@ -16,6 +16,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.text.NumberFormat
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,6 +66,31 @@ class ExportSharePillUiTest {
         }
         compose.waitForIdle()
         return calls
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w411dp-h891dp")
+    fun localizedCounterKeepsBothTargetsStillAndNeverAnnouncesEarlyCompletion() {
+        val fractions = MutableStateFlow(.09f)
+        var running by mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                ExportSharePill(running, false, {}, {}, fractions = fractions)
+            }
+        }
+        fun bounds() = listOf(EXPORT_PILL_EXPORT_TAG, EXPORT_PILL_SHARE_TAG).map {
+            compose.onNodeWithTag(it).getBoundsInRoot()
+        }
+        val idle = bounds()
+        compose.runOnIdle { running = true }
+        val format = NumberFormat.getPercentInstance(java.util.Locale.US)
+        for (report in listOf(.09f, .10f, .82f, 1f)) {
+            compose.runOnIdle { fractions.value = report }
+            compose.onNode(hasText(format.runningExportLabel(report))).assertIsDisplayed()
+            assertEquals(idle, bounds())
+        }
+        compose.onNode(hasText("100%")).assertDoesNotExist()
+        compose.runOnIdle { running = false }
+        assertEquals(idle, bounds())
     }
 
     @Test fun eachHalfRunsItsOwnAction() {

@@ -47,6 +47,20 @@ class LibrarySelectionDockUiTest {
     fun glassKeepsTheSameActionsWithReducedMotion()=capture("en320-2x-glass",2f,true,glass=true)
     @Test @Config(qualifiers="en-rUS-w760dp-h640dp-land-mdpi")
     fun tablet()=capture("en760",1f,false,allDirect=true)
+    @Test fun glyphsArriveInReadingOrderAndFinishWithin240ms() {
+        for (slot in 0..6) {
+            assertEquals(0f, dockGlyphPhase(0f, slot), 0f)
+            assertEquals(1f, dockGlyphPhase(240f, slot), 0f)
+            for (ms in 1..240) {
+                val p = dockGlyphPhase(ms.toFloat(), slot)
+                assertTrue(p in 0f..1f)
+                assertTrue(p >= dockGlyphPhase(ms - 1f, slot))
+                assertTrue(p >= dockGlyphPhase(ms.toFloat(), slot + 1))
+            }
+        }
+        assertTrue(dockGlyphPhase(40f, 0) > dockGlyphPhase(40f, 4))
+    }
+
     @Test fun exactWidthPartitionKeepsAnExplicitRouteForEveryAction(){
         assertEquals(6,libraryDockDirectCount(List(6){56},64,336))
         assertEquals(4,libraryDockDirectCount(List(6){56},64,335))

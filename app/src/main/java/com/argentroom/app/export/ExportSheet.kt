@@ -27,6 +27,7 @@ import com.argentroom.app.ui.*
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -488,8 +489,7 @@ fun ExportSheet(
                 expanded = advanced,
                 controlId = "ar_export_advanced",
                 onToggle = { advanced = !advanced },
-            )
-            if (advanced) {
+            ) {
                 if (batchCanFrame) {
                     Text(stringResource(R.string.studio_edge), style = MaterialTheme.typography.titleSmall)
                     FilmBorderSection(options, onOptionsChange, null, null, librarySelection = true, globalFrame)
@@ -734,6 +734,30 @@ private fun ExportDisclosure(
     expanded: Boolean,
     controlId: String,
     onToggle: () -> Unit,
+    details: @Composable ColumnScope.() -> Unit,
+) {
+    val reduce = LocalSpReduceMotion.current
+    // Animate only this section's footprint. Dispose the form immediately on
+    // collapse, including its IME target and proof bitmap reader.
+    Column(Modifier.fillMaxWidth()) {
+        DisclosureHeader(label, summary, expanded, controlId, onToggle)
+        val reveal = if (reduce) Modifier else Modifier.animateContentSize(SpMotion.smooth028())
+        Column(
+            Modifier.fillMaxWidth().then(reveal).padding(top = if (expanded) 12.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (expanded) details()
+        }
+    }
+}
+
+@Composable
+private fun DisclosureHeader(
+    label: String,
+    summary: String?,
+    expanded: Boolean,
+    controlId: String,
+    onToggle: () -> Unit,
 ) {
     val reduce = LocalSpReduceMotion.current
     val target = if (expanded) 180f else 0f
@@ -746,7 +770,9 @@ private fun ExportDisclosure(
         onClick = onToggle,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).spControlId(controlId).semantics { stateDescription = description },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .then(if (reduce) Modifier else Modifier.animateContentSize(SpMotion.smooth028()))
+            .spControlId(controlId).semantics { stateDescription = description },
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

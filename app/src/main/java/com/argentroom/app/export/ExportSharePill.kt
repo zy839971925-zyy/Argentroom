@@ -17,7 +17,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.text.font.FontFamily
+import com.argentroom.app.silverphase.spPressFeedback
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.AnimatedContent
@@ -25,16 +28,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
-import com.argentroom.app.silverphase.spSwapTransition
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,10 +62,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -101,6 +101,16 @@ internal const val EXPORT_PILL_SAVED_MS = 1_200L
 private val PILL_OUTER = 20.dp // full: half of the 40dp button height
 private val PILL_PRESSED_INNER = 4.dp // M3 connected group: inner corners tighten on press
 private val SHARE_WIDTH = 48.dp
+// Bounded ease-out. A spring can briefly suggest more work is done than reported.
+private val MeterEase = CubicBezierEasing(.22f, .70f, .25f, 1f)
+
+@Composable
+private fun rememberMeterFill(fraction: Float, reduce: Boolean): androidx.compose.runtime.State<Float> =
+    animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = if (reduce || fraction == 0f) snap() else tween(145, easing = MeterEase),
+        label = "developFill",
+    )
 
 /** The icon-only pill: 4dp padding, Export 48dp, the 2dp connected gap, Share 48dp, 4dp. */
 internal val EXPORT_PILL_ICON_WIDTH = 4.dp + SHARE_WIDTH + 2.dp + SHARE_WIDTH + 4.dp
@@ -133,8 +143,7 @@ internal fun rememberExportPercentFormat(): NumberFormat {
 /**
  * The editor's primary action on compact and medium windows: a wide filled Export and a
  * narrow tonal Share in one M3 connected pair (2dp apart, small inner corners). Pressing
- * either half tightens its inner corners and widens it while its neighbour gives way, as in
- * an M3 Expressive button group.
+ * either half tightens its inner corners and compresses the glyph inside a fixed target.
  *
  * While an export runs the Export half fills with the stage-weighted fraction (#466) and
  * shows it as a percentage; both halves ignore taps. After a save ([saved]) it shows a check
@@ -157,36 +166,14 @@ internal fun ExportSharePill(
     maxWidth: Dp = Dp.Infinity,
     fractions: StateFlow<Float> = ExportWorkRuntime.progress,
 ) {
-    val motion = MaterialTheme.motionScheme
     val reduce = LocalSpReduceMotion.current
     val scheme = MaterialTheme.colorScheme
     val exportInteraction = remember { MutableInteractionSource() }
     val shareInteraction = remember { MutableInteractionSource() }
-    val exportPressed by exportInteraction.collectIsPressedAsState()
-    val sharePressed by shareInteraction.collectIsPressedAsState()
-    val shareWidth by animateDpAsState(
-        when {
-            reduce -> SHARE_WIDTH
-            sharePressed -> SHARE_WIDTH + 8.dp
-            exportPressed -> SHARE_WIDTH - 4.dp
-            else -> SHARE_WIDTH
-        },
-        if (reduce) snap() else motion.fastSpatialSpec(),
-        label = "shareWidth",
-    )
-    val exportGrow by animateDpAsState(
-        if (exportPressed && !reduce) 4.dp else 0.dp,
-        if (reduce) snap() else motion.fastSpatialSpec(),
-        label = "exportGrow",
-    )
     val fraction = if (exporting) {
         activeExportFraction(fractions.collectAsStateWithLifecycle().value)
     } else 0f
-    val shownFraction by animateFloatAsState(
-        fraction,
-        if (LocalSpReduceMotion.current) snap() else motion.defaultEffectsSpec(),
-        label = "exportFill",
-    )
+    val shownFraction by rememberMeterFill(fraction, reduce)
     var showCheck by remember { mutableStateOf(false) }
     LaunchedEffect(saved) {
         if (saved) {
@@ -203,15 +190,15 @@ internal fun ExportSharePill(
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
-    val labelled = remember(exportLabel, labelStyle, density, maxWidth) {
-        if (maxWidth == Dp.Infinity) {
-            true
-        } else {
-            val text = with(density) { measurer.measure(exportLabel, labelStyle).size.width.toDp() }
-            // 4 + 12 + icon 18 + 8 + text + 16 + gap 2 + Share 48 + 4
-            maxWidth >= text + 112.dp
-        }
+    val meterStyle = labelStyle.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum")
+    // Reserve both states before the first press. The shared edge and every adjacent
+    // hit target stay fixed through 9→10, localized percent prefixes and completion.
+    val labelWidth = remember(exportLabel, percent, meterStyle, labelStyle, density, measurer) {
+        val idle = measurer.measure(exportLabel, labelStyle, softWrap = false).size.width
+        val busy = measurer.measure(percent.format(.99), meterStyle, softWrap = false).size.width
+        with(density) { maxOf(idle, busy).toDp() }
     }
+    val labelled = maxWidth >= labelWidth + 112.dp
 
     Row(
         modifier.padding(horizontal = 4.dp),
@@ -257,17 +244,17 @@ internal fun ExportSharePill(
                     Modifier
                         .height(ButtonDefaults.MinHeight)
                         .then(if (labelled) Modifier else Modifier.width(SHARE_WIDTH))
-                        .drawBehind { drawProgressFill(shownFraction, fill) }
+                        .drawBehind { if (exporting) drawProgressFill(if (reduce) fraction else minOf(fraction, shownFraction), fill) }
                         .padding(
-                            start = if (labelled) 12.dp + exportGrow else 0.dp,
-                            end = if (labelled) 16.dp + exportGrow else 0.dp,
+                            start = if (labelled) 12.dp else 0.dp,
+                            end = if (labelled) 16.dp else 0.dp,
                         ),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AnimatedContent(
                         targetState = showCheck && !exporting,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp).spPressFeedback(exportInteraction, !exporting, .88f),
                         transitionSpec = {
                             if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             else (scaleIn(SpMotion.pop(), initialScale = .72f) + fadeIn(SpMotion.easeOut(110)))
@@ -277,15 +264,13 @@ internal fun ExportSharePill(
                         Icon(if (check) SpectraIcons.Check else SpectraIcons.Export,
                             contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-                    // The invisible sizing label is not exposed to TalkBack. Only the
-                    // actual running/idle state transitions; numeric progress stays direct.
-                    if (labelled) Box(contentAlignment = Alignment.Center) {
-                        Text(exportLabel, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
-                        AnimatedContent(
-                            targetState = exporting to if (exporting) percent.runningExportLabel(fraction) else exportLabel,
-                            contentKey = { it.first }, transitionSpec = spSwapTransition(reduce),
-                            label = "exportActionState",
-                        ) { value -> Text(value.second, textAlign = TextAlign.Center) }
+                    if (labelled) Box(Modifier.width(labelWidth), contentAlignment = Alignment.Center) {
+                        if (exporting) {
+                            ExportReading(percent.runningExportLabel(fraction), percent, meterStyle,
+                                LocalContentColor.current, reduce = reduce)
+                        } else {
+                            Text(exportLabel, style = labelStyle, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
@@ -304,11 +289,12 @@ internal fun ExportSharePill(
                 contentPadding = PaddingValues(0.dp),
                 interactionSource = shareInteraction,
                 modifier = Modifier
-                    .width(shareWidth)
+                    .width(SHARE_WIDTH)
                     .testTag(EXPORT_PILL_SHARE_TAG)
                     .semantics { contentDescription = shareLabel },
             ) {
-                Icon(SpectraIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(SpectraIcons.Share, contentDescription = null,
+                    modifier = Modifier.size(18.dp).spPressFeedback(shareInteraction, !exporting, .88f))
             }
         }
     }
@@ -379,11 +365,9 @@ private fun ExportProgressPillContent(
     val scheme = MaterialTheme.colorScheme
     val fraction = activeExportFraction(fractions.collectAsStateWithLifecycle().value)
     val unknown = showUnavailable && fraction == 0f
-    val shown by animateFloatAsState(
-        fraction,
-        if (LocalSpReduceMotion.current) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "maskFill",
-    )
+    val reduce = LocalSpReduceMotion.current
+    val shown by rememberMeterFill(fraction, reduce)
+    val latest by rememberUpdatedState(fraction)
     val percent = rememberExportPercentFormat()
     val track = if (onDarkroom) SpektraBrand.onDarkroom.copy(alpha = 0.12f) else scheme.primaryContainer
     val fill = if (onDarkroom) SpektraBrand.proofTrack else scheme.primary.copy(alpha = .24f)
@@ -409,7 +393,7 @@ private fun ExportProgressPillContent(
                 val wash = Brush.horizontalGradient(gradientColors, 0f, size.width.coerceAtLeast(1f))
                 val glint = Brush.horizontalGradient(glowColors, 0f, glowHalfWidth * 2f)
                 onDrawBehind {
-                    val progress = activeExportFraction(shown)
+                    val progress = if (reduce) latest else minOf(latest, shown)
                     if (!onDarkroom) {
                         drawProgressFill(progress, fill)
                     } else {

@@ -1,6 +1,13 @@
 /* Argentroom · explicit, adaptive multi-selection actions. GPLv3. */
 package com.argentroom.app.library
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,10 +50,36 @@ internal fun libraryDockDirectCount(widths: List<Int>, moreWidth: Int, available
     return count
 }
 
+// A single clock for the whole row. Visible order starts at the reading
+// edge in either layout direction. No delayed click handlers or moving labels.
+private val DockArrival = CubicBezierEasing(.18f, .78f, .25f, 1f)
+private const val RiseMs = 175
+private const val StepMs = 13
+private const val LastStep = 5
+
+internal fun dockGlyphPhase(elapsedMs: Float, slot: Int): Float {
+    val lag = slot.coerceIn(0, LastStep) * StepMs
+    return DockArrival.transform(((elapsedMs - lag) / RiseMs).coerceIn(0f, 1f))
+}
+
 /** The same dock for Gallery, Folder and Album. The visible More menu includes
  * every remaining action. Disabled state doesn't change a button's location. */
 @Composable
 internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: Modifier = Modifier) {
+    val still = LocalSpReduceMotion.current || LocalInspectionMode.current
+    val duration = RiseMs + LastStep * StepMs
+    val clock = remember { Animatable(if (still) duration.toFloat() else 0f) }
+    LaunchedEffect(still) {
+        if (still) clock.snapTo(duration.toFloat())
+        else if (clock.value < duration) clock.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+    }
+    fun glyph(slot: Int) = if (still) Modifier else Modifier.graphicsLayer {
+        val remaining = 1f - dockGlyphPhase(clock.value, slot)
+        translationY = 4.dp.toPx() * remaining
+        alpha = 1f - .32f * remaining
+        scaleX = 1f - .10f * remaining
+        scaleY = scaleX
+    }
     val density = LocalDensity.current
     val text = rememberTextMeasurer()
     val more = stringResource(R.string.editor_action_more)
@@ -64,7 +97,7 @@ internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: 
                 val a = actions[i]
                 key(a.label) {
                     LibraryDockButton(a.icon,labels[i],a.enabled,a.destructive,a.label==R.string.tool_export_action,
-                        Modifier.width(with(density) { widths[i].toDp() }),a.onClick)
+                        Modifier.width(with(density) { widths[i].toDp() }),glyph(i),a.onClick)
                 }
             }
             if (direct < actions.size) {
@@ -74,7 +107,7 @@ internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: 
                 var expanded by remember(overflowLabels) { mutableStateOf(false) }
                 StudioMenuAnchor(Modifier.width(with(density) { minOf(moreWidth,available).toDp() })) {
                     LibraryDockButton(SpectraIcons.More,more,true,false,false,
-                        Modifier.fillMaxWidth().spControlId("ar_library_selection_more")) { expanded = true }
+                        Modifier.fillMaxWidth().spControlId("ar_library_selection_more"),glyph(direct)) { expanded = true }
                     StudioDropdown(expanded = expanded, onDismissRequest = { expanded = false }) {
                         for (i in direct..actions.lastIndex) {
                             val a = actions[i]
@@ -106,7 +139,7 @@ internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: 
 
 @Composable
 private fun LibraryDockButton(icon: ImageVector, label: String, enabled: Boolean,
-    destructive: Boolean, accent: Boolean, modifier: Modifier, onClick: () -> Unit,
+    destructive: Boolean, accent: Boolean, modifier: Modifier, glyph: Modifier, onClick: () -> Unit,
 ) {
     val content: @Composable RowScope.() -> Unit = {
         // Commands share the main nav's optical baseline but do not pretend
@@ -120,7 +153,7 @@ private fun LibraryDockButton(icon: ImageVector, label: String, enabled: Boolean
                 LocalStudioChrome.current.glass -> LocalContentColor.current
                 else -> MaterialTheme.colorScheme.onSurface
             }
-            Icon(icon,null,Modifier.size(SpDesign.dockGlyph),tint = ink)
+            Icon(icon,null,Modifier.size(SpDesign.dockGlyph).then(glyph),tint = ink)
             Text(label,style=SpDesign.dockLabel,color=ink,textAlign=TextAlign.Center)
         }
     }
