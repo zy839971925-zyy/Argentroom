@@ -1823,9 +1823,9 @@ internal fun EditorScreen(
                         compareAction()
                     },
                     com.argentroom.app.silverphase.SpMenuItem(
-                        referenceView.action(screen.beforePreviewState.value?.includesArtisticBalance == true, comparison.split),
+                        ctx.getString(referenceView.actionRes(screen.beforePreviewState.value?.includesArtisticBalance == true, comparison.split)),
                         comparison.enabled,
-                    ) { referenceView.toggle() }
+                    ) { referenceView.toggle() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_histogram), hasPhoto && !ownCanvas, checked = viewerUi.histogram && !ownCanvas) {
                         viewerVm.onAction(EditorViewerAction.ToggleHistogram)
                     },

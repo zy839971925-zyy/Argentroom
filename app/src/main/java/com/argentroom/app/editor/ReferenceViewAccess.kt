@@ -17,13 +17,14 @@ internal class ReferenceViewAccess(val enabled: Boolean) {
     fun toggle() { if (enabled) showing = !showing }
     fun clear() { showing = false }
 
-    @Composable
-    fun action(adjusted: Boolean, split: Boolean) = stringResource(when {
+    fun actionRes(adjusted: Boolean, split: Boolean): Int = when {
         showing && split -> R.string.ref_return_compare
         showing -> R.string.ref_return_developed
         adjusted -> R.string.ref_show_input
         else -> R.string.ref_show_original
-    })
+    }
+
+    @Composable fun action(adjusted: Boolean, split: Boolean) = stringResource(actionRes(adjusted, split))
 
     @Composable
     fun description(adjusted: Boolean, split: Boolean) = stringResource(when {
