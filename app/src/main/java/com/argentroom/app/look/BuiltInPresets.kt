@@ -170,7 +170,9 @@ object BuiltInPresets {
             if (e.has("printExposureCompensation")) s.printExposureCompensation = e.optBoolean("printExposureCompensation", s.printExposureCompensation)
             if (e.has("yFilterShift")) s.printYFilterShift = e.f("yFilterShift", s.printYFilterShift)
             if (e.has("mFilterShift")) s.printMFilterShift = e.f("mFilterShift", s.printMFilterShift)
-            if (e.has("lensBlur")) s.enlargerLensBlur = e.f("lensBlur", s.enlargerLensBlur)
+            if (e.has("lensBlur")) s.restoreEnlargerLensBlur(
+                e.f("lensBlur", s.enlargerLensBlur), e.optInt("lensBlurModelVersion", 0),
+            )
             if (e.has("preflashExposure")) s.preflashExposure = e.f("preflashExposure", s.preflashExposure)
             if (e.has("preflashYFilterShift")) s.preflashYFilterShift = e.f("preflashYFilterShift", s.preflashYFilterShift)
             if (e.has("preflashMFilterShift")) s.preflashMFilterShift = e.f("preflashMFilterShift", s.preflashMFilterShift)

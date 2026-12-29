@@ -293,9 +293,9 @@
     <string name="editor_sim_print_y_shift_tooltip">Y 滤镜相对中性的偏移，以 Kodak CC 为单位</string>
     <string name="editor_sim_print_m_shift">冲印 M 滤镜偏移</string>
     <string name="editor_sim_print_m_shift_tooltip">M 滤镜相对中性的偏移，以 Kodak CC 为单位</string>
-    <string name="editor_sim_gated_enlarger_blur">放大机镜头模糊不适用于放大机阶段（引擎没有对应调用）。</string>
-    <string name="editor_sim_enlarger_lens_blur">放大机镜头模糊</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">放大机镜头模糊的高斯滤波 sigma</string>
+    <string name="editor_sim_gated_enlarger_blur">镜头参数只作用于真实光学印相；直扫或数字中间片下保留设置但不生效。</string>
+    <string name="editor_sim_enlarger_lens_blur">放大机镜头模糊 · µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">以底片平面微米为单位的高斯 sigma，在相纸显影前对印相光线进行扩散。</string>
     <string name="editor_sim_print_diffusion">冲印柔光滤镜</string>
     <string name="editor_sim_scan_lens_blur">扫描镜头模糊 px</string>
     <string name="editor_sim_scan_lens_blur_tooltip">扫描仪镜头模糊的高斯滤波 sigma，单位像素。空间效果 — 仅在启用光晕时应用（空间处理分支）。</string>
@@ -556,4 +556,7 @@
     <string name="editor_rail_open_tool">打开%1$s设置</string>
     <string name="editor_rail_all_settings">全部设置</string>
     <string name="editor_rail_back_to_tools">返回工具</string>
+    <string name="editor_enlarger_lens_blur_legacy_label">镜头模糊 · 旧值未启用</string>
+    <string name="editor_enlarger_lens_blur_legacy_help">旧版配方保存的这个值原本不参与显影。保持原成片效果；重新调节或点击启用才使用新光学模型。</string>
+    <string name="editor_enlarger_lens_blur_activate">启用光学模糊</string>
 </resources>

@@ -324,9 +324,9 @@
     <string name="editor_sim_print_y_shift_tooltip">Y-Filterverschiebung gegenüber neutral, in Kodak-CC-Einheiten</string>
     <string name="editor_sim_print_m_shift">M-Filterverschiebung (Abzug)</string>
     <string name="editor_sim_print_m_shift_tooltip">M-Filterverschiebung gegenüber neutral, in Kodak-CC-Einheiten</string>
-    <string name="editor_sim_gated_enlarger_blur">Die Objektivunschärfe des Vergrößerers gilt nicht für die Vergrößererstufe (die Engine nutzt sie nicht).</string>
-    <string name="editor_sim_enlarger_lens_blur">Objektivunschärfe des Vergrößerers</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma des Gauß-Filters für die Objektivunschärfe des Vergrößerers</string>
+    <string name="editor_sim_gated_enlarger_blur">Nur beim optischen Abzug aktiv; bei direktem Scan oder digitalem Zwischenformat bleibt der Wert gespeichert, aber inaktiv.</string>
+    <string name="editor_sim_enlarger_lens_blur">Vergrößerer-Objektivunschärfe · µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">Gauß-Sigma bezogen auf die Filmebene (µm). Verteilt das Belichtungslicht vor der Papierentwicklung.</string>
     <string name="editor_sim_print_diffusion">Diffusionsfilter beim Abzug</string>
     <string name="editor_sim_scan_lens_blur">Objektivunschärfe des Scanners (px)</string>
     <string name="editor_sim_scan_lens_blur_tooltip">Sigma des Gauß-Filters in Pixeln für die Objektivunschärfe des Scanners. Räumlicher Effekt: wird nur angewendet, wenn Lichthof aktiviert ist (der räumliche Zweig).</string>

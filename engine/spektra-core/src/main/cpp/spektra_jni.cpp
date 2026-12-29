@@ -874,7 +874,9 @@ bool marshal_params(JNIEnv* env, jobject params, spk_params* out, ParamStorage* 
         read_float(env, enlarger, "getYFilterNeutral", &out->y_filter_neutral);
         read_float(env, enlarger, "getMFilterNeutral", &out->m_filter_neutral);
         read_float(env, enlarger, "getCFilterNeutral", &out->c_filter_neutral);
-        read_float(env, enlarger, "getLensBlur", &out->enlarger_lens_blur);
+        // Legacy dormant UI values remain in recipes, not in the active
+        // native optical model. ABI/manifest field stays the effective sigma.
+        read_float(env, enlarger, "getEffectiveLensBlur", &out->enlarger_lens_blur);
         read_float(env, enlarger, "getPreflashExposure", &out->preflash_exposure);
         read_float(env, enlarger, "getPreflashYFilterShift",
                    &out->preflash_y_filter_shift);

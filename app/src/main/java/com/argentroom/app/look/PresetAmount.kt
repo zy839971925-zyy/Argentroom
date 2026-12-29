@@ -41,17 +41,46 @@ object PresetAmount {
      */
     fun blend(base: JSONObject, full: JSONObject, amount: Float): JSONObject {
         val t = amount.coerceIn(0f, 1f)
-        return blendObject(base, full, t)
+        val out = blendObject(base, full, t)
+        // A historical enlarger value was never an active optical sigma.
+        // Blending that dormant number directly toward a live value would
+        // abruptly inject old blur when the categorical model changes.
+        // Interpolate *effective* sigma, preserving exact endpoint recipes.
+        val b = base.optJSONObject("enlarger")
+        val f = full.optJSONObject("enlarger")
+        val e = out.optJSONObject("enlarger")
+        if (b != null && f != null && e != null && b.has("lensBlur") && f.has("lensBlur")) {
+            val bv = b.optInt("lensBlurModelVersion", 0)
+            val fv = f.optInt("lensBlurModelVersion", 0)
+            when {
+                t == 0f -> {
+                    e.put("lensBlur", b.get("lensBlur"))
+                    e.put("lensBlurModelVersion", bv)
+                }
+                t == 1f -> {
+                    e.put("lensBlur", f.get("lensBlur"))
+                    e.put("lensBlurModelVersion", fv)
+                }
+                bv == 1 || fv == 1 -> {
+                    val bl = if (bv == 1) b.getDouble("lensBlur").coerceIn(0.0, 20.0) else 0.0
+                    val fl = if (fv == 1) f.getDouble("lensBlur").coerceIn(0.0, 20.0) else 0.0
+                    e.put("lensBlur", bl + (fl - bl) * t)
+                    e.put("lensBlurModelVersion", 1)
+                }
+                else -> e.put("lensBlurModelVersion", if (t < 0.5f) bv else fv)
+            }
+        }
+        return out
     }
 
     /**
      * The only genuinely categorical numeric leaves in the flat schema: a document
-     * version, a grain sub-layer count and a halation bounce count. These are exactly
-     * the three keys [Presets] reads back with its integer reader; every other numeric
+     * version, a grain sub-layer count, a halation bounce count and the
+     * versioned enlarger optical model. These are the integer keys [Presets] reads back with its integer reader; every other numeric
      * leaf is read as a float and is therefore continuous, whatever type org.json
      * happened to give it after the text round-trip.
      */
-    private val CATEGORICAL_NUMERIC_KEYS = setOf("version", "nSubLayers", "nBounces")
+    private val CATEGORICAL_NUMERIC_KEYS = setOf("version", "nSubLayers", "nBounces", "lensBlurModelVersion")
 
     private fun blendObject(base: JSONObject, full: JSONObject, t: Float): JSONObject {
         val out = JSONObject()

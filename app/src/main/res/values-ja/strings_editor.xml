@@ -322,9 +322,9 @@
     <string name="editor_sim_print_y_shift_tooltip">ニュートラルからのYフィルターのシフト（Kodak CC単位）</string>
     <string name="editor_sim_print_m_shift">プリントのMフィルターシフト</string>
     <string name="editor_sim_print_m_shift_tooltip">ニュートラルからのMフィルターのシフト（Kodak CC単位）</string>
-    <string name="editor_sim_gated_enlarger_blur">引き伸ばしレンズのぼけは引き伸ばし機の段階には適用されません（エンジンで呼び出されていません）。</string>
-    <string name="editor_sim_enlarger_lens_blur">引き伸ばしレンズのぼけ</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">引き伸ばしレンズのぼけのガウスフィルターのシグマ</string>
+    <string name="editor_sim_gated_enlarger_blur">光学プリントでのみ有効です。直接スキャンやデジタル中間処理では設定が保持されますが適用されません。</string>
+    <string name="editor_sim_enlarger_lens_blur">引き伸ばしレンズのぼけ · µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">フィルム面換算のガウスシグマ（µm）。印画紙の現像前に露光を拡散します。</string>
     <string name="editor_sim_print_diffusion">プリントのディフュージョンフィルター</string>
     <string name="editor_sim_scan_lens_blur">スキャンレンズのぼけ px</string>
     <string name="editor_sim_scan_lens_blur_tooltip">スキャナーのレンズのぼけのガウスフィルターのシグマ（ピクセル）。空間的な効果で、ハレーションが有効なとき（空間処理の経路）だけ適用されます。</string>

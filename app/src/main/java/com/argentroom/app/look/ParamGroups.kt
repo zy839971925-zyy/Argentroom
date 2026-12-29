@@ -182,6 +182,7 @@ data class EnlargerUiParams(
     val printYFilterShift: Float = 0f,
     val printMFilterShift: Float = 0f,
     val enlargerLensBlur: Float = 0f,
+    val enlargerLensBlurModelVersion: Int = 1,
     val paperGrade: String = SilverPrint.DEFAULT_GRADE,
     val lastColourPrint: String? = null,
     // Silverphase "Highlight Expansion" (print_render.edr_enabled): the paper's edr_tone_map.

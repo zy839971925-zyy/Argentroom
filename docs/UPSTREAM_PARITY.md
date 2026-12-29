@@ -30,7 +30,7 @@ input, not coverage claims.
 | inapplicable | Not applicable here — desktop-only, or ruled out by the pinned baseline; rationale given |
 | missing | Applicable and absent; owned by the linked atomic ticket |
 
-**Totals:** 11 matched, 13 adapted, 8 extension, 6 inapplicable, 1 missing (39 items).
+**Totals:** 11 matched, 13 adapted, 9 extension, 6 inapplicable, 1 missing (40 items).
 
 ## Runtime stages and taps
 
@@ -51,7 +51,8 @@ input, not coverage claims.
 | Full parameter surface and defaults of oracle c1d0e44 (camera, film, enlarger, print, scanner, grain, couplers, diffusion, glare, tone curves) | matched | runtime/params_manifest.h; gate `params_passthrough` plus `simulate_e2e` per-param key completeness (every key perturbs the memo) |
 | Spektral opt-in controls (spectral gaussian blur, Hanatos surface, camera UV/IR band-pass, preflash, print EV compensation, scanner B/W correction) | matched | Gates `spectral_blur_e2e`, `hanatos_surface_e2e`, `camera_uvir_e2e`, `preflash_e2e`, `print_evcomp_e2e`, `scanner_bwcorr_e2e` |
 | np.interp semantics on the non-monotonic DIR-coupler axis | matched | Gate `np_interp` (verbatim upstream semantics) |
-| GUI-selectable RGB→raw method Mallett2019; film-side glare quartet; enlarger lens blur | missing | Marshalled but inert on Android: `SPK_RGB2RAW_MALLETT2019` has no dispatch (memo-key change only), film `glare_*` has no film-side consumer, `enlarger_lens_blur` has no call site — ticket https://github.com/thetechgeekko/Spektrafilm-android/issues/143 |
+| GUI-selectable RGB→raw method Mallett2019; film-side glare quartet | missing | Marshalled but inert on Android: `SPK_RGB2RAW_MALLETT2019` has no dispatch (memo-key change only), film `glare_*` has no film-side consumer — ticket https://github.com/thetechgeekko/Spektrafilm-android/issues/143 |
+| Real optical enlarger lens blur in linear paper exposure | extension | The pinned Python/Silverphase implementations had no consumer for the historical scalar. Equivalent negative-plane µm PSF with explicit legacy recipe activation, actual Fast/Exact, band/GPU and JNI probes. See docs/research/optical-enlarger-psf.md and tools/research/enlarger_psf. No measured lens MTF or stock data claim. |
 
 ## Profiles and assets
 

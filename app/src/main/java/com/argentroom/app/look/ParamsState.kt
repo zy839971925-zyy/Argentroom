@@ -219,7 +219,31 @@ class ParamsState {
     var printExposureCompensation by enlargerGroup.field({ it.printExposureCompensation }) { copy(printExposureCompensation = it) }
     var printYFilterShift by enlargerGroup.field({ it.printYFilterShift }) { copy(printYFilterShift = it) }
     var printMFilterShift by enlargerGroup.field({ it.printMFilterShift }) { copy(printMFilterShift = it) }
-    var enlargerLensBlur by enlargerGroup.field({ it.enlargerLensBlur }) { copy(enlargerLensBlur = it) }
+    // A direct edit is explicit consent to activate the new optical model.
+    // Restoring an older recipe must not silently alter its rendered image.
+    var enlargerLensBlur: Float
+        get() = enlargerGroup.value.enlargerLensBlur
+        set(value) {
+            enlargerGroup.value = enlargerGroup.value.copy(
+                enlargerLensBlur = if (value.isFinite()) value.coerceIn(0f, 20f) else 0f,
+                enlargerLensBlurModelVersion = 1,
+            )
+        }
+    val enlargerLensBlurModelVersion: Int
+        get() = enlargerGroup.value.enlargerLensBlurModelVersion
+    val enlargerLensBlurLegacyDormant: Boolean
+        get() = enlargerLensBlur != 0f && enlargerLensBlurModelVersion != 1
+    internal fun restoreEnlargerLensBlur(value: Float, modelVersion: Int) {
+        enlargerGroup.value = enlargerGroup.value.copy(
+            enlargerLensBlur = value,
+            // A zero is identity in either model and should not mark the
+            // category dirty merely because the old recipe lacked a field.
+            enlargerLensBlurModelVersion = if (value == 0f) 1 else modelVersion,
+        )
+    }
+    internal fun activateEnlargerLensBlur() {
+        enlargerLensBlur = enlargerLensBlur
+    }
     val printDiffusionState = DiffusionState()
 
     /**
@@ -244,6 +268,7 @@ class ParamsState {
             yFilterShift = printYFilterShift,
             mFilterShift = printMFilterShift,
             lensBlur = enlargerLensBlur,
+            lensBlurModelVersion = enlargerLensBlurModelVersion,
             diffusionFilter = printDiffusionState.toParams(),
             preflashExposure = preflashExposure,
             preflashYFilterShift = preflashYFilterShift,
@@ -538,7 +563,7 @@ class ParamsState {
         printExposureCompensation = p.enlarger.printExposureCompensation
         printYFilterShift = p.enlarger.yFilterShift
         printMFilterShift = p.enlarger.mFilterShift
-        enlargerLensBlur = p.enlarger.lensBlur
+        restoreEnlargerLensBlur(p.enlarger.lensBlur, p.enlarger.lensBlurModelVersion)
         printDiffusionState.loadFrom(p.enlarger.diffusionFilter)
         paperGrade = SilverPrint.DEFAULT_GRADE
         lastColourPrint = null

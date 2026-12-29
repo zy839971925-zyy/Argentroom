@@ -322,9 +322,9 @@
     <string name="editor_sim_print_y_shift_tooltip">중성에서의 Y 필터 이동(Kodak CC 단위)</string>
     <string name="editor_sim_print_m_shift">인화 M 필터 이동</string>
     <string name="editor_sim_print_m_shift_tooltip">중성에서의 M 필터 이동(Kodak CC 단위)</string>
-    <string name="editor_sim_gated_enlarger_blur">확대기 렌즈 흐림은 확대기 단계에 적용되지 않습니다(엔진에서 호출하지 않음).</string>
-    <string name="editor_sim_enlarger_lens_blur">확대기 렌즈 흐림</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">확대기 렌즈 흐림의 가우스 필터 시그마</string>
+    <string name="editor_sim_gated_enlarger_blur">광학 인화에서만 적용됩니다. 직접 스캔 또는 디지털 중간 과정에서는 설정만 유지됩니다.</string>
+    <string name="editor_sim_enlarger_lens_blur">확대기 렌즈 흐림 · µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">필름면 기준 가우스 시그마(µm). 인화지 현상 전에 인화 빛을 확산합니다.</string>
     <string name="editor_sim_print_diffusion">인화 확산 필터</string>
     <string name="editor_sim_scan_lens_blur">스캔 렌즈 흐림 px</string>
     <string name="editor_sim_scan_lens_blur_tooltip">스캐너 렌즈 흐림의 가우스 필터 시그마(픽셀). 공간 효과 — 할레이션이 켜져 있을 때(공간 처리 경로)만 적용됩니다.</string>

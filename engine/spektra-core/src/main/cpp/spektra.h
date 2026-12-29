@@ -170,6 +170,9 @@ typedef struct {
     float print_exposure;
     int32_t print_exposure_compensation;  /* bool */
     float y_filter_neutral, m_filter_neutral, c_filter_neutral;
+    /* Equivalent negative-plane Gaussian sigma in micrometres, 0..20.
+     * Spatial projection of transmitted light before paper development.
+     * Zero is the unchanged historical pipeline. */
     float enlarger_lens_blur;
     float preflash_y_filter_shift, preflash_m_filter_shift;
     /* enlarger diffusion filter */
@@ -808,7 +811,7 @@ const char* spk_last_error_message(void);
  *
  * EXCLUDED EFFECTS: spatial/stochastic effects cannot be captured by a 3D LUT and
  * are FORCED OFF for baking regardless of the params: grain, halation (with its
- * in-emulsion scatter), camera/enlarger diffusion glare, DIR-coupler spatial
+ * in-emulsion scatter), camera/enlarger diffusion and lens blur, glare, DIR-coupler spatial
  * diffusion, and scanner unsharp. The pointwise color science is kept: spectral
  * upsampling, density curves, pointwise DIR couplers, printing, scanning, and the
  * output color-space transform. This is also noted in the `.cube` header.

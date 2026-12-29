@@ -532,6 +532,7 @@ object Presets {
             put("yFilterShift", s.printYFilterShift.toDouble())
             put("mFilterShift", s.printMFilterShift.toDouble())
             put("lensBlur", s.enlargerLensBlur.toDouble())
+            put("lensBlurModelVersion", s.enlargerLensBlurModelVersion)
             put("diffusion", diffJson(s.printDiffusionState))
             put("preflashExposure", s.preflashExposure.toDouble())
             put("preflashYFilterShift", s.preflashYFilterShift.toDouble())
@@ -852,7 +853,9 @@ object Presets {
             s.printExposureCompensation = e.optBoolean("printExposureCompensation", s.printExposureCompensation)
             s.printYFilterShift = e.f("yFilterShift", s.printYFilterShift)
             s.printMFilterShift = e.f("mFilterShift", s.printMFilterShift)
-            s.enlargerLensBlur = e.f("lensBlur", s.enlargerLensBlur)
+            if (e.has("lensBlur")) s.restoreEnlargerLensBlur(
+                e.f("lensBlur", s.enlargerLensBlur), e.i("lensBlurModelVersion", 0),
+            )
             e.optJSONObject("diffusion")?.let { readDiff(it, s.printDiffusionState) }
             s.preflashExposure = e.f("preflashExposure", s.preflashExposure)
             s.preflashYFilterShift = e.f("preflashYFilterShift", s.preflashYFilterShift)

@@ -326,9 +326,9 @@
     <string name="editor_sim_print_y_shift_tooltip">Décalage du filtre Y par rapport au neutre, en unités Kodak CC</string>
     <string name="editor_sim_print_m_shift">Décalage du filtre M (tirage)</string>
     <string name="editor_sim_print_m_shift_tooltip">Décalage du filtre M par rapport au neutre, en unités Kodak CC</string>
-    <string name="editor_sim_gated_enlarger_blur">Le flou d’objectif de l’agrandisseur ne s’applique pas à l’étape de l’agrandisseur (le moteur ne l’utilise pas).</string>
-    <string name="editor_sim_enlarger_lens_blur">Flou d’objectif de l’agrandisseur</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma du filtre gaussien pour le flou d’objectif de l’agrandisseur</string>
+    <string name="editor_sim_gated_enlarger_blur">Actif uniquement en tirage optique ; en scan direct ou intermédiaire numérique, le réglage est conservé mais inactif.</string>
+    <string name="editor_sim_enlarger_lens_blur">Flou de l’agrandisseur · µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma gaussien ramené au plan du film, en µm. Diffuse la lumière avant le développement du papier.</string>
     <string name="editor_sim_print_diffusion">Filtre de diffusion au tirage</string>
     <string name="editor_sim_scan_lens_blur">Flou d’objectif du scanner (px)</string>
     <string name="editor_sim_scan_lens_blur_tooltip">Sigma du filtre gaussien en pixels pour le flou d’objectif du scanner. Effet spatial : appliqué seulement quand l’halation est activée (la branche spatiale).</string>

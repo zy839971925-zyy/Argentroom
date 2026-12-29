@@ -180,7 +180,7 @@ internal val CATEGORY_SECTIONS: Map<Category, List<String>> = mapOf(
     Category.CAMERA_DIFFUSION to listOf("camera.diffusion"),
     Category.PRINT_EXPOSURE to listOf("enlarger.printExposure", "enlarger.printExposureCompensation", "enlarger.paperGrade"),
     Category.PREFLASH to listOf("enlarger.preflashExposure", "enlarger.preflashYFilterShift", "enlarger.preflashMFilterShift"),
-    Category.ENLARGER to listOf("enlarger.lensBlur", "enlarger.diffusion"),
+    Category.ENLARGER to listOf("enlarger.lensBlur", "enlarger.lensBlurModelVersion", "enlarger.diffusion"),
     Category.GLARE to listOf("glare"),
     Category.LENS_BLUR to listOf("camera.lensBlurUm"),
     Category.DATE_STAMP to listOf("camera.dateStamp", "camera.filmEdge"),

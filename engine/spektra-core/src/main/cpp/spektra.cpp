@@ -1017,6 +1017,7 @@ static spk::memo::Digest compute_print_density_key(spk::memo::Digest content_dig
     h.fold(&p->lut_resolution, sizeof(p->lut_resolution));
     h.fold(p->grain_density_min, sizeof(p->grain_density_min));
     // Enlarger optical diffusion filter (print_expose spatial pass) + µm->px.
+    h.fold(&p->enlarger_lens_blur, sizeof(p->enlarger_lens_blur));
     h.fold(&p->enlarger_diffusion_active, sizeof(p->enlarger_diffusion_active));
     h.fold(&p->enlarger_diffusion_family,
                 sizeof(p->enlarger_diffusion_family));
@@ -2174,6 +2175,7 @@ const char* pointwise_route_ineligibility(
     if (fparams.bw_exposure_correction != 1.0)
         return "film_bw_correction";
     if (pparams.diffusion_filter.active) return "print_diffusion";
+    if (pparams.lens_blur_sigma_px > 0.0) return "enlarger_lens_blur";
     if (pparams.morph.active) return "print_morph";
     if (pparams.preflash_exposure > 0.0) return "preflash";
     if (pparams.contrast_mask.engaged()) return "contrast_mask";
@@ -3267,6 +3269,8 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // pixel_size_um from the resize service drives the µm->pixel conversion.
     apply_user_diffusion_filter(pparams.diffusion_filter, p, /*is_camera=*/false);
     pparams.pixel_size_um = resize_pixel_size_um;
+    pparams.lens_blur_sigma_px = spk::print_lens_sigma_px(
+        p->enlarger_lens_blur, resize_pixel_size_um);
     // Opt-in virtual contrast mask (model/contrast_mask.h). Default-off -> never
     // engaged, so print_expose takes its unchanged single-pass path.
     pparams.contrast_mask.active = p->contrast_mask_active != 0;
@@ -3525,7 +3529,8 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         !band->mask_accum && !band->enlarger_far && !band->film_store &&
         !band->film_in_rest && !band->print_raw_store && !band->print_raw_in &&
         !band->film_only && !pparams.contrast_mask.engaged() &&
-        !pparams.diffusion_filter.active && band->core_begin >= 0 &&
+        !pparams.diffusion_filter.active && pparams.lens_blur_sigma_px == 0.0 &&
+        band->core_begin >= 0 &&
         band->core_end <= height && band->core_begin < band->core_end) {
         const int reach = spk::scan_window_reach_rows(sparams);
         if (reach >= 0) {
@@ -4013,9 +4018,16 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
     // integral. Only where the enlarger side is purely per pixel; anything else
     // (contrast mask, enlarger diffusion, banded print pre-passes, taps) keeps
     // the exact stages below.
+    // CPU Fast can split the *same* cached pointwise LUT at its exposure
+    // coordinate and place the optical PSF there. An actually available GPU
+    // uses the normal partial spectral/scan stages with the same CPU PSF.
+    // No extra backend initialization or allocation on the old zero path.
+    const bool fast_lens_ok = pparams.lens_blur_sigma_px == 0.0 ||
+        (p->fast_render != 0 && (!p->allow_gpu_scan || !spk::gpu::available()));
     const bool fast_print =
         p->fast_render != 0 && final_rgb && !tap_print_density_cmy && !tap_bypass &&
         !pparams.contrast_mask.engaged() && !pparams.diffusion_filter.active &&
+        fast_lens_ok &&
         prnt.n_samples == film.n_samples &&
         !(band && (band->mask_accum || band->enlarger_far_accumulate || band->film_only ||
                    band->print_raw_store || band->print_raw_in || band->enlarger_far));
@@ -4035,9 +4047,13 @@ spk_status run_print(spk_engine* eng, const spk_image* in, const spk_params* p,
         fast_xyz.resize(static_cast<size_t>(width) * frows * 3);
         { spk::ScopedStage _t(spk::STG_PRINT_EXPOSE);
           spk::edge_work().print += frows;
-          spk::fast::apply_print_scan_lut(
-              *lut, film_view.data() + static_cast<size_t>(fr0) * width * 3,
-              width * frows, fast_xyz.data()); }
+          const float* source = film_view.data() + static_cast<size_t>(fr0) * width * 3;
+          if (pparams.lens_blur_sigma_px > 0.0) {
+              spk::fast::apply_print_scan_lut_with_lens(
+                  *lut, source, width, frows, pparams.lens_blur_sigma_px, fast_xyz.data());
+          } else {
+              spk::fast::apply_print_scan_lut(*lut, source, width * frows, fast_xyz.data());
+          } }
         { film_density_lease.reset(); spk::FloatBuffer().swap(film_density_cmy); }
         if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
     }
@@ -4598,11 +4614,29 @@ BandPlan plan_band_render(spk_engine* eng, const spk_image* in, const spk_params
     const int64_t npix = static_cast<int64_t>(w) * h;
     const bool above_limit = whole_limit > 0 &&
         (npix > whole_limit || int64_t(in->width) * in->height > whole_limit);
-    if (npix <= g_band_min_pixels.load(std::memory_order_relaxed) && !above_limit) return plan;
+    const double print_lens = p->scan_film ? 0.0 :
+        spk::print_lens_sigma_px(p->enlarger_lens_blur, pixel_size_um);
+    // Active projected-light blur needs a float64 triplet plane plus one channel
+    // scratch plane and FIR temporary plane. A nominal 4M-pixel band target
+    // limits that added work (~160 MiB before overlap and other stages).
+    // Disabled/identity settings retain historical planning exactly.
+    const int64_t lens_budget = 4LL * 1024 * 1024;
+    const int64_t min_pixels = print_lens > 0.0
+        ? std::min(lens_budget, g_band_min_pixels.load(std::memory_order_relaxed))
+        : g_band_min_pixels.load(std::memory_order_relaxed);
+    if (npix <= min_pixels && !above_limit) return plan;
     if (camera_diffusion && (!above_limit || !valid_diffusion_family(p->camera_diffusion_family))) return plan;
     if (enlarger_diffusion && (!above_limit || !valid_diffusion_family(p->enlarger_diffusion_family))) return plan;
     int margin = band_margin_rows(p, pixel_size_um, film_back_reflects(eng, p));
     int print_margin = band_print_margin_rows(p);
+    if (print_lens > 0.0) {
+        // This Gaussian is sequential with negative effects and scan, not
+        // another independent mixture: add its reach to both existing margins.
+        const int reach = static_cast<int>(std::ceil(
+            band_margin_sigmas(print_lens, kLinearLightGain) * print_lens)) + 2;
+        margin += reach;
+        print_margin += reach;
+    }
     if (camera_diffusion) {
         // The near kernel is exact out to its half-width, and the effects after
         // it (lens blur, halation, couplers, ...) read its output that far again.
@@ -4627,8 +4661,10 @@ BandPlan plan_band_render(spk_engine* eng, const spk_image* in, const spk_params
     const int64_t pixel_budget = g_band_pixels.load(std::memory_order_relaxed);
     // A physical gate builds a second float64 irradiance buffer while its
     // source window is still live. Budget for both when sizing the bands.
+    const int64_t lens_pixels = print_lens > 0.0
+        ? std::min(pixel_budget, lens_budget) : pixel_budget;
     const int64_t band_pixels = plan.edge.layout.valid
-        ? std::min(pixel_budget, kBandPixelsDefault / 2) : pixel_budget;
+        ? std::min(lens_pixels, kBandPixelsDefault / 2) : lens_pixels;
     int band_rows = static_cast<int>(std::min<int64_t>(band_pixels / w, h));
     int core = band_rows - 2 * margin;
     // A band must keep at least as many rows as it throws away, or the extra
@@ -4811,6 +4847,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
     const bool wide_fast_print = p->fast_render && !p->scan_film &&
         !p->digital_intermediate && !p->digital_intermediate_route &&
         !p->camera_diffusion_active && !p->enlarger_diffusion_active &&
+        spk::print_lens_sigma_px(p->enlarger_lens_blur, plan.pixel_size_um) == 0.0 &&
         !p->contrast_mask_active && !wide_margin_reuse_enabled() &&
         !(p->lens_blur_um > 0) && (!p->grain_active || compact_grain) &&
         plan.bands >= 4 && 2LL * plan.margin_rows >= plan.core_rows;
@@ -4861,6 +4898,7 @@ spk_status run_banded(spk_engine* eng, const spk_image* in, const spk_params* p,
         !p->use_enlarger_lut && !p->use_scanner_lut &&
         !plan.edge.params && !plan.edge.layout.valid && !spk::date_imprint_wanted(*p) &&
         !p->camera_diffusion_active && !p->enlarger_diffusion_active &&
+        spk::print_lens_sigma_px(p->enlarger_lens_blur, plan.pixel_size_um) == 0.0 &&
         !p->contrast_mask_active && !wide_margin_reuse_enabled() &&
         (band.compact_film || !p->allow_gpu_scan || !spk::gpu::available())) {
         if (!p->grain_active)
@@ -6141,6 +6179,7 @@ spk_status spk_bake_cube_lut_cancellable(
     bp.print_glare_active = 0;
     bp.camera_diffusion_active = 0;
     bp.enlarger_diffusion_active = 0;
+    bp.enlarger_lens_blur = 0.0f; // spatial lens PSF cannot be baked into a colour LUT
     bp.lens_blur_um = 0.0f;
     bp.overscan_active = 0;
     bp.date_imprint_active = 0;

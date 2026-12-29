@@ -453,12 +453,23 @@ internal fun SimulationSection(
                 InstrumentTooltip(stringResource(R.string.editor_sim_print_y_shift_tooltip))
             }
             SimPart.ENLARGER -> {
-                GatedBlock(stringResource(R.string.editor_sim_gated_enlarger_blur)) {
-                    EnhancedSlider(stringResource(R.string.editor_sim_enlarger_lens_blur), s.enlargerLensBlur, 0f..20f, { s.enlargerLensBlur = it },
-                        step = 0.05f, decimals = 2,
+                val ctx = LocalContext.current
+                val printRoute = !s.scanFilm &&
+                    (!s.digitalIntermediate || StockCatalog.isReversalFilm(ctx, s.filmProfile))
+                val lensControl: @Composable () -> Unit = {
+                    EnhancedSlider(stringResource(R.string.editor_sim_enlarger_lens_blur), s.enlargerLensBlur, 0f..20f,
+                        { s.enlargerLensBlur = it }, step = 0.05f, decimals = 2,
                         tooltip = stringResource(R.string.editor_sim_enlarger_lens_blur_tooltip),
                         default = PARAM_DEFAULTS.enlargerLensBlur)
+                    if (s.enlargerLensBlurLegacyDormant) {
+                        InstrumentTooltip(stringResource(R.string.editor_enlarger_lens_blur_legacy_help))
+                        TextButton(onClick = { s.activateEnlargerLensBlur() }) {
+                            Text(stringResource(R.string.editor_enlarger_lens_blur_activate))
+                        }
+                    }
                 }
+                if (printRoute) lensControl()
+                else GatedBlock(stringResource(R.string.editor_sim_gated_enlarger_blur)) { lensControl() }
                 DiffusionGroup(stringResource(R.string.editor_sim_print_diffusion), s.printDiffusionState)
             }
             SimPart.SCANNER -> {

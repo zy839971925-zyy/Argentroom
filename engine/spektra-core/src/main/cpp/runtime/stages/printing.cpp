@@ -23,6 +23,7 @@
 
 #include "gpu/vulkan_compute.h"
 #include "kernels/exp10.h"
+#include "kernels/exponential_filter.h"
 #include "kernels/lut3d.h"
 #include "kernels/lut3d_cache.h"
 #include "kernels/parallel.h"
@@ -272,6 +273,17 @@ bool gpu_print_self_check(const Profile& film, const PrintingParams& params,
 
 }  // namespace
 
+double print_lens_sigma_px(double sigma_um, double pixel_size_um) noexcept {
+    if (!(sigma_um > 0.0) || !std::isfinite(sigma_um) ||
+        !(pixel_size_um > 0.0) || !std::isfinite(pixel_size_um)) return 0.0;
+    // The documented 0..20 µm control is constrained before conversion.
+    // An additional safe 256px cap affects only pathological/microscopic
+    // raster pitches, avoiding integer overflow in band support planning.
+    const double sigma = std::min(256.0, std::min(20.0, sigma_um) / pixel_size_um);
+    // An identity discrete FIR needs neither a new plane nor a slow route.
+    return sigma * kGaussianTruncateD < 0.5 ? 0.0 : sigma;
+}
+
 void print_expose(const Profile& film, const Profile& print_profile,
                   const PrintingParams& params, const float* density_cmy,
                   int width, int height, float* log_raw_print_out) {
@@ -279,7 +291,10 @@ void print_expose(const Profile& film, const Profile& print_profile,
     const int npix = width * height;
     const int S = film.n_samples;  // 81 for bundled profiles.
     const bool diffusion = params.diffusion_filter.active;
-    // When the enlarger diffusion filter is active the spatial pass runs on the
+    const bool lens_blur = params.lens_blur_sigma_px > 0.0 &&
+                           std::isfinite(params.lens_blur_sigma_px);
+    const bool spatial = diffusion || lens_blur;
+    // When an enlarger optical effect is active the spatial pass runs on the
     // float64 print irradiance (raw = 10^log_raw * print_exposure * bw) BEFORE
     // the final log10, mirroring printing.py::expose. Otherwise the pointwise
     // round trip below writes directly into log_raw_print_out and `raw_buf`
@@ -288,7 +303,7 @@ void print_expose(const Profile& film, const Profile& print_profile,
     // masked tail) before it is read, so they are allocated uninitialised: a
     // value-initialised vector zero-fills ~0.5 GB per 23 MP band on one thread.
     std::unique_ptr<double[]> raw_buf;
-    if (diffusion && !params.raw_only) raw_buf.reset(new double[static_cast<size_t>(npix) * 3]);
+    if (spatial && !params.raw_only) raw_buf.reset(new double[static_cast<size_t>(npix) * 3]);
     // Opt-in contrast mask (model/contrast_mask.h, not an oracle stage). It needs
     // the whole frame's exposure before any pixel's tail can run, so when engaged
     // the per-pixel loop parks y in `mask_y` and a second pass finishes the tail.
@@ -609,7 +624,7 @@ void print_expose(const Profile& film, const Profile& print_profile,
         double r1 = y1 * mult;
         double r2 = y2 * mult;
 
-        if (diffusion) {
+        if (spatial) {
             double* rb = raw_buf.get() + static_cast<size_t>(p) * 3;
             rb[0] = r0; rb[1] = r1; rb[2] = r2;
         } else {
@@ -689,7 +704,7 @@ void print_expose(const Profile& film, const Profile& print_profile,
                     }
                 }
                 const double r0 = my[i] * mult, r1 = my[i + 1] * mult, r2 = my[i + 2] * mult;
-                if (diffusion) {
+                if (spatial) {
                     double* rb = raw_buf.get() + i;
                     rb[0] = r0; rb[1] = r1; rb[2] = r2;
                 } else {
@@ -725,9 +740,22 @@ void print_expose(const Profile& film, const Profile& print_profile,
                                       params.diffusion_filter, params.pixel_size_um,
                                       params.allow_gpu_diffusion_fft);
         }
+    }
+    // A projecting enlarger lens spreads *transmitted exposure*, not log
+    // values, negative dye density or already developed paper RGB. Convolution
+    // follows any optical diffusion and the contrast-mask/preflash light.
+    // The CPU kernel is shared even when the preceding spectral integral
+    // ran on Vulkan. No extra device transfer for a small spatial FIR.
+    if (lens_blur) {
+        ScopedStage _lens(STG_LENS_BLUR);
+        const double sigma = params.lens_blur_sigma_px;
+        const double sg[3] = {sigma, sigma, sigma};
+        gaussian_blur_per_channel_d(raw_buf.get(), width, height, 3, sg);
+    }
+    if (spatial) {
         const size_t total = static_cast<size_t>(npix) * 3;
         // Per-element map with disjoint writes -> deterministic chunks. Only
-        // reached when the print diffusion filter is on, so it is not on the
+        // reached when an enlarger optical spatial effect is on, not on the
         // path the 12.5 MP benchmark measures; it is 37.5 M elements when it
         // does run, which is not something to leave on one core.
         const double* raw_p = raw_buf.get();

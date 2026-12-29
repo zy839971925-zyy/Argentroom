@@ -397,9 +397,9 @@
     <string name="editor_sim_print_y_shift_tooltip">Y filter shift from neutral, in Kodak CC units</string>
     <string name="editor_sim_print_m_shift">Print M filter shift</string>
     <string name="editor_sim_print_m_shift_tooltip">M filter shift from neutral, in Kodak CC units</string>
-    <string name="editor_sim_gated_enlarger_blur">Enlarger lens blur is not applicable to the enlarger stage (no engine call site).</string>
-    <string name="editor_sim_enlarger_lens_blur">Enlarger lens blur</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma of gaussian filter for the enlarger lens blur</string>
+    <string name="editor_sim_gated_enlarger_blur">The lens setting applies only to optical printing through paper; it is retained but inactive on direct scan/digital intermediate.</string>
+    <string name="editor_sim_enlarger_lens_blur">Enlarger lens blur — µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">Gaussian sigma referred to the film plane, in µm. Spreads printing light before paper development.</string>
     <string name="editor_sim_print_diffusion">Print diffusion filter</string>
     <string name="editor_sim_scan_lens_blur">Scan lens blur px</string>
     <string name="editor_sim_scan_lens_blur_tooltip">Sigma of gaussian filter in pixel for the scanner lens blur. Spatial effect — applied only when Halation is enabled (the spatial branch).</string>
@@ -743,4 +743,7 @@
     <string name="editor_rail_open_tool">Open %1$s settings</string>
     <string name="editor_rail_all_settings">All settings</string>
     <string name="editor_rail_back_to_tools">Back to tools</string>
+    <string name="editor_enlarger_lens_blur_legacy_label">Lens blur · legacy inactive</string>
+    <string name="editor_enlarger_lens_blur_legacy_help">Your saved value was inactive in an older release. It will remain unchanged until you explicitly enable it or move the control.</string>
+    <string name="editor_enlarger_lens_blur_activate">Activate optical blur</string>
 </resources>
