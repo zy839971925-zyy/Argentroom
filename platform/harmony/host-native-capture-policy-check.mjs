@@ -5,7 +5,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ar-camera-policy-'));
 try {
  const src=new URL('./entry/src/main/ets/model/NativeCapturePolicy.ets',import.meta.url);
  const file=path.join(dir,'policy.ts');fs.copyFileSync(src,file);
- const {selectPhotoProfile,selectPreviewProfile,nativeCapturePlan,fitSurface,exposureRange,exposureRequest,exposureLabel,zoomRange,zoomRequest,zoomMatches,zoomLabel,nativeCaptureAutoOpen}=await import(pathToFileURL(file).href);
+ const {selectPhotoProfile,selectPreviewProfile,nativeCapturePlan,fitSurface,exposureRange,exposureRequest,exposureLabel,zoomRange,zoomRequest,zoomMatches,zoomLabel,nativeCaptureAutoOpen,supportsPublicCameraApi}=await import(pathToFileURL(file).href);
  const p=(format,width,height)=>({format,width,height});
  const photo=[p(2000,4000,3000),p(2000,8000,6000),p(4,4000,3000),p(4,8192,6144),p(4,10000,10000),p(5,8000,6000),p(4,0,6000)];
  const preview=[p(1003,1920,1080),p(1003,1600,1200),p(1003,4000,3000),p(2002,1600,1200)];
@@ -22,6 +22,19 @@ try {
  assert.deepEqual(fitSurface(1000,600,1600,1200,0),{width:800,height:600});
  assert.deepEqual(fitSurface(1000,600,1600,1200,270),{width:450,height:600});
  assert.deepEqual(fitSurface(0,600,1600,1200,0),{width:1,height:1});
+ for(const api of [12,13,20,22,23,24,25]){
+   assert.equal(supportsPublicCameraApi(api,23),api>=23);
+   assert.equal(supportsPublicCameraApi(api,24),api>=24);
+ }
+ for(const api of [26,27]){
+   assert.equal(supportsPublicCameraApi(api,23,()=>true),true);
+   assert.equal(supportsPublicCameraApi(api,24,()=>false),false);
+   assert.equal(supportsPublicCameraApi(api,24,()=>{throw Error('absent')}),false);
+   assert.equal(supportsPublicCameraApi(api,24),false);
+ }
+ for(const api of [NaN,0,-1,23.5])assert.equal(supportsPublicCameraApi(api,23,()=>true),false);
+ assert.equal(supportsPublicCameraApi(26,26,()=>true),false);
+ console.log('PASS 27 explicit base API version/optional method cases, no inferred DNG or blocked ordinary fallback.');
  const range=exposureRange([-2,2],0.5);assert.deepEqual(range,{minimum:-2,maximum:2,actual:0.5});
  assert.equal(exposureRange([],0),undefined);assert.equal(exposureRange([2,-2],0),undefined);assert.equal(exposureRange([-2,2],3),undefined);assert.equal(exposureRange([-2,2],NaN),undefined);
  assert.equal(exposureRequest(range,5),2);assert.equal(exposureRequest(range,-5),-2);assert.equal(exposureRequest(range,NaN),undefined);assert.equal(exposureLabel(-0.001),'+0.0 EV');

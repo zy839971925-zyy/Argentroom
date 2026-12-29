@@ -39,6 +39,31 @@ present and the produced module is truly HarmonyOS; it has not yet been
 executed with a proprietary SDK in this environment. See
 [device types](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/module-configuration-file/)
 and [separate OpenHarmony project configuration](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-create-new-project/).
+[Huawei's actual API version compatibility](https://developer.huawei.com/consumer/en/doc/harmonyos-releases/app-compatibility-upgrade/)
+maps the older 5/6 SDK names; do not confuse the installed public 26 Beta SDK
+or a lower package minimum with a phone proven to run this application.
+CameraKit's extended lens enumeration/full output query is API 23+, and the
+public DNG profile / additional physical lens properties are API 24+; these
+are optional, with legacy ordinary profiles/JPEG and true RAW file import
+remaining independent. This branch investigates an explicit public-only
+lower-minimum build without changing the canonical Huawei deployment target.
+
+    ARGENTROOM_PUBLIC_COMPAT_MIN=12 OHOS_PUBLIC_WORK=/verified/public/sdk/work bash platform/harmony/build-public-hap.sh
+
+This explicitly labeled API12 minimum *OpenHarmony* engineering probe
+leaves the canonical three Huawei project profiles unchanged, checks the
+actual package manifest's minimum and target values, and writes a separate
+`*-min12-PROBE-UNSIGNED.hap`. It is not device-verified, not HarmonyOS 5/6
+or NEXT installation proof, not a signed distribution artifact. Official
+[DevEco CLT api-compat](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-command-line-apicompat/)
+and real authorized lower-API phone/tablet are still necessary before a
+canonical compatibility-floor change. The Linux engineering probe was actually built with the verified
+public 26.0.0.38 Beta SDK: the generated HAP advertises minAPIVersion 12
+and targetAPIVersion 26, contains genuine AArch64 entry/C++ libraries and
+ArkTS bytecode. After explicit guards on the API24 properties, the ArkTS
+compiler reported no remaining minimum-12 availability warnings in this
+build. Existing deprecation and general warnings remain; this is not
+runtime, C ABI, camera/HAL, or Huawei device validation.
 
 The darkroom reflows from the measured window, with one/two/three panels,
 compact landscape side tabs, scrollable project details (receipts and original
@@ -52,9 +77,11 @@ phone and tablet.
 
 The generated resource tree is ignored by Git; prepare-assets.py copies the
 canonical optical assets/art/licenses with a per-file SHA manifest. The build
-has one ARM64 ABI filter and no signing configuration. The provisional model
-is API 26 compile / API 12 compatible and requires actual SDK/hardware
-verification. An unsigned HAP is a build artifact; actual HarmonyOS side-load
+has one ARM64 ABI filter and no signing configuration. The current canonical project explicitly sets both minimum compatible and
+target SDK to 26.0.0. On Huawei that is HarmonyOS 7, not the earlier
+HarmonyOS 5/6 API versions. The present public HAP similarly advertises
+minAPIVersion 26. Earlier-device compatibility requires a separately
+verified lower deployment target and real supported-API/device tests. An unsigned HAP is a build artifact; actual HarmonyOS side-load
 requires appropriate developer signing/provisioning or an authorized distribution
 process. The user's "HAPK" request is treated as a native HAP preview, not a
 store upload. No unsupported file extension, fake signer or unsigned installable claim.

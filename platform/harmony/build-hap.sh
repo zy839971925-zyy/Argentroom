@@ -40,6 +40,7 @@ with zipfile.ZipFile(p) as z:
     assert any(x.endswith('asset-manifest.json') for x in names)
     m=json.loads(z.read("module.json"))
     assert m["app"]["compileSdkType"]=="HarmonyOS",m["app"].get("compileSdkType")
+    assert m["app"]["minAPIVersion"]==26 and m["app"]["targetAPIVersion"]==26, m["app"]
     assert m["app"]["bundleName"]=="com.argentroom.app"
     assert m["app"]["versionName"]=="2.0.0" and m["app"]["versionCode"]==49
     assert len(m["module"]["deviceTypes"])==2 and set(m["module"]["deviceTypes"])=={"phone","tablet"},m["module"]["deviceTypes"]
