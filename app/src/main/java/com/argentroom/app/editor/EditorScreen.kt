@@ -131,6 +131,7 @@ internal fun EditorScreen(
     onOpenPrintCurves: (id: String, name: String) -> Unit,
     onSettingsAction: (SettingsAction) -> Unit,
     onLeavePhoto: (android.net.Uri?) -> Unit = onOpenLibrary,
+    cameraReturnSource:String?=null,
 ) {
     val ctx = LocalContext.current.applicationContext
     // Editor-local UI waiters are cancelled when this destination leaves composition. Durable
@@ -1164,6 +1165,17 @@ internal fun EditorScreen(
         reserved = toolUi.cropOpen || (activeCategory == Category.FRAME && !exportOptions.effectiveFrame(state.filmEdge.active).isNone),
         busy = exportInFlight || decoding,
     )
+    // Use exactly the same durable checkpoint/recipe flush for the visible
+    // arrow and the system Back from an explicitly opened camera original.
+    fun leaveCurrentPhoto(){
+        closeCrop()
+        checkpointEditorSession()
+        flushRecipeBeforeLeaving(state,recipeKey,recipeReady,recipeAccess,defaultsJson,
+            rotation,sourceName,hasRecipe,recipeRepo)
+        onLeavePhoto(sourceUri)
+    }
+    val cameraOrigin=cameraEditorOriginMatches(cameraReturnSource,sourceUri?.toString())
+    CameraOriginBackHandler(cameraReturnSource,sourceUri?.toString(),::leaveCurrentPhoto)
     // Hardware keyboard shortcuts + Back handling (EditorBackAndShortcuts.kt).
     EditorBackAndShortcuts(
         toolUi = toolUi,
@@ -1758,15 +1770,8 @@ internal fun EditorScreen(
             toolsTitle = spTool?.let { stringResource(it.labelRes) } ?: stringResource(R.string.sp_more_tools_title),
             toolsBack = if (spTool != null) ({ spToolName = null }) else null,
             onToolsClose = { spToolsOpen = false; spToolName = null },
-            onBack = {
-                closeCrop()
-                checkpointEditorSession()
-                flushRecipeBeforeLeaving(
-                    state, recipeKey, recipeReady, recipeAccess, defaultsJson,
-                    rotation, sourceName, hasRecipe, recipeRepo,
-                )
-                onLeavePhoto(sourceUri)
-            },
+            onBack = ::leaveCurrentPhoto,
+            backTitleRes=if(cameraOrigin)R.string.camera_back_to_camera else R.string.sp_back_to_library,
             exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
             exportEnabled = !exportInFlight,
             onExport = { closeCrop(); requestExport() },

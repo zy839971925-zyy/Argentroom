@@ -23,6 +23,11 @@ internal fun cameraCanExpose(
 
 internal enum class SpDrivePhase { IDLE, ARMING, EXPOSING, FILING, QUEUED, RETAINED, FAILED }
 
+/** Only an observed failure stage, never a guess at the physical camera. */
+internal enum class CameraCaptureFailure { PREPARE, SESSION, REJECTED, WRITE, TIMEOUT, FILING }
+internal fun CameraCaptureFailure?.canTryBasicConnection():Boolean =
+    this==CameraCaptureFailure.SESSION || this==CameraCaptureFailure.REJECTED || this==CameraCaptureFailure.TIMEOUT
+
 /** QUEUED means only "original written and journal accepted". The developer
  * owns the completely separate public-gallery success / failure notification. */
 internal data class SpDriveState(
@@ -33,6 +38,7 @@ internal data class SpDriveState(
     val shotId: Long? = null,
     /** Explicit RAW request could not deliver a usable DNG. */
     val rawUnavailable: Boolean = false,
+    val failure: CameraCaptureFailure? = null,
 ) {
     val busy: Boolean
         get() = phase == SpDrivePhase.ARMING || phase == SpDrivePhase.EXPOSING ||
@@ -55,12 +61,12 @@ internal data class SpDriveState(
     fun retained(token: Long, rawUnavailable: Boolean = false): SpDriveState =
         if (serial == token && phase == SpDrivePhase.FILING) copy(phase = SpDrivePhase.RETAINED,rawUnavailable=rawUnavailable) else this
 
-    fun finish(token: Long, id: Long?): SpDriveState =
+    fun finish(token: Long, id: Long?, failure:CameraCaptureFailure?=null): SpDriveState =
         if (serial != token || !busy) this
         else if (id != null && id > 0L && phase == SpDrivePhase.FILING) {
             copy(phase = SpDrivePhase.QUEUED, shotId = id)
         } else {
-            copy(phase = SpDrivePhase.FAILED)
+            copy(phase = SpDrivePhase.FAILED, failure=failure)
         }
 }
 

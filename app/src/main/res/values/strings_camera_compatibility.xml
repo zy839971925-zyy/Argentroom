@@ -17,4 +17,13 @@
     <string name="camera_compat_experiments_open">Expanded</string>
     <string name="camera_compat_experiments_closed">Collapsed</string>
     <string name="camera_compat_basic_label">JPEG · Compatible connection</string>
+    <string name="camera_failure_prepare">Could not prepare this photo.</string>
+    <string name="camera_failure_session">Camera session unavailable. Try again.</string>
+    <string name="camera_failure_rejected">Camera did not complete the capture.</string>
+    <string name="camera_failure_write">Camera could not write this photo.</string>
+    <string name="camera_failure_timeout">No complete capture result received.</string>
+    <string name="camera_failure_filing">Could not file this photo in the archive.</string>
+    <string name="camera_compat_try_jpeg">Try JPEG next</string>
+    <string name="camera_compat_retry_raw">Retry preferred RAW</string>
+    <string name="camera_back_to_camera">Back to camera</string>
 </resources>

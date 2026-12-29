@@ -17,4 +17,13 @@
     <string name="camera_compat_experiments_open">已展开</string>
     <string name="camera_compat_experiments_closed">已收起</string>
     <string name="camera_compat_basic_label">JPEG · 兼容连接</string>
+    <string name="camera_failure_prepare">未能准备本次拍摄。</string>
+    <string name="camera_failure_session">当前相机会话不可用，请重试。</string>
+    <string name="camera_failure_rejected">相机未完成本次拍摄。</string>
+    <string name="camera_failure_write">未能写入本次照片。</string>
+    <string name="camera_failure_timeout">未收到完整的拍摄结果。</string>
+    <string name="camera_failure_filing">未能将本次照片归档。</string>
+    <string name="camera_compat_try_jpeg">下一张试用 JPEG</string>
+    <string name="camera_compat_retry_raw">重试首选 RAW</string>
+    <string name="camera_back_to_camera">返回相机</string>
 </resources>

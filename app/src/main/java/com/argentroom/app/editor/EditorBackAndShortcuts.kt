@@ -19,6 +19,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.CancellationException
 
+/** Only the still-active original explicitly opened by our camera owns
+ * this root return. An unrelated/imported image keeps normal Android Back. */
+internal fun cameraEditorOriginMatches(origin:String?,current:String?):Boolean = origin!=null&&origin==current
+
+@Composable
+internal fun CameraOriginBackHandler(origin:String?,current:String?,onLeave:()->Unit){
+    // Register before all normal editor panel/modal handlers. A visible
+    // overlay must consume Back first, exactly as it previously did.
+    BackHandler(enabled=cameraEditorOriginMatches(origin,current),onBack=onLeave)
+}
+
 @Composable
 internal fun EditorBackAndShortcuts(
     toolUi: EditorToolUiState,
@@ -93,7 +104,7 @@ internal fun EditorBackAndShortcuts(
 
     // --- back handling on the root editor ---
     // 0) full-screen tool open -> close it; 1) panel open -> close panel;
-    // 2) else the system takes Back (to home).
+    // 2) else the source-owned root handler or system takes Back.
     // Above every other rung: with the chrome hidden there is no visible control at
     // all, so Back has to mean "give me the app back" before it means anything else.
     BackHandler(enabled = viewerUi.chromeHidden) { viewerVm.onAction(EditorViewerAction.ShowChrome) }
@@ -135,7 +146,7 @@ internal fun EditorBackAndShortcuts(
             onPanelBackProgress(0f)
         }
     }
-    // At the editor root Back is left to the system, so Android 13+ shows the predictive
+    // At an ordinary editor root Back is left to the system, so Android 13+ shows the predictive
     // back-to-home preview and the task simply goes to the background. Nothing is lost:
     // the session is checkpointed on ON_STOP and restored on the next launch. (This used
     // to be a "press Back again to exit" trap, which blocks that preview and which M3's

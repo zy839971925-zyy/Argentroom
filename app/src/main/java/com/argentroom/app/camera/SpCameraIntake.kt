@@ -42,6 +42,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun cameraXCaptureFailure(error:Int):CameraCaptureFailure?=when(error){
+    ImageCapture.ERROR_CAMERA_CLOSED,ImageCapture.ERROR_INVALID_CAMERA->CameraCaptureFailure.SESSION
+    ImageCapture.ERROR_CAPTURE_FAILED->CameraCaptureFailure.REJECTED
+    ImageCapture.ERROR_FILE_IO->CameraCaptureFailure.WRITE
+    else->null
+}
+
 /**
  * A bounded file intake, independent of the composition and of the slower
  * developing worker. CameraX binds/captures on Main. JPEG/RAW callbacks, the
@@ -114,7 +121,7 @@ internal object SpCameraIntake {
                 withContext(Dispatchers.Main.immediate) {
                     // Preparation may have overlapped a permission/lifecycle change.
                     if (!stillActive()) {
-                        mutable.update { it.finish(token, null) }
+                        mutable.update { it.finish(token, null,CameraCaptureFailure.SESSION) }
                         reservation?.close()
                         worker.launch { files.discardUncapturedShutter() }
                         return@withContext
@@ -128,7 +135,7 @@ internal object SpCameraIntake {
             } catch (failure: Throwable) {
                 runCatching{reservation?.close()}
                 Diag.w("camera request failed: ${failure.javaClass.simpleName}")
-                mutable.update { it.finish(token, null) }
+                mutable.update { it.finish(token, null,CameraCaptureFailure.PREPARE) }
             }
         }
         return true
@@ -148,6 +155,9 @@ internal object SpCameraIntake {
         private val pair = SpCameraCaptureResult(expectsDng = raw, useDng = raw && useRawDevelop,
             requireRaw = recipe.shotSettings.requiresRawOriginal())
         private var timeout: Job? = null
+        // Callback-lane only. A companion may still succeed, in which case
+        // the observed partial error is not the result of the whole shutter.
+        private var observedFailure:CameraCaptureFailure?=null
 
         @MainThread
         fun start(capture: ImageCapture, front: Boolean) {
@@ -157,7 +167,7 @@ internal object SpCameraIntake {
             val dng = if (raw) options(target.dng) else null
             timeout = worker.launch {
                 delay(CAPTURE_CALLBACK_TIMEOUT_MS)
-                finish(pair.timeout())
+                finish(pair.timeout(), observedFailure?:CameraCaptureFailure.TIMEOUT)
             }
             try {
                 val executor = lane.asExecutor()
@@ -165,7 +175,7 @@ internal object SpCameraIntake {
                 else capture.takePicture(dng, jpeg, executor, this)
             } catch (failure: Throwable) {
                 Diag.w("camera start failed: ${failure.javaClass.simpleName}")
-                worker.launch { finish(pair.timeout()) }
+                worker.launch { finish(pair.timeout(),CameraCaptureFailure.REJECTED) }
             }
         }
 
@@ -175,7 +185,7 @@ internal object SpCameraIntake {
             val intake=freshIntake
             val shutter=if(intake!=null)request.proof.arm(request.session,afterFrame=request.afterFrame)else null
             if(intake==null||shutter==null){
-                worker.launch{target.discardUncapturedShutter();finish(Input.FAILED)}
+                worker.launch{target.discardUncapturedShutter();finish(Input.FAILED,CameraCaptureFailure.PREPARE)}
                 return
             }
             val stopped=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -202,14 +212,14 @@ internal object SpCameraIntake {
             timeout=deadlines.launch{
                 delay(CAPTURE_CALLBACK_TIMEOUT_MS)
                 stopped.set(true);request.proof.cancel(shutter)
-                worker.launch{intake.timeout()?.let(::process)}
+                worker.launch{observedFailure=observedFailure?:CameraCaptureFailure.TIMEOUT;intake.timeout()?.let(::process)}
             }
             val accepted=runCatching{intake.start(request.proof,capture,shutter,lane.asExecutor(),
                 cancelled=stopped::get,event={event->worker.launch{process(event)}},started=::onCaptureStarted,
                 progress=::onCaptureProcessProgressed)}.getOrDefault(false)
             if(!accepted){
                 stopped.set(true);request.proof.cancel(shutter)
-                worker.launch{intake.timeout()?.let(::process)}
+                worker.launch{observedFailure=observedFailure?:CameraCaptureFailure.PREPARE;intake.timeout()?.let(::process)}
             }
         }
 
@@ -251,11 +261,13 @@ internal object SpCameraIntake {
                 }
                 return
             }
+            if(file.length()<=0L)observedFailure=CameraCaptureFailure.WRITE
             finish(if (file.length() > 0L) pair.saved(format) else pair.error())
         }
 
         override fun onError(exception: ImageCaptureException) {
             Diag.w("camera capture error ${exception.imageCaptureError}: ${exception.javaClass.simpleName}")
+            if(pair.input==null)observedFailure=cameraXCaptureFailure(exception.imageCaptureError)?:observedFailure
             // A rejected request has no independent second format to wait for.
             // A per-file I/O failure can still have a successful companion.
             finish(when (exception.imageCaptureError) {
@@ -264,13 +276,14 @@ internal object SpCameraIntake {
             })
         }
 
-        private fun finish(input: Input?) {
+        private fun finish(input: Input?,failure:CameraCaptureFailure?=observedFailure) {
             if (input == null) return
             timeout?.cancel()
             // Same-lane writers and their ImageProxy lifetime complete before
             // a terminal event. Do not hold capture buffers against develop.
             runCatching{reservation?.close()}
             var id: Long? = null
+            var terminalFailure=failure
             try {
                 when (input) {
                     Input.FAILED -> {
@@ -311,9 +324,10 @@ internal object SpCameraIntake {
                     mutable.update { it.retained(token,rawUnavailable=recipe.shotSettings.requiresRawOriginal()&&!keptRaw) }
                 }
             } catch (failure: Throwable) {
+                terminalFailure=CameraCaptureFailure.FILING
                 Diag.w("camera queue failed: ${failure.javaClass.simpleName}")
             } finally {
-                mutable.update { it.finish(token, id) }
+                mutable.update { it.finish(token, id,terminalFailure) }
             }
         }
 

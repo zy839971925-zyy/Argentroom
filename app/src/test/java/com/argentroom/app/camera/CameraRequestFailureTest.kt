@@ -58,4 +58,14 @@ class CameraRequestFailureTest {
             assertFalse(driver.finish(driver.serial,null).busy)
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun realCameraXCodesDoNotConfuseWritingAndSessionFailures(){
+        assertEquals(CameraCaptureFailure.SESSION,cameraXCaptureFailure(ImageCapture.ERROR_INVALID_CAMERA))
+        assertEquals(CameraCaptureFailure.SESSION,cameraXCaptureFailure(ImageCapture.ERROR_CAMERA_CLOSED))
+        assertEquals(CameraCaptureFailure.REJECTED,cameraXCaptureFailure(ImageCapture.ERROR_CAPTURE_FAILED))
+        assertEquals(CameraCaptureFailure.WRITE,cameraXCaptureFailure(ImageCapture.ERROR_FILE_IO))
+        assertNull(cameraXCaptureFailure(ImageCapture.ERROR_UNKNOWN))
+        assertNull(cameraXCaptureFailure(-1))
+    }
+
 }

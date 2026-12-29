@@ -191,4 +191,22 @@ class SpCameraDriveTest {
             assertTrue(edge < 384 || edge / sample >= 384)
         }
     }
+
+    @Test fun actualFailureReasonIsTerminalAndNeverLeaksIntoASubsequentShutter(){
+        val active=checkNotNull(SpDriveState().issue()).started(1)
+        val failed=active.finish(1,null,CameraCaptureFailure.REJECTED)
+        assertEquals(SpDrivePhase.FAILED,failed.phase)
+        assertEquals(CameraCaptureFailure.REJECTED,failed.failure)
+        assertTrue(failed.failure.canTryBasicConnection())
+        assertSame(failed,failed.finish(1,1,CameraCaptureFailure.WRITE))
+        val next=checkNotNull(failed.issue())
+        assertNull(next.failure)
+        assertSame(next,next.finish(1,null,CameraCaptureFailure.TIMEOUT))
+        assertNull(next.filing(2).finish(2,5,CameraCaptureFailure.WRITE).failure)
+        assertFalse(CameraCaptureFailure.PREPARE.canTryBasicConnection())
+        assertFalse(CameraCaptureFailure.WRITE.canTryBasicConnection())
+        assertFalse(CameraCaptureFailure.FILING.canTryBasicConnection())
+        assertFalse((null as CameraCaptureFailure?).canTryBasicConnection())
+    }
+
 }

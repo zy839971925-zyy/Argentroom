@@ -219,6 +219,7 @@ internal fun AppRoot(
         ),
     )
     var cameraEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraAdmissionIntent by remember { mutableStateOf<Intent?>(null) }
     // Session-only, never a persisted private archive search. The ordinary
     // Library route is popped before opening the editor, so the root is
     // the one place able to retain an explicit archive return context.
@@ -234,7 +235,9 @@ internal fun AppRoot(
             archiveFrames.takeIf{it.any{item->item.uri==uri.toString()}}?:listOf(frame(uri))
         else roll.map(::frame)
         cameraEditorUri = uri.toString()
-        incomingImageIntent.value = Intent(Intent.ACTION_VIEW, uri)
+        val admission=Intent(Intent.ACTION_VIEW,uri)
+        cameraAdmissionIntent=admission
+        incomingImageIntent.value = admission
     }
     // The camera owns no editor document. Mount it once on direct entry and
     // keep this host until departure, even if restoration finishes mid-shot.
@@ -463,6 +466,11 @@ internal fun AppRoot(
         // externally supplied same-category intent, owns this return token.
         if(pendingIncomingImage!=null&&pendingIncomingImage!==archiveAdmissionIntent)
             clearArchiveReturn()
+        // Even reopening an identical URI through an external action is a
+        // new entrance, not the original camera-owned edit transaction.
+        if(pendingIncomingImage!=null&&pendingIncomingImage!==cameraAdmissionIntent){
+            cameraEditorUri=null;cameraAdmissionIntent=null
+        }
         if (firstRun) return@LaunchedEffect
         if (pendingIncomingImage != null && backStack.lastOrNull() != EditorRoute) {
             growIntoEditor = true
@@ -687,16 +695,17 @@ internal fun AppRoot(
                                 activeCategoryState = editorCategory,
                                 onOpenSettings = { push(SettingsRoute) },
                                 onOpenAbout = { push(AboutRoute) },
+                                cameraReturnSource=cameraEditorUri?.takeIf{hasCamera},
                                 onOpenLibrary = { uri->
                                     val resume=archiveReturn.take(uri?.toString(),PhotoBrowse.frames)
-                                    archiveAdmissionIntent=null;cameraEditorUri=null;archiveResume=resume;push(LibraryRoute)
+                                    archiveAdmissionIntent=null;cameraEditorUri=null;cameraAdmissionIntent=null;archiveResume=resume;push(LibraryRoute)
                                 },
                                 onLeavePhoto = { uri ->
-                                    val returnToCamera = uri != null && uri.toString() == cameraEditorUri && hasCamera
+                                    val returnToCamera = hasCamera&&com.argentroom.app.editor.cameraEditorOriginMatches(cameraEditorUri,uri?.toString())
                                     archiveResume=if(returnToCamera){archiveReturn.clear();null}
                                         else archiveReturn.take(uri?.toString(),PhotoBrowse.frames)
                                     archiveAdmissionIntent=null
-                                    cameraEditorUri = null
+                                    cameraEditorUri = null;cameraAdmissionIntent=null
                                     push(LibraryRoute)
                                     if (returnToCamera) push(CameraRoute)
                                 },

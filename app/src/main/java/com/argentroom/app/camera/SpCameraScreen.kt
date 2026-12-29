@@ -313,6 +313,7 @@ private fun SpCameraContent(
     var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraIssue by remember { mutableStateOf(false) }
     var streamConfigRejected by remember { mutableStateOf(false) }
+    var dismissedFailureSerial by remember { mutableLongStateOf(0L) }
     LaunchedEffect(retry) {
         // Only report a failure here; the bind below owns clearing the issue.
         val result = runCatching { awaitCameraProvider(app) }
@@ -872,17 +873,19 @@ private fun SpCameraContent(
     val busy = drive.busy || maxBusy
     val armed = scheduled != null
     val ordinarySession=(!nativeRawMode&&!freshRawMode&&!nightRawMode&&effectiveMaxRaw==null)||!rawRequested
+    fun enterBasicFinder(){
+        if(!ordinarySession||!resumed||busy||armed||SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return
+        // A different optic/configuration cannot inherit old zoom/EV.
+        pendingZoomAfterRebind=null;pendingExposure=null
+        if(lensChoice!=null){lensChoice=null;lensRefused=true}
+        basicPreviewRequested=true
+        dismissedFailureSerial=drive.serial
+        feedback.say(R.string.camera_compat_basic_label)
+    }
     fun recoverFinder(manual:Boolean){
         when(cameraSessionRecovery(ordinarySession,basicPreview,streamConfigRejected,cameraIssue||delayedPreview,
             manual,busy||armed,resumed)){
-            CameraSessionRecovery.BASIC_JPEG -> {
-                if(SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return
-                // A different optic/configuration cannot inherit old zoom/EV.
-                pendingZoomAfterRebind=null;pendingExposure=null
-                if(lensChoice!=null){lensChoice=null;lensRefused=true}
-                basicPreviewRequested=true
-                feedback.say(R.string.camera_compat_basic_label)
-            }
+            CameraSessionRecovery.BASIC_JPEG -> enterBasicFinder()
             CameraSessionRecovery.RETRY -> if(!SpCameraIntake.state.value.busy&&!MaxRawRuntime.busy.value)retry++
             CameraSessionRecovery.WAIT -> Unit
         }
@@ -1005,6 +1008,7 @@ private fun SpCameraContent(
     fun selectHardware(choice: CameraHardwareLens?) {
         if (!adjustable || (choice == selectedHardware&&!basicPreview)) return
         basicPreviewRequested=false
+        dismissedFailureSerial=drive.serial
         pendingZoomAfterRebind = null
         pendingExposure = null
         lensChoice = choice
@@ -1272,7 +1276,7 @@ private fun SpCameraContent(
     LaunchedEffect(currentEvent, drive.serial, drive.phase) {
         if (currentEvent) {
             when (drive.phase) {
-                SpDrivePhase.FAILED -> feedback.say(R.string.spcam_capture_failed)
+                SpDrivePhase.FAILED -> feedback.say(cameraFailureLabel(drive.failure))
                 SpDrivePhase.RETAINED -> if(drive.rawUnavailable) feedback.say(R.string.camera_raw_companion_kept)
                 SpDrivePhase.QUEUED -> if (reduceMotion && latest?.phase?.inProgress == true) {
                     feedback.say(R.string.camera_drive_contact)
@@ -1281,6 +1285,13 @@ private fun SpCameraContent(
             }
         }
     }
+    // An actual failed ordinary dual-output request can be followed by an
+    // explicitly chosen simpler connection, never an automatic second shot.
+    val currentFailure=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.FAILED
+    val tryBasicNext=adjustable&&resumed&&ordinarySession&&rawRequested&&!basicPreview&&currentFailure&&
+        drive.failure.canTryBasicConnection()&&
+        imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+    val retryPreference=adjustable&&resumed&&ordinarySession&&rawRequested&&basicPreview
     val keyFocus = remember { FocusRequester() }
     val keyLatch = remember(session, resumed, streaming, issue, canShoot || armed) { CameraKeyLatch() }
     val accessibility = remember(app) {
@@ -1403,6 +1414,23 @@ private fun SpCameraContent(
                 CameraStatus(
                     drive, developing, active, cameraProgress(active), lens?.exposure, exposureEv, draggingEv, hints,
                     reviewHint = reviewHint,
+                    failureLabel = if(currentFailure&&!basicPreview)
+                        stringResource(cameraFailureLabel(drive.failure)) else null,
+                    connectionAction = when{
+                        tryBasicNext->R.string.camera_compat_try_jpeg
+                        retryPreference->R.string.camera_compat_retry_raw
+                        else->null
+                    },
+                    onConnectionAction = when {
+                        tryBasicNext -> ({enterBasicFinder();studioTouch.select()})
+                        retryPreference -> ({
+                            if(!SpCameraIntake.state.value.busy&&!MaxRawRuntime.busy.value){
+                                pendingZoomAfterRebind=zoom?.zoomRatio;pendingExposure=lens?.exposure?.ev
+                                basicPreviewRequested=false;dismissedFailureSerial=drive.serial;studioTouch.select()
+                            }
+                        })
+                        else -> null
+                    },
                     lensControl = {
                         if (separateCameras.isNotEmpty()) CameraLensDial(
                             separateCameras, selectedHardware, adjustable, ::selectHardware,

@@ -117,6 +117,7 @@ internal fun SpEditorTopBar(
     onExportOrigin: (SpOrigin) -> Unit,
     modifier: Modifier = Modifier,
     actions: SpQuickActions? = null,
+    backTitleRes:Int=R.string.sp_back_to_library,
     below: (@Composable (EditorWorkspace?) -> Unit)? = null,
 ) {
     var menuOrigin by remember { mutableStateOf<SpOrigin?>(null) }
@@ -148,7 +149,7 @@ internal fun SpEditorTopBar(
             ) {
                 LiquidToolbar(fallbackSurface = Modifier.spChromeSurface(shape = CircleShape)) {
                     SpChromeButton(
-                        spS(R.string.sp_back_to_library), SpGlyph.BACK,
+                        spS(backTitleRes), SpGlyph.BACK,
                         modifier = Modifier.helpSpot(help, HelpSpot.LIBRARY), onClick = onBack,
                     )
                 }
@@ -462,6 +463,7 @@ internal fun SpPhoneEditorBody(
     quickActions: SpQuickActions? = null,
     onMenuOrigin: (SpOrigin) -> Unit = {},
     onExportOrigin: (SpOrigin) -> Unit = {},
+    backTitleRes:Int=R.string.sp_back_to_library,
     /**
      * Review 1.4.6 #2: a stage that edits more than one kind of data (片边 owns both the engine's
      * physical rebate and the per-photo paper override) names each reset it offers, so the menu
@@ -608,7 +610,7 @@ internal fun SpPhoneEditorBody(
             val captionFits = maxWidth >= 352.dp * density.fontScale.coerceAtLeast(1f)
             Column(Modifier.fillMaxSize().then(chrome)) {
                 SpEditorTopBar(
-                    onBack = onBack, exportVisible = exportVisible, exportEnabled = exportEnabled, onExport = onExport,
+                    onBack = onBack, backTitleRes=backTitleRes, exportVisible = exportVisible, exportEnabled = exportEnabled, onExport = onExport,
                     actions = quickActions,
                     onMenu = { o -> overlay.showMenu(o, menuItems()) }, onMenuOrigin = { menuOrigin = it; onMenuOrigin(it) }, onExportOrigin = onExportOrigin,
                 ) { secondaryDesk ->

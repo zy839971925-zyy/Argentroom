@@ -29,6 +29,7 @@ class Smoke:
         self.out.mkdir(parents=True, exist_ok=True)
         self.results = []
         self.cleared_launcher_anr = False
+        self.confirmed_immersive_tutorial = False
 
     def adb(self, *args, check=True, timeout=35):
         p = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True,
@@ -84,6 +85,21 @@ class Smoke:
                     self.shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
                     self.shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
                     raise RuntimeError("unrelated Pixel Launcher ANR dismissed on disposable AVD")
+        # A clean Android install displays its own immersive-mode tutorial
+        # when the app enters the real full-screen camera. Acknowledge only
+        # this known system tutorial; never consume an application dialog.
+        if not self.confirmed_immersive_tutorial:
+            title=next((n for n in root.iter("node") if n.get("package")=="android" and
+                n.get("resource-id")=="android:id/immersive_cling_title" and
+                n.get("text")=="Viewing full screen"),None)
+            ok=next((n for n in root.iter("node") if n.get("package")=="android" and
+                n.get("resource-id")=="android:id/ok" and n.get("text")=="Got it"),None)
+            if title is not None and ok is not None and self.bounds(ok):
+                self.out.joinpath("android-immersive-tutorial.xml").write_bytes(xml)
+                self.confirmed_immersive_tutorial=True
+                x1,y1,x2,y2=self.bounds(ok)
+                self.shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                raise RuntimeError("acknowledged actual Android immersive tutorial on disposable AVD")
         return root
 
     @staticmethod
@@ -173,7 +189,7 @@ class Smoke:
             i += n
         raise AssertionError("JPEG has no coded frame")
 
-    def capture(self, label):
+    def capture(self, label, expected_input=None):
         before, printed = self.originals(), self.prints()
         self.poll("actual camera shutter enabled", lambda: self.node({"Take Photo"}), 90)
         self.screenshot(label + "-finder")
@@ -229,6 +245,11 @@ class Smoke:
         assert source is not None, "published print points to a different original"
         assert saved.get("negativeDigest") == source["sha256"] and saved.get("negativeBytes") == source["bytes"]
         report = saved.get("captureReport")
+        if expected_input is not None:
+            assert report and report.get("input") == expected_input, f"{label}: actual source not {expected_input}: {report}"
+            if expected_input=="DNG":
+                assert report.get("precision",{}).get("route")=="LIBRAW_NATIVE"
+                assert report.get("fallback")=="NONE"
         if report:
             assert report.get("input") == ("DNG" if source["name"].endswith(".dng") else "JPEG")
         self.out.joinpath(label + "-print-receipt.json").write_bytes(raw_receipt)
@@ -251,23 +272,42 @@ class Smoke:
         self.shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
         # Brand-new app's First Light flow or the main dock offers Camera.
         self.click({"Camera"}, 90, lower_action=True)
-        self.capture("rear-default-raw-preference")
-        # The public zoom ring only exposes reachable marks.
-        two = self.node({"2×", "2x", "2"})
-        if two is not None:
-            self.click({"2×", "2x", "2"}, 10)
-            self.capture("rear-2x")
-        else:
-            self.results.append({"case": "rear-2x", "unavailable": "no public 2x shortcut in this AVD"})
-        # The same-shutter thumbnail must open an actual editor, not
-        # another previously published print or a system camera activity.
-        self.click({"Latest shot"}, 30)
+        first=self.capture("rear-default-raw-preference","DNG")
+        report=first["captureReport"]
+        assert report["rawCropRatio"]==1 and report["decoded"]==report["linearCrop"]
+        # This exact public virtual sensor has proven its reachable 2x
+        # capability in the archived preceding run. Don't infer hardware.
+        self.click({"2×", "2x", "2"}, 30)
+        second=self.capture("rear-2x","DNG")
+        report=second["captureReport"]
+        assert report["rawCropRatio"]==2
+        assert all(abs(a-2*b)<=2 for a,b in zip(report["decoded"],report["linearCrop"]))
+        expected_original=second["verifiedBoundOriginal"]
+        # Actual same-shutter editor identity AND a completed fit render.
+        self.click({"Latest shot"}, 45)
         self.poll("real editor export control", lambda: self.node({"Export"}), 120)
+        self.poll("actual back-to-camera accessibility action",lambda:self.node({"Back to camera"}),45)
+        def ready_editor():
+            nodes=[n for n in self.nodes().iter("node") if n.get("package")==PACKAGE]
+            identity=any(expected_original in n.get("text","") for n in nodes)
+            status=next((n.get("text") for n in nodes if "Fit-to-window preview" in n.get("text","")),None)
+            return status if identity and status else None
+        preview=self.poll("actual same-original fit preview",ready_editor,180)
         self.screenshot("same-shutter-original-editor")
+        self.results.append({"case":"same-original-editor","original":expected_original,"actualPreviewLabel":preview})
+        self.save_results()
         self.shell("input", "keyevent", "KEYCODE_BACK")
-        self.poll("return to actual camera", lambda: self.node({"Take Photo"}), 60)
+        self.poll("system Back returns to actual camera", lambda: self.node({"Take Photo"}), 90)
+        self.screenshot("camera-after-system-back")
+        self.results.append({"case":"system-back-camera","returned":True})
+        self.save_results()
         self.click({"Switch to the front camera"}, 30)
-        self.capture("front-camera")
+        self.capture("front-camera","JPEG")
+        self.click({"Switch to the rear camera"},30)
+        self.poll("back camera is ready",lambda:self.node({"Take Photo"}),90)
+        self.click({"Original & composition"},30)
+        self.click({"Camera JPEG"},30)
+        self.capture("rear-explicit-jpeg","JPEG")
         self.save_results()
 
 

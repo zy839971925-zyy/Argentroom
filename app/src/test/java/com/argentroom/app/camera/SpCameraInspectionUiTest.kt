@@ -426,4 +426,27 @@ class SpCameraInspectionUiTest {
         compose.runOnIdle{org.junit.Assert.assertEquals(1,reset)}
     }
 
+
+    @Test fun failedShutterOffersAnExplicitNextConnectionWithoutTakingAnotherPhoto(){
+        val app=org.robolectric.RuntimeEnvironment.getApplication()
+        var route by mutableStateOf(false)
+        var chooses=0
+        val failed=checkNotNull(SpDriveState().issue()).finish(1,null,CameraCaptureFailure.REJECTED)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalSpReduceMotion provides true,LocalDensity provides Density(1f,2f)){
+                    CameraStatus(failed,0,null,null,null,0f,false,false,null,null,
+                        sourceLabel=if(route)app.getString(R.string.camera_compat_basic_label)else "RAW",
+                        failureLabel=if(route)null else app.getString(cameraFailureLabel(failed.failure)),
+                        connectionAction=if(route)R.string.camera_compat_retry_raw else R.string.camera_compat_try_jpeg,
+                        onConnectionAction={route=!route;chooses++})
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.camera_compat_try_jpeg)).assertIsDisplayed().performClick()
+        compose.runOnIdle{assertTrue(route);assertEquals(1,chooses)}
+        compose.onNodeWithText(app.getString(R.string.camera_compat_retry_raw)).assertIsDisplayed().performClick()
+        compose.runOnIdle{assertFalse(route);assertEquals(2,chooses);assertEquals(1L,failed.serial)}
+    }
+
 }

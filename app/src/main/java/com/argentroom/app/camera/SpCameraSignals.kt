@@ -175,6 +175,16 @@ internal fun developFill(stage: Int, progress: Float?): Float? = when {
     else -> progress.coerceIn(0f, 1f)
 }
 
+internal fun cameraFailureLabel(reason:CameraCaptureFailure?):Int=when(reason){
+    CameraCaptureFailure.PREPARE->R.string.camera_failure_prepare
+    CameraCaptureFailure.SESSION->R.string.camera_failure_session
+    CameraCaptureFailure.REJECTED->R.string.camera_failure_rejected
+    CameraCaptureFailure.WRITE->R.string.camera_failure_write
+    CameraCaptureFailure.TIMEOUT->R.string.camera_failure_timeout
+    CameraCaptureFailure.FILING->R.string.camera_failure_filing
+    null->R.string.spcam_capture_failed
+}
+
 @Composable
 internal fun CameraStatus(
     drive: SpDriveState, pending: Int, active: SpCameraShot?, progress: Float?,
@@ -182,6 +192,8 @@ internal fun CameraStatus(
     onResetSensor: (() -> Unit)?, onResetFilm: (() -> Unit)?, reviewHint: Boolean = false,
     sourceLabel: String? = null,
     onReturnOrdinary: (() -> Unit)? = null,
+    failureLabel:String?=null,
+    connectionAction:Int?=null,onConnectionAction:(()->Unit)?=null,
     lensControl: @Composable () -> Unit = {},
 ) {
     val percent = drive.processPercent
@@ -189,6 +201,7 @@ internal fun CameraStatus(
         drive.phase == SpDrivePhase.FILING -> stringResource(R.string.camera_drive_filing)
         drive.busy && percent != null -> stringResource(R.string.camera_drive_processing, percent)
         drive.busy -> stringResource(R.string.camera_drive_exposing)
+        failureLabel!=null -> failureLabel
         pending >= CAMERA_QUEUE_LIMIT -> stringResource(R.string.camera_drive_queue_full)
         pending > 1 -> stringResource(R.string.camera_drive_queue_count, pending)
         active != null -> {
@@ -264,12 +277,17 @@ internal fun CameraStatus(
             Text(stringResource(R.string.camera_compat_experiments_reset),color=SpStyle.accent,
                 style=SpDesign.label)
         }
+        if(connectionAction!=null&&onConnectionAction!=null)TextButton(onClick=onConnectionAction,
+            modifier=Modifier.heightIn(min=SpDesign.hitSize)){
+            Text(stringResource(connectionAction),color=SpStyle.accent,style=SpDesign.label)
+        }
         lensControl()
         AnimatedContent(
             // Carry the old and new keys with their text. Percentages and zoom
             // update in place, but a change of stage still gets a transition.
             targetState = when {
                 drive.busy -> drive.phase
+                failureLabel!=null -> "captureFailure"
                 pending > 1 -> "queue"
                 active != null -> exportStageLabel(active.exportId)
                 pending > 0 -> "waiting"
