@@ -3,6 +3,7 @@ import SwiftUI
 import CryptoKit
 import UIKit
 import PhotosUI
+import Photos
 import Foundation
 import ImageIO
 
@@ -145,7 +146,7 @@ struct StudioLibraryHome: View {
     }
     private var importActions:some View{
         HStack(spacing:10){
-            PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current){
+            PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current,photoLibrary:.shared()){
                 Label("相册",systemImage:"photo.on.rectangle").font(.headline)
                     .frame(maxWidth:.infinity,minHeight:46)
             }.buttonStyle(.bordered).accessibilityLabel("从相册导入照片")

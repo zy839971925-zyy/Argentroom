@@ -2,6 +2,7 @@
 import SwiftUI
 import Combine
 import PhotosUI
+import Photos
 import UIKit
 import UniformTypeIdentifiers
 
@@ -318,17 +319,37 @@ struct StudioView:View {
     private func openSelectedPhoto(_ item:PhotosPickerItem){
         let token=UUID();request=token
         let source=studio.photoIdentity,base=studio.recipe,origin=surface
-        if item.supportedContentTypes.contains(where:{$0.conforms(to:.rawImage)}) {
-            if let id=item.itemIdentifier{resetComparison();studio.openPhotoRaw(id);surface = .viewer}
-            else{studio.error="此相册资源包含 RAW，请从“文件”选择原始 RAW 文件以保留传感器数据。"}
-            return
+        let identifier=item.itemIdentifier
+        let advertisedRaw=item.supportedContentTypes.contains(where:{$0.conforms(to:.rawImage)})
+        func current()->Bool{
+            request==token && studio.photoIdentity==source && studio.recipe==base &&
+            surface==origin && !studio.projectBusy && !studio.exporting && !showProjects
         }
         Task{
-            do {if let data=try await item.loadTransferable(type:Data.self),request==token,
-                   studio.photoIdentity==source,studio.recipe==base,surface==origin,
-                   !studio.projectBusy,!studio.exporting,!showProjects {
-                resetComparison();studio.open(data);surface = .viewer
-            }}catch{if request==token{studio.error=error.localizedDescription}}
+            // Query only the selected identifier with pre-existing permission.
+            // Do not turn a normal system picker interaction into a library
+            // access prompt. A known RAW never goes through its JPEG preview.
+            var knownRaw:Bool?
+            if !advertisedRaw,let identifier{
+                knownRaw=await Task.detached(priority:.userInitiated){
+                    PhotoLibraryRaw.authorizedOriginalExists(identifier)
+                }.value
+            }
+            guard current() else{return}
+            switch PhotoLibraryRaw.route(advertisedRaw:advertisedRaw,
+                hasIdentifier:identifier != nil,authorizedRaw:knownRaw){
+            case .originalRaw(let requestAccess):
+                guard let identifier else{return}
+                resetComparison();studio.openPhotoRaw(identifier,requestAccess:requestAccess);surface = .viewer
+            case .requireFiles:
+                studio.error="此相册资源包含 RAW，请从“文件”选择原始 RAW 文件以保留传感器数据。"
+            case .pickerCurrent:
+                do{
+                    if let data=try await item.loadTransferable(type:Data.self),current(){
+                        resetComparison();studio.open(data);surface = .viewer
+                    }
+                }catch{if current(){studio.error=error.localizedDescription}}
+            }
         }
     }
     private var photoViewer:some View{
@@ -510,7 +531,7 @@ struct StudioView:View {
                                 Text("让光成为记忆").font(.title2.weight(.medium))
                                 Text("选择一张照片，沿底片与印相的路径显影。").font(.footnote).foregroundStyle(.secondary)
                                     .multilineTextAlignment(.center)
-                                PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current){
+                                PhotosPicker(selection:$photo,matching:.images,preferredItemEncoding:.current,photoLibrary:.shared()){
                                     Label("从相册开始",systemImage:"photo.on.rectangle")
                                 }.buttonStyle(.borderedProminent)
                                 Button("从文件导入 RAW"){beginFiles()}.buttonStyle(.bordered)

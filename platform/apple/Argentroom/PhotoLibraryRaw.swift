@@ -20,8 +20,37 @@ enum PhotoLibraryRaw {
         }
         return candidates.first(where:{resources[$0].kind == .photo}) ?? candidates.first
     }
-    static func copySelectedAsset(_ identifier:String) async throws -> RawDocument{
-        let auth=await PHPhotoLibrary.requestAuthorization(for:.readWrite)
+    // The picker advertises transferable representations, not the full
+    // PHAssetResource set. A selected RAW+JPEG asset may advertise JPEG first
+    // (or only JPEG). Use an already-authorized resource lookup, never request
+    // additional library access just because an ordinary photo was selected.
+    enum ImportRoute:Equatable{
+        case originalRaw(requestAccess:Bool),pickerCurrent,requireFiles
+    }
+    static func route(advertisedRaw:Bool,hasIdentifier:Bool,authorizedRaw:Bool?)->ImportRoute{
+        if advertisedRaw{
+            return hasIdentifier ? .originalRaw(requestAccess:true):.requireFiles
+        }
+        return hasIdentifier && authorizedRaw==true ? .originalRaw(requestAccess:false):.pickerCurrent
+    }
+    private static func descriptions(_ resources:[PHAssetResource])->[Resource]{
+        resources.map{resource in
+            Resource(kind:resource.type == .photo ? .photo:(resource.type == .alternatePhoto ? .alternatePhoto:.other),
+                     uti:resource.uniformTypeIdentifier,filename:resource.originalFilename)
+        }
+    }
+    /// nil means inaccessible/unknown, not an assertion that the selected
+    /// asset lacks RAW. No permission request and no other asset enumeration.
+    static func authorizedOriginalExists(_ identifier:String)->Bool?{
+        let auth=PHPhotoLibrary.authorizationStatus(for:.readWrite)
+        guard auth == .authorized || auth == .limited,
+              let asset=PHAsset.fetchAssets(withLocalIdentifiers:[identifier],options:nil).firstObject else{return nil}
+        return select(descriptions(PHAssetResource.assetResources(for:asset))) != nil
+    }
+    static func copySelectedAsset(_ identifier:String,requestAccess:Bool=true) async throws -> RawDocument{
+        let auth:PHAuthorizationStatus
+        if requestAccess{auth=await PHPhotoLibrary.requestAuthorization(for:.readWrite)}
+        else{auth=PHPhotoLibrary.authorizationStatus(for:.readWrite)}
         guard auth == .authorized || auth == .limited else{
             throw StudioError.native("未获相册原始资源权限。请从“文件”导入 RAW；不会用 JPEG 替代。")
         }
@@ -30,11 +59,7 @@ enum PhotoLibraryRaw {
             throw StudioError.native("所选照片的原始资源不可访问。请从“文件”导入 RAW。")
         }
         let resources=PHAssetResource.assetResources(for:asset)
-        let descriptions=resources.map{resource in
-            Resource(kind:resource.type == .photo ? .photo:(resource.type == .alternatePhoto ? .alternatePhoto:.other),
-                     uti:resource.uniformTypeIdentifier,filename:resource.originalFilename)
-        }
-        guard let index=select(descriptions) else{
+        guard let index=select(descriptions(resources)) else{
             throw StudioError.native("所选相片没有可识别的原始 RAW 资源。请从“文件”导入，而不是显影内嵌 JPEG。")
         }
         let resource=resources[index]

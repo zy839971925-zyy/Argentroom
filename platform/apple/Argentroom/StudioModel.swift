@@ -723,7 +723,7 @@ final class StudioModel: ObservableObject {
         importingRaw=false;schedulePreview()
     }
 
-    func openPhotoRaw(_ identifier:String) {
+    func openPhotoRaw(_ identifier:String,requestAccess:Bool=true) {
         guard !exporting,!projectBusy,let renderer else{return}
         let token=beginPhotoReplacement("读取所选相册原始 RAW 资源")
         let prior=previewTask
@@ -731,7 +731,7 @@ final class StudioModel: ObservableObject {
             defer{endPhotoReplacement(token)}
             do{
                 await prior?.value;try Task.checkCancellation();guard revision==token else{return}
-                let document=try await PhotoLibraryRaw.copySelectedAsset(identifier)
+                let document=try await PhotoLibraryRaw.copySelectedAsset(identifier,requestAccess:requestAccess)
                 try Task.checkCancellation();guard token==revision else{return}
                 try await publishRaw(document,renderer:renderer,token:token)
             }catch is CancellationError{}catch{
