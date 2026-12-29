@@ -20,6 +20,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Validate padded and truncated RAW_SENSOR planes without guessing bytes
+        run: |
+          javac -d "$RUNNER_TEMP" tools/native-optic-probe/src/Raw16Plane.java tools/native-optic-probe/host/Raw16PlaneTest.java
+          java -cp "$RUNNER_TEMP" com.argentroom.tools.opticprobe.Raw16PlaneTest
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           packages: platform-tools

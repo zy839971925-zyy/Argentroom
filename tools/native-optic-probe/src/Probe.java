@@ -29,17 +29,10 @@ public final class Probe extends Instrumentation {
     static String planeDigest(Image i, JSONObject report) throws Exception {
         check(i.getFormat()==ImageFormat.RAW_SENSOR&&i.getPlanes().length==1,"not a RAW_SENSOR plane");
         Image.Plane p=i.getPlanes()[0]; ByteBuffer b=p.getBuffer().duplicate();
-        int w=i.getWidth(),h=i.getHeight(),rs=p.getRowStride(),ps=p.getPixelStride(),base=b.position();
-        check(w>0&&h>0&&ps>=2&&rs>=(long)(w-1)*ps+2&&
-            (long)(h-1)*rs+(long)(w-1)*ps+2<=b.remaining(),"inconsistent pixel/row stride or extent");
+        int w=i.getWidth(),h=i.getHeight(),rs=p.getRowStride(),ps=p.getPixelStride();
         report.put("width",w).put("height",h).put("rowStride",rs).put("pixelStride",ps);
-        MessageDigest digest=MessageDigest.getInstance("SHA-256");byte[] row=new byte[w*2];
         check(ByteOrder.nativeOrder()==ByteOrder.LITTLE_ENDIAN,"probe currently requires little-endian Android");
-        for(int y=0;y<h;y++){int off=base+y*rs;
-            if(ps==2){b.position(off);b.get(row);}else for(int x=0;x<w;x++){row[2*x]=b.get(off+x*ps);row[2*x+1]=b.get(off+x*ps+1);}
-            digest.update(row);
-        }
-        return hex(digest.digest());
+        return hex(Raw16Plane.digestLittleEndian(b,w,h,rs,ps));
     }
     static JSONObject inventory(CameraManager m) throws Exception {
         JSONArray routes=new JSONArray();
