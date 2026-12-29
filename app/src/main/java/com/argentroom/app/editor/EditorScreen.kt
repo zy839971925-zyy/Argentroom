@@ -735,20 +735,31 @@ internal fun EditorScreen(
     val detailsUri = sourceUri.takeIf { sourceRenderAllowed }
     val detailsOwner = screen.metadataEpoch.longValue
     var photoInfo by remember(detailsUri, detailsOwner) { mutableStateOf<PhotoInfo?>(null) }
-    fun openPhotoInfo() {
+    var photoInfoLoading by remember(detailsUri, detailsOwner) { mutableStateOf(false) }
+    var photoInfoFromCaption by remember(detailsUri, detailsOwner) { mutableStateOf(false) }
+    fun openPhotoInfo(fromCaption:Boolean=false) {
         val uri = detailsUri ?: return
         val name = sourceName
         // The menu can outlive its composition. Test the live grant and generation
         // again on the worker and on return, not only when building the action.
         fun current() = screen.metadataEpoch.longValue == detailsOwner &&
             !sourceAuthorizationRequired && sourceUri == uri
-        if (!current()) return
+        if (!current() || photoInfoLoading || photoInfo != null) return
+        photoInfoLoading = true
         scope.launch {
-            val info = withContext(dispatchers.io) {
-                if (!current()) null
-                else runCatching { readPhotoInfo(ctx,uri,name,null,null,::current) }.getOrNull()
+            try {
+                val info = withContext(dispatchers.io) {
+                    if (!current()) null
+                    else runCatching { readPhotoInfo(ctx,uri,name,null,null,::current) }.getOrNull()
+                }
+                if (info != null && current()) {
+                    photoInfoFromCaption = fromCaption
+                    photoInfo = info
+                }
+            } finally {
+                // A stale owner cannot clear an independent new source's load.
+                if (current()) photoInfoLoading = false
             }
-            if (info != null && current()) photoInfo = info
         }
     }
     // Narrow editor panels share the phone toolbar anchors, set by the editor body.
@@ -1829,6 +1840,7 @@ internal fun EditorScreen(
                 status = {
                     val dimensions = com.argentroom.app.silverphase.rememberSpPixelSize(
                         ctx, detailsUri, detailsOwner, !viewerUi.chromeHidden, dispatchers.io,
+                        rawSource=sourceKind==SourceKind.RAW,
                     )
                     // Keep status transitions within one photo. Never fade old dimensions
                     // beneath the next file name, even after re-authorising the same URI.
@@ -1844,6 +1856,7 @@ internal fun EditorScreen(
                             comparing = comparison.peek,
                             exporting = exportInFlight,
                             fractions = ExportWorkRuntime.progress,
+                            onPhotoInfo = detailsUri?.let { { openPhotoInfo(fromCaption=true) } },
                         )
                     }
                 },
@@ -2181,7 +2194,8 @@ internal fun EditorScreen(
                     if (history != null) displayedHistory = history
                 }
                 com.argentroom.app.silverphase.SpPhoneModal(
-                    info != null, spMenuAnchor, spReduceMotion, { photoInfo = null },
+                    info != null, if(photoInfoFromCaption)null else spMenuAnchor,
+                    spReduceMotion, { photoInfo = null },
                 ) { (info ?: displayedInfo)?.let { PhotoInfoContent(it) } }
                 com.argentroom.app.silverphase.SpPhoneModal(
                     history != null, spMenuAnchor, spReduceMotion, { historySheet = null },

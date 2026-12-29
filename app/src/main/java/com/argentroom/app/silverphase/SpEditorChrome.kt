@@ -38,6 +38,7 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +69,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import com.argentroom.app.ui.MaterialSymbols
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +98,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -253,11 +257,22 @@ internal fun SpStatusOverlay(
     progress: Float? = null,
     comparing: Boolean = false,
     percent: String? = null,
+    onPhotoInfo: (() -> Unit)? = null,
 ) {
     if (fileName == null && state == null && progress == null) return
     val reduce = LocalSpReduceMotion.current
     val compact = LocalCompactStatus.current
     val live = comparing || progress != null
+    // A source caption is a direct shortcut to the existing read-only
+    // photo/physical-capture information. In very short windows leave it
+    // in the menu rather than consuming the remaining canvas height.
+    val directInfo = onPhotoInfo?.takeIf { !compact && fileName != null }
+    val infoLabel = spS(R.string.sp_photo_info)
+    val captionAction = if (directInfo == null) Modifier else
+        Modifier.heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClickLabel = infoLabel, onClick = directInfo)
+            .spControlId("ar_phone_photo_info")
     // Isolate only the numeric width × height. RTL should mirror the header,
     // not turn a landscape size into portrait (or reorder the file name).
     val dimensions = if (pixelSize != null && LocalLayoutDirection.current == LayoutDirection.Rtl) {
@@ -268,7 +283,8 @@ internal fun SpStatusOverlay(
     // Under large type or a second-row desk switch, keep the stacked layout.
     if (LocalSpInlineStatus.current && !compact) {
         BoxWithConstraints(
-            modifier.fillMaxWidth().padding(horizontal = SpDesign.contentInset).heightIn(min = 36.dp),
+            modifier.fillMaxWidth().then(captionAction)
+                .padding(horizontal = SpDesign.contentInset).heightIn(min = 36.dp),
         ) {
             val room = if (fileName == null) maxWidth else maxWidth * .73f
             Row(
@@ -277,10 +293,7 @@ internal fun SpStatusOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (fileName != null) {
-                    Text(
-                        fileName, style = SpDesign.cardTitle, color = SpStyle.primary.copy(alpha = .88f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
+                    SourceCaptionTitle(fileName, Modifier.weight(1f), directInfo != null, .88f)
                 }
                 // Prioritise the live state if the pair is exceptionally long.
                 val line = listOfNotNull(state, dimensions).joinToString(" · ")
@@ -321,11 +334,11 @@ internal fun SpStatusOverlay(
         return
     }
     Column(
-        modifier.padding(start = SpDesign.contentInset, end = 8.dp, top = 4.dp),
+        modifier.then(captionAction).padding(start = SpDesign.contentInset, end = 8.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (!compact && fileName != null) {
-            Text(fileName, style = SpDesign.cardTitle, color = SpStyle.primary.copy(alpha = .92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SourceCaptionTitle(fileName, Modifier, directInfo != null, .92f)
         }
         // Leave the track in the caption gutter even while idle. Starting an export
         // must not animate a resize of the image surface or shrink the last control.
@@ -348,6 +361,25 @@ internal fun SpStatusOverlay(
         if (progress != null && progress.isFinite()) {
             ExposureProgress(progress.coerceIn(0f, 1f), reduce, Modifier.fillMaxWidth())
         } else Spacer(Modifier.height(3.dp))
+    }
+}
+
+// The icon belongs to the source name, not the pixel/status line. This
+// keeps the actual source/preview dimensions' available width unchanged.
+@Composable
+private fun SourceCaptionTitle(fileName:String,modifier:Modifier,info:Boolean,alpha:Float) {
+    val color=SpStyle.primary.copy(alpha=alpha)
+    if(!info){
+        Text(fileName,style=SpDesign.cardTitle,color=color,maxLines=1,
+            overflow=TextOverflow.Ellipsis,modifier=modifier)
+        return
+    }
+    Row(modifier,verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        Text(fileName,style=SpDesign.cardTitle,color=color,maxLines=1,
+            overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
+        Icon(MaterialSymbols.Info,contentDescription=null,tint=color,
+            modifier=Modifier.size(15.dp))
     }
 }
 

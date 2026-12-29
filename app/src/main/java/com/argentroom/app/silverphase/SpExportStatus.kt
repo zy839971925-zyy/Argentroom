@@ -23,6 +23,7 @@ internal fun SpExportStatus(
     exporting: Boolean,
     fractions: StateFlow<Float>,
     comparing: Boolean = false,
+    onPhotoInfo: (() -> Unit)? = null,
 ) {
     val progress = if (exporting) {
         val raw = fractions.collectAsStateWithLifecycle().value
@@ -33,5 +34,6 @@ internal fun SpExportStatus(
         val label = stringResource(R.string.sp_state_exporting)
         if (percent != null) "$label $percent" else label
     }
-    SpStatusOverlay(fileName, pixelSize, text, progress = progress, comparing = comparing, percent = percent)
+    SpStatusOverlay(fileName, pixelSize, text, progress = progress, comparing = comparing,
+        percent = percent, onPhotoInfo = onPhotoInfo)
 }

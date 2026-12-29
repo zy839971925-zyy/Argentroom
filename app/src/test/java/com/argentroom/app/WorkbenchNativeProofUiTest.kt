@@ -44,9 +44,11 @@ class WorkbenchNativeProofUiTest {
   @Composable override fun ColumnScope.cropControls(){}
  }
  @Test fun normal()=render("normal",1f,false)
+ @Test fun directSourceInfoSharesTheActualWorkbenchWithoutMovingExportOrPhoto()=
+    render("source-info",1f,true,verifyInfo=true)
  @Test @Config(qualifiers="en-rUS-w320dp-h600dp-port-mdpi") fun large()=render("large",2f,true)
  @Test @Config(qualifiers="en-rUS-w600dp-h840dp-port-mdpi") fun medium()=render("medium",1f,true)
- private fun render(prefix:String,scale:Float,simple:Boolean) {
+ private fun render(prefix:String,scale:Float,simple:Boolean,verifyInfo:Boolean=false) {
   val fixture="docs/images/camera-samples/sunset-platform.webp"
   val img=BitmapFactory.decodeFile(if(File(fixture).exists()) fixture else "../$fixture")!!
   val keys=SpUiKeys()
@@ -54,6 +56,7 @@ class WorkbenchNativeProofUiTest {
   var active by mutableStateOf(false)
   var hidden by mutableStateOf(false)
   var held by mutableStateOf(false)
+  var infoClicks=0
   var stage by mutableStateOf<SpStage?>(SpStage.CAMERA)
   val desk=EditorWorkspace(simple,true){}
   compose.setContent {
@@ -65,7 +68,8 @@ class WorkbenchNativeProofUiTest {
        toolsBack=null,onToolsClose={},onBack={},exportVisible=true,exportEnabled=!active,onExport={},
        menuItems={ emptyList() },quickActions=SpQuickActions(true,false,true,false,{},{},null,{},{ }),
        slots=SpPhoneSlots(empty=null,materialList={},panelContent={SpProcessControls(it,source,keys)},toolsContent={},
-        status={SpExportStatus("ARG_0234.DNG","4080 × 3060",spS(if(held) R.string.sp_state_original else R.string.sp_state_preview),active,progress,comparing=held)},
+        status={SpExportStatus("ARG_0234.DNG","4080 × 3060",spS(if(held) R.string.sp_state_original else R.string.sp_state_preview),active,progress,comparing=held,
+            onPhotoInfo=if(verifyInfo){{infoClicks++}}else null)},
         canvas={
          PreviewRegion(zoomRequests=emptyFlow(),preview=img,placeholder=null,before=img,busy=false,peekOriginal=held,onPhonePeek={held=it},
           decoding=false,exporting=active,renderErr=null,compareMode=false,showHistogram=false,showClipping=false,
@@ -84,6 +88,24 @@ class WorkbenchNativeProofUiTest {
    File(path,"editor-workbench-$prefix-$s.png").outputStream().use {b.compress(Bitmap.CompressFormat.PNG,100,it)}
   }
   save("panel")
+  if(verifyInfo){
+   val info=compose.onNodeWithTag("ar_phone_photo_info").assertIsDisplayed().assertHasClickAction()
+   val mode=compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.desk_simple),useUnmergedTree=true)
+      .assertIsDisplayed()
+   Assert.assertFalse(info.fetchSemanticsNode().touchBoundsInRoot.overlaps(mode.fetchSemanticsNode().boundsInRoot))
+   Assert.assertTrue(info.fetchSemanticsNode().touchBoundsInRoot.height>=with(compose.density){48.dp.toPx()}-.5f)
+   info.performClick()
+   compose.runOnIdle{Assert.assertEquals(1,infoClicks);stage=null}
+   compose.waitForIdle()
+   val bottom=info.fetchSemanticsNode().boundsInRoot.bottom
+   compose.runOnIdle{active=true}
+   compose.waitForIdle()
+   Assert.assertEquals(bottom,info.fetchSemanticsNode().boundsInRoot.bottom,.5f)
+   compose.runOnIdle{active=false}
+   compose.waitForIdle()
+   Assert.assertEquals(bottom,info.fetchSemanticsNode().boundsInRoot.bottom,.5f)
+   save("direct-info")
+  }
   compose.runOnIdle {stage=null;active=true}
   save("export")
   val exporting=RuntimeEnvironment.getApplication().getString(R.string.editor_exporting)

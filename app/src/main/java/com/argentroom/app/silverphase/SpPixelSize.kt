@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.exifinterface.media.ExifInterface
+import com.argentroom.libraw.RawFormats
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -35,18 +36,19 @@ internal fun rememberSpPixelSize(
     owner: Long,
     visible: Boolean,
     io: CoroutineDispatcher,
+    rawSource: Boolean = false,
 ): String? {
     if (uri == null) return null
     val app = context.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var loaded by remember(app, uri, owner) { mutableStateOf<SizeRead?>(null) }
+    var loaded by remember(app, uri, owner, rawSource) { mutableStateOf<SizeRead?>(null) }
     if (visible && loaded == null) {
-        LaunchedEffect(app, lifecycle, uri, owner, io) {
+        LaunchedEffect(app, lifecycle, uri, owner, io, rawSource) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (loaded == null) {
                     val label = withContext(io) {
                         val reader = coroutineContext.job
-                        spReadPixelSize(app, uri) { reader.isActive }
+                        spReadPixelSize(app, uri, rawSource) { reader.isActive }
                     }
                     ensureActive()
                     loaded = SizeRead(label)
@@ -63,27 +65,57 @@ private class SizeRead(val label: String?)
 internal fun spReadPixelSize(
     ctx: Context,
     uri: Uri,
+    rawSource: Boolean = false,
     mayRead: () -> Boolean = { true },
 ): String? = runCatching {
     if (!mayRead()) return@runCatching null
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-    var w = opts.outWidth; var h = opts.outHeight
+    var primaryWidth=0;var primaryHeight=0;var exifWidth=0;var exifHeight=0
     var rotated = false
     // A slow bounds stream may outlive the screen. Do not then open a second stream.
     if (!mayRead()) return@runCatching null
     ctx.contentResolver.openInputStream(uri)?.use { input ->
         val exif = ExifInterface(input)
-        if (w <= 0 || h <= 0) {
-            w = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0).takeIf { it > 0 }
-                ?: exif.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION, 0)
-            h = exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0).takeIf { it > 0 }
-                ?: exif.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION, 0)
+        if(opts.outWidth<=0||opts.outHeight<=0||
+            (rawSource&&!RawFormats.isRawMimeType(opts.outMimeType))){
+            primaryWidth=exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH,0)
+            primaryHeight=exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH,0)
+            if(!rawSource){
+                exifWidth=exif.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION,0)
+                exifHeight=exif.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION,0)
+            }
         }
         rotated = exif.rotationDegrees % 180 != 0
     }
-    if (w <= 0 || h <= 0) null else {
-        val (a, b) = if (rotated) h to w else w to h
-        "$a × $b"
-    }
+    spSourcePixelLabel(rawSource, opts.outMimeType, opts.outWidth, opts.outHeight,
+        primaryWidth, primaryHeight, exifWidth, exifHeight, rotated)
 }.getOrNull()
+
+/** A RAW container can give BitmapFactory a tiny embedded JPEG instead of
+ * the sensor image (ARW, RAF, DNG). These bounds are not source dimensions.
+ * Keep genuine platform RAW bounds when available; otherwise use a complete
+ * main-image metadata pair, never the preview's EXIF pixel pair. If main
+ * metadata only repeats the known rendered preview bounds, omit the claim.
+ * Ordinary raster sources retain the previous bounds/EXIF policy. */
+internal fun spSourcePixelLabel(
+    rawSource:Boolean,platformMime:String?,bitmapWidth:Int,bitmapHeight:Int,
+    primaryWidth:Int,primaryHeight:Int,exifWidth:Int,exifHeight:Int,rotated:Boolean,
+):String? {
+    fun valid(w:Int,h:Int)=w>0&&h>0
+    val platformIsRaw=rawSource&&RawFormats.isRawMimeType(platformMime)
+    val pair=when {
+        valid(bitmapWidth,bitmapHeight)&&(!rawSource||platformIsRaw)->bitmapWidth to bitmapHeight
+        rawSource->{
+            if(!valid(primaryWidth,primaryHeight))return null
+            if(!platformIsRaw&&valid(bitmapWidth,bitmapHeight)&&
+                primaryWidth==bitmapWidth&&primaryHeight==bitmapHeight)return null
+            primaryWidth to primaryHeight
+        }
+        else->(if(primaryWidth>0)primaryWidth else exifWidth) to
+            (if(primaryHeight>0)primaryHeight else exifHeight)
+    }
+    if(!valid(pair.first,pair.second))return null
+    val (a,b)=if(rotated)pair.second to pair.first else pair
+    return "$a × $b"
+}

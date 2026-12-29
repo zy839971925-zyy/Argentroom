@@ -132,6 +132,37 @@ class SpExportStatusUiTest {
         assertEquals(initial, photoTop(), .5f)
     }
 
+    @Test fun sourceInfoAtDoubleTypeKeepsRealDimensionsAndLiveProgressInOneStableTouchTarget(){
+        RuntimeEnvironment.setFontScale(2f)
+        var clicks=0
+        active=false
+        compose.setContent {
+            SpektraTheme(dark = true,dynamicColor=false){
+                CompositionLocalProvider(LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
+                    Box(Modifier.width(180.dp).testTag("info-boundary")){
+                        SpExportStatus("ARG_0001.DNG","Source 1376 × 1840 · Preview 383 × 512","Ready",active,progress,
+                            onPhotoInfo={clicks++})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val action=compose.onNodeWithTag("ar_phone_photo_info").assertHasClickAction().assertIsDisplayed()
+        val bottom=action.fetchSemanticsNode().boundsInRoot.bottom
+        org.junit.Assert.assertTrue(action.fetchSemanticsNode().touchBoundsInRoot.height>=48f)
+        compose.onNodeWithText("ARG_0001.DNG",useUnmergedTree=true).assertIsDisplayed()
+        compose.onNodeWithText("Source 1376 × 1840 · Preview 383 × 512",substring=true,useUnmergedTree=true).assertIsDisplayed()
+        action.performClick()
+        compose.runOnIdle{assertEquals(1,clicks);active=true;progress.value=.73f}
+        compose.waitForIdle()
+        compose.onNodeWithText("73%",substring=true,useUnmergedTree=true).assertIsDisplayed()
+        assertEquals(bottom,action.fetchSemanticsNode().boundsInRoot.bottom,.5f)
+        change{active=false}
+        assertEquals(bottom,action.fetchSemanticsNode().boundsInRoot.bottom,.5f)
+        action.performClick()
+        compose.runOnIdle{assertEquals(2,clicks)}
+    }
+
     @Test fun ticksUpdateOneLabelNotTheParentAndDoNotClaimSuccess() {
         mount(reduced = false)
         val initial = parentFrames
