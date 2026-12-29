@@ -16,6 +16,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.library.*
+import com.argentroom.app.settings.StudioStyle
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.ui.SpektraTheme
 import org.junit.Assert.*
@@ -40,6 +41,10 @@ class LibrarySelectionDockUiTest {
     @Test fun compactChinese()=capture("zh390",1f,false)
     @Test @Config(qualifiers="en-rUS-w320dp-h600dp-port-mdpi")
     fun compactLargeEnglish()=capture("en320-2x",2f,true)
+    @Test @Config(qualifiers="en-rUS-w320dp-h600dp-port-mdpi")
+    fun compactLargeEnglishNormalMotion()=capture("en320-2x-motion",2f,true,reduce=false)
+    @Test @Config(qualifiers="en-rUS-w320dp-h600dp-port-mdpi")
+    fun glassKeepsTheSameActionsWithReducedMotion()=capture("en320-2x-glass",2f,true,glass=true)
     @Test @Config(qualifiers="en-rUS-w760dp-h640dp-land-mdpi")
     fun tablet()=capture("en760",1f,false,allDirect=true)
     @Test fun exactWidthPartitionKeepsAnExplicitRouteForEveryAction(){
@@ -54,7 +59,7 @@ class LibrarySelectionDockUiTest {
         File("build/reports/selection-proof",name+".png").also { it.parentFile!!.mkdirs() }
             .outputStream().use { assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,it)) }
     }
-    private fun capture(name:String,font:Float,expectMore:Boolean,allDirect:Boolean=false) {
+    private fun capture(name:String,font:Float,expectMore:Boolean,allDirect:Boolean=false,reduce:Boolean=true,glass:Boolean=false) {
         RuntimeEnvironment.setFontScale(font)
         var enabled by mutableStateOf(false)
         var measured by mutableStateOf(0.dp)
@@ -62,8 +67,8 @@ class LibrarySelectionDockUiTest {
         val invoked=mutableListOf<Int>()
         fun record(id:Int):()->Unit={invoked += id}
         compose.setContent {
-            SpektraTheme(dark=true,dynamicColor=false) {
-                CompositionLocalProvider(LocalSpReduceMotion provides true,
+            SpektraTheme(dark=true,dynamicColor=false,studioStyle=if(glass)StudioStyle.GLASS else StudioStyle.MATERIAL) {
+                CompositionLocalProvider(LocalSpReduceMotion provides reduce,
                     LocalLibrarySelectionDockHeight provides measured.takeIf{it>0.dp}) {
                     val density=LocalDensity.current
                     val b=libraryGridBottomPadding()
@@ -100,7 +105,11 @@ class LibrarySelectionDockUiTest {
                 more.assertIsDisplayed().performClick()
                 compose.waitForIdle()
             }
-            return item.assertIsDisplayed()
+            item.assertIsDisplayed()
+            val touch = item.fetchSemanticsNode().touchBoundsInRoot
+            val minimum = with(compose.density){48.dp.toPx()}
+            assertTrue("At least a 48dp hit target for "+text(id),touch.height+1 >= minimum && touch.width+1 >= minimum)
+            return item
         }
         // Disabled function cannot fire and doesn't move any controls.
         reveal(R.string.library_paste_edit).assertIsNotEnabled()

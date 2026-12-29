@@ -63,7 +63,7 @@ internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: 
             for (i in 0 until direct) {
                 val a = actions[i]
                 key(a.label) {
-                    LibraryDockButton(a.icon,labels[i],a.enabled,a.destructive,
+                    LibraryDockButton(a.icon,labels[i],a.enabled,a.destructive,a.label==R.string.tool_export_action,
                         Modifier.width(with(density) { widths[i].toDp() }),a.onClick)
                 }
             }
@@ -73,7 +73,7 @@ internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: 
                 val overflowLabels = actions.drop(direct).map { it.label }
                 var expanded by remember(overflowLabels) { mutableStateOf(false) }
                 StudioMenuAnchor(Modifier.width(with(density) { minOf(moreWidth,available).toDp() })) {
-                    LibraryDockButton(SpectraIcons.More,more,true,false,
+                    LibraryDockButton(SpectraIcons.More,more,true,false,false,
                         Modifier.fillMaxWidth().spControlId("ar_library_selection_more")) { expanded = true }
                     StudioDropdown(expanded = expanded, onDismissRequest = { expanded = false }) {
                         for (i in direct..actions.lastIndex) {
@@ -105,13 +105,21 @@ internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: 
 }
 
 @Composable
-private fun LibraryDockButton(icon:ImageVector,label:String,enabled:Boolean,destructive:Boolean,modifier:Modifier,onClick:()->Unit) {
+private fun LibraryDockButton(icon: ImageVector, label: String, enabled: Boolean,
+    destructive: Boolean, accent: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
     val content: @Composable RowScope.() -> Unit = {
         // Commands share the main nav's optical baseline but do not pretend
         // to be selected destinations. Full glyph and label form one target.
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(SpDesign.dockGap)) {
-            val ink = if (destructive&&enabled) MaterialTheme.colorScheme.error else LocalContentColor.current
+            val ink = when {
+                !enabled -> LocalContentColor.current
+                destructive -> MaterialTheme.colorScheme.error
+                accent -> MaterialTheme.colorScheme.primary
+                LocalStudioChrome.current.glass -> LocalContentColor.current
+                else -> MaterialTheme.colorScheme.onSurface
+            }
             Icon(icon,null,Modifier.size(SpDesign.dockGlyph),tint = ink)
             Text(label,style=SpDesign.dockLabel,color=ink,textAlign=TextAlign.Center)
         }
