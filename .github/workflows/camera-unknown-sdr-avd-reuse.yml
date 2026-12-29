@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Re-run only the disposable Android interaction after the system fullscreen
+# tutorial ANR. No new build, test signer, native math or release.
+name: Retry actual unknown-SDR choice using the exact already built APK
+on:
+  push:
+    branches: ['research/android-live-film-preview-unknown-sdr']
+    paths:
+      - '.github/workflows/camera-unknown-sdr-avd-reuse.yml'
+      - 'tools/research/run_camera_unknown_sdr_avd_reuse.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-avd-reuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: disposable-x86-camera-1a2f6ba28d0e161d6d979c464e91cd23ca3a9592
+          path: apk/
+          run-id: 52530727799
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+      - name: Check actual originally compiled test APK and its passed JUnit XML
+        run: |
+          set -euo pipefail
+          (cd apk && sha256sum -c SHA256SUMS)
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          adb start-server
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          mkdir -p avd-evidence
+          cp apk/SHA256SUMS avd-evidence/reused-apk-SHA256SUMS
+          cp apk/TEST-com.argentroom.app.camera.CameraLiveLookUnknownConsentTest.xml avd-evidence/
+          free -m > avd-evidence/host-memory-before.txt
+      - name: Actual choice and capture with known system fullscreen tutorial already acknowledged
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 3072 -camera-back emulated -camera-front emulated
+          script: bash tools/research/run_camera_unknown_sdr_avd_reuse.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: actual-camera-unknown-sdr-reused-1a2f6ba-${{ github.sha }}
+          path: avd-evidence/
+          if-no-files-found: warn
+          retention-days: 14
