@@ -240,7 +240,10 @@ class ActualGalleryJpegRoundTripTest {
                 val facts=CameraAttemptFacts(CaptureActualInput.JPEG,CaptureFallback.NONE)
                 var anchor:ExposureMeterAnchor?=null
                 var receipt:CameraCaptureReport?=null
+                val shotTrace=if(index==4)"invalid-test-source-name" else
+                    String.format(java.util.Locale.ROOT,"%016x",index+1)
                 val src=BatchExportSource(uri,file.name,SourceKind.PHOTO,
+                    cameraShotTrace=if(edgeProof)shotTrace else null,
                     onSourceDecoded={state,image->
                         anchor=when(mode){
                             SpCameraMetering.ADAPTIVE_MATRIX->{
@@ -290,7 +293,8 @@ class ActualGalleryJpegRoundTripTest {
                             val id = route.groupValues[1]
                             val renderId=route.groupValues[2]
                             records = log.lines().filter { it.contains("trace=$id ") }
-                            if (records.any { it.contains("export-batch-timeline trace=$id ") }) {
+                            if (records.any { it.contains("export-batch-timeline trace=$id ") } &&
+                                (index==4 || records.any{it.contains("export-camera-publication trace=$id ")})) {
                                 assertTrue(id.toLong() > 0L)
                                 assertTrue(renderId.toLong() > 0L)
                                 assertTrue(records.any { it.contains("export-batch-engine trace=$id render=$renderId ms ") })
@@ -305,7 +309,12 @@ class ActualGalleryJpegRoundTripTest {
                                     it.contains("encoded=128x96")&&it.contains("published=true")
                                 })
                                 assertTrue(records.none { it.contains("meter-capture-fixture") ||
-                                    it.contains("content://") || it.contains("sha=") })
+                                    it.contains("content://") || it.contains("sha=") ||
+                                    it.contains("invalid-test-source-name") })
+                                val associations=records.filter{it.contains("export-camera-publication ")}
+                                if(index==4)assertTrue(associations.isEmpty())
+                                else assertEquals(1,associations.count{
+                                    it.contains("trace=$id render=$renderId shot=$shotTrace published=true")})
                                 lastEdgeRenderId = id
                                 break
                             }

@@ -74,6 +74,7 @@ internal object SpCameraIntake {
         appOnly: Boolean,
         shutterRotation: Int = capture.targetRotation,
         freshRequest:FreshRequest?=null,
+        finderTrace:String?=null,
         stillActive: () -> Boolean,
     ): Boolean {
         val app = context.applicationContext
@@ -88,11 +89,18 @@ internal object SpCameraIntake {
         val request = previous.issue() ?: return false
         if (!mutable.compareAndSet(previous, request)) return false
         val reviewToken=CameraReviewAttempts.arm()
+        val trace=newCaptureTrace()
         val shutterRecipe = recipe.copy(shotSettings =
-            settings.forShutter(kotlin.random.Random.nextInt(1, 1000000)))
+            settings.forShutter(kotlin.random.Random.nextInt(1, 1000000)).copy(
+                shutterEvidence=settings.shutterEvidence?.copy(trace=trace)))
         val time = System.currentTimeMillis()
         val raw = capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
         val token = request.serial
+        if(finderTrace!=null)runCatching {
+            val receipt=settings.shutterEvidence
+            Diag.i("camera shot=$token trace=$trace request $finderTrace plan=${receipt?.plan?.wire} targetZoom=${receipt?.requestedZoom} confirmedZoom=${receipt?.confirmedZoom} " +
+                "bound=${if(raw)"RAW_JPEG" else "JPEG"} developRaw=$useRawDevelop")
+        }
         worker.launch {
             var reservation:JvmMemoryReservation?=null
             try {
@@ -237,6 +245,7 @@ internal object SpCameraIntake {
                 ImageFormat.RAW_SENSOR -> SavedImage.DNG to target.dng
                 else -> return
             }
+            if(format==SavedImage.DNG)Diag.i("camera shot=$token trace=${recipe.shotSettings?.shutterEvidence?.trace} savedDngBytes=${file.length()} stillPhysical=${if(freshIntake==null)"unknown(CameraX-file)" else "see-paired-sensor-receipt"}")
             if (format == SavedImage.JPEG && file.length() > 0L) {
                 logSavedJpegBounds(file, raw)
             }
@@ -266,7 +275,7 @@ internal object SpCameraIntake {
         }
 
         override fun onError(exception: ImageCaptureException) {
-            Diag.w("camera capture error ${exception.imageCaptureError}: ${exception.javaClass.simpleName}")
+            Diag.w("camera shot=$token trace=${recipe.shotSettings?.shutterEvidence?.trace} capture error ${exception.imageCaptureError}: ${exception.javaClass.simpleName}")
             if(pair.input==null)observedFailure=cameraXCaptureFailure(exception.imageCaptureError)?:observedFailure
             // A rejected request has no independent second format to wait for.
             // A per-file I/O failure can still have a successful companion.
@@ -327,6 +336,7 @@ internal object SpCameraIntake {
                 terminalFailure=CameraCaptureFailure.FILING
                 Diag.w("camera queue failed: ${failure.javaClass.simpleName}")
             } finally {
+                Diag.i("camera shot=$token trace=${recipe.shotSettings?.shutterEvidence?.trace} intake=$input failure=$terminalFailure")
                 mutable.update { it.finish(token, id,terminalFailure) }
             }
         }
@@ -342,7 +352,7 @@ internal object SpCameraIntake {
                     )
                 }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
                 Diag.i(
-                    "camera saved jpeg ${opts.outWidth}x${opts.outHeight} bytes=${file.length()} " +
+                    "camera shot=$token saved jpeg ${opts.outWidth}x${opts.outHeight} bytes=${file.length()} " +
                         "orient=$orient dualRaw=$dualRawSession",
                 )
             }

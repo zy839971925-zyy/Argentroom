@@ -848,21 +848,26 @@ internal fun CameraLensDial(
     lenses: List<CameraHardwareLens>,
     current: CameraHardwareLens?,
     enabled: Boolean,
+    finder:FinderOpticLabel?=null,
     select: (CameraHardwareLens?) -> Unit,
 ) {
     var open by remember(enabled, current) { mutableStateOf(false) }
     val short = current?.equivalentMm?.let { "$it mm" } ?: current?.physicalId ?: current?.logicalId
         ?: stringResource(R.string.studio_auto)
-    val description = stringResource(R.string.camera_lenses) + " · " + short
+    val live=finder?.let { liveFinderOpticText(it) }
+    val description = listOfNotNull(stringResource(R.string.camera_lenses) + " · " + short,live).joinToString(" · ")
     StudioMenuAnchor {
         Box(
-            Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp, max = 100.dp)
+            Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp, max = 172.dp)
                 .spClickable(enabled) { open = true }
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
-            Text("$short  ▾", style = SpDesign.parameter, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (current != null) SpStyle.accent else SpStyle.primary)
+            Column {
+                Text(stringResource(R.string.camera_lens_control,short),style=SpDesign.parameter,maxLines=1,overflow=TextOverflow.Ellipsis,
+                    color=if(current!=null)SpStyle.accent else SpStyle.primary)
+                if(live!=null)Text(live,style=SpDesign.label,maxLines=2,overflow=TextOverflow.Ellipsis,color=SpStyle.primary)
+            }
         }
         StudioDropdown(expanded = enabled && open, onDismissRequest = { open = false }) {
             LensOptions(lenses, current) { choice ->
@@ -872,3 +877,15 @@ internal fun CameraLensDial(
         }
     }
 }
+
+@Composable
+internal fun liveFinderOpticText(note:FinderOpticLabel):String {
+        val module=listOfNotNull(note.id?.let{"#$it"},note.equivalent?.let{"≈$it mm"}).joinToString(" · ")
+        return when(note.proof){
+            FinderOpticProof.IDLE->stringResource(R.string.camera_optic_wait)
+            FinderOpticProof.UNKNOWN->stringResource(R.string.camera_optic_unknown)
+            FinderOpticProof.NOT_CONFIRMED->stringResource(R.string.camera_optic_not_confirmed)
+            FinderOpticProof.CONFIRMED->stringResource(R.string.camera_optic_live,module)
+            FinderOpticProof.LOGICAL_ACTIVE->stringResource(R.string.camera_optic_active,module)
+        }
+    }

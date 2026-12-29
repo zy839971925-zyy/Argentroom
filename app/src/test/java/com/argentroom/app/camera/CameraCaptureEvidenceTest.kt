@@ -214,4 +214,11 @@ class CameraCaptureEvidenceTest {
         assertNull(CaptureSourceHeader.read(raw,CaptureActualInput.JPEG).rawCalibration)
         assertArrayEquals(before,MessageDigest.getInstance("SHA-256").digest(raw.readBytes()))
     }
+    @Test fun anonymousDiagnosticIdSurvivesAnActualReceiptRoundTripButUntrustedTextNeverBecomesLogContent(){
+        val trace=newCaptureTrace();assertNotEquals(newCaptureTrace(),trace);assertEquals(16,trace.length)
+        val choice=CameraShutterEvidence(CapturePlanRoute.JPEG,false,false,null,null,null,null,null,null,trace=trace)
+        assertEquals(trace,CameraShutterEvidence.read(choice.json())?.trace)
+        assertNull(CameraShutterEvidence.read(choice.json().apply{put("trace","private/path/file")})?.trace)
+        assertEquals(choice.copy(trace=null),CameraShutterEvidence.read(choice.json().apply{remove("trace")}))
+    }
 }

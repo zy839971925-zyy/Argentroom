@@ -80,6 +80,9 @@ internal data class BatchExportSource(
     val onCaptureDevelopExposure:((com.argentroom.engine.CameraParams)->Unit)?=null,
     // An immutable selection of a canonical retained camera original, never a public print.
     val archiveOriginal: CameraOriginalEntry? = null,
+    // A direct shutter's optional random receipt. Archive redevelopments
+    // do not inherit it; join only the successfully published render.
+    val cameraShotTrace: String? = null,
 )
 
 /**
@@ -674,6 +677,13 @@ private suspend fun exportBatchPhoto(
         val publishedNs = System.nanoTime()
         runCatching {
             fun elapsed(a: Long,b: Long) = (b-a)/1_000_000L
+            // Link only this actual successful camera publication. Failed
+            // RAW attempts, unrelated editor exports and archived repeats
+            // never receive a false shot→render association.
+            if(source.archiveOriginal==null) validCaptureTrace(source.cameraShotTrace)?.let{shot->
+                DiagLog.log('I',"export-camera-publication trace=$evidenceId render=${res.renderId} shot=$shot published=true")
+            }
+            // Final trace event, after the optional shot association.
             DiagLog.log('I', "export-batch-timeline trace=$evidenceId render=${res.renderId} " +
                 "setupMs=${elapsed(imageStartedNs,decodeStartedNs)} decodeMs=${elapsed(decodeStartedNs,decodeDoneNs)} " +
                 "simulateAndTapMs=${elapsed(decodeDoneNs,simulateDoneNs)} gradeAndFrameMs=${elapsed(simulateDoneNs,encodeStartedNs)} " +

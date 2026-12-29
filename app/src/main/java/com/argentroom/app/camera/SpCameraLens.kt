@@ -58,6 +58,7 @@ internal fun rawMatchesFraming(actual: Float?, confirmed: Boolean, waiting: Bool
 internal class ZoomCommandTracker(initialRatio: Float?) {
     private val token = LensToken()
     private var queuedRatio: Float? = null
+    private var submittedRatio: Float? = null
     private var hasRequestedZoom: Boolean = false
     var pending: Boolean = false
         private set
@@ -86,9 +87,13 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 
     /** Coalesce high-frequency pinch/drag bursts to at most 1 in-flight request + 1 latest tail. */
     fun enqueue(ratio: Float): Long? {
+        if (!ratio.isFinite() || ratio<=0f) return null
+        if (ratio==desiredRatio && (pending || confirmed)) return null
         hasRequestedZoom = true
         if (pending) {
-            queuedRatio = ratio
+            // Reversing to an already submitted target withdraws the obsolete
+            // tail rather than scheduling the same CameraControl call twice.
+            queuedRatio = ratio.takeUnless { it==submittedRatio }
             desiredRatio = ratio
             confirmed = false
             return null
@@ -105,6 +110,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
     fun start(ratio: Float): Long {
         hasRequestedZoom = true
         desiredRatio = ratio
+        submittedRatio=ratio
         confirmed = false
         pending = true
         return token.next()
@@ -112,7 +118,8 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 
     /** Returns true if [id] was still current and updated state; false if stale. */
     fun complete(id: Long, ratio: Float, ok: Boolean): Boolean {
-        if (!token.accepts(id)) return false
+        if (!pending || submittedRatio!=ratio || !token.accepts(id)) return false
+        submittedRatio=null
         pending = false
         confirmed = ok && ratio == desiredRatio && queuedRatio == null
         return true
@@ -122,6 +129,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
     fun timeout(): Boolean {
         if (!pending) return false
         token.next()
+        submittedRatio=null
         queuedRatio = null
         pending = false
         confirmed = false
@@ -130,6 +138,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 
     fun close() {
         token.close()
+        submittedRatio=null
         queuedRatio = null
         pending = false
         dragging = false
@@ -143,7 +152,21 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 @Stable
 internal class CameraLens(private val device: Camera, private val finder: PreviewView) {
     private val executor = ContextCompat.getMainExecutor(finder.context.applicationContext)
-    private val focusToken = LensToken()
+    private val focusToken=LensToken()
+    private var fixedFocus:Boolean?=null
+    private var ownsMeterRequest=false
+    fun setFixedFocus(value:Boolean?){fixedFocus=value}
+    private fun cancelOwnedMeter(){
+        if(!ownsMeterRequest)return
+        ownsMeterRequest=false
+        runCatching { device.cameraControl.cancelFocusAndMetering() }
+    }
+    /** UI timers clear their indicator only; CameraX owns timed 3A recovery.
+     * A second cancel from a visual timeout can reset continuous AF again. */
+    fun hideMeterIndicator(){
+        point=null
+        reading=FocusReading.METERED
+    }
     private val exposureToken = LensToken()
     private val zoomTracker = ZoomCommandTracker(device.cameraInfo.zoomState.value?.zoomRatio)
     var point by mutableStateOf<Offset?>(null)
@@ -201,7 +224,21 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun consumeIssue() { issue = null }
 
+    // Finder pinch input can arrive several times in one vsync. Combine those
+    // packets before exposing Compose state and before calling CameraControl.
+    // ZoomCommandTracker then limits slow HALs to one in-flight request + tail.
+    private val pinchFrames=FinderZoomFrames()
+    private val presentPinch=Runnable { pinchFrames.drain()?.let(::zoom) }
+    fun previewPinch(value:Float) {
+        if(pinchFrames.offer(value)) finder.postOnAnimation(presentPinch)
+    }
+    fun cancelPinchFrame(){finder.removeCallbacks(presentPinch);pinchFrames.cancel()}
+    private fun finishPinchFrame(){
+        finder.removeCallbacks(presentPinch)
+        pinchFrames.drain()?.let(::zoom)
+    }
     fun setZoomDragging(active: Boolean) {
+        if(!active)finishPinchFrame()
         zoomTracker.setDragging(active)
         zoomingGesture = active
     }
@@ -317,6 +354,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     fun meter(at: Offset, hold: Boolean) {
         if (!at.x.isFinite() || !at.y.isFinite()) return
         val token = focusToken.next()
+        val began=android.os.SystemClock.elapsedRealtime()
         point = at
         val w=finder.width;val h=finder.height
         val z=confirmedRatio()
@@ -324,24 +362,31 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
             FilmPoint(CameraFilmSpot(at.x/w,at.y/h,w.toFloat()/h),z,w,h) else null
         reading = FocusReading.SEARCHING
         focusSequence++
+        var asksForAf=false
         fun result(ok: Boolean) {
             if (!focusToken.accepts(token)) return
-            reading = focusReading(hold, ok)
-            if (!ok) runCatching { device.cameraControl.cancelFocusAndMetering() }
+            reading=meterOutcome(hold,ok,asksForAf)
+            com.argentroom.app.diagnostics.Diag.i("camera meter request=$token asksAf=$asksForAf hold=$hold outcome=$reading elapsedMs=${android.os.SystemClock.elapsedRealtime()-began}")
+            if(!ok)cancelOwnedMeter()
         }
         runCatching {
             val p = finder.meteringPointFactory.createPoint(at.x, at.y)
-            val threeA = FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
+            val region=FocusMeteringAction.Builder(p,FocusMeteringAction.FLAG_AF).build()
+            asksForAf = fixedFocus!=true && device.cameraInfo.isFocusMeteringSupported(region)
+            val threeA=(if(asksForAf)FocusMeteringAction.FLAG_AF else 0) or
+                FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
             val request = FocusMeteringAction.Builder(p, threeA).apply {
-                if (hold) disableAutoCancel() else setAutoCancelDuration(4L, TimeUnit.SECONDS)
+                // CameraX 1.6.2 caps AF search at min(autoCancel, 5s).
+                // Allow its full AF timeout and let the framework release it;
+                // a UI timer must not abort a valid low-light focus search.
+                if(hold)disableAutoCancel() else setAutoCancelDuration(6L,TimeUnit.SECONDS)
             }.build()
             if (!device.cameraInfo.isFocusMeteringSupported(request)) {
                 result(false)
                 return
             }
-            val afRegion = FocusMeteringAction.Builder(p, FocusMeteringAction.FLAG_AF).build()
-            val asksForAf = device.cameraInfo.isFocusMeteringSupported(afRegion)
             val task = device.cameraControl.startFocusAndMetering(request)
+            ownsMeterRequest=true
             task.addListener({
                 if (focusToken.accepts(token)) {
                     val reading = runCatching { task.get() }.getOrNull()
@@ -354,18 +399,19 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     fun expireSearch() {
         if (reading != FocusReading.SEARCHING) return
         focusToken.next()
-        runCatching { device.cameraControl.cancelFocusAndMetering() }
+        cancelOwnedMeter()
         reading = FocusReading.REJECTED
     }
 
     fun release() {
         focusToken.next()
-        if (point != null) runCatching { device.cameraControl.cancelFocusAndMetering() }
+        cancelOwnedMeter()
         point = null
         reading = FocusReading.METERED
     }
 
     fun close() {
+        cancelPinchFrame()
         timer.removeCallbacks(expireExposure)
         timer.removeCallbacks(expireZoom)
         clearFilmSpot()

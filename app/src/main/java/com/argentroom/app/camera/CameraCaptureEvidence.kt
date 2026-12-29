@@ -42,6 +42,31 @@ internal enum class CapturePlanRoute(val wire:String,val raw:Boolean=false){
     }
 }
 
+/** Request-scoped, optional diagnostics. These are public camera route IDs
+ * (not device IDs). Missing EXIF/physical results never prove a still lens.
+ * No CaptureResult timestamps, paths, location, image or device serial. */
+internal data class RequestedOpticReceipt(val logical:String,val child:String?,
+    val seenDevice:String?,val seenChild:String?,val physicalFrame:String?) {
+    companion object {
+        private val safeId=Regex("[A-Za-z0-9_.:-]{1,64}")
+        private fun String?.safe()=this?.takeIf{safeId.matches(it)}
+        fun from(route:CameraHardwareLens?,seen:CameraOpticsObservation?):RequestedOpticReceipt? {
+            val parent=route?.logicalId.safe() ?: return null
+            return RequestedOpticReceipt(parent,route?.physicalId.safe(),seen?.logicalCameraId.safe(),
+                seen?.physicalId.safe(),seen?.physicalOutputResultId.safe())
+        }
+        fun read(j:JSONObject?):RequestedOpticReceipt? {
+            if(j==null)return null
+            fun id(key:String)=(j.opt(key) as? String).safe()
+            return RequestedOpticReceipt(id("logical")?:return null,id("child"),id("seenDevice"),
+                id("seenChild"),id("physicalFrame"))
+        }
+    }
+    fun json()=JSONObject().put("logical",logical).putNullable("child",child)
+        .putNullable("seenDevice",seenDevice).putNullable("seenChild",seenChild)
+        .putNullable("physicalFrame",physicalFrame)
+}
+
 /** Snapshot made with the confirmed hardware control at the shutter. The
  * observed optic is PREVIEW metadata, not proof of a still capture's lens. */
 internal data class CameraShutterEvidence(
@@ -58,6 +83,9 @@ internal data class CameraShutterEvidence(
     // Old snapshots were explicitly RAW-only. New ordinary CameraX shots
     // distinguish a RAW preference from the strict experimental contract.
     val strictRaw:Boolean = requestedRaw && !quickJpeg,
+    val requestedOptic:RequestedOpticReceipt?=null,
+    /** Optional random per-shutter ID only. No device identity, path, or capture time. */
+    val trace:String?=null,
 ){
     init{
         require(listOfNotNull(requestedZoom,confirmedZoom).all{it.isFinite()&&it in .01f..1000f})
@@ -65,6 +93,7 @@ internal data class CameraShutterEvidence(
         require(previewFocalMm==null||previewFocalMm.isFinite()&&previewFocalMm in .01f..10000f)
         require(plan!=CapturePlanRoute.MAX_NATIVE||requestedMaximum!=null)
         require(!strictRaw || requestedRaw && !quickJpeg)
+        require(trace==null || validCaptureTrace(trace)!=null)
     }
     fun json()=JSONObject().put("plan",plan.wire).put("requestedRaw",requestedRaw)
         .put("quickJpeg",quickJpeg).put("strictRaw",strictRaw).putNullable("requestedZoom",requestedZoom?.toDouble())
@@ -74,6 +103,8 @@ internal data class CameraShutterEvidence(
         .putNullable("previewFocalMm",previewFocalMm?.toDouble())
         .putNullable("requestedMaximum",requestedMaximum?.json()).apply {
             requestedSensorExposure?.let { put("requestedSensorExposure",it.json()) }
+            requestedOptic?.let {put("requestedOptic",it.json())}
+            trace?.let{put("trace",it)}
         }
     companion object{
         fun read(json:JSONObject):CameraShutterEvidence?=runCatching{
@@ -87,11 +118,15 @@ internal data class CameraShutterEvidence(
                     .also { require(it.index != 0) } else null,
                 if(json.has("strictRaw")) requireNotNull(json.get("strictRaw") as? Boolean)
                     else json.getBoolean("requestedRaw") && !json.getBoolean("quickJpeg"),
+                RequestedOpticReceipt.read(json.optJSONObject("requestedOptic")),validCaptureTrace(json.opt("trace") as? String),
             )
         }.getOrNull()
     }
 }
 
+private val tracePattern=Regex("[0-9a-f]{16}")
+internal fun validCaptureTrace(value:String?)=value?.takeIf(tracePattern::matches)
+internal fun newCaptureTrace()=java.util.UUID.randomUUID().toString().replace("-","").take(16)
 private fun NativeExposureIntent.json() = JSONObject().put("index",index).put("numerator",numerator).put("denominator",denominator)
 private fun JSONObject.readNativeExposure(): NativeExposureIntent? = runCatching {
     // JSON integer fields must actually be integral. Malformed optional

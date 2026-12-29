@@ -26,4 +26,24 @@
     <string name="camera_compat_try_jpeg">Try JPEG next</string>
     <string name="camera_compat_retry_raw">Retry preferred RAW</string>
     <string name="camera_back_to_camera">Back to camera</string>
+    <string name="camera_manual_unavailable">Manual lens unavailable. Retry this lens, or choose Auto.</string>
+    <string name="camera_manual_use_auto">Use Auto</string>
+    <string name="camera_lens_control">Lens · %1$s ▾</string>
+    <string name="camera_zoom_target">Target</string>
+    <string name="capture_optic_manual">Manual · unknown focal length</string>
+    <string name="capture_optic_route">Requested public device → physical output</string>
+    <string name="capture_optic_preview_ids">Preview device / reported module / physical frame (not still)</string>
+    <string name="camera_focus_meter_only">Metering point set · no AF trigger</string>
+    <string name="camera_focus_meter_only_held">Metering point held · no AF trigger</string>
+    <string name="camera_manual_format_title">Use JPEG on this lens?</string>
+    <string name="camera_manual_format_detail">This bound lens cannot deliver RAW for this shot. JPEG uses the same lens; your RAW preference is kept for other lenses. Nothing has been captured yet.</string>
+    <string name="camera_manual_format_jpeg">Use JPEG here</string>
+    <string name="camera_manual_format_raw">Keep RAW</string>
+    <string name="camera_session_reopen">Reopen the same lens</string>
+    <string name="camera_optic_wait">Connecting…</string>
+    <string name="camera_optic_unknown">Preview lens: unknown</string>
+    <string name="camera_optic_not_confirmed">Requested lens unconfirmed</string>
+    <string name="camera_optic_live">Preview: %1$s</string>
+    <string name="camera_optic_active">Active (HAL): %1$s</string>
+    <string name="camera_optic_ticket">Shot diagnostic code</string>
 </resources>

@@ -155,6 +155,8 @@ class ActualArchiveDevelopmentTest {
             for(i in edits.indices){
                 assertTrue(Recipes.saveJson(app,key,edits[i],original.name,if(i==0)90 else 0))
                 val prog=BatchExportStart(1,original.name,archiveRows=listOf(ArchiveDevelopRow(original.name))).bind(1300L+i)
+                val previousTrace=if(integratedProof)routePattern.findAll(DiagLog.read(app,128*1024))
+                    .lastOrNull()?.groupValues?.get(1) else null
                 val result=runBatchExport(app,engine,archiveDevelopSources(listOf(original)),BatchEditSource.OwnEdits{
                     archiveDevelopEdit(Recipes.peek(app,key),engine.listProfiles())
                 },ExportOptions(if(i==0)ExportFormat.JPEG else ExportFormat.PNG,92,ExportSize.SMALL,2048,""),
@@ -170,7 +172,7 @@ class ActualArchiveDevelopmentTest {
                     while(System.nanoTime()<deadline){
                         val log=DiagLog.read(app,128*1024)
                         val last=routePattern.findAll(log).lastOrNull()
-                        if(last!=null && last.groupValues[1] !in evidenceIds){
+                        if(last!=null && last.groupValues[1]!=previousTrace && last.groupValues[1] !in evidenceIds){
                             val id=last.groupValues[1];val render=last.groupValues[2]
                             val lines=log.lines().filter{it.contains("trace=$id ")}
                             if(lines.any{it.contains("export-batch-timeline trace=$id ")}){
@@ -180,7 +182,8 @@ class ActualArchiveDevelopmentTest {
                                     assertEquals("real print $i $stage",1,lines.count{
                                         it.contains("stage=$stage ") && !it.contains("unavailable")})
                                 }
-                                assertTrue(lines.none{it.contains(original.name)||it.contains("content://")||it.contains(sourceSha)})
+                                assertTrue(lines.none{it.contains(original.name)||it.contains("content://")||
+                                    it.contains(sourceSha)||it.contains("export-camera-publication ")})
                                 val actual=gallery.rows.getValue(outputs.last()).file
                                 val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
                                 BitmapFactory.decodeFile(actual.absolutePath,bounds)

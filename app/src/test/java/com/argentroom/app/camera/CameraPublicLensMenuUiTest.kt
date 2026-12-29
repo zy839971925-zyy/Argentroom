@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.Density
 import com.argentroom.app.ComposeHostActivityRule
 import com.argentroom.app.R
 import com.argentroom.app.ui.SpektraTheme
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -70,5 +71,56 @@ class CameraPublicLensMenuUiTest {
         compose.runOnIdle{assertEquals(wide,chosen)}
         // Selection never pretends this module is RAW-capable.
         compose.onNodeWithContentDescription(description+"14 mm").assertExists()
+    }
+
+    @Test fun requestedAndObservedAreSeparateAndActualResultUpdatesWithoutReselecting(){
+        val m=lens("7",75,11f,true)
+        var reading by mutableStateOf(FinderOpticLabel(FinderOpticProof.NOT_CONFIRMED))
+        compose.setContent { SpektraTheme(dark=true,dynamicColor=false){
+            CameraLensDial(listOf(m),m,true,finder=reading){}
+        }}
+        compose.onNodeWithText(label(R.string.camera_optic_not_confirmed)).assertExists()
+        compose.runOnIdle{reading=FinderOpticLabel(FinderOpticProof.CONFIRMED,"7",75,11f)}
+        compose.onNodeWithText(label(R.string.camera_optic_live,"#7 · ≈75 mm")).assertExists()
+    }
+    @Test fun proactiveManualFormatOfferNeverShootsAndRejectionNeverFires() {
+        val gate=ManualOpticFormatConsent();val shots=mutableListOf<CameraSaveChoice>()
+        compose.setContent { SpektraTheme(dark=true,dynamicColor=false) {
+            if(gate.open)ManualOpticFormatDialog({gate.chooseJpeg()?.let{shots+=it}},gate::dismiss)
+        } }
+        compose.runOnIdle{gate.onKnownJpeg();assertTrue(!gate.beforeShutter(CameraSaveChoice.ALBUM))}
+        compose.onNodeWithText(label(R.string.camera_manual_format_raw)).performClick()
+        compose.runOnIdle{gate.onKnownJpeg();assertTrue(!gate.open);assertTrue(shots.isEmpty())
+            assertTrue(!gate.beforeShutter(CameraSaveChoice.APP_ONLY))}
+        compose.onNodeWithText(label(R.string.camera_manual_format_jpeg)).performClick()
+        compose.runOnIdle{assertEquals(listOf(CameraSaveChoice.APP_ONLY),shots);assertEquals(null,gate.chooseJpeg())
+            assertTrue(gate.beforeShutter(CameraSaveChoice.APP_ONLY))}
+        val next=ManualOpticFormatConsent();next.onKnownJpeg()
+        assertEquals(null,next.chooseJpeg()) // Selecting JPEG before pressing the shutter never triggers a capture.
+    }
+
+    @Test fun physicalShortcutsRequestExactModuleAndDoNotDigitalZoomToTele(){
+        val main=lens("M",23,6f,true).copy(sensorDiagonalMm=9.0)
+        val near=lens("T",69,12f,false).copy(sensorDiagonalMm=6.0)
+        val far=lens("P",99,17.2f,true).copy(sensorDiagonalMm=6.0)
+        val anchors=opticalAnchors(main,listOf(main,near,far))
+        var chosen by mutableStateOf<CameraHardwareLens?>(null)
+        val commands=mutableListOf<Float>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,2f)){
+                SpektraTheme(dark=true,dynamicColor=false) {
+                    CameraZoomRing(1f,8f,1f,true,0f,true,{},physicalAnchors=anchors,
+                        pinned=chosen,onSelectOptic={chosen=it},onZoom={commands+=it})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("4.3×").performClick()
+        compose.runOnIdle{assertEquals(far,chosen);assertTrue(commands.isEmpty())}
+        compose.onNodeWithContentDescription("4.3×").performClick()
+        compose.runOnIdle{assertEquals(listOf(1f),commands)}
+        compose.onNodeWithContentDescription("3×").performClick()
+        compose.runOnIdle{assertEquals(near,chosen)}
+        compose.onNodeWithContentDescription("2×").assertDoesNotExist()
+        compose.onNodeWithContentDescription("5×").assertDoesNotExist()
     }
 }

@@ -27,6 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 class CameraFinderPointerTest {
     @get:Rule(order = 0) val host = ComposeHostActivityRule()
     @get:Rule(order = 1) val compose = createComposeRule()
+    private var zoomCancelled=0
     private val taps = mutableListOf<Offset>()
     private val holds = mutableListOf<Offset>()
     private val drags = mutableListOf<Float>()
@@ -59,6 +60,7 @@ class CameraFinderPointerTest {
                         session = null, enabled = true,
                         onTap = { taps.add(it) }, onLongPress = { holds.add(it) },
                         onDrag = { drags.add(it) }, onDragEnd = {}, onZoom = { zooms.add(it) },
+                        onGestureCancel = { zoomCancelled++ },
                     ),
                 )
             }
@@ -124,5 +126,19 @@ class CameraFinderPointerTest {
             assertEquals(3, zooms.size)
             assertEquals(.75f, zooms.last(), 1e-4f)
         }
+    }
+
+    @Test fun cancelledPinchInvalidatesUndeliveredTargetButCleanReleaseDoesNot(){
+        val finder=mount()
+        finder.performTouchInput {
+            down(0,Offset(30f,82f));down(1,Offset(105f,82f))
+            moveTo(1,Offset(143f,82f));cancel()
+        }
+        compose.runOnIdle { assertTrue(zooms.isNotEmpty());assertEquals(1,zoomCancelled) }
+        finder.performTouchInput {
+            down(0,Offset(25f,82f));down(1,Offset(90f,82f))
+            moveTo(1,Offset(139f,82f));up(1);up(0)
+        }
+        compose.runOnIdle { assertEquals(1,zoomCancelled);assertTrue(taps.isEmpty()) }
     }
 }

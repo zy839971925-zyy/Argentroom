@@ -26,4 +26,24 @@
     <string name="camera_compat_try_jpeg">下一張試用 JPEG</string>
     <string name="camera_compat_retry_raw">重試偏好的 RAW</string>
     <string name="camera_back_to_camera">返回相機</string>
+    <string name="camera_manual_unavailable">此鏡頭的公開拍攝配置均未能連線。可重試，或改選自動。</string>
+    <string name="camera_manual_use_auto">使用自動鏡頭</string>
+    <string name="camera_lens_control">鏡頭 · %1$s ▾</string>
+    <string name="camera_zoom_target">目標</string>
+    <string name="capture_optic_manual">手動 · 焦距未知</string>
+    <string name="capture_optic_route">要求的公開相機 → 實體輸出</string>
+    <string name="capture_optic_preview_ids">預覽裝置 / 回報鏡頭 / 實體幀（不是成片）</string>
+    <string name="camera_focus_meter_only">已設測光點 · 未觸發自動對焦</string>
+    <string name="camera_focus_meter_only_held">測光點已保持 · 未觸發自動對焦</string>
+    <string name="camera_manual_format_title">這個鏡頭改拍 JPEG？</string>
+    <string name="camera_manual_format_detail">目前的鏡頭設定無法提供這張 RAW。可以保持同一鏡頭改拍 JPEG，其他鏡頭仍保留原本的 RAW 偏好。此時還沒有拍攝。</string>
+    <string name="camera_manual_format_jpeg">此鏡頭用 JPEG</string>
+    <string name="camera_manual_format_raw">保留 RAW</string>
+    <string name="camera_session_reopen">重新連接此鏡頭</string>
+    <string name="camera_optic_wait">連接中…</string>
+    <string name="camera_optic_unknown">預覽鏡頭未知</string>
+    <string name="camera_optic_not_confirmed">所選鏡頭未確認</string>
+    <string name="camera_optic_live">取景：%1$s</string>
+    <string name="camera_optic_active">系統回報：%1$s</string>
+    <string name="camera_optic_ticket">本次快門診斷碼</string>
 </resources>

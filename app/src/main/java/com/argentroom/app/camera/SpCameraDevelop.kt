@@ -831,6 +831,19 @@ internal object SpCameraDevelop {
             check(saveInitialCameraRecipe(app, original, json)) { "camera initial recipe could not be saved" }
             p.recipeOriginal = original
             val report=facts.report(shotSettings,file)
+            report?.let { r->r.choice?.trace?.let { trace->
+                // A file header cannot prove which physical device encoded the shutter.
+                // Only independently paired sensor-result evidence may name the still route.
+                runCatching {
+                    val n=r.nativeCapture;val pr=r.rawPrecision
+                    fun dim(s:CaptureExtent?)=s?.let{"${it.width}x${it.height}"}?:"?"
+                    Diag.i("camera trace=$trace developed input=${r.input} fallback=${r.fallback} bytes=${file.length()} " +
+                        "decoder=${pr?.route} layout=${pr?.layout} packing=${pr?.packing} bits=${pr?.effectiveBits} " +
+                        "decoded=${dim(r.decode.decoded)} crop=${dim(r.decode.linearCrop)} output=${dim(r.encoded)} " +
+                        "stillDevice=${diagnosticOpticId(n?.cameraId)} stillChild=${diagnosticOpticId(n?.physicalId)} " +
+                        "sameFrame=${n?.timestampNs?.let{it>0}==true} rawStream=${dim(n?.raw)}")
+                }
+            }}
             p.printIntent = checkNotNull(ledger.prepare(original,json,length,sha,
                 cameraCapture=true,captureReport=report,isCurrent={developJob?.isActive!=false})) {
                 "camera print receipt could not be prepared"
@@ -874,6 +887,7 @@ internal object SpCameraDevelop {
                     onRenderGeometry={facts.rendered=it},
                     onEncodedGeometry={facts.encoded=it},
                     onCaptureDevelopExposure=facts::observeDevelopExposure,
+                    cameraShotTrace=validCaptureTrace(shotSettings.shutterEvidence?.trace),
                     onSourceDecoded={state,image->
                         // Compute the same, source-local decision once on the
                         // actual input after framing proof, before film render.

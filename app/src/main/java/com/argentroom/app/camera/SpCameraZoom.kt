@@ -75,10 +75,22 @@ internal fun CameraZoomRing(
     low: Float, high: Float, ratio: Float, enabled: Boolean, rotation: Float,
     reduceMotion: Boolean, onTick: () -> Unit, modifier: Modifier = Modifier,
     showLiveReadout: Boolean = true,
+    pendingRatio:Float? = null,
+    physicalAnchors:List<OpticAnchor> = emptyList(),
+    pinned:CameraHardwareLens? = null,
+    reportedModule:CameraHardwareLens? = null,
+    onSelectOptic:(CameraHardwareLens)->Unit = {},
     onDraggingChange: (Boolean) -> Unit = {},
     onZoom: (Float) -> Unit,
 ) {
-    val track = remember(low, high) { SpZoomTrack.from(low, high) } ?: return
+    val anchors=remember(physicalAnchors){uniqueOpticMarks(physicalAnchors)}
+    val scale=physicalAnchors.firstOrNull{opticalModule(it.route)==opticalModule(pinned)}?.ratio ?: 1f
+    // Hardware range is relative to the bound module; labels are relative to
+    // the confirmed main-camera reference. Never send a 4.3× digital command
+    // to a telephoto merely because that module itself is 4.3×.
+    val track = remember(low, high,anchors,scale) {
+        SpZoomTrack.from(low,high,anchors.map{it.ratio/scale},usableWithoutZoom=anchors.isNotEmpty())
+    } ?: return
     if (!ratio.isFinite() || ratio !in low..high) return
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
@@ -91,12 +103,19 @@ internal fun CameraZoomRing(
     val dragNotify by rememberUpdatedState(onDraggingChange)
     var intent by remember(track) { mutableStateOf<Float?>(null) }
     val dragging = intent != null
-    val shown = intent ?: ratio
+    val awaiting = pendingRatio?.takeIf { it.isFinite() && it in low..high }
+    // CameraX zoomState can lag (or lead an acknowledgement). A pending
+    // target is labelled as a request, never as proof of a still or lens.
+    val shown = intent ?: awaiting ?: ratio
+    val requestLabel=stringResource(R.string.camera_zoom_target)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val slots = (maxWidth / SpDesign.hitSize).toInt().coerceIn(1, 4)
-        val marks = remember(track, slots) { track.shortcuts(slots) }
-        val nearest = track.nearest(marks, shown)
-        val exactMatch = marks.any { abs(log2(shown / it)) < 0.01f }
+        val marks=remember(anchors,slots){visibleOpticMarks(anchors.map{it.ratio},slots)}
+        val shownGlobal=shown*scale
+        val knownModule=opticalModule(pinned?:reportedModule)
+        val matched=anchors.firstOrNull{opticalModule(it.route)==knownModule}?.ratio
+        val nearest = track.nearest(marks,shownGlobal)
+        val exactMatch = marks.any { abs(log2(shownGlobal / it)) < 0.01f }
         val target = marks.indexOf(nearest).toFloat()
         val position by animateFloatAsState(
             target, if (reduceMotion) tween(0) else SpMotion.smooth028(), label = "lensIndex",
@@ -109,13 +128,13 @@ internal fun CameraZoomRing(
         // Floating independent live readout when resting off-shortcut so shortcut buttons
         // always stay honest without expanding the optics row height or shifting the finder.
         AnimatedVisibility(
-            visible = !dragging && !exactMatch && enabled && showLiveReadout,
+            visible = !dragging && (!exactMatch || awaiting!=null) && enabled && showLiveReadout,
             modifier = Modifier.align(Alignment.TopCenter).offset(y = (-26).dp),
             enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(SpMotion.easeOut(120)) + scaleIn(SpMotion.smooth028(), initialScale = 0.92f),
             exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(SpMotion.easeOut(90)) + scaleOut(SpMotion.smooth028(), targetScale = 0.92f),
         ) {
             Text(
-                formatZoom(ratio),
+                if(awaiting!=null) "$requestLabel ${formatZoom(shownGlobal)}" else formatZoom(ratio*scale),
                 style = SpDesign.badge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                 color = SpStyle.accent,
                 maxLines = 1,
@@ -137,11 +156,11 @@ internal fun CameraZoomRing(
                 }
                 .semantics {
                     contentDescription = label
-                    stateDescription = formatZoom(shown, dragging = dragging)
-                    progressBarRangeInfo = ProgressBarRangeInfo(shown, low..high)
+                    stateDescription = if(dragging || awaiting!=null) "$requestLabel ${formatZoom(shownGlobal, dragging=dragging)}" else formatZoom(shownGlobal)
+                    progressBarRangeInfo = ProgressBarRangeInfo(shownGlobal, (low*scale)..(high*scale))
                     if (enabled) setProgress { next ->
                         if (!next.isFinite() || !active) return@setProgress false
-                        val value = next.coerceIn(low, high)
+                        val value = (next/scale).coerceIn(low, high)
                         if (value == current) return@setProgress false
                         request(value)
                         true
@@ -223,12 +242,18 @@ internal fun CameraZoomRing(
             )
             Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - open }) {
                 for (mark in marks) {
-                    val isCurrent = mark == nearest
-                    val markLabel = formatZoom(mark)
+                    val isCurrent = if(anchors.isEmpty())exactMatch else matched==mark
+                    val markLabel = formatZoom(opticMarkLabel(mark))
                     Box(
                         Modifier.weight(1f).height(SpDesign.hitSize)
                             .spClickable(enabled = enabled) {
-                                if (active) { request(mark); tactile() }
+                                if (active) {
+                                    val anchor=anchors.firstOrNull{it.ratio==mark}
+                                    if(anchor!=null && opticalModule(pinned)!=opticalModule(anchor.route))
+                                        onSelectOptic(anchor.route)
+                                    else request(1f.coerceIn(low,high))
+                                    tactile()
+                                }
                             }
                             .semantics { selected = isCurrent; contentDescription = markLabel },
                         contentAlignment = Alignment.Center,
@@ -243,7 +268,7 @@ internal fun CameraZoomRing(
             }
             if (dragging || open > 0f) {
                 Text(
-                    formatZoom(shown, dragging = true), style = style, color = amber, maxLines = 1,
+                    formatZoom(shownGlobal, dragging = true), style = style, color = amber, maxLines = 1,
                     modifier = Modifier.graphicsLayer { alpha = open }.rotate(rotation).clearAndSetSemantics {},
                 )
             }

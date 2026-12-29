@@ -238,7 +238,7 @@ internal fun BoxScope.FocusOverlay(
 ) {
     val tap = point ?: return
     if (frame.width <= 0 || frame.height <= 0 || !tap.x.isFinite() || !tap.y.isFinite()) return
-    val locked = reading == FocusReading.HELD
+    val locked = reading.heldPoint()
     val density = LocalDensity.current
     // Clamp only the visible index, never CameraX's original metering point.
     val margin = with(density) { 30.dp.toPx() }
@@ -299,6 +299,8 @@ internal fun BoxScope.FocusOverlay(
     val badge = when {
         adjustingSensor && sensorEv != null -> stringResource(R.string.camera_drive_sensor_badge, formatSensorEv(sensorEv))
         dragging -> stringResource(R.string.spcam_ev_badge, formatEv(ev))
+        reading==FocusReading.METER_ONLY_HELD -> stringResource(R.string.camera_focus_meter_only_held)
+        reading==FocusReading.METER_ONLY -> stringResource(R.string.camera_focus_meter_only)
         locked -> stringResource(R.string.camera_drive_held)
         reading == FocusReading.REJECTED -> stringResource(R.string.camera_drive_focus_rejected)
         reading == FocusReading.SEARCHING -> stringResource(R.string.camera_drive_focus_pending)
@@ -373,12 +375,14 @@ internal fun Modifier.finderGestures(
     onDragEnd: () -> Unit,
     onZoom: (Float) -> Unit,
     onDragStart: (Offset) -> Unit = {},
+    onGestureCancel: () -> Unit = {},
 ): Modifier {
     val tap by rememberUpdatedState(onTap)
     val hold by rememberUpdatedState(onLongPress)
     val beginDrag by rememberUpdatedState(onDragStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onDragEnd)
+    val cancelGesture by rememberUpdatedState(onGestureCancel)
     val zoom by rememberUpdatedState(onZoom)
     return pointerInput(session, enabled) {
         if (!enabled) return@pointerInput
@@ -396,6 +400,7 @@ internal fun Modifier.finderGestures(
                 // 0 undecided, 1 exposure drag, 2 zoom, 3 ignored pan, 4 long-pressed
                 var mode = 0
                 var total = Offset.Zero
+                var cleanRelease=false
                 var lastSpan = 0f
                 var first: PointerId? = null
                 var second: PointerId? = null
@@ -418,6 +423,7 @@ internal fun Modifier.finderGestures(
                     if (event.changes.any { it.isConsumed }) break
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.isEmpty()) {
+                        cleanRelease=true
                         if (mode == 0) {
                             val up = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull()
                             if (up != null && up.id == down.id && up.changedToUp() &&
@@ -464,9 +470,11 @@ internal fun Modifier.finderGestures(
                         break
                     }
                 }
+                if(!cleanRelease)cancelGesture()
                 end()
             }
         } finally {
+            cancelGesture()
             // Release transient drag state if the view disappears mid-touch.
             end()
         }

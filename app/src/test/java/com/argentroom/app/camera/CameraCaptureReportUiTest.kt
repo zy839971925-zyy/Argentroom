@@ -47,7 +47,8 @@ class CameraCaptureReportUiTest {
         CaptureExtent(3300,4300))
     @Test fun summaryDistinguishesRequestedRawFromActualJpegAndCopiesNoPrivateImagePath() {
         val app = RuntimeEnvironment.getApplication()
-        val recorded = mutableStateOf(report())
+        val recorded = mutableStateOf(report().let { r -> r.copy(choice=r.choice!!.copy(
+            requestedOptic=RequestedOpticReceipt("0","2","0","2",null),trace="0123456789abcdef")) })
         compose.setContent {
             SpektraTheme(dark=true,dynamicColor=false) {
                 CompositionLocalProvider(LocalSpReduceMotion provides true, LocalDensity provides Density(1f,2f)) {
@@ -75,6 +76,22 @@ class CameraCaptureReportUiTest {
             recorded.value = recorded.value.copy(encoded=null)
         }
         compose.onNodeWithText(res.getString(R.string.capture_summary_file,"3300 × 4300 (14.2 MP)")).assertDoesNotExist()
+        text(R.string.capture_summary_copy).performScrollTo().assertIsDisplayed()
+        // The diagnostic-only optics are visible but never leak into the
+        // copied privacy-limited summary, even when the report changes.
+        text(R.string.camera_optic_ticket).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(res.getString(R.string.camera_optic_ticket)) and
+            hasText("0123456789abcdef")).assertIsDisplayed()
+        text(R.string.capture_optic_route).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(res.getString(R.string.capture_optic_route)) and
+            hasText("0 → 2")).assertIsDisplayed()
+        text(R.string.capture_optic_preview_ids).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(res.getString(R.string.capture_optic_preview_ids)) and
+            hasText("0 / 2 / "+res.getString(R.string.capture_evidence_unknown))).assertIsDisplayed()
+        compose.runOnIdle{recorded.value=recorded.value.copy(choice=recorded.value.choice!!.copy(
+            requestedOptic=null,trace=null))}
+        text(R.string.camera_optic_ticket).assertDoesNotExist()
+        text(R.string.capture_optic_route).assertDoesNotExist()
         text(R.string.capture_summary_copy).performScrollTo().assertIsDisplayed()
     }
     @Test fun requestedAndSameFrameHardwareAeAreDistinctAtLargeText(){

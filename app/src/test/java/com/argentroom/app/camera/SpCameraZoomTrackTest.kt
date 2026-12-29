@@ -21,14 +21,14 @@ class SpCameraZoomTrackTest {
                 }
             }
         }
-        val track = SpZoomTrack.from(.57f, 3.5f)!!
+        val track = SpZoomTrack.from(.57f, 3.5f,listOf(.57f,1f,2f,3.5f))!!
         assertEquals(listOf(.57f, 1f, 2f, 3.5f), track.shortcuts(4))
         assertEquals(listOf(.57f, 1f, 3.5f), track.shortcuts(3))
         assertEquals(2f, track.nearest(track.shortcuts(4), 1.45f))
     }
 
     @Test fun movementIsContinuousWithoutSnappingWhileHapticTicksUseHysteresis() {
-        val track = SpZoomTrack.from(.5f, 8f)!!
+        val track = SpZoomTrack.from(.5f, 8f,listOf(.5f,1f,2f,5f))!!
         val drag = track.Gesture(1f)
         assertNull(drag.drain())
         // Continuous movement from 1x must immediately move above 1x (no sticky detent).
