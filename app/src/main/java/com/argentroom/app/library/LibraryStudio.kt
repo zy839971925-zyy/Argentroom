@@ -58,6 +58,7 @@ import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.spControlId
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.silverphase.spPressFeedback
+import com.argentroom.app.silverphase.studioPressLight
 import com.argentroom.app.silverphase.spStage
 import com.argentroom.app.ui.MaterialSymbols
 import com.argentroom.app.ui.SpectraIcons
@@ -81,12 +82,16 @@ internal fun libraryActionClearance(): Dp =
  * independent round action. Both share the same material, elevation and outer height,
  * without an enclosing second pill. The parent owns safe-area and final-row clearance.
  */
+internal val libraryTabOrder=listOf(LibraryTab.GALLERY,LibraryTab.ALBUMS,LibraryTab.FOLDER)
+
 @Composable
-internal fun libraryTabOptions(): List<Pair<LibraryTab, String>> = listOf(
-    LibraryTab.GALLERY to stringResource(R.string.library_tab_gallery),
-    LibraryTab.ALBUMS to stringResource(R.string.library_tab_albums),
-    LibraryTab.FOLDER to stringResource(R.string.library_tab_folder),
-)
+internal fun libraryTabOptions():List<Pair<LibraryTab,String>> = libraryTabOrder.map { tab ->
+    tab to stringResource(when(tab){
+        LibraryTab.GALLERY->R.string.library_tab_gallery
+        LibraryTab.ALBUMS->R.string.library_tab_albums
+        LibraryTab.FOLDER->R.string.library_tab_folder
+    })
+}
 
 @Composable
 internal fun libraryDockLabelStyle(): TextStyle = SpDesign.dockLabel
@@ -147,7 +152,7 @@ internal fun LibraryHomeBar(
                 interactionSource = press,
             ) {
                 Box(
-                    Modifier.fillMaxSize().clip(pill).studioFrostedDock(),
+                    Modifier.fillMaxSize().clip(pill).studioFrostedDock().studioPressLight(press),
                     contentAlignment = Alignment.Center,
                 ) {
                     SpGlyphIcon(

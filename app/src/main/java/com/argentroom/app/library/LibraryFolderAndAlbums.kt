@@ -21,10 +21,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.graphics.graphicsLayer
 import com.argentroom.app.silverphase.LocalSpReduceMotion
-import com.argentroom.app.silverphase.SpMotion
+import com.argentroom.app.silverphase.SpSingleLivePane
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -508,22 +506,11 @@ internal fun LibraryFolderAndAlbums(
                                 onOpenArchiveResults={archiveStart=null;originalArchive=true},
                             )
                         }
-                        // Animate only the incoming pane. A second live Gallery would
-                        // retain its own permissions launcher, selection and grid work.
-                        val reduce = LocalSpReduceMotion.current
-                        val last = remember { androidx.compose.runtime.mutableStateOf(tab) }
-                        val enter = remember(tab, reduce) {
-                            Animatable(if (reduce || tab == last.value) 1f else 0f)
-                        }
-                        LaunchedEffect(enter) {
-                            last.value = tab
-                            if (enter.value < 1f) enter.animateTo(1f, SpMotion.easeOut(SpMotion.PANE_ENTER_MS))
-                        }
-                        Box(Modifier.fillMaxSize().graphicsLayer {
-                            alpha = .38f + .62f * enter.value
-                            translationY = 5.dp.toPx() * (1f - enter.value)
-                        }) {
-                            when (tab) {
+                        // Actual dock order, not the enum ordinal. No second live gallery
+                        // survives a switch, even during the directional reveal.
+                        SpSingleLivePane(tab,libraryTabOrder.indexOf(tab),LocalSpReduceMotion.current,
+                            modifier=Modifier.fillMaxSize(),distance=16.dp){ activeTab ->
+                            when (activeTab) {
                                 LibraryTab.FOLDER -> LibraryScreen(
                                     state,
                                     currentUri = currentUri,

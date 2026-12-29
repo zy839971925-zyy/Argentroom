@@ -85,6 +85,7 @@ class LibraryStudioUiTest {
         galleryLister: GalleryLister = GalleryLister { error("Must not list without access") },
         dark: Boolean = false,
         resume:LibraryResumeTarget?=null,
+        reduceMotion:Boolean=true,
     ) {
         val library = LibraryViewModel(
             object : LibraryFolderStore {
@@ -108,7 +109,7 @@ class LibraryStudioUiTest {
                 CompositionLocalProvider(
                     LocalActivityResultRegistryOwner provides owner,
                     LocalDensity provides Density(density, fontScale),
-                    LocalSpReduceMotion provides true,
+                    LocalSpReduceMotion provides reduceMotion,
                 ) {
                     LibraryDestination(
                         library, albums, gallery, sharedIn = null, onSharedInTaken = {},
@@ -348,6 +349,47 @@ class LibraryStudioUiTest {
         assertTrue("Access button left no room for the grid: $height", height <= with(compose.density) { 120.dp.toPx() })
         scope.performClick()
         assertTrue(requests.single().contract is ActivityResultContracts.RequestMultiplePermissions)
+    }
+
+    @Test
+    @Config(qualifiers="zh-rCN-w390dp-h780dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun realLibraryDockDirectionalFramesAndRapidRetargetKeepOneDestination(){
+        start(StudioStyle.MATERIAL,fontScale=1f,dark=true,reduceMotion=false)
+        fun frame(name:String){
+            if(System.getenv("ARGENTROOM_PANE_MOTION_PROOFS")!="1")return
+            val dir=File("build/reports/pane-motion").apply{mkdirs()}
+            dir.resolve("library-$name.png").outputStream().use{
+                assertTrue(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        val gallery=compose.onNodeWithTag("ar_library_tab_gallery")
+        val album=compose.onNodeWithTag("ar_library_tab_albums")
+        val folder=compose.onNodeWithTag("ar_library_tab_folder")
+        gallery.assertIsSelected()
+        frame("before")
+        compose.mainClock.autoAdvance=false
+        try{
+            album.performClick()
+            var elapsed=0L
+            for(target in listOf(16L,64L,112L,224L,384L)){
+                compose.mainClock.advanceTimeBy(target-elapsed)
+                elapsed=target
+                album.assertIsSelected()
+                compose.onNodeWithText(app.getString(R.string.album_none_title)).assertExists()
+                frame("album-%03d".format(target))
+            }
+            folder.performClick()
+            compose.mainClock.advanceTimeBy(48)
+            folder.assertIsSelected()
+            compose.onNodeWithText(app.getString(R.string.album_none_title)).assertDoesNotExist()
+            gallery.performClick()
+            compose.mainClock.advanceTimeBy(48)
+            gallery.assertIsSelected()
+            compose.onNodeWithText(app.getString(R.string.album_none_title)).assertDoesNotExist()
+            assertTrue(requests.isEmpty())
+            assertEquals(0,cameraOpens)
+        }finally{compose.mainClock.autoAdvance=true;compose.waitForIdle()}
     }
 
     @Test

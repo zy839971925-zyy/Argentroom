@@ -15,6 +15,7 @@ import com.argentroom.app.ui.liquidControl
 import com.argentroom.app.editor.*
 import com.argentroom.app.ui.LocalStudioChrome
 import com.argentroom.app.ui.SpectraIcons
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +41,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -225,13 +228,22 @@ internal fun SpChromeButton(
             else -> null
         }
         val press = remember { MutableInteractionSource() }
+        val shown=androidx.compose.animation.animateColorAsState(
+            ink,if(LocalSpReduceMotion.current)SpMotion.snap() else SpMotion.easeOut(145),
+            label="materialChromeTint",
+        )
         IconButton(
             onClick = onClick, enabled = enabled, interactionSource = press,
             modifier = modifier.size(SpDesign.hitSize).liquidControl(press, enabled, selected).semantics { contentDescription = title },
         ) {
-            val size = Modifier.size(if (glyphSize == SpDesign.glyphSize) 24.dp else glyphSize)
-            if (icon != null) Icon(icon, contentDescription = null, modifier = size, tint = ink)
-            else SpGlyphIcon(glyph, ink, size)
+            // Only the glyph dips; the 48dp interaction and accessibility
+            // rectangle remains fixed. Tint moves in draw, not composition.
+            val size = Modifier.spPressFeedback(press,enabled,.91f)
+                .size(if (glyphSize == SpDesign.glyphSize) 24.dp else glyphSize)
+            if (icon != null) {
+                val painter=rememberVectorPainter(icon)
+                Canvas(size){val extent=this.size;with(painter){draw(extent,colorFilter=ColorFilter.tint(shown.value))}}
+            } else SpGlyphIcon(glyph,size){shown.value}
         }
         return
     }

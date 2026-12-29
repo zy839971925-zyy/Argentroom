@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -90,7 +89,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import kotlin.math.roundToInt
@@ -516,7 +514,6 @@ internal fun SpPhoneEditorBody(
     val panelMorph = rememberSpMorphState(reduceMotion)
     val materialsMorph = rememberSpMorphState(reduceMotion)
     val toolsMorph = rememberSpMorphState(reduceMotion)
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tabOrigins = remember(simple) { arrayOfNulls<SpOrigin>(SpStage.entries.size) }
     // Independent reading positions. A short Simple panel must not clamp the
     // stored offset of the longer Pro panel with the same stage id.
@@ -761,29 +758,17 @@ internal fun SpPhoneEditorBody(
                             },
                         ) {
                             Box(Modifier.fillMaxSize()) {
-                                // Stage content cross-fades on a stage switch (.easeInOut 0.18, .id(stage).transition(.opacity)).
-                                // C05: plus a short drift toward the side of the newly chosen tab
-                                // (Reduce Motion switches immediately).
-                                androidx.compose.animation.AnimatedContent(
-                                    shownStage, label = "stage",
-                                    transitionSpec = {
-                                        if (reduceMotion) return@AnimatedContent (
-                                            androidx.compose.animation.EnterTransition.None togetherWith
-                                                androidx.compose.animation.ExitTransition.None
-                                        ).using(null)
-                                        val order = if (simple) simpleStages else SpStage.entries
-                                        val sign = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
-                                        val dir = if (rtl) -sign else sign
-                                        val drift = (androidx.compose.animation.slideInHorizontally(SpMotion.smooth028(IntOffset.VisibilityThreshold)) { w -> dir * w / 22 } +
-                                            androidx.compose.animation.fadeIn(SpMotion.easeInOut(180))) togetherWith
-                                            (androidx.compose.animation.slideOutHorizontally(SpMotion.smooth028(IntOffset.VisibilityThreshold)) { w -> -dir * w / 22 } +
-                                                androidx.compose.animation.fadeOut(SpMotion.easeInOut(150)))
-                                        drift.using(null)
+                                // A stage changes its real controls immediately. Animate
+                                // only that one pane: outgoing sliders/launchers and recipe
+                                // readers must not remain active during an interruption.
+                                val stageOrder=if(simple)simpleStages else SpStage.entries
+                                SpSingleLivePane(shownStage,stageOrder.indexOf(shownStage),reduceMotion,
+                                    modifier=Modifier.fillMaxSize().spBlockTouches(materialsMorph.isOpen),
+                                    distance=12.dp,
+                                    additionalOpacity={
+                                        1f-materialsMorph.progress.value.coerceIn(0f,1f)*materialsMorph.fade.value
                                     },
-                                    modifier = Modifier.fillMaxSize().spBlockTouches(materialsMorph.isOpen).graphicsLayer {
-                                        alpha = 1f - materialsMorph.progress.value.coerceIn(0f, 1f) * materialsMorph.fade.value
-                                    },
-                                ) { st ->
+                                ){ st ->
                                     Column(
                                         Modifier.fillMaxSize().spControlId(
                                             when (st) {
