@@ -1,4 +1,5 @@
 <resources>
     <string name="library_continue_editing">Weiter bearbeiten</string>
     <string name="library_resume_access">Zugriff auf Original erforderlich</string>
+    <string name="library_filter_title">Fotos filtern</string>
 </resources>

@@ -1,4 +1,5 @@
 <resources>
     <string name="library_continue_editing">繼續編輯</string>
     <string name="library_resume_access">原始照片需要重新授權</string>
+    <string name="library_filter_title">篩選照片</string>
 </resources>

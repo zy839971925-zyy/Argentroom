@@ -357,8 +357,8 @@ internal fun LibraryScreen(
 
 /**
  * Search field and filter chips above the grid (Pen board, "Library"). One filter at a time,
- * like the mockup's chip row: "All" clears it. The chip row scrolls sideways on narrow phones
- * and at large font sizes rather than wrapping into a second row.
+ * like the chip row: "All" clears it. Normal-sized controls scroll sideways;
+ * on exceptionally narrow large-text layouts a filter menu exposes every choice.
  */
 @Composable
 internal fun LibraryFindBar(
@@ -381,16 +381,21 @@ internal fun LibraryFindBar(
     androidx.activity.compose.BackHandler(enabled = editing) { closeSearch() }
     val searchLabel = stringResource(R.string.library_search_hint)
     val filters: @Composable (Modifier) -> Unit = { modifier ->
-        SpOptionRail(
-            options = LIBRARY_FILTER_CHIPS.map { (filter, label) -> filter to stringResource(label) },
-            current = query.filter,
-            modifier = modifier.spControlId("ar_library_filters"),
-            labelStyle = MaterialTheme.typography.labelMedium,
-            repeatSelection = true,
-            onSelect = { filter ->
-                onChange(query.copy(filter = if (query.filter == filter) null else filter))
-            },
-        )
+        BoxWithConstraints(modifier.spControlId("ar_library_filters")) {
+            val choose:(LibraryFilter?)->Unit={filter->
+                onChange(query.copy(filter=if(query.filter==filter)null else filter))
+            }
+            if(libraryNeedsCompactFilter(maxWidth.value,LocalDensity.current.fontScale)){
+                LibraryCompactFilter(query.filter,choose)
+            }else SpOptionRail(
+                options=LIBRARY_FILTER_CHIPS.map{(filter,label)->filter to stringResource(label)},
+                current=query.filter,
+                modifier=Modifier.fillMaxWidth(),
+                labelStyle=MaterialTheme.typography.labelMedium,
+                repeatSelection=true,
+                onSelect=choose,
+            )
+        }
     }
     // The same field/FocusRequester remains mounted as search expands.
     val field:@Composable (Modifier)->Unit = { modifier ->
@@ -469,11 +474,45 @@ internal fun LibraryFindBar(
 private const val MAX_SEARCH_CHARS = 80
 internal val CELL_CORNER = 4.dp
 
-/**
- * Most-used first: on a 390dp phone the first chips are the only ones seen without a swipe,
- * and "find what I just edited" / "my phone JPEGs" beat RAW for most people (design 1.4.6
- * §图库). The persisted filter is stored by enum name, so reordering never changes a saved query.
- */
+/** At very large text the normal horizontally scrolling rail would hide
+ * most choices behind a half-visible label. Preserve it for the normal
+ * layout and expose a full-width native, accessible filter menu only
+ * where the real content width is too small. */
+internal fun libraryNeedsCompactFilter(widthDp:Float,fontScale:Float):Boolean =
+    widthDp.isFinite()&&fontScale.isFinite()&&fontScale>=1.6f&&widthDp/fontScale<235f
+
+@Composable
+private fun LibraryCompactFilter(current:LibraryFilter?,onChoose:(LibraryFilter?)->Unit){
+    var open by remember{mutableStateOf(false)}
+    val colors=MaterialTheme.colorScheme
+    val title=stringResource(R.string.library_filter_title)
+    val label=stringResource(LIBRARY_FILTER_CHIPS.first{it.first==current}.second)
+    StudioMenuAnchor(Modifier.fillMaxWidth()){
+        Surface(onClick={open=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)
+            .spControlId("ar_library_filter_menu"),
+            color=colors.surfaceContainerHigh,contentColor=colors.onSurface,
+            shape=RoundedCornerShape(22.dp)){
+            Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Text("$title · $label",style=MaterialTheme.typography.titleSmall,
+                    modifier=Modifier.weight(1f))
+                Icon(SpectraIcons.ChevronDown,contentDescription=null,
+                    modifier=Modifier.size(24.dp),tint=colors.onSurfaceVariant)
+            }
+        }
+        StudioDropdown(expanded=open,onDismissRequest={open=false}){
+            for((choice,res) in LIBRARY_FILTER_CHIPS){
+                val selectedNow=choice==current
+                DropdownMenuItem(text={Text(stringResource(res))},
+                    trailingIcon={if(selectedNow)Icon(SpectraIcons.Check,contentDescription=null)},
+                    modifier=Modifier.semantics{selected=selectedNow},
+                    onClick={open=false;onChoose(choice)})
+            }
+        }
+    }
+}
+
+// Most-used choices first; persistence is keyed by enum name, not order.
 private val LIBRARY_FILTER_CHIPS: List<Pair<LibraryFilter?, Int>> = listOf(
     null to R.string.library_filter_all,
     LibraryFilter.EDITED to R.string.library_filter_edited,

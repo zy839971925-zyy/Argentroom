@@ -1,3 +1,4 @@
 <resources>
     <string name="library_resume_access">原片需要重新授权</string>
+    <string name="library_filter_title">筛选照片</string>
 </resources>
