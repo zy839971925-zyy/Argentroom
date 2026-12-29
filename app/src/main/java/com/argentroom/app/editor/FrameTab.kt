@@ -106,7 +106,7 @@ internal fun rememberOwnedFramedPreview(
     // proof. Only a width/color/custom-caption drag can retain its image.
     val owner=remember(preview,edge,spec.style,
         if(spec.captionLook.caption==CaptionKind.CUSTOM)CaptionKind.CUSTOM else caption){
-        FramedPreviewOwner()
+        PreviewBitmapOwner()
     }
     DisposableEffect(owner){onDispose{owner.close()}}
     LaunchedEffect(preview,spec,edge,caption,worker,owner){
@@ -116,26 +116,6 @@ internal fun rememberOwnedFramedPreview(
         if(isActive)owner.replace(next)else next?.let(::retirePreviewBitmap)
     }
     return owner.image
-}
-
-private class FramedPreviewOwner {
-    var image by mutableStateOf<Bitmap?>(null)
-        private set
-    private var closed=false
-    fun replace(next:Bitmap?){
-        if(closed){next?.let(::retirePreviewBitmap);return}
-        val previous=image
-        if(previous===next)return
-        image=next
-        previous?.let(::retirePreviewBitmap)
-    }
-    fun close(){
-        if(closed)return
-        closed=true
-        val previous=image
-        image=null
-        previous?.let(::retirePreviewBitmap)
-    }
 }
 
 private class FramedPreviewResult(val bitmap:Bitmap?)

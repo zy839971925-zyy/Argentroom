@@ -38,10 +38,10 @@ import com.argentroom.app.look.*
 import com.argentroom.app.rememberAppDispatchers
 import com.argentroom.app.render.acquirePreviewLease
 import com.argentroom.app.render.rememberLeasedImage
+import com.argentroom.app.render.rememberOwnedPreviewBitmap
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.rememberSpHaptics
-import kotlinx.coroutines.withContext
 
 private const val STYLE_THUMB_EDGE = 160
 
@@ -52,13 +52,13 @@ private const val STYLE_THUMB_EDGE = 160
 internal fun SampleFrameControls(spec: FrameSpec, onChange: ((FrameSpec) -> Unit)?) {
     val resources = LocalResources.current
     val dispatchers = rememberAppDispatchers()
-    val plate by produceState<Bitmap?>(null, resources) {
-        value = withContext(dispatchers.default) {
-            BitmapFactory.decodeResource(resources, R.drawable.guide_harbour_800t, BitmapFactory.Options().apply {
-                inScaled = false
-                inSampleSize = 2
+    val plate=rememberOwnedPreviewBitmap(resources,dispatchers.default){
+        try{
+            BitmapFactory.decodeResource(resources,R.drawable.guide_harbour_800t,BitmapFactory.Options().apply{
+                inScaled=false
+                inSampleSize=2
             })
-        }
+        }catch(_:RuntimeException){null}catch(_:OutOfMemoryError){null}
     }
     // The sample has no metadata. Never invent shooting or location data.
     val caption = FrameCaptions.text(spec.captionLook, emptyMap(), "Fujifilm Velvia 50")
@@ -103,23 +103,24 @@ internal fun SampleFrameControls(spec: FrameSpec, onChange: ((FrameSpec) -> Unit
 internal fun frameProofSource(preview: Bitmap): Bitmap? = acquirePreviewLease(preview)?.use { lease ->
     try {
         val source = lease.value
-        val small = scaleBitmapToLongEdge(source, STYLE_THUMB_EDGE)
-        if (small === source || small.config != Bitmap.Config.ARGB_8888) {
-            small.copy(Bitmap.Config.ARGB_8888, false)
-        } else small
+        detachFrameProofBitmap(source,scaleBitmapToLongEdge(source,STYLE_THUMB_EDGE))
     } catch (_: RuntimeException) {
         null // A missing thumbnail must not make style selection inaccessible.
-    }
+    } catch (_: OutOfMemoryError) { null }
+}
+
+/** The scaler may return the leased input itself, an independently owned
+ * ARGB bitmap, or a temporary non-ARGB allocation needing a second copy. */
+internal fun detachFrameProofBitmap(source:Bitmap,small:Bitmap):Bitmap?{
+    if(small!==source&&small.config==Bitmap.Config.ARGB_8888)return small
+    return try{small.copy(Bitmap.Config.ARGB_8888,false)}
+    finally{if(small!==source)small.recycle()}
 }
 
 @Composable
-private fun rememberFrameProofSource(preview: Bitmap?): Bitmap? {
-    val dispatchers = rememberAppDispatchers()
-    var reduced by remember(preview) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(preview) {
-        if (preview != null) reduced = withContext(dispatchers.default) { frameProofSource(preview) }
-    }
-    return reduced
+private fun rememberFrameProofSource(preview:Bitmap?):Bitmap?{
+    val worker=rememberAppDispatchers().default
+    return rememberOwnedPreviewBitmap(preview,worker){preview?.let(::frameProofSource)}
 }
 
 @Composable

@@ -9,6 +9,7 @@ import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.library.*
 import com.argentroom.app.camera.CameraPrintLedger
+import com.argentroom.app.camera.CameraPrintIdentity
 import com.argentroom.app.camera.SpCameraStorage
 import com.argentroom.app.source.*
 import com.argentroom.app.ui.*
@@ -86,7 +87,8 @@ internal fun EditorIncomingImageEffects(
             app, imported, dispatchers.io,
             isCurrent = { isActive && !cancelled.get() && sourceMutationGate.isCurrent(pending.selection) },
         ) { available ->
-            val prompt = CameraPrintQuestion(imported.source, available, cancelled)
+            val identity=imported.cameraPrint?.version?.let{CameraPrintIdentity(it.printBytes,it.printDigest)}
+            val prompt=CameraPrintQuestion(imported.source,available,cancelled,identity)
             question = prompt
             prompt.awaitChoice()
         }

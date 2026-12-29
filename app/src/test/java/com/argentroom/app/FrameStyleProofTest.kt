@@ -54,6 +54,24 @@ class FrameStyleProofTest {
         }
     }
 
+    @Test fun convertingAnOwnedNonArgbThumbnailRecyclesOnlyTheIntermediate(){
+        val source=Bitmap.createBitmap(960,640,Bitmap.Config.RGB_565).apply{eraseColor(Color.GREEN)}
+        var proof:Bitmap?=null
+        try{
+            val small=Bitmap.createScaledBitmap(source,160,107,true)
+            assertNotSame(source,small)
+            assertEquals(Bitmap.Config.RGB_565,small.config)
+            val oracle=checkNotNull(small.copy(Bitmap.Config.ARGB_8888,false))
+            try{
+                proof=checkNotNull(detachFrameProofBitmap(source,small))
+                assertTrue(small.isRecycled)
+                assertFalse(source.isRecycled)
+                assertEquals(Bitmap.Config.ARGB_8888,proof.config)
+                assertEquals(oracle.getPixel(80,50),proof.getPixel(80,50))
+            }finally{oracle.recycle()}
+        }finally{proof?.recycle();source.recycle()}
+    }
+
     @Test fun selectedFrameIsRestoredAndAllTenArePaintedFromTheSample() {
         val changes = mutableListOf<FilmBorder>()
         var spec by mutableStateOf(FrameSpec(FilmBorder.ROUGH_FILED))

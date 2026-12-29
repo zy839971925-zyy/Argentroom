@@ -17,11 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
@@ -32,6 +35,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.argentroom.app.ProcessDispatchers
 import com.argentroom.app.R
+import com.argentroom.app.render.PreviewBitmapOwner
+import com.argentroom.app.render.produceOwnedPreviewBitmap
+import com.argentroom.app.render.rememberLeasedImage
+import com.argentroom.app.render.retirePreviewBitmap
+import com.argentroom.app.render.withOwnedContext
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
 import com.argentroom.app.silverphase.SpGlyphIcon
@@ -39,7 +47,8 @@ import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.rememberSpHaptics
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 
 /** The ordinary loupe is cost-free until the user picks a point on the developed JPEG.
  * A second tap or Back returns to the complete frame; new shots, switching tabs and
@@ -53,30 +62,40 @@ internal fun CameraContactPicture(
     reduced: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val identity = shot.printIdentity?.takeIf { !originalSelected && shot.phase == SpShotPhase.DONE }
+    val printIdentity=shot.printIdentity?.takeIf{shot.phase==SpShotPhase.DONE}
+    val identity=printIdentity?.takeUnless{originalSelected}
     val uri = shot.resultUri
     var point by remember(shot.id, identity, uri) { mutableStateOf<Offset?>(null) }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
     val hit = with(LocalDensity.current) { SpDesign.hitSize.roundToPx() }
     val canInspect = identity != null && uri != null && minOf(bounds.width, bounds.height) >= hit
     val location = point.takeIf { canInspect }
-    // Keep the 384 px thumbnail instant on entry, then upgrade to a memory-bounded
-    // sharp preview (up to 1440 px) for the currently viewed developed print.
-    // Leaving or switching shots cancels the decode and drops the sharp bitmap.
-    val app = LocalContext.current.applicationContext
-    var sharpPreview by remember(shot.id, originalSelected, uri) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(shot.id, originalSelected, shot.phase, uri, bounds, location == null) {
-        if (location != null || originalSelected || shot.phase != SpShotPhase.DONE || uri == null) return@LaunchedEffect
-        val viewEdge = maxOf(bounds.width, bounds.height)
-        val targetEdge = viewEdge.coerceAtMost(1440)
-        val currentEdge = maxOf(sharpPreview?.width ?: photo.width, sharpPreview?.height ?: photo.height)
-        if (viewEdge <= 384 || targetEdge <= currentEdge) return@LaunchedEffect
-        val decoded = withContext(ProcessDispatchers.io) {
-            if (!isActive) null else SpCameraDevelop.decodeThumb(app, uri, edge = targetEdge)
+    // Keep the shot-owned 384px thumbnail instant. A verified, private fit
+    // proof is retained only while this contact sheet is alive. Toggling
+    // original/print cannot thrash the same full JPEG read.
+    val app=LocalContext.current.applicationContext
+    val sharp=remember(shot.id,printIdentity,uri){PreviewBitmapOwner()}
+    DisposableEffect(sharp){onDispose{sharp.close()}}
+    var attemptedEdge by remember(sharp){mutableIntStateOf(0)}
+    val targetEdge=maxOf(bounds.width,bounds.height).coerceAtMost(1440)
+    LaunchedEffect(sharp,identity,uri,targetEdge,location==null){
+        if(location!=null||identity==null||uri==null)return@LaunchedEffect
+        val currentEdge=maxOf(sharp.image?.width?:photo.width,sharp.image?.height?:photo.height)
+        if(targetEdge<=384||targetEdge<=maxOf(currentEdge,attemptedEdge))return@LaunchedEffect
+        // Opening/rotating the contact sheet can perform several immediate
+        // layouts. Let the target settle while the existing proof is visible.
+        // A change of the short axis alone never restarts the same decode.
+        delay(40)
+        val decoded=produceOwnedPreviewBitmap(ProcessDispatchers.io){
+            if(!isActive)null else identity.fitPreview(app,uri,targetEdge){isActive}
         }
-        if (isActive && decoded != null) sharpPreview = decoded
+        if(isActive){
+            attemptedEdge=maxOf(attemptedEdge,targetEdge)
+            if(decoded!=null)sharp.replace(decoded)
+        }else decoded?.let(::retirePreviewBitmap)
     }
-    val displayPhoto = if (originalSelected) shot.captureProof ?: photo else sharpPreview ?: photo
+    val sharpImage=sharp.image?.let{bitmap->remember(bitmap){bitmap.asImageBitmap()}}
+    val displayPhoto=if(originalSelected)shot.captureProof?:photo else sharpImage?:photo
     val haptics = rememberSpHaptics()
     val detail = stringResource(R.string.camera_proof_pixel)
     val exit = stringResource(R.string.camera_proof_whole)
@@ -105,6 +124,11 @@ internal fun CameraContactPicture(
         }
     Box(
         modifier.onSizeChanged { bounds = it }
+            .then(when{
+                location==null&&!originalSelected&&sharpImage!=null->Modifier.testTag("ar_contact_verified_fit")
+                location==null&&!originalSelected&&targetEdge>384&&attemptedEdge>=targetEdge->Modifier.testTag("ar_contact_fit_checked")
+                else->Modifier
+            })
             .semantics(mergeDescendants = true) { contentDescription = label }
             .then(inspect),
         contentAlignment = Alignment.Center,
@@ -116,7 +140,11 @@ internal fun CameraContactPicture(
                 if (reduced) tween(0) else tween(185, easing = SpMotion.EaseOut),
                 label = "contactSheetPrint",
             ) {
-                Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium)
+                // The outgoing animation still reads the old owned bitmap.
+                // Retirement waits for this actual composition's read lease.
+                rememberLeasedImage(it.asAndroidBitmap())?.let{image->
+                    Image(image,null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit,filterQuality=FilterQuality.Medium)
+                }
             }
             if (canInspect) {
                 Row(
@@ -136,15 +164,24 @@ internal fun CameraContactPicture(
             val view = bounds
             var reading by remember { mutableStateOf(true) }
             var sample by remember { mutableStateOf<CameraPrintSample?>(null) }
-            LaunchedEffect(Unit) {
-                sample = withContext(ProcessDispatchers.io) {
-                    identity.sample(app, uri, location, view) { isActive }
+            LaunchedEffect(Unit){
+                val delivered=withOwnedContext(ProcessDispatchers.io,dispose={result:ContactSampleDelivery->
+                    result.value?.image?.asAndroidBitmap()?.let(::retirePreviewBitmap)
+                }){ContactSampleDelivery(identity.sample(app,uri,location,view){isActive})}.value
+                try{
+                    if(isActive){
+                        sample=delivered
+                        reading=false
+                        if(delivered!=null)awaitCancellation()
+                    }
+                }finally{
+                    sample=null
+                    delivered?.image?.asAndroidBitmap()?.let(::retirePreviewBitmap)
                 }
-                reading = false
             }
-            val frame = sample
-            if (frame != null) {
-                val image = frame.image
+            val frame=sample
+            val image=frame?.image?.asAndroidBitmap()?.let{rememberLeasedImage(it)}
+            if(frame!=null&&image!=null){
                 val actual = stringResource(R.string.camera_proof_dimensions, frame.source.width, frame.source.height)
                 Canvas(Modifier.fillMaxSize().semantics { stateDescription = actual }) {
                     // No Fit, Crop or graphicsLayer scaling inside this plane.
@@ -173,3 +210,5 @@ internal fun CameraContactPicture(
         }
     }
 }
+
+private class ContactSampleDelivery(val value:CameraPrintSample?)

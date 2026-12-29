@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -31,7 +32,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.argentroom.app.R
 import com.argentroom.app.camera.CameraPrintLedger
+import com.argentroom.app.camera.CameraPrintIdentity
+import com.argentroom.app.camera.fitPreview
 import com.argentroom.app.camera.SpCameraDevelop
+import com.argentroom.app.render.rememberOwnedPreviewBitmap
+import com.argentroom.app.render.rememberLeasedImage
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.silverphase.spPressable
@@ -41,6 +46,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 
 internal enum class PrintChoice { CLOSE, NEGATIVE, NEW_IMAGE }
 
@@ -88,6 +95,7 @@ internal class CameraPrintQuestion(
     val print: Uri,
     val editable: Boolean,
     private val cancelled: AtomicBoolean,
+    val identity:CameraPrintIdentity?=null,
 ) {
     private val reply = CompletableDeferred<PrintChoice>()
     var checking by mutableStateOf(false)
@@ -107,8 +115,17 @@ internal class CameraPrintQuestion(
 internal fun CameraPrintReview(question: CameraPrintQuestion, io: CoroutineDispatcher) = key(question.print) {
     val app = LocalContext.current.applicationContext
     val title = stringResource(R.string.camera_print_title)
-    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, question.print) {
-        value = withContext(io) { SpCameraDevelop.decodeThumb(app, question.print, 1024) }
+    val image=rememberOwnedPreviewBitmap(question.print to question.identity,io){
+        val identity=question.identity
+        if(identity==null){
+            // A legacy/unlinked print has no stored immutable digest. The
+            // existing review remains labelled as such and adoption rechecks.
+            SpCameraDevelop.decodeThumb(app,question.print,1024)?.asAndroidBitmap()
+        }else{
+            val context=currentCoroutineContext()
+            // Do not display a different file behind a recognized print URI.
+            identity.fitPreview(app,question.print,1024){context.isActive}
+        }
     }
     val close = { question.choose(PrintChoice.CLOSE) }
     Dialog(
@@ -138,8 +155,8 @@ internal fun CameraPrintReview(question: CameraPrintQuestion, io: CoroutineDispa
                         .background(SpStyle.ink),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val picture = image
-                    if (picture != null) {
+                    val picture=image?.let{rememberLeasedImage(it)}
+                    if(picture!=null){
                         Image(
                             picture, stringResource(R.string.camera_drive_print_thumb),
                             Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
