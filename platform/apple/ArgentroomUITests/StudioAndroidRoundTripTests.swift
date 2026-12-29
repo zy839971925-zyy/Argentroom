@@ -127,6 +127,39 @@ final class StudioAndroidRoundTripTests:XCTestCase{
         return ev
     }
 
+    /// Verify the actual iPadOS activity controller, including the file
+    /// header and usable Save to Files action. Generic app/editor labels
+    /// do not count. iPadOS 26 exposes Save to Files as a Cell (not Button).
+    @MainActor private func nativeShare(_ app:XCUIApplication,stem:String)throws->XCUIElement{
+        let sheet=app.descendants(matching:.any)["ShareSheet.RemoteContainerView"].firstMatch
+        guard sheet.waitForExistence(timeout:30) else{
+            XCTFail("Actual native system share sheet did not open")
+            throw RoundTripFailure.unavailable
+        }
+        let caption=sheet.descendants(matching:.any)["LP.CaptionBar.TopCaption"].firstMatch
+        guard caption.waitForExistence(timeout:10) else{
+            XCTFail("The native system share sheet must show the document name")
+            throw RoundTripFailure.unavailable
+        }
+        let filename=caption.label
+        guard filename==stem || filename==stem+".argentroom",
+              !caption.frame.isEmpty,caption.frame.intersects(app.frame) else{
+            XCTFail("Wrong document in native share sheet: expected \(stem), observed \(filename)")
+            throw RoundTripFailure.unavailable
+        }
+        let type=sheet.descendants(matching:.any)["LP.CaptionBar.BottomCaption"].firstMatch
+        XCTAssertTrue(type.waitForExistence(timeout:8))
+        XCTAssertTrue(type.label.contains("Argentroom Darkroom Project"),"Share must be the real .argentroom document")
+        let cell=sheet.cells.matching(NSPredicate(format:"label == %@","Save to Files")).firstMatch
+        let button=sheet.buttons["Save to Files"].firstMatch
+        let hasAction=cell.waitForExistence(timeout:3) && cell.isHittable
+        guard hasAction || (button.waitForExistence(timeout:3) && button.isHittable) else{
+            XCTFail("Native document share must offer the actual Save to Files action")
+            throw RoundTripFailure.unavailable
+        }
+        return sheet
+    }
+
     @MainActor func testIPadActualAndroidFileEditSaveReopenAndPrepareDerivedShare()throws{
         guard UIDevice.current.userInterfaceIdiom == .pad else{XCTFail("Dedicated iPad destination required");return}
         let app=XCUIApplication()
@@ -211,18 +244,27 @@ final class StudioAndroidRoundTripTests:XCTestCase{
         // hash-verified share file. A runner-side watcher preserves ONLY
         // that disposable fixture's completed share output for byte checks.
         XCTAssertTrue(library.waitForExistence(timeout:12));library.tap()
+        let stem="Argentroom_20240703_054843_456"
+        let original=app.buttons["export-original-android-project"].firstMatch
+        XCTAssertTrue(reveal(app,original));XCTAssertTrue(original.isHittable&&original.isEnabled)
+        original.tap()
+        let completeOriginal:XCUIElement
+        do { completeOriginal=try nativeShare(app,stem:stem) }
+        catch{proof("iPad-Android-wrong-original-share",app:app);throw error}
+        proof("iPad-Android-original-share",app:app)
+        // Dismiss the genuine first share through its system close action;
+        // then the distinct derivative button must remain usable.
+        let close=completeOriginal.buttons["header.closeButton"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout:8));XCTAssertTrue(close.isHittable)
+        close.tap()
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:completeOriginal)],timeout:15),.completed)
         let derived=app.buttons["export-derived-android-project"].firstMatch
         XCTAssertTrue(reveal(app,derived))
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:derived)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:100),.completed)
         XCTAssertTrue(derived.isHittable);derived.tap()
-        let exportedName=app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS[c] %@","Argentroom_20240703_054843_456-derived")).firstMatch
-        let saveToFiles=app.buttons["Save to Files"].firstMatch
-        var visible=false
-        for _ in 0..<15{
-            if exportedName.waitForExistence(timeout:1) || saveToFiles.waitForExistence(timeout:1){visible=true;break}
-        }
-        XCTAssertTrue(visible,"Actual share UI must present the derived document, not an editor-only placeholder")
+        do { _=try nativeShare(app,stem:stem+"-derived") }
+        catch{proof("iPad-Android-wrong-derived-share",app:app);throw error}
         proof("iPad-Android-derived-share",app:app)
         // This is an actual prepared share, not a claim that an arbitrary
         // external Files provider accepted a Save. The watcher copies the

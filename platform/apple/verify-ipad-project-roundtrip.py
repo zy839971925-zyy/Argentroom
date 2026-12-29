@@ -21,6 +21,7 @@ SOURCE_SHA = "50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6"
 SOURCE_SIZE = 10290665
 SOURCE_NAME = "Argentroom_20240703_054843_456.dng"
 SHARE_NAME = pathlib.Path(SOURCE_NAME).stem + "-derived.argentroom"
+ORIGINAL_SHARE_NAME = pathlib.Path(SOURCE_NAME).stem + ".argentroom"
 EV = re.compile(rb'("exposureCompensationEv"\s*:\s*)(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)')
 
 
@@ -66,34 +67,52 @@ def sim_container(device):
     return path if path.is_dir() else None
 
 
-def watch(device, destination, seconds):
+def watch(device, destination, seconds, original_destination=None):
     end = time.monotonic() + seconds
     container = None
+    # Capture both independently clicked buttons. The original must be the
+    # exact frozen Android package; the derivative must truly change EV.
+    pending = {SHARE_NAME: destination}
+    if original_destination is not None:
+        pending[ORIGINAL_SHARE_NAME] = original_destination
     while time.monotonic() < end:
         try:
             if container is None:
                 container = sim_container(device)
             if container is not None:
                 root = container / "tmp" / "Argentroom-Share"
-                for candidate in root.glob("*/" + SHARE_NAME):
-                    try:
-                        if not candidate.is_file() or candidate.is_symlink():
+                for name, output in list(pending.items()):
+                    for candidate in root.glob("*/" + name):
+                        try:
+                            if not candidate.is_file() or candidate.is_symlink():
+                                continue
+                            if not SOURCE_SIZE + 45 <= candidate.stat().st_size <= SOURCE_SIZE + 524332:
+                                continue
+                            data = candidate.read_bytes()
+                            _, _, doc = package(data)
+                            if name == ORIGINAL_SHARE_NAME:
+                                if sha(data) != BASE_SHA:
+                                    continue
+                            else:
+                                ev = doc["recipe"]["camera"]["exposureCompensationEv"]
+                                if sha(data) == BASE_SHA or not isinstance(ev, (int, float)) or not 1.5 <= ev <= 3.2:
+                                    continue
+                        except (OSError, ValueError, AssertionError, KeyError):
                             continue
-                        if not SOURCE_SIZE + 45 <= candidate.stat().st_size <= SOURCE_SIZE + 524332:
-                            continue
-                        data = candidate.read_bytes()
-                        package(data)  # Do NOT copy an incomplete or other source's share file.
-                    except (OSError, ValueError, AssertionError, KeyError):
-                        continue
-                    with destination.open("xb") as file:
-                        file.write(data)
-                    assert destination.read_bytes() == data
-                    print("Observed actual native share file", len(data), sha(data), flush=True)
+                        with output.open("xb") as file:
+                            file.write(data)
+                        assert output.read_bytes() == data
+                        print("Observed actual native share file", name, len(data), sha(data), flush=True)
+                        del pending[name]
+                        break
+                if not pending:
                     return
         except (OSError, subprocess.TimeoutExpired):
             pass
-        time.sleep(1)
-    raise RuntimeError("No completed actual derived share was observed")
+        # A share package may be removed on dismissal. Observe completed
+        # test fixture files promptly without reading any unrelated path.
+        time.sleep(.2)
+    raise RuntimeError("Missing completed actual native shares: " + ", ".join(pending))
 
 
 def observed_exposure(attachments):
@@ -119,10 +138,12 @@ def observed_exposure(attachments):
     return observations[0]
 
 
-def verify(container, fixture, provider_file, shared, output, observed_attachments=None):
+def verify(container, fixture, provider_file, shared, output, observed_attachments=None, original_shared=None):
     baseline, original_manifest, source, original_doc = actual_fixture(fixture)
     # Independent Files provider retains the exact Android input, untouched.
     assert provider_file.read_bytes() == baseline
+    if original_shared is not None:
+        assert original_shared.read_bytes() == baseline, "Original UI share must match the full exact imported package"
     root = container / "Library" / "Application Support" / "Argentroom" / "Projects"
     manifests = list((root / "records").glob("*.json"))
     assert len(manifests) == 1, "Fresh simulator must contain exactly one project, not an injected prior record"
@@ -170,7 +191,8 @@ def verify(container, fixture, provider_file, shared, output, observed_attachmen
         unchanged_original_payload_bytes=len(source),
         restored_non_ev_manifest_bytes=len(restored),
         untouched_external_fixture=True, native_project_one_shared_original=True,
-        actual_prepared_native_share=True, arbitrary_external_provider_save_tested=False,
+        actual_prepared_native_share=True, actual_original_ui_share_byte_identical=original_shared is not None,
+        arbitrary_external_provider_save_tested=False,
     )
     output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
@@ -183,15 +205,17 @@ def main():
     w.add_argument("device")
     w.add_argument("destination", type=pathlib.Path)
     w.add_argument("--seconds", type=int, default=1800)
+    w.add_argument("--original", type=pathlib.Path)
     v = s.add_parser("verify")
     for name in ("container", "fixture", "provider_file", "shared", "output"):
         v.add_argument(name, type=pathlib.Path)
     v.add_argument("--observed-attachments", type=pathlib.Path)
+    v.add_argument("--original-shared", type=pathlib.Path)
     a = p.parse_args()
     if a.mode == "watch":
-        watch(a.device, a.destination, a.seconds)
+        watch(a.device, a.destination, a.seconds, a.original)
     else:
-        verify(a.container, a.fixture, a.provider_file, a.shared, a.output, a.observed_attachments)
+        verify(a.container, a.fixture, a.provider_file, a.shared, a.output, a.observed_attachments, a.original_shared)
 
 
 if __name__ == "__main__":

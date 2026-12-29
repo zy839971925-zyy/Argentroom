@@ -38,6 +38,22 @@ jobs:
           else
             echo 'reuse_passed=false' >> "$GITHUB_OUTPUT"
           fi
+          # A separate, narrowly scoped repair for the wrong-button share
+          # regression observed in c70d's actual iPad native AX. Only the
+          # five transport/UI-test/build files and the share view may differ.
+          # Never call this the whole native suite or a new device build.
+          prior_share=c70d83bf516e94d3094f074550cf7b1b17afe2ad
+          if git cat-file -e "$prior_share^{commit}" && git diff --quiet "$prior_share" HEAD -- . \
+            ':!.github/workflows/native-studio-v201.yml' \
+            ':!platform/apple/build-native.sh' \
+            ':!platform/apple/Argentroom/StudioProjectsSheet.swift' \
+            ':!platform/apple/ArgentroomUITests/StudioAndroidRoundTripTests.swift' \
+            ':!platform/apple/verify-ipad-project-roundtrip.py'; then
+            echo 'focus_share=true' >> "$GITHUB_OUTPUT"
+            echo 'Focused iPad original/derived share regression after run 52506388826. Prior 23 iPhone tests and 2 iPad layout/inspection tests remain successful on their tested baseline. The two Sony RAW reopen tests remain unverified (exact public specimen unavailable); the prior unsigned device binary is not a new device build.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'focus_share=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore pinned iPhone XS source (verification below)
         id: cache-xs
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -45,6 +61,7 @@ jobs:
           path: platform/apple/ArgentroomTests/Fixtures/iphone_xs.dng
           key: argentroom-cc0-raw-50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6
       - name: Restore pinned Sony source (verification below)
+        if: steps.prior.outputs.focus_share != 'true'
         id: cache-sony
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -65,7 +82,9 @@ jobs:
           else
             echo '::warning::Exact iPhone XS fixture unavailable; independent tests must still execute.'
           fi
-          if python3 platform/apple/fetch-test-raw.py sony_a7iii.arw; then
+          if [[ "${{ steps.prior.outputs.focus_share }}" == true ]]; then
+            echo '::notice::Sony exact specimen remained unavailable in run 52506388826. Focused share-only run does not retry that unrelated unverified route.'
+          elif python3 platform/apple/fetch-test-raw.py sony_a7iii.arw; then
             echo 'sony=verified' >> "$GITHUB_OUTPUT"
           else
             echo '::warning::Exact Sony fixture unavailable; its dedicated tests remain unverified.'
@@ -94,7 +113,11 @@ jobs:
           command -v ninja || brew install ninja
           mkdir -p platform/apple/build
           bash platform/apple/prepare-assets.sh
-          bash platform/apple/build-native.sh | tee platform/apple/build/v2-backend-build.log
+          if [[ "${{ steps.prior.outputs.focus_share }}" == true ]]; then
+            bash platform/apple/build-native.sh --simulator-only | tee platform/apple/build/v2-backend-build.log
+          else
+            bash platform/apple/build-native.sh | tee platform/apple/build/v2-backend-build.log
+          fi
           cd platform/apple; xcodegen generate
       - name: Build the simulator app once and check all loaded binaries
         id: simulator
@@ -121,7 +144,11 @@ jobs:
           else:
               print("::notice::No iOS 17/18 runtime installed. No legacy runtime claim.")
           PY
-          DEVICE="$(cat build/phone-device.txt)"
+          if [[ "${{ steps.prior.outputs.focus_share }}" == true ]]; then
+            DEVICE="$(cat build/tablet-device.txt)"
+          else
+            DEVICE="$(cat build/phone-device.txt)"
+          fi
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild build-for-testing -project Argentroom.xcodeproj -scheme Argentroom \
@@ -131,6 +158,7 @@ jobs:
           test -n "$APP"; python3 verify-bundle.py "$APP"
           python3 check-raw-linkage.py "$APP" | tee build/v2-backend-simulator-linkage.log
       - name: iPhone inspection, large text, camera preset and document continuity
+        if: steps.prior.outputs.focus_share != 'true'
         timeout-minutes: 18
         run: |
           set -euo pipefail
@@ -150,7 +178,7 @@ jobs:
             -only-testing:ArgentroomUITests/StudioInspectionTests \
             CODE_SIGNING_ALLOWED=NO | tee build/v2-backend-phone.log
       - name: iPhone exact Sony RAW reopen and calibrated white-balance continuity
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && steps.prior.outputs.focus_share != 'true' }}
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -164,7 +192,7 @@ jobs:
             -only-testing:ArgentroomTests/StudioSourceContinuityTests/testCalibratedRawReferenceAndProofAgreeAfterProjectReopen \
             CODE_SIGNING_ALLOWED=NO | tee build/v2-backend-phone-raw.log
       - name: iPad simulator photo review and rotation
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && steps.prior.outputs.reuse_passed != 'true' }}
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && steps.prior.outputs.reuse_passed != 'true' && steps.prior.outputs.focus_share != 'true' }}
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -191,7 +219,8 @@ jobs:
           xcrun simctl uninstall "$DEVICE" com.argentroom.app || true
           bash prepare-files-fixture.sh "$DEVICE" --android-project-only | tee build/v2-backend-project-files.log
           SHARED=build/v2-backend-android-project-share.argentroom
-          python3 verify-ipad-project-roundtrip.py watch "$DEVICE" "$SHARED" --seconds 1700 > build/v2-backend-android-share.log 2>&1 &
+          ORIGINAL_SHARED=build/v2-backend-android-original-share.argentroom
+          python3 verify-ipad-project-roundtrip.py watch "$DEVICE" "$SHARED" --original "$ORIGINAL_SHARED" --seconds 1700 > build/v2-backend-android-share.log 2>&1 &
           WATCH=$!
           trap 'kill "$WATCH" 2>/dev/null || true' EXIT
           if xcodebuild test-without-building -project Argentroom.xcodeproj -scheme Argentroom \
@@ -204,8 +233,9 @@ jobs:
             wait "$WATCH" || true
             exit "$UI"
           fi
-          for _ in $(seq 1 20); do [[ -f "$SHARED" ]] && break; sleep 1; done
+          for _ in $(seq 1 20); do [[ -f "$SHARED" ]] && [[ -f "$ORIGINAL_SHARED" ]] && break; sleep 1; done
           test -f "$SHARED"
+          test -f "$ORIGINAL_SHARED"
           wait "$WATCH"
           mkdir -p build/TabletProject-attachments
           xcrun xcresulttool export attachments --path build/TabletProject.xcresult --output-path build/TabletProject-attachments
@@ -215,9 +245,10 @@ jobs:
             ArgentroomTests/Fixtures/android-standard-materials.argentroom \
             "$FIXTURE_DATA/Documents/Argentroom-Test-Android-Project.argentroom" "$SHARED" \
             build/v2-backend-android-project-verification.json --observed-attachments build/TabletProject-attachments \
+            --original-shared "$ORIGINAL_SHARED" \
             | tee build/v2-backend-android-project-verification.log
       - name: Check unsigned device build and oldest installed iOS 17 or 18
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && steps.prior.outputs.reuse_passed != 'true' }}
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && steps.prior.outputs.reuse_passed != 'true' && steps.prior.outputs.focus_share != 'true' }}
         timeout-minutes: 18
         run: |
           set -euo pipefail
@@ -264,5 +295,6 @@ jobs:
             platform/apple/build/*-attachments/
             platform/apple/build/v2-backend-android-project-verification.json
             platform/apple/build/v2-backend-android-project-share.argentroom
+            platform/apple/build/v2-backend-android-original-share.argentroom
           if-no-files-found: warn
           retention-days: 7

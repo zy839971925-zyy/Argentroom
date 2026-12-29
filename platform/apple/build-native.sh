@@ -8,7 +8,16 @@ OUT="$APPLE/build"
 mkdir -p "$OUT"
 command -v cmake
 command -v ninja
-for sdk in iphonesimulator iphoneos; do
+# Simulator-only engineering checks need neither an iphoneos static slice
+# nor a device package. The default remains the full two-slice build.
+sdks=(iphonesimulator iphoneos)
+if [[ "${1:-}" == "--simulator-only" && "$#" == 1 ]]; then
+  sdks=(iphonesimulator)
+elif [[ "$#" != 0 ]]; then
+  echo "usage: $0 [--simulator-only]" >&2; exit 2
+fi
+create=(-create-xcframework)
+for sdk in "${sdks[@]}"; do
   build="$OUT/native-$sdk"
   cmake -S "$ROOT/platform/common" -B "$build" -G Ninja \
     -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$(xcrun --sdk "$sdk" --show-sdk-path)" \
@@ -19,9 +28,7 @@ for sdk in iphonesimulator iphoneos; do
     "$build/libargentroom_portable.a" "$build/libar_libraw.a" \
     "$build/sfraw-libjpeg-turbo/install/lib/libjpeg.a"
   xcrun lipo -info "$build/libArgentroomNative.a"
+  create+=(-library "$build/libArgentroomNative.a" -headers "$ROOT/platform/common/include")
 done
 rm -rf "$OUT/ArgentroomNative.xcframework"
-xcodebuild -create-xcframework \
-  -library "$OUT/native-iphonesimulator/libArgentroomNative.a" -headers "$ROOT/platform/common/include" \
-  -library "$OUT/native-iphoneos/libArgentroomNative.a" -headers "$ROOT/platform/common/include" \
-  -output "$OUT/ArgentroomNative.xcframework"
+xcodebuild "${create[@]}" -output "$OUT/ArgentroomNative.xcframework"

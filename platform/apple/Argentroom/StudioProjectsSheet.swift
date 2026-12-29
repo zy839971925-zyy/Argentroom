@@ -13,6 +13,8 @@ struct StudioProjectsSheet:View {
     @State private var pendingOpen:(()->Void)?
     @State private var savedPulse=0
     @State private var originalPackage:OriginalCameraPackage?
+    @State private var preparingShare=false
+    private enum ShareIntent:Equatable {case original,derived}
     @State private var librarySection=0
     @State private var librarySectionTouched=false
     private let accent=Color(red:0.96,green:0.71,blue:0.39)
@@ -47,14 +49,28 @@ struct StudioProjectsSheet:View {
                         if let active=studio.activeProject {
                             if let foreign=active.foreignRecipe{
                                 Text(foreign.compatibility).font(.footnote).foregroundStyle(.secondary)
-                                Button("复制原 Android 工程",systemImage:"square.and.arrow.up"){
-                                    Task{originalPackage=await studio.originalAndroidPackage(active.id)}
-                                }.disabled(studio.projectBusy)
+                                // A List cell's automatic button style may promote both
+                                // actions to the row tap. Keep separate 44-point targets;
+                                // selecting a derivative must never launch the original.
+                                Button {
+                                    requestShare(active.id,intent:.original)
+                                } label:{
+                                    Label("复制原 Android 工程",systemImage:"square.and.arrow.up")
+                                        .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.borderless)
+                                    .disabled(studio.projectBusy || preparingShare || originalPackage != nil)
+                                    .accessibilityIdentifier("export-original-android-project")
                                 Text("原始 Android 配方和原片逐字节保留。这里复制的是导入时的工程，不包含之后在本机的调整。")
                                     .font(.caption2).foregroundStyle(.secondary)
-                                Button("传回 Android · 新显影版本",systemImage:"arrow.up.doc"){
-                                    Task{originalPackage=await studio.derivedAndroidPackage(active.id)}
-                                }.disabled(!studio.canPrepareDerivedAndroidProject)
+                                Button {
+                                    requestShare(active.id,intent:.derived)
+                                } label:{
+                                    Label("传回 Android · 新显影版本",systemImage:"arrow.up.doc")
+                                        .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.borderless)
+                                    .disabled(!studio.canPrepareDerivedAndroidProject || preparingShare || originalPackage != nil)
                                     .accessibilityIdentifier("export-derived-android-project")
                                 if !studio.projectBusy && !studio.canPrepareDerivedAndroidProject{
                                     Label("等待当前原片参考就绪后可回传。",systemImage:"hourglass")
@@ -135,8 +151,8 @@ struct StudioProjectsSheet:View {
                               .contextMenu{
                                   if project.foreignRecipe != nil{
                                       Button("复制原 Android 工程",systemImage:"square.and.arrow.up"){
-                                          Task{originalPackage=await studio.originalAndroidPackage(project.id)}
-                                      }
+                                          requestShare(project.id,intent:.original)
+                                      }.disabled(studio.projectBusy || preparingShare || originalPackage != nil)
                                   }
                               }
                               .swipeActions(edge:.trailing,allowsFullSwipe:false){
@@ -222,6 +238,20 @@ struct StudioProjectsSheet:View {
         if studio.hasUnsavedWork || (studio.activeProject.map{$0.pixelCeiling != pixelCeiling} ?? false){
             pendingOpen=action;confirmOpen=true
         }else{action()}
+    }
+    @MainActor private func requestShare(_ id:UUID,intent:ShareIntent){
+        // Reserve before spawning a Task, so two independent UI actions
+        // cannot race to publish a different package into the same sheet.
+        guard !preparingShare,originalPackage==nil,!studio.projectBusy else{return}
+        if intent == .derived && !studio.canPrepareDerivedAndroidProject{return}
+        preparingShare=true
+        Task{@MainActor in
+            defer{preparingShare=false}
+            switch intent{
+            case .original: originalPackage=await studio.originalAndroidPackage(id)
+            case .derived: originalPackage=await studio.derivedAndroidPackage(id)
+            }
+        }
     }
     private func save(update:Bool){
         Task{
