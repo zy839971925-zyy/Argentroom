@@ -179,7 +179,7 @@ internal fun PressIconButton(
  * original, hold Undo for the history). A tap runs [onClick]; once the press outlasts the
  * long-press timeout [onHoldStart] runs with a haptic tick, and [onHoldEnd] runs when that
  * same finger lifts. [holdLabel] names the hold for TalkBack's long-click action; a long
- * click with no finger down (TalkBack) runs start and end together.
+ * click with no finger down uses the explicit reversible action when supplied.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -191,6 +191,7 @@ internal fun HoldIconButton(
     holdLabel: String? = null,
     clickLabel: String? = null,
     enabled: Boolean = true,
+    onAccessibleHold: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     // combinedClickable, not raw pointer gestures, so the button keeps keyboard / D-pad
@@ -232,9 +233,11 @@ internal fun HoldIconButton(
                     if (pressed) {
                         held = true
                         onHoldStart()
+                    } else if (onAccessibleHold != null) {
+                        // AT has no physical release. Let the person choose when to return.
+                        onAccessibleHold()
                     } else {
-                        // An accessibility long-click has no finger to lift: run the whole
-                        // hold at once (history opens; a peek has nothing to show).
+                        // Momentary fallback for unbound previews / one-shot actions such as history.
                         onHoldStart()
                         onHoldEnd()
                     }

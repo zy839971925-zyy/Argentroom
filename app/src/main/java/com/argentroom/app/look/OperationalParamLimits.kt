@@ -59,6 +59,9 @@ internal object OperationalParamLimits {
     val FILM_EDGE_DATE_INSET = 0f..30f
 
     fun validate(state: ParamsState) {
+        require(state.printMidgrayReferenceModelVersion in 0..1) {
+            "print.midgrayReferenceModelVersion must be 0 or 1"
+        }
         val edge = state.filmEdge
         require(edge.format in FILM_EDGE_FORMATS && edge.gate in FILM_EDGE_GATES &&
             edge.mode in setOf("strip", "filed") && edge.holes in setOf("black", "white") &&
@@ -145,6 +148,10 @@ internal object OperationalParamLimits {
                 state.cameraToneWhites in CAMERA_TONE && state.cameraToneBlacks in CAMERA_TONE
         ) { "camera tone values must be in $CAMERA_TONE" }
         require(state.grainAmount in GRAIN_AMOUNT) { "grain.amount must be in $GRAIN_AMOUNT" }
+        require(state.enlargerLensBlur.isFinite()) { "enlarger.lensBlur must be finite" }
+        if (state.enlargerLensBlurModelVersion == 1) {
+            require(state.enlargerLensBlur in 0f..20f) { "active enlarger lens sigma must be in 0..20 µm" }
+        }
         require(state.halationHeadroomEv in HALATION_HEADROOM_EV) {
             "halation.headroomEv must be in $HALATION_HEADROOM_EV"
         }

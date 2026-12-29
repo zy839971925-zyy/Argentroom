@@ -16,11 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
+import com.argentroom.app.editor.ReferenceViewAccess
 import com.argentroom.app.editor.HoldIconButton
 import com.argentroom.app.settings.HelpSpot
 import com.argentroom.app.settings.LocalQuickHelp
@@ -38,6 +40,7 @@ internal class SpQuickActions(
     val onCompare: () -> Unit,
     val onPeekOriginal: (Boolean) -> Unit,
     val beforeIncludesArtisticBalance:Boolean=false,
+    val reference: ReferenceViewAccess? = null,
 )
 
 /** Compare always wins if space is tight. The complete menu is still available at every width. */
@@ -49,8 +52,9 @@ internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
     val size = SpDesign.hitSize
     val reduce = LocalSpReduceMotion.current
     val selected = actions.compareEnabled && actions.comparing
+    val referenceShowing = actions.reference?.showing == true
     val marker = animateColorAsState(
-        palette.accent.copy(alpha = if (selected) .18f else 0f),
+        palette.accent.copy(alpha = if (selected || referenceShowing) .18f else 0f),
         if (reduce) SpMotion.snap() else SpMotion.easeOut(180), label = "compareMarker",
     )
     LiquidToolbarRow(
@@ -93,14 +97,18 @@ internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
             }
         }
         val compare = spS(if(actions.beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_compare_label else R.string.sp_compare_original)
+        val returnLabel = actions.reference?.action(actions.beforeIncludesArtisticBalance, selected)
+        val sourceState = actions.reference?.description(actions.beforeIncludesArtisticBalance, selected)
         HoldIconButton(
-            onClick = actions.onCompare,
+            onClick = { if (referenceShowing) actions.reference?.clear() else actions.onCompare() },
             onHoldStart = { actions.onPeekOriginal(true) },
             onHoldEnd = { actions.onPeekOriginal(false) },
-            holdLabel = spS(if(actions.beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_hold_label else R.string.studio_hold_original),
+            onAccessibleHold = actions.reference?.let { it::toggle },
+            holdLabel = returnLabel ?: spS(if(actions.beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_hold_label else R.string.studio_hold_original),
             enabled = actions.compareEnabled,
             modifier = Modifier.size(size).helpSpot(help, HelpSpot.COMPARE).semantics {
-                contentDescription = compare
+                contentDescription = if (referenceShowing) returnLabel ?: compare else compare
+                if (sourceState != null) stateDescription = sourceState
                 toggleableState = ToggleableState(selected)
             },
         ) {
@@ -109,10 +117,10 @@ internal fun SpQuickActionStrip(actions: SpQuickActions, slots: Int) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    SpectraIcons.Compare, contentDescription = null, modifier = Modifier.size(22.dp),
+                    if (referenceShowing) SpectraIcons.Cancel else SpectraIcons.Compare, contentDescription = null, modifier = Modifier.size(22.dp),
                     tint = when {
                         !actions.compareEnabled -> palette.ink.copy(alpha = .38f)
-                        selected -> palette.accent
+                        selected || referenceShowing -> palette.accent
                         else -> palette.ink
                     },
                 )

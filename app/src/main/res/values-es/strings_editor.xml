@@ -326,9 +326,9 @@
     <string name="editor_sim_print_y_shift_tooltip">Desplazamiento del filtro Y respecto al neutro, en unidades Kodak CC</string>
     <string name="editor_sim_print_m_shift">Desplazamiento del filtro M de copia</string>
     <string name="editor_sim_print_m_shift_tooltip">Desplazamiento del filtro M respecto al neutro, en unidades Kodak CC</string>
-    <string name="editor_sim_gated_enlarger_blur">El desenfoque del objetivo de la ampliadora no se aplica a la etapa de ampliadora (el motor no lo usa).</string>
-    <string name="editor_sim_enlarger_lens_blur">Desenfoque del objetivo de la ampliadora</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma del filtro gaussiano para el desenfoque del objetivo de la ampliadora</string>
+    <string name="editor_sim_gated_enlarger_blur">Solo actúa en la ampliación óptica; el ajuste se conserva, pero no se aplica al escaneo directo o intermedio digital.</string>
+    <string name="editor_sim_enlarger_lens_blur">Desenfoque de ampliadora · µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma gaussiana referido al plano de la película (µm). Difunde la luz antes de revelar el papel.</string>
     <string name="editor_sim_print_diffusion">Filtro de difusión de copia</string>
     <string name="editor_sim_scan_lens_blur">Desenfoque del objetivo del escáner (px)</string>
     <string name="editor_sim_scan_lens_blur_tooltip">Sigma del filtro gaussiano en píxeles para el desenfoque del objetivo del escáner. Efecto espacial: solo se aplica cuando la halación está activada (la rama espacial).</string>

@@ -91,6 +91,8 @@ class DecodeTimings {
     var usedNativeIngress: Boolean = false
     /** True only when an accepted wide-gamut bitmap reached linear ProPhoto without the sRGB bridge. */
     var preservedWideGamut: Boolean = false
+    /** True only when the exact colour-managed software strip path finished. */
+    var usedProfiledSoftwareBands: Boolean = false
     /** True when an API 34+ Ultra HDR gainmap was reconstructed into scene-linear ProPhoto RGB. */
     var reconstructedHdrGainMap: Boolean = false
     var cameraBaseOnly: Boolean = false
@@ -116,7 +118,8 @@ class DecodeTimings {
         return "bitmapProfile=${bitmapProfileId ?: "unknown"} ingress=$route " +
             "gainMapAdvertised=$advertisedJpegGainMap gainMapRecovered=$recoveredJpegGainMap " +
             "codecMs=$bitmapDecodeMs ingressMs=$convertMs orientDeg=$orientationDegrees " +
-            "orientMirror=$orientationMirrored orientFused=$fusedOrientation geomMs=$separateGeometryMs"
+            "orientMirror=$orientationMirrored orientFused=$fusedOrientation geomMs=$separateGeometryMs " +
+            "profileSoftwareBands=$usedProfiledSoftwareBands"
     }
 }
 
@@ -294,11 +297,14 @@ internal fun beforeFrameBox(src: LinearImage, params: com.argentroom.engine.Spek
 }
 
 /**
- * Decode [uri] and bound the longest edge, then convert to scene-linear
- * ProPhoto-RGB. On API 30+, preserve supported opaque wide RGB8 bitmaps
- * using the decoded transfer curve and a Bradford-adapted matrix. The
- * software fallback always consumes framework sRGB Ints, never profile-
- * encoded bytes masquerading as sRGB.
+ * Decode [uri] and bound the longest edge, then convert to linear
+ * ProPhoto-RGB. For ordinary SDR photographs this is display-referred:
+ * undoing an ICC transfer function does not undo the camera's ISP.
+ * Preserve supported opaque wide RGB8 bitmaps using the *actual* decoded
+ * transfer curve and a Bradford-adapted matrix. API 30+ prefers the NDK
+ * reader; the verified API28+ bounded software strip reader is colour-managed too.
+ * Unqualified sources use the platform's sRGB Ints, never profile-coded
+ * bytes masquerading as sRGB.
  */
 fun decodeToLinearProPhoto(
     ctx: Context,
@@ -443,7 +449,7 @@ private fun tryBitmapToLinearWithOrientation(
 }
 
 /**
- * Convert a decoded [src] Bitmap to a scene-linear ProPhoto-RGB float
+ * Convert a decoded [src] Bitmap to a linear ProPhoto-RGB float
  * [LinearImage] as described in [decodeToLinearProPhoto]. Used by
  * both the photo-picker path and the lossy/JPEG-XL
  * DNG ImageDecoder fallback (display-referred). Does not recycle [src].
@@ -536,6 +542,9 @@ fun bitmapToLinearProPhoto(
     offHeap: Boolean = false,
     isCancelled: () -> Boolean = { false },
     timings: DecodeTimings? = null,
+    // Test oracle can force the previous per-pixel fallback on modern Android.
+    // Normal user decoding always permits the exact bounded strip reader.
+    preferProfiledSoftwareBands: Boolean = true,
 ): LinearImage {
     val convertStart = System.nanoTime()
     val w = src.width
@@ -560,7 +569,7 @@ fun bitmapToLinearProPhoto(
     val bandRows = (512 * 1024 / w).coerceIn(1, h)
     var getPixelsNs = 0L
     try {
-        val wide = Build.VERSION.SDK_INT >= 30 && !src.isRecycled &&
+        val wide = Build.VERSION.SDK_INT >= 28 && !src.isRecycled &&
             src.colorSpace != android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
         val direct = try {
             if (Build.VERSION.SDK_INT >= 30 && wide) {
@@ -600,7 +609,7 @@ fun bitmapToLinearProPhoto(
         // before the matrix, especially for a three-channel gain map.
         val wideMatrix = if (Build.VERSION.SDK_INT >= 34 && extractedGain != null && wide &&
             src.config == Bitmap.Config.ARGB_8888 && !src.hasAlpha()
-        ) BitmapInputProfile.table(src.colorSpace)?.let { terms ->
+        ) BitmapInputProfile.table(src.colorSpace, allowAdobeEquivalent = false)?.let { terms ->
             FloatArray(9) { i -> terms[((i % 3) * 256 + 255) * 3 + i / 3] }
         } else null
         val linearTerms = if (Build.VERSION.SDK_INT >= 34 && wideMatrix != null) {
@@ -613,9 +622,32 @@ fun bitmapToLinearProPhoto(
         // into clipped sRGB. getColor returns the actual bitmap profile rather
         // than the sRGB Ints from getPixels. Only use this slower route for
         // recognised opaque SDR RGB8; the fast native path remains preferred.
-        val softwareProfile = if (Build.VERSION.SDK_INT >= 30 && extractedGain == null &&
+        val approvedSoftwareProfile = if (Build.VERSION.SDK_INT >= 28 && extractedGain == null &&
             wide && src.config == Bitmap.Config.ARGB_8888 && !src.hasAlpha()
-        ) BitmapInputProfile.table(src.colorSpace) else null
+        ) BitmapInputProfile.table(
+            src.colorSpace, allowAdobeEquivalent = !(Build.VERSION.SDK_INT >= 34 && src.hasGainmap()),
+        ) else null
+        var profileReadNanos = 0L
+        if (Build.VERSION.SDK_INT >= 28 && preferProfiledSoftwareBands &&
+            approvedSoftwareProfile != null &&
+            !(Build.VERSION.SDK_INT >= 34 && src.hasGainmap()) &&
+            convertOpaqueWideSdrBands(src, f, approvedSoftwareProfile, isCancelled) {
+                profileReadNanos += it
+            }
+        ) {
+            timings?.let {
+                it.preservedWideGamut = true
+                it.usedProfiledSoftwareBands = true
+                it.getPixelsMs = profileReadNanos / 1_000_000L
+                it.convertMs = (System.nanoTime() - convertStart) / 1_000_000L
+            }
+            return image
+        }
+        // A failed strip can have written preceding rows. The scalar/legacy
+        // converter starts at zero and rewrites the entire destination.
+        // getColor arrived in API 29; earlier platform failure retains the
+        // original conservative sRGB readback instead of inventing codes.
+        val softwareProfile = approvedSoftwareProfile.takeIf { Build.VERSION.SDK_INT >= 29 }
         if (linearTerms != null || softwareProfile != null) timings?.preservedWideGamut = true
         val rowPix = IntArray(if (linearTerms == null && softwareProfile == null) w * bandRows else 0)
         // Converted band, written with one bulk put: the per-sample indexed put on a direct
@@ -645,7 +677,7 @@ fun bitmapToLinearProPhoto(
                         band[i++] = linearTerms[(channel * 256 + code) * 3 + channel]
                     }
                 }
-            } else if (Build.VERSION.SDK_INT >= 30 && softwareProfile != null) {
+            } else if (Build.VERSION.SDK_INT >= 29 && softwareProfile != null) {
                 var i = 0
                 for (row in y until y + rows) for (x in 0 until w) {
                     val color = src.getColor(x, row)
@@ -869,7 +901,10 @@ private fun decodeDownscaled(ctx: Context, uri: Uri, maxEdge: Int = MAX_EDGE_PX,
         inSampleSize = platformSampleSize(longest, targetEdge)
         inPreferredConfig = Bitmap.Config.ARGB_8888
     }
-    if (Build.VERSION.SDK_INT >= 30) BitmapInputProfile.request(bounds, opts)
+    // The narrow Adobe matrix recognition was validated for ordinary SDR.
+    // An advertised JPEG/R gain map keeps the existing base-gamut policy.
+    if (Build.VERSION.SDK_INT >= 26) BitmapInputProfile.request(bounds, opts,
+        allowAdobeEquivalent = !header.advertised)
     val decoded = (if(snapshot!=null) BitmapFactory.decodeByteArray(snapshot,0,snapshot.size,opts)
         else resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) })
         ?: error("Could not decode image")

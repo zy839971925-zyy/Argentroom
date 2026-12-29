@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -141,11 +142,6 @@ internal fun SpTickRuler(
     val pressure = thumbPressure(dragStart != null)
     Canvas(
         modifier
-            .controlLens(thumb = true, opacity = { if (enabled) 1f else .35f }) {
-                val lift = pressure.value
-                val h = minOf(size.height - 2.dp.toPx(), (26f + 6f * lift).dp.toPx())
-                lensBounds(center.x, size.height - h / 2 - 1.dp.toPx(), (22f + 9f * lift).dp.toPx(), h)
-            }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .pointerInput(enabled, lo, hi, anchor, unitsPerTick, resolution, spacingPx) {
                 if (!enabled) return@pointerInput
@@ -232,6 +228,17 @@ internal fun SpTickRuler(
         }
         // Edge fade: 0 -> 18% -> 82% -> 100%, as the iOS LinearGradient mask.
         drawRect(mask, blendMode = BlendMode.DstIn)
+        // This is a fixed index, not a travelling thumb. Keep the adjacent marks visible:
+        // a single ink stroke over the scale; drag and accessibility bounds remain full size.
+        val width = 2.dp.toPx()
+        val bottom = size.height - width / 2
+        val span = minOf(bottom, (26f + 2f * pressure.value.coerceIn(0f, 1f)).dp.toPx())
+        drawLine(
+            color = SpStyle.accent.copy(alpha = baseAlpha),
+            start = Offset(center, bottom - span + width),
+            end = Offset(center, bottom),
+            strokeWidth = width, cap = StrokeCap.Round,
+        )
     }
 }
 
@@ -257,6 +264,7 @@ internal fun SpRulerRow(
     controlId: String? = null,
     dragStep: Double? = null,
     continuous: Boolean = false,
+    primaryReadout: Boolean = false,
 ) {
     var helpOpen by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Double?>(null) }
@@ -265,7 +273,7 @@ internal fun SpRulerRow(
     val resolution = if (continuous) 0.0 else displayResolution
     val shown = preview ?: value
     val entryLabel = stringResource(R.string.sp_enter_value, title)
-    val resetLabel = if (continuous) stringResource(R.string.widget_value_pill_reset_default, title) else ""
+    val resetLabel = stringResource(R.string.widget_value_pill_reset_default, title)
     // One formatting pass for the sighted and spoken value, not one per animation frame.
     val display = remember(shown, fractionDigits) { formatFixed(shown, fractionDigits) }
     // Draw a short mark on changed settings. It opens out during a drag or
@@ -308,7 +316,7 @@ internal fun SpRulerRow(
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Text(
-                    display, style = SpDesign.numericValue, textAlign = TextAlign.End,
+                    display, style = if (primaryReadout) SpDesign.primaryExposureValue else SpDesign.numericValue, textAlign = TextAlign.End,
                     color = if (markTarget > 0f) SpStyle.accent else SpStyle.primary,
                 )
             }
@@ -329,7 +337,7 @@ internal fun SpRulerRow(
                     val steps = if (continuous) 0 else (((rHi - rLo) / tick).roundToInt() - 1).coerceIn(0, 1000)
                     progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), rLo.toFloat()..rHi.toFloat(), steps)
                     if (enabled) {
-                        if (continuous && shown != defaultValue) {
+                        if (shown != defaultValue) {
                             customActions = listOf(CustomAccessibilityAction(resetLabel) {
                                 preview = null
                                 onReset()

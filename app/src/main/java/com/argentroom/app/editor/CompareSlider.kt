@@ -69,6 +69,7 @@ fun CompareSlider(
     modifier: Modifier = Modifier,
     showOriginal: Boolean = false,
     beforeIncludesArtisticBalance:Boolean=false,
+    referencePinned: Boolean = false,
 ) {
     var split by remember { mutableFloatStateOf(0.5f) }
     val focus = remember(before) { ComparisonFocus() }
@@ -95,7 +96,8 @@ fun CompareSlider(
 
     val controls = if (showOriginal) {
         // Holding the toolbar Compare key must not destroy a carefully positioned divider.
-        Modifier.semantics { contentDescription = resources.getString(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_basis_desc else R.string.sp_state_original) }
+        // The canvas already labels a pinned reference and offers the inverse action.
+        if (referencePinned) Modifier else Modifier.semantics { contentDescription = resources.getString(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_basis_desc else R.string.sp_state_original) }
     } else {
         Modifier
             .semantics(mergeDescendants = true) {

@@ -532,6 +532,7 @@ object Presets {
             put("yFilterShift", s.printYFilterShift.toDouble())
             put("mFilterShift", s.printMFilterShift.toDouble())
             put("lensBlur", s.enlargerLensBlur.toDouble())
+            put("lensBlurModelVersion", s.enlargerLensBlurModelVersion)
             put("diffusion", diffJson(s.printDiffusionState))
             put("preflashExposure", s.preflashExposure.toDouble())
             put("preflashYFilterShift", s.preflashYFilterShift.toDouble())
@@ -562,6 +563,9 @@ object Presets {
         // Silverphase print-route options (absent in older documents => defaults).
         put("print", JSONObject().apply {
             put("extendedDynamicRange", s.extendedDynamicRange)
+            // Explicit even for legacy model 0: old recipes must stay old across
+            // save/reopen and preset blending, not be interpreted as fresh edits.
+            put("midgrayReferenceModelVersion", s.printMidgrayReferenceModelVersion)
         })
 
         put("grain", JSONObject().apply {
@@ -852,7 +856,9 @@ object Presets {
             s.printExposureCompensation = e.optBoolean("printExposureCompensation", s.printExposureCompensation)
             s.printYFilterShift = e.f("yFilterShift", s.printYFilterShift)
             s.printMFilterShift = e.f("mFilterShift", s.printMFilterShift)
-            s.enlargerLensBlur = e.f("lensBlur", s.enlargerLensBlur)
+            if (e.has("lensBlur")) s.restoreEnlargerLensBlur(
+                e.f("lensBlur", s.enlargerLensBlur), e.i("lensBlurModelVersion", 0),
+            )
             e.optJSONObject("diffusion")?.let { readDiff(it, s.printDiffusionState) }
             s.preflashExposure = e.f("preflashExposure", s.preflashExposure)
             s.preflashYFilterShift = e.f("preflashYFilterShift", s.preflashYFilterShift)
@@ -903,6 +909,13 @@ object Presets {
         s.digitalIntermediate = flag("output", "digitalIntermediate", s.digitalIntermediate)
         s.digitalIntermediateBlueCompensation = flag("output", "diBlue", s.digitalIntermediateBlueCompensation)
         s.extendedDynamicRange = flag("print", "extendedDynamicRange", s.extendedDynamicRange)
+        val printReference = o.optJSONObject("print")
+        s.printMidgrayReferenceModelVersion = when {
+            printReference?.has("midgrayReferenceModelVersion") == true ->
+                printReference.i("midgrayReferenceModelVersion", 0)
+            whole -> 0 // A complete historical recipe, never silently upgrade.
+            else -> s.printMidgrayReferenceModelVersion // Partial category reset.
+        }
         val hal = o.optJSONObject("halation")
         if (whole || hal?.has("antihalationMode") == true) {
             // An id this build does not know reads as "profile" (the film's own tag).

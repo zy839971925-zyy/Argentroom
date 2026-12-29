@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Combined Android studio and optical integration
+on:
+  push:
+    branches: ['product/android-v201-optical-studio-integration']
+permissions:
+  contents: read
+jobs:
+  vulkan:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/product/android-v201-optical-studio-integration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install actual Mesa Vulkan backend and validation layer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers vulkan-tools vulkan-validationlayers
+          ICD="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$ICD"
+          printf 'VK_ICD_FILENAMES=%s\nVK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation\n' "$ICD" >> "$GITHUB_ENV"
+          VK_ICD_FILENAMES="$ICD" vulkaninfo --summary | tee "$RUNNER_TEMP/combined-vulkan-info.log"
+          grep -qi 'llvmpipe' "$RUNNER_TEMP/combined-vulkan-info.log"
+          grep -q 'VK_LAYER_KHRONOS_validation' "$RUNNER_TEMP/combined-vulkan-info.log"
+      - name: Build exact production sources with Vulkan, not a substitute engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cat >"$RUNNER_TEMP/vulkan-cxx" <<'SH'
+          #!/bin/sh
+          exec g++ -DSPK_ENABLE_VULKAN=1 "$@" -lvulkan
+          SH
+          chmod +x "$RUNNER_TEMP/vulkan-cxx"
+          CXX="$RUNNER_TEMP/vulkan-cxx" python tools/research/build_jpeg_source_host_jni.py --out "$RUNNER_TEMP/combined-native" --jdk-include "$JAVA_HOME/include" --jobs 2
+          g++ -std=c++17 -O2 -Iengine/spektra-core/src/main/cpp engine/spektra-core/src/main/cpp/tests/test_combined_print_optics.cpp -L"$RUNNER_TEMP/combined-native" -lspektra -Wl,-rpath,"$RUNNER_TEMP/combined-native" -o "$RUNNER_TEMP/combined-proof"
+      - name: Actual combined spectral Vulkan stages and scanner fallthrough
+        run: |
+          set -euo pipefail
+          export SPK_NUM_THREADS=2
+          assets="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
+          "$RUNNER_TEMP/combined-proof" "$assets" "$RUNNER_TEMP/combined-native" gpu 2>&1 | tee "$RUNNER_TEMP/combined-vulkan.log"
+          ! grep -E 'Validation Error|VUID-[^[:space:]]+.*ERROR' "$RUNNER_TEMP/combined-vulkan.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: combined-vulkan-evidence
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/combined-vulkan-info.log
+            ${{ runner.temp }}/combined-vulkan.log
+
+  android:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/product/android-v201-optical-studio-integration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Android SDK and tools
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdkmanager --install "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        id: robolectric-cache
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify genuine locked Android15 instrumented runtime
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          module="org/robolectric/android-all-instrumented/$version"
+          dir="$HOME/.m2/repository/$module"; mkdir -p "$dir"; cd "$dir"
+          for spec in jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659; do
+            ext=${spec%%:*}; hash=${spec#*:}; file="android-all-instrumented-$version.$ext"
+            if [[ ! -f "$file" ]]; then
+              for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+                if curl -fsSL --retry 1 --max-time 240 -o "$file.pending" "$root/$module/$file" &&
+                   printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -; then
+                  mv "$file.pending" "$file"; break
+                fi
+              done
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Bind actual production C++ JNI once for host and Android integration
+        run: |
+          set -euo pipefail
+          python tools/research/build_jpeg_source_host_jni.py --out "$RUNNER_TEMP/combined-host" --jdk-include "$JAVA_HOME/include" --jobs 2
+          g++ -std=c++17 -O2 -Iengine/spektra-core/src/main/cpp engine/spektra-core/src/main/cpp/tests/test_combined_print_optics.cpp -L"$RUNNER_TEMP/combined-host" -lspektra -Wl,-rpath,"$RUNNER_TEMP/combined-host" -o "$RUNNER_TEMP/combined-proof"
+      - name: Actual mixed reference, PSF, scanner, bands, cache and old bytes
+        run: |
+          set -euo pipefail
+          export SPK_NUM_THREADS=2
+          d="$RUNNER_TEMP/combined-host"
+          assets="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
+          "$RUNNER_TEMP/combined-proof" "$assets" "$d" 2>&1 | tee "$RUNNER_TEMP/combined-cpu.log"
+          # Frozen hashes from 52533310439: independent common 0135753 engine.
+          # Reuse the exact old stimulus/parameters; no redundant old build.
+          cd "$d"
+          printf '%s  %s\n' e4785165f67ed295579a428ee8d21a997fec047a103353ad940737154d063ad5 fast-zero.f32 59f017ca3bda5986398e7321818e86f211f575dcae7a541b9ea5c367b84c1602 exact-zero.f32 ce82d7b51daef43e13151311ab6baac896433eece75f2bd965f1c6bbc67ce760 direct-zero.f32 | sha256sum -c - | tee "$RUNNER_TEMP/combined-legacy.log"
+      - name: Same public HDR plus SDR original and independent LCMS P3 derivative
+        run: |
+          set -euo pipefail
+          jpeg="$RUNNER_TEMP/combined-jpeg"
+          mkdir -p "$jpeg"
+          curl -fSL --retry 2 --max-time 120 'https://storage.googleapis.com/hdrplusdata/20171106_subset/results_20171023/0127_20161018_111029_303/final.jpg' -o "$jpeg/actual-original.jpg"
+          printf '%s  %s\n' 10d5c5e7b830546ef60c1166aa72870a265d5e7ef65baf96e92f246c530e273d "$jpeg/actual-original.jpg" | sha256sum -c -
+          python -m pip install --disable-pip-version-check --only-binary=:all: pillow==11.3.0 numpy==2.2.6
+          python - "$jpeg" <<'PYIMAGE'
+          from pathlib import Path
+          from PIL import Image, ImageCms
+          import io, sys
+          sys.path.insert(0, 'tools/quality')
+          from ingress_chart import rgb_profile
+          root=Path(sys.argv[1])
+          with Image.open(root/'actual-original.jpg') as im:
+              assert im.getexif().get(274,1)==1
+              original_profile=im.info['icc_profile']
+              base=im.convert('RGB')
+              base.thumbnail((640,640),Image.Resampling.LANCZOS)
+              p3=rgb_profile('Display P3')
+              converted=ImageCms.profileToProfile(base,ImageCms.ImageCmsProfile(io.BytesIO(original_profile)),ImageCms.ImageCmsProfile(io.BytesIO(p3)),renderingIntent=1,outputMode='RGB')
+              converted.save(root/'real-scene-p3.jpg',format='JPEG',quality=98,subsampling=0,icc_profile=p3)
+          PYIMAGE
+          (cd "$jpeg" && sha256sum *.jpg) | tee "$RUNNER_TEMP/combined-public-source-hashes.log"
+      - name: Cross-entry Android recipe and affected optical panels, real ARM64 debug assembly
+        run: |
+          set -euo pipefail
+          export ARGENTROOM_COMBINED_JPEG="$RUNNER_TEMP/combined-jpeg"
+          export ARGENTROOM_COMBINED_ENGINE="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
+          export ARGENTROOM_COMBINED_REQUIRED=1
+          export ARGENTROOM_ENLARGER_UI_PROOFS=1
+          export ARGENTROOM_PRINT_REFERENCE_UI_PROOFS=1
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/combined-host${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ./gradlew -Pspk.abis=arm64-v8a :app:assembleDebug :app:testDebugUnitTest \
+            --tests '*CombinedOpticalRecipeTest' --tests '*CombinedOpticalJpegInteropTest' \
+            --tests '*EnlargerOpticalUiTest' --tests '*PrintMidgrayReferenceUiTest' --stacktrace
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          unzip -l "$apk" | grep 'lib/arm64-v8a/libspektra.so'
+          ! unzip -l "$apk" | grep -E 'lib/(x86|x86_64|armeabi-v7a)/'
+          sha256sum "$apk" | tee "$RUNNER_TEMP/combined-debug-apk.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: combined-android-evidence
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/combined-cpu.log
+            ${{ runner.temp }}/combined-legacy.log
+            ${{ runner.temp }}/combined-public-source-hashes.log
+            ${{ runner.temp }}/combined-debug-apk.log
+            app/build/test-results/testDebugUnitTest/TEST-*CombinedOptical*.xml
+            app/build/test-results/testDebugUnitTest/TEST-*EnlargerOpticalUiTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*PrintMidgrayReferenceUiTest.xml
+            app/build/reports/enlarger-ui/*.png
+            app/build/reports/print-reference-ui/*.png

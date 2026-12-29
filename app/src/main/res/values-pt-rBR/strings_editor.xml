@@ -326,9 +326,9 @@
     <string name="editor_sim_print_y_shift_tooltip">Desvio do filtro Y em relação ao neutro, em unidades Kodak CC</string>
     <string name="editor_sim_print_m_shift">Desvio do filtro M da cópia</string>
     <string name="editor_sim_print_m_shift_tooltip">Desvio do filtro M em relação ao neutro, em unidades Kodak CC</string>
-    <string name="editor_sim_gated_enlarger_blur">O desfoque da lente do ampliador não se aplica à etapa do ampliador (o motor não o usa).</string>
-    <string name="editor_sim_enlarger_lens_blur">Desfoque da lente do ampliador</string>
-    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma do filtro gaussiano para o desfoque da lente do ampliador</string>
+    <string name="editor_sim_gated_enlarger_blur">Atua apenas na ampliação óptica; no escaneamento direto ou intermediário digital, o ajuste é mantido mas fica inativo.</string>
+    <string name="editor_sim_enlarger_lens_blur">Desfoque da ampliadora · µm</string>
+    <string name="editor_sim_enlarger_lens_blur_tooltip">Sigma gaussiano referido ao plano do filme (µm). Espalha a luz antes da revelação do papel.</string>
     <string name="editor_sim_print_diffusion">Filtro de difusão da cópia</string>
     <string name="editor_sim_scan_lens_blur">Desfoque da lente do scanner (px)</string>
     <string name="editor_sim_scan_lens_blur_tooltip">Sigma do filtro gaussiano em pixels para o desfoque da lente do scanner. Efeito espacial: só é aplicado quando a halação está ligada (o ramo espacial).</string>

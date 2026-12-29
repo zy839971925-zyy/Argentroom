@@ -66,16 +66,19 @@ import com.argentroom.app.ui.SpectraIcons
 internal val LocalLibraryDockClearance = staticCompositionLocalOf { 0.dp }
 /** Actual floating home dock footprint, measured inside the safe content area. */
 internal val LocalLibraryHomeDockHeight = staticCompositionLocalOf<Dp?> { null }
+/** The contextual dock can be taller at large system font sizes. Include its
+ * actual safe-area footprint rather than guess a fixed height over the photos. */
+internal val LocalLibrarySelectionDockHeight = staticCompositionLocalOf<Dp?> { null }
 
 @Composable
 internal fun libraryGridBottomPadding(): Dp =
-    LocalLibraryHomeDockHeight.current?.let { it + 12.dp }
+    (LocalLibrarySelectionDockHeight.current ?: LocalLibraryHomeDockHeight.current)?.let { it + 12.dp }
         ?: (96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
             LocalLibraryDockClearance.current)
 
 @Composable
 internal fun libraryActionClearance(): Dp =
-    LocalLibraryHomeDockHeight.current ?: (80.dp + LocalLibraryDockClearance.current)
+    LocalLibrarySelectionDockHeight.current ?: LocalLibraryHomeDockHeight.current ?: (80.dp + LocalLibraryDockClearance.current)
 
 /**
  * The photographer's three destinations are one capsule; the shutter shortcut is an

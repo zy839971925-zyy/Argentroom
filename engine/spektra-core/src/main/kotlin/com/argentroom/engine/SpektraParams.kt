@@ -199,7 +199,14 @@ data class EnlargerParams(
     val preflashExposure: Float = 0.0f,
     val preflashYFilterShift: Float = 0.0f,
     val preflashMFilterShift: Float = 0.0f,
-)
+    // Missing from historical JSON: old nonzero lensBlur values were inert.
+    // Explicit new/native settings use the physically effective µm model.
+    val lensBlurModelVersion: Int = 1,
+) {
+    val effectiveLensBlur: Float
+        get() = if (lensBlurModelVersion == 1 && lensBlur.isFinite())
+            lensBlur.coerceIn(0f, 20f) else 0f
+}
 
 data class ScannerParams(
     val lensBlur: Float = 0.0f,
@@ -362,6 +369,12 @@ data class PrintRenderingParams(
      * direct-scan / Digital Intermediate routes are unchanged. Default false.
      */
     val extendedDynamicRange: Boolean = false,
+    /**
+     * 0 keeps the historical paper-gamma midgray reference. 1 meters the
+     * developed negative with its own film gamma. The low-level engine default
+     * remains 0 for old native callers; a fresh Android editor explicitly uses 1.
+     */
+    val midgrayReferenceModelVersion: Int = 0,
 )
 
 data class IoParams(

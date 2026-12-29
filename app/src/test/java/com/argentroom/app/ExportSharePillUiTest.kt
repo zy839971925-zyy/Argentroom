@@ -12,6 +12,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,12 +77,19 @@ class ExportSharePillUiTest {
 
     @Test fun bothHalvesAreInertWhileExporting() {
         val calls = show(exporting = true)
-        compose.onNodeWithTag(EXPORT_PILL_EXPORT_TAG).performClick()
-        compose.onNodeWithTag(EXPORT_PILL_SHARE_TAG).performClick()
+        val save = compose.onNodeWithTag(EXPORT_PILL_EXPORT_TAG)
+        val share = compose.onNodeWithTag(EXPORT_PILL_SHARE_TAG)
+        save.assertIsNotEnabled().performTouchInput { click() }
+        share.assertIsNotEnabled().performTouchInput { click() }
         compose.waitForIdle()
         assertEquals(0, calls.exports)
         assertEquals(0, calls.shares)
         compose.onNode(hasContentDescription(str(R.string.editor_exporting))).assertIsDisplayed()
+        compose.runOnIdle { calls.exporting = false }
+        save.assertIsEnabled().performClick()
+        share.assertIsEnabled().performClick()
+        assertEquals(1, calls.exports)
+        assertEquals(1, calls.shares)
     }
 
     @Test fun labelledAndReachable() {

@@ -76,6 +76,14 @@ std::shared_ptr<const PrintScanLut> print_scan_lut(const Profile& film, const Pr
 void apply_print_scan_lut(const PrintScanLut& lut, const float* film_density, int npix,
                           float* xyz_out);
 
+// Same existing pointwise Fast maps, with the physical achromatic PSF
+// inserted between linear print exposure and paper development. Do not bake
+// spatial operations into the 3D tables, and do not blur logarithmic density.
+void apply_print_scan_lut_with_lens(const PrintScanLut& lut,
+                                    const float* film_density,
+                                    int width, int height, double sigma_px,
+                                    float* xyz_out);
+
 // Number of LUT builds / memo hits since process start (diagnostics, tests).
 uint64_t print_scan_lut_builds();
 uint64_t print_scan_lut_hits();

@@ -29,14 +29,14 @@ private fun SimpleDial(
     host: SpEditorHost,
     @StringRes title: Int, @StringRes help: Int, value: Float,
     lo: Double = -100.0, hi: Double = 100.0, reset: Double = 0.0,
-    step: Double = 1.0, digits: Int = 0, dragStep: Double? = null,
+    step: Double = 1.0, digits: Int = 0, dragStep: Double? = null, primaryReadout: Boolean = false,
     onValue: (Float) -> Unit,
 ) {
     SpRulerRow(
         spS(title), value.toDouble(), lo, hi, reset,
         onValue = { onValue(it.toFloat()) }, onReset = { onValue(reset.toFloat()) },
         onInteraction = host::interaction, fractionDigits = digits, step = step,
-        enabled = host.enabled, help = help, dragStep = dragStep,
+        enabled = host.enabled, help = help, dragStep = dragStep, primaryReadout = primaryReadout,
     )
 }
 
@@ -46,21 +46,22 @@ internal fun SpSimpleLight(
     proof: (@Composable (SpPhotoProof) -> LiveContact?)? = null,
 ) {
     val s = host.state
-    SpJpegInputChoice(host)
-    // No need to switch to Professional just to change a JPEG's film meter.
-    SpMeteringControls(host)
     val print = !host.scanFilm && !host.digitalIntermediate
     if (print) {
         // The linked print intentionally holds a neutral card near its old value.
         // For a visible brightness change, expose the real enlarger, not an RGB gain.
         val stops = -log2(s.printExposure.toDouble().coerceAtLeast(1e-6))
         SimpleDial(host, R.string.light_paper, R.string.sp_help_enlarger_exposure,
-            stops.toFloat(), -3.0, 3.0, step = .1, digits = 2) { s.printExposure = 2.0.pow(-it.toDouble()).toFloat() }
+            stops.toFloat(), -3.0, 3.0, step = .1, digits = 2, primaryReadout = true) { s.printExposure = 2.0.pow(-it.toDouble()).toFloat() }
         if (s.printExposureCompensation) SpHelp(spS(R.string.light_linked))
     }
     SimpleDial(host, if (print) R.string.light_film else R.string.sp_exposure_compensation_ev,
         if (print && s.printExposureCompensation) R.string.light_linked else R.string.sp_help_exposure_comp,
-        s.exposureCompensationEv, -4.0, 4.0, step = 1.0 / 3, digits = 2) { s.exposureCompensationEv = it }
+        s.exposureCompensationEv, -4.0, 4.0, step = 1.0 / 3, digits = 2, primaryReadout = !print) { s.exposureCompensationEv = it }
+    // Instrument first. Meter and a verified HDR choice stay directly operable; only
+    // the explanatory paragraph for an already-rendered source needs disclosure.
+    SpMeteringControls(host)
+    SpJpegInputChoice(host, compactRenderedNote = true)
     SpBracketPhoto(host, proof)
     SimpleDial(host, R.string.sp_highlights, R.string.sp_help_camera_tone, s.cameraToneHighlights, dragStep = SpRulerScale.CAMERA_TONE_DRAG_STEP) {
         s.cameraToneHighlights = it

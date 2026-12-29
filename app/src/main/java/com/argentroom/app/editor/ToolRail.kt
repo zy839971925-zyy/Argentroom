@@ -442,7 +442,9 @@ internal fun RailToolContent(s: ParamsState, tool: Category, onOpen: () -> Unit)
         Category.PREFLASH -> Instrument(InstrumentKind.FADER, stringResource(R.string.editor_preflash_exposure),
             s.preflashExposure, 0f..2f, { s.preflashExposure = it }, step = 0.005f, decimals = 3,
             default = d.preflashExposure)
-        Category.ENLARGER -> Instrument(InstrumentKind.KNOB, stringResource(R.string.editor_sim_enlarger_lens_blur),
+        Category.ENLARGER -> Instrument(InstrumentKind.KNOB,
+            stringResource(if (s.enlargerLensBlurLegacyDormant) R.string.editor_enlarger_lens_blur_legacy_label
+                else R.string.editor_sim_enlarger_lens_blur),
             s.enlargerLensBlur, 0f..20f, { s.enlargerLensBlur = it }, step = 0.05f, decimals = 2,
             default = d.enlargerLensBlur)
         Category.GLARE -> Row {

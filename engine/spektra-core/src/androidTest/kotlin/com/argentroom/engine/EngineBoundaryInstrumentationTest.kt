@@ -220,6 +220,7 @@ class EngineBoundaryInstrumentation : Instrumentation() {
             ),
             printRender = PrintRenderingParams(
                 densityCurveGamma = 1.23f,
+                midgrayReferenceModelVersion = 1,
                 glare = GlareParams(
                     active = false,
                     percent = 0.052f,
@@ -726,6 +727,7 @@ class EngineBoundaryInstrumentation : Instrumentation() {
         putBool("overscan_preserve_composition", filmEdge.preserveComposition)
         putBool("auto_exposure_locked",camera.autoExposureLocked)
         putF32("auto_exposure_lock_ev",camera.autoExposureLockEv)
+        putI32("print_midgray_reference_model", print.midgrayReferenceModelVersion)
     }
 
     /**

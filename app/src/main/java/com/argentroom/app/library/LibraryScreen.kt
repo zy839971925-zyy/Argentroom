@@ -626,49 +626,16 @@ internal fun LibrarySelectionBar(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LibraryActionPill(modifier) {
-        // The look comes from the photo open in the editor; without one there is nothing
-        // to paste, and the snackbar says so.
-        LibraryBarAction(SpectraIcons.Presets, R.string.library_paste_edit, pasteEnabled, onPaste)
-        LibraryBarAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true, onAddToAlbum)
-        // Each selected frame with its own edit, unlike Share, which sends the originals.
-        LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true, onExport)
-        LibraryBarAction(SpectraIcons.Share, R.string.library_share, true, onShare)
-        LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true, onDelete)
-        LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true, onSelectAll)
-    }
-}
-
-/** The floating pill shape every selection toolbar in the Library shares. */
-@Composable
-internal fun LibraryActionPill(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    if (LocalStudioChrome.current.glass) {
-        LiquidToolbarRow(
-            modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
-            alignment = Alignment.CenterVertically,
-        ) { content() }
-        return
-    }
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shadowElevation = 6.dp,
-        modifier = modifier,
-    ) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp)) { content() }
-    }
-}
-
-@Composable
-internal fun LibraryBarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, enabled: Boolean, onClick: () -> Unit) {
-    val body: @Composable () -> Unit = {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null)
-            Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-        }
-    }
-    if (LocalStudioChrome.current.glass) StudioButton(onClick = onClick, enabled = enabled, primary = false) { body() }
-    else TextButton(onClick = onClick, enabled = enabled) { body() }
+    // Export preserves each frame's edit, unlike Share (original bytes).
+    // Delete still invokes the existing confirmed action.
+    LibraryActionPill(listOf(
+        LibrarySelectionAction(SpectraIcons.Export, R.string.tool_export_action, true, onExport),
+        LibrarySelectionAction(SpectraIcons.Share, R.string.library_share, true, onShare),
+        LibrarySelectionAction(SpectraIcons.Check, R.string.library_select_all, true, onSelectAll),
+        LibrarySelectionAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true, onAddToAlbum),
+        LibrarySelectionAction(SpectraIcons.Presets, R.string.library_paste_edit, pasteEnabled, onPaste),
+        LibrarySelectionAction(SpectraIcons.Delete, R.string.library_delete, true, onDelete, destructive = true),
+    ), modifier)
 }
 
 /**

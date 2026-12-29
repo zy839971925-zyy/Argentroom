@@ -1170,12 +1170,18 @@ internal fun EditorScreen(
 
     // Fit may already be on the GPU while the registered render + original pair is
     // still pending. The tablet menu, keyboard and compact desk must agree here.
-    val comparison = viewerUi.comparison(
+    val baseComparison = viewerUi.comparison(
         hasFilm = preview != null,
         hasOriginal = beforePreview != null,
         reserved = toolUi.cropOpen || (activeCategory == Category.FRAME && !exportOptions.effectiveFrame(state.filmEdge.active).isNone),
         busy = exportInFlight || decoding,
     )
+    val referenceView = rememberReferenceViewAccess(sourceUri, beforePreview, baseComparison.enabled, baseComparison.split)
+    val comparison = baseComparison.copy(peek = baseComparison.peek || referenceView.showing)
+    val touchPeek: (Boolean) -> Unit = { down ->
+        if (down) referenceView.clear()
+        viewerVm.onAction(EditorViewerAction.SetOriginalPeek(down))
+    }
     // Use exactly the same durable checkpoint/recipe flush for the visible
     // arrow and the system Back from an explicitly opened camera original.
     fun leaveCurrentPhoto(){
@@ -1392,7 +1398,8 @@ internal fun EditorScreen(
             zoomRequests = viewerVm.zoomRequests,
             controlsBottomInset = panelInset,
             peekOriginal = comparison.peek,
-            onPhonePeek = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) },
+            onPhonePeek = touchPeek,
+            reference = referenceView,
             preview = preview,
             placeholder = openPlaceholder,
             before = beforePreview,
@@ -1747,13 +1754,13 @@ internal fun EditorScreen(
             openHistory()
         }
         val compareAction: () -> Unit = { viewerVm.onAction(EditorViewerAction.ToggleCompare) }
-        val peekAction: (Boolean) -> Unit = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) }
+        val peekAction = touchPeek
         com.argentroom.app.silverphase.SpPhoneEditorBody(
             stage = spStage.onDesk(workspace.simple),
             quickActions = if (sourceUri == null && !hasPhoto) null else SpQuickActions(
                 canUndo = canUndo, canRedo = canRedo, compareEnabled = comparison.enabled,
                 comparing = comparison.split, onUndo = ::doUndo, onRedo = ::doRedo,
-                onHistory = showHistory.takeIf { hasHistory }, onCompare = compareAction, onPeekOriginal = peekAction,
+                onHistory = showHistory.takeIf { hasHistory }, onCompare = compareAction, onPeekOriginal = peekAction, reference = referenceView,
                 beforeIncludesArtisticBalance=screen.beforePreviewState.value?.includesArtisticBalance==true,
             ),
             onStage = { st -> spMaterials = null; spToolsOpen = false; spToolName = null; spStageId = st.id },
@@ -1815,6 +1822,10 @@ internal fun EditorScreen(
                     com.argentroom.app.silverphase.SpMenuItem(spS(if(screen.beforePreviewState.value?.includesArtisticBalance==true)R.string.tool_viewer_adjusted_compare_label else R.string.sp_compare_original), comparison.enabled, checked = comparison.split) {
                         compareAction()
                     },
+                    com.argentroom.app.silverphase.SpMenuItem(
+                        ctx.getString(referenceView.actionRes(screen.beforePreviewState.value?.includesArtisticBalance == true, comparison.split)),
+                        comparison.enabled,
+                    ) { referenceView.toggle() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_histogram), hasPhoto && !ownCanvas, checked = viewerUi.histogram && !ownCanvas) {
                         viewerVm.onAction(EditorViewerAction.ToggleHistogram)
                     },
@@ -2010,7 +2021,7 @@ internal fun EditorScreen(
                 onUndo = { doUndo() },
                 onRedo = { doRedo() },
                 onShowHistory = { openHistory() },
-                onPeekOriginal = { viewerVm.onAction(EditorViewerAction.SetOriginalPeek(it)) },
+                onPeekOriginal = touchPeek, reference = referenceView,
                 fading = interacting,
                 onOpenSource = {
                     // Open the SAME photo picker the Source panel uses (no app exit).

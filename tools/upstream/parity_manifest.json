@@ -80,10 +80,17 @@
     {
       "id": "params-inert-controls",
       "area": "parameters",
-      "upstream": "GUI-selectable RGB→raw method Mallett2019; film-side glare quartet; enlarger lens blur",
+      "upstream": "GUI-selectable RGB→raw method Mallett2019; film-side glare quartet",
       "status": "missing",
-      "evidence": "Marshalled but inert on Android: `SPK_RGB2RAW_MALLETT2019` has no dispatch (memo-key change only), film `glare_*` has no film-side consumer, `enlarger_lens_blur` has no call site",
+      "evidence": "Marshalled but inert on Android: `SPK_RGB2RAW_MALLETT2019` has no dispatch (memo-key change only), film `glare_*` has no film-side consumer",
       "ticket": "https://github.com/thetechgeekko/Spektrafilm-android/issues/143"
+    },
+    {
+      "id": "enlarger-optical-psf",
+      "area": "parameters",
+      "upstream": "Real optical enlarger lens blur in linear paper exposure",
+      "status": "extension",
+      "evidence": "The pinned Python/Silverphase implementations had no consumer for the historical scalar. Equivalent negative-plane µm PSF with explicit legacy recipe activation, actual Fast/Exact, band/GPU and JNI probes. See [the pinned optical proof](https://github.com/zy839971925-zyy/Argentroom/tree/0d7120c30c2efadd1982753b35c97ea9e2632511/tools/research/enlarger_psf). No measured lens MTF or stock data claim."
     },
     {
       "id": "profiles-28",

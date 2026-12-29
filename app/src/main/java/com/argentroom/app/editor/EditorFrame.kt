@@ -12,6 +12,7 @@ package com.argentroom.app.editor
 import com.argentroom.app.*
 import com.argentroom.app.source.*
 import com.argentroom.app.ui.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.BoxScope
@@ -19,7 +20,22 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import com.argentroom.app.silverphase.LocalSpReduceMotion
+import com.argentroom.app.silverphase.SpMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,11 +72,12 @@ internal fun EditorFrame(
 ) {
     var dropHover by remember { mutableStateOf(false) }
     val currentOnDropImage by rememberUpdatedState(onDropImage)
+    val mayOpen by rememberUpdatedState(acceptDrop && !modalOverlayShown)
     val imageDropTarget = remember {
         object : DragAndDropTarget {
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 dropHover = false
-                return currentOnDropImage(event)
+                return mayOpen && currentOnDropImage(event)
             }
             override fun onEntered(event: DragAndDropEvent) { dropHover = true }
             override fun onExited(event: DragAndDropEvent) { dropHover = false }
@@ -77,13 +94,13 @@ internal fun EditorFrame(
             .onGloballyPositioned { editorRootOrigin = it.positionInWindow() }
             .background(MaterialTheme.colorScheme.surface)
             .dragAndDropTarget(
-                shouldStartDragAndDrop = { event -> acceptDrop && isDroppableImage(event.mimeTypes()) },
+                shouldStartDragAndDrop = { event -> mayOpen && isDroppableImage(event.mimeTypes()) },
                 target = imageDropTarget,
             )
             .drawWithContent {
                 drawContent()
-                if (dropHover) {
-                    val w = 4.dp.toPx()
+                if (dropHover && mayOpen) {
+                    val w = 2.dp.toPx()
                     drawRect(
                         dropHighlight,
                         topLeft = Offset(w / 2f, w / 2f),
@@ -119,6 +136,36 @@ internal fun EditorFrame(
                 body(wide, foldingFeature)
             }
         }
+        // A stale hover must not promise to replace the photo while another operation
+        // owns the editor. Never expose the background hint through a modal tool.
+        if (dropHover && !modalOverlayShown) {
+            DropIntentHint(acceptDrop,
+                Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 8.dp))
+        }
         overlays()
+    }
+}
+
+/** The drag has an event-bounded lifetime. It disappears immediately on exit/drop/cancel;
+ * only a real entry gets a brief fade-in. Never takes focus or handles pointer input. */
+@Composable
+private fun DropIntentHint(available: Boolean, modifier: Modifier = Modifier) {
+    val reduce = LocalSpReduceMotion.current
+    val visibility = remember { Animatable(if (reduce) 1f else .60f) }
+    LaunchedEffect(reduce) {
+        if (reduce) visibility.snapTo(1f)
+        else visibility.animateTo(1f, SpMotion.easeOut(110))
+    }
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.widthIn(max = 360.dp).graphicsLayer { alpha = if (reduce) 1f else visibility.value }
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(8.dp),
+        color = if (available) scheme.inverseSurface else scheme.surfaceContainerHighest,
+        contentColor = if (available) scheme.inverseOnSurface else scheme.onSurface,
+    ) {
+        Text(stringResource(if (available) R.string.photo_drop_ready else R.string.photo_drop_busy),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }

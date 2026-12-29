@@ -102,6 +102,7 @@ internal fun PreviewRegion(
     /** Single timer for the image itself; null keeps the tablet's native detector. */
     onPhonePeek: ((Boolean) -> Unit)? = null,
     beforeIncludesArtisticBalance:Boolean=false,
+    reference: ReferenceViewAccess? = null,
 ) {
     // A retained request must not hide the GPU fit proxy, strip or swipe until
     // the actual registered split can take over the photo.
@@ -111,9 +112,13 @@ internal fun PreviewRegion(
     val previewDesc = when {
         preview == null && placeholder != null -> stringResource(R.string.sp_state_preview)
         preview == null -> stringResource(R.string.editor_preview_desc_empty)
+        peeking && reference?.showing == true -> reference.description(beforeIncludesArtisticBalance, splitVisible)
         peeking -> stringResource(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_basis_desc else R.string.tool_viewer_original_desc)
         splitVisible -> stringResource(if(beforeIncludesArtisticBalance)R.string.tool_viewer_adjusted_canvas_desc else R.string.editor_preview_desc_compare)
         else -> stringResource(R.string.editor_preview_desc_film)
+    }
+    val referenceAction = reference?.takeIf { it.enabled && pair }?.let {
+        CustomAccessibilityAction(it.action(beforeIncludesArtisticBalance, splitVisible)) { it.toggle(); true }
     }
     val previewActions = if (preview != null && !splitVisible) {
         listOf(
@@ -274,7 +279,7 @@ internal fun PreviewRegion(
             // ~8% of its displayed size. The overlays below carry their own insets.
             .semantics {
                 contentDescription = previewDesc
-                customActions = previewActions
+                customActions = if (referenceAction == null) previewActions else previewActions + referenceAction
             }
             // On this outer box, an ancestor of both the GPU surface and the CPU image, so
             // the swipe sees the finger first without hiding either surface's own gestures.
@@ -369,7 +374,7 @@ internal fun PreviewRegion(
                 // Keep the slider mounted through a hold so the user's split position
                 // survives a momentary original peek. No new render or zoom hand-off.
                 bmp != null && splitVisible && before != null ->
-                    CompareSlider(before = before, after = bmp, showOriginal = peeking,beforeIncludesArtisticBalance=beforeIncludesArtisticBalance)
+                    CompareSlider(before = before, after = bmp, showOriginal = peeking,beforeIncludesArtisticBalance=beforeIncludesArtisticBalance,referencePinned = reference?.showing == true)
                 bmp != null -> ZoomableImage(
                     bitmap = bmp,
                     // Clipping warnings: the GPU surface steps aside while they show

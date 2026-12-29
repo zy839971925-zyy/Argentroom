@@ -8,6 +8,7 @@ import com.argentroom.app.render.BitmapInputProfile
 import com.argentroom.app.render.DecodeTimings
 import com.argentroom.app.render.bitmapToLinearProPhoto
 import com.argentroom.app.render.tryOpaqueWideBands
+import com.argentroom.app.render.convertOpaqueWideSdrBands
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -245,4 +246,42 @@ class BitmapInputProfileTest {
         source.setHasAlpha(true)
         assertFalse(tryOpaqueWideBands(source, 4, { false }) { _, _, _ -> error("alpha") })
     }
+    @Test fun softwareStripCancellationLeavesSourceAndProfileUntouched() {
+        val source = Bitmap.createBitmap(1025, 513, Bitmap.Config.ARGB_8888, false, p3)
+        try {
+            source.eraseColor(android.graphics.Color.GREEN)
+            source.setPixel(0, 0, android.graphics.Color.RED)
+            source.setPixel(source.width - 1, source.height - 1, android.graphics.Color.BLUE)
+            fun encoded() = ByteBuffer.allocate(source.byteCount).also {
+                source.copyPixelsToBuffer(it)
+            }.array()
+            val original = encoded()
+            val terms = requireNotNull(BitmapInputProfile.table(source.colorSpace))
+            val target = java.nio.FloatBuffer.allocate(source.width * source.height * 3)
+            var rowsRead = 0
+            assertThrows(CancellationException::class.java) {
+                convertOpaqueWideSdrBands(source, target, terms, { rowsRead == 1 }) { rowsRead++ }
+            }
+            assertEquals(1, rowsRead)
+            assertEquals(0, target.position())
+            assertArrayEquals(original, encoded())
+            assertEquals(p3, source.colorSpace)
+            assertTrue(convertOpaqueWideSdrBands(source, target, terms, { false }))
+            // A successfully retried strip sequence rewrites every value including
+            // the last short strip. Compare to the existing per-pixel reference.
+            bitmapToLinearProPhoto(source, preferProfiledSoftwareBands = false).use { image ->
+                image.acquireDataLease().use { lease ->
+                    val expected = lease.data.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+                    assertEquals(expected.remaining(), target.remaining())
+                    for(i in 0 until expected.remaining()) {
+                        assertEquals(expected.get(i).toRawBits(), target.get(i).toRawBits())
+                    }
+                }
+            }
+            assertArrayEquals(original, encoded())
+            source.setHasAlpha(true)
+            assertFalse(convertOpaqueWideSdrBands(source, target, terms, { false }))
+        } finally { source.recycle() }
+    }
+
 }
