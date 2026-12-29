@@ -20,6 +20,7 @@ internal data class CameraFinderBookmark(
     val filmEv:Float,
     val quick:Boolean,
     val filmicLc:Boolean,
+    val nativeOptic:NativeOpticBookmark?=null,
 ){
     fun controlsFor(actual:FinderSession?,physicalProven:Boolean):FinderControls? {
         if(session==null||session!=actual||(session.optic?.physicalId!=null&&!physicalProven))return null

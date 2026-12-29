@@ -16,7 +16,11 @@ import java.util.Properties
 internal class FreshPairStage(val destination: File,val kind: Kind,
     private val syncDirectory:(File)->Unit={ directory->
         FileChannel.open(directory.toPath(),StandardOpenOption.READ).use{it.force(true)}
-    }) {
+    },private val publishOwned:((File,File)->Unit)?=null) {
+    private fun publishName(source:File,target:File){
+        if(publishOwned!=null)publishOwned.invoke(source,target)
+        else Files.createLink(target.toPath(),source.toPath())
+    }
     enum class Kind(val extension:String){RAW("dng"),JPEG("jpg")}
     data class Proof(val timestamp:Long,val width:Int,val height:Int,val orientation:Int,
         val bytes:Long,val sha256:String){
@@ -52,7 +56,7 @@ internal class FreshPairStage(val destination: File,val kind: Kind,
             setProperty("sha256",proof.sha256)
         }
         sealTmp.outputStream().use{p.store(it,null);it.fd.sync()}
-        Files.createLink(seal.toPath(),sealTmp.toPath())
+        publishName(sealTmp,seal)
         syncDirectory(dir)
         sealTmp.delete()
         writerProof=proof
@@ -60,7 +64,7 @@ internal class FreshPairStage(val destination: File,val kind: Kind,
     fun publishWriter():File {
         val proof=checkNotNull(writerProof)
         check(seal.isFile&&part.isFile&&part.length()==proof.bytes)
-        Files.createLink(destination.toPath(),part.toPath()) // NEVER replace target
+        publishName(part,destination) // NEVER replace target
         syncDirectory(dir)
         // The target link is already durable. Cleanup failure must not
         // turn a genuinely completed source into a false capture failure.
@@ -81,7 +85,7 @@ internal class FreshPairStage(val destination: File,val kind: Kind,
             if(part.exists()&&!Files.isSameFile(existing.toPath(),part.toPath())&&!matches(part,proof))return null
         }else{
             if(!matches(part,proof))return null
-            Files.createLink(destination.toPath(),part.toPath())
+            publishName(part,destination)
         }
         syncDirectory(dir)
         runCatching{clearProven()}

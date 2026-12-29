@@ -43,6 +43,9 @@ private val SRGB_TO_PROPHOTO = floatArrayOf(
     0.0167029f, 0.1176946f, 0.8656026f,
 )
 
+/** Shared with the display-referred camera LUT; callers cannot modify the decoder matrix. */
+internal fun linearProPhotoFromSrgbMatrixCopy():FloatArray = SRGB_TO_PROPHOTO.copyOf()
+
 /** Cap the longest edge for interactive (preview/magnifier) renders so on-device memory stays bounded. */
 const val MAX_EDGE_PX = 2048
 

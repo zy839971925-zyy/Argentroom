@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_native_optics">原生物理镜头</string>
+    <string name="camera_native_optics_menu_note">Camera2 直连拍摄 · 预览版</string>
+    <string name="camera_native_optics_back">返回常规相机</string>
+    <string name="camera_native_optics_choose">选择真实物理镜头</string>
+    <string name="camera_native_optics_note">仅列出 Camera2 公开镜头候选。实际能力取决于设备；RAW 选择不会被偷偷替换成 JPEG 或其他镜头。</string>
+    <string name="camera_native_optics_limit">当前为原生焦段、常规传感器读出，暂不提供数字变焦。完整拍摄控件请返回常规相机。</string>
+    <string name="camera_native_optics_creative">胶片曝光与测光</string>
+    <string name="camera_native_optics_wait_owner">正在等待前一个相机连接安全关闭…</string>
+    <string name="camera_native_optics_no_tuple">该格式没有可用的取景 / 拍摄候选。可选择其他镜头，或主动切换 JPEG。</string>
+    <string name="camera_native_optics_connecting">正在连接所选镜头…</string>
+    <string name="camera_native_optics_confirmed">实时物理镜头已核实</string>
+    <string name="camera_native_optics_unconfirmed">取景就绪 · 尚未核实物理身份</string>
+    <string name="camera_native_optics_capturing">正在从所选镜头曝光…</string>
+    <string name="camera_native_optics_writing">正在配对传感器帧并保全原片…</string>
+    <string name="camera_native_optics_retry">重新连接当前镜头及格式</string>
+    <string name="camera_native_optics_failed">所选镜头连接或拍摄失败（%1$s）。没有自动补拍其他镜头或格式。</string>
+    <string name="camera_native_optics_preview_aspect">取景流与拍摄画幅不同；原片及显影仍保留实际完整画幅。</string>
+    <string name="camera_native_optics_jpeg_receipt">原生 Camera2 JPEG</string>
+    <string name="camera_native_optics_direct_confirmed">公开相机连接已核实</string>
+    <string name="camera_native_optics_reconnected">同镜头同格式已尝试重连，未自动补拍</string>
+    <string name="camera_native_optics_still_frame">同一相机连接的实际快门帧</string>
+    <string name="camera_native_optics_inventory">正在读取设备公开的镜头信息…</string>
+    <string name="camera_native_optics_actual_focal">实际焦距 %1$s mm</string>
+    <string name="camera_native_optics_try_raw">嘗試此鏡頭的原生 RAW</string>
+    <string name="camera_native_optics_failure_details">連線詳情</string>
+    <string name="camera_native_optics_error_connection">暫時無法連接此鏡頭。可以重連、選擇其他鏡頭，或返回一般相機。</string>
+    <string name="camera_native_optics_error_tuple">此鏡頭與拍攝格式無法同時啟動。請更換可用鏡頭或格式。</string>
+    <string name="camera_native_optics_error_frame">未收到一致的實際快門影格。沒有自動補拍其他照片。</string>
+    <string name="camera_native_optics_error_timeout">相機未在限時內完成曝光。沒有自動補拍其他照片。</string>
+    <string name="camera_native_optics_error_write">原片校驗或儲存未完成。已接收的內容仍保留在私有區域。</string>
+    <string name="camera_native_optics_error_queue">顯影工作未能啟動。請檢查原片檔案，或重新拍攝。</string>
+    <string name="camera_native_optics_failure_short">鏡頭拍攝未完成</string>
+    <string name="camera_native_optics_inventory_empty">裝置未回報可手動直連的公開後置鏡頭，請返回一般相機。</string>
+    <string name="camera_raw_fallback_print">本次未收到 RAW，已使用同次快門的 JPEG。可重連此鏡頭，再嘗試 RAW。</string>
+    <string name="camera_native_optics_original_finder">原始取景 · 即時底片預覽僅在一般相機中可用</string>
+</resources>

@@ -337,7 +337,9 @@ internal object SpCameraIntake {
                 Diag.w("camera queue failed: ${failure.javaClass.simpleName}")
             } finally {
                 Diag.i("camera shot=$token trace=${recipe.shotSettings?.shutterEvidence?.trace} intake=$input failure=$terminalFailure")
-                mutable.update { it.finish(token, id,terminalFailure) }
+                val missingRequestedPair=input==Input.JPEG&&raw&&useRawDevelop&&
+                    recipe.shotSettings?.shutterEvidence?.requestedRaw==true
+                mutable.update { it.finish(token,id,terminalFailure,rawUnavailable=missingRequestedPair) }
             }
         }
 

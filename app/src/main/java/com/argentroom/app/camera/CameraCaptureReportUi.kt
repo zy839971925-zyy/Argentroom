@@ -43,7 +43,8 @@ internal fun CapturePlanRoute.label():Int=when(this){
     CapturePlanRoute.ZOOM_JPEG->R.string.capture_evidence_zoom_jpeg
     CapturePlanRoute.UNITY->R.string.capture_evidence_unity
     CapturePlanRoute.MAX_NATIVE->R.string.capture_evidence_max_route
-    CapturePlanRoute.NATIVE_RAW->R.string.capture_evidence_native_route
+    CapturePlanRoute.NATIVE_RAW,CapturePlanRoute.NATIVE_OPTIC_RAW->R.string.capture_evidence_native_route
+    CapturePlanRoute.NATIVE_JPEG->R.string.camera_native_optics_jpeg_receipt
     CapturePlanRoute.FRESH_CAMERA_X->R.string.capture_evidence_fresh_raw_route
     CapturePlanRoute.NIGHT_BURST_RAW->R.string.capture_evidence_night_burst_route
     CapturePlanRoute.NIGHT_RAW_FRAME->R.string.capture_evidence_night_frame_route
@@ -142,7 +143,8 @@ private fun CaptureSummary(report: CameraCaptureReport, cameraSurface: Boolean) 
     val encoded = report.encoded?.let { stringResource(R.string.capture_summary_file, it.text()) }
     val warning = if (report.input == CaptureActualInput.JPEG && report.choice?.requestedRaw == true)
         stringResource(R.string.capture_summary_jpeg_result) else null
-    val message = listOfNotNull("Argentroom", aria, crop, photo, encoded, warning).joinToString("\n")
+    val trace=report.choice?.trace?.let{stringResource(R.string.camera_optic_ticket)+": "+it}
+    val message = listOfNotNull("Argentroom", aria, crop, photo, encoded, warning,trace).joinToString("\n")
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var copied by androidx.compose.runtime.remember(message) { androidx.compose.runtime.mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)
@@ -186,6 +188,13 @@ internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface
                 else->stringResource(R.string.capture_evidence_unknown)})
         add(stringResource(R.string.capture_evidence_native_focal),"${native.focalMm.decimal()} mm")
         native.sensorExposure?.let { add(stringResource(R.string.capture_evidence_native_ev),"${formatEv(it.ev.toFloat())} EV") }
+    }
+    report.nativeJpegCapture?.let{native->
+        add(stringResource(R.string.capture_evidence_native_camera),
+            listOfNotNull(native.cameraId,native.physicalId).joinToString(" / "))
+        add(stringResource(R.string.capture_evidence_native_mode),stringResource(R.string.camera_native_optics_jpeg_receipt))
+        native.focalMm?.let{add(stringResource(R.string.capture_evidence_native_focal),"${it.decimal()} mm")}
+        add(stringResource(R.string.camera_native_optics_still_frame),native.frame.toString())
     }
     report.fallback.label()?.let{
         add(stringResource(R.string.capture_evidence_fallback),stringResource(it))

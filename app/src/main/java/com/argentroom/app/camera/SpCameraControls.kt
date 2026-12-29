@@ -249,9 +249,13 @@ internal fun CompositionMenu(
     onLens: (CameraHardwareLens?) -> Unit = {},
     onArchive: (() -> Unit)? = null,
     frontJpegOnly: Boolean = false,
+    liveLook:Boolean=false,
+    onLiveLook:(()->Unit)?=null,
+    unknownSdrAssumed:Boolean=false,
+    onAssumeUnknownSdr:(()->Unit)?=null,
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
-    val aids = grid != GridMode.OFF || level || monitor
+    val aids = grid != GridMode.OFF || level || monitor || liveLook
     StudioMenuAnchor {
         if (raw == null) {
             SpCamButton(
@@ -294,6 +298,28 @@ internal fun CompositionMenu(
                     modifier = Modifier.semantics { selected = quick },
                     onClick = { open = false; if (enabled && (!quick || raw == null)) onQuick() },
                 )
+            }
+            if (onLiveLook != null) {
+                DropdownMenuItem(
+                    text={Text(stringResource(R.string.camera_live_look_toggle),style=SpDesign.parameter,color=glassPalette().ink)},
+                    leadingIcon={CheckSlot(liveLook)},
+                    modifier=Modifier.semantics{selected=liveLook},
+                    onClick={open=false;if(enabled)onLiveLook()},
+                )
+                Text(stringResource(R.string.camera_live_look_note),style=SpDesign.help,
+                    color=glassPalette().ink.copy(alpha=.74f),
+                    modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp).widthIn(max=248.dp))
+            }
+            if (onAssumeUnknownSdr != null) {
+                DropdownMenuItem(
+                    text={Text(stringResource(R.string.camera_live_look_assume_unknown),style=SpDesign.parameter,color=glassPalette().ink)},
+                    leadingIcon={CheckSlot(unknownSdrAssumed)},
+                    modifier=Modifier.semantics{selected=unknownSdrAssumed},
+                    onClick={open=false;if(enabled)onAssumeUnknownSdr()},
+                )
+                Text(stringResource(R.string.camera_live_look_assume_unknown_note),style=SpDesign.help,
+                    color=glassPalette().ink.copy(alpha=.74f),
+                    modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp).widthIn(max=248.dp))
             }
             if (onMonitor != null) {
                 DropdownMenuItem(
@@ -849,6 +875,7 @@ internal fun CameraLensDial(
     current: CameraHardwareLens?,
     enabled: Boolean,
     finder:FinderOpticLabel?=null,
+    openNative: (() -> Unit)?=null,
     select: (CameraHardwareLens?) -> Unit,
 ) {
     var open by remember(enabled, current) { mutableStateOf(false) }
@@ -874,6 +901,13 @@ internal fun CameraLensDial(
                 open = false
                 if (enabled) select(choice)
             }
+            if(openNative!=null) DropdownMenuItem(
+                text={Column{
+                    Text(stringResource(R.string.camera_native_optics),style=SpDesign.parameter,color=glassPalette().ink)
+                    Text(stringResource(R.string.camera_native_optics_menu_note),style=SpDesign.help,color=glassPalette().ink.copy(alpha=.78f))
+                }},
+                onClick={open=false;if(enabled)openNative()},
+            )
         }
     }
 }

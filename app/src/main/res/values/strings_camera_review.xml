@@ -144,4 +144,15 @@
     <string name="camera_restore_cancelled">Restore cancelled</string>
     <string name="camera_restore_index_failed">Could not verify previous project receipts</string>
     <string name="camera_restore_storage_stopped">Stopped after a private-storage error</string>
+    <string name="camera_live_look_toggle">Live film look (approximate)</string>
+    <string name="camera_live_look_note">Standard SDR / sRGB display by default. Unknown SDR has a separate experimental assumption. Wide or unreadable tags keep the original finder. Finder only; shutter never waits.</string>
+    <string name="camera_live_look_active">Approx. film look</string>
+    <string name="camera_live_look_preparing">Preparing look · original</string>
+    <string name="camera_live_look_original">Original finder · look unavailable</string>
+    <string name="camera_live_look_accessibility">SDR viewfinder · approximate film look, final development separate</string>
+    <string name="camera_live_look_off">Original · look off</string>
+    <string name="camera_live_look_assume_unknown">Assume sRGB for unknown SDR (experiment)</string>
+    <string name="camera_live_look_assume_unknown_note">Camera reports SDR with an unknown gamut. Assume sRGB for the finder; colors may differ. RAW and print stay unchanged. Consent ends on a new preview surface or turning the look off.</string>
+    <string name="camera_live_look_assumed_active">Approx. film look · assumed sRGB</string>
+    <string name="camera_live_look_assumed_accessibility">SDR viewfinder · approximate film look, sRGB assumed</string>
 </resources>

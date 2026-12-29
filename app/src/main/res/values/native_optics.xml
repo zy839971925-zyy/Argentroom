@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_native_optics">Native physical optics</string>
+    <string name="camera_native_optics_menu_note">Camera2 direct capture · preview</string>
+    <string name="camera_native_optics_back">Return to regular camera</string>
+    <string name="camera_native_optics_choose">Choose a physical lens</string>
+    <string name="camera_native_optics_note">Public Camera2 modules only. The listed capabilities are candidates; no JPEG or different lens will replace your RAW choice.</string>
+    <string name="camera_native_optics_limit">Native focal length · regular sensor readout · no digital zoom yet. Return to the regular camera for its complete controls.</string>
+    <string name="camera_native_optics_creative">Film exposure and metering</string>
+    <string name="camera_native_optics_wait_owner">Waiting for the previous camera to close…</string>
+    <string name="camera_native_optics_no_tuple">No supported preview / still candidate for this format. Choose another lens, or explicitly select JPEG.</string>
+    <string name="camera_native_optics_connecting">Connecting to the selected lens…</string>
+    <string name="camera_native_optics_confirmed">Physical preview confirmed</string>
+    <string name="camera_native_optics_unconfirmed">Preview ready · physical identity not yet verified</string>
+    <string name="camera_native_optics_capturing">Capturing from the selected lens…</string>
+    <string name="camera_native_optics_writing">Pairing sensor frame and saving original…</string>
+    <string name="camera_native_optics_retry">Reconnect this lens and format</string>
+    <string name="camera_native_optics_failed">Selected camera connection or capture failed (%1$s). No substitute shot was taken.</string>
+    <string name="camera_native_optics_preview_aspect">Preview and still aspect ratios differ; the saved sensor frame remains whole.</string>
+    <string name="camera_native_optics_jpeg_receipt">Native Camera2 JPEG</string>
+    <string name="camera_native_optics_direct_confirmed">Public camera ID confirmed</string>
+    <string name="camera_native_optics_reconnected">Same connection reopened; no replacement exposure</string>
+    <string name="camera_native_optics_still_frame">Same-session still frame</string>
+    <string name="camera_native_optics_inventory">Reading public camera inventory…</string>
+    <string name="camera_native_optics_actual_focal">Actual focal length %1$s mm</string>
+    <string name="camera_native_optics_try_raw">Try native RAW on this lens</string>
+    <string name="camera_native_optics_failure_details">Connection details</string>
+    <string name="camera_native_optics_error_connection">Cannot connect to this lens. Retry, choose another lens, or return to the regular camera.</string>
+    <string name="camera_native_optics_error_tuple">This lens and format cannot open together. Choose another readout route or format.</string>
+    <string name="camera_native_optics_error_frame">The camera did not deliver a matching original frame. No substitute exposure was taken.</string>
+    <string name="camera_native_optics_error_timeout">The camera did not finish this exposure. No substitute exposure was taken.</string>
+    <string name="camera_native_optics_error_write">The original could not be verified or saved. Any received bytes remain private.</string>
+    <string name="camera_native_optics_error_queue">Developing could not start. Check the original archive or try another shot.</string>
+    <string name="camera_native_optics_failure_short">Lens capture did not complete</string>
+    <string name="camera_native_optics_inventory_empty">No manually accessible public rear module was reported. Return to the regular camera.</string>
+    <string name="camera_raw_fallback_print">RAW did not arrive. This shot used its JPEG companion. Reopen the same lens to try RAW again.</string>
+    <string name="camera_native_optics_original_finder">Original finder · live film look only in regular camera</string>
+</resources>

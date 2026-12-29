@@ -61,6 +61,9 @@ internal object MaxRawCapture {
         // The runtime must own a fresh private directory, an aggregate storage
         // budget and the CameraX CLOSED fence before requesting this.
         val night:NightBurstJournal?=null,
+        // Non-burst production requests own an exclusively claimed capture
+        // stem. Independent burst/group publishing has its separate protocol.
+        val publishOwned:((File,File)->Unit)?=null,
     )
     data class Outcome(val saved: File?, val reason: String?, val size: RawSize,
         val receipt: NativeRawReceipt? = null,
@@ -691,7 +694,8 @@ internal object MaxRawCapture {
         }
 
         private fun writeDng(i: Image, calibration: C, r: R, destination:File): Pair<File,String> {
-            val staging = MaxRawStaging(destination, ::syncMaximumRawDirectory)
+            val staging = MaxRawStaging(destination, ::syncMaximumRawDirectory,
+                spec.publishOwned.takeIf{night==null})
             staging.begin()
             val tmp = staging.part
             val digest = MessageDigest.getInstance("SHA-256")

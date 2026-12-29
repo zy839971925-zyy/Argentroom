@@ -1,0 +1,162 @@
+name: Combined native optics and voluntary finder proof
+on:
+  push:
+    branches: ['product/android-v201-camera-live-integration']
+permissions:
+  contents: read
+concurrency:
+  group: combined-camera-live-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  compile-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Restore checksum-pinned Android15 Robolectric runtime
+        id: robolectric-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify the test runtime and prefetch only when absent
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          base=android-all-instrumented-$version
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          module="org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dir"; cd "$dir"
+          # SHA-512 values from the official Maven Central artifacts. Re-check
+          # even on cache hit; retry transient HTTP responses with finite backoff.
+          for spec in             jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c             pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659
+          do
+            ext=${spec%%:*}; hash=${spec#*:}; file="$base.$ext"
+            if [[ ! -f "$file" ]]; then
+              for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2
+              do
+                rm -f "$file.pending"
+                if curl --fail --location --silent --show-error --connect-timeout 20 --retry 1 --retry-delay 5 --retry-max-time 45 --max-time 240 --output "$file.pending" "$root/$module/$file" &&
+                  printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -
+                then
+                  mv "$file.pending" "$file"; break
+                fi
+              done
+              [[ -f "$file" ]]
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+
+      - name: Retain only verified Android15 test runtime
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Resolve strictly CameraX 1.7.0 and assemble one disposable dual-ABI debug APK
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:dependencies --configuration debugRuntimeClasspath > resolved-camera-runtime.txt
+          python3 - <<'PYRESOLVE'
+          import re
+          names={'camera-core','camera-camera2','camera-camera2-pipe','camera-common','camera-lifecycle','camera-view','camera-video','featurecombinationquery'}
+          seen=set()
+          for line in open('resolved-camera-runtime.txt'):
+              match=re.search(r'androidx\.camera(?:\.featurecombinationquery)?:([^:\s]+):(?:\{strictly ([^}]+)\}|([^\s]+))(?: -> ([^\s]+))?',line)
+              if not match or match[1] not in names:continue
+              actual=(match[4] or match[2] or match[3]).strip('[]')
+              assert actual=='1.7.0' and 'FAILED' not in line,line
+              seen.add(match[1])
+          assert seen==names,seen
+          print('ACTUAL_CAMERAX_RUNTIME',sorted(seen))
+          PYRESOLVE
+          ./gradlew -Pspk.abis=arm64-v8a,x86_64 :app:assembleDebug :app:testDebugUnitTest \
+            --tests '*CameraLiveLookUnknownConsentTest' --tests '*NativeOpticUiTest' --stacktrace
+          mkdir -p apk
+          cp app/build/outputs/apk/debug/app-debug.apk apk/
+          cp resolved-camera-runtime.txt apk/
+          (cd apk && sha256sum app-debug.apk > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apk/app-debug.apk | grep -E 'package:|native-code:'
+          unzip -l apk/app-debug.apk | grep 'lib/arm64-v8a/libspektra.so'
+          unzip -l apk/app-debug.apk | grep 'lib/x86_64/libspektra.so'
+          ! unzip -l apk/app-debug.apk | grep -E 'lib/(x86|armeabi-v7a)/'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: disposable-combined-debug-${{ github.sha }}
+          path: apk/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: combined-camera-contract-${{ github.sha }}
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+  actual-avd:
+    needs: compile-debug
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: disposable-combined-debug-${{ github.sha }}
+          path: apk/
+          digest-mismatch: error
+      - name: Verify exact compiled test APK and prepare separate runner
+        run: |
+          set -euo pipefail
+          (cd apk && sha256sum -c SHA256SUMS)
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          adb start-server
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-before.txt
+      - name: Actual look & native transition, genuine RAW/JPEG and per-surface permission revocation
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 3072 -camera-back emulated -camera-front emulated
+          script: bash tools/research/run_camera_combined_optic_avd.sh
+      - name: Record hosted runner memory evidence
+        if: always()
+        run: |
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-after.txt
+          sudo dmesg | grep -Ei 'out of memory|oom-kill|killed process' > avd-evidence/host-kernel-oom.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: actual-combined-camera-live-${{ github.sha }}
+          path: |
+            avd-evidence/
+            !avd-evidence/*.dng
+            !avd-evidence/*.jpg
+          if-no-files-found: warn
+          retention-days: 14

@@ -9,7 +9,8 @@
  * (silverphase/SpDesign.kt: #181818 canvas, #FF9F0A accent, ChromeSurface glass) are reused so
  * the camera reads as part of the same app.
  *
- * The finder remains a live unfiltered preview. An optional separate analysis
+ * The finder defaults to a live unfiltered preview. An explicitly enabled SDR
+ * display-only approximate look is optional. A separate analysis
  * inset shows display luma and edge cues, or an approximate engine proof per
  * film selection. Only the saved source goes through full development.
  *
@@ -60,6 +61,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -69,6 +72,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -88,9 +93,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -159,6 +169,7 @@ internal fun SpCameraScreen(
     // disposable preview; the actual destination will own it at RESUMED.
     val entryBookmark=remember{finderResume}
     var initialResume by remember{mutableStateOf(entryBookmark)}
+    var nativeOptic by remember{mutableStateOf(entryBookmark?.nativeOptic)}
     val entryLifecycle=LocalLifecycleOwner.current
     LaunchedEffect(entryLifecycle,entryBookmark){
         if(entryBookmark!=null){
@@ -225,10 +236,16 @@ internal fun SpCameraScreen(
                     },
                 )
             }
+            nativeOptic != null && android.os.Build.VERSION.SDK_INT >= 28 -> NativeOpticContent(
+                prefs=prefs, entry=requireNotNull(nativeOptic), previousOriginal=previousOriginal,
+                onReturn={nativeOptic=null;initialResume=null},onOpenInEditor=onOpenInEditor,
+                onResumeConsumed={initialResume=null},
+            )
             else -> SpCameraContent(
                 prefs = prefs, onClose = onClose, onOpenInEditor = onOpenInEditor,
                 previousOriginal = previousOriginal, initialFinderResume=initialResume,
                 onFinderResumeConsumed={initialResume=null},
+                onNativeOptic={nativeOptic=it},
             )
         }
         if (!granted || !hasHardware) {
@@ -255,6 +272,7 @@ private fun SpCameraContent(
     previousOriginal: Uri?,
     initialFinderResume:CameraFinderBookmark?,
     onFinderResumeConsumed:()->Unit,
+    onNativeOptic:(NativeOpticBookmark)->Unit,
 ) {
     val finderResume=remember{initialFinderResume}
     LaunchedEffect(Unit){onFinderResumeConsumed()}
@@ -273,6 +291,7 @@ private fun SpCameraContent(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false; MaxRawRuntime.cancel() }
     val reduceMotion = LocalSpReduceMotion.current
     val maxBusy by MaxRawRuntime.busy.collectAsStateWithLifecycle()
+    val nativeOwned by NativeOpticOwnership.nativeHeld.collectAsStateWithLifecycle()
     val normalActive by MaxRawRuntime.normalActive.collectAsStateWithLifecycle()
     val nightActive by MaxRawRuntime.nightActive.collectAsStateWithLifecycle()
     val nightFusing by MaxRawRuntime.nightFusing.collectAsStateWithLifecycle()
@@ -338,6 +357,13 @@ private fun SpCameraContent(
             setBackgroundColor(SpStyle.canvas.toArgb())
         }
     }
+    var liveLookWanted by remember { mutableStateOf(false) }
+    // Consent is local to the current observed surface, never a saved
+    // preference or permission for the next lens / camera session.
+    var unknownSdrGrant by remember { mutableStateOf<Long?>(null) }
+    fun toggleLiveLook(){liveLookWanted=!liveLookWanted;if(!liveLookWanted)unknownSdrGrant=null}
+    var lookSurface by remember { mutableStateOf<CameraLookSurface?>(null) }
+    var lookSurfaceSerial by remember { mutableLongStateOf(0L) }
     var retry by remember { mutableIntStateOf(0) }
     var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraIssue by remember { mutableStateOf(false) }
@@ -460,9 +486,9 @@ private fun SpCameraContent(
     val samples = remember(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic) {
         mutableStateOf<MeterSample?>(null)
     }
-    DisposableEffect(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic,opticExhausted) {
+    DisposableEffect(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic,opticExhausted,nativeOwned) {
         if(opticExhausted) return@DisposableEffect onDispose { }
-        if (maxBusy) return@DisposableEffect onDispose { }
+        if (maxBusy || nativeOwned || NativeOpticOwnership.nativeHeld.value) return@DisposableEffect onDispose { }
         val prov = provider
         if (prov == null || noLens) return@DisposableEffect onDispose { }
         val explicitSelector = runCatching { selectedHardware?.selector() }.getOrNull()
@@ -516,7 +542,22 @@ private fun SpCameraContent(
             return@DisposableEffect onDispose { observationsActive.set(false) }
         }
         previewUseCase.set(preview)
-        preview.setSurfaceProvider(previewView.surfaceProvider)
+        // Observe precisely the negotiated preview range; forward the very
+        // same SurfaceRequest to CameraX PreviewView. Look toggles do not
+        // rebind the camera, change capture, or add a stream.
+        val cameraXSurfaceProvider=previewView.surfaceProvider
+        preview.setSurfaceProvider { request ->
+            if(observationsActive.get()){
+                // Fence a previous display effect before a replacement
+                // surface can deliver an unobserved color model.
+                if(android.os.Build.VERSION.SDK_INT>=33)
+                    runCatching{previewView.setRenderEffect(null)}
+                unknownSdrGrant=null
+                lookSurface=CameraLookSurface(++lookSurfaceSerial,
+                    request.dynamicRange==androidx.camera.core.DynamicRange.SDR)
+            }
+            cameraXSurfaceProvider.onSurfaceRequested(request)
+        }
         // RAW uses the largest *normal* stream the CameraX session can bind. High-res
         // normal-map selection is NOT Camera2 maximum-resolution sensor pixel mode.
         // JPEG uses quality mode with a real resolution request (Quick is latency-first).
@@ -635,6 +676,8 @@ private fun SpCameraContent(
                     "maxModeRaw=${selectedHardware?.maximumModeRaw} readout=${selectedHardware?.maximumReadout}",
             )
         }
+        val cameraXOwner=Any()
+        if(cam!=null)NativeOpticOwnership.cameraXBound(cameraXOwner,cam)
         camera = cam
         boundFinderSession=cam?.let{actualCameraFinderSession(it,useFront,selectedHardware)}
         imageCapture = if (cam != null) capture else null
@@ -654,6 +697,10 @@ private fun SpCameraContent(
         previewView.previewStreamState.observe(lifecycleOwner, streamObserver)
         onDispose {
             observationsActive.set(false)
+            if(android.os.Build.VERSION.SDK_INT>=33)
+                runCatching{previewView.setRenderEffect(null)}
+            unknownSdrGrant=null
+            lookSurface=null
             nativePreviewEpoch.incrementAndGet()
             nativePreview.set(null)
             previewUseCase.compareAndSet(preview,null)
@@ -664,7 +711,9 @@ private fun SpCameraContent(
             cam?.cameraInfo?.zoomState?.removeObserver(zoomObserver)
             previewView.previewStreamState.removeObserver(streamObserver)
             analysis?.let { it.clearAnalyzer(); runCatching { prov.unbind(it) } }
+            NativeOpticOwnership.expectCameraXClose(cam)
             runCatching { prov.unbind(preview, capture) }
+            NativeOpticOwnership.cameraXUnbound(cameraXOwner)
             streamConfigRejected=false
             camera = null
             boundFinderSession=null
@@ -1001,6 +1050,18 @@ private fun SpCameraContent(
     }
     val adjustable = !busy && !armed && !reviewing && !presetOpen && !checking
 
+    // The look is a display-referred aid. No automatic film-metering guess
+    // or shutter-time framing is baked into it, and the user never waits for
+    // it to become ready before capture.
+    val liveLookRecipe=remember(app,liveLookWanted,filmId,filmicLc,exposureEv) {
+        if(!liveLookWanted)null else cameraSelection(filmId,SpCameraMetering.OFF,exposureEv,false,filmicLc)
+            .copy(shotSettings=AppSettings.from(app).cameraShotSettings())
+    }
+    val liveLook=rememberCameraLiveLook(app,previewView,liveLookWanted,liveLookRecipe,
+        lookSurface,streaming,resumed&&!reviewing&&!issue,
+        busy||armed||developing>0||draggingEv,unknownGrantSerial=unknownSdrGrant)
+    val liveLookStatus=liveLook.status
+
     // A returning finder may settle on its original logic/physical route.
     // Missing catalog/zoom data is not a shutter gate. Never automatically
     // jump lenses after a usable Auto preview or after a new user action.
@@ -1154,6 +1215,22 @@ private fun SpCameraContent(
         pendingExposure = null
         lensChoice = choice
         studioTouch.select()
+    }
+    fun enterNativeOptic(requestRaw:Boolean){
+        if(android.os.Build.VERSION.SDK_INT<28||useFront||!adjustable||!resumed||
+            SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return
+        cancelFinderBookmark()
+        // Drop the actual display effect and per-surface assumption before
+        // handing the camera to the native owner. A later regular finder is
+        // a fresh session, including after native editor navigation.
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { previewView.setRenderEffect(null) }
+        unknownSdrGrant=null
+        liveLookWanted=false
+        lookSurface=null
+        NativeOpticOwnership.expectCameraXClose(camera)
+        onNativeOptic(NativeOpticBookmark(menuLens?.physicalId?:menuLens?.logicalId,
+            if(requestRaw)NativeOpticFormat.RAW else NativeOpticFormat.JPEG,
+            exposureEv,filmicLc))
     }
     // RAW is a preference for Auto. An explicitly selected *manual optic* is a separate
     // decision: never perform a JPEG under that RAW choice without the photographer opting in.
@@ -1440,8 +1517,10 @@ private fun SpCameraContent(
             when (drive.phase) {
                 SpDrivePhase.FAILED -> feedback.say(cameraFailureLabel(drive.failure))
                 SpDrivePhase.RETAINED -> if(drive.rawUnavailable) feedback.say(R.string.camera_raw_companion_kept)
-                SpDrivePhase.QUEUED -> if (reduceMotion && latest?.phase?.inProgress == true) {
-                    feedback.say(R.string.camera_drive_contact)
+                SpDrivePhase.QUEUED -> when{
+                    drive.rawUnavailable->feedback.say(R.string.camera_raw_fallback_print)
+                    reduceMotion&&latest?.phase?.inProgress==true->feedback.say(R.string.camera_drive_contact)
+                    else->Unit
                 }
                 else -> Unit
             }
@@ -1450,7 +1529,9 @@ private fun SpCameraContent(
     // An actual failed ordinary dual-output request can be followed by an
     // explicitly chosen simpler connection, never an automatic second shot.
     val currentFailure=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.FAILED
-    val retrySameSession=adjustable&&resumed&&ordinarySession&&currentFailure&&drive.failure.retrySameCameraSession()
+    val rawPairFallback=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.QUEUED&&drive.rawUnavailable
+    val retrySameSession=adjustable&&resumed&&ordinarySession&&
+        (rawPairFallback||currentFailure&&drive.failure.retrySameCameraSession())
     val tryBasicNext=adjustable&&resumed&&ordinarySession&&rawRequested&&!basicPreview&&currentFailure&&
         drive.failure.canTryBasicConnection()&&
         imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
@@ -1560,6 +1641,17 @@ private fun SpCameraContent(
                         studioTouch.select()
                     },
                     onArchive = { cancelLatestEditor(); archiveOpen = true },
+                    liveLook=liveLookWanted,
+                    onLiveLook={toggleLiveLook();studioTouch.select()},
+                    unknownSdrAssumed=liveLook.unknownSurfaceSerial!=null&&unknownSdrGrant==liveLook.unknownSurfaceSerial,
+                    onAssumeUnknownSdr=liveLook.unknownSurfaceSerial?.let{witnessed->
+                        {
+                            if(liveLookWanted&&lookSurface?.sdr==true&&lookSurface?.serial==witnessed){
+                                unknownSdrGrant=if(unknownSdrGrant==witnessed)null else witnessed
+                                studioTouch.select()
+                            }
+                        }
+                    },
                 )
                 SpCamButton(
                     title = stringResource(R.string.camera_output_title), glyph = SpCamGlyph.OUTPUT,
@@ -1582,6 +1674,7 @@ private fun SpCameraContent(
                     failureLabel = when {
                         opticExhausted -> stringResource(R.string.camera_manual_unavailable)
                         currentFailure&&!basicPreview -> stringResource(cameraFailureLabel(drive.failure))
+                        rawPairFallback&&developing==0->stringResource(R.string.camera_raw_fallback_print)
                         else -> null
                     },
                     connectionAction = when{
@@ -1610,9 +1703,11 @@ private fun SpCameraContent(
                         else -> null
                     },
                     lensControl = {
-                        if (separateCameras.isNotEmpty()) CameraLensDial(
+                        if (separateCameras.isNotEmpty() || android.os.Build.VERSION.SDK_INT>=28) CameraLensDial(
                             separateCameras, menuLens, adjustable,
-                            finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),select=::selectHardware,
+                            finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),
+                            openNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront) {{enterNativeOptic(prefersRaw&&!quick)}} else null,
+                            select=::selectHardware,
                         ) else {
                             val note=finderOpticLabel(streaming && !opticExhausted,null,opticalState,lensChoices)
                             androidx.compose.material3.Text(liveFinderOpticText(note),
@@ -1621,6 +1716,7 @@ private fun SpCameraContent(
                         }
                     },
                     sourceLabel = when {
+                        nativeOwned -> stringResource(R.string.camera_native_optics_wait_owner)
                         maxBusy -> stringResource(if(nightActive){if(nightFusing)R.string.camera_night_raw_fusing else R.string.camera_night_raw_busy} else if(normalActive)R.string.camera_native_raw_busy else R.string.camera_max_raw_busy)
                         !streaming -> "…"
                         basicPreview -> stringResource(R.string.camera_compat_basic_label)
@@ -1689,8 +1785,35 @@ private fun SpCameraContent(
                     countdown = countdown,
                     onCancel = { cancelTimer() },
                     curtain = if (currentEvent && drive.started) drive.serial else null,
-                    square = square, spotMeter=metering==SpCameraMetering.SPOT_POINT, preview = preview,
+                    square = square, spotMeter=metering==SpCameraMetering.SPOT_POINT,
+                    approximateLook=liveLookStatus==CameraLiveLookStatus.ACTIVE,
+                    assumedLook=liveLookStatus==CameraLiveLookStatus.ASSUMED_ACTIVE,preview = preview,
                     instruments = {
+                        // The same labelled switch is visible in every
+                        // state; requested/available/actually attached are
+                        // distinct. This is an overlay on the live finder,
+                        // never a condition that disables the shutter.
+                        val lookLabel=stringResource(when(liveLookStatus){
+                            CameraLiveLookStatus.OFF -> R.string.camera_live_look_off
+                            CameraLiveLookStatus.ACTIVE -> R.string.camera_live_look_active
+                            CameraLiveLookStatus.ASSUMED_ACTIVE -> R.string.camera_live_look_assumed_active
+                            CameraLiveLookStatus.PREPARING -> R.string.camera_live_look_preparing
+                            CameraLiveLookStatus.ORIGINAL -> R.string.camera_live_look_original
+                        })
+                        val lookAction=stringResource(R.string.camera_live_look_toggle)
+                        Box(Modifier.align(Alignment.TopStart).padding(8.dp)
+                            .widthIn(max=176.dp).sizeIn(minHeight=44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled=adjustable&&resumed,role=Role.Button){
+                                toggleLiveLook();studioTouch.select()
+                            }
+                            .semantics{contentDescription=lookAction;stateDescription=lookLabel},
+                            contentAlignment=Alignment.CenterStart){
+                            androidx.compose.material3.Text(lookLabel,
+                                modifier=Modifier.background(SpStyle.ink.copy(alpha=.82f),RoundedCornerShape(8.dp))
+                                    .padding(horizontal=8.dp,vertical=5.dp),
+                                color=SpStyle.primary,style=SpDesign.caption,maxLines=2)
+                        }
                         if (monitor && streaming && resumed && !busy && !reviewing && !armed) {
                             CameraMonitor(
                                 app, samples,
@@ -1808,7 +1931,8 @@ private fun SpCameraContent(
 
         if(formatConsent.open)ManualOpticFormatDialog(
             onJpeg={val armedDestination=formatConsent.chooseJpeg();if(armedDestination!=null)take(armedDestination)},
-            onKeepRaw=formatConsent::dismiss)
+            onKeepRaw=formatConsent::dismiss,
+            onNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront){{formatConsent.dismiss();enterNativeOptic(true)}}else null)
         if (presetOpen) {
             var outputSetups by remember { mutableStateOf(prefs.outputSetups) }
             CameraOutputDialog(outputPreset, outputPixels, ordinaryReadout.estimatedPrintPixels,

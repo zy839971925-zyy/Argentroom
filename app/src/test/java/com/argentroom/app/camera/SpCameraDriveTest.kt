@@ -209,4 +209,17 @@ class SpCameraDriveTest {
         assertFalse((null as CameraCaptureFailure?).canTryBasicConnection())
     }
 
+
+    @Test fun actualMissingRawPairCanQueueItsJpegWithoutHidingFailureOrTakingAnotherShot(){
+        val state=checkNotNull(SpDriveState().issue()).started(1).filing(1)
+        val actual=state.finish(1,27,CameraCaptureFailure.TIMEOUT,rawUnavailable=true)
+        assertEquals(SpDrivePhase.QUEUED,actual.phase)
+        assertTrue(actual.rawUnavailable)
+        assertEquals(CameraCaptureFailure.TIMEOUT,actual.failure)
+        assertFalse(actual.busy)
+        assertEquals(27L,actual.shotId)
+        val next=checkNotNull(actual.issue())
+        assertFalse(next.rawUnavailable)
+        assertNull(next.failure)
+    }
 }
