@@ -24,7 +24,7 @@
 
     <string name="archive_develop_title">批量显影原片</string>
     <string name="archive_develop_selected">显影所选原片 · %1$d</string>
-    <string name="archive_develop_contract">每张原片沿用自己的最近保存配方，包括裁切、曝光、片边。支持 JPEG 或 PNG；无保存配方的原片跳过。每次成功显影新增成片，不覆盖旧成片。</string>
+    <string name="archive_develop_contract">每张原片沿用自己的最近保存配方，包括裁切、曝光、片边。支持 JPEG 或 PNG；无保存配方的原片跳过。每次成功显影新增成片，不覆盖旧成片。同一次快门的 RAW 和 JPEG 如都有配方，将分别显影。</string>
     <string name="archive_develop_summary">已入库 %1$d · 失败 %2$d · 所选 %3$d</string>
     <string name="archive_develop_waiting">等待 / 显影中</string>
     <string name="archive_develop_published">新成片已保存</string>
@@ -40,4 +40,6 @@
     <string name="archive_develop_result_note">原片和现有编辑配方不变，已保存的成片仍在相册中。</string>
     <string name="archive_develop_background">后台继续</string>
     <string name="archive_develop_open_results">在原片库查看结果</string>
+    <string name="archive_develop_brief">沿用各自配方，新增成片；无配方跳过。</string>
+    <string name="archive_develop_start_action">开始显影</string>
 </resources>

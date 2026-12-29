@@ -505,6 +505,7 @@ internal fun LibraryFolderAndAlbums(
                                 Modifier
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                                     .fillMaxWidth(),
+                                onOpenArchiveResults={archiveStart=null;originalArchive=true},
                             )
                         }
                         // Animate only the incoming pane. A second live Gallery would

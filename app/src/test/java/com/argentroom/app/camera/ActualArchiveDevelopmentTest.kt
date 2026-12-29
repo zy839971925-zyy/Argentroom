@@ -10,7 +10,6 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import com.argentroom.app.R
 import com.argentroom.app.export.*
 import com.argentroom.app.look.*
 import com.argentroom.engine.ColorSpace
@@ -80,6 +79,7 @@ class ActualArchiveDevelopmentTest {
         }
         val prog=BatchExportStart(entries.size,entries.first().name,archiveRows=entries.map{ArchiveDevelopRow(it.name)}).bind(993L)
         var requested=0
+        val actualRecipeInputs=mutableListOf<String>()
         SpektraEngine(checkNotNull(assets)).use{engine->
             val own=BatchEditSource.OwnEdits{source->
                 requested++
@@ -88,13 +88,14 @@ class ActualArchiveDevelopmentTest {
             val options=ExportOptions(ExportFormat.JPEG,92,ExportSize.SMALL,2048,"",
                 border=FilmBorder.ROLL_120,useGlobalFrame=true)
             val result=runBatchExport(app,engine,archiveDevelopSources(entries),own,options,false,
-                System.currentTimeMillis(),prog,fastNoiseOverride=false)
+                System.currentTimeMillis(),prog,onImageDecoded={state,_->actualRecipeInputs+=Presets.toJsonString(state)},fastNoiseOverride=false)
             val diagnostic=org.robolectric.shadows.ShadowLog.getLogsForTag("Spektra").takeLast(40).joinToString("\n")
             assertTrue("$result\n$diagnostic",result is ExportTerminalOutcome.Success)
         }
         val progress=checkNotNull(BatchExportTracker.state.value)
         val output=gallery.rows.entries.toList()
         assertEquals(3,requested)
+        assertEquals(recipes,actualRecipeInputs)
         assertEquals(2,progress.done);assertEquals(2,progress.failed);assertTrue(progress.finished)
         assertEquals(listOf(ArchiveDevelopOutcome.PUBLISHED,ArchiveDevelopOutcome.PUBLISHED,
             ArchiveDevelopOutcome.MISSING_ORIGINAL,ArchiveDevelopOutcome.NO_RECIPE),progress.archiveRows!!.map{it.outcome})
@@ -114,7 +115,7 @@ class ActualArchiveDevelopmentTest {
             println("ARCHIVE_ACTUAL_RENDER fixture=${fixtureNames[i]} source=${expected[i]} output=${hash(image.file)} dimensions=${options.outWidth}x${options.outHeight} bytes=${image.file.length()} saved_recipe_unchanged=true version_receipt_verified=true")
         }
         assertTrue(noRecipe.isFile);assertFalse(Recipes.exists(app,Recipes.keyFor(entries[3].uri)))
-        assertTrue(BatchExportTracker.acknowledge(progress))
+        assertTrue(BatchExportTracker.acknowledgeArchive(progress))
     }
 
     private data class Row(val file:File,var pending:Int)

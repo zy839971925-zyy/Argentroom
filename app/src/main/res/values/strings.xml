@@ -24,7 +24,7 @@
 
     <string name="archive_develop_title">Develop selected originals</string>
     <string name="archive_develop_selected">Develop selected · %1$d</string>
-    <string name="archive_develop_contract">Each original uses its own last saved edit, including crop, exposure and film border. JPEG or PNG only; missing edits are skipped. Each successful render adds a new photo, never overwrites the old print.</string>
+    <string name="archive_develop_contract">Each original uses its own last saved edit, including crop, exposure and film border. JPEG or PNG only; missing edits are skipped. Each successful render adds a new photo, never overwrites the old print. If RAW and JPEG from one shutter both have saved edits, both are developed.</string>
     <string name="archive_develop_summary">%1$d published · %2$d failed · %3$d selected</string>
     <string name="archive_develop_waiting">Queued / developing</string>
     <string name="archive_develop_published">New photo saved</string>
@@ -40,4 +40,6 @@
     <string name="archive_develop_result_note">Originals and their working recipes are unchanged. Results that were already saved remain in the gallery.</string>
     <string name="archive_develop_background">Continue in background</string>
     <string name="archive_develop_open_results">See results in Original Archive</string>
+    <string name="archive_develop_brief">Own saved edits. Adds new photos. Skips missing edits.</string>
+    <string name="archive_develop_start_action">Develop now</string>
 </resources>

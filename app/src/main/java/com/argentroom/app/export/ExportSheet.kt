@@ -195,7 +195,9 @@ fun ExportSheet(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        if (photoCount != null) {
+                        if (archiveOriginals) {
+                            stringResource(R.string.archive_develop_title)
+                        } else if (photoCount != null) {
                             pluralStringResource(R.plurals.library_export_title, photoCount, photoCount)
                         } else {
                             stringResource(R.string.tool_export_title)
@@ -204,6 +206,8 @@ fun ExportSheet(
                         modifier = Modifier.spControlId("ar_export_sheet").semantics { heading() },
                     )
                     val summary = buildList {
+                        if (archiveOriginals && photoCount != null)
+                            add(resources.getQuantityString(R.plurals.library_export_title, photoCount, photoCount))
                         add(resources.getString(options.format.labelRes()))
                         if (!options.format.isHighBitDepth()) {
                             add(when {
@@ -227,7 +231,7 @@ fun ExportSheet(
                     )
                 }
             }
-            if (!isSceneLinear) {
+            if (!isSceneLinear && !archiveOriginals) {
                 ExportRouteControl(
                     mode = options.renderMode,
                     defaultFast = defaultFastRender,
@@ -256,7 +260,7 @@ fun ExportSheet(
             // The first viewport owns the route and action. The remaining file
             // settings scroll together, including on narrow or large-text displays.
             if (archiveOriginals) {
-                Text(stringResource(R.string.archive_develop_contract), style = MaterialTheme.typography.bodyMedium,
+                Text(stringResource(R.string.archive_develop_brief), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (manyPhotos) {
@@ -268,7 +272,7 @@ fun ExportSheet(
                 ) {
                     Icon(SpectraIcons.Export, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.tool_export_action))
+                    Text(stringResource(if (archiveOriginals) R.string.archive_develop_start_action else R.string.tool_export_action))
                 }
             } else {
                 // The actions do not move or share a hit handler when their glass skins fuse.
@@ -331,7 +335,12 @@ fun ExportSheet(
                 }
             }
 
-            if (manyPhotos) {
+            if (archiveOriginals) {
+                ExportRouteControl(mode=options.renderMode,defaultFast=defaultFastRender,
+                    onChange={onOptionsChange(options.copy(renderMode=it))})
+                Text(stringResource(R.string.archive_develop_contract), style=MaterialTheme.typography.bodyMedium,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (manyPhotos) {
                 Text(
                     stringResource(R.string.library_export_own_edits),
                     style = MaterialTheme.typography.bodyMedium,

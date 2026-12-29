@@ -65,6 +65,8 @@ class CameraArchiveDevelopUiTest {
         val action=compose.onNodeWithTag("camera.archive.develop")
         action.assertIsDisplayed().assertHasClickAction().performClick()
         compose.onNodeWithText(app.getString(R.string.archive_develop_title)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.archive_develop_brief)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.archive_develop_start_action)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.archive_develop_contract)).assertExists()
         assertEquals(originals.size,CameraOriginalArchive.list(app).originals.size)
         assertNull(BatchExportTracker.state.value)
@@ -82,6 +84,9 @@ class CameraArchiveDevelopUiTest {
                 ArchiveDevelopRow("B.jpg",ArchiveDevelopOutcome.MISSING_ORIGINAL),
                 ArchiveDevelopRow("C.dng",ArchiveDevelopOutcome.NOT_RUN)))
         BatchExportTracker.publish(p)
+        // A later unrelated export has replaced the ordinary tracker.
+        val other=BatchExportProgress(173L,1,1,0,null,true)
+        BatchExportTracker.publish(other)
         try {
             mount()
             val list=compose.onNodeWithTag("camera.archive.develop.results")
@@ -91,7 +96,8 @@ class CameraArchiveDevelopUiTest {
             }
             proof("result-2x.png")
             compose.onNodeWithText(app.getString(R.string.tool_done)).assertIsDisplayed().performClick()
-            assertNull(BatchExportTracker.state.value)
-        }finally{BatchExportTracker.acknowledge(p)}
+            assertNull(BatchExportTracker.archiveState.value)
+            assertEquals(other,BatchExportTracker.state.value)
+        }finally{BatchExportTracker.acknowledge(other);BatchExportTracker.acknowledgeArchive(p)}
     }
 }

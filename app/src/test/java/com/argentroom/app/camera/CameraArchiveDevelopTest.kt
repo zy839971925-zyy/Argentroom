@@ -89,6 +89,23 @@ class CameraArchiveDevelopTest {
         expect(ArchiveDevelopOutcome.NO_RECIPE){archiveDevelopEdit(Recipes.peek(app,cleared),profiles)}
         assertEquals(setOf(ExportFormat.JPEG,ExportFormat.PNG),ExportFormat.entries.filter(::archiveDevelopSupports).toSet())
     }
+    @Test fun backgroundArchiveResultSurvivesNormalExportAndAcknowledgement() {
+        val archived = BatchExportProgress(771L,1,1,0,null,true,archiveRows=
+            listOf(ArchiveDevelopRow("one.dng",ArchiveDevelopOutcome.PUBLISHED)))
+        val ordinary = BatchExportProgress(772L,1,1,0,null,true)
+        BatchExportTracker.publish(archived)
+        // Same shared-progress acknowledgement the editor snackbar performs.
+        assertTrue(BatchExportTracker.acknowledge(archived))
+        assertEquals(archived,BatchExportTracker.archiveState.value)
+        BatchExportTracker.publish(ordinary)
+        assertEquals(ordinary,BatchExportTracker.state.value)
+        assertEquals(archived,BatchExportTracker.archiveState.value)
+        assertTrue(BatchExportTracker.acknowledge(ordinary))
+        assertNull(BatchExportTracker.state.value)
+        assertEquals(archived,BatchExportTracker.archiveState.value)
+        assertTrue(BatchExportTracker.acknowledgeArchive(archived))
+        assertNull(BatchExportTracker.archiveState.value)
+    }
     @Test fun stoppingCannotUnpublishCommittedRowsOrRewriteFailures() {
         val rows=listOf(ArchiveDevelopRow("a",ArchiveDevelopOutcome.PUBLISHED),
             ArchiveDevelopRow("b",ArchiveDevelopOutcome.NO_RECIPE),ArchiveDevelopRow("c"))

@@ -309,17 +309,18 @@ internal fun LibraryExportSheet(flow: LibraryExportFlow) {
  * the user was watching the progress (a phone test missed the snackbar).
  */
 @Composable
-internal fun LibraryExportProgress(modifier: Modifier = Modifier) {
+internal fun LibraryExportProgress(modifier: Modifier = Modifier, onOpenArchiveResults: (() -> Unit)? = null) {
     val progress by BatchExportTracker.state.collectAsStateWithLifecycle()
-    val p = progress ?: return
+    val archive by BatchExportTracker.archiveState.collectAsStateWithLifecycle()
+    val p = progress ?: archive ?: return
     if (p.pair) return
     // A pointer held on Stop belongs to the displayed job, too. Replacing the
     // control cancels that press and resets the progress animation for the next run.
-    key(p.runId) { LibraryExportCard(p, modifier) }
+    key(p.runId) { LibraryExportCard(p, modifier, onOpenArchiveResults) }
 }
 
 @Composable
-private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier) {
+private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier, onOpenArchiveResults: (() -> Unit)?) {
     if (p.finished && p.archiveRows == null) {
         LaunchedEffect(p) {
             delay(RESULT_SHOWN_MS)
@@ -361,8 +362,7 @@ private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier) {
                     }
                 }
                 if (p.finished && p.archiveRows != null) {
-                    Text(stringResource(R.string.archive_develop_open_results), modifier = Modifier.weight(.65f).padding(horizontal = 6.dp),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // On large type the result action occupies its own line.
                 } else if (p.finished) {
                     TextButton(onClick = { BatchExportTracker.acknowledge(p) }) {
                         Text(stringResource(R.string.tool_done))
@@ -372,6 +372,12 @@ private fun LibraryExportCard(p: BatchExportProgress, modifier: Modifier) {
                         Text(stringResource(R.string.library_export_stop))
                     }
                 }
+            }
+            if (p.finished && p.archiveRows != null) {
+                if (onOpenArchiveResults != null) TextButton(onClick=onOpenArchiveResults, modifier=Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.archive_develop_open_results))
+                } else Text(stringResource(R.string.archive_develop_open_results),
+                    style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!p.finished) {
                 // C05: photos finished plus the running photo's own engine progress, animated, so a

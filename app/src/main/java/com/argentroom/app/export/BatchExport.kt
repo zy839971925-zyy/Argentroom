@@ -182,9 +182,14 @@ internal data class BatchExportStart(val total: Int, val first: String, val pair
 internal object BatchExportTracker {
     private val mutable = MutableStateFlow<BatchExportProgress?>(null)
     val state: StateFlow<BatchExportProgress?> = mutable.asStateFlow()
+    private val archiveResult = MutableStateFlow<BatchExportProgress?>(null)
+    // Background development results survive subsequent ordinary camera
+    // prints/exports until acknowledged in the Original Archive.
+    val archiveState: StateFlow<BatchExportProgress?> = archiveResult.asStateFlow()
 
     /** The admitted worker is the only writer, from launch through publishFinished. */
     fun publish(progress: BatchExportProgress) {
+        if (progress.archiveRows != null) archiveResult.value = progress
         mutable.value = progress
     }
 
@@ -200,6 +205,15 @@ internal object BatchExportTracker {
     fun acknowledge(shown: BatchExportProgress): Boolean =
         shown.finished && mutable.compareAndSet(shown, null)
 
+    /** Only the archive's explicit Done owns this result. Editor snackbars
+     * may consume shared progress; they cannot consume these per-photo rows. */
+    fun acknowledgeArchive(shown: BatchExportProgress): Boolean {
+        if (!shown.finished || shown.archiveRows == null ||
+            !archiveResult.compareAndSet(shown, null)) return false
+        mutable.compareAndSet(shown, null)
+        return true
+    }
+
     /** The camera may finish decoding its thumbnail long after the export slot was released. */
     fun acknowledgeCamera(runId: Long): Boolean {
         val result = mutable.value ?: return false
@@ -211,15 +225,14 @@ internal object BatchExportTracker {
         val shown = mutable.value ?: return
         if (shown.runId != runId || shown.finished || outcome is ExportTerminalOutcome.Success) return
         val cancelled = outcome is ExportTerminalOutcome.Cancelled
-        mutable.compareAndSet(
-            shown,
-            shown.copy(
-                current = null, finished = true, cancelled = cancelled,
-                failed = if (cancelled) shown.failed else shown.total - shown.done,
-                archiveRows = settleArchiveDevelopRows(shown.archiveRows,
-                    if (cancelled) ArchiveDevelopOutcome.NOT_RUN else ArchiveDevelopOutcome.FAILED),
-            ),
+        val settled = shown.copy(
+            current = null, finished = true, cancelled = cancelled,
+            failed = if (cancelled) shown.failed else shown.total - shown.done,
+            archiveRows = settleArchiveDevelopRows(shown.archiveRows,
+                if (cancelled) ArchiveDevelopOutcome.NOT_RUN else ArchiveDevelopOutcome.FAILED),
         )
+        if (mutable.compareAndSet(shown, settled) && shown.archiveRows != null)
+            archiveResult.compareAndSet(shown, settled)
     }
 }
 
@@ -484,7 +497,7 @@ private suspend fun exportBatchPhoto(
         val exif = readExportSourceExif(app, source.metadataUri, descriptor, border, keepGps)
         exif to batchFrameNumber(app, source.uri, border) {
             // The decoded image may be a DNG; never use the companion JPEG's digest.
-            SourceDigests.of(app, source.uri) { !scope.isActive }?.first
+            originalDigest?.first ?: SourceDigests.of(app, source.uri) { !scope.isActive }?.first
         }
     }
     val frameCaption = FrameCaptions.text(border.captionLook, srcExif.tags, StockCatalog.displayName(app, state.filmProfile))

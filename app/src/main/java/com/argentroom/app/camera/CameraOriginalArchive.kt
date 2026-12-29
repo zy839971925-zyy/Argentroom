@@ -199,7 +199,8 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
         }) }
     var keepDevelopGps by remember { mutableStateOf(AppSettings.from(app).exportKeepGps) }
     val development by BatchExportTracker.state.collectAsStateWithLifecycle()
-    val archiveDevelopProgress = development?.takeIf { it.archiveRows != null }
+    val archiveStatus by BatchExportTracker.archiveState.collectAsStateWithLifecycle()
+    val archiveDevelopProgress = archiveStatus
     var awaitingDevelopPermission by remember { mutableStateOf(false) }
     var pendingRestoreSelection by rememberSaveable { mutableStateOf(false) }
     var selecting by rememberSaveable { mutableStateOf(false) }
@@ -365,16 +366,16 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
         ) {
             if (archiveDevelopProgress != null) {
                 CameraArchiveDevelopProgressPanel(archiveDevelopProgress, onBackground = onClose,
-                    onDone = { BatchExportTracker.acknowledge(archiveDevelopProgress); revision++ })
+                    onDone = { BatchExportTracker.acknowledgeArchive(archiveDevelopProgress); revision++ })
                 return@Column
             }
             val developing = pendingDevelop
             if (developing != null) {
-                Text(stringResource(R.string.archive_develop_title), style=SpDesign.panelTitle, color=SpStyle.primary)
                 Box(Modifier.weight(1f,fill=false).fillMaxWidth()) {
                     ExportSheet(developOptions, { developOptions=it }, ColorSpace.SRGB, {}, true, {},
                         keepDevelopGps, { keepDevelopGps=it }, { pendingDevelop=null }, ::confirmDevelopment,
                         photoCount=developing.size, inSheet=false, archiveOriginals=true,
+                        defaultFastRender=AppSettings.from(app).fastRender,
                         confirmUnavailableText=if(awaitingDevelopPermission) stringResource(R.string.archive_develop_permission) else null)
                 }
                 status?.let { Text(stringResource(it),style=SpDesign.label,color=SpStyle.primary) }
@@ -553,7 +554,7 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
             if(selecting){
                 ArchiveTextAction(stringResource(R.string.archive_develop_selected,selected.size),
                     !busy&&!awaiting&&selected.isNotEmpty()&&development?.finished!=false,
-                    Modifier.fillMaxWidth().testTag("camera.archive.develop"), selected=true){
+                    Modifier.fillMaxWidth().testTag("camera.archive.develop"), prominent=true){
                     val snapshot=archiveDevelopSelection(shown,selectedSet)
                     if(snapshot==null)status=R.string.archive_develop_selection_changed
                     else { pendingDevelop=snapshot;status=null }
@@ -579,8 +580,11 @@ private fun ColumnScope.CameraArchiveDevelopProgressPanel(
     Text(stringResource(R.string.archive_develop_summary, progress.done, progress.failed, progress.total),
         style=SpDesign.label,color=SpStyle.accent,
         modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-    LinearProgressIndicator(progress={rows.count { it.outcome != ArchiveDevelopOutcome.WAITING }.toFloat()/maxOf(1,rows.size)},
-        modifier=Modifier.fillMaxWidth())
+    val actual by ExportWorkRuntime.progress.collectAsStateWithLifecycle()
+    val processed=(progress.done+progress.failed).toFloat()/maxOf(1,rows.size)
+    val fraction=(if(progress.finished)processed else maxOf(processed,actual)).coerceIn(0f,1f)
+    LinearProgressIndicator(progress={fraction}, modifier=Modifier.fillMaxWidth(),
+        color=SpStyle.accent,trackColor=SpStyle.well)
     if (!progress.finished) {
         progress.current?.let { Text(it,style=SpDesign.help,color=SpStyle.primary) }
         ExportStageSignal(runId=progress.runId,style=SpDesign.caption,color=SpStyle.secondaryText)
@@ -618,15 +622,15 @@ private fun ColumnScope.CameraArchiveDevelopProgressPanel(
 
 @Composable
 internal fun ArchiveAction(label:Int,enabled:Boolean,modifier:Modifier,selected:Boolean=false,onClick:()->Unit)=
-    ArchiveTextAction(stringResource(label),enabled,modifier,selected,onClick)
+    ArchiveTextAction(stringResource(label),enabled,modifier,selected,onClick=onClick)
 
 @Composable
-internal fun ArchiveTextAction(text:String,enabled:Boolean,modifier:Modifier,selected:Boolean=false,onClick:()->Unit){
+internal fun ArchiveTextAction(text:String,enabled:Boolean,modifier:Modifier,selected:Boolean=false,prominent:Boolean=false,onClick:()->Unit){
     Box(modifier.heightIn(min = SpDesign.hitSize).clip(RoundedCornerShape(12.dp))
-        .background(if(selected) SpStyle.accent else SpStyle.ink.copy(alpha = .5f)).spPressable(enabled = enabled, onClick = onClick)
+        .background(if(selected||prominent) SpStyle.accent else SpStyle.ink.copy(alpha = .5f)).spPressable(enabled = enabled, onClick = onClick)
         .then(if(selected) Modifier.semantics { this.selected=true } else Modifier)
         .padding(7.dp), contentAlignment = Alignment.Center) {
-        val tint=if(selected) SpStyle.ink else SpStyle.primary
+        val tint=if(selected||prominent) SpStyle.ink else SpStyle.primary
         Text(text,style=SpDesign.label,color=tint.copy(alpha=if(enabled)1f else .45f))
     }
 }
