@@ -54,4 +54,20 @@ class RenderPublicationGateTest {
         val replacement = gate.begin(gate.nextRevision(), RenderPublicationPriority.DRAFT)
         assertTrue(gate.tryClaim(replacement))
     }
+    @Test
+    fun mintedNewEditRejectsLatePixelsBeforeNewRenderBegins() {
+        for(priority in RenderPublicationPriority.entries){
+            val gate=RenderPublicationGate()
+            val old=gate.begin(gate.nextRevision(),priority)
+            // A slider or preset already changed the requested edit, but its
+            // replacement settle may still be in the deliberate debounce.
+            val next=gate.nextRevision()
+            assertFalse("Old $priority pixels cannot flash into the new recipe",gate.tryClaim(old))
+            val staleRebegin=gate.begin(old.revision,priority)
+            assertFalse(gate.tryClaim(staleRebegin))
+            val fresh=gate.begin(next,RenderPublicationPriority.DRAFT)
+            assertTrue(gate.tryClaim(fresh))
+        }
+    }
+
 }

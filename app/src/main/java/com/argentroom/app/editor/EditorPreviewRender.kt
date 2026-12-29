@@ -33,7 +33,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 
 private class PreviewSamplingChanged : CancellationException("Decoded preview source changed")
 
@@ -125,13 +124,8 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
             pristine.close()
         }
         gradeResult.onSuccess { bmp ->
-            withContext(dispatchers.main) {
-                if (state.matchesRawSampling(key.decode) && publicationGate.tryClaim(publicationTicket)) {
-                    preview = bmp
-                } else if (!bmp.isRecycled) {
-                    bmp.recycle()
-                }
-            }
+            publishDraftBitmap(bmp, publicationGate, publicationTicket,
+                isActive && state.matchesRawSampling(key.decode)) { preview = it }
         }
             .onFailure { Diag.w("render mode=draft failed: ${it.message}") }
         return
@@ -186,23 +180,21 @@ internal suspend fun CoroutineScope.runDraftPreviewPass(
             }
         }
     }
-    if (!isActive || !state.matchesRawSampling(key.decode) || !publicationGate.tryClaim(publicationTicket)) {
-        SimResult.reportOutcome(renderId, AppRenderOutcome.SUPERSEDED)
-        draftResult.getOrNull()?.let { if (!it.isRecycled) it.recycle() }
-        return
-    }
+    // LaunchedEffect owns the main UI turn; withOwnedContext has already
+    // handed the result back to this caller. Claim and transfer the bitmap
+    // without a second dispatcher hop. Prompt cancellation of that hop used
+    // to recycle a bitmap AFTER it was published to Compose.
+    val authorized = isActive && state.matchesRawSampling(key.decode)
     draftResult.onSuccess { bmp ->
-        try {
-            withContext(dispatchers.main) { preview = bmp }
-            SimResult.reportOutcome(renderId, AppRenderOutcome.CONSUMED)
-        } catch (cancelled: CancellationException) {
-            SimResult.reportOutcome(renderId, AppRenderOutcome.SUPERSEDED)
-            if (!bmp.isRecycled) bmp.recycle()
-            throw cancelled
-        }
+        val published = publishDraftBitmap(bmp, publicationGate, publicationTicket, authorized) { preview = it }
+        SimResult.reportOutcome(renderId, if(published) AppRenderOutcome.CONSUMED else AppRenderOutcome.SUPERSEDED)
     }.onFailure {
-        SimResult.reportOutcome(renderId, AppRenderOutcome.FAILED)
-        Diag.w("render mode=draft failed: ${it.message}")
+        if (!authorized || !publicationGate.tryClaim(publicationTicket)) {
+            SimResult.reportOutcome(renderId, AppRenderOutcome.SUPERSEDED)
+        } else {
+            SimResult.reportOutcome(renderId, AppRenderOutcome.FAILED)
+            Diag.w("render mode=draft failed: ${it.message}")
+        }
     }
 }
 

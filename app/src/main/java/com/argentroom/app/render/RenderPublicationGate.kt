@@ -3,8 +3,6 @@
  */
 package com.argentroom.app.render
 
-import java.util.concurrent.atomic.AtomicLong
-
 internal enum class RenderPublicationPriority(internal val rank: Int) {
     DRAFT(1),
     SETTLE(2),
@@ -19,17 +17,20 @@ internal class RenderPublicationTicket internal constructor(
 
 /** Allows exactly one publication from the newest, highest-quality live request. */
 internal class RenderPublicationGate {
-    private val revisions = AtomicLong(0L)
+    private var revisions = 0L
     private var serial = 0L
     private var current: RenderPublicationTicket? = null
     private var claimed = false
 
-    fun nextRevision(): Long = revisions.incrementAndGet()
+    // Minting a revision, not just beginning its (possibly debounced)
+    // render, withdraws every older publication permission.
+    @Synchronized
+    fun nextRevision(): Long = ++revisions
 
     /** Reject every outstanding ticket before an unrelated source generation is installed. */
     @Synchronized
     fun invalidate() {
-        revisions.incrementAndGet()
+        revisions++
         current = null
         claimed = false
     }
@@ -44,7 +45,7 @@ internal class RenderPublicationGate {
         // nextRevision() is the authority source and invalidate() advances the same floor. A
         // delayed coroutine may call begin only after invalidation; returning an inert ticket keeps
         // its normal cleanup path intact without ever re-authorising stale pixels.
-        if (revision < revisions.get()) return ticket
+        if (revision < revisions) return ticket
         val active = current
         if (
             active == null ||
@@ -59,7 +60,7 @@ internal class RenderPublicationGate {
 
     @Synchronized
     fun tryClaim(ticket: RenderPublicationTicket): Boolean {
-        if (claimed || current != ticket) return false
+        if (ticket.revision < revisions || claimed || current != ticket) return false
         claimed = true
         return true
     }
