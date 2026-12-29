@@ -5,11 +5,57 @@ import com.argentroom.app.diagnostics.CameraCapabilityFormat
 import com.argentroom.app.diagnostics.CameraCapabilityFormat.Dimensions
 import com.argentroom.app.diagnostics.CameraCapabilityFormat.Row
 import com.argentroom.app.diagnostics.CameraCapabilityFormat.Choice
+import com.argentroom.app.diagnostics.CameraProviderInventory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraCapabilityReportTest {
+    @Test fun partialProviderListCanOnlyProveAnOfferedLogicalRoute(){
+        val inventory=CameraProviderInventory()
+        assertNull(inventory.latest())
+        val partial=inventory.record(listOf("vendor-private-id",null,"invalid\nroute"),1000)
+        assertFalse(partial.complete)
+        assertEquals(true,partial.offered("vendor-private-id"))
+        assertNull(partial.offered("other"))
+        assertNull(partial.offered("invalid\nroute"))
+        assertNull(partial.ageSeconds(999))
+        assertEquals(3L,partial.ageSeconds(4050))
+        val complete=inventory.record(listOf("other"),2000)
+        assertTrue(complete.complete)
+        assertEquals(false,complete.offered("vendor-private-id"))
+        assertEquals(true,complete.offered("other"))
+        assertEquals(complete,inventory.latest())
+        // An old captured observation remains immutable.
+        assertEquals(true,partial.offered("vendor-private-id"))
+        val oversized=inventory.record(List(65){"route$it"},3000)
+        assertFalse(oversized.complete)
+        assertEquals(true,oversized.offered("route0"))
+        assertNull(oversized.offered("route64"))
+        assertNull(inventory.record(listOf("a"),-1).ageSeconds(1000))
+    }
+
+    @Test fun logicalRouteAvailabilityIsAnAnonymousHistoricalObservationNotPhysicalProof(){
+        val inventory=CameraProviderInventory()
+        val observed=inventory.record(listOf("real-private-vendor-id"),1000)
+        val report=CameraCapabilityFormat.format(35,true,listOf(
+            Row(0,lastCameraXLogicalRouteOffered=observed.offered("real-private-vendor-id")),
+            Row(0,0,readable=false,lastCameraXLogicalRouteOffered=observed.offered("real-private-vendor-id")),
+            Row(1,lastCameraXLogicalRouteOffered=observed.offered("missing")),
+            Row(2,lastCameraXLogicalRouteOffered=null)
+        ),false,observed.ageSeconds(6050),observed.complete)
+        assertTrue(report.contains("age_seconds=5 complete=yes"))
+        assertEquals(2,Regex("last CameraX logical route: offered").findAll(report).count())
+        assertTrue(report.contains("C0/P0: characteristics_unavailable"))
+        assertTrue(report.contains("not_seen_in_complete_inventory"))
+        assertTrue(report.contains("last CameraX logical route: unknown"))
+        assertTrue(report.contains("does not prove physical-output support"))
+        assertFalse(report.contains("real-private-vendor-id"))
+        assertFalse(report.contains("missing"))
+    }
+
     @Test fun reportsActualAdvertisedModesSeparatelyFromPolicyAndPhysicalChildren() {
         val low=Dimensions(4032,3024); val high=Dimensions(8160,6144)
         val rows=listOf(

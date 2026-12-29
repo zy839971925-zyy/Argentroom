@@ -10,6 +10,7 @@ import android.hardware.camera2.CameraCharacteristics as C
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.params.StreamConfigurationMap
 import android.os.Build
+import android.os.SystemClock
 import android.util.Size
 import com.argentroom.app.camera.maxraw.MaxRawCapture
 import com.argentroom.app.diagnostics.CameraCapabilityFormat.Dimensions
@@ -24,24 +25,27 @@ internal object CameraCapabilitySnapshot {
         val manager = context.getSystemService(CameraManager::class.java)
         val ids = runCatching { manager?.cameraIdList?.toList().orEmpty().sorted() }.getOrDefault(emptyList())
         val rows = ArrayList<Row>()
+        val provider=cameraXProviderInventory.latest()
         var truncated = false
         for ((index, id) in ids.withIndex()) {
             if (rows.size >= CameraCapabilityFormat.MAX_ROWS) { truncated = true; break }
             val c = runCatching { manager?.getCameraCharacteristics(id) }.getOrNull()
+            val logicalAvailable=provider?.offered(id)
             if (c == null || manager == null) {
-                rows += Row(index, readable = false)
+                rows += Row(index, readable = false,lastCameraXLogicalRouteOffered=logicalAvailable)
                 continue
             }
             val children = if (Build.VERSION.SDK_INT >= 28) runCatching { c.physicalCameraIds.toList().sorted() }.getOrNull() else null
-            rows += read(c, manager, id, index, null, children?.size)
+            rows += read(c, manager, id, index, null, children?.size,logicalAvailable)
             for ((childIndex, child) in children.orEmpty().withIndex()) {
                 if (rows.size >= CameraCapabilityFormat.MAX_ROWS) { truncated = true; break }
                 val childCharacteristics = runCatching { manager.getCameraCharacteristics(child) }.getOrNull()
-                rows += if (childCharacteristics == null) Row(index, childIndex, readable = false)
-                    else read(childCharacteristics, manager, child, index, childIndex, null)
+                rows += if (childCharacteristics == null) Row(index, childIndex, readable = false,lastCameraXLogicalRouteOffered=logicalAvailable)
+                    else read(childCharacteristics, manager, child, index, childIndex, null,logicalAvailable)
             }
         }
-        return CameraCapabilityFormat.format(Build.VERSION.SDK_INT, permission, rows, truncated)
+        return CameraCapabilityFormat.format(Build.VERSION.SDK_INT,permission,rows,truncated,
+            provider?.ageSeconds(SystemClock.elapsedRealtime()),provider?.complete)
     }
 
     private fun Size?.dimensions(): Dimensions? = this?.let { Dimensions(it.width,it.height) }
@@ -57,7 +61,7 @@ internal object CameraCapabilitySnapshot {
         }.getOrNull()
     }
 
-    private fun read(c: C, manager: CameraManager, id: String, index: Int, child: Int?, children: Int?): Row {
+    private fun read(c:C,manager:CameraManager,id:String,index:Int,child:Int?,children:Int?,logicalAvailable:Boolean?):Row {
         fun <T> get(key: C.Key<T>): T? = runCatching { c.get(key) }.getOrNull()
         val caps = get(C.REQUEST_AVAILABLE_CAPABILITIES)
         val normal = get(C.SCALER_STREAM_CONFIGURATION_MAP)
@@ -66,6 +70,7 @@ internal object CameraCapabilitySnapshot {
         val probe = if (Build.VERSION.SDK_INT >= 31 && child == null) runCatching { MaxRawCapture.probe(manager,id) }.getOrNull() else null
         return Row(
             publicIndex = index, physicalIndex = child, facing = get(C.LENS_FACING),
+            lastCameraXLogicalRouteOffered=logicalAvailable,
             hardwareLevel = get(C.INFO_SUPPORTED_HARDWARE_LEVEL), children = children,
             raw = caps?.contains(C.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             ultraHighResolution = if (Build.VERSION.SDK_INT >= 31) caps?.contains(C.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR) else null,

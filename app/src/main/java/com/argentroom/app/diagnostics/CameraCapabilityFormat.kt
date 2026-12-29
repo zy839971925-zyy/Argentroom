@@ -41,6 +41,7 @@ internal object CameraCapabilityFormat {
         val policyChoices: List<Choice>? = null,
         val policyReason: String? = null,
         val readable: Boolean = true,
+        val lastCameraXLogicalRouteOffered:Boolean?=null,
     )
     private val knownReasons = setOf(
         "api", "not_public", "back_only", "no_raw", "no_uhr", "no_max_raw", "no_gain",
@@ -73,16 +74,35 @@ internal object CameraCapabilityFormat {
             it.size.toString() + if (aux != null) "(+$format $aux)" else ""
         }
     }
-    fun format(sdk: Int, permission: Boolean, rows: List<Row>, truncated: Boolean = false): String = buildString {
+    fun format(sdk:Int,permission:Boolean,rows:List<Row>,truncated:Boolean=false):String =
+        format(sdk,permission,rows,truncated,null,null)
+
+    fun format(
+        sdk:Int,permission:Boolean,rows:List<Row>,truncated:Boolean,
+        providerAgeSeconds:Long?,providerComplete:Boolean?,
+    ):String=buildString{
         appendLine("--- static camera capabilities (no stream opened) ---")
         appendLine("Android API $sdk; camera_permission=${if(permission) "already_granted" else "not_granted"}")
         appendLine("Indices are report-local, not actual camera IDs. Published metadata and policy eligibility do not prove a successful still capture or optical field of view.")
+        appendLine("Last already-open CameraX provider inventory: " + if(providerComplete==null)
+            "not_observed_this_process" else "age_seconds=${providerAgeSeconds?: "unknown"} complete=${if(providerComplete)"yes"else"no"}")
+        appendLine("CameraX availability below refers only to the logical route in that last inventory; for a physical child it does not prove physical-output support.")
         if (rows.isEmpty()) appendLine("No public camera characteristics available.")
         rows.take(MAX_ROWS).forEach { row ->
             append("C${row.publicIndex}")
             row.physicalIndex?.let { append("/P$it") }
-            if (!row.readable) { appendLine(": characteristics_unavailable"); return@forEach }
+            val provider=when(row.lastCameraXLogicalRouteOffered){
+                true->"offered"
+                false->"not_seen_in_complete_inventory"
+                null->"unknown"
+            }
+            if (!row.readable) {
+                appendLine(": characteristics_unavailable")
+                appendLine("  last CameraX logical route: $provider")
+                return@forEach
+            }
             appendLine(": facing=${when(row.facing){0->"front";1->"back";2->"external";else->"not_exposed"}} level=${row.hardwareLevel ?: "not_exposed"} children=${row.children ?: "not_exposed"}")
+            appendLine("  last CameraX logical route: $provider")
             appendLine("  RAW=${visibility(row.raw)} UHR=${visibility(row.ultraHighResolution)} remosaic=${visibility(row.remosaic)} binning=${dim(row.binning)}")
             appendLine("  reported focal_mm=${focals(row.focalLengths)} sensor_mm=${millimeters(row.sensorWidthMm)}x${millimeters(row.sensorHeightMm)} CFA=${row.cfa ?: "not_exposed"}")
             appendLine("  normal pixel array=${dim(row.normalArray)} active=${dim(row.normalActive)} pre_correction=${dim(row.normalPreCorrection)}")

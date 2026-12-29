@@ -12,6 +12,22 @@ class CameraPublicLensPolicyTest {
             reportsRawCapability=raw,rawStreamMapReadable=raw!=null,
             focalChoicesMm=listOfNotNull(focal))
 
+    @Test fun publicProviderFacingRecoversMissingOptionalCamera2Facts(){
+        val front=androidx.camera.core.CameraSelector.LENS_FACING_FRONT
+        val back=androidx.camera.core.CameraSelector.LENS_FACING_BACK
+        val external=androidx.camera.core.CameraSelector.LENS_FACING_EXTERNAL
+        val unknown=androidx.camera.core.CameraSelector.LENS_FACING_UNKNOWN
+        val metadataFront=android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+        val metadataBack=android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        assertEquals(ProviderCameraFacing(false,true),resolveProviderCameraFacing(back,metadataBack))
+        assertEquals(ProviderCameraFacing(true,true),resolveProviderCameraFacing(front,metadataFront))
+        assertEquals(ProviderCameraFacing(false,false),resolveProviderCameraFacing(back,null))
+        assertEquals(ProviderCameraFacing(true,false),resolveProviderCameraFacing(front,metadataBack))
+        assertEquals(ProviderCameraFacing(false,true),resolveProviderCameraFacing(unknown,metadataBack))
+        assertNull(resolveProviderCameraFacing(external,metadataBack))
+        assertNull(resolveProviderCameraFacing(unknown,null))
+        assertNull(resolveProviderCameraFacing(null,external))
+    }
     @Test fun oneLogicalCameraDoesNotHideItsThreePhysicalModules(){
         val modules=listOf(lens("0","2",14,2f,false),lens("0","3",23,6f,true),lens("0","8",75,11f,true))
         assertEquals(1,modules.map{it.logicalId}.distinct().size)

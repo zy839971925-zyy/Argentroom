@@ -6,11 +6,13 @@ import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
+import com.argentroom.app.diagnostics.cameraXProviderInventory
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -70,6 +72,24 @@ internal fun publicCameraLensChoices(available:List<CameraHardwareLens>):List<Ca
         .takeIf{it.size>1||it.any{lens->lens.physicalId!=null}}.orEmpty()
 }
 
+/** Use an actual provider facing only as a recovery for an unreadable or
+ * contradictory optional Camera2 catalogue key. Unknown optics/RAW remain
+ * unknown; this does NOT qualify an actual RAW capture or physical output. */
+internal data class ProviderCameraFacing(val front:Boolean,val trustCharacteristics:Boolean)
+internal fun resolveProviderCameraFacing(providerFacing:Int?,metadataFacing:Int?):ProviderCameraFacing? {
+    fun front(value:Int?)=when(value){
+        CameraSelector.LENS_FACING_FRONT->true
+        CameraSelector.LENS_FACING_BACK->false
+        else->null
+    }
+    // This app has only front/back routes; an explicitly external provider
+    // entry must not masquerade as a rear standalone lens.
+    if(providerFacing==CameraSelector.LENS_FACING_EXTERNAL)return null
+    val provider=front(providerFacing);val metadata=front(metadataFacing)
+    if(provider!=null)return ProviderCameraFacing(provider,metadata!=null&&metadata==provider)
+    return metadata?.let{ProviderCameraFacing(it,true)}
+}
+
 @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProvider): List<CameraHardwareLens> {
     val manager = context.getSystemService(CameraManager::class.java) ?: return emptyList()
@@ -77,7 +97,8 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
         runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
 
     fun make(logicalId: String, physicalId: String?, c: CameraCharacteristics, front: Boolean): CameraHardwareLens {
-        val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        fun <T> optional(key:CameraCharacteristics.Key<T>):T? = runCatching{c.get(key)}.getOrNull()
+        val map = optional(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         fun ordinary(format: Int): Pair<List<Size>,Boolean> {
             val base=runCatching { checkNotNull(map).getOutputSizes(format)?.toList().orEmpty() }
             val high=runCatching { checkNotNull(map).getHighResolutionOutputSizes(format)?.toList().orEmpty() }
@@ -85,19 +106,19 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
                 .filter { it.width > 0 && it.height > 0 }.distinct() to (base.isSuccess&&high.isSuccess)
         }
         val ordinaryRaw=ordinary(ImageFormat.RAW_SENSOR)
-        val focals=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()
+        val focals=optional(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()
             .filter{it.isFinite()&&it>0f}.distinct().sorted()
         val focal = focals.firstOrNull()
-        val sensor = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val sensor = optional(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         val diagonal=sensor?.takeIf{it.width>0f&&it.height>0f}
             ?.let{hypot(it.width.toDouble(),it.height.toDouble())}
         val mm = if (focal!=null&&diagonal!=null)
             (focal * hypot(36.0,24.0)/diagonal).takeIf{it.isFinite()&&it in 1.0..1200.0}?.roundToInt() else null
         val maxRaw = if (Build.VERSION.SDK_INT >= 31 &&
-            c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.contains(
+            optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.contains(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR) == true
         ) runCatching {
-            val maximum = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
+            val maximum = optional(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
             // The slow high-resolution list can be separate on BURST_CAPTURE devices.
             // Neither list belongs to CameraX's ordinary-pixel-mode session.
             buildList {
@@ -115,25 +136,28 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             // The actual saved native DNG is still checked before development.
             rawSizes = ordinaryRaw.first,
             jpegSizes = ordinary(ImageFormat.JPEG).first,
-            reportsRawCapability = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            reportsRawCapability = optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             rawStreamMapReadable = ordinaryRaw.second,
             focalChoicesMm=focals,sensorDiagonalMm=diagonal,
             maximumModeRaw = maxRaw,
             maximumReadout = if (Build.VERSION.SDK_INT >= 31 && maxRaw != null) {
-                maximumReadout(c, maxRaw)
+                runCatching{maximumReadout(c,maxRaw)}.getOrNull()
             } else null,
         )
     }
 
-    // A public Camera2 id is not automatically a CameraX-selectable id.
-    // Only the provider's actual routes appear as buttons. Diagnostics can
-    // still distinguish a publicly enumerated but unbindable standalone id.
-    val providerIds=provider.availableCameraInfos.mapNotNull{
-        runCatching{Camera2CameraInfo.from(it).cameraId}.getOrNull()
-    }.toSet()
-    val publicButNotBound=runCatching{manager.cameraIdList.filter{it !in providerIds}}.getOrDefault(emptyList())
-    if(publicButNotBound.isNotEmpty())android.util.Log.i("Argentroom","Camera2 public IDs not offered by CameraX: "+publicButNotBound.joinToString(","))
+    // Use exactly the inventory actually observed from this provider. Its
+    // report-local diagnostic view never performs another camera open.
+    val advertised=provider.availableCameraInfos.map{info->
+        info to runCatching{Camera2CameraInfo.from(info).cameraId}.getOrNull()
+    }
+    val inventory=cameraXProviderInventory.record(advertised.map{it.second},SystemClock.elapsedRealtime())
+    if(inventory.complete){
+        val unavailable=runCatching{manager.cameraIdList.count{inventory.offered(it)==false}}.getOrDefault(0)
+        if(unavailable>0)android.util.Log.i("Argentroom","Camera2 public routes absent from last complete CameraX inventory: $unavailable")
+    }else android.util.Log.i("Argentroom","CameraX inventory incomplete; absent logical routes remain unknown")
+
     fun unknown(id:String,physical:String?,front:Boolean)=CameraHardwareLens(
         if(physical==null)"camera:$id" else "camera:$id/physical:$physical",id,physical,front,
         null,null,emptyList(),emptyList(),null)
@@ -141,35 +165,43 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
         val defaultBackId = runCatching {
             Camera2CameraInfo.from(provider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)).cameraId
         }.getOrNull()
-        for (info in provider.availableCameraInfos) {
-            val id = runCatching { Camera2CameraInfo.from(info).cameraId }.getOrNull() ?: continue
-            val c = characteristics(id) ?: continue
-            val facing = c.get(CameraCharacteristics.LENS_FACING)
-            if (facing !in setOf(CameraCharacteristics.LENS_FACING_FRONT, CameraCharacteristics.LENS_FACING_BACK)) continue
-            val front = facing == CameraCharacteristics.LENS_FACING_FRONT
-            val children = if (Build.VERSION.SDK_INT >= 28) c.physicalCameraIds else emptySet()
-            if (children.isEmpty()) add(runCatching{make(id,null,c,front)}.getOrElse{unknown(id,null,front)})
-            else {
-                val logicalFocal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
-                val logicalSize = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
-                val entries = children.sorted().map { physical ->
-                    // A public child id is real even if optional characteristics
-                    // fail. It remains a candidate, with explicitly unknown
-                    // focal length/RAW, and actual bind/result checks.
-                    val child = characteristics(physical)
-                    val lens = child?.let{runCatching{make(id,physical,it,front)}.getOrNull()} ?: unknown(id,physical,front)
-                    val childSize = runCatching{child?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
-                    val main = id == defaultBackId && !front && logicalFocal != null &&
-                        lens.actualFocalMm != null && kotlin.math.abs(logicalFocal - lens.actualFocalMm) < .05f &&
-                        logicalSize != null && childSize != null &&
-                        kotlin.math.abs(logicalSize.width - childSize.width) < .05f &&
-                        kotlin.math.abs(logicalSize.height - childSize.height) < .05f && lens.rawSizes.isNotEmpty()
-                    lens.copy(mainMatch = main)
-                }
-                // Never auto-pin when the metadata cannot uniquely identify the native optics.
-                val matches = entries.count { it.mainMatch }
-                addAll(if (matches == 1) entries else entries.map { it.copy(mainMatch = false) })
+        for ((info,id) in advertised) {
+            if(id==null)continue
+            val c=characteristics(id)
+            val observed=resolveProviderCameraFacing(
+                runCatching{info.lensFacing}.getOrNull(),
+                runCatching{c?.get(CameraCharacteristics.LENS_FACING)}.getOrNull(),
+            )?:continue
+            val front=observed.front
+            if(c==null||!observed.trustCharacteristics){
+                // The provider really exposes the public logical route, but
+                // this HAL metadata could not be read consistently. Never
+                // discard unrelated good modules or infer focal/RAW facts.
+                add(unknown(id,null,front));continue
             }
+            val choices=runCatching {
+                val children=if(Build.VERSION.SDK_INT>=28)c.physicalCameraIds else emptySet()
+                if(children.isEmpty())listOf(make(id,null,c,front))
+                else {
+                    val logicalFocal=runCatching{c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()}.getOrNull()
+                    val logicalSize=runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
+                    val entries=children.sorted().map{physical->
+                        val child=characteristics(physical)
+                        val lens=child?.let{runCatching{make(id,physical,it,front)}.getOrNull()}?:unknown(id,physical,front)
+                        val childSize=runCatching{child?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
+                        val main=id==defaultBackId&&!front&&logicalFocal!=null&&
+                            lens.actualFocalMm!=null&&kotlin.math.abs(logicalFocal-lens.actualFocalMm)<.05f&&
+                            logicalSize!=null&&childSize!=null&&
+                            kotlin.math.abs(logicalSize.width-childSize.width)<.05f&&
+                            kotlin.math.abs(logicalSize.height-childSize.height)<.05f&&lens.rawSizes.isNotEmpty()
+                        lens.copy(mainMatch=main)
+                    }
+                    // Never auto-pin when optional metadata cannot identify
+                    // exactly one actual native optic.
+                    if(entries.count{it.mainMatch}==1)entries else entries.map{it.copy(mainMatch=false)}
+                }
+            }.getOrElse{listOf(unknown(id,null,front))}
+            addAll(choices)
         }
     }.distinctBy { it.id }.sortedWith(compareBy({ it.front }, { it.equivalentMm ?: Int.MAX_VALUE }, { it.id }))
 }
