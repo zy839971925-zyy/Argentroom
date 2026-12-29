@@ -2,14 +2,13 @@
 package com.argentroom.app.camera.night
 
 import java.io.File
+import com.argentroom.app.camera.cameraOriginalIo
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
-import java.nio.channels.FileChannel
-import java.nio.file.StandardOpenOption
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -252,9 +251,8 @@ internal object NightDngContract {
      * promotion, no fake noise-profile or original-image digest.
      */
     fun write(sources:List<Sealed>,reference:Int,merged:Sealed,destination:File,
-        cancel:()->Boolean={false},syncDirectory:(File)->Unit={dir->
-            FileChannel.open(dir.toPath(),StandardOpenOption.READ).use{it.force(true)}
-        }):Derived{
+        cancel:()->Boolean={false},syncDirectory:(File)->Unit=cameraOriginalIo()::syncDirectory
+        ):Derived=NightPrivateCommit.inGroup(requireNotNull(destination.parentFile)){
         val headers=validatedHeaders(sources,reference,cancel);val h=headers[reference];val c=h.calibration
         need(merged.sha256.matches(Regex("[0-9a-f]{64}"))&&merged.file.isFile&&
             merged.file.length()==c.width.toLong()*c.height*4&&!Files.isSymbolicLink(merged.file.toPath()),"merged linear scratch")
@@ -263,8 +261,6 @@ internal object NightDngContract {
         val header=writeHeader(h,c.sourceSha,sources.map{it.sha256})
         val temp=File(dir,".night-derivative-"+UUID.randomUUID()+".part")
         need(temp.createNewFile(),"exclusive derivative")
-        var synced=false
-        var linked=false
         try{
             val outputDigest=MessageDigest.getInstance("SHA-256");val scratchDigest=MessageDigest.getInstance("SHA-256")
             RandomAccessFile(merged.file,"r").use{input->
@@ -296,11 +292,9 @@ internal object NightDngContract {
             need(temp.length()==header.size+c.width.toLong()*c.height*2,"derivative length")
             val digest=sha(outputDigest.digest())
             if(cancel())throw InterruptedException("cancelled")
-            // No destination replacement, even if another writer races.
-            Files.createLink(destination.toPath(),temp.toPath());linked=true
-            syncDirectory(dir);synced=true
-            return Derived(destination,digest,sources.map{it.sha256},reference,c.width,c.height)
-        }finally{if(synced||!linked)temp.delete()}
+            NightPrivateCommit.publish(dir,temp,destination,syncDirectory)
+            Derived(destination,digest,sources.map{it.sha256},reference,c.width,c.height)
+        }finally{temp.delete()}
     }
 
     /** Native common-scale Stage1 algorithm, never interchangeable with the
@@ -311,9 +305,8 @@ internal object NightDngContract {
         val codeSha256:String,
     )
     fun writeNative(sources:List<Sealed>,receipt:NativeReceipt,merged:InputStream,destination:File,
-        cancel:()->Boolean={false},syncDirectory:(File)->Unit={dir->
-            FileChannel.open(dir.toPath(),StandardOpenOption.READ).use{it.force(true)}
-        }):Derived{
+        cancel:()->Boolean={false},syncDirectory:(File)->Unit=cameraOriginalIo()::syncDirectory
+        ):Derived=NightPrivateCommit.inGroup(requireNotNull(destination.parentFile)){
         val headers=validatedHeaders(sources,receipt.reference,cancel)
         val h=headers[receipt.reference];val c=h.calibration
         need(receipt.originals==sources.map{it.sha256}&&receipt.width==c.width&&receipt.height==c.height&&
@@ -328,7 +321,6 @@ internal object NightDngContract {
         val header=writeHeader(h,c.sourceSha,receipt.originals,algorithm=2)
         val temp=File(dir,".night-derivative-"+UUID.randomUUID()+".part")
         need(temp.createNewFile(),"exclusive derivative")
-        var synced=false;var linked=false
         try{
             val outputDigest=MessageDigest.getInstance("SHA-256");val scratchDigest=MessageDigest.getInstance("SHA-256")
             FileOutputStream(temp).use{stream->
@@ -353,10 +345,9 @@ internal object NightDngContract {
             need(temp.length()==header.size+bytes,"native derivative length")
             if(cancel())throw InterruptedException("cancelled")
             val digest=sha(outputDigest.digest())
-            Files.createLink(destination.toPath(),temp.toPath());linked=true
-            syncDirectory(dir);synced=true
-            return Derived(destination,digest,receipt.originals,receipt.reference,c.width,c.height,algorithm=2)
-        }finally{if(synced||!linked)temp.delete()}
+            NightPrivateCommit.publish(dir,temp,destination,syncDirectory)
+            Derived(destination,digest,receipt.originals,receipt.reference,c.width,c.height,algorithm=2)
+        }finally{temp.delete()}
     }
 
 }

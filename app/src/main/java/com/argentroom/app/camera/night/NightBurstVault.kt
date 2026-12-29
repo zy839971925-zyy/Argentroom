@@ -78,7 +78,7 @@ internal class NightBurstVault(private val syncDirectory:(File)->Unit) {
         check(source.isFile&&!Files.isSymbolicLink(source.toPath())&&source.length()==bytes&&
             bytes>=size.pixels*2&&sha.matches(Regex("[0-9a-f]{64}"))&&
             target.dng.parentFile!!.usableSpace>=bytes+16L*1024*1024)
-        val staging=MaxRawStaging(target.dng,syncDirectory);staging.begin()
+        val staging=MaxRawStaging(target.dng,syncDirectory,checkNotNull(target.claimedWriter()));staging.begin()
         var sealing=false
         try{
             val hash=MessageDigest.getInstance("SHA-256");val buffer=ByteArray(256*1024)

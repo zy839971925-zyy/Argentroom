@@ -84,6 +84,15 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
     public void onStart() {
         final Bundle results = new Bundle();
         try {
+            // Independent developer-only private-storage proof, never the
+            // default release gate. Runs inside the target's ordinary app UID.
+            if (arguments.containsKey("night_private_restore_phase")) {
+                require(arguments.size() == 1, "Night/portable proof cannot replace release gates");
+                results.putString("stream", NightPortablePrivateStorageChecks.run(
+                        getTargetContext(), arguments.getString("night_private_restore_phase")));
+                finish(Activity.RESULT_OK, results);
+                return;
+            }
             // Deliberately distinct from the default candidate smoke: this may
             // never satisfy or replace its success marker. Uses only production UI.
             if (arguments.containsKey("gallery_save_picker_package")) {

@@ -115,6 +115,46 @@ internal class SpCameraCaptureFiles(
         if(alreadyExists())false else claim.createNewFile()
     }
 
+    // The portable importer is not a live camera and never creates a
+    // shutter/pending queue. It nevertheless reserves this very same stem
+    // so a camera callback cannot race its private final filename.
+    private var portableClaimIdentity:OriginalPathState?=null
+    fun reservePortableStem():Boolean=synchronized(retentionGate){
+        if(!reserveStem())return@synchronized false
+        val identity=checkNotNull(cameraOriginalIo().state(claim))
+        check(identity.regular&&identity.size==0L)
+        portableClaimIdentity=identity
+        true
+    }
+    private fun requirePortableStem(){
+        val identity=checkNotNull(portableClaimIdentity)
+        check(cameraOriginalIo().state(claim)==identity){"portable stem ownership changed"}
+        check(listOf(jpeg,dng,pending,running,temporary,shutter,shutterTemporary)
+            .all{cameraOriginalIo().state(it)==null}&&!hasMaximumRawStaging()&&!hasFreshPairStaging())
+    }
+
+    /** Only this importer handle, after the exact container/hash verifies,
+     * may move its private staging file to the reserved final original. */
+    fun publishPortableOriginal(source:File,raw:Boolean):File=synchronized(retentionGate){
+        requirePortableStem()
+        val parent=File(directory,"portable-import")
+        val io=cameraOriginalIo()
+        val target=original(raw)
+        check(source.parentFile==parent&&parent.isDirectory&&
+            parent.canonicalFile.parentFile==directory.canonicalFile&&parent.canonicalFile.name=="portable-import"&&
+            source.name.matches(Regex("project-[0-9]+\\.part"))&&io.state(source)?.regular==true&&
+            io.state(original(false))==null&&io.state(original(true))==null)
+        checkNotNull(originalPromotion.retainClaimedOrdinary(source,target,requireDirectorySync=true))
+    }
+
+    /** Release only this owned marker; neither an eventual original nor an
+     * unrelated recipe/old shutter is ever deleted to release a reservation. */
+    fun releasePortableStem()=synchronized(retentionGate){
+        requirePortableStem()
+        check(claim.delete()){"portable stem release failed"}
+        portableClaimIdentity=null
+    }
+
     /** A private admission record, never a publication queue. It survives an
      * interruption before CameraX's saved callbacks or a failed develop.
      * Keep it while either real original remains, independently of the film
@@ -185,18 +225,19 @@ internal class SpCameraCaptureFiles(
         }finally{shutterTemporary.delete()}
     }
 
+    // Night routes own this ordinary capture stem for admission and explicit
+    // archived copies only. Individual UUID group frames use NightPrivateCommit.
     private fun claimedPlan(request:Request):CapturePlanRoute? {
         if(!claim.isFile||java.nio.file.Files.isSymbolicLink(claim.toPath())||
             java.nio.file.Files.isSymbolicLink(staging.toPath()))return null
         val shot=request.shotSettings?.shutterEvidence?:return null
         return shot.plan.takeIf {
             when(it){
-                CapturePlanRoute.NATIVE_OPTIC_RAW,CapturePlanRoute.NATIVE_RAW,CapturePlanRoute.MAX_NATIVE->
+                CapturePlanRoute.NATIVE_OPTIC_RAW,CapturePlanRoute.NATIVE_RAW,CapturePlanRoute.MAX_NATIVE,
+                CapturePlanRoute.NIGHT_BURST_RAW,CapturePlanRoute.NIGHT_RAW_FRAME->
                     request.dedicatedRawOnly&&request.useDng&&shot.strictRaw&&shot.requestedRaw
                 CapturePlanRoute.FRESH_CAMERA_X->!request.dedicatedRawOnly&&request.useDng&&shot.strictRaw&&shot.requestedRaw&&!shot.quickJpeg
                 CapturePlanRoute.NATIVE_JPEG->!request.dedicatedRawOnly&&!request.useDng&&!shot.strictRaw&&!shot.requestedRaw
-                // A burst's separate group files and derivative have their own
-                // owners and commit protocol. Do not redirect them here.
                 else->false
             }
         }

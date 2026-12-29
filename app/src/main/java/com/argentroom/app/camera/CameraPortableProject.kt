@@ -402,10 +402,13 @@ internal object CameraPortableProject {
     /** A batch can skip an already restored exact container without writing
      * another multi-megabyte temporary file. A different (but semantically
      * similar) container or changed/missing original gets a fresh copy.
-     * Identity and recovery receipts are durable before the no-replace link. */
+     * Identity and recovery receipts are durable before publication under
+     * the exact reserved private camera stem. */
     fun restoreVerified(context:Context,project:Uri,isCurrent:()->Boolean={true},
         previous:RestoredIndex?=null,progress:((CameraProjectRestoreProgress)->Unit)?=null,
-        freeSpace:(File)->Long={it.usableSpace},afterPublish:()->Unit={}):CameraRestoredProject=synchronized(importLock) {
+        freeSpace:(File)->Long={it.usableSpace},
+        nextSuffix:()->Long={random.nextLong() and Long.MAX_VALUE},
+        publicationSync:((File)->Unit)?=null,afterPublish:()->Unit={}):CameraRestoredProject=synchronized(importLock) {
         val app=context.applicationContext
         require(project.scheme=="content" && !SpCameraStorage.isCapture(app,project))
         val directory=SpCameraStorage.directory(app)
@@ -415,6 +418,13 @@ internal object CameraPortableProject {
         var preparedIdentity:File?=null
         var preparedShot:File?=null
         var published=false
+        var reservation:SpCameraCaptureFiles?=null
+        val io=cameraOriginalIo()
+        val promotion=CameraOriginalPromotion(if(publicationSync==null)io else object:CameraOriginalIo by io{
+            override fun syncDirectory(path:File)=checkNotNull(publicationSync).invoke(path)
+        })
+        fun occupiedGeneration(file:File)=listOf(file,File(file.path+".new"),File(file.path+".bak"))
+            .any{io.state(it)!=null}
         fun sink(m:CameraProjectCodec.Manifest):OutputStream=cameraProjectLocalWrite{
             val dir=staging?:File(directory,STAGING).apply{check(isDirectory||mkdirs()||isDirectory);staging=this
                 // Only abandoned, known private staging files.
@@ -422,6 +432,7 @@ internal object CameraPortableProject {
                 listFiles().orEmpty().filter{stagingName.matches(it.name)&&it.isFile&&
                     now-it.lastModified()>24L*60*60*1000}.forEach{it.delete()}
             }
+            check(dir.canonicalFile.parentFile==directory.canonicalFile&&dir.canonicalFile.name==STAGING)
             check(freeSpace(dir)>m.bytes+16L*1024*1024){"insufficient project restore space"}
             val file=File.createTempFile("project-",".part",dir).also{temp=it}
             object:FileOutputStream(file){
@@ -462,34 +473,66 @@ internal object CameraPortableProject {
             check(cameraFileSignature(file,m.name.endsWith(".dng"))){"not a DNG/JPEG original"}
             val base=m.name.substringBeforeLast('.').split('_').take(4).joinToString("_")
             val extension=m.name.substringAfterLast('.')
-            var target:File
-            var uri:Uri
-            var key:String
-            do{
+            lateinit var target:File
+            lateinit var uri:Uri
+            lateinit var key:String
+            var attempts=0
+            while(true){
                 check(isCurrent())
-                val suffix=random.nextLong() and Long.MAX_VALUE
-                target=File(directory,"${base}_${suffix}.$extension")
+                check(++attempts<=512){"portable stem allocation exhausted"}
+                val suffix=nextSuffix().also{check(it>=0L)}
+                val stem="${base}_$suffix"
+                val candidate=cameraProjectLocalWrite{SpCameraStorage.reservePortableStem(app,stem,promotion)}?:continue
+                reservation=candidate
+                target=candidate.original(extension=="dng")
                 uri=SpCameraStorage.uriFor(app,target);key=checkNotNull(Recipes.keyFor(uri))
-            }while(target.exists()||receipt(app,uri).exists()||identityReceipt(app,uri).exists()||
-                SpCaptureShotExif.portableFile(directory,target).exists()||Recipes.exists(app,key)||Recipes.wasCleared(app,key))
+                val free=!occupiedGeneration(receipt(app,uri))&&!occupiedGeneration(identityReceipt(app,uri))&&
+                    !occupiedGeneration(SpCaptureShotExif.portableFile(directory,target))&&
+                    !Recipes.exists(app,key)&&!Recipes.wasCleared(app,key)
+                if(free)break
+                cameraProjectLocalWrite{candidate.releasePortableStem()}
+                reservation=null
+            }
             require(SpCameraStorage.isRetainedReference(app,uri))
             progress?.invoke(CameraProjectRestoreProgress(CameraProjectRestoreStage.PUBLISH))
             cameraProjectLocalWrite{
                 val marker=receipt(app,uri)
                 preparedReceipt=marker
-                AtomicJsonStore.writeUtf8(marker,CameraProjectCodec.encode(m).toString(Charsets.UTF_8),CameraProjectCodec.HEADER_LIMIT)
+                val encoded=CameraProjectCodec.encode(m).toString(Charsets.UTF_8)
+                AtomicJsonStore.writeUtf8(marker,encoded,CameraProjectCodec.HEADER_LIMIT)
+                check(AtomicJsonStore.readUtf8(marker,CameraProjectCodec.HEADER_LIMIT)==encoded)
                 val id=identityReceipt(app,uri)
                 preparedIdentity=id
-                AtomicJsonStore.writeUtf8(id,verified.containerSha+"\n"+manifestIdentity(m)+"\n",160)
+                val identity=verified.containerSha+"\n"+manifestIdentity(m)+"\n"
+                AtomicJsonStore.writeUtf8(id,identity,160)
+                check(AtomicJsonStore.readUtf8(id,160)==identity)
                 preparedShot=SpCaptureShotExif.portableFile(directory,target).takeIf{m.shotTags.isNotEmpty()}
                 SpCaptureShotExif.restorePortable(directory,target,m.shotTags)
+                // AtomicFile syncs contents; we also need the immutable
+                // receipt names and newly created parents durable before the
+                // original becomes visible to the normal private roll.
+                val receipts=listOfNotNull(preparedReceipt,preparedIdentity,preparedShot)
+                receipts.forEach{proof->check(io.state(proof)?.regular==true);io.syncFile(proof)}
+                receipts.map{checkNotNull(it.parentFile)}.distinct().forEach(io::syncDirectory)
+                io.syncDirectory(directory)
+                io.syncDirectory(checkNotNull(directory.parentFile))
             }
             check(isCurrent())
-            cameraProjectLocalWrite{
-                if(android.os.Build.VERSION.SDK_INT>=26)java.nio.file.Files.createLink(target.toPath(),file.toPath())
-                else Os.link(file.path,target.path)
+            val staged=checkNotNull(io.state(file))
+            check(staged.regular&&staged.size==m.bytes)
+            try{
+                cameraProjectLocalWrite{
+                    checkNotNull(reservation).publishPortableOriginal(file,extension=="dng")
+                }
+                published=true
+            }catch(failure:Throwable){
+                // A rename can have won before directory fsync failed. Do
+                // not delete the matching recovery receipts in that case.
+                // An indeterminate stat is conservative: retain evidence.
+                val observed=runCatching{io.state(target)}
+                if(observed.isFailure||observed.getOrNull()==staged)published=true
+                throw failure
             }
-            published=true
             // Recovery and exact import identity already committed. A late
             // cancel cannot change this completed entry into a failure.
             afterPublish()
@@ -497,11 +540,17 @@ internal object CameraPortableProject {
             previous?.record(m,uri)
             CameraRestoredProject(uri,verified,false,ready)
         }finally{
-            temp?.delete()
-            if(!published){
-                preparedReceipt?.let(AtomicJsonStore::delete)
-                preparedIdentity?.let(AtomicJsonStore::delete)
-                preparedShot?.let{android.util.AtomicFile(it).delete()}
+            try {
+                temp?.delete()
+                if(!published){
+                    preparedReceipt?.let(AtomicJsonStore::delete)
+                    preparedIdentity?.let(AtomicJsonStore::delete)
+                    preparedShot?.let{android.util.AtomicFile(it).delete()}
+                }
+            }finally{
+                // If an interrupted final rename survived, the reserved
+                // marker is unnecessary once this process-owned import ended.
+                reservation?.let{runCatching{it.releasePortableStem()}}
             }
         }
     }
