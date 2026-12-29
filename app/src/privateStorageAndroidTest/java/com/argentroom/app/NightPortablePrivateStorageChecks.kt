@@ -183,11 +183,14 @@ object NightPortablePrivateStorageChecks {
         check(backup.parentFile!!.isDirectory);val stale="previous receipt".toByteArray();write(backup,stale)
         val camera=SpCameraCaptureFiles(SpCameraStorage.directory(app),"${BASE}_20003")
         camera.prepare();check(camera.reserveStem())
-        val seq=listOf<Long>(20001,20002,20003,20004).iterator()
+        val orphanKey=checkNotNull(Recipes.keyFor(uri(app,20005)))
+        val orphan=File(Recipes.directory(app),"$orphanKey.json.bak")
+        write(orphan,"old working edit generation".toByteArray())
+        val seq=listOf<Long>(20001,20002,20003,20005,20004).iterator()
         val next=CameraPortableProject.restoreVerified(app,u,nextSuffix={seq.next()})
         check(next.source==uri(app,20004));verifyPortable(app,20004)
         check(old.readBytes().contentEquals(byteArrayOf(73,73,42,0,5))&&backup.readBytes().contentEquals(stale))
-        check(!camera.reserveStem())
+        check(!camera.reserveStem()&&orphan.readText()=="old working edit generation")
         // A pre-publish cancel rolls back only this new candidate, not old data.
         var current=true
         check(runCatching{CameraPortableProject.restoreVerified(app,u,{current},progress={if(it.stage==CameraProjectRestoreStage.PUBLISH)current=false},nextSuffix={30001})}.isFailure)

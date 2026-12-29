@@ -503,6 +503,10 @@ internal object CameraPortableProject {
                 uri=SpCameraStorage.uriFor(app,target);key=checkNotNull(Recipes.keyFor(uri))
                 val free=!occupiedGeneration(receipt(app,uri))&&!occupiedGeneration(identityReceipt(app,uri))&&
                     !occupiedGeneration(SpCaptureShotExif.portableFile(directory,target))&&
+                    // A prior AtomicFile generation counts even when its
+                    // canonical working-recipe/reset path is missing.
+                    !occupiedGeneration(File(Recipes.directory(app),"$key.json"))&&
+                    !occupiedGeneration(File(File(app.filesDir,"recipes_cleared"),key))&&
                     !Recipes.exists(app,key)&&!Recipes.wasCleared(app,key)
                 if(free)break
                 cameraProjectLocalWrite{candidate.releasePortableStem()}

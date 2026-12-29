@@ -6,7 +6,7 @@ grep -Fx Enforcing avd-evidence/selinux.txt
 adb install -t apk/app-debug.apk
 adb install -t apk/app-debug-androidTest.apk
 adb shell pm list instrumentation | tee avd-evidence/instrumentation.txt
-runner=$(sed -n 's/^instrumentation:\([^ ]*ReleaseCandidateSmokeInstrumentation\) .*/\1/p' avd-evidence/instrumentation.txt | tr -d '\r')
+runner=$(sed -n 's/^instrumentation:\([^ ]*NightPortablePrivateStorageInstrumentation\) .*/\1/p' avd-evidence/instrumentation.txt | tr -d '\r')
 test -n "$runner"
 adb shell 'run-as com.argentroom.app mkdir -p files/shared-sources'
 adb shell -T 'run-as com.argentroom.app sh -c "cat > files/shared-sources/cc0-camera-fixture.dng"' < apk/cc0-camera-fixture.dng

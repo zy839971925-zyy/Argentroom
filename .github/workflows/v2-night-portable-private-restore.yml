@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           export ARGENTROOM_PROJECT_DNG="$GITHUB_WORKSPACE/apk/cc0-camera-fixture.dng"
           export ARGENTROOM_PROJECT_PROOF="$RUNNER_TEMP/portable-project-host-proof"
-          ./gradlew -Pspk.abis=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest \
+          ./gradlew -Pspk.abis=x86_64 -Pargentroom.devStorageInstrumentation=true :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest \
             --tests '*NightBurstJournalTest' --tests '*NightBurstVaultTest' \
             --tests '*CameraPortableProjectTest.retainedDngOriginalAndExactCurrentRecipeRoundTripAndDistinctReimport' \
             --tests '*CameraPortableProjectTest.sourceOnlyAndResetHaveDifferentDurableStateAndKeepJpegExif' \
