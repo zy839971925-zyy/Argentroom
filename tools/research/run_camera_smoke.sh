@@ -17,4 +17,8 @@ adb -s "$serial" logcat -v threadtime >avd-evidence/live-logcat.txt 2>&1 &
 logpid=$!
 trap 'kill "$logpid" 2>/dev/null || true; wait "$logpid" 2>/dev/null || true' EXIT
 adb -s "$serial" install -t apk/app-debug.apk
-python3 tools/research/camera_avd_smoke.py --serial "$serial" --out avd-evidence
+if [[ "${ARGENTROOM_CAMERA_TEST:-}" == "current-optics" ]]; then
+    python3 tools/research/current_optic_product_avd.py --serial "$serial" --out avd-evidence
+else
+    python3 tools/research/camera_avd_smoke.py --serial "$serial" --out avd-evidence
+fi

@@ -1,0 +1,96 @@
+name: Actual ordinary camera and continuous optical controls
+on:
+  push:
+    branches: ['fix/android-physical-tele-routing-v201']
+    paths:
+      - 'tools/research/current_optic_product_avd.py'
+      - '.github/workflows/current-optic-product-avd.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: current-optic-product-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile-x86:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Compile solely for the actual disposable virtual camera
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./gradlew :app:assembleDebug -Pspk.abis=x86_64 --stacktrace
+          mkdir -p apk
+          cp app/build/outputs/apk/debug/app-debug.apk apk/
+          (cd apk && sha256sum app-debug.apk > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apk/app-debug.apk | grep -E 'package:|native-code:'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: disposable-x86-camera-${{ github.sha }}
+          path: apk/
+          if-no-files-found: error
+          retention-days: 7
+  actual-avd:
+    needs: compile-x86
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: disposable-x86-camera-${{ github.sha }}
+          path: apk/
+          digest-mismatch: error
+      - name: Verify exact compiled test APK and prepare separate runner
+        run: |
+          set -euo pipefail
+          (cd apk && sha256sum -c SHA256SUMS)
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          adb start-server
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-before.txt
+      - name: Two genuine ordinary RAW shutter/develop receipts across a continuous gesture
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 3072 -camera-back emulated -camera-front emulated
+          script: ARGENTROOM_CAMERA_TEST=current-optics bash tools/research/run_camera_smoke.sh
+      - name: Record hosted runner memory evidence
+        if: always()
+        run: |
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-after.txt
+          sudo dmesg | grep -Ei 'out of memory|oom-kill|killed process' > avd-evidence/host-kernel-oom.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: actual-current-optic-camera-${{ github.sha }}
+          path: avd-evidence/
+          if-no-files-found: warn
+          retention-days: 14
