@@ -26,4 +26,7 @@
     <string name="camera_compat_try_jpeg">Try JPEG next</string>
     <string name="camera_compat_retry_raw">Retry preferred RAW</string>
     <string name="camera_back_to_camera">Back to camera</string>
+    <string name="camera_manual_unavailable">Manual lens unavailable. Retry this lens, or choose Auto.</string>
+    <string name="camera_manual_use_auto">Use Auto</string>
+    <string name="camera_lens_control">Lens · %1$s ▾</string>
 </resources>

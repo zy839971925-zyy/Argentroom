@@ -856,12 +856,12 @@ internal fun CameraLensDial(
     val description = stringResource(R.string.camera_lenses) + " · " + short
     StudioMenuAnchor {
         Box(
-            Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp, max = 100.dp)
+            Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp, max = 172.dp)
                 .spClickable(enabled) { open = true }
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
-            Text("$short  ▾", style = SpDesign.parameter, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(stringResource(R.string.camera_lens_control,short), style = SpDesign.parameter, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (current != null) SpStyle.accent else SpStyle.primary)
         }
         StudioDropdown(expanded = enabled && open, onDismissRequest = { open = false }) {

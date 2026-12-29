@@ -37,6 +37,9 @@ internal data class CameraHardwareLens(
     /** All focal lengths the public camera actually advertises. */
     val focalChoicesMm: List<Float> = emptyList(),
     val sensorDiagonalMm: Double? = null,
+    /** Camera2 PRIVATE/SurfaceTexture normal-mode sizes for this specific module, not its parent. */
+    val previewSizes: List<Size> = emptyList(),
+    val maxDigitalZoom: Float? = null,
 ) {
     /** Lack of a physical capability alone is not a contradiction to an
      * actually bound logical RAW+JPEG capture. A listed stream is evidence of
@@ -66,9 +69,11 @@ internal data class CameraHardwareLens(
  * Keep one-lens logical children visible alongside Auto; Auto is a different
  * route and may switch sensors. */
 internal fun publicCameraLensChoices(available:List<CameraHardwareLens>):List<CameraHardwareLens> {
-    val direct=available.filter{it.physicalId==null}.map{it.logicalId}.toSet()
-    return available.filter{it.physicalId==null||it.physicalId !in direct}
-        .distinctBy{it.id}
+    val direct=available.filter{it.physicalId==null}.map{it.front to it.logicalId}.toSet()
+    // Multiple logical groups may all contain the same telephoto sensor.
+    // One menu row per actual public module, but keep all routes in the catalog.
+    return available.filter{it.physicalId==null||(it.front to it.physicalId) !in direct}
+        .distinctBy{it.front to (it.physicalId?:it.logicalId)}
         .takeIf{it.size>1||it.any{lens->lens.physicalId!=null}}.orEmpty()
 }
 
@@ -140,6 +145,9 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             rawStreamMapReadable = ordinaryRaw.second,
             focalChoicesMm=focals,sensorDiagonalMm=diagonal,
+            maxDigitalZoom=optional(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM)?.takeIf { it.isFinite() && it>=1f },
+            previewSizes=runCatching { map?.getOutputSizes(android.graphics.SurfaceTexture::class.java)
+                ?.filter { it.width>0 && it.height>0 }?.distinct().orEmpty() }.getOrDefault(emptyList()),
             maximumModeRaw = maxRaw,
             maximumReadout = if (Build.VERSION.SDK_INT >= 31 && maxRaw != null) {
                 runCatching{maximumReadout(c,maxRaw)}.getOrNull()

@@ -26,4 +26,7 @@
     <string name="camera_compat_try_jpeg">下一张试用 JPEG</string>
     <string name="camera_compat_retry_raw">重试首选 RAW</string>
     <string name="camera_back_to_camera">返回相机</string>
+    <string name="camera_manual_unavailable">此镜头的公开拍摄配置均未能连接。可重试，或改选自动。</string>
+    <string name="camera_manual_use_auto">使用自动镜头</string>
+    <string name="camera_lens_control">镜头 · %1$s ▾</string>
 </resources>
