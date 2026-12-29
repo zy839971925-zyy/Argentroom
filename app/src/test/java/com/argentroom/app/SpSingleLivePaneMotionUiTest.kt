@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -98,6 +99,10 @@ class SpSingleLivePaneMotionUiTest{
         }
         compose.waitForIdle()
         compose.runOnUiThread{assertEquals(setOf(SpStage.CAMERA),mounted)}
+        val heading=SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        val oldTitle=heading.and(hasText(app.getString(SpStage.CAMERA.titleRes)))
+        val newTitle=heading.and(hasText(app.getString(SpStage.FILM.titleRes)))
+        compose.onAllNodes(oldTitle,useUnmergedTree=true).assertCountEquals(1)
         frame("editor-before")
         compose.mainClock.autoAdvance=false
         try{
@@ -107,6 +112,8 @@ class SpSingleLivePaneMotionUiTest{
                 compose.mainClock.advanceTimeBy(t-elapsed);elapsed=t
                 compose.runOnUiThread{assertEquals("exactly one stage active at time $t",setOf(SpStage.FILM),mounted)}
                 action(SpStage.FILM).assertIsSelected()
+                compose.onAllNodes(oldTitle,useUnmergedTree=true).assertCountEquals(0)
+                compose.onAllNodes(newTitle,useUnmergedTree=true).assertCountEquals(1)
                 frame("editor-film-%03d".format(t))
             }
             // Switch again before its next animation settles; there must be

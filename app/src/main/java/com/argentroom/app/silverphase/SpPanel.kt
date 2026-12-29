@@ -16,7 +16,7 @@ package com.argentroom.app.silverphase
 
 import com.argentroom.app.ui.LiquidToolbarRow
 import com.argentroom.app.ui.LocalStudioChrome
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -228,9 +231,7 @@ internal fun SpFloatingPanel(
                         Icon(stage.materialIcon, null, Modifier.size(21.dp), tint = SpStyle.accent)
                     }
                 }
-                Crossfade(title, animationSpec = if (reduce) SpMotion.snap() else SpMotion.easeInOut(160), label = "panelTitle") { t ->
-                    SpRevealText(t, style = SpDesign.panelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                }
+                SpPanelTitle(title, reduce)
             }
             if (LocalStudioChrome.current.glass) LiquidToolbarRow(alignment = Alignment.CenterVertically) { actions() }
             else actions()
@@ -238,6 +239,36 @@ internal fun SpFloatingPanel(
         Box(Modifier.fillMaxWidth().padding(horizontal = SpDesign.contentInset).height(.75.dp).background(SpStyle.rule))
         Column(Modifier.fillMaxWidth().weight(1f), content = body)
     }
+}
+
+private class SpTitleCommit(var title: String)
+
+/** Unlike a large story heading, an active tool name needs to be readable from
+ * its first live frame (and announced only once). Give it a small settling
+ * arrival in the draw layer, never crossfade the old tool's accessible title
+ * against a second character-reveal/blur of the new one. */
+@Composable
+private fun SpPanelTitle(title: String, reduce: Boolean) {
+    val still = reduce || LocalInspectionMode.current
+    val last = remember { SpTitleCommit(title) }
+    val p = remember(title, still) {
+        Animatable(if (still || last.title == title) 1f else 0f)
+    }
+    SideEffect { last.title = title }
+    LaunchedEffect(p) {
+        if (p.value < 1f) p.animateTo(1f, SpMotion.smooth028(.005f))
+    }
+    Text(
+        title,
+        modifier = Modifier.semantics { heading() }.graphicsLayer {
+            val f = if (still) 1f else p.value.coerceIn(0f, 1f)
+            alpha = .84f + .16f * f
+            translationY = (1f - f) * 2.dp.toPx()
+        },
+        style = SpDesign.panelTitle,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** Header text button such as 完成 (48dp touch target). */
