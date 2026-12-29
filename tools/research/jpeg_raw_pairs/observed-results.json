@@ -1,0 +1,308 @@
+[
+  {
+    "case": "0127_20161018_111029_303",
+    "raw": {
+      "width": 3020,
+      "height": 4032,
+      "decode_ms": 2446.93,
+      "rgb": "ProPhoto RGB"
+    },
+    "jpeg_lcms_ms": 6665.726226001425,
+    "registration": {
+      "matches": 3427,
+      "inliers": 3337,
+      "registration_px": 0.17245303094387054,
+      "rot90": 0,
+      "affine": [
+        [
+          0.9960317871384085,
+          8.968792397517125e-06,
+          2.2775295746340003
+        ],
+        [
+          -8.968792397517125e-06,
+          0.9960317871384085,
+          1.7873302358636125
+        ]
+      ],
+      "log_luma_correlation": 0.8998432570461643,
+      "common_hw": [
+        1012,
+        756
+      ]
+    },
+    "input": {
+      "valid_samples": 678558,
+      "ev_percentiles": [
+        0.5304841727018357,
+        1.4704653024673462,
+        1.8681662678718567,
+        2.235596776008606,
+        2.873018825054169
+      ],
+      "med_exposure_removed_absolute_ev_mean": 0.5113022923469543,
+      "chroma_l2_p50p90": [
+        0.1458631530404091,
+        0.2457309052348137
+      ]
+    },
+    "renders": [
+      {
+        "stock": "fujifilm_velvia_100",
+        "auto_exposure": 0,
+        "render_median_ms": {
+          "RAW": 3825.97,
+          "JPEG": 3816.75
+        },
+        "meter_ev": {
+          "RAW": 0.0,
+          "JPEG": 0.0
+        },
+        "display_abs_rgb": 0.14480805397033691
+      },
+      {
+        "stock": "fujifilm_velvia_100",
+        "auto_exposure": 1,
+        "render_median_ms": {
+          "RAW": 4526.99,
+          "JPEG": 4534.24
+        },
+        "meter_ev": {
+          "RAW": 3.23881,
+          "JPEG": 1.39571
+        },
+        "display_abs_rgb": 0.11978954076766968
+      },
+      {
+        "stock": "kodak_portra_400",
+        "auto_exposure": 0,
+        "render_median_ms": {
+          "RAW": 5600.99,
+          "JPEG": 5112.26
+        },
+        "meter_ev": {
+          "RAW": 0.0,
+          "JPEG": 0.0
+        },
+        "display_abs_rgb": 0.11493882536888123
+      },
+      {
+        "stock": "kodak_portra_400",
+        "auto_exposure": 1,
+        "render_median_ms": {
+          "RAW": 5665.36,
+          "JPEG": 5101.85
+        },
+        "meter_ev": {
+          "RAW": 3.23881,
+          "JPEG": 1.39571
+        },
+        "display_abs_rgb": 0.10620513558387756
+      }
+    ]
+  },
+  {
+    "case": "0382_20150924_093447_259",
+    "raw": {
+      "width": 3008,
+      "height": 4016,
+      "decode_ms": 6414.95,
+      "rgb": "ProPhoto RGB"
+    },
+    "jpeg_lcms_ms": 7002.606141999422,
+    "registration": {
+      "matches": 3804,
+      "inliers": 3698,
+      "registration_px": 0.12490100413560867,
+      "rot90": 2,
+      "affine": [
+        [
+          -0.9960347185480909,
+          -8.219361684594198e-06,
+          765.482129012932
+        ],
+        [
+          8.219361684594198e-06,
+          -0.9960347185480909,
+          1021.477374197565
+        ]
+      ],
+      "log_luma_correlation": 0.8893189169010998,
+      "common_hw": [
+        1011,
+        755
+      ]
+    },
+    "input": {
+      "valid_samples": 732217,
+      "ev_percentiles": [
+        0.019114406034350405,
+        1.1356769800186157,
+        1.5256134271621704,
+        1.8184453248977661,
+        2.228610944747925
+      ],
+      "med_exposure_removed_absolute_ev_mean": 0.4715072810649872,
+      "chroma_l2_p50p90": [
+        0.1325659602880478,
+        0.21437785029411316
+      ]
+    },
+    "renders": [
+      {
+        "stock": "fujifilm_velvia_100",
+        "auto_exposure": 0,
+        "render_median_ms": {
+          "RAW": 4021.76,
+          "JPEG": 3760.13
+        },
+        "meter_ev": {
+          "RAW": 0.0,
+          "JPEG": 0.0
+        },
+        "display_abs_rgb": 0.16546976566314697
+      },
+      {
+        "stock": "fujifilm_velvia_100",
+        "auto_exposure": 1,
+        "render_median_ms": {
+          "RAW": 3308.9,
+          "JPEG": 3317.12
+        },
+        "meter_ev": {
+          "RAW": 2.22894,
+          "JPEG": 0.782813
+        },
+        "display_abs_rgb": 0.11248303949832916
+      },
+      {
+        "stock": "kodak_portra_400",
+        "auto_exposure": 0,
+        "render_median_ms": {
+          "RAW": 7366.43,
+          "JPEG": 7287.24
+        },
+        "meter_ev": {
+          "RAW": 0.0,
+          "JPEG": 0.0
+        },
+        "display_abs_rgb": 0.13505615293979645
+      },
+      {
+        "stock": "kodak_portra_400",
+        "auto_exposure": 1,
+        "render_median_ms": {
+          "RAW": 7831.45,
+          "JPEG": 6583.08
+        },
+        "meter_ev": {
+          "RAW": 2.22894,
+          "JPEG": 0.782813
+        },
+        "display_abs_rgb": 0.10149871557950974
+      }
+    ]
+  },
+  {
+    "case": "0030_20151214_101221_477",
+    "raw": {
+      "width": 4016,
+      "height": 3008,
+      "decode_ms": 3803.92,
+      "rgb": "ProPhoto RGB"
+    },
+    "jpeg_lcms_ms": 6304.050755999924,
+    "registration": {
+      "matches": 3310,
+      "inliers": 3229,
+      "registration_px": 0.23990903794765472,
+      "rot90": 0,
+      "affine": [
+        [
+          0.9960243245511348,
+          -1.8009110976847826e-06,
+          2.032823133682186
+        ],
+        [
+          1.8009110976847826e-06,
+          0.9960243245511348,
+          2.032550946499019
+        ]
+      ],
+      "log_luma_correlation": 0.8935580234336498,
+      "common_hw": [
+        756,
+        1012
+      ]
+    },
+    "input": {
+      "valid_samples": 422329,
+      "ev_percentiles": [
+        1.0947132349014281,
+        1.6310194730758667,
+        2.671433925628662,
+        3.1154401302337646,
+        4.054367637634277
+      ],
+      "med_exposure_removed_absolute_ev_mean": 0.7842810153961182,
+      "chroma_l2_p50p90": [
+        0.09002654999494553,
+        0.13222285509109497
+      ]
+    },
+    "renders": [
+      {
+        "stock": "fujifilm_velvia_100",
+        "auto_exposure": 0,
+        "render_median_ms": {
+          "RAW": 5320.18,
+          "JPEG": 4541.28
+        },
+        "meter_ev": {
+          "RAW": 0.0,
+          "JPEG": 0.0
+        },
+        "display_abs_rgb": 0.1462176889181137
+      },
+      {
+        "stock": "fujifilm_velvia_100",
+        "auto_exposure": 1,
+        "render_median_ms": {
+          "RAW": 4186.68,
+          "JPEG": 4362.29
+        },
+        "meter_ev": {
+          "RAW": 1.67973,
+          "JPEG": 0.0741862
+        },
+        "display_abs_rgb": 0.0928591638803482
+      },
+      {
+        "stock": "kodak_portra_400",
+        "auto_exposure": 0,
+        "render_median_ms": {
+          "RAW": 6070.29,
+          "JPEG": 6397.55
+        },
+        "meter_ev": {
+          "RAW": 0.0,
+          "JPEG": 0.0
+        },
+        "display_abs_rgb": 0.12220603972673416
+      },
+      {
+        "stock": "kodak_portra_400",
+        "auto_exposure": 1,
+        "render_median_ms": {
+          "RAW": 6221.31,
+          "JPEG": 5560.4
+        },
+        "meter_ev": {
+          "RAW": 1.67973,
+          "JPEG": 0.0741862
+        },
+        "display_abs_rgb": 0.07555531710386276
+      }
+    ]
+  }
+]

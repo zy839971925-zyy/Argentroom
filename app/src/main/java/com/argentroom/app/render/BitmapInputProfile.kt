@@ -4,6 +4,7 @@ package com.argentroom.app.render
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
+import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlin.math.abs
 
@@ -24,7 +25,7 @@ internal object BitmapInputProfile {
      * gain maps, alpha unpremultiplication or attempted interpretation of
      * arbitrary ICC LUTs. Android may already have converted the original file.
      */
-    private fun source(space: ColorSpace?): ColorSpace.Rgb? {
+    private fun source(space: ColorSpace?, allowAdobeEquivalent: Boolean): ColorSpace.Rgb? {
         if (space !is ColorSpace.Rgb || space.transferParameters == null) return null
         // Android's isWideGamut tests a geometric containment heuristic.
         // It can reject PRO_PHOTO_RGB despite its larger chromaticity area.
@@ -35,7 +36,9 @@ internal object BitmapInputProfile {
         // the platform's triangle containment heuristic. Accept only
         // numerically matching Adobe RGB equivalents in that case, not a
         // name, EXIF hint or original-file profile substituted for these pixels.
-        if (space.id < 0 && !space.isWideGamut && !nearAdobeRgb(space)) return null
+        if (space.id < 0 && !space.isWideGamut &&
+            !(Build.VERSION.SDK_INT >= 28 && allowAdobeEquivalent && nearAdobeRgb(space))
+        ) return null
         if (space.id >= 0 && space.id !in sdrIds) return null
         if ((0..2).any { space.getMinValue(it) != 0f || space.getMaxValue(it) != 1f }) return null
         return space
@@ -43,10 +46,11 @@ internal object BitmapInputProfile {
 
     private fun nearAdobeRgb(space: ColorSpace.Rgb): Boolean = try {
         val reference = ColorSpace.get(ColorSpace.Named.ADOBE_RGB) as ColorSpace.Rgb
-        fun adapted(rgb: ColorSpace.Rgb) =
-            (ColorSpace.adapt(rgb, ColorSpace.ILLUMINANT_D50, ColorSpace.Adaptation.BRADFORD) as ColorSpace.Rgb).transform
-        val observed = adapted(space); val expected = adapted(reference)
-        observed.size == expected.size &&
+        fun adapted(rgb: ColorSpace.Rgb): FloatArray? =
+            (ColorSpace.adapt(rgb, ColorSpace.ILLUMINANT_D50, ColorSpace.Adaptation.BRADFORD) as? ColorSpace.Rgb)?.transform
+        val observed = adapted(space)
+        val expected = adapted(reference)
+        observed != null && expected != null && observed.size == expected.size &&
             observed.indices.all { abs(observed[it] - expected[it]) <= .003f } &&
             (0..16).all { i ->
                 abs(space.eotf.applyAsDouble(i/16.0) - reference.eotf.applyAsDouble(i/16.0)) <= .002
@@ -63,13 +67,17 @@ internal object BitmapInputProfile {
     }
 
     /** Preserve the decoder's recognised primaries if the codec can honour them. */
-    fun request(bounds: BitmapFactory.Options, actual: BitmapFactory.Options) {
-        source(bounds.outColorSpace)?.let { actual.inPreferredColorSpace = it }
+    fun request(
+        bounds: BitmapFactory.Options,
+        actual: BitmapFactory.Options,
+        allowAdobeEquivalent: Boolean = true,
+    ) {
+        source(bounds.outColorSpace, allowAdobeEquivalent)?.let { actual.inPreferredColorSpace = it }
     }
 
     /** No global profile cache: a custom matrix may have the same Android id/name as another. */
-    fun table(space: ColorSpace?): FloatArray? {
-        val rgb = source(space) ?: return null
+    fun table(space: ColorSpace?, allowAdobeEquivalent: Boolean = true): FloatArray? {
+        val rgb = source(space, allowAdobeEquivalent) ?: return null
         return try {
             val toD50 = ColorSpace.adapt(
                 rgb, ColorSpace.ILLUMINANT_D50, ColorSpace.Adaptation.BRADFORD,
@@ -135,8 +143,9 @@ internal inline fun tryOpaqueWideBands(
 internal fun convertOpaqueWideSdrBands(
     src: Bitmap, target: java.nio.FloatBuffer, terms: FloatArray,
     isCancelled: () -> Boolean,
+    onReadNanos: (Long) -> Unit = {},
 ): Boolean {
-    if (src.isRecycled || src.hasAlpha() ||src.config != Bitmap.Config.ARGB_8888 ||
+    if (src.isRecycled || src.hasAlpha() || src.config != Bitmap.Config.ARGB_8888 ||
         (android.os.Build.VERSION.SDK_INT >= 34 && src.hasGainmap()) ||
         terms.size != 3*256*3) return false
     val w = src.width
@@ -152,7 +161,9 @@ internal fun convertOpaqueWideSdrBands(
             while (y < h) {
                 if (isCancelled()) throw java.util.concurrent.CancellationException("profile band conversion cancelled")
                 val n = minOf(rowCount,h-y)
+                val readStart = System.nanoTime()
                 rows.readBand(y,encoded,n)
+                onReadNanos(System.nanoTime() - readStart)
                 var i = 0
                 for (k in 0 until w*n) {
                     val argb = encoded[k]

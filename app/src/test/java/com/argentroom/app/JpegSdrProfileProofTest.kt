@@ -84,13 +84,18 @@ class JpegSdrProfileProofTest {
                 val inspected=profiledBitmap(file)
                 val actualTag=inspected.colorSpace
                 val canPreserve=wide&&BitmapInputProfile.table(actualTag)!=null
+                if(space=="adobe"&&actualTag!=null&&actualTag.id<0&&!actualTag.isWideGamut&&canPreserve) {
+                    // An unqualified custom Adobe base must not change the
+                    // existing independent gain-map path's admission policy.
+                    assertNull(BitmapInputProfile.table(actualTag,allowAdobeEquivalent=false))
+                }
                 println("JPEG_SDR_TAG file="+file.name+" id="+actualTag?.id+" name="+actualTag?.name+
                     " wide="+actualTag?.isWideGamut+" approved="+canPreserve)
                 if(actualTag is android.graphics.ColorSpace.Rgb) println("JPEG_SDR_TAG_GEOM "+file.name+
                     " primaries="+actualTag.primaries.joinToString(",")+" white="+actualTag.whitePoint.joinToString(",")+
                     " eotf="+actualTag.eotf.applyAsDouble(.5))
                 inspected.recycle()
-                if(space=="p3") assertTrue("known P3 source must remain recognised",canPreserve)
+                if(wide) assertTrue("pinned qualified P3/Adobe source must remain recognised",canPreserve)
                 val state=ParamsState().apply {
                     filmProfile="fujifilm_velvia_100"
                     scanFilm=true;grainActive=false;halationActive=false;autoExposure=false
@@ -181,7 +186,7 @@ class JpegSdrProfileProofTest {
                 " primaries="+tag.primaries.joinToString(",")+" white="+tag.whitePoint.joinToString(",")+
                 " eotf="+tag.eotf.applyAsDouble(.5))
             inspected.recycle()
-            if(record.getString("space")=="p3") assertTrue(supported)
+            assertTrue("pinned qualified P3/Adobe source must remain recognised",supported)
             var candidateError=0.0
             decodeToLinearProPhoto(ctx,Uri.fromFile(file),2048,timings=timing).use{
                 val worst=oracleError(it,record)
