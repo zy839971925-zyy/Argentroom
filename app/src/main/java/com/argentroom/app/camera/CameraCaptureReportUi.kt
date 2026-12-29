@@ -127,8 +127,9 @@ internal fun CameraRequestedCaptureContent(request:CameraRequestedCapture){
 }
 
 /**
- * Only recorded, user-visible image geometry. No device identifiers, filenames, paths,
- * locations, EXIF timestamps or photo data leave the report. Copy is strictly user-initiated.
+ * Only recorded image geometry and an optional anonymous per-shutter
+ * correlation code. No device identifiers, filenames, paths, locations,
+ * EXIF timestamps or photo data leave the report. Copy is user-initiated.
  */
 @Composable
 private fun CaptureSummary(report: CameraCaptureReport, cameraSurface: Boolean) {

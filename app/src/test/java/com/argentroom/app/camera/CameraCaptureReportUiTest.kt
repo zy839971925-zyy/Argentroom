@@ -67,18 +67,21 @@ class CameraCaptureReportUiTest {
         compose.runOnIdle {
             val clip = requireNotNull(app.getSystemService(android.content.ClipboardManager::class.java))
                 .primaryClip!!.getItemAt(0).text.toString()
-            // Only these display facts are copied. GPS, time, paths, camera IDs and native EXIF are absent.
+            // Exact whitelist includes the random anonymous per-shutter
+            // correlation code previously added to support diagnostics.
+            // GPS, time, paths, camera IDs and native EXIF remain absent.
             assertEquals(listOf("Argentroom",res.getString(R.string.capture_summary_input,"JPEG"),
                 res.getString(R.string.capture_summary_crop,"3060 × 4080 (12.5 MP)"),
                 res.getString(R.string.capture_summary_photo,"3000 × 4000 (12.0 MP)"),
                 res.getString(R.string.capture_summary_file,"3300 × 4300 (14.2 MP)"),
-                res.getString(R.string.capture_summary_jpeg_result)).joinToString("\n"),clip)
+                res.getString(R.string.capture_summary_jpeg_result),
+                res.getString(R.string.camera_optic_ticket)+": 0123456789abcdef").joinToString("\n"),clip)
             recorded.value = recorded.value.copy(encoded=null)
         }
         compose.onNodeWithText(res.getString(R.string.capture_summary_file,"3300 × 4300 (14.2 MP)")).assertDoesNotExist()
         text(R.string.capture_summary_copy).performScrollTo().assertIsDisplayed()
-        // The diagnostic-only optics are visible but never leak into the
-        // copied privacy-limited summary, even when the report changes.
+        // Camera/physical optics IDs remain visual-only; the separately
+        // generated anonymous per-shutter correlation code is whitelisted.
         text(R.string.camera_optic_ticket).performScrollTo().assertIsDisplayed()
         compose.onNode(hasText(res.getString(R.string.camera_optic_ticket)) and
             hasText("0123456789abcdef")).assertIsDisplayed()
