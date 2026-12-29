@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -126,144 +128,160 @@ internal fun CameraLightbox(
     val appearance by animateFloatAsState(
         if (lifted) 1f else 0f, if (reduced) tween(0) else SpMotion.easeOut(180), label = "lightbox",
     )
-    val pane = stringResource(R.string.camera_drive_inspect)
-    Box(
-        modifier.fillMaxSize().semantics { isTraversalGroup = true; paneTitle = pane },
-        contentAlignment = Alignment.Center,
-    ) {
-        val back = stringResource(R.string.spcam_back)
-        Box(
-            Modifier.matchParentSize()
-                .graphicsLayer { alpha = .88f * appearance }
-                .background(SpStyle.ink)
-                .clearAndSetSemantics { }
-                .clickable(interactionSource = null, indication = null, onClickLabel = back, onClick = onClose),
+    val pane=stringResource(R.string.camera_drive_inspect)
+    val back=stringResource(R.string.spcam_back)
+    val title:@Composable (Boolean)->Unit={wide->
+        Column{
+            Text(shot.filmName,style=SpDesign.label,color=SpStyle.primary,
+                maxLines=if(wide)2 else 1,overflow=TextOverflow.Ellipsis)
+            // Only after a real completed result, not an advertised RAW route.
+            if(shot.phase==SpShotPhase.DONE){
+                val format=if(shot.name.endsWith(".dng",ignoreCase=true))"DNG" else "JPEG"
+                Text(stringResource(R.string.camera_proof_input,format),style=SpDesign.caption,
+                    color=SpStyle.secondaryText,maxLines=if(wide)2 else 1,overflow=TextOverflow.Ellipsis)
+            }
+        }
+    }
+    val editAction:@Composable (Modifier)->Unit={actionModifier->
+        onEditOriginal?.let{edit->
+            val ready=shot.editorCanOpen()
+            Box(actionModifier.heightIn(min=SpDesign.hitSize).clip(RoundedCornerShape(12.dp))
+                .spClickable(enabled=ready){if(ready)edit(shot)}.padding(horizontal=6.dp),
+                contentAlignment=Alignment.Center){
+                Text(stringResource(R.string.camera_proof_edit),style=SpDesign.label,
+                    color=if(ready)SpStyle.accent else SpStyle.muted,
+                    textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis)
+            }
+        }
+    }
+    val picture:@Composable (Modifier)->Unit={pictureModifier->
+        BoxWithConstraints(pictureModifier,contentAlignment=Alignment.Center){
+            val mat=6.dp
+            val border=mat*2
+            val w=minOf(maxWidth-border,(maxHeight-border)*aspect).coerceAtLeast(0.dp)
+            if(w>0.dp){
+                val corners=RoundedCornerShape(5.dp)
+                CameraContactPicture(shot,current,caption,usingOriginal,reduced,
+                    Modifier.size(w+border,w/aspect+border).clip(corners).background(SpStyle.ink)
+                        .border(1.dp,SpStyle.primary.copy(.16f),corners).padding(mat))
+            }
+        }
+    }
+    val outcome:@Composable (Boolean)->Unit={wide->
+        // Keep the actual result with the photo even after a transient notice.
+        Text(stringResource(shot.reviewStatus()),
+            Modifier.fillMaxWidth().semantics{liveRegion=LiveRegionMode.Polite}
+                .padding(horizontal=4.dp,vertical=5.dp),
+            style=SpDesign.label,textAlign=if(wide)TextAlign.Start else TextAlign.Center,
+            color=if(shot.failed||shot.phase==SpShotPhase.FAILED)SpStyle.accent else SpStyle.primary.copy(.82f),
+            maxLines=if(wide)Int.MAX_VALUE else if(shot.rawRejection!=null)4 else 2,
+            overflow=TextOverflow.Ellipsis)
+        if(shot.captureReport!=null){
+            Box(Modifier.fillMaxWidth().heightIn(min=SpDesign.hitSize).clip(RoundedCornerShape(12.dp))
+                .spClickable{reportOpen=true},contentAlignment=Alignment.Center){
+                Text(stringResource(R.string.capture_evidence_title),color=SpStyle.accent,style=SpDesign.label,
+                    textAlign=TextAlign.Center)
+            }
+        }
+    }
+    val sourceSelector:@Composable ()->Unit={
+        // Slide one continuous selection surface under the stationary
+        // labels. The indicator lives in draw, never in the image layout.
+        val slide by animateFloatAsState(
+            if (usingOriginal) 0f else 1f,
+            if (reduced) tween(0) else SpMotion.smooth028(), label = "proofSelector",
         )
-        Column(
-            Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(12.dp)
-                .widthIn(max = 380.dp).heightIn(max = 564.dp).fillMaxWidth()
-                .graphicsLayer {
-                    alpha = appearance
-                    scaleX = .96f + .04f * appearance
-                    scaleY = scaleX
-                }
-                .spChromeSurface(radius = 24.dp)
-                // Hit-test this panel above the dismissible scrim. Do not
-                // consume events meant for the actual tabs or back button.
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SpChromeButton(back, SpGlyph.BACK, modifier = Modifier.focusRequester(focus), onClick = onClose)
-                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+        val accent = SpStyle.accent
+        Row(Modifier.fillMaxWidth().selectableGroup().drawWithCache {
+            val inset = 3.dp.toPx()
+            val radius = CornerRadius(12.dp.toPx())
+            val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+            onDrawBehind {
+                val x = (if (rtl) 1f - slide else slide) * size.width * .5f
+                drawRoundRect(accent.copy(.13f), Offset(x, inset),
+                    Size(size.width * .5f, (size.height - inset * 2).coerceAtLeast(0f)), radius)
+            }
+        }, verticalAlignment = Alignment.CenterVertically) {
+            for (source in listOf(true, false)) {
+                val label = stringResource(if (source) originalLabel else R.string.camera_drive_print_thumb)
+                val enabled = if (source) original != null else print != null
+                val selected = source == usingOriginal
+                Box(
+                    Modifier.weight(1f).padding(vertical = 3.dp).heightIn(min = SpDesign.hitSize)
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(selected = selected, enabled = enabled, role = Role.Tab) {
+                            if (source != usingOriginal) haptic.select()
+                            originalSelected = source
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        shot.filmName, style = SpDesign.label, color = SpStyle.primary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    // Only after success: a bound RAW camera may actually keep its fallback JPEG.
-                    if (shot.phase == SpShotPhase.DONE) {
-                        val format = if (shot.name.endsWith(".dng", ignoreCase = true)) "DNG" else "JPEG"
-                        Text(
-                            stringResource(R.string.camera_proof_input, format), style = SpDesign.caption,
-                            color = SpStyle.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (onEditOriginal != null) {
-                    val ready = shot.editorCanOpen()
-                    Box(
-                        Modifier.widthIn(min = SpDesign.hitSize, max = 128.dp).heightIn(min = SpDesign.hitSize)
-                            .clip(RoundedCornerShape(12.dp))
-                            .spClickable(enabled = ready) { if (ready) onEditOriginal(shot) }
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            stringResource(R.string.camera_proof_edit), style = SpDesign.label,
-                            color = if (ready) SpStyle.accent else SpStyle.muted,
-                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            BoxWithConstraints(
-                Modifier.weight(1f, fill = false).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                val mat = 6.dp
-                val border = mat * 2
-                val w = minOf(maxWidth - border, (maxHeight - border) * aspect).coerceAtLeast(0.dp)
-                if (w > 0.dp) {
-                    val corners = RoundedCornerShape(5.dp)
-                    CameraContactPicture(
-                        shot, current, caption, usingOriginal, reduced,
-                        Modifier.size(w + border, w / aspect + border)
-                            .clip(corners).background(SpStyle.ink)
-                            .border(1.dp, SpStyle.primary.copy(.16f), corners)
-                            .padding(mat),
+                        label,
+                        style = SpDesign.label, textAlign = TextAlign.Center,
+                        color = when {
+                            selected -> SpStyle.accent
+                            enabled -> SpStyle.primary
+                            else -> SpStyle.muted
+                        },
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            // Keep the result with the image even after a transient notice expires.
-            // Absence of a print thumbnail is not evidence of a failed print.
-            Text(
-                stringResource(shot.reviewStatus()),
-                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-                    .padding(horizontal = 4.dp, vertical = 5.dp),
-                style = SpDesign.label, textAlign = TextAlign.Center,
-                color = if (shot.failed || shot.phase == SpShotPhase.FAILED) SpStyle.accent else SpStyle.primary.copy(.82f),
-                maxLines = if(shot.rawRejection!=null)4 else 2, overflow = TextOverflow.Ellipsis,
-            )
-            if(shot.captureReport!=null){
-                Box(Modifier.fillMaxWidth().heightIn(min=SpDesign.hitSize).clip(RoundedCornerShape(12.dp))
-                    .spClickable{reportOpen=true},contentAlignment=Alignment.Center){
-                    Text(stringResource(R.string.capture_evidence_title),color=SpStyle.accent,style=SpDesign.label)
+        }
+    }
+    BoxWithConstraints(
+        modifier.fillMaxSize().semantics{isTraversalGroup=true;paneTitle=pane},
+        contentAlignment=Alignment.Center,
+    ){
+        // Actual available window, not the device model or merely the
+        // orientation flag. A short wide window should not squeeze a
+        // photograph into the leftover height of a portrait-only card.
+        val wide=maxWidth>=540.dp&&maxWidth>maxHeight*1.12f
+        Box(
+            Modifier.matchParentSize().graphicsLayer{alpha=.88f*appearance}.background(SpStyle.ink)
+                .clearAndSetSemantics{}
+                .clickable(interactionSource=null,indication=null,onClickLabel=back,onClick=onClose),
+        )
+        val card=Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(12.dp).widthIn(max=if(wide)744.dp else 380.dp)
+            .heightIn(max=if(wide)540.dp else 564.dp).fillMaxWidth()
+            .then(if(wide)Modifier.fillMaxHeight()else Modifier)
+            .graphicsLayer{
+                alpha=appearance
+                scaleX=.96f+.04f*appearance
+                scaleY=scaleX
+            }.spChromeSurface(radius=24.dp)
+            // Keep the real card's touches above the dismissible scrim.
+            .pointerInput(Unit){awaitPointerEventScope{while(true)awaitPointerEvent()}}
+            .padding(horizontal=12.dp,vertical=6.dp)
+        if(wide){
+            Row(card,horizontalArrangement=Arrangement.spacedBy(12.dp),
+                verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1.15f).fillMaxHeight(),
+                    horizontalAlignment=Alignment.CenterHorizontally){
+                    picture(Modifier.weight(1f).fillMaxWidth())
+                    sourceSelector()
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        SpChromeButton(back,SpGlyph.BACK,modifier=Modifier.focusRequester(focus),onClick=onClose)
+                        Box(Modifier.weight(1f).padding(horizontal=6.dp)){title(true)}
+                    }
+                    editAction(Modifier.fillMaxWidth())
+                    outcome(true)
                 }
             }
-            // Slide one continuous selection surface under the stationary
-            // labels. The indicator lives in draw, never in the image layout.
-            val slide by animateFloatAsState(
-                if (usingOriginal) 0f else 1f,
-                if (reduced) tween(0) else SpMotion.smooth028(), label = "proofSelector",
-            )
-            val accent = SpStyle.accent
-            Row(Modifier.fillMaxWidth().selectableGroup().drawWithCache {
-                val inset = 3.dp.toPx()
-                val radius = CornerRadius(12.dp.toPx())
-                val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
-                onDrawBehind {
-                    val x = (if (rtl) 1f - slide else slide) * size.width * .5f
-                    drawRoundRect(accent.copy(.13f), Offset(x, inset),
-                        Size(size.width * .5f, (size.height - inset * 2).coerceAtLeast(0f)), radius)
+        }else{
+            Column(card,horizontalAlignment=Alignment.CenterHorizontally){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    SpChromeButton(back,SpGlyph.BACK,modifier=Modifier.focusRequester(focus),onClick=onClose)
+                    Box(Modifier.weight(1f).padding(horizontal=6.dp)){title(false)}
+                    editAction(Modifier.widthIn(min=SpDesign.hitSize,max=128.dp))
                 }
-            }, verticalAlignment = Alignment.CenterVertically) {
-                for (source in listOf(true, false)) {
-                    val label = stringResource(if (source) originalLabel else R.string.camera_drive_print_thumb)
-                    val enabled = if (source) original != null else print != null
-                    val selected = source == usingOriginal
-                    Box(
-                        Modifier.weight(1f).padding(vertical = 3.dp).heightIn(min = SpDesign.hitSize)
-                            .clip(RoundedCornerShape(12.dp))
-                            .selectable(selected = selected, enabled = enabled, role = Role.Tab) {
-                                if (source != usingOriginal) haptic.select()
-                                originalSelected = source
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            label,
-                            style = SpDesign.label, textAlign = TextAlign.Center,
-                            color = when {
-                                selected -> SpStyle.accent
-                                enabled -> SpStyle.primary
-                                else -> SpStyle.muted
-                            },
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                picture(Modifier.weight(1f,fill=false).fillMaxWidth())
+                outcome(false)
+                sourceSelector()
             }
         }
     }
