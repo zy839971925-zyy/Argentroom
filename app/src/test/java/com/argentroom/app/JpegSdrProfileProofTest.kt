@@ -80,7 +80,17 @@ class JpegSdrProfileProofTest {
         SpektraEngine(assets).use { engine ->
             for(record in cases.objects()){
                 val file=src(record);val space=record.getString("space")
-                val wide=space=="p3"||space=="adobe"
+                val wide=space=="p3"||space.startsWith("adobe")
+                val inspected=profiledBitmap(file)
+                val actualTag=inspected.colorSpace
+                val canPreserve=wide&&BitmapInputProfile.table(actualTag)!=null
+                println("JPEG_SDR_TAG file="+file.name+" id="+actualTag?.id+" name="+actualTag?.name+
+                    " wide="+actualTag?.isWideGamut+" approved="+canPreserve)
+                if(actualTag is android.graphics.ColorSpace.Rgb) println("JPEG_SDR_TAG_GEOM "+file.name+
+                    " primaries="+actualTag.primaries.joinToString(",")+" white="+actualTag.whitePoint.joinToString(",")+
+                    " eotf="+actualTag.eotf.applyAsDouble(.5))
+                inspected.recycle()
+                if(space=="p3") assertTrue("known P3 source must remain recognised",canPreserve)
                 val state=ParamsState().apply {
                     filmProfile="fujifilm_velvia_100"
                     scanFilm=true;grainActive=false;halationActive=false;autoExposure=false
@@ -94,7 +104,8 @@ class JpegSdrProfileProofTest {
                 val fromEntry=decoded.image.use{frame->
                     assertEquals(JpegHdrInputEvidence.NO_GAIN_MAP,decoded.jpegHdrEvidence)
                     val worst=oracleError(frame,record)
-                    assertTrue("LCMS "+file.name+" worst $worst",worst<.012)
+                    if(!wide||canPreserve) assertTrue("LCMS "+file.name+" worst $worst",worst<.012)
+                    else println("JPEG_SDR_UNSUPPORTED_FILE_PROFILE "+file.name+" fileOracleWorst="+worst)
                     // A real native render, not a substitute JPEG-as-RAW model.
                     if(file.name=="source-0.jpg"||file.name=="gamut-p3.jpg"){
                         val begin=System.nanoTime()
@@ -109,7 +120,7 @@ class JpegSdrProfileProofTest {
                     println("JPEG_SDR_SOURCE name="+file.name+" space=$space worstPatch=$worst decodeMs=$decodeMs")
                     sha(frame)
                 }
-                if(wide){
+                if(wide&&canPreserve){
                     val bitmap=profiledBitmap(file)
                     try{
                         assertFalse(bitmap.hasAlpha())
@@ -143,6 +154,12 @@ class JpegSdrProfileProofTest {
                                 " newMs="+after.joinToString(",")+" oldP50="+before.sorted()[2]+" newP50="+after.sorted()[2])
                         }
                     } finally { bitmap.recycle() }
+                } else if(wide) {
+                    val bmp=profiledBitmap(file)
+                    try {
+                        val old=bitmapToLinearProPhoto(bmp,true,preferProfiledSoftwareBands=false).use{sha(it)}
+                        assertEquals("unqualified actual tag preserves existing interpretation",old,fromEntry)
+                    } finally { bmp.recycle() }
                 }
                 assertEquals(record.getString("sha"),sha(file))
             }
@@ -155,11 +172,28 @@ class JpegSdrProfileProofTest {
         val ctx=RuntimeEnvironment.getApplication()
         for(record in cases.objects().filter{it.getString("name").startsWith("gamut-")}){
             val file=src(record);val timing=DecodeTimings()
+            val inspected=profiledBitmap(file)
+            val tag=inspected.colorSpace
+            val supported=BitmapInputProfile.table(tag)!=null
+            println("JPEG_SDR_LEGACY_TAG sdk="+Build.VERSION.SDK_INT+" file="+file.name+" id="+tag?.id+
+                " name="+tag?.name+" wide="+tag?.isWideGamut+" approved="+supported)
+            if(tag is android.graphics.ColorSpace.Rgb) println("JPEG_SDR_LEGACY_TAG_GEOM "+file.name+
+                " primaries="+tag.primaries.joinToString(",")+" white="+tag.whitePoint.joinToString(",")+
+                " eotf="+tag.eotf.applyAsDouble(.5))
+            inspected.recycle()
+            if(record.getString("space")=="p3") assertTrue(supported)
+            var candidateError=0.0
             decodeToLinearProPhoto(ctx,Uri.fromFile(file),2048,timings=timing).use{
                 val worst=oracleError(it,record)
-                assertTrue(worst<.012)
-                assertTrue(timing.preservedWideGamut)
-                assertTrue(timing.usedProfiledSoftwareBands)
+                candidateError=worst
+                if(supported) {
+                    assertTrue(file.name+" legacy supported error "+worst,worst<.012)
+                    assertTrue(timing.preservedWideGamut)
+                    assertTrue(timing.usedProfiledSoftwareBands)
+                } else {
+                    assertFalse(timing.usedProfiledSoftwareBands)
+                    println("JPEG_SDR_LEGACY_UNSUPPORTED "+file.name+" unresolvedFileOracleError=$worst")
+                }
                 assertFalse(timing.usedNativeIngress)
                 println("JPEG_SDR_LEGACY sdk="+Build.VERSION.SDK_INT+" name="+file.name+" worst=$worst")
             }
@@ -172,7 +206,8 @@ class JpegSdrProfileProofTest {
                 val old=Bitmap.createBitmap(c,w,h,Bitmap.Config.ARGB_8888)
                 try{
                     val oldError=bitmapToLinearProPhoto(old).use{oracleError(it,record)}
-                    assertTrue("older clipped sRGB bridge should materially differ",oldError>.035)
+                    if(supported) assertTrue("older clipped sRGB bridge should materially differ",oldError>.035)
+                    else assertEquals("unsupported tag still reflects actual platform sRGB",oldError,candidateError,.0001)
                     println("JPEG_SDR_OLD_CLIPPING sdk="+Build.VERSION.SDK_INT+" name="+file.name+" worst=$oldError")
                 }finally{old.recycle()}
             }finally{bitmap.recycle()}

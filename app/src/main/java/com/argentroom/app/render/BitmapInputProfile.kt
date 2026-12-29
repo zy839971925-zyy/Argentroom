@@ -30,10 +30,29 @@ internal object BitmapInputProfile {
         // It can reject PRO_PHOTO_RGB despite its larger chromaticity area.
         // Recognised SDR spaces use the allowlist; retain the conservative
         // heuristic only for custom matrix / TRC input.
-        if (space.id < 0 && !space.isWideGamut) return null
+        // Some valid Adobe RGB-compatible ICCs are exposed as custom
+        // D50-adapted matrix/TRC profiles. Their rounded primaries may fail
+        // the platform's triangle containment heuristic. Accept only
+        // numerically matching Adobe RGB equivalents in that case, not a
+        // name, EXIF hint or original-file profile substituted for these pixels.
+        if (space.id < 0 && !space.isWideGamut && !nearAdobeRgb(space)) return null
         if (space.id >= 0 && space.id !in sdrIds) return null
         if ((0..2).any { space.getMinValue(it) != 0f || space.getMaxValue(it) != 1f }) return null
         return space
+    }
+
+    private fun nearAdobeRgb(space: ColorSpace.Rgb): Boolean = try {
+        val reference = ColorSpace.get(ColorSpace.Named.ADOBE_RGB) as ColorSpace.Rgb
+        fun adapted(rgb: ColorSpace.Rgb) =
+            (ColorSpace.adapt(rgb, ColorSpace.ILLUMINANT_D50, ColorSpace.Adaptation.BRADFORD) as ColorSpace.Rgb).transform
+        val observed = adapted(space); val expected = adapted(reference)
+        observed.size == expected.size &&
+            observed.indices.all { abs(observed[it] - expected[it]) <= .003f } &&
+            (0..16).all { i ->
+                abs(space.eotf.applyAsDouble(i/16.0) - reference.eotf.applyAsDouble(i/16.0)) <= .002
+            }
+    } catch (_: IllegalArgumentException) {
+        false
     }
 
     private val sdrIds by lazy {

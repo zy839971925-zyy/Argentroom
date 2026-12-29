@@ -61,6 +61,20 @@ def oracle(profile, rgb):
     destroy(t);close(target);free(g);close(p)
     return out.reshape(rgb.shape)
 
+def adobe_matrix_profile():
+    l=C.CDLL(C.util.find_library("lcms2")); ptr=C.c_void_p
+    l.cmsBuildGamma.restype=ptr;l.cmsBuildGamma.argtypes=[ptr,C.c_double]
+    l.cmsCreateRGBProfile.restype=ptr;l.cmsCreateRGBProfile.argtypes=[C.POINTER(xyY),C.POINTER(Primaries),C.POINTER(ptr)]
+    l.cmsSaveProfileToMem.restype=C.c_int;l.cmsSaveProfileToMem.argtypes=[ptr,ptr,C.POINTER(C.c_uint32)]
+    l.cmsCloseProfile.argtypes=[ptr];l.cmsFreeToneCurve.argtypes=[ptr]
+    wp=xyY(.3127,.329,1); prim=Primaries(xyY(.64,.33,1),xyY(.21,.71,1),xyY(.15,.06,1))
+    g=l.cmsBuildGamma(None,563/256)
+    p=l.cmsCreateRGBProfile(C.byref(wp),C.byref(prim),(ptr*3)(g,g,g))
+    size=C.c_uint32();assert l.cmsSaveProfileToMem(p,None,C.byref(size))
+    data=C.create_string_buffer(size.value);assert l.cmsSaveProfileToMem(p,data,C.byref(size))
+    l.cmsCloseProfile(p);l.cmsFreeToneCurve(g)
+    return data.raw
+
 def remove_icc(payload):
     # Preserve all non-ICC markers and the complete SOS+entropy region byte-for-byte.
     assert payload[:2]==b"\xff\xd8"
@@ -81,6 +95,7 @@ def build(src:Path,out:Path):
     out.mkdir(parents=True,exist_ok=True)
     p3=rgb_profile("Display P3")
     adobe=(ICC/"AdobeCompat-v4.icc").read_bytes()
+    adobe_matrix=adobe_matrix_profile()
     srgb=(ICC/"sRGB-v4.icc").read_bytes()
     cases=[]
     def add(name,payload,space,benchmark=False):
@@ -124,6 +139,7 @@ def build(src:Path,out:Path):
     chart=Image.fromarray(np.repeat(np.repeat(values,128,0),128,1).astype(np.uint8),"RGB")
     for name,profile in (("p3",p3),("adobe",adobe)):
         add(f"gamut-{name}",save_rgb(chart,profile),name)
+    add("gamut-adobe-matrix",save_rgb(chart,adobe_matrix),"adobe-matrix")
     (out/"manifest.json").write_text(json.dumps({"cases":cases},indent=2)+"\n")
     print("FIXTURE cases",len(cases))
 if __name__=="__main__":
