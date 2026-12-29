@@ -100,6 +100,7 @@ internal class NativeOpticController private constructor(
         val trace:String, val files:SpCameraCaptureFiles, var recipe:SpCameraRecipe, val orientation:Int,
         val appOnly:Boolean, val reviewToken:Long,
         var captureResult:R?=null, var image:Image?=null, var parentFrame:Long=-1, var submitted:Boolean=false,var completedFile:Boolean=false,
+        var stage:String="waiting_frame",
     )
     private var flight:Flight?=null
     private val generationTag="generation=$generation"
@@ -261,6 +262,11 @@ internal class NativeOpticController private constructor(
         return actual?.takeIf{it.frameNumber==result.frameNumber}
     }
 
+    @Suppress("DEPRECATION")
+    private fun physicalResultsIds(result:TotalCaptureResult):String=
+        (if(Build.VERSION.SDK_INT>=31)result.physicalCameraTotalResults.keys else result.physicalCameraResults.keys)
+            .take(16).joinToString(","){safeId(it)}
+
     private val previewCallback=object:CameraCaptureSession.CaptureCallback(){
         override fun onCaptureCompleted(s:CameraCaptureSession,request:Q,result:TotalCaptureResult){
             if(stopping||s!==session)return
@@ -303,6 +309,7 @@ internal class NativeOpticController private constructor(
                 fail(NativeOpticFailure.SESSION,false);return@post
             }
             var files:SpCameraCaptureFiles?=null
+            var stage="freeze_settings"
             try{
                 val c=checkNotNull(characteristics)
                 val exif=checkNotNull(nativeRearExif(checkNotNull(c.get(C.SENSOR_ORIENTATION)),deviceRotation))
@@ -319,10 +326,12 @@ internal class NativeOpticController private constructor(
                     rawFraming=if(raw) CameraRawFraming(1f,listOf(tuple.image.width to tuple.image.height),focal,
                         strictFocalMatch=true,expectedOrientation=exif) else CameraRawFraming())
                 val frozen=recipe.copy(shotSettings=settings,checkRawMeter=false)
+                stage="claim_original"
                 files=SpCameraStorage.newCapture(app)
                 CameraReviewAttempts.bind(review,files.dng.name)
                 // Dedicated RAW recovery uses exactly the configured size.
                 val admission=SpCameraDevelop.shutterRequest(frozen,raw,choice==CameraSaveChoice.APP_ONLY,raw)
+                stage="admission"
                 files.recordNativeShutter(admission)
                 val pending=Flight(trace,files,frozen,exif,choice==CameraSaveChoice.APP_ONLY,review)
                 flight=pending
@@ -335,6 +344,7 @@ internal class NativeOpticController private constructor(
                     request.set(Q.JPEG_ORIENTATION,degrees)
                 }
                 request.setTag(trace)
+                stage="submit_still"
                 checkNotNull(session).capture(request.build(),stillCallback(pending),handler)
                 pending.submitted=true
                 log("trace=$trace request format=${tuple.format} previewConfirmed=${mutable.value.previewConfirmed} af=${mutable.value.af} ae=${mutable.value.ae} awb=${mutable.value.awb}")
@@ -342,9 +352,9 @@ internal class NativeOpticController private constructor(
                     if(flight===pending){fail(NativeOpticFailure.TIMEOUT,false)}
                 },CAPTURE_CALLBACK_TIMEOUT_MS)
             }catch(e:Exception){
-                log("trace=$trace prepare-refused ${e.javaClass.simpleName}")
+                log("trace=$trace prepare-refused stage=$stage error=${e.javaClass.simpleName}")
                 files?.discardUncapturedShutter()
-                fail(NativeOpticFailure.WRITE,false)
+                fail(if(stage=="submit_still")NativeOpticFailure.SESSION else NativeOpticFailure.WRITE,false)
             }catch(e:OutOfMemoryError){files?.discardUncapturedShutter();fail(NativeOpticFailure.WRITE,false)}
         }
         return true
@@ -359,7 +369,11 @@ internal class NativeOpticController private constructor(
         override fun onCaptureCompleted(s:CameraCaptureSession,request:Q,result:TotalCaptureResult){
             if(!owns(s,request))return
             val source=sourceResult(result)
-            if(source==null){log("trace=${pending.trace} same-frame-physical-result-missing");fail(NativeOpticFailure.FRAME,false);return}
+            if(source==null){
+                val available=physicalResultsIds(result)
+                log("trace=${pending.trace} same-frame-physical-result-missing parentFrame=${result.frameNumber} available=$available")
+                fail(NativeOpticFailure.FRAME,false);return
+            }
             pending.parentFrame=result.frameNumber;pending.captureResult=source
             rendezvous(pending)
         }
@@ -387,8 +401,9 @@ internal class NativeOpticController private constructor(
         val result=pending.captureResult?:return
         if(!nativeSameFrame(pending.parentFrame,result.frameNumber,result.get(R.SENSOR_TIMESTAMP),image.timestamp,
                 tuple.format.imageFormat,image.format,tuple.image.width,tuple.image.height,image.width,image.height)){
+            log("trace=${pending.trace} discarded-mismatched-buffer frameMatch=${result.frameNumber==pending.parentFrame} "+
+                "timestampMatch=${result.get(R.SENSOR_TIMESTAMP)==image.timestamp} actual=${image.width}x${image.height} format=${image.format}")
             pending.image=null;image.close()
-            log("trace=${pending.trace} discarded-mismatched-buffer")
             return
         }
         pending.image=null
@@ -397,6 +412,7 @@ internal class NativeOpticController private constructor(
         try{
             val focal=result.get(R.LENS_FOCAL_LENGTH)?.takeIf{it.isFinite()&&it>0f}
             if(raw){
+                pending.stage="ordinary_geometry"
                 val pixelMode=if(Build.VERSION.SDK_INT>=31)result.get(R.SENSOR_PIXEL_MODE)else null
                 check(pixelMode==null||pixelMode==M.SENSOR_PIXEL_MODE_DEFAULT)
                 check(Build.VERSION.SDK_INT<31||result.get(R.SENSOR_RAW_BINNING_FACTOR_USED)!=true)
@@ -422,13 +438,14 @@ internal class NativeOpticController private constructor(
             }
             log("trace=${pending.trace} same-frame=true frame=${result.frameNumber} source=${safeId(tuple.route.sensor)} focal=$focal actual=${image.width}x${image.height} format=${tuple.format}")
             image.close()
+            pending.stage="develop_queue"
             val id=SpCameraDevelop.submit(app,pending.files,pending.recipe,raw,pending.appOnly,dedicatedRawOnly=raw)
             flight=null
             mutable.update{it.copy(phase=NativeOpticPhase.READY,lastQueued=id,started=false,
                 failure=if(id==null)NativeOpticFailure.QUEUE else null)}
             if(closeRequested.get())stop()
         }catch(e:Exception){
-            image.close();log("trace=${pending.trace} writer-refused ${e.javaClass.simpleName}")
+            image.close();log("trace=${pending.trace} writer-refused stage=${pending.stage} error=${e.javaClass.simpleName}")
             fail(NativeOpticFailure.WRITE,false)
         }catch(e:OutOfMemoryError){
             image.close();fail(NativeOpticFailure.WRITE,false)
@@ -436,16 +453,19 @@ internal class NativeOpticController private constructor(
     }
 
     private fun writeRaw(pending:Flight,result:R,image:Image){
+        pending.stage="raw16_layout"
         check(image.format==ImageFormat.RAW_SENSOR&&image.planes.size==1)
         val plane=image.planes.single()
-        check(nativeRaw16Extent(image.width,image.height,plane.rowStride,plane.pixelStride,plane.buffer.remaining().toLong()))
-        log("trace=${pending.trace} raw16 stride=${plane.rowStride} pixelStride=${plane.pixelStride}")
+        val available=plane.buffer.remaining().toLong()
+        log("trace=${pending.trace} raw16 stride=${plane.rowStride} pixelStride=${plane.pixelStride} available=$available")
+        check(nativeRaw16Extent(image.width,image.height,plane.rowStride,plane.pixelStride,available))
         val imageSamples=NativeDngSamples.fromPlane(plane.buffer,image.width,image.height,plane.rowStride,plane.pixelStride)
         val size=RawSize(image.width,image.height)
         val target=MaxRawStaging(pending.files.dng,::syncMaximumRawDirectory,pending.files.nativePublisher())
         val c=checkNotNull(characteristics)
         val pattern=checkNotNull(nativeBayerPattern(c.get(C.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)))
         target.begin()
+        pending.stage="dng_creator"
         val digest=MessageDigest.getInstance("SHA-256")
         FileOutputStream(target.part).use{file->
             val bytes=DigestOutputStream(file,digest)
@@ -467,13 +487,18 @@ internal class NativeOpticController private constructor(
         }
         // Independent actual DNG dimensions, CFA, payload extent. A wrong
         // calibration or corrupt layout cannot be sealed as a usable original.
+        pending.stage="dng_structure"
         check(verifyMaximumBayerDng(target.part,size,pattern))
+        pending.stage="dng_samples"
         check(NativeDngSamples.verify(target.part,size.width,size.height,imageSamples)) { "DNG sample mismatch" }
         log("trace=${pending.trace} raw-samples-matched=${imageSamples.size}")
+        pending.stage="raw_seal"
         target.sealVerified(size,digest.digest().rawDigestHex())
+        pending.stage="raw_publish"
         target.publish()
     }
     private fun writeJpeg(pending:Flight,image:Image):Pair<CaptureExtent,Int>{
+        pending.stage="jpeg_layout"
         check(image.format==ImageFormat.JPEG&&image.planes.size==1)
         val buffer=image.planes.single().buffer.duplicate()
         check(buffer.remaining()>=4)
@@ -484,6 +509,7 @@ internal class NativeOpticController private constructor(
         // pair or an automatic print after a crash.
         val stage=FreshPairStage(pending.files.jpeg.canonicalFile,FreshPairStage.Kind.JPEG,::syncMaximumRawDirectory,pending.files.nativePublisher())
         val part=stage.begin()
+        pending.stage="jpeg_writer"
         val digest=MessageDigest.getInstance("SHA-256")
         FileOutputStream(part).use{file->
             val hashing=DigestOutputStream(file,digest)
@@ -491,6 +517,7 @@ internal class NativeOpticController private constructor(
             while(buffer.hasRemaining()){val n=minOf(bytes.size,buffer.remaining());buffer.get(bytes,0,n);hashing.write(bytes,0,n)}
             hashing.flush();file.fd.sync()
         }
+        pending.stage="jpeg_bounds_decode"
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeFile(part.absolutePath,bounds)
         check((bounds.outWidth==image.width&&bounds.outHeight==image.height)||
@@ -504,7 +531,9 @@ internal class NativeOpticController private constructor(
         check(actualOrientation in setOf(0,1,3,6,8))
         val proof=FreshPairStage.Proof(image.timestamp,bounds.outWidth,bounds.outHeight,
             if(actualOrientation==0)1 else actualOrientation,part.length(),digest.digest().rawDigestHex())
+        pending.stage="jpeg_seal"
         stage.sealFromWriter(part,proof)
+        pending.stage="jpeg_publish"
         stage.publishWriter()
         return CaptureExtent(bounds.outWidth,bounds.outHeight) to actualOrientation
     }

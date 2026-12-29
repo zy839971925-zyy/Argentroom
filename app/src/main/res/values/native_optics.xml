@@ -23,4 +23,14 @@
     <string name="camera_native_optics_still_frame">Same-session still frame</string>
     <string name="camera_native_optics_inventory">Reading public camera inventory…</string>
     <string name="camera_native_optics_actual_focal">Actual focal length %1$s mm</string>
+    <string name="camera_native_optics_try_raw">Try native RAW on this lens</string>
+    <string name="camera_native_optics_failure_details">Connection details</string>
+    <string name="camera_native_optics_error_connection">Cannot connect to this lens. Retry, choose another lens, or return to the regular camera.</string>
+    <string name="camera_native_optics_error_tuple">This lens and format cannot open together. Choose another readout route or format.</string>
+    <string name="camera_native_optics_error_frame">The camera did not deliver a matching original frame. No substitute exposure was taken.</string>
+    <string name="camera_native_optics_error_timeout">The camera did not finish this exposure. No substitute exposure was taken.</string>
+    <string name="camera_native_optics_error_write">The original could not be verified or saved. Any received bytes remain private.</string>
+    <string name="camera_native_optics_error_queue">Developing could not start. Check the original archive or try another shot.</string>
+    <string name="camera_native_optics_failure_short">Lens capture did not complete</string>
+    <string name="camera_native_optics_inventory_empty">No manually accessible public rear module was reported. Return to the regular camera.</string>
 </resources>

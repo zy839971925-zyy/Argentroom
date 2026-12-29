@@ -27,6 +27,34 @@ def click_pred(smoke,desc,pred):
     smoke.shell("input","tap",str((a+c)//2),str((b+d)//2))
     return node
 
+class NativeSmoke(Smoke):
+    """Only a real, visible terminal native failure shortens a failed-case wait."""
+    def __init__(self,*args):
+        super().__init__(*args)
+        self.in_native_capture=False
+    def capture_native(self,label,expected):
+        self.in_native_capture=True
+        try:
+            return self.capture(label,expected)
+        finally:
+            self.in_native_capture=False
+    def poll(self,description,fn,seconds=90):
+        if self.in_native_capture and description=="new retained camera original":
+            def check():
+                result=fn()
+                if result:
+                    return result
+                failed=matching_node(self,lambda n:any(t in n.get("text","") for t in (
+                    "Cannot connect to this lens","This lens and format cannot",
+                    "did not deliver a matching original frame","did not finish this exposure",
+                    "original could not be verified or saved","Developing could not start")),False)
+                if failed is not None:
+                    self.screenshot("native-terminal-failure")
+                    raise AssertionError("Actual native capture terminal failure: "+failed.get("text",""))
+                return result
+            return super().poll(description,check,seconds)
+        return super().poll(description,fn,seconds)
+
 def native_entry(s):
     click_pred(s,"physical lens menu",lambda n:n.get("content-desc","").startswith("Camera lenses · "))
     click_pred(s,"native optics menu entry",lambda n:any("Native physical optics" in n.get(k,"") for k in ("text","content-desc")))
@@ -43,7 +71,7 @@ def run(s):
     s.click({"Camera"},120,lower_action=True)
     first=s.capture("regular-before-native","DNG")
     native_entry(s)
-    raw=s.capture("actual-native-raw","DNG")
+    raw=s.capture_native("actual-native-raw","DNG")
     report=raw["captureReport"]
     assert report["choice"]["plan"]=="native_optic_raw" and report["choice"]["strictRaw"] is True, report
     assert re.fullmatch(r"[0-9a-f]{16}",report["choice"]["trace"]),report
@@ -51,7 +79,7 @@ def run(s):
     assert fact["raw"] and fact["maximum"] is False and fact["timestampNs"]>0, fact
     assert len(raw["originals"])==1,raw
     s.click({"JPEG"},60)
-    jpeg=s.capture("actual-native-jpeg","JPEG")
+    jpeg=s.capture_native("actual-native-jpeg","JPEG")
     assert jpeg["captureReport"]["choice"]["plan"]=="native_jpeg",jpeg
     jf=jpeg["captureReport"]["nativeJpegCapture"]
     assert jf["frame"]>=0 and jf["encoded"]==jpeg["originals"][0]["dimensions"] and jf["cameraId"]==fact["cameraId"],jf
@@ -90,7 +118,7 @@ def run(s):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--out",type=Path,required=True);a=p.parse_args()
-    s=Smoke(a.serial,a.out)
+    s=NativeSmoke(a.serial,a.out)
     try: run(s)
     finally:
         s.save_results()

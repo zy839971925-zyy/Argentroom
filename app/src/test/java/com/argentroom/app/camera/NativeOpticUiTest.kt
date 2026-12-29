@@ -59,4 +59,25 @@ class NativeOpticUiTest {
         compose.onNodeWithText("JPEG").performClick()
         compose.runOnIdle{assertEquals(NativeOpticFormat.JPEG,format);assertEquals(wide,selected)}
     }
+
+    @Test fun choosingNativeInsteadOfJpegCancelsArmedShutterWithoutAnotherExposure(){
+        val consent=ManualOpticFormatConsent()
+        var jpegShots=0
+        var nativeConnections=0
+        assertFalse(consent.beforeShutter(CameraSaveChoice.ALBUM))
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                if(consent.open)ManualOpticFormatDialog(
+                    onJpeg={if(consent.chooseJpeg()!=null)jpegShots++},
+                    onKeepRaw=consent::dismiss,
+                    onNative={consent.dismiss();nativeConnections++})
+            }
+        }
+        compose.onNodeWithText(str(R.string.camera_native_optics_try_raw)).performClick()
+        compose.runOnIdle{
+            assertEquals(1,nativeConnections);assertEquals(0,jpegShots)
+            assertFalse(consent.open);assertFalse(consent.accepted)
+            assertNull(consent.chooseJpeg())
+        }
+    }
 }

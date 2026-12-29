@@ -1168,6 +1168,15 @@ private fun SpCameraContent(
         lensChoice = choice
         studioTouch.select()
     }
+    fun enterNativeOptic(requestRaw:Boolean){
+        if(android.os.Build.VERSION.SDK_INT<28||useFront||!adjustable||!resumed||
+            SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return
+        cancelFinderBookmark()
+        NativeOpticOwnership.expectCameraXClose(camera)
+        onNativeOptic(NativeOpticBookmark(menuLens?.physicalId?:menuLens?.logicalId,
+            if(requestRaw)NativeOpticFormat.RAW else NativeOpticFormat.JPEG,
+            exposureEv,filmicLc))
+    }
     // RAW is a preference for Auto. An explicitly selected *manual optic* is a separate
     // decision: never perform a JPEG under that RAW choice without the photographer opting in.
     val formatConsent=remember(menuLens?.id,session,imageCapture,resumed,rawRequested,useNativeOrdinary,effectiveMaxRaw) { ManualOpticFormatConsent() }
@@ -1626,15 +1635,7 @@ private fun SpCameraContent(
                         if (separateCameras.isNotEmpty() || android.os.Build.VERSION.SDK_INT>=28) CameraLensDial(
                             separateCameras, menuLens, adjustable,
                             finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),
-                            openNative=if(android.os.Build.VERSION.SDK_INT>=28) {{
-                                if(adjustable && resumed && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value){
-                                    cancelFinderBookmark()
-                                    NativeOpticOwnership.expectCameraXClose(camera)
-                                    onNativeOptic(NativeOpticBookmark(menuLens?.physicalId?:menuLens?.logicalId,
-                                        if(prefersRaw&&!quick)NativeOpticFormat.RAW else NativeOpticFormat.JPEG,
-                                        exposureEv,filmicLc))
-                                }
-                            }} else null,
+                            openNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront) {{enterNativeOptic(prefersRaw&&!quick)}} else null,
                             select=::selectHardware,
                         ) else {
                             val note=finderOpticLabel(streaming && !opticExhausted,null,opticalState,lensChoices)
@@ -1832,7 +1833,8 @@ private fun SpCameraContent(
 
         if(formatConsent.open)ManualOpticFormatDialog(
             onJpeg={val armedDestination=formatConsent.chooseJpeg();if(armedDestination!=null)take(armedDestination)},
-            onKeepRaw=formatConsent::dismiss)
+            onKeepRaw=formatConsent::dismiss,
+            onNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront){{formatConsent.dismiss();enterNativeOptic(true)}}else null)
         if (presetOpen) {
             var outputSetups by remember { mutableStateOf(prefs.outputSetups) }
             CameraOutputDialog(outputPreset, outputPixels, ordinaryReadout.estimatedPrintPixels,

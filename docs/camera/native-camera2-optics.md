@@ -111,7 +111,9 @@ serial are not logged.
 
 A real Android 15 untrusted-app run rejected `link(2)` on the native shutter
 receipt (SELinux, app-data file). This is a real app-path failure, not a mobile
-sensor capability. The native optic route uses the existing exclusive private
+sensor capability. Android 15 AOSP's public
+[app_neverallows rules](https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/android15-release/private/app_neverallows.te)
+explicitly prohibit hard links for the untrusted-app domains. The native optic route uses the existing exclusive private
 capture-stem claim and shared lock, publishes only fixed adjacent receipt and
 staging names with atomic rename, checks actual inode/size, and fsyncs the
 file and relevant directories. A completed encoding is not acknowledged if
@@ -119,3 +121,13 @@ publication is unconfirmed; its proof and bytes remain recoverable privately.
 No external path, replacement of occupied targets, hard-link permission,
 root, or SELinux policy change is required. The separate historical experimental
 maximum RAW/fresh-pair paths retain their prior behavior.
+
+The ordinary manual lens format dialog can cancel its pending JPEG-consent
+request and open the same lens's native-RAW workbench. This is a connection,
+not an automatic exposure. If that physical candidate is missing, the picker
+shows real available candidates and requires the photographer's choice.
+The normal finder remains independently available. Per-capture anonymous
+trace records distinguish admission, physical frame matching, RAW layout,
+DNG structure/sample reconciliation, and private publication. Recoverable
+errors show an ordinary-language action; technical identifiers remain in
+the separate connection-details dialog and diagnostic report.

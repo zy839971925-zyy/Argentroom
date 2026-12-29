@@ -23,4 +23,14 @@
     <string name="camera_native_optics_still_frame">同一相机连接的实际快门帧</string>
     <string name="camera_native_optics_inventory">正在读取设备公开的镜头信息…</string>
     <string name="camera_native_optics_actual_focal">实际焦距 %1$s mm</string>
+    <string name="camera_native_optics_try_raw">嘗試此鏡頭的原生 RAW</string>
+    <string name="camera_native_optics_failure_details">連線詳情</string>
+    <string name="camera_native_optics_error_connection">暫時無法連接此鏡頭。可以重連、選擇其他鏡頭，或返回一般相機。</string>
+    <string name="camera_native_optics_error_tuple">此鏡頭與拍攝格式無法同時啟動。請更換可用鏡頭或格式。</string>
+    <string name="camera_native_optics_error_frame">未收到一致的實際快門影格。沒有自動補拍其他照片。</string>
+    <string name="camera_native_optics_error_timeout">相機未在限時內完成曝光。沒有自動補拍其他照片。</string>
+    <string name="camera_native_optics_error_write">原片校驗或儲存未完成。已接收的內容仍保留在私有區域。</string>
+    <string name="camera_native_optics_error_queue">顯影工作未能啟動。請檢查原片檔案，或重新拍攝。</string>
+    <string name="camera_native_optics_failure_short">鏡頭拍攝未完成</string>
+    <string name="camera_native_optics_inventory_empty">裝置未回報可手動直連的公開後置鏡頭，請返回一般相機。</string>
 </resources>

@@ -82,6 +82,8 @@ internal fun NativeOpticContent(
     var format by remember{mutableStateOf(entry.format)}
     val module=catalog?.singleOrNull{it.sensor==chosen}
     var selectOpen by remember{mutableStateOf(entry.sensor==null)}
+    LaunchedEffect(catalog){if(catalog!=null&&module==null&&catalog?.isNotEmpty()==true)selectOpen=true}
+    var diagnosticOpen by remember{mutableStateOf(false)}
     val attempts=remember(module,format){module?.let{nativeOpticAttempts(it,format)}.orEmpty()}
     var attemptIndex by remember(module,format){mutableIntStateOf(0)}
     var retry by remember{mutableIntStateOf(0)}
@@ -197,6 +199,7 @@ internal fun NativeOpticContent(
     }
     BackHandler{
         when{
+            diagnosticOpen->diagnosticOpen=false
             selectOpen->selectOpen=false
             presetOpen->presetOpen=false
             creativeOpen->creativeOpen=false
@@ -272,10 +275,21 @@ internal fun NativeOpticContent(
             }
             if(status?.phase==NativeOpticPhase.FAILED || tuple==null){
                 Box(Modifier.fillMaxSize().background(SpStyle.canvas),contentAlignment=Alignment.Center){
-                    Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(16.dp)){
-                        Text(nativeStatusText(tuple,status,chosen!=null,catalog!=null),style=SpDesign.parameter,color=SpStyle.primary)
-                        if(status?.phase==NativeOpticPhase.FAILED)TextButton(enabled=editable&&status.released,onClick={retry++}){
-                            Text(stringResource(R.string.camera_native_optics_retry))
+                    Column(horizontalAlignment=Alignment.CenterHorizontally,
+                        modifier=Modifier.verticalScroll(rememberScrollState()).padding(16.dp)){
+                        Text(if(status?.phase==NativeOpticPhase.FAILED)nativeFailureText(status.failure)
+                            else nativeStatusText(tuple,status,chosen!=null,catalog!=null),
+                            style=SpDesign.parameter,color=SpStyle.primary)
+                        if(status?.phase==NativeOpticPhase.FAILED){
+                            TextButton(enabled=editable&&status.released,onClick={retry++}){
+                                Text(stringResource(R.string.camera_native_optics_retry))
+                            }
+                            TextButton(enabled=editable,onClick={selectOpen=true}){
+                                Text(stringResource(R.string.camera_native_optics_choose))
+                            }
+                            if(status.trace!=null)TextButton(onClick={diagnosticOpen=true}){
+                                Text(stringResource(R.string.camera_native_optics_failure_details))
+                            }
                         }
                         else TextButton(enabled=catalog?.isNotEmpty()==true,onClick={selectOpen=true}){
                             Text(stringResource(R.string.camera_native_optics_choose))
@@ -304,7 +318,12 @@ internal fun NativeOpticContent(
         shutter={Shutter(canShoot,busy,0,reduce,::shoot)},
         film={FilmButton(film,filmOpen,editable&&films.isNotEmpty(),0f,filmicLc){filmOpen=!filmOpen}},
     )
-    if(selectOpen)NativeOpticPicker(catalog.orEmpty(),chosen,format,onDismiss={selectOpen=false}){
+    if(diagnosticOpen)AlertDialog(onDismissRequest={diagnosticOpen=false},
+        title={Text(stringResource(R.string.camera_native_optics_failure_details))},
+        text={Text(listOfNotNull(nativeFailureText(status?.failure),status?.trace?.let{"#$it"},
+            status?.failure?.name).joinToString("\n"))},
+        confirmButton={TextButton(onClick={diagnosticOpen=false}){Text(stringResource(android.R.string.ok))}})
+    if(selectOpen)NativeOpticPicker(catalog.orEmpty(),chosen,format,onDismiss={selectOpen=false},loading=catalog==null){
         chosen=it.sensor;selectOpen=false;touch.select()
     }
     if(creativeOpen)AlertDialog(onDismissRequest={creativeOpen=false},
@@ -334,8 +353,8 @@ private fun nativeStatusText(tuple:NativeOpticTuple?,status:NativeOpticStatus?,c
         else if(chosen)R.string.camera_native_optics_no_tuple else R.string.camera_native_optics_choose)
     val dims="${tuple.image.width} × ${tuple.image.height}"
     if(status?.phase==NativeOpticPhase.FAILED)
-        return listOfNotNull(stringResource(R.string.camera_native_optics_failed,status.failure?.name.orEmpty()),
-            status.trace?.let{"#$it"}).joinToString(" · ")
+        return stringResource(R.string.camera_native_optics_failure_short)
+    if(status?.failure==NativeOpticFailure.QUEUE)return nativeFailureText(status.failure)
     val phase=when(status?.phase){
         NativeOpticPhase.READY -> if(status.previewConfirmed){
             if(tuple.route.child==null)R.string.camera_native_optics_direct_confirmed else R.string.camera_native_optics_confirmed
@@ -347,10 +366,20 @@ private fun nativeStatusText(tuple:NativeOpticTuple?,status:NativeOpticStatus?,c
     }
     return listOfNotNull(stringResource(phase),"${tuple.format} · $dims",
         status?.actualFocalMm?.let{stringResource(R.string.camera_native_optics_actual_focal,
-            String.format(java.util.Locale.US,"%.2f",it))},
-        status?.trace?.takeIf{status.phase==NativeOpticPhase.WRITING||status.failure!=null}?.let{"#$it"})
+            String.format(java.util.Locale.US,"%.2f",it))})
         .joinToString(" · ")
 }
+@Composable
+private fun nativeFailureText(reason:NativeOpticFailure?):String=stringResource(when(reason){
+    NativeOpticFailure.OPEN,NativeOpticFailure.SESSION->R.string.camera_native_optics_error_connection
+    NativeOpticFailure.TUPLE->R.string.camera_native_optics_error_tuple
+    NativeOpticFailure.FRAME->R.string.camera_native_optics_error_frame
+    NativeOpticFailure.TIMEOUT->R.string.camera_native_optics_error_timeout
+    NativeOpticFailure.WRITE->R.string.camera_native_optics_error_write
+    NativeOpticFailure.QUEUE->R.string.camera_native_optics_error_queue
+    null->R.string.camera_native_optics_error_connection
+})
+
 @Composable
 internal fun NativeOpticSelector(module:NativeOpticModule?,format:NativeOpticFormat,enabled:Boolean,status:String,
     chooseLens:()->Unit,chooseFormat:(NativeOpticFormat)->Unit){
@@ -375,11 +404,13 @@ internal fun NativeOpticSelector(module:NativeOpticModule?,format:NativeOpticFor
 
 @Composable
 internal fun NativeOpticPicker(modules:List<NativeOpticModule>,selected:String?,format:NativeOpticFormat,
-    onDismiss:()->Unit,onPick:(NativeOpticModule)->Unit){
+    onDismiss:()->Unit,loading:Boolean=false,onPick:(NativeOpticModule)->Unit){
     AlertDialog(onDismissRequest=onDismiss,
         title={Text(stringResource(R.string.camera_native_optics_choose))},
         text={Column(Modifier.verticalScroll(rememberScrollState())){
             Text(stringResource(R.string.camera_native_optics_note),style=SpDesign.help)
+            if(modules.isEmpty())Text(stringResource(if(loading)R.string.camera_native_optics_inventory
+                else R.string.camera_native_optics_inventory_empty),style=SpDesign.help)
             modules.forEach{module->
                 TextButton(onClick={onPick(module)},modifier=Modifier.fillMaxWidth()){
                     Column(Modifier.fillMaxWidth()){

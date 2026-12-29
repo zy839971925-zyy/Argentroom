@@ -3,6 +3,7 @@ package com.argentroom.app.camera
 
 import androidx.compose.runtime.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.res.stringResource
 import com.argentroom.app.R
 
@@ -28,9 +29,12 @@ internal class ManualOpticFormatConsent {
     }
 }
 
-@Composable internal fun ManualOpticFormatDialog(onJpeg:()->Unit,onKeepRaw:()->Unit) {
+@Composable internal fun ManualOpticFormatDialog(onJpeg:()->Unit,onKeepRaw:()->Unit,onNative:(()->Unit)?=null) {
     AlertDialog(onDismissRequest=onKeepRaw,title={Text(stringResource(R.string.camera_manual_format_title))},
-        text={Text(stringResource(R.string.camera_manual_format_detail))},
+        text={Column{
+            Text(stringResource(R.string.camera_manual_format_detail))
+            if(onNative!=null)TextButton(onClick=onNative){Text(stringResource(R.string.camera_native_optics_try_raw))}
+        }},
         confirmButton={TextButton(onClick=onJpeg){Text(stringResource(R.string.camera_manual_format_jpeg))}},
         dismissButton={TextButton(onClick=onKeepRaw){Text(stringResource(R.string.camera_manual_format_raw))}})
 }
