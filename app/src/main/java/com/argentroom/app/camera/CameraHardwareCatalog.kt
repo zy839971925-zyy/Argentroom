@@ -378,6 +378,10 @@ internal fun physicalLensProof(expected:CameraHardwareLens?, observed:CameraOpti
     val id=expected?.physicalId ?: return PhysicalLensProof.NOT_PINNED
     val actual=observed?.physicalId ?: return PhysicalLensProof.AWAITING
     if(observed.logicalCameraId!=null&&observed.logicalCameraId!=expected.logicalId)return PhysicalLensProof.CONTRADICTED
+    // A logical device may report its main camera while an independent
+    // physical surface is being served. A logical active ID by itself
+    // neither proves nor contradicts the explicitly pinned physical stream.
+    if(observed.physicalOutputResultId==null)return PhysicalLensProof.AWAITING
     if(actual!=id)return PhysicalLensProof.CONTRADICTED
     val focal=observed.focalMm
     val listed=expected.focalChoicesMm.ifEmpty{listOfNotNull(expected.actualFocalMm)}

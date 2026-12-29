@@ -373,12 +373,14 @@ internal fun Modifier.finderGestures(
     onDragEnd: () -> Unit,
     onZoom: (Float) -> Unit,
     onDragStart: (Offset) -> Unit = {},
+    onGestureCancel: () -> Unit = {},
 ): Modifier {
     val tap by rememberUpdatedState(onTap)
     val hold by rememberUpdatedState(onLongPress)
     val beginDrag by rememberUpdatedState(onDragStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onDragEnd)
+    val cancelGesture by rememberUpdatedState(onGestureCancel)
     val zoom by rememberUpdatedState(onZoom)
     return pointerInput(session, enabled) {
         if (!enabled) return@pointerInput
@@ -396,6 +398,7 @@ internal fun Modifier.finderGestures(
                 // 0 undecided, 1 exposure drag, 2 zoom, 3 ignored pan, 4 long-pressed
                 var mode = 0
                 var total = Offset.Zero
+                var cleanRelease=false
                 var lastSpan = 0f
                 var first: PointerId? = null
                 var second: PointerId? = null
@@ -418,6 +421,7 @@ internal fun Modifier.finderGestures(
                     if (event.changes.any { it.isConsumed }) break
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.isEmpty()) {
+                        cleanRelease=true
                         if (mode == 0) {
                             val up = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull()
                             if (up != null && up.id == down.id && up.changedToUp() &&
@@ -464,9 +468,11 @@ internal fun Modifier.finderGestures(
                         break
                     }
                 }
+                if(!cleanRelease)cancelGesture()
                 end()
             }
         } finally {
+            cancelGesture()
             // Release transient drag state if the view disappears mid-touch.
             end()
         }

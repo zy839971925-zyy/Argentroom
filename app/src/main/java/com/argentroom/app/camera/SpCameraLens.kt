@@ -58,6 +58,7 @@ internal fun rawMatchesFraming(actual: Float?, confirmed: Boolean, waiting: Bool
 internal class ZoomCommandTracker(initialRatio: Float?) {
     private val token = LensToken()
     private var queuedRatio: Float? = null
+    private var submittedRatio: Float? = null
     private var hasRequestedZoom: Boolean = false
     var pending: Boolean = false
         private set
@@ -86,9 +87,13 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 
     /** Coalesce high-frequency pinch/drag bursts to at most 1 in-flight request + 1 latest tail. */
     fun enqueue(ratio: Float): Long? {
+        if (!ratio.isFinite() || ratio<=0f) return null
+        if (ratio==desiredRatio && (pending || confirmed)) return null
         hasRequestedZoom = true
         if (pending) {
-            queuedRatio = ratio
+            // Reversing to an already submitted target withdraws the obsolete
+            // tail rather than scheduling the same CameraControl call twice.
+            queuedRatio = ratio.takeUnless { it==submittedRatio }
             desiredRatio = ratio
             confirmed = false
             return null
@@ -105,6 +110,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
     fun start(ratio: Float): Long {
         hasRequestedZoom = true
         desiredRatio = ratio
+        submittedRatio=ratio
         confirmed = false
         pending = true
         return token.next()
@@ -112,7 +118,8 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 
     /** Returns true if [id] was still current and updated state; false if stale. */
     fun complete(id: Long, ratio: Float, ok: Boolean): Boolean {
-        if (!token.accepts(id)) return false
+        if (!pending || submittedRatio!=ratio || !token.accepts(id)) return false
+        submittedRatio=null
         pending = false
         confirmed = ok && ratio == desiredRatio && queuedRatio == null
         return true
@@ -122,6 +129,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
     fun timeout(): Boolean {
         if (!pending) return false
         token.next()
+        submittedRatio=null
         queuedRatio = null
         pending = false
         confirmed = false
@@ -130,6 +138,7 @@ internal class ZoomCommandTracker(initialRatio: Float?) {
 
     fun close() {
         token.close()
+        submittedRatio=null
         queuedRatio = null
         pending = false
         dragging = false
@@ -201,7 +210,21 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
 
     fun consumeIssue() { issue = null }
 
+    // Finder pinch input can arrive several times in one vsync. Combine those
+    // packets before exposing Compose state and before calling CameraControl.
+    // ZoomCommandTracker then limits slow HALs to one in-flight request + tail.
+    private val pinchFrames=FinderZoomFrames()
+    private val presentPinch=Runnable { pinchFrames.drain()?.let(::zoom) }
+    fun previewPinch(value:Float) {
+        if(pinchFrames.offer(value)) finder.postOnAnimation(presentPinch)
+    }
+    fun cancelPinchFrame(){finder.removeCallbacks(presentPinch);pinchFrames.cancel()}
+    private fun finishPinchFrame(){
+        finder.removeCallbacks(presentPinch)
+        pinchFrames.drain()?.let(::zoom)
+    }
     fun setZoomDragging(active: Boolean) {
+        if(!active)finishPinchFrame()
         zoomTracker.setDragging(active)
         zoomingGesture = active
     }
@@ -366,6 +389,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     }
 
     fun close() {
+        cancelPinchFrame()
         timer.removeCallbacks(expireExposure)
         timer.removeCallbacks(expireZoom)
         clearFilmSpot()

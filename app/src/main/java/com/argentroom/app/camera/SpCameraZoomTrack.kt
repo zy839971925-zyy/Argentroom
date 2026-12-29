@@ -84,3 +84,20 @@ internal class SpZoomTrack private constructor(val low: Float, val high: Float) 
         }
     }
 }
+
+
+/** Main-thread mailbox for gesture intents, not a synthetic sensor readout.
+ * Offer returns true only for an empty mailbox; the caller posts one vsync.
+ * A clean release drains the exact trailing value; a removed/rebound view
+ * invalidates its mailbox, so it cannot drive the next sensor. */
+internal class FinderZoomFrames {
+    private var pending:Float?=null
+    fun offer(ratio:Float):Boolean {
+        if(!ratio.isFinite() || ratio<=0f) return false
+        val schedule=pending==null
+        pending=ratio
+        return schedule
+    }
+    fun drain():Float?=pending.also { pending=null }
+    fun cancel(){pending=null}
+}

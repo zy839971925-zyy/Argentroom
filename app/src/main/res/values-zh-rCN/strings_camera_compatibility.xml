@@ -29,4 +29,8 @@
     <string name="camera_manual_unavailable">此镜头的公开拍摄配置均未能连接。可重试，或改选自动。</string>
     <string name="camera_manual_use_auto">使用自动镜头</string>
     <string name="camera_lens_control">镜头 · %1$s ▾</string>
+    <string name="camera_zoom_target">目标</string>
+    <string name="capture_optic_manual">手动 · 焦距未知</string>
+    <string name="capture_optic_route">请求的公开相机 → 物理输出</string>
+    <string name="capture_optic_preview_ids">预览设备 / 报告镜头 / 物理帧（不是成片）</string>
 </resources>

@@ -29,4 +29,8 @@
     <string name="camera_manual_unavailable">Manual lens unavailable. Retry this lens, or choose Auto.</string>
     <string name="camera_manual_use_auto">Use Auto</string>
     <string name="camera_lens_control">Lens · %1$s ▾</string>
+    <string name="camera_zoom_target">Target</string>
+    <string name="capture_optic_manual">Manual · unknown focal length</string>
+    <string name="capture_optic_route">Requested public device → physical output</string>
+    <string name="capture_optic_preview_ids">Preview device / reported module / physical frame (not still)</string>
 </resources>

@@ -75,6 +75,7 @@ internal fun CameraZoomRing(
     low: Float, high: Float, ratio: Float, enabled: Boolean, rotation: Float,
     reduceMotion: Boolean, onTick: () -> Unit, modifier: Modifier = Modifier,
     showLiveReadout: Boolean = true,
+    pendingRatio:Float? = null,
     onDraggingChange: (Boolean) -> Unit = {},
     onZoom: (Float) -> Unit,
 ) {
@@ -91,7 +92,11 @@ internal fun CameraZoomRing(
     val dragNotify by rememberUpdatedState(onDraggingChange)
     var intent by remember(track) { mutableStateOf<Float?>(null) }
     val dragging = intent != null
-    val shown = intent ?: ratio
+    val awaiting = pendingRatio?.takeIf { it.isFinite() && it in low..high }
+    // CameraX zoomState can lag (or lead an acknowledgement). A pending
+    // target is labelled as a request, never as proof of a still or lens.
+    val shown = intent ?: awaiting ?: ratio
+    val requestLabel=stringResource(R.string.camera_zoom_target)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val slots = (maxWidth / SpDesign.hitSize).toInt().coerceIn(1, 4)
         val marks = remember(track, slots) { track.shortcuts(slots) }
@@ -109,13 +114,13 @@ internal fun CameraZoomRing(
         // Floating independent live readout when resting off-shortcut so shortcut buttons
         // always stay honest without expanding the optics row height or shifting the finder.
         AnimatedVisibility(
-            visible = !dragging && !exactMatch && enabled && showLiveReadout,
+            visible = !dragging && (!exactMatch || awaiting!=null) && enabled && showLiveReadout,
             modifier = Modifier.align(Alignment.TopCenter).offset(y = (-26).dp),
             enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(SpMotion.easeOut(120)) + scaleIn(SpMotion.smooth028(), initialScale = 0.92f),
             exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(SpMotion.easeOut(90)) + scaleOut(SpMotion.smooth028(), targetScale = 0.92f),
         ) {
             Text(
-                formatZoom(ratio),
+                if(awaiting!=null) "$requestLabel ${formatZoom(shown)}" else formatZoom(ratio),
                 style = SpDesign.badge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                 color = SpStyle.accent,
                 maxLines = 1,
@@ -137,7 +142,7 @@ internal fun CameraZoomRing(
                 }
                 .semantics {
                     contentDescription = label
-                    stateDescription = formatZoom(shown, dragging = dragging)
+                    stateDescription = if(dragging || awaiting!=null) "$requestLabel ${formatZoom(shown, dragging=dragging)}" else formatZoom(shown)
                     progressBarRangeInfo = ProgressBarRangeInfo(shown, low..high)
                     if (enabled) setProgress { next ->
                         if (!next.isFinite() || !active) return@setProgress false

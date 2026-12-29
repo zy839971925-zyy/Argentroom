@@ -66,7 +66,14 @@ private fun shutterRequestRows(choice:CameraShutterEvidence?):List<Pair<String,S
         })
         add(stringResource(R.string.capture_evidence_planned_route),stringResource(it.plan.label()))
         add(stringResource(R.string.capture_evidence_selected_lens),
-            it.selectedEquivalentMm?.let{mm->stringResource(R.string.capture_evidence_mm_eq,mm)}?:stringResource(R.string.capture_evidence_auto))
+            it.selectedEquivalentMm?.let{mm->stringResource(R.string.capture_evidence_mm_eq,mm)}
+                ?:if(it.requestedOptic!=null)stringResource(R.string.capture_optic_manual) else stringResource(R.string.capture_evidence_auto))
+        it.requestedOptic?.let{route->
+            add(stringResource(R.string.capture_optic_route),listOfNotNull(route.logical,route.child).joinToString(" → "))
+            val unknown=stringResource(R.string.capture_evidence_unknown)
+            add(stringResource(R.string.capture_optic_preview_ids),
+                listOf(route.seenDevice?:unknown,route.seenChild?:unknown,route.physicalFrame?:unknown).joinToString(" / "))
+        }
         add(stringResource(R.string.capture_evidence_preview_lens),it.previewEquivalentMm?.let{mm->
             stringResource(R.string.capture_evidence_mm_eq,mm)
         }?:it.previewFocalMm?.let{mm->"${mm.decimal()} mm"})

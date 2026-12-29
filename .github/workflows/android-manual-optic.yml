@@ -76,7 +76,16 @@ jobs:
             --tests '*CameraOpticRecoveryTest' --tests '*CameraPublicLensMenuUiTest' \
             --tests '*CameraPublicLensPolicyTest' --tests '*CameraPhysicalOutputConfigTest' \
             --tests '*CameraHardwareObservationsTest' --tests '*SpCameraSessionPolicyTest' \
-            --tests '*CameraFinderBookmarkTest' --tests '*CameraCompatibility*'
+            --tests '*CameraFinderBookmarkTest' --tests '*CameraCompatibility*' \
+            --tests '*CameraFinderPointerTest' --tests '*SpCameraZoomTrackTest' \
+            --tests '*CameraCaptureEvidenceTest' --tests '*SpCameraBenchUiTest'
+          python3 - <<'PYTEST'
+          import glob,xml.etree.ElementTree as ET
+          roots=[ET.parse(p).getroot() for p in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          totals={k:sum(int(x.get(k,0)) for x in roots) for k in ['tests','failures','errors','skipped']}
+          print('manual optics, gestures and receipts:',totals)
+          assert len(roots)>=9 and totals['tests'] and not any(totals[k] for k in ['failures','errors','skipped'])
+          PYTEST
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

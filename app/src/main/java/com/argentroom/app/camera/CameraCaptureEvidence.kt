@@ -42,6 +42,31 @@ internal enum class CapturePlanRoute(val wire:String,val raw:Boolean=false){
     }
 }
 
+/** Request-scoped, optional diagnostics. These are public camera route IDs
+ * (not device IDs). Missing EXIF/physical results never prove a still lens.
+ * No CaptureResult timestamps, paths, location, image or device serial. */
+internal data class RequestedOpticReceipt(val logical:String,val child:String?,
+    val seenDevice:String?,val seenChild:String?,val physicalFrame:String?) {
+    companion object {
+        private val safeId=Regex("[A-Za-z0-9_.:-]{1,64}")
+        private fun String?.safe()=this?.takeIf{safeId.matches(it)}
+        fun from(route:CameraHardwareLens?,seen:CameraOpticsObservation?):RequestedOpticReceipt? {
+            val parent=route?.logicalId.safe() ?: return null
+            return RequestedOpticReceipt(parent,route?.physicalId.safe(),seen?.logicalCameraId.safe(),
+                seen?.physicalId.safe(),seen?.physicalOutputResultId.safe())
+        }
+        fun read(j:JSONObject?):RequestedOpticReceipt? {
+            if(j==null)return null
+            fun id(key:String)=(j.opt(key) as? String).safe()
+            return RequestedOpticReceipt(id("logical")?:return null,id("child"),id("seenDevice"),
+                id("seenChild"),id("physicalFrame"))
+        }
+    }
+    fun json()=JSONObject().put("logical",logical).putNullable("child",child)
+        .putNullable("seenDevice",seenDevice).putNullable("seenChild",seenChild)
+        .putNullable("physicalFrame",physicalFrame)
+}
+
 /** Snapshot made with the confirmed hardware control at the shutter. The
  * observed optic is PREVIEW metadata, not proof of a still capture's lens. */
 internal data class CameraShutterEvidence(
@@ -58,6 +83,7 @@ internal data class CameraShutterEvidence(
     // Old snapshots were explicitly RAW-only. New ordinary CameraX shots
     // distinguish a RAW preference from the strict experimental contract.
     val strictRaw:Boolean = requestedRaw && !quickJpeg,
+    val requestedOptic:RequestedOpticReceipt?=null,
 ){
     init{
         require(listOfNotNull(requestedZoom,confirmedZoom).all{it.isFinite()&&it in .01f..1000f})
@@ -74,6 +100,7 @@ internal data class CameraShutterEvidence(
         .putNullable("previewFocalMm",previewFocalMm?.toDouble())
         .putNullable("requestedMaximum",requestedMaximum?.json()).apply {
             requestedSensorExposure?.let { put("requestedSensorExposure",it.json()) }
+            requestedOptic?.let {put("requestedOptic",it.json())}
         }
     companion object{
         fun read(json:JSONObject):CameraShutterEvidence?=runCatching{
@@ -87,6 +114,7 @@ internal data class CameraShutterEvidence(
                     .also { require(it.index != 0) } else null,
                 if(json.has("strictRaw")) requireNotNull(json.get("strictRaw") as? Boolean)
                     else json.getBoolean("requestedRaw") && !json.getBoolean("quickJpeg"),
+                RequestedOpticReceipt.read(json.optJSONObject("requestedOptic")),
             )
         }.getOrNull()
     }

@@ -149,6 +149,7 @@ internal fun BoxScope.CameraFinder(
                     if (!dragging) { dragging = true; onDragging(true) }
                     film.notch(ev, -dy / with(density) { 90.dp.toPx() })?.let { setEv(it) }
                 },
+                onGestureCancel = { lens?.cancelPinchFrame() },
                 onDragEnd = {
                     if (dragging) { dragging = false; onDragging(false) }
                     sensorDrag = null

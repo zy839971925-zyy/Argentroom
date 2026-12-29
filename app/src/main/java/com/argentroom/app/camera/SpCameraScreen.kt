@@ -1206,7 +1206,8 @@ private fun SpCameraContent(
                 selectedHardware?.equivalentMm?.takeIf{it in 1..1200},shotOptics?.equivalentMm?.takeIf{it in 1..1200},observed?.focalMm?.takeIf{
                     shotOptics!=null&&it.isFinite()&&it in .01f..10000f
                 },effectiveMaxRaw?.let{CaptureExtent.of(it.width,it.height)},
-                nativeExposure?.takeIf { it.index != 0 }, strictRaw = false)
+                nativeExposure?.takeIf { it.index != 0 }, strictRaw = false,
+                requestedOptic=RequestedOpticReceipt.from(selectedHardware,observed))
         }.getOrNull() // Optional diagnostics must never block ordinary capture.
         val shutterRawOrientation = if(useFront)null else runCatching {
             when(session?.cameraInfo?.getSensorRotationDegrees(deviceRotation)){
@@ -1648,7 +1649,7 @@ private fun SpCameraContent(
                         cancelFinderBookmark()
                         val z=zoom
                         if(z!=null && finderRange!=null && z.zoomRatio in finderRange && finderRange.endInclusive>finderRange.start)
-                            lens?.zoom(pinch.step(z.zoomRatio, factor, finderRange.start, finderRange.endInclusive))
+                            lens?.previewPinch(pinch.step(z.zoomRatio, factor, finderRange.start, finderRange.endInclusive))
                     },
                     onBounds = { finder = it },
                     onRetry = { recoverFinder(true) },
@@ -1700,6 +1701,7 @@ private fun SpCameraContent(
                                 rotation = controlRotation, reduceMotion = reduceMotion,
                                 onTick = { studioTouch.select() },
                                 showLiveReadout = !filmsOpen,
+                                pendingRatio = lens?.takeIf { it.settingZoom }?.desiredZoom,
                                 onDraggingChange = { if(it)cancelFinderBookmark();lens?.setZoomDragging(it) },
                                 onZoom = { cancelFinderBookmark();lens?.zoom(it) },
                             )

@@ -60,4 +60,47 @@ class CameraOpticRecoveryTest {
         assertEquals(1f..1f,finderZoomRange(p.copy(maxDigitalZoom=null),.6f,20f))
         assertNull(finderZoomRange(d,Float.NaN,4f))
     }
+
+    @Test fun unequalLogicalActiveWithoutPhysicalFrameIsUnknownNotProofOfWrongLens(){
+        val tele=l("group","tele")
+        val logicalOnly=CameraOpticsObservation("main",3.5f,3f,logicalCameraId="group")
+        assertEquals(PhysicalLensProof.AWAITING,physicalLensProof(tele,logicalOnly))
+        val receipt=RequestedOpticReceipt.from(tele,logicalOnly)!!
+        assertEquals("group",receipt.logical);assertEquals("tele",receipt.child);assertEquals("main",receipt.seenChild)
+        assertNull(receipt.physicalFrame)
+        val request=CameraShutterEvidence(CapturePlanRoute.JPEG,false,true,3f,3f,null,null,null,null,
+            requestedOptic=receipt)
+        assertEquals(request,CameraShutterEvidence.read(request.json()))
+        assertNull(CameraShutterEvidence.read(request.json().apply { remove("requestedOptic") })?.requestedOptic)
+        assertNull(RequestedOpticReceipt.from(tele.copy(logicalId="/private/path"),logicalOnly))
+        val noDevice=RequestedOpticReceipt.from(tele,null)!!
+        assertNull(noDevice.seenDevice)
+    }
+    @Test fun pinchFrameMailboxJoins240PacketsAndNeverCommitsCancelledOrReboundTail(){
+        val frames=FinderZoomFrames()
+        var callbacks=0
+        val submit=mutableListOf<Float>()
+        repeat(240){ i->
+            if(frames.offer(1f+(i+1)/83.5f))callbacks++
+            if(i%4==3)frames.drain()?.let(submit::add)
+        }
+        assertEquals(60,callbacks);assertEquals(60,submit.size)
+        assertEquals(1f+240/83.5f,submit.last(),0f)
+        assertTrue(submit.zipWithNext().all{(a,b)->a<b})
+        assertTrue(frames.offer(5.12345f));assertEquals(5.12345f,frames.drain()!!,0f)
+        assertTrue(frames.offer(8f));frames.cancel();assertNull(frames.drain())
+        assertFalse(frames.offer(Float.NaN));assertNull(frames.drain())
+        assertTrue(frames.offer(.67f));assertEquals(.67f,frames.drain()!!,0f)
+    }
+    @Test fun noDuplicateAtBoundaryOrReversalAndFailedRequestCanRetry(){
+        val z=ZoomCommandTracker(1f)
+        assertNull(z.enqueue(1f));val first=requireNotNull(z.enqueue(2.98765f))
+        repeat(40){assertNull(z.enqueue(2.98765f))}
+        assertNull(z.enqueue(1.25f));assertNull(z.enqueue(2.98765f))
+        assertTrue(z.complete(first,2.98765f,true));assertNull(z.takeQueued())
+        assertTrue(z.confirmed);assertNull(z.enqueue(2.98765f))
+        assertFalse(z.complete(first,2.98765f,true))
+        val failed=requireNotNull(z.enqueue(3.12345f));assertTrue(z.complete(failed,3.12345f,false))
+        assertFalse(z.confirmed);assertNotNull(z.enqueue(3.12345f))
+    }
 }
