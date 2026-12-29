@@ -68,12 +68,21 @@ internal fun <T> ContentResolver.readPreviewStream(
 /**
  * The filmstrip, grid and swipe neighbours can all ask for the same pixels. Lease a
  * single decode until its last reader goes away. The first reader is not the owner:
- * cancelling that tile must not cancel a second visible tile. Eviction never recycles
- * a bitmap which the UI could still be drawing.
+ * cancelling that tile must not cancel a second visible tile. A native decode
+ * finishing after cancellation may still return a private bitmap. Retire only
+ * that never-published value, including the prompt cancellation interval before
+ * its first reader receives it. Eviction/revocation never recycles a bitmap
+ * which the UI could already be drawing.
  */
 internal class LibraryPreviewCache(private val maxBytes: Int) {
-    private class Flight(val image: Deferred<Bitmap?>) {
+    private class Flight {
+        lateinit var image: Deferred<Bitmap?>
         var readers = 0
+        // All fields are guarded by flights. Decoders hand us new private
+        // bitmaps, not values borrowed from a UI/cache.
+        var privatePixels: Bitmap? = null
+        var exposed = false
+        var closed = false
     }
 
     private val workers = CoroutineScope(SupervisorJob())
@@ -85,6 +94,36 @@ internal class LibraryPreviewCache(private val maxBytes: Int) {
 
     fun cached(key: LibraryPreviewKey): Bitmap? = cache.get(key)?.takeUnless { it.isRecycled }
 
+    /** A lost decode may return even after the provider's cancel signal. */
+    private fun completed(flight: Flight, pixels: Bitmap?): Bitmap? {
+        if (pixels == null) return null
+        val discard = synchronized(flights) {
+            if (flight.closed) true
+            else {
+                flight.privatePixels = pixels
+                false
+            }
+        }
+        if (discard) {
+            if (!pixels.isRecycled) pixels.recycle()
+            return null
+        }
+        return pixels
+    }
+
+    /** Caller holds flights. Drop only a decode that was never exposed to any
+     * reader, including an independent caller of cached(). Recycle outside
+     * this monitor; closing a flight also rejects future native completions. */
+    private fun closeFlight(flight: Flight): Bitmap? {
+        flight.closed = true
+        val orphan = if (flight.exposed) null else flight.privatePixels
+        flight.privatePixels = null
+        return orphan
+    }
+
+    /** [decode] transfers ownership of a fresh private result (or null).
+     * All production decoder paths produce new embedded/provider/sampled
+     * bitmaps. The attempt to decode must not return an existing UI value. */
     suspend fun load(
         key: LibraryPreviewKey,
         io: CoroutineDispatcher,
@@ -94,9 +133,17 @@ internal class LibraryPreviewCache(private val maxBytes: Int) {
         val flight = synchronized(flights) {
             cached(key)?.let { return it }
             flights.getOrPut(key) {
-                Flight(workers.async(io, start = CoroutineStart.LAZY) {
-                    permits.withPermit { readFromProvider(io, decode) }
-                })
+                val next = Flight()
+                next.image = workers.async(io, start = CoroutineStart.LAZY) {
+                    permits.withPermit {
+                        readFromProvider(io) { signal ->
+                            // Record ownership before suspendCancellableCoroutine
+                            // can discard a late successful provider result.
+                            completed(next, decode(signal))
+                        }
+                    }
+                }
+                next
             }.also { it.readers++ }
         }
         try {
@@ -104,7 +151,11 @@ internal class LibraryPreviewCache(private val maxBytes: Int) {
             currentCoroutineContext().ensureActive()
             return synchronized(flights) {
                 // A late callback from an earlier access grant cannot repopulate the cache.
-                if (flights[key] !== flight) return@synchronized null
+                if (flights[key] !== flight || flight.closed) return@synchronized null
+                // Mark exposure BEFORE cache publication or a read return.
+                // After this point retirement must not assume sole ownership.
+                flight.exposed = true
+                flight.privatePixels = null
                 if (key.frame.revision?.known == true && image.allocationByteCount in 1..maxBytes &&
                     cached(key) == null
                 ) {
@@ -113,12 +164,17 @@ internal class LibraryPreviewCache(private val maxBytes: Int) {
                 image
             }
         } finally {
+            var orphan: Bitmap? = null
             val last = synchronized(flights) {
                 flight.readers--
                 val remove = flight.readers == 0 && flights[key] === flight
-                if (remove) flights.remove(key)
+                if (remove) {
+                    flights.remove(key)
+                    orphan = closeFlight(flight)
+                }
                 remove
             }
+            orphan?.let { if (!it.isRecycled) it.recycle() }
             if (last) flight.image.cancel()
         }
     }
@@ -127,10 +183,16 @@ internal class LibraryPreviewCache(private val maxBytes: Int) {
         val pending = synchronized(flights) {
             fun media(key: LibraryPreviewKey) = key.frame.revision?.mediaVolume != null
             cache.snapshot().keys.filter(::media).forEach(cache::remove)
-            flights.keys.filter(::media).mapNotNull { flights.remove(it)?.image }
+            flights.keys.filter(::media).mapNotNull { key ->
+                flights.remove(key)?.let { it.image to closeFlight(it) }
+            }
         }
-        // A provider's cancellation listener can block; never run it under the cache lock.
-        pending.forEach { it.cancel() }
+        // A provider's cancellation listener can block; never run it under
+        // the cache lock. Previously exposed pixels remain valid for UI readers.
+        pending.forEach { (image, orphan) ->
+            orphan?.let { if (!it.isRecycled) it.recycle() }
+            image.cancel()
+        }
     }
 }
 

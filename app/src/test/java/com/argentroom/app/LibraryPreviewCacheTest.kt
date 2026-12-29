@@ -8,6 +8,7 @@ import com.argentroom.app.library.*
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -138,6 +139,96 @@ class LibraryPreviewCacheTest {
         assertSame(safe, cache.cached(key))
         assertNull(cache.cached(media))
         assertNull(cache.cached(other))
+    }
+
+    @Test fun unpublishedLateProviderPixelsAreReleasedAfterLastReaderCancels() = runBlocking {
+        val cache = LibraryPreviewCache(16 * 1024 * 1024)
+        val executor = Executors.newSingleThreadExecutor()
+        val io = executor.asCoroutineDispatcher()
+        try {
+            var cancelledBytes = 0L
+            repeat(8) { n ->
+                val started = CountDownLatch(1)
+                val cancelled = CountDownLatch(1)
+                val late = pixel(960)
+                val k = key.copy(edge = 1000 + n)
+                cancelledBytes += late.allocationByteCount
+                val request = async(start = CoroutineStart.UNDISPATCHED) {
+                    cache.load(k, io) { signal ->
+                        signal.setOnCancelListener { cancelled.countDown() }
+                        started.countDown()
+                        check(cancelled.await(8, TimeUnit.SECONDS))
+                        late  // Simulates a native/provider decode that completed during cancellation.
+                    }
+                }
+                assertTrue(started.await(8, TimeUnit.SECONDS))
+                request.cancelAndJoin()
+                withContext(io) {} // same executor barrier: the actual decode and delivery are over
+                assertNull(cache.cached(k))
+                assertTrue("Unpublished native bitmap $n has no readers", late.isRecycled)
+            }
+            println("Unpublished private decode bytes deterministically retired: $cancelledBytes")
+        } finally { io.close() }
+    }
+
+    @Test fun cancellationAfterDecodeBeforeFirstDeliveryRetiresOnlyUnpublishedPixels() = runBlocking {
+        val cache = LibraryPreviewCache(16 * 1024 * 1024)
+        val executor = Executors.newSingleThreadExecutor()
+        val io = executor.asCoroutineDispatcher()
+        val finishedDecode = CountDownLatch(1)
+        val late = pixel(512)
+        try {
+            val request = async(start = CoroutineStart.UNDISPATCHED) {
+                cache.load(key, io) {
+                    // Worker has a value, but this runBlocking thread will stay inside the
+                    // latch until an executor barrier says there is no further decode work.
+                    executor.submit { finishedDecode.countDown() }
+                    late
+                }
+            }
+            assertTrue(finishedDecode.await(8, TimeUnit.SECONDS))
+            request.cancelAndJoin()
+            withContext(io) {}
+            assertTrue(late.isRecycled)
+            assertNull(cache.cached(key))
+            val visible = pixel()
+            assertSame(visible, cache.load(key, io) { visible })
+            assertFalse(visible.isRecycled)
+        } finally { io.close() }
+    }
+
+    @Test fun revokedFlightReleasesNeverExposedPixelsButNotPreviouslyDisplayedMedia() = runBlocking {
+        val cache = LibraryPreviewCache(16 * 1024 * 1024)
+        val executor = Executors.newSingleThreadExecutor()
+        val io = executor.asCoroutineDispatcher()
+        val oldVisible = pixel()
+        val savedSaf = pixel()
+        val late = pixel(512)
+        val started = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val other = media.copy(edge = 1024)
+        try {
+            assertSame(oldVisible, cache.load(media, io) { oldVisible })
+            assertSame(savedSaf, cache.load(key, io) { savedSaf })
+            val request = async(start = CoroutineStart.UNDISPATCHED) {
+                cache.load(other, io) { signal ->
+                    signal.setOnCancelListener { cancelled.countDown() }
+                    started.countDown()
+                    check(cancelled.await(8, TimeUnit.SECONDS))
+                    late
+                }
+            }
+            assertTrue(started.await(8, TimeUnit.SECONDS))
+            cache.forgetMediaStore()
+            request.join()
+            withContext(io) {}
+            assertTrue(late.isRecycled)
+            assertFalse(oldVisible.isRecycled)
+            assertNull(cache.cached(media))
+            assertNull(cache.cached(other))
+            assertSame(savedSaf, cache.cached(key))
+            assertFalse(savedSaf.isRecycled)
+        } finally { io.close() }
     }
 
     @Test fun galleryRevocationDoesNotForgetASafFolder() {
