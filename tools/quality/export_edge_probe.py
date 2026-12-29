@@ -49,6 +49,7 @@ def main():
     parser=argparse.ArgumentParser(__doc__)
     parser.add_argument("--exe",required=True);parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--root",type=Path,default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--extended",action="store_true",help="Also cross the scan dispatch cap and probe a grain-on neutral card")
     opt=parser.parse_args();opt.out.mkdir(parents=True,exist_ok=True)
     repo=opt.root
     errors=np.full((9,12,3),60,np.uint8)
@@ -61,13 +62,21 @@ def main():
            ("even",512,704,"plain","crop","whole","exact"),
            ("strip",513,385,"135","full","whole","fast"),
            ("band",959,1437,"plain","full","band","exact")]
+    if opt.extended:
+        cases += [("dispatch-tail",2467,1723,"plain","full","whole","exact"),
+                  ("velvia-grain",1025,769,"plain","full","whole","fast")]
     for name,w,h,border,crop,partition,quality in cases:
         within=[]
         im=(src.transpose(Image.Transpose.ROTATE_90) if h>w else src).resize((w,h),Image.Resampling.LANCZOS).convert("RGBA")
+        grain=name=="velvia-grain"
+        if grain: im=Image.new("RGBA",(w,h),(55,55,55,255))
         for route in ("cpu","gpu"):
             prefix=opt.out/(name+"-"+route)
             cmd=[opt.exe,str(repo/"engine/spektra-core/src/main/assets/spektra"),str(w),str(h),route,quality,border,crop,partition,str(prefix)]
+            if grain: cmd.append("velvia-grain")
             p=subprocess.run(cmd,input=im.tobytes(),stdout=subprocess.PIPE,check=True)
+            prefix.with_suffix(".log").write_bytes(p.stdout)
+            assert all(k not in p.stdout for k in (b"VUID-",b"Validation Error",b"SYNC-HAZARD-"))
             meta=json.loads(p.stdout.splitlines()[-1])
             W,H=meta["width"],meta["height"]
             flat=np.fromfile(str(prefix)+".rgbf",np.float32).reshape(H,W,3)
@@ -80,6 +89,7 @@ def main():
             pixel=packed[:,:,:3].copy()
             low=(np.clip(flat,0,1)*np.float32(255)+np.float32(.5)).astype(np.uint8)
             assert np.array_equal(low,pixel)
+            if grain: assert not np.any(np.all(pixel>=249,axis=2)), "neutral grain card gained white speckles"
             within.append(pixel[:8].copy())
             stats.append({"case":name,"route":route,**meta})
         gap=white_false_positives(*within)

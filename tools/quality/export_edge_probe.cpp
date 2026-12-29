@@ -16,8 +16,8 @@
 #include <vector>
 
 int main(int argc, char** argv) {
-    if (argc != 10) {
-        std::cerr << "assets width height cpu|gpu fast|exact plain|135 full|crop whole|band prefix < input.rgba\n";
+    if (argc != 10 && argc != 11) {
+        std::cerr << "assets width height cpu|gpu fast|exact plain|135 full|crop whole|band prefix [velvia-grain] < input.rgba\n";
         return 2;
     }
     const std::string route=argv[4], quality=argv[5], border=argv[6], geom=argv[7],
@@ -26,6 +26,8 @@ int main(int argc, char** argv) {
     if (w<1 || h<1 || int64_t(w)*h>64000000 || (route!="cpu" && route!="gpu") ||
         (quality!="fast" && quality!="exact") || (border!="135" && border!="plain") ||
         (geom!="crop" && geom!="full") || (partition!="whole" && partition!="band")) return 2;
+    const bool grain=argc==11 && std::string(argv[10])=="velvia-grain";
+    if(argc==11 && !grain) return 2;
     auto input=reference_input::target(std::cin,w,h,false);
     spk_engine* eng=nullptr;
     if (spk_engine_create(argv[1],&eng)!=SPK_OK) return 3;
@@ -36,6 +38,10 @@ int main(int argc, char** argv) {
     p.allow_gpu_scan=route=="gpu"; p.fast_render=quality=="fast"; p.disable_buffer_memos=1;
     // Remove intentionally stochastic variation: count new white points against a paired reference.
     p.grain_active=p.glare_active=p.print_glare_active=0;
+    if (grain) {
+        p.film_profile="fujifilm_velvia_100"; p.scan_film=1; p.grain_active=1;
+        if (route=="gpu") p.gpu_export=SPK_GPU_EXPORT_FAST_NOISE;
+    }
     p.overscan_active=border=="135"; p.overscan_format="135"; p.overscan_mode="strip";
     if (geom=="crop"){p.crop=1;p.crop_center[0]=.51;p.crop_center[1]=.49;p.crop_size[0]=.91;p.crop_size[1]=.83;}
     if (partition=="band"){spk_set_band_render_limits(1,int64_t(w)*128); spk_set_whole_frame_pixel_limit(int64_t(w)*h-1);}
