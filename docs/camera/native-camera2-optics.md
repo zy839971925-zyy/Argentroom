@@ -145,3 +145,18 @@ Malformed/unrecognized, historical unclaimed or separate burst group
 transactions are not granted this ownership. Multi-frame night capture's
 separate group journal/derivative names still require independent work and
 genuine validation; this change does not qualify that experimental pipeline.
+
+### Real owner and return to the ordinary finder
+
+The real Android 15 emulator produced ordinary RAW, direct native RAW, then
+direct native JPEG and its exact editor. After returning to CameraX, the
+first ordinary dual-stream request delivered only the JPEG; the RAW callback
+timed out despite the successful new session. The same trace also exposed
+old preview buffer abandonment before the native device completed its close.
+Keep the actual preview surface attached to its owning session until close.
+Navigation may wait briefly, but only the real device/writer fence releases
+camera ownership. A delivered JPEG companion on a regular RAW request is
+clearly indicated as JPEG; the ordinary same-lens reconnect requests no
+exposure. Device/HAL-specific RAW callback failures still require genuine
+verification. Real AVD acceptance requires actual RAW on return or after
+one explicit reconnect and a new photographer-initiated shutter.

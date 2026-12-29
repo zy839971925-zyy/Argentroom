@@ -65,10 +65,12 @@ internal data class SpDriveState(
     fun retained(token: Long, rawUnavailable: Boolean = false): SpDriveState =
         if (serial == token && phase == SpDrivePhase.FILING) copy(phase = SpDrivePhase.RETAINED,rawUnavailable=rawUnavailable) else this
 
-    fun finish(token: Long, id: Long?, failure:CameraCaptureFailure?=null): SpDriveState =
+    fun finish(token: Long, id: Long?, failure:CameraCaptureFailure?=null,
+        rawUnavailable:Boolean=false): SpDriveState =
         if (serial != token || !busy) this
         else if (id != null && id > 0L && phase == SpDrivePhase.FILING) {
-            copy(phase = SpDrivePhase.QUEUED, shotId = id)
+            copy(phase = SpDrivePhase.QUEUED, shotId = id,rawUnavailable=rawUnavailable,
+                failure=failure.takeIf{rawUnavailable})
         } else {
             copy(phase = SpDrivePhase.FAILED, failure=failure)
         }

@@ -33,4 +33,5 @@
     <string name="camera_native_optics_error_queue">顯影工作未能啟動。請檢查原片檔案，或重新拍攝。</string>
     <string name="camera_native_optics_failure_short">鏡頭拍攝未完成</string>
     <string name="camera_native_optics_inventory_empty">裝置未回報可手動直連的公開後置鏡頭，請返回一般相機。</string>
+    <string name="camera_raw_fallback_print">本次未收到 RAW，已使用同次快門的 JPEG。可重連此鏡頭，再嘗試 RAW。</string>
 </resources>

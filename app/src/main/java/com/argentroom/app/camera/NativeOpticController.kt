@@ -556,7 +556,7 @@ internal class NativeOpticController private constructor(
         stop()
     }
     @MainThread fun close(){
-        closeRequested.set(true)
+        if(!closeRequested.compareAndSet(false,true))return
         handler.post{
             // A still already issued can finish without this UI. Bounded by
             // the same real-callback deadline, never issue a new exposure.
@@ -567,7 +567,11 @@ internal class NativeOpticController private constructor(
         if(delivered)return
         stopping=true
         if(mutable.value.phase!=NativeOpticPhase.FAILED)mutable.update{it.copy(phase=NativeOpticPhase.CLOSING)}
-        session?.let{runCatching{it.close()}};session=null
+        session?.let{active->
+            // Camera2 must stop producing preview buffers before its surface
+            // leaves composition. No additional still is ever submitted.
+            runCatching{active.stopRepeating()};runCatching{active.close()}
+        };session=null
         device?.let{runCatching{it.close()}}
         finishReleased()
     }

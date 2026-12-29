@@ -73,7 +73,7 @@ jobs:
             --tests '*NativeOpticPolicyTest' --tests '*NativeOpticUiTest' --tests '*NativeDngSamplesTest' --tests '*NativeRaw16InputStreamTest' --tests '*NativeJpegRecoveryTest' --tests '*NativeClaimedPublicationTest' \
             --tests '*CameraPublicLensMenuUiTest' --tests '*CameraPublicLensPolicyTest' \
             --tests '*CameraRawRegressionTest' --tests '*CameraOrdinaryCompatibilityTest' \
-            --tests '*CameraLateCompanionClaimTest' --tests '*FreshPairIntakeTest' --stacktrace
+            --tests '*CameraLateCompanionClaimTest' --tests '*FreshPairIntakeTest' --tests '*SpCameraDriveTest' --stacktrace
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/
           (cd apk && sha256sum app-debug.apk > SHA256SUMS)

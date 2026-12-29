@@ -33,4 +33,5 @@
     <string name="camera_native_optics_error_queue">显影任务未能启动。请检查原片档案，或重新拍摄。</string>
     <string name="camera_native_optics_failure_short">镜头拍摄未完成</string>
     <string name="camera_native_optics_inventory_empty">设备未报告可手动直连的公开后置镜头，请返回常规相机。</string>
+    <string name="camera_raw_fallback_print">本次未收到 RAW，已使用同次快门的 JPEG。可重连此镜头，再尝试 RAW。</string>
 </resources>

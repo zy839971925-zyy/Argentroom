@@ -49,8 +49,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Session-only continuation. Never changes the usual CameraX preference. */
+private data class NativeFinderSurface(val tuple:NativeOpticTuple,val surface:Surface)
+private enum class NativeNavigation { NONE,EDITOR,REGULAR }
 internal data class NativeOpticBookmark(val sensor:String?,val format:NativeOpticFormat,
     val filmEv:Float=0f,val filmicLc:Boolean=false)
 
@@ -91,32 +94,38 @@ internal fun NativeOpticContent(
     val tuple=attempts.getOrNull(attemptIndex)
     val ownerHeld by NativeOpticOwnership.nativeHeld.collectAsStateWithLifecycle()
     val drained by NativeOpticOwnership.cameraXDrained.collectAsStateWithLifecycle()
-    var sourceSurface by remember(tuple,retry){mutableStateOf<Surface?>(null)}
     var controller by remember{mutableStateOf<NativeOpticController?>(null)}
+    var sourceSurface by remember{mutableStateOf<NativeFinderSurface?>(null)}
+    var navigation by remember{mutableStateOf(NativeNavigation.NONE)}
     val currentController=controller
     val currentStatus=if(currentController!=null)currentController.state.collectAsStateWithLifecycle().value
         else NativeOpticStatus()
+    // Camera2 may still be returning preview buffers while its owner closes.
+    // Keep that actual SurfaceView mounted until the *real* device fence,
+    // even if the photographer already selected the next lens or format.
+    val displayTuple=nativeDisplayedTuple(currentController?.tuple,currentStatus.released,tuple)
     val status=currentStatus.takeIf{currentController?.tuple==tuple}
     val busy=status?.phase in listOf(NativeOpticPhase.CAPTURING,NativeOpticPhase.WRITING)
     val ready=status?.phase==NativeOpticPhase.READY&&!closeScreenBlocked(status)
     // Wait for the previous owner before calling CameraManager.openCamera.
     // Rapid lens selections cancel only the pending coroutine, not the actual
     // old owner. The next effect observes and waits for the same close fence.
-    LaunchedEffect(tuple,sourceSurface,resumed,retry){
+    LaunchedEffect(tuple,sourceSurface,resumed,retry,navigation){
         val prior=controller
         if(prior!=null){
             prior.close()
             prior.state.first{it.released}
             if(controller===prior)controller=null
         }
-        if(!resumed||tuple==null||sourceSurface==null)return@LaunchedEffect
+        if(!resumed||tuple==null||navigation!=NativeNavigation.NONE||
+            sourceSurface?.tuple!=tuple)return@LaunchedEffect
         while(controller==null){
             NativeOpticOwnership.cameraXDrained.first{it}
             MaxRawRuntime.busy.first{!it}
             SpCameraIntake.state.first{!it.busy}
             NativeOpticOwnership.nativeHeld.first{!it}
-            if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return@LaunchedEffect
-            val surface=sourceSurface?.takeIf{it.isValid}?:return@LaunchedEffect
+            if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)||navigation!=NativeNavigation.NONE)return@LaunchedEffect
+            val surface=sourceSurface?.takeIf{it.tuple==tuple&&it.surface.isValid}?.surface?:return@LaunchedEffect
             controller=NativeOpticController.start(app,tuple,surface)
             if(controller==null)delay(50)
         }
@@ -167,15 +176,26 @@ internal fun NativeOpticContent(
     val developing=shots.count{it.phase.inProgress}
     var waitEditor by remember{mutableStateOf(false)}
     var editorJob by remember{mutableStateOf<Job?>(null)}
-    fun cancelEditor(){editorJob?.cancel();editorJob=null;waitEditor=false}
+    fun cancelEditor(){
+        editorJob?.cancel();editorJob=null;waitEditor=false
+        if(navigation==NativeNavigation.EDITOR)navigation=NativeNavigation.NONE
+    }
+    suspend fun drainForNavigation(){
+        val owner=controller?:return
+        owner.close()
+        // The timeout governs UI navigation only, NEVER camera ownership.
+        // If the driver is slow the regular finder still waits for real release.
+        withTimeoutOrNull(1800){owner.state.first{it.released}}
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE){cancelEditor()}
     fun openEditor(){
-        if(busy||!resumed)return
+        if(busy||!resumed||navigation!=NativeNavigation.NONE)return
         if(editorJob!=null){cancelEditor();return}
         val desired=target?:return
         val review=attempt?.token
         filmOpen=false
         editorJob=scope.launch{
+            var navigated=false
             try{
                 waitEditor=true
                 val actual=awaitCameraEditorTarget(desired,review,CameraReviewAttempts.current,SpCameraDevelop.shots,previousOriginal)
@@ -185,17 +205,27 @@ internal fun NativeOpticContent(
                 }
                 if(!allowed||!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)||
                     CameraReviewAttempts.current.value?.token!=review)return@launch
+                navigation=NativeNavigation.EDITOR
+                drainForNavigation()
+                if(navigation!=NativeNavigation.EDITOR||
+                    !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)||
+                    CameraReviewAttempts.current.value?.token!=review)return@launch
                 // The new finder restores this exact explicitly selected
                 // module/format after returning from its own editor.
                 onOpenInEditor(actual.original,null,CameraFinderBookmark(null,1f,null,exposure,false,filmicLc,
                     NativeOpticBookmark(chosen,format,exposure,filmicLc)))
-            }finally{waitEditor=false;editorJob=null}
+                navigated=true
+            }finally{
+                waitEditor=false;editorJob=null
+                if(!navigated&&navigation==NativeNavigation.EDITOR)navigation=NativeNavigation.NONE
+            }
         }
     }
     fun returnNormal(){
+        if(navigation==NativeNavigation.REGULAR){onReturn();return}
         cancelEditor()
-        controller?.close()
-        onReturn()
+        navigation=NativeNavigation.REGULAR
+        scope.launch{drainForNavigation();onReturn()}
     }
     BackHandler{
         when{
@@ -213,7 +243,8 @@ internal fun NativeOpticContent(
     LaunchedEffect(status?.trace,status?.started){
         if(status?.started==true)runCatching{sound?.play(MediaActionSound.SHUTTER_CLICK)}
     }
-    val editable=resumed&&!busy&&!presetOpen&&!waitEditor&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    val editable=resumed&&!busy&&!presetOpen&&!waitEditor&&navigation==NativeNavigation.NONE&&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
     val canShoot=ready&&editable&&film!=null&&!selectOpen&&!creativeOpen&&developing<CAMERA_QUEUE_LIMIT
     fun shoot(){
         if(!canShoot)return
@@ -238,34 +269,39 @@ internal fun NativeOpticContent(
         },
         status={
             NativeOpticSelector(module,format,editable,
-                status=if(!drained||ownerHeld&&currentController==null)stringResource(R.string.camera_native_optics_wait_owner)
+                status=if(navigation!=NativeNavigation.NONE||!drained||ownerHeld&&currentController==null)stringResource(R.string.camera_native_optics_wait_owner)
                     else nativeStatusText(tuple,status,chosen!=null,catalog!=null)+(if(reconnected) " · "+stringResource(R.string.camera_native_optics_reconnected) else ""),
                 chooseLens={selectOpen=true},
                 chooseFormat={if(format!=it){format=it;touch.select()}},
             )
         },
         finder={
-            if(tuple!=null){
+            if(displayTuple!=null){
                 // SurfaceView's Camera2 transport accounts for the display
                 // rotation. Fit the rotated buffer aspect; do not stretch or
                 // crop it like a generic fullscreen surface.
-                val rotation=((status?.sourceOrientation?:requireNotNull(tuple.route.orientation))-quarterDegrees(displayRotation)+360)%360
-                val size=tuple.preview
+                val orientation=currentStatus.sourceOrientation.takeIf{currentController?.tuple==displayTuple}
+                    ?:requireNotNull(displayTuple.route.orientation)
+                val rotation=(orientation-quarterDegrees(displayRotation)+360)%360
+                val size=displayTuple.preview
                 val aspect=if(rotation==90||rotation==270)size.height.toFloat()/size.width else size.width.toFloat()/size.height
                 Box(Modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center){
                     BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
                         val w=minOf(maxWidth,maxHeight*aspect)
                         val h=w/aspect
-                        key(tuple,retry){
+                        key(displayTuple){
                             AndroidView(factory={context->
                                 SurfaceView(context).apply{
                                     holder.setFixedSize(size.width,size.height)
                                     holder.addCallback(object:SurfaceHolder.Callback{
                                         override fun surfaceCreated(holder:SurfaceHolder){}
                                         override fun surfaceChanged(holder:SurfaceHolder,fmt:Int,width:Int,height:Int){
-                                            if(width==size.width&&height==size.height&&holder.surface.isValid)sourceSurface=holder.surface
+                                            if(width==size.width&&height==size.height&&holder.surface.isValid)
+                                                sourceSurface=NativeFinderSurface(displayTuple,holder.surface)
                                         }
-                                        override fun surfaceDestroyed(holder:SurfaceHolder){if(sourceSurface===holder.surface)sourceSurface=null}
+                                        override fun surfaceDestroyed(holder:SurfaceHolder){
+                                            if(sourceSurface?.tuple==displayTuple&&sourceSurface?.surface===holder.surface)sourceSurface=null
+                                        }
                                     })
                                 }
                             },modifier=Modifier.size(w,h))

@@ -33,4 +33,5 @@
     <string name="camera_native_optics_error_queue">Developing could not start. Check the original archive or try another shot.</string>
     <string name="camera_native_optics_failure_short">Lens capture did not complete</string>
     <string name="camera_native_optics_inventory_empty">No manually accessible public rear module was reported. Return to the regular camera.</string>
+    <string name="camera_raw_fallback_print">RAW did not arrive. This shot used its JPEG companion. Reopen the same lens to try RAW again.</string>
 </resources>

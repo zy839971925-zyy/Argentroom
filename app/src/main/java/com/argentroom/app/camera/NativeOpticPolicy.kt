@@ -175,3 +175,8 @@ internal fun nativeSameFrame(parentFrame:Long, sourceFrame:Long, expectedTimesta
 
 internal fun nativeRearExif(sensor:Int,deviceRotation:Int):Int?=
     when(((sensor-quarterDegrees(deviceRotation))%360+360)%360){ 0->1;90->6;180->3;270->8;else->null }
+
+/** Preview disposal follows the owned session, not the user's newer requested
+ * tuple. The renderer may change it only after the actual close fence. */
+internal fun nativeDisplayedTuple(owned:NativeOpticTuple?,released:Boolean,requested:NativeOpticTuple?)=
+    owned.takeUnless{released}?:requested

@@ -93,4 +93,15 @@ class NativeOpticPolicyTest {
         assertEquals(3,nativeRearExif(90,Surface.ROTATION_270))
         assertNull(nativeRearExif(45,Surface.ROTATION_0))
     }
+
+    @Test fun previewSurfaceRemainsWithActualOwnerUntilReleaseEvenDuringNewFormat(){
+        val route=NativeOpticRoute("0","2",listOf(6f),75,90,listOf(Size(4000,3000)),
+            listOf(Size(4000,3000)),listOf(Size(640,480)),listOf(0,1,1,2))
+        val raw=NativeOpticTuple(route,NativeOpticFormat.RAW,Size(4000,3000),Size(640,480))
+        val jpg=raw.copy(format=NativeOpticFormat.JPEG)
+        assertEquals(raw,nativeDisplayedTuple(raw,false,jpg))
+        assertEquals(raw,nativeDisplayedTuple(raw,false,null))
+        assertEquals(jpg,nativeDisplayedTuple(raw,true,jpg))
+        assertNull(nativeDisplayedTuple(raw,true,null))
+    }
 }

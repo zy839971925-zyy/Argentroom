@@ -1462,8 +1462,10 @@ private fun SpCameraContent(
             when (drive.phase) {
                 SpDrivePhase.FAILED -> feedback.say(cameraFailureLabel(drive.failure))
                 SpDrivePhase.RETAINED -> if(drive.rawUnavailable) feedback.say(R.string.camera_raw_companion_kept)
-                SpDrivePhase.QUEUED -> if (reduceMotion && latest?.phase?.inProgress == true) {
-                    feedback.say(R.string.camera_drive_contact)
+                SpDrivePhase.QUEUED -> when{
+                    drive.rawUnavailable->feedback.say(R.string.camera_raw_fallback_print)
+                    reduceMotion&&latest?.phase?.inProgress==true->feedback.say(R.string.camera_drive_contact)
+                    else->Unit
                 }
                 else -> Unit
             }
@@ -1472,7 +1474,9 @@ private fun SpCameraContent(
     // An actual failed ordinary dual-output request can be followed by an
     // explicitly chosen simpler connection, never an automatic second shot.
     val currentFailure=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.FAILED
-    val retrySameSession=adjustable&&resumed&&ordinarySession&&currentFailure&&drive.failure.retrySameCameraSession()
+    val rawPairFallback=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.QUEUED&&drive.rawUnavailable
+    val retrySameSession=adjustable&&resumed&&ordinarySession&&
+        (rawPairFallback||currentFailure&&drive.failure.retrySameCameraSession())
     val tryBasicNext=adjustable&&resumed&&ordinarySession&&rawRequested&&!basicPreview&&currentFailure&&
         drive.failure.canTryBasicConnection()&&
         imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
@@ -1604,6 +1608,7 @@ private fun SpCameraContent(
                     failureLabel = when {
                         opticExhausted -> stringResource(R.string.camera_manual_unavailable)
                         currentFailure&&!basicPreview -> stringResource(cameraFailureLabel(drive.failure))
+                        rawPairFallback&&developing==0->stringResource(R.string.camera_raw_fallback_print)
                         else -> null
                     },
                     connectionAction = when{

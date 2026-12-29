@@ -106,13 +106,30 @@ def run(s):
     s.shell("sh","-c",f"input tap {(x1+x2)//2} {(y1+y2)//2}; input tap {(a+c)//2} {(b+d)//2}")
     s.poll("regular preview after native cancellation",lambda:s.node({"Take Photo"}),100)
     assert s.originals()==before and s.prints()==prints,"lens or format selection automatically shot"
-    final=s.capture("regular-after-native","DNG")
-    assert final["captureReport"]["choice"]["plan"]!="native_optic_raw",final
+    final=s.capture("regular-after-native",None)
+    report=final["captureReport"]
+    assert report["choice"]["plan"]!="native_optic_raw",report
+    assert report["choice"]["requestedRaw"] is True,report
+    first_return=report["input"]
+    if first_return=="JPEG":
+        # This genuine HAL/CameraX dual-stream failure must be clearly visible.
+        # Reconnect only; the next intentional photographer's shutter is a
+        # separate action. Do not call the original JPEG a RAW or discard it.
+        assert report["fallback"]=="RAW_PAIR_UNAVAILABLE",report
+        s.screenshot("regular-return-real-jpeg-fallback")
+        before=s.originals().copy();prints=s.prints().copy()
+        s.click({"Reopen the same lens"},60)
+        s.poll("ordinary same lens reopened without exposure",lambda:s.node({"Take Photo"}),100)
+        assert s.originals()==before and s.prints()==prints,"reconnect triggered an exposure"
+        final=s.capture("regular-after-explicit-reconnect","DNG")
+        report=final["captureReport"]
+    assert report["input"]=="DNG" and report["fallback"]=="NONE" and report["precision"]["route"]=="LIBRAW_NATIVE",report
     camera=s.shell("dumpsys","media.camera")
     s.out.joinpath("camera-service-after.txt").write_text(camera)
     s.results.append({"case":"ownership-return","ordinaryBefore":first["verifiedBoundOriginal"],
         "nativeRaw":raw["verifiedBoundOriginal"],"nativeJpeg":jpeg["verifiedBoundOriginal"],
-        "ordinaryAfter":final["verifiedBoundOriginal"],"automaticExposure":False})
+        "ordinaryAfter":final["verifiedBoundOriginal"],"firstOrdinaryReturnInput":first_return,
+        "automaticExposure":False})
     s.save_results()
     print("ACTUAL_NATIVE_PRODUCT_AVD",json.dumps(s.results[-1]),flush=True)
 
