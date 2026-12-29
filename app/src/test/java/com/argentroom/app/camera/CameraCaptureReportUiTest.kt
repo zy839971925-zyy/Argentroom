@@ -45,6 +45,38 @@ class CameraCaptureReportUiTest {
         CaptureDecodedGeometry(CaptureExtent(3060,4080),CaptureExtent(3060,4080)),
         CaptureRenderGeometry(CaptureExtent(3060,4080),CaptureExtent(3000,4000),CaptureExtent(3300,4300)),
         CaptureExtent(3300,4300))
+    @Test fun summaryDistinguishesRequestedRawFromActualJpegAndCopiesNoPrivateImagePath() {
+        val app = RuntimeEnvironment.getApplication()
+        val recorded = mutableStateOf(report())
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                CompositionLocalProvider(LocalSpReduceMotion provides true, LocalDensity provides Density(1f,2f)) {
+                    CameraCaptureReportDialog(recorded.value, onClose={})
+                }
+            }
+        }
+        text(R.string.capture_summary_jpeg_result).performScrollTo().assertIsDisplayed()
+        if (System.getenv("ARGENTROOM_CAPTURE_EVIDENCE_PROOFS") == "1") {
+            val image = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+            File("build/reports/capture-evidence").also { it.mkdirs() }.resolve("capture-summary-2x.png")
+                .outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        text(R.string.capture_summary_copy).performScrollTo().performClick()
+        text(R.string.capture_summary_copied).assertIsDisplayed()
+        compose.runOnIdle {
+            val clip = requireNotNull(app.getSystemService(android.content.ClipboardManager::class.java))
+                .primaryClip!!.getItemAt(0).text.toString()
+            // Only these display facts are copied. GPS, time, paths, camera IDs and native EXIF are absent.
+            assertEquals(listOf("Argentroom",res.getString(R.string.capture_summary_input,"JPEG"),
+                res.getString(R.string.capture_summary_crop,"3060 × 4080 (12.5 MP)"),
+                res.getString(R.string.capture_summary_photo,"3000 × 4000 (12.0 MP)"),
+                res.getString(R.string.capture_summary_file,"3300 × 4300 (14.2 MP)"),
+                res.getString(R.string.capture_summary_jpeg_result)).joinToString("\n"),clip)
+            recorded.value = recorded.value.copy(encoded=null)
+        }
+        compose.onNodeWithText(res.getString(R.string.capture_summary_file,"3300 × 4300 (14.2 MP)")).assertDoesNotExist()
+        text(R.string.capture_summary_copy).performScrollTo().assertIsDisplayed()
+    }
     @Test fun requestedAndSameFrameHardwareAeAreDistinctAtLargeText(){
         RuntimeEnvironment.setFontScale(2f)
         val requested=NativeExposureIntent(3,1,3)

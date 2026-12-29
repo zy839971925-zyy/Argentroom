@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The prior exact product-source optimized ARM64 APK is already assembled.
 # Fix and compile/run only the affected test source, never assemble another APK.
-name: Verified installer choice · focused Android tests
+name: Android installer and camera summary evidence
 on:
   push:
     branches: ['product/android-verified-installer-choice']
@@ -55,12 +55,16 @@ jobs:
             printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
             printf '%s\n' "$hash" > "$file.sha512"
           done
-      - name: Compile Android and run installer, verification, and updater UI regressions
+      - name: Compile Android and run focused installer and camera UI regressions
+        env:
+          ARGENTROOM_STUDIO_PROOFS: "1"
+          ARGENTROOM_CAPTURE_EVIDENCE_PROOFS: "1"
         run: |
           set -euo pipefail
           ./gradlew :app:testDebugUnitTest -Pspk.abis=arm64-v8a \
             --tests '*ExternalApkHandoffTest' --tests '*UpdateControllerTest' --tests '*CurrentBuildUpdaterUiTest' \
-            --tests '*UpdateVerifierTest' --tests '*UpdateDistributionTest' --tests '*UpdatePermissionUiTest'
+            --tests '*UpdateVerifierTest' --tests '*UpdateDistributionTest' --tests '*UpdatePermissionUiTest' \
+            --tests '*CameraCaptureReportUiTest.summaryDistinguishesRequestedRawFromActualJpegAndCopiesNoPrivateImagePath'
           # The release-only provider/visibility overlay is not present in a Debug unit test.
           ./gradlew -Pspk.updateChannel=github :app:processReleaseMainManifest
       - name: Preserve actual JUnit results
@@ -68,6 +72,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: installer-choice-tests-${{ github.sha }}
-          path: app/build/test-results/testDebugUnitTest/
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/studio/
+            app/build/reports/capture-evidence/
           if-no-files-found: warn
           retention-days: 7

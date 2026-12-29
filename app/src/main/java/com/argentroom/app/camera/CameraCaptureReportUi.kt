@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,6 +117,46 @@ internal fun CameraRequestedCaptureContent(request:CameraRequestedCapture){
     }
 }
 
+/**
+ * Only recorded, user-visible image geometry. No device identifiers, filenames, paths,
+ * locations, EXIF timestamps or photo data leave the report. Copy is strictly user-initiated.
+ */
+@Composable
+private fun CaptureSummary(report: CameraCaptureReport, cameraSurface: Boolean) {
+    val accent = if (cameraSurface) SpStyle.accent else MaterialTheme.colorScheme.primary
+    val ink = if (cameraSurface) SpStyle.primary else MaterialTheme.colorScheme.onSurface
+    val muted = if (cameraSurface) SpStyle.secondaryText else MaterialTheme.colorScheme.onSurfaceVariant
+    val surface = if (cameraSurface) SpStyle.well else MaterialTheme.colorScheme.surfaceContainerHigh
+    val input = if (report.input == CaptureActualInput.DNG) "DNG / RAW" else "JPEG"
+    val aria = stringResource(R.string.capture_summary_input, input)
+    val crop = stringResource(R.string.capture_summary_crop, report.decode.linearCrop.text())
+    val photo = stringResource(R.string.capture_summary_photo, report.render.photo.text())
+    val encoded = report.encoded?.let { stringResource(R.string.capture_summary_file, it.text()) }
+    val warning = if (report.input == CaptureActualInput.JPEG && report.choice?.requestedRaw == true)
+        stringResource(R.string.capture_summary_jpeg_result) else null
+    val message = listOfNotNull("Argentroom", aria, crop, photo, encoded, warning).joinToString("\n")
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var copied by androidx.compose.runtime.remember(message) { androidx.compose.runtime.mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)
+        .clip(RoundedCornerShape(18.dp)).background(surface)
+        .padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(aria, color = ink, style = MaterialTheme.typography.titleMedium)
+        warning?.let { Text(it, color = accent, style = MaterialTheme.typography.bodyMedium) }
+        Text(crop, color = muted, style = MaterialTheme.typography.bodyMedium)
+        Text(photo, color = ink, style = MaterialTheme.typography.bodyMedium)
+        encoded?.let { Text(it, color = muted, style = MaterialTheme.typography.bodySmall) }
+        androidx.compose.material3.TextButton(onClick = {
+            val clipboard = ctx.getSystemService(android.content.ClipboardManager::class.java)
+            copied = runCatching {
+                requireNotNull(clipboard).setPrimaryClip(android.content.ClipData.newPlainText("Argentroom", message))
+            }.isSuccess
+        }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(if (copied) R.string.capture_summary_copied else R.string.capture_summary_copy),
+                color = accent)
+        }
+    }
+}
+
 @Composable
 internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface:Boolean=false){
     val primary=if(cameraSurface)SpStyle.primary else MaterialTheme.colorScheme.onSurface
@@ -206,6 +248,7 @@ internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
         Text(stringResource(R.string.capture_evidence_title),color=primary,style=MaterialTheme.typography.titleMedium,
             modifier=Modifier.semantics{heading()})
+        CaptureSummary(report, cameraSurface)
         group(stringResource(R.string.capture_evidence_route_group),rows)
         group(stringResource(R.string.capture_evidence_geometry_group),sizes)
         if(developRows.isNotEmpty()){

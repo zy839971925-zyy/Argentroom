@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_summary_input">本张显影来自 %1$s</string>
+    <string name="capture_summary_crop">裁切后：%1$s</string>
+    <string name="capture_summary_photo">未加相纸边框：%1$s</string>
+    <string name="capture_summary_file">保存文件：%1$s</string>
+    <string name="capture_summary_jpeg_result">这次请求了 RAW，但这张成片的显影输入是 JPEG。</string>
+    <string name="capture_summary_copy">复制拍摄摘要</string>
+    <string name="capture_summary_copied">已复制摘要</string>
+</resources>

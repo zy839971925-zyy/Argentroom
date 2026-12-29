@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_summary_input">Developed from %1$s</string>
+    <string name="capture_summary_crop">After crop: %1$s</string>
+    <string name="capture_summary_photo">Photo before paper border: %1$s</string>
+    <string name="capture_summary_file">Saved file: %1$s</string>
+    <string name="capture_summary_jpeg_result">RAW was requested. This print was developed from JPEG.</string>
+    <string name="capture_summary_copy">Copy capture summary</string>
+    <string name="capture_summary_copied">Summary copied</string>
+</resources>
