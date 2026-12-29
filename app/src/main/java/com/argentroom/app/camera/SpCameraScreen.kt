@@ -422,19 +422,19 @@ private fun SpCameraContent(
         ?: lensChoices.singleOrNull()?.takeIf { it.physicalId == null }
     val finderUnity=finderOpticalUnity(lensChoices,observedMainId)
     val opticAnchors=remember(finderUnity,separateCameras){ opticalAnchors(finderUnity,separateCameras) }
-    val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, useFront) {
+    val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, mainHardware?.physicalId, useFront) {
         value = null
         if (!useFront) mainHardware?.logicalId?.let { id ->
             value = withContext(ProcessDispatchers.io) {
                 app.getSystemService(android.hardware.camera2.CameraManager::class.java)
-                    ?.let { MaxRawCapture.probe(it, id) }
+                    ?.let { MaxRawCapture.probeForLens(it, id, mainHardware?.physicalId) }
             }
         }
     }
     // Output ceiling and sensor readout are independent. A saved Highest
     // output preference must never silently start an experimental session.
     // Only an explicitly chosen public maximum stream tries native RAW.
-    var selectedMaxRaw by remember(mainHardware?.logicalId, useFront) { mutableStateOf<RawSize?>(null) }
+    var selectedMaxRaw by remember(mainHardware?.logicalId, mainHardware?.physicalId, useFront) { mutableStateOf<RawSize?>(null) }
     val rawRequested = cameraRawRequested(useFront,prefersRaw,quick)
     fun leaveSensorExperiments(){nativeRawMode=false;freshRawMode=false;nightRawMode=false;selectedMaxRaw=null}
     LaunchedEffect(rawRequested){if(!rawRequested)leaveSensorExperiments()}
@@ -1289,7 +1289,7 @@ private fun SpCameraContent(
             val focal = main?.actualFocalMm
             val manager = app.getSystemService(android.hardware.camera2.CameraManager::class.java)
             val orientation = if (main != null && manager != null)
-                maximumRawExifOrientation(manager, main.logicalId, deviceRotation) else null
+                maximumRawExifOrientation(manager, main.physicalId ?: main.logicalId, deviceRotation) else null
             val ratio = confirmed?.takeIf { it.isFinite() && it in 1f..100f }
             val sameMain = main != null && shotOptics?.id == main.id
             val eligible = main != null && focal != null && orientation != null && session != null &&
@@ -1665,7 +1665,9 @@ private fun SpCameraContent(
                             ((lens?.exposure?.index ?: 0) == 0 || opticalState?.sensorExposureIndex == lens?.exposure?.index) ->
                                 stringResource(R.string.camera_raw_candidate) + " MAX · " +
                                 stringResource(R.string.camera_print_candidate_pixels,
-                                    cameraCropPixels(effectiveMaxRaw.width,effectiveMaxRaw.height,actualZoom ?: 1f,square).toDouble()/1_000_000)
+                                    estimatedCapturePixelCeiling(maxCatalog?.developExtent(effectiveMaxRaw)?.let { extent ->
+                                        cameraCropPixels(extent.width,extent.height,actualZoom ?: 1f,square)
+                                    } ?: 0L,outputPixels)?.toDouble()?.div(1_000_000) ?: 0.0)
                         else -> {
                             val format = when {
                                 currentReadout.nativeRawSource != null -> stringResource(R.string.camera_native_raw_candidate)
@@ -1847,6 +1849,9 @@ private fun SpCameraContent(
                     it > (maxCatalog?.ordinary?.maxOfOrNull { size -> size.pixels } ?: 0L)
                 }else null,
                 maxRawChoices = if(maximumForRoute)maxCatalog?.choices.orEmpty() else emptyList(),
+                maxRawActiveExtents = if(maximumForRoute)maxCatalog?.let { catalog ->
+                    catalog.choices.mapNotNull { size -> catalog.developExtent(size)?.let { size to it } }.toMap()
+                }.orEmpty() else emptyMap(),
                 maxRawUnavailableReason = if(maximumForRoute)maxCatalog?.reason else null,
                 maxRawMixedChoices = if(maximumForRoute)maxCatalog?.mixed?.keys.orEmpty() else emptySet(),
                 maxOffRoute=rawRequested&&!maximumForRoute&&maxCatalog?.choices?.isNotEmpty()==true,

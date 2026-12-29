@@ -90,6 +90,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     separatelyAdvertisedRawPixels: Long? = null,
     boundResolution: android.util.Size? = null,
     maxRawChoices: List<RawSize> = emptyList(),
+    maxRawActiveExtents: Map<RawSize,RawSize> = emptyMap(),
     maxRawUnavailableReason: String? = null,
     maxRawMixedChoices: Set<RawSize> = emptySet(),
     maxOffRoute: Boolean = false,
@@ -124,7 +125,9 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
         (nativeReadoutForced || nativeDraft || nightDraft)
     val nativeOffer = if(chooseNative)cameraReadoutOffer(true,true,true,nativeReadout,false,
         emptyList(),1f,null,squareCapture)else null
-    val effectiveAvailable = selectedReadout?.let { cameraCropPixels(it.width,it.height,rawCropFactor,squareCapture) }
+    val effectiveAvailable = selectedReadout?.let { selected ->
+        maxRawActiveExtents[selected]?.let { cameraCropPixels(it.width,it.height,rawCropFactor,squareCapture) } ?: 0L
+    }
         ?: nativeOffer?.estimatedPrintPixels ?: availablePixels
     val selectablePixels = nativeOffer?.limitChoicePixels ?: effectiveAvailable
     val experimentChoices=onNativeRawModeChange!=null||onFreshRawModeChange!=null||onNightRawModeChange!=null||
@@ -409,6 +412,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         if (onMaxRawChange != null && maxRawChoices.isNotEmpty()) {
                             Text(stringResource(R.string.camera_max_raw_title), style = MaterialTheme.typography.titleSmall)
                             Text(stringResource(R.string.camera_compat_max_note), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.camera_max_fullframe_note), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (maxRawMixedChoices.isNotEmpty()) Text(stringResource(R.string.camera_max_raw_remosaic_note),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

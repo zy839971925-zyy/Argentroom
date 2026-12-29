@@ -10,7 +10,11 @@ import java.io.RandomAccessFile
  * 2×2 Bayer CFA and in-range strip/tile payload. Missing/ambiguous metadata is
  * a capture failure, never repaired by guessing or writing different tags. */
 internal fun verifyMaximumBayerDng(file: File, size: RawSize, expectedPattern: List<Int>,
-    normal: NativeRawMode.Normal? = null): Boolean = runCatching {
+    normal: NativeRawMode.Normal? = null,
+    maximum: MaximumDngExpectation? = null): Boolean = runCatching {
+    require(normal == null || maximum == null)
+    require(maximum == null || (maximum.geometry.admits(size) && maximum.orientation in setOf(1,3,6,8) &&
+        maximum.focalMm.isFinite() && maximum.focalMm>0f))
     require(size.valid && expectedPattern.size == 4 && expectedPattern.sorted() == listOf(0,1,1,2))
     RandomAccessFile(file,"r").use { f ->
         val length = f.length()
@@ -41,7 +45,8 @@ internal fun verifyMaximumBayerDng(file: File, size: RawSize, expectedPattern: L
         var dngVersion=false
         var matches=0
         val keys=setOf(256,257,258,259,262,273,279,324,325,330,33421,33422,50706) +
-            if (normal == null) emptySet() else setOf(274,37386,50719,50720,50829)
+            (if (normal == null && maximum == null) emptySet() else setOf(274,37386,50719,50720,50829)) +
+            (if (maximum == null) emptySet() else setOf(277,278,284))
         while(pending.isNotEmpty()) {
             val offset=pending.removeFirst()
             if(offset==0L || !visited.add(offset)) continue
@@ -64,21 +69,27 @@ internal fun verifyMaximumBayerDng(file: File, size: RawSize, expectedPattern: L
             if(one(262)!=32803L || one(256)!=size.width.toLong() || one(257)!=size.height.toLong()) continue
             if(one(258)!=16L || (one(259) ?: 1L)!=1L ||
                 values(tags[33421],2)!=listOf(2L,2L) || values(tags[33422],4)!=expectedPattern.map(Int::toLong)) continue
-            if (normal != null) {
+            if (normal != null || maximum != null) {
                 // Our unthumbnailed DngCreator writes Orientation and the focal
                 // RATIONAL in IFD0. Reject ambiguous or already cropped output.
-                check(visited.size == 1 && one(274) == normal.exif.toLong())
+                val orientation = normal?.exif ?: requireNotNull(maximum).orientation
+                val focalMm = normal?.lens?.focalMm ?: requireNotNull(maximum).focalMm
+                check(visited.size == 1 && one(274) == orientation.toLong())
                 val focal = requireNotNull(tags[37386])
                 check(focal.type == 5 && focal.count == 1L)
                 seek(focal.data,4)
                 seek(long(),8)
                 val numerator = long()
                 val denominator = long()
-                check(denominator > 0 && kotlin.math.abs(numerator.toDouble()/denominator-normal.lens.focalMm) < .061)
-                val pre = normal.lens.pre
+                check(denominator > 0 && kotlin.math.abs(numerator.toDouble()/denominator-focalMm) < .061)
+                val pre = normal?.lens?.pre ?: requireNotNull(maximum).geometry.preSize
                 val active = values(tags[50829],4)
-                check(active.size == 4 && active[2] <= size.height && active[3] <= size.width &&
-                    active[2]-active[0] == pre.height.toLong() && active[3]-active[1] == pre.width.toLong())
+                if (maximum != null) {
+                    check(active == requireNotNull(maximum.geometry.activeArea(size)))
+                } else {
+                    check(active.size == 4 && active[2] <= size.height && active[3] <= size.width &&
+                        active[2]-active[0] == pre.height.toLong() && active[3]-active[1] == pre.width.toLong())
+                }
                 val origin = values(tags[50719],2)
                 val crop = values(tags[50720],2)
                 check(origin.size == 2 && crop.size == 2)
@@ -87,10 +98,21 @@ internal fun verifyMaximumBayerDng(file: File, size: RawSize, expectedPattern: L
                     crop[1]+2*origin[1] == pre.height.toLong())
             }
             val tile=tags.containsKey(324)
-            val starts=values(tags[if(tile)324 else 273],if (normal == null) 4096 else 32768)
-            val counts=values(tags[if(tile)325 else 279],if (normal == null) 4096 else 32768)
+            val starts=values(tags[if(tile)324 else 273],if (normal == null && maximum == null) 4096 else 32768)
+            val counts=values(tags[if(tile)325 else 279],if (normal == null && maximum == null) 4096 else 32768)
             if(starts.isEmpty() || starts.size!=counts.size || counts.sum()<size.pixels*2L ||
                 starts.zip(counts).any { (start,n) -> start !in 8L..length || n !in 1L..(length-start) }) continue
+            if (maximum != null) {
+                // Our AOSP uncompressed RAW16 capture writes complete strips,
+                // not an ISP-processed tile or packed RAW10/12 payload.
+                check(!tile && !tags.containsKey(325) && one(277)==1L && one(284)==1L)
+                val rows = requireNotNull(one(278))
+                check(rows in 1L..size.height.toLong())
+                check(counts.size.toLong() == (size.height.toLong()+rows-1)/rows)
+                check(counts.withIndex().all { (index, bytes) ->
+                    bytes == minOf(rows,size.height.toLong()-index*rows)*size.width*2L
+                })
+            }
             // An oversized sum does not prove distinct coverage. Do not
             // count the same physical bytes twice through aliased strips.
             val spans = starts.zip(counts).sortedBy { it.first }

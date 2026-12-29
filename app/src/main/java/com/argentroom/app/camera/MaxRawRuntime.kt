@@ -164,7 +164,7 @@ internal object MaxRawRuntime {
                         size.reserveBytes
                     }
                     NativeRawMode.Maximum -> {
-                        val catalog = MaxRawCapture.probe(manager,logicalId)
+                        val catalog = MaxRawCapture.probeForLens(manager,logicalId,physicalId)
                         if (size !in catalog.choices) {
                             notices.value = ++noticeSequence to (catalog.reason ?: "max_mode_unavailable")
                             return@launch

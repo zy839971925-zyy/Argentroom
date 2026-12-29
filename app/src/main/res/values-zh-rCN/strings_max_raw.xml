@@ -1,4 +1,5 @@
 <resources>
+    <string name="camera_max_fullframe_note">该实验捕获完整原生 RAW，再在线性显影中完成数字裁切，并非传感器内裁切变焦。估算成片尺寸扣除感光阵列边缘，仍以实际 DNG 验证和解码结果为准。</string>
     <string name="camera_max_raw_title">传感器 RAW 读取（实验）</string>
     <string name="camera_max_raw_normal">常规相机读取</string>
     <string name="camera_max_raw_note">选择实际最高时，会尝试设备公开且已核对的最高原生读取，也可手动选常规档。最高读取需已确认主摄、关闭闪光、硬件 AE 补偿可精确转移、没有并行显影；数字变焦从完整线性 RAW 裁切。最高读取不可用时明确使用实际常规 RAW 像素，不自动切 JPEG 或重拍。</string>

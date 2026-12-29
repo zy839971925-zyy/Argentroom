@@ -60,7 +60,7 @@ class CameraOutputRecipesUiTest {
         compose.setContent {
             SpektraTheme(dark=true,dynamicColor=false) {
                 if(opened) CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,
-                    maxRawChoices=listOf(raw),onMaxRawChange={sensorChanges.add(it)},onDismiss={opened=false}) { _,l->
+                    maxRawChoices=listOf(raw),maxRawActiveExtents=mapOf(raw to com.argentroom.app.camera.maxraw.RawSize(8144,6104)),onMaxRawChange={sensorChanges.add(it)},onDismiss={opened=false}) { _,l->
                     applied=l;opened=false
                 }
             }
@@ -74,6 +74,31 @@ class CameraOutputRecipesUiTest {
         compose.onNodeWithText("8160 × 6120 · 49 MP").performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle { assertEquals(listOf(raw),sensorChanges) }
+    }
+
+
+    @Test fun maximumOutputUsesDecodedExtentAndOnlyOffersRealCropPixelCeilings(){
+        val app=RuntimeEnvironment.getApplication()
+        val readout=com.argentroom.app.camera.maxraw.RawSize(8192,6144)
+        val developed=com.argentroom.app.camera.maxraw.RawSize(8144,6104)
+        var crop by mutableStateOf(1f)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,
+                    maxRawChoices=listOf(readout),maxRawActiveExtents=mapOf(readout to developed),
+                    selectedMaxRaw=readout,rawCropFactor=crop,onMaxRawChange={},
+                    onDismiss={}){_,_->}
+            }
+        }
+        compose.onNodeWithText("24 MP").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("48 MP").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.camera_max_fullframe_note)).performScrollTo().assertIsDisplayed()
+        proof("camera-maximum-fullframe-candidate")
+        compose.runOnIdle{crop=2f}
+        compose.onNodeWithText("24 MP").assertDoesNotExist()
+        compose.onNodeWithText("48 MP").assertDoesNotExist()
+        compose.onNodeWithText("12 MP").performScrollTo().assertIsDisplayed()
+        proof("camera-maximum-2x-no-upscale")
     }
 
     @Test fun choosingSavedSetupDoesNotApplyUntilExplicitNextShutterAction() {

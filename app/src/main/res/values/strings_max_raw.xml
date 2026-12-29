@@ -1,4 +1,5 @@
 <resources>
+    <string name="camera_max_fullframe_note">This experiment captures a complete RAW sensor frame, then applies your digital crop in linear development. It is not native sensor-crop zoom. The available print size excludes optical margins and is only an estimate until the DNG is verified and decoded.</string>
     <string name="camera_max_raw_title">Sensor RAW readout (experimental)</string>
     <string name="camera_max_raw_normal">Ordinary camera session</string>
     <string name="camera_max_raw_note">Highest output tries the largest verified native readout if available. You can select ordinary readout explicitly. Maximum capture requires the confirmed main lens, flash off, a transferable hardware AE target and no concurrent develop. Digital zoom crops the full linear RAW. Unsupported readouts use actual ordinary RAW dimensions; no automatic JPEG or repeated shutter.</string>
