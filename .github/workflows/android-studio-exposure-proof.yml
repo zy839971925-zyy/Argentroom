@@ -3,12 +3,12 @@
 name: Studio exposure desk · targeted UI verification
 on:
   push:
-    branches: ['product/android-studio-exposure-ux']
+    branches: ['product/android-studio-exposure-ux', 'product/android-studio-ruler-index']
 permissions:
   contents: read
 jobs:
   affected:
-    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/product/android-studio-exposure-ux'
+    if: github.repository == 'zy839971925-zyy/Argentroom' && (github.ref == 'refs/heads/product/android-studio-exposure-ux' || github.ref == 'refs/heads/product/android-studio-ruler-index')
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:

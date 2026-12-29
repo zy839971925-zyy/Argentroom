@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -121,6 +122,36 @@ class SpHeadroomContinuousUiTest {
             assertTrue(kotlin.math.abs(v * 100f - kotlin.math.round(v * 100f)) > .002f)
             assertEquals(listOf(true, false), events)
         }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fixedIndexIsTwoPixelsAtMdpiButWholeRulerStillAcceptsAnOffCenterDrag() {
+        mount { SpSimpleTexture(fakeHost) }
+        val dial = node.performScrollTo()
+        val rect = dial.fetchSemanticsNode().boundsInRoot
+        assertTrue("Full 48dp touch strip", rect.height >= 48f)
+        val image = dial.captureToImage().asAndroidBitmap()
+        try {
+            val mid = image.width / 2f
+            // 8px above the baseline cuts through the old round thumb's widest band.
+            for (up in listOf(8, 15, 23)) {
+                val xs = (0 until image.width).filter { x ->
+                    val c = image.getPixel(x, image.height - up)
+                    android.graphics.Color.red(c) - android.graphics.Color.blue(c) > 90
+                }
+                assertTrue("Expected one centred 2dp stroke at y=$up, got $xs", xs.size in 1..3)
+                assertTrue(kotlin.math.abs(xs.average() + .5 - mid) <= .51)
+            }
+        } finally { image.recycle() }
+        val original = state.halationHeadroomEv
+        dial.performTouchInput {
+            down(Offset(width * .80f, height * .25f))
+            moveBy(Offset(-28f, 0f))
+            moveBy(Offset(-13f, 0f))
+            up()
+        }
+        compose.runOnIdle { assertTrue(state.halationHeadroomEv > original) }
     }
 
     @Test fun numericEntryParserRetainsPrecisionBeyondTheReadout() {
