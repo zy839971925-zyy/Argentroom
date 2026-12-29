@@ -349,6 +349,10 @@ private fun SpCameraContent(
         }
     }
     var liveLookWanted by remember { mutableStateOf(false) }
+    // Consent is local to the current observed surface, never a saved
+    // preference or permission for the next lens / camera session.
+    var unknownSdrGrant by remember { mutableStateOf<Long?>(null) }
+    fun toggleLiveLook(){liveLookWanted=!liveLookWanted;if(!liveLookWanted)unknownSdrGrant=null}
     var lookSurface by remember { mutableStateOf<CameraLookSurface?>(null) }
     var lookSurfaceSerial by remember { mutableLongStateOf(0L) }
     var retry by remember { mutableIntStateOf(0) }
@@ -539,6 +543,7 @@ private fun SpCameraContent(
                 // surface can deliver an unobserved color model.
                 if(android.os.Build.VERSION.SDK_INT>=33&&liveLookWanted)
                     runCatching{previewView.setRenderEffect(null)}
+                unknownSdrGrant=null
                 lookSurface=CameraLookSurface(++lookSurfaceSerial,
                     request.dynamicRange==androidx.camera.core.DynamicRange.SDR)
             }
@@ -683,6 +688,7 @@ private fun SpCameraContent(
             observationsActive.set(false)
             if(android.os.Build.VERSION.SDK_INT>=33&&liveLookWanted)
                 runCatching{previewView.setRenderEffect(null)}
+            unknownSdrGrant=null
             lookSurface=null
             nativePreviewEpoch.incrementAndGet()
             nativePreview.set(null)
@@ -1038,9 +1044,10 @@ private fun SpCameraContent(
         if(!liveLookWanted)null else cameraSelection(filmId,SpCameraMetering.OFF,exposureEv,false,filmicLc)
             .copy(shotSettings=AppSettings.from(app).cameraShotSettings())
     }
-    val liveLookStatus=rememberCameraLiveLook(app,previewView,liveLookWanted,liveLookRecipe,
+    val liveLook=rememberCameraLiveLook(app,previewView,liveLookWanted,liveLookRecipe,
         lookSurface,streaming,resumed&&!reviewing&&!issue,
-        busy||armed||developing>0||draggingEv)
+        busy||armed||developing>0||draggingEv,unknownGrantSerial=unknownSdrGrant)
+    val liveLookStatus=liveLook.status
 
     // A returning finder may settle on its original logic/physical route.
     // Missing catalog/zoom data is not a shutter gate. Never automatically
@@ -1602,7 +1609,16 @@ private fun SpCameraContent(
                     },
                     onArchive = { cancelLatestEditor(); archiveOpen = true },
                     liveLook=liveLookWanted,
-                    onLiveLook={liveLookWanted=!liveLookWanted;studioTouch.select()},
+                    onLiveLook={toggleLiveLook();studioTouch.select()},
+                    unknownSdrAssumed=liveLook.unknownSurfaceSerial!=null&&unknownSdrGrant==liveLook.unknownSurfaceSerial,
+                    onAssumeUnknownSdr=liveLook.unknownSurfaceSerial?.let{witnessed->
+                        {
+                            if(liveLookWanted&&lookSurface?.sdr==true&&lookSurface?.serial==witnessed){
+                                unknownSdrGrant=if(unknownSdrGrant==witnessed)null else witnessed
+                                studioTouch.select()
+                            }
+                        }
+                    },
                 )
                 SpCamButton(
                     title = stringResource(R.string.camera_output_title), glyph = SpCamGlyph.OUTPUT,
@@ -1733,7 +1749,8 @@ private fun SpCameraContent(
                     onCancel = { cancelTimer() },
                     curtain = if (currentEvent && drive.started) drive.serial else null,
                     square = square, spotMeter=metering==SpCameraMetering.SPOT_POINT,
-                    approximateLook=liveLookStatus==CameraLiveLookStatus.ACTIVE,preview = preview,
+                    approximateLook=liveLookStatus==CameraLiveLookStatus.ACTIVE,
+                    assumedLook=liveLookStatus==CameraLiveLookStatus.ASSUMED_ACTIVE,preview = preview,
                     instruments = {
                         // The same labelled switch is visible in every
                         // state; requested/available/actually attached are
@@ -1742,6 +1759,7 @@ private fun SpCameraContent(
                         val lookLabel=stringResource(when(liveLookStatus){
                             CameraLiveLookStatus.OFF -> R.string.camera_live_look_off
                             CameraLiveLookStatus.ACTIVE -> R.string.camera_live_look_active
+                            CameraLiveLookStatus.ASSUMED_ACTIVE -> R.string.camera_live_look_assumed_active
                             CameraLiveLookStatus.PREPARING -> R.string.camera_live_look_preparing
                             CameraLiveLookStatus.ORIGINAL -> R.string.camera_live_look_original
                         })
@@ -1750,7 +1768,7 @@ private fun SpCameraContent(
                             .widthIn(max=176.dp).sizeIn(minHeight=44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(enabled=adjustable&&resumed,role=Role.Button){
-                                liveLookWanted=!liveLookWanted;studioTouch.select()
+                                toggleLiveLook();studioTouch.select()
                             }
                             .semantics{contentDescription=lookAction;stateDescription=lookLabel},
                             contentAlignment=Alignment.CenterStart){

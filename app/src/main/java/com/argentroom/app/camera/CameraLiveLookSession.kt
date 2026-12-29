@@ -31,17 +31,34 @@ import kotlinx.coroutines.withContext
 /** One observation of the actual CameraX surface request, not a guessed device capability. */
 internal data class CameraLookSurface(val serial:Long,val sdr:Boolean)
 private data class CameraLookSource(val serial:Long,val dataSpace:Int?)
-internal enum class CameraLiveLookStatus { OFF, PREPARING, ACTIVE, ORIGINAL }
+internal enum class CameraLiveLookStatus { OFF, PREPARING, ACTIVE, ASSUMED_ACTIVE, ORIGINAL }
+internal enum class CameraLiveLookAdmission { STANDARD, ASSUMED, DENIED }
+internal data class CameraLiveLookPresentation(
+    val status:CameraLiveLookStatus, val unknownSurfaceSerial:Long?,
+)
+
+/** An unknown *reported* SDR tag can only be assumed after an explicit
+ * grant for this exact surface. A missing/unreadable tag, new surface,
+ * known wide gamut or HDR is not that grant. */
+@RequiresApi(33)
+internal fun cameraLiveLookAdmission(
+    negotiatedSdr:Boolean, dataSpace:Int?, sourceSerial:Long?, grantedSerial:Long?,
+):CameraLiveLookAdmission = when {
+    !negotiatedSdr||sourceSerial==null -> CameraLiveLookAdmission.DENIED
+    cameraLiveLookStandardSdr(dataSpace) -> CameraLiveLookAdmission.STANDARD
+    dataSpace==DataSpace.DATASPACE_UNKNOWN&&sourceSerial==grantedSerial -> CameraLiveLookAdmission.ASSUMED
+    else -> CameraLiveLookAdmission.DENIED
+}
 
 /** Never turn a requested mode or a finished bake into a claim that real
  * preview pixels are affected. The renderer must report attachment. */
 internal fun cameraLiveLookStatus(
     requested:Boolean, available:Boolean, failed:Boolean,
-    tableReady:Boolean, installed:Boolean,
+    tableReady:Boolean, installed:Boolean, assumed:Boolean=false,
 ):CameraLiveLookStatus = when {
     !requested -> CameraLiveLookStatus.OFF
     !available||failed -> CameraLiveLookStatus.ORIGINAL
-    installed&&tableReady -> CameraLiveLookStatus.ACTIVE
+    installed&&tableReady -> if(assumed)CameraLiveLookStatus.ASSUMED_ACTIVE else CameraLiveLookStatus.ACTIVE
     !tableReady -> CameraLiveLookStatus.PREPARING
     else -> CameraLiveLookStatus.ORIGINAL
 }
@@ -98,6 +115,7 @@ private fun observedCameraLookDataSpace(view:View):Int?=runCatching{
 @RequiresApi(33)
 private class FinderEffect(
     val view: PreviewView, table:CameraLiveLookTable,
+    val currentSerial:Long, val grantedUnknownSerial:Long?, val expectedAdmission:CameraLiveLookAdmission,
     val changed:(Boolean)->Unit,
 ):AutoCloseable {
     private val effect=CameraLiveLookShader.effect(table)
@@ -119,7 +137,7 @@ private class FinderEffect(
         val texture=finderTexture(view)
         val ready=view.isAttachedToWindow&&view.isHardwareAccelerated&&
             view.width>0&&view.height>0&&texture?.isAvailable==true&&texture.isHardwareAccelerated&&
-            cameraLiveLookStandardSdr(observedCameraLookDataSpace(view))
+            cameraLiveLookAdmission(true,observedCameraLookDataSpace(view),currentSerial,grantedUnknownSerial)==expectedAdmission
         if(!ready){remove();return}
         if(!attached) {
             try {
@@ -154,7 +172,8 @@ private class FinderEffect(
 internal fun rememberCameraLiveLook(
     app: Context, preview:PreviewView, requested:Boolean, recipe:SpCameraRecipe?,
     surface:CameraLookSurface?, streaming:Boolean, visible:Boolean, captureBusy:Boolean,
-):CameraLiveLookStatus {
+    unknownGrantSerial:Long?=null,
+):CameraLiveLookPresentation {
     val allowed by produceState(false,app,requested,visible) {
         value=false
         if(requested&&visible){
@@ -176,16 +195,21 @@ internal fun rememberCameraLiveLook(
         }
     }
     val source=observed?.takeIf{it.serial==surface?.serial}
-    val standard=Build.VERSION.SDK_INT>=33&&cameraLiveLookStandardSdr(source?.dataSpace)
-    LaunchedEffect(source,requested){
+    val admission=if(Build.VERSION.SDK_INT>=33)cameraLiveLookAdmission(surface?.sdr==true,
+        source?.dataSpace,source?.serial,unknownGrantSerial)else CameraLiveLookAdmission.DENIED
+    // Expose the consent action only after real UNKNOWN=0, not before
+    // metadata arrives or when its accessor fails; never for HDR/P3.
+    val unknownSurface=source?.serial?.takeIf{requested&&visible&&streaming&&
+        surface?.sdr==true&&source?.dataSpace==DataSpace.DATASPACE_UNKNOWN}
+    LaunchedEffect(source,requested,admission){
         if(requested&&source!=null&&source.dataSpace!=null)
-            Diag.i("camera live look source surface=${source.serial} dataspace=${source.dataSpace} compatible=$standard")
+            Diag.i("camera live look source surface=${source.serial} dataspace=${source.dataSpace} admission=${admission.name}")
     }
     val exports by ExportWorkRuntime.state.collectAsStateWithLifecycle()
     val exportBusy=exports is ExportRuntimeState.Running
     var cached by remember{mutableStateOf<Pair<SpCameraRecipe,CameraLiveLookTable>?>(null)}
     var failed by remember(requested,recipe){mutableStateOf(false)}
-    val available=requested&&visible&&allowed&&streaming&&surface?.sdr==true&&standard
+    val available=requested&&visible&&allowed&&streaming&&surface?.sdr==true&&admission!=CameraLiveLookAdmission.DENIED
     val cube=cached?.takeIf{it.first==recipe}?.second
     // A changed recipe instantly removes its old effect. Native work is
     // cooperatively cancelled on camera closure, newer recipe or shutter.
@@ -206,13 +230,13 @@ internal fun rememberCameraLiveLook(
     }
     var installed by remember{mutableStateOf(false)}
     val drawable=available&&cube!=null&&!failed
-    DisposableEffect(preview,drawable,cube,surface) {
+    DisposableEffect(preview,drawable,cube,surface,admission,unknownGrantSerial) {
         installed=false
-        if(!drawable||Build.VERSION.SDK_INT<33||cube==null)return@DisposableEffect onDispose{}
+        if(!drawable||Build.VERSION.SDK_INT<33||cube==null||surface==null)return@DisposableEffect onDispose{}
         val binding=try {
-            FinderEffect(preview,cube){active->
+            FinderEffect(preview,cube,surface.serial,unknownGrantSerial,admission){active->
                 installed=active
-                Diag.i("camera live look render-node active=$active surface=${surface?.serial} range=SDR")
+                Diag.i("camera live look render-node active=$active surface=${surface.serial} range=SDR admission=${admission.name}")
             }
         } catch(t:Throwable) {
             Diag.w("camera live look renderer unavailable: ${t.javaClass.simpleName}")
@@ -220,5 +244,6 @@ internal fun rememberCameraLiveLook(
         }
         onDispose { binding?.close();installed=false }
     }
-    return cameraLiveLookStatus(requested,available,failed,cube!=null,installed&&drawable)
+    return CameraLiveLookPresentation(cameraLiveLookStatus(requested,available,failed,cube!=null,
+        installed&&drawable,assumed=admission==CameraLiveLookAdmission.ASSUMED),unknownSurface)
 }

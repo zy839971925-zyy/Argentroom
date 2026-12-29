@@ -251,6 +251,8 @@ internal fun CompositionMenu(
     frontJpegOnly: Boolean = false,
     liveLook:Boolean=false,
     onLiveLook:(()->Unit)?=null,
+    unknownSdrAssumed:Boolean=false,
+    onAssumeUnknownSdr:(()->Unit)?=null,
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
     val aids = grid != GridMode.OFF || level || monitor || liveLook
@@ -305,6 +307,17 @@ internal fun CompositionMenu(
                     onClick={open=false;if(enabled)onLiveLook()},
                 )
                 Text(stringResource(R.string.camera_live_look_note),style=SpDesign.help,
+                    color=glassPalette().ink.copy(alpha=.74f),
+                    modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp).widthIn(max=248.dp))
+            }
+            if (onAssumeUnknownSdr != null) {
+                DropdownMenuItem(
+                    text={Text(stringResource(R.string.camera_live_look_assume_unknown),style=SpDesign.parameter,color=glassPalette().ink)},
+                    leadingIcon={CheckSlot(unknownSdrAssumed)},
+                    modifier=Modifier.semantics{selected=unknownSdrAssumed},
+                    onClick={open=false;if(enabled)onAssumeUnknownSdr()},
+                )
+                Text(stringResource(R.string.camera_live_look_assume_unknown_note),style=SpDesign.help,
                     color=glassPalette().ink.copy(alpha=.74f),
                     modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp).widthIn(max=248.dp))
             }

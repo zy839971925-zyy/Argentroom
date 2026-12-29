@@ -151,4 +151,8 @@
     <string name="camera_live_look_original">Original finder · look unavailable</string>
     <string name="camera_live_look_accessibility">SDR viewfinder · approximate film look, final development separate</string>
     <string name="camera_live_look_off">Original · look off</string>
+    <string name="camera_live_look_assume_unknown">Assume sRGB for unknown SDR (experiment)</string>
+    <string name="camera_live_look_assume_unknown_note">Camera reports SDR but no gamut. Colors may differ: this assumes its display pixels are sRGB. Finder only; never alters RAW or the print. Consent applies to this surface only; a new lens or turning the look off resets it.</string>
+    <string name="camera_live_look_assumed_active">Approx. film look · assumed sRGB</string>
+    <string name="camera_live_look_assumed_accessibility">SDR viewfinder · approximate film look, sRGB assumed</string>
 </resources>

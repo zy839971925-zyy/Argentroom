@@ -47,7 +47,7 @@ internal fun BoxScope.CameraFinder(
     onBounds: (Rect) -> Unit, onRetry: () -> Unit,
     countdown: Int, onCancel: () -> Unit, curtain: Long?,
     square: Boolean = false, spotMeter: Boolean = false, instruments: @Composable BoxScope.() -> Unit = {},
-    onInteraction:()->Unit={}, approximateLook:Boolean=false, preview: @Composable () -> Unit,
+    onInteraction:()->Unit={}, approximateLook:Boolean=false, assumedLook:Boolean=false, preview: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val studioTouch = rememberSpHaptics()
@@ -79,7 +79,11 @@ internal fun BoxScope.CameraFinder(
         CustomAccessibilityAction(stringResource(R.string.camera_drive_film_up)) { setEv(ev + .5f); true },
         CustomAccessibilityAction(stringResource(R.string.spcam_ev_reset)) { setEv(0f); true },
     ) else emptyList()
-    val label = stringResource(if(approximateLook)R.string.camera_live_look_accessibility else R.string.spcam_preview_raw)
+    val label = stringResource(when{
+        assumedLook -> R.string.camera_live_look_assumed_accessibility
+        approximateLook -> R.string.camera_live_look_accessibility
+        else -> R.string.spcam_preview_raw
+    })
     val value = stringResource(R.string.spcam_ev_badge, formatEv(ev))
     val reading = lens?.reading
     LaunchedEffect(lens, lens?.focusSequence, reading, sensorDrag != null) {
