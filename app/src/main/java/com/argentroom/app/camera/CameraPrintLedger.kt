@@ -15,6 +15,7 @@ import com.argentroom.app.look.Recipes
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
+import com.argentroom.app.library.VersionReceipt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -195,6 +196,10 @@ internal class CameraPrintLedger(context: Context) {
             .put("row", row.toString()).put("printDigest", pending.printDigest)
             .put("printBytes", pending.printBytes).put("binding", pending.directory.name).toString(), MAX_BYTES)
         writeHint(pending, row)
+        // Optional reverse index for the version desk. A failed index write
+        // must NEVER block real capture/publication. Pending rows are
+        // candidates only; the desk verifies the actual public bytes.
+        rememberDeskRow(pending,row,System.currentTimeMillis())
         if (pending.cameraCapture) {
             rememberCameraRow(pending, row)
             rememberLatestCameraRow(pending,row)
@@ -214,6 +219,7 @@ internal class CameraPrintLedger(context: Context) {
 
     fun notePublication(pending: Pending, published: Uri) {
         if (!isMediaRow(published)) return
+        rememberDeskRow(pending,published,System.currentTimeMillis())
         runCatching {
             writeHint(pending, published)
             if (pending.cameraCapture) {
@@ -433,6 +439,128 @@ internal class CameraPrintLedger(context: Context) {
         }
     }
 
+
+    private fun deskIndex(original:Uri)=File(root,"print-desk-"+checkNotNull(Recipes.keyFor(original))+".json")
+
+    private fun isDeskRow(row:Uri):Boolean {
+        val path=row.pathSegments
+        return isMediaRow(row)&&row.query==null&&row.fragment==null&&row.toString().length<=512&&
+            path.size==4&&path[1]=="images"&&path[2]=="media"&&
+            (path[3].toLongOrNull()?:0L)>0L
+    }
+
+    private fun readDeskCandidates(file:File,limit:Int,isCurrent:()->Boolean):List<DeskPrintCandidate> =
+        runCatching{
+            if(!file.isFile||!isCurrent())return@runCatching emptyList()
+            val data=AtomicJsonStore.parseObject(AtomicJsonStore.readUtf8(file,DESK_INDEX_BYTES)).getJSONArray("rows")
+            buildList{
+                for(i in 0 until minOf(data.length(),limit)){
+                    if(!isCurrent())break
+                    val item=data.optJSONObject(i)?:continue
+                    val row=Uri.parse(item.optString("row"))
+                    val bytes=item.optLong("printBytes",0L)
+                    val hash=item.optString("printDigest")
+                    val binding=item.optString("binding").takeIf(SHA::matches)
+                    val stamp=item.optLong("recordedAt",0L).takeIf{it>0L}
+                    if(isDeskRow(row)&&bytes>0L&&SHA.matches(hash))
+                        add(DeskPrintCandidate(row,CameraPrintIdentity(bytes,hash),binding,stamp,rowIsPublished(row)))
+                }
+            }
+        }.getOrDefault(emptyList())
+
+    private fun rememberDeskRow(pending:Pending,row:Uri,recordedAt:Long)=runCatching{
+        if(!isDeskRow(row))return@runCatching
+        val file=deskIndex(pending.original)
+        AtomicJsonStore.withPathLock(file){
+            val old=runCatching{
+                AtomicJsonStore.parseObject(AtomicJsonStore.readUtf8(file,DESK_INDEX_BYTES)).getJSONArray("rows")
+            }.getOrDefault(JSONArray())
+            // reserve() has usually recorded this exact identity already.
+            // notePublication() then incurs no second index fsync.
+            val first=old.optJSONObject(0)
+            if(first!=null&&first.optString("row")==row.toString()&&first.optString("printDigest")==pending.printDigest&&
+                first.optLong("printBytes")==pending.printBytes&&first.optString("binding")==pending.directory.name)
+                return@withPathLock
+            val next=JSONArray().put(JSONObject().put("row",row.toString())
+                .put("printBytes",pending.printBytes).put("printDigest",pending.printDigest)
+                .put("binding",pending.directory.name).put("recordedAt",recordedAt))
+            for(i in 0 until minOf(old.length(),DESK_LIMIT)){
+                val item=old.optJSONObject(i)?:continue
+                if(item.optString("row")==row.toString())continue
+                if(next.length()>=DESK_LIMIT)break
+                next.put(item)
+            }
+            AtomicJsonStore.writeUtf8(file,JSONObject().put("rows",next).toString(),DESK_INDEX_BYTES)
+        }
+    }.onFailure{Diag.w("camera print desk index unavailable: ${it.javaClass.simpleName}")}
+
+    /** A bounded per-original candidate ledger, not an album scan and not a
+     * version claim. Pre-upgrade camera rows are the only historical fallback. */
+    fun printDeskCandidates(original:Uri,isCurrent:()->Boolean={true}):List<DeskPrintCandidate>{
+        if(!isCurrent()||!SpCameraStorage.isRetainedReference(app,original))return emptyList()
+        val current=readDeskCandidates(deskIndex(original),DESK_LIMIT,isCurrent)
+        val legacy=if(current.size<DESK_LIMIT)readDeskCandidates(sourceIndex(original),4,isCurrent)else emptyList()
+        return (current+legacy).distinctBy{it.row}.take(DESK_LIMIT).takeIf{isCurrent()}.orEmpty()
+    }
+
+    /** Where an already indexed row is unavailable, distinguish an actual
+     * replaced/truncated payload from access/deletion/pending. No write, no
+     * guessing by a filename and never an embedded camera preview. */
+    private fun deskRowFailure(candidate:DeskPrintCandidate,isCurrent:()->Boolean):DeskPrintStatus{
+        if(!rowIsPublished(candidate.row)||!isCurrent())return DeskPrintStatus.UNAVAILABLE
+        return try{
+            val stream=app.contentResolver.openInputStream(candidate.row)?:return DeskPrintStatus.UNAVAILABLE
+            val actual=stream.use{cameraPayloadSha256(it,candidate.identity.bytes,isCurrent)}
+            if(!isCurrent())DeskPrintStatus.UNAVAILABLE
+            else if(actual!=candidate.identity.digest)DeskPrintStatus.CHANGED
+            else DeskPrintStatus.UNVERIFIED
+        }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+         catch(_:Exception){DeskPrintStatus.UNAVAILABLE}
+    }
+
+    /** Verified association and immutable saved recipe facts from the actual
+     * publication, never the open editor's current recipe or another row. */
+    fun verifyDeskPrint(original:Uri,candidate:DeskPrintCandidate,isCurrent:()->Boolean):DeskPrintProof{
+        fun answer(status:DeskPrintStatus)=DeskPrintProof(status)
+        if(!isCurrent()||!SpCameraStorage.isRetainedOriginal(app,original))return answer(DeskPrintStatus.SOURCE_MISSING)
+        if(!isDeskRow(candidate.row)||!rowIsPublished(candidate.row))return answer(DeskPrintStatus.UNAVAILABLE)
+        val hint=hintFile(candidate.row)?.takeIf(File::isFile)?.let{runCatching{readHint(it)}.getOrNull()}
+            ?:return answer(DeskPrintStatus.UNVERIFIED)
+        if(hint.printDigest!=candidate.identity.digest||
+            hint.printBytes?.let{it!=candidate.identity.bytes}==true||
+            candidate.binding?.let{it!=hint.binding}==true)return answer(DeskPrintStatus.CHANGED)
+        val match=lookupSelection(candidate.row,candidate.row,isCurrent)
+        if(match==null||match.original!=original||!isCurrent()){
+            if(!SpCameraStorage.isRetainedOriginal(app,original))return answer(DeskPrintStatus.SOURCE_MISSING)
+            return answer(deskRowFailure(candidate,isCurrent))
+        }
+        val version=match.version
+        if(version!=null){
+            if(version.printDigest!=candidate.identity.digest||version.printBytes!=candidate.identity.bytes||
+                candidate.binding?.let{it!=version.binding}==true)return answer(DeskPrintStatus.CHANGED)
+        }else if(candidate.binding!=null||!isActualPrint(candidate.row,candidate.identity.bytes,candidate.identity.digest,isCurrent)){
+            return answer(deskRowFailure(candidate,isCurrent))
+        }
+        if(!rowIsPublished(candidate.row)||!isCurrent())return answer(DeskPrintStatus.UNAVAILABLE)
+        val metadata=version?.let{v->runCatching{
+            val dir=entry(v.printBytes,v.printDigest,v.binding)
+            val file=File(dir,SEAL).takeIf(File::isFile)?:File(dir,READY)
+            val record=readReceipt(file,dir,v.printBytes,v.printDigest)
+            check(record.original==original)
+            val json=AtomicJsonStore.readUtf8(File(dir,VERSION_RECIPE),AtomicJsonStore.MAX_RECIPE_BYTES)
+            check(digest(json)==record.recipeDigest)
+            VersionReceipt.parse(json)
+        }.getOrNull()}
+        return DeskPrintProof(DeskPrintStatus.VERIFIED,metadata)
+    }
+
+    /** A selected file may disappear between association proof and bitmap
+     * decoding. Re-observe the exact payload when that preview failed. */
+    fun deskPreviewFailure(candidate:DeskPrintCandidate,isCurrent:()->Boolean):DeskPrintStatus =
+        deskRowFailure(candidate,isCurrent).let{
+            if(it==DeskPrintStatus.UNVERIFIED)DeskPrintStatus.PREVIEW_UNAVAILABLE else it
+        }
+
     /** Global, bounded camera-only contact index. An interrupted or failed new
      * capture must not force the normal gallery button into the raw editor,
      * nor erase the last genuinely published camera print. This small viewer
@@ -526,6 +654,8 @@ internal class CameraPrintLedger(context: Context) {
 
     private companion object {
         const val MAX_BYTES = 4096
+        const val DESK_INDEX_BYTES=16*1024
+        const val DESK_LIMIT=12
         const val READY = "ready.json"
         const val RESERVED = "reserved.json"
         const val SEAL = "receipt.json"

@@ -340,7 +340,19 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
         revision++;format="ALL";query="";selected=arrayListOf();selecting=false
     }
     val archiveListState=androidx.compose.foundation.lazy.rememberLazyListState()
+    data class DeskTarget(val original:CameraOriginalEntry,val visible:List<CameraOriginalEntry>,val position:CameraArchiveBrowsePosition)
+    var printDesk by remember { mutableStateOf<DeskTarget?>(null) }
     var restorePosition by remember{mutableStateOf(initialBrowse)}
+    printDesk?.let{desk->
+        CameraPrintVersionDeskDialog(desk.original,onClose={printDesk=null},
+            onContinue={
+                printDesk=null
+                if(onOpenRollWithPosition!=null)onOpenRollWithPosition(desk.original.uri,desk.visible,desk.position)
+                else if(onOpenRoll!=null)onOpenRoll(desk.original.uri,desk.visible)
+                else onOpenInEditor(desk.original.uri)
+            })
+        return
+    }
     if(recoveryOpen){
         CameraStagingRecoveryDialog(onClose={recoveryOpen=false;revision++})
         return
@@ -533,10 +545,20 @@ internal fun CameraOriginalArchiveDialog(onClose: () -> Unit, onOpenInEditor: (U
                                     }
                                 }
                             }
-                            if(!selecting)ArchiveAction(R.string.camera_project_export,!busy&&!awaiting,Modifier.fillMaxWidth()) {
-                                pendingProject=original.uri.toString()
-                                runCatching { exportProject.launch(original.name.substringBeforeLast('.')+".argentroom") }.onFailure {
-                                    pendingProject=null;status=R.string.camera_project_export_failed
+                            if(!selecting)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                ArchiveAction(R.string.camera_print_desk_open,!busy&&!awaiting,
+                                    Modifier.weight(1f).testTag("camera.archive.print.desk."+original.name)){
+                                    val first=archiveListState.layoutInfo.visibleItemsInfo.firstOrNull{
+                                        it.index==archiveListState.firstVisibleItemIndex
+                                    }?.key as? String
+                                    printDesk=DeskTarget(original,shown.toList(),CameraArchiveBrowsePosition(format,query,first,
+                                        archiveListState.firstVisibleItemScrollOffset,original.uri.toString(),showDetails))
+                                }
+                                ArchiveAction(R.string.camera_project_export,!busy&&!awaiting,Modifier.weight(1f)) {
+                                    pendingProject=original.uri.toString()
+                                    runCatching { exportProject.launch(original.name.substringBeforeLast('.')+".argentroom") }.onFailure {
+                                        pendingProject=null;status=R.string.camera_project_export_failed
+                                    }
                                 }
                             }
                         }

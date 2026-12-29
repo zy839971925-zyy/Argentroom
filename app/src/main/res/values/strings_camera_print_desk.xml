@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_print_desk_open">Print versions</string>
+    <string name="camera_print_desk_title">Print comparison</string>
+    <string name="camera_print_desk_help">Compare actual photos saved from this original, not named edit presets. Recent registered outputs only; no gallery scan. Continue opens the current edit without applying an old recipe.</string>
+    <string name="camera_print_desk_checking">Verifying…</string>
+    <string name="camera_print_desk_verified">Verified saved print</string>
+    <string name="camera_print_desk_unavailable">Missing, pending or inaccessible</string>
+    <string name="camera_print_desk_changed">File or association changed</string>
+    <string name="camera_print_desk_unverified">Cannot verify this association</string>
+    <string name="camera_print_desk_source_missing">Original unavailable or changed</string>
+    <string name="camera_print_desk_preview_unavailable">Verified print; preview unavailable</string>
+    <string name="camera_print_desk_empty">No registered prints yet. New exports from this original will appear here.</string>
+    <string name="camera_print_desk_fit">Each photo is fitted independently, preserving its own crop and border.</string>
+    <string name="camera_print_desk_candidates">Recent registrations · %1$d</string>
+    <string name="camera_print_desk_version">Print %1$d</string>
+    <string name="camera_print_desk_not_checked">Select to verify</string>
+    <string name="camera_print_desk_choose_a">Select A</string>
+    <string name="camera_print_desk_choose_b">Select B</string>
+    <string name="camera_print_desk_slot">%1$s · %2$d</string>
+    <string name="camera_print_desk_choose">Choose a print</string>
+    <string name="camera_print_desk_refresh">Refresh and verify</string>
+    <string name="camera_print_desk_continue">Continue current edit</string>
+    <string name="camera_print_desk_ev">Film exposure %1$.2f EV</string>
+</resources>

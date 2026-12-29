@@ -96,13 +96,25 @@ private fun <T:Any> CameraPrintIdentity.verifiedRead(
  * ordinary thumbnail, and belongs exclusively to the inspection UI. */
 internal fun CameraPrintIdentity.fitPreview(
     context:Context,uri:Uri,edge:Int,isCurrent:()->Boolean,
+):Bitmap?=fitPreviewFor(context,uri,edge,false,isCurrent)
+
+/** Desk compares already published JPEG/PNG, not the camera-only JPEG
+ * contact proof. The exact same verified descriptor and sampling own pixels. */
+internal fun CameraPrintIdentity.fitDeskPreview(
+    context:Context,uri:Uri,edge:Int,isCurrent:()->Boolean,
+):Bitmap?=fitPreviewFor(context,uri,edge,true,isCurrent)
+
+private fun CameraPrintIdentity.fitPreviewFor(
+    context:Context,uri:Uri,edge:Int,allowPng:Boolean,isCurrent:()->Boolean,
 ):Bitmap?{
     if(edge !in 1..1440)return null
     return verifiedRead(context,uri,isCurrent,{it:Bitmap->it.recycle()}){_,stream->
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeStream(stream,null,bounds)
         val longEdge=maxOf(bounds.outWidth,bounds.outHeight)
-        if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outMimeType!="image/jpeg"||!isCurrent())return@verifiedRead null
+        if(bounds.outWidth<=0||bounds.outHeight<=0||
+            (bounds.outMimeType!="image/jpeg"&&!(allowPng&&bounds.outMimeType=="image/png"))||
+            !isCurrent())return@verifiedRead null
         var sample=1
         while(longEdge.toLong()/(sample*2L)>=edge)sample*=2
         stream.channel.position(0L)
