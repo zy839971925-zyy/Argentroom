@@ -141,14 +141,14 @@
     <string name="camera_restore_index_failed">无法核验历史工程凭据</string>
     <string name="camera_restore_storage_stopped">因私有存储错误停止</string>
     <string name="camera_live_look_toggle">实时胶片近似预览</string>
-    <string name="camera_live_look_note">仅已确认的标准 SDR / sRGB 显示取景，不含最终测光、颗粒与光晕。广色域或无法确认时保持原取景。默认关闭，快门无需等待。</string>
+    <string name="camera_live_look_note">默认仅标准 SDR / sRGB 取景。未知 SDR 可单独选择实验，广色域或无法读取标签仍保持原取景。仅取景，不影响快门。</string>
     <string name="camera_live_look_active">近似胶片预览</string>
     <string name="camera_live_look_preparing">生成预览中 · 原取景</string>
     <string name="camera_live_look_original">原取景 · 暂不支持预览</string>
     <string name="camera_live_look_accessibility">SDR取景器 · 近似胶片预览，实际显影独立</string>
     <string name="camera_live_look_off">原取景 · 预览关闭</string>
     <string name="camera_live_look_assume_unknown">未知 SDR 按 sRGB 近似（实验）</string>
-    <string name="camera_live_look_assume_unknown_note">相机报告 SDR，但未提供色域标签。按 sRGB 解释取景像素，可能偏色。仅取景，不修改 RAW 或成片；授权只用于这次取景面，切换镜头或关闭后重置。</string>
+    <string name="camera_live_look_assume_unknown_note">相机报告 SDR、色域未知，仅按 sRGB 解释取景像素，可能偏色；RAW 和成片不变。换取景面或关闭后重置授权。</string>
     <string name="camera_live_look_assumed_active">近似胶片预览 · 假定 sRGB</string>
     <string name="camera_live_look_assumed_accessibility">SDR取景器 · 近似胶片预览，假定sRGB</string>
 </resources>
