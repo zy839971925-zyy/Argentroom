@@ -1,0 +1,52 @@
+name: Native Camera2 sensor to DNG evidence
+on:
+  push:
+    branches: ['research/android-native-optic-shutter-v201']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-optic-proof-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  avd-sensor-capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Compile isolated platform-only probe
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          bash tools/native-optic-probe/build.sh "$RUNNER_TEMP/optic-build"
+          python3 -m venv "$RUNNER_TEMP/optic-py"
+          "$RUNNER_TEMP/optic-py/bin/pip" install --only-binary=:all: 'numpy==2.2.6' 'tifffile==2025.6.11' 'rawpy==0.25.1'
+      - name: Validate real shutter and decode (no image uploaded)
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm; sudo chmod a+rw /dev/kvm
+          printf 'no\n' | avdmanager create avd --force --name native-optic --package 'system-images;android-35;google_apis;x86_64' --device 'pixel_6'
+          "$ANDROID_HOME/emulator/emulator" -avd native-optic -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -cores 4 -memory 3200 -camera-back emulated -camera-front emulated >"$RUNNER_TEMP/native-emu.log" 2>&1 &
+          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true' EXIT
+          adb -s emulator-5554 wait-for-device
+          for _ in $(seq 1 150); do [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" != 1 ]] || break; sleep 2; done
+          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 install -t "$RUNNER_TEMP/optic-build/probe.apk"
+          pkg=com.argentroom.tools.opticprobe
+          adb -s emulator-5554 shell pm grant "$pkg" android.permission.CAMERA
+          set +e
+          timeout 75 adb -s emulator-5554 shell am instrument -w "$pkg/.Probe" | tee "$RUNNER_TEMP/native-proof.txt"
+          set -e
+          grep -q 'CAMERA2_NATIVE_SHUTTER_WRITTEN' "$RUNNER_TEMP/native-proof.txt"
+          for ext in dng json; do adb -s emulator-5554 exec-out run-as "$pkg" cat "cache/native-optic-evidence.$ext" > "$RUNNER_TEMP/native.$ext"; done
+          "$RUNNER_TEMP/optic-py/bin/python" tools/native-optic-probe/verify.py "$RUNNER_TEMP/native.dng" "$RUNNER_TEMP/native.json"
