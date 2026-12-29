@@ -73,10 +73,12 @@ class PrintCounterMotionUiTest {
         } })
         assertFalse("A new value is actually shown",same(low,ten))
         assertFalse("At 64ms there must be a real optical transition",same(between,ten))
-        compose.runOnUiThread { v=19 }; compose.mainClock.advanceTimeBy(32)
-        compose.runOnUiThread { v=86 }; compose.mainClock.advanceTimeBy(32)
-        compose.onNodeWithText("86%").assertExists()
-        compose.runOnUiThread { reduce=true }; compose.mainClock.advanceTimeByFrame()
+        // Recompose the new reported value then draw it at a real vsync. The native
+        // accessibility tree is published only after the Android view draw traversal.
+        compose.runOnIdle { v=19 }; compose.mainClock.advanceTimeBy(32); snapshot("03a-nineteen")
+        compose.runOnIdle { v=86 }; compose.mainClock.advanceTimeBy(32); snapshot("03b-retarget-86")
+        compose.onNodeWithText("86%").assertExists("Current semantics after rapid reports: "+compose.onRoot().printToString())
+        compose.runOnIdle { reduce=true }; compose.mainClock.advanceTimeBy(32)
         val snapped=snapshot("04-reduced-86")
         compose.mainClock.advanceTimeBy(600)
         assertTrue("Reduced motion cannot finish an old animation",same(snapped,snapshot("05-reduced-86-settled")))
