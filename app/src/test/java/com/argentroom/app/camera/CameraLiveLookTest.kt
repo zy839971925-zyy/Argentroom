@@ -114,6 +114,36 @@ class CameraLiveLookTest {
                     val shaderP3=shaderFrame(source,table,p3)
                     val p3Error=error(pixels(shaderP3),approximate)
                     shaderP3.recycle()
+                    // SDR Display-P3 primaries are not inside sRGB. Compare
+                    // a P3 source/working canvas to Android's independent
+                    // ColorSpace connector and CPU lookup without clipping
+                    // extended linear sRGB before Bradford/ProPhoto.
+                    val wide=Bitmap.createBitmap(24,4,Bitmap.Config.RGBA_F16,true,p3)
+                    try {
+                        val patches=listOf(floatArrayOf(1f,0f,0f),floatArrayOf(0f,1f,0f),
+                            floatArrayOf(0f,0f,1f),floatArrayOf(1f,.3f,0f),
+                            floatArrayOf(.1f,.95f,.4f),floatArrayOf(.4f,.3f,.6f))
+                        val canvas=Canvas(wide)
+                        for((x,color) in patches.withIndex()){
+                            canvas.drawRect((x*4).toFloat(),0f,(x*4+4).toFloat(),4f,
+                                Paint().apply { setColor(android.graphics.Color.pack(color[0],color[1],color[2],1f,p3)) })
+                        }
+                        val converter=AndroidColorSpace.connect(p3,
+                            AndroidColorSpace.get(AndroidColorSpace.Named.LINEAR_EXTENDED_SRGB))
+                        var outOfSrgb=0
+                        val wideExpected=IntArray(wide.width*wide.height){i->
+                            val c=wide.getColor(i%wide.width,i/wide.width)
+                            val linear=converter.transform(floatArrayOf(c.red(),c.green(),c.blue()))
+                            if(linear.any{it<0f||it>1f})outOfSrgb++
+                            table.sampleLinearSrgb(linear[0],linear[1],linear[2])
+                        }
+                        assertTrue("actual P3 patch outside sRGB",outOfSrgb>0)
+                        val wideResult=shaderFrame(wide,table,p3)
+                        val wideError=error(pixels(wideResult),wideExpected)
+                        wideResult.recycle()
+                        println("CAMERA_LIVE_WIDE film=$film outOfSrgb=$outOfSrgb sourceP3ToP3Error=$wideError")
+                        assertTrue("P3 primaries before ProPhoto $film: $wideError",wideError.p95<=4 && wideError.mean<=2.0)
+                    } finally { wide.recycle() }
                     println("CAMERA_LIVE_SHADER film=$film hostSkiaSrgbError=$shaderError hostSkiaDisplayP3Error=$p3Error")
                     assertTrue("shader vs CPU $film: $shaderError",shaderError.p95<=3 && shaderError.mean<=1.5)
                     assertTrue("display P3 working-space map $film: $p3Error",p3Error.p95<=4 && p3Error.mean<=2.0)

@@ -4,12 +4,13 @@ on:
     branches: ['research/android-live-film-preview']
     paths:
       - 'tools/research/camera_live_look_avd.py'
+      - 'app/src/main/java/com/argentroom/app/camera/CameraLiveLook*.kt'
       - '.github/workflows/camera-live-look-avd.yml'
 permissions:
   contents: read
 concurrency:
   group: camera-live-look-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   compile-x86:
     runs-on: ubuntu-24.04

@@ -74,10 +74,13 @@ internal class CameraLiveLookTable private constructor(
 
     /** Independent CPU interpolation of the same quantized table, for proof. */
     fun sampleSrgb(argb:Int):Int {
+        return sampleLinearSrgb(decode(((argb ushr 16) and 255)/255f),
+            decode(((argb ushr 8) and 255)/255f),decode((argb and 255)/255f))
+    }
+    /** Linear extended sRGB can have negative/above-one components for SDR
+     * Display-P3. Clamp only the ProPhoto LUT domain, never before its matrix. */
+    fun sampleLinearSrgb(r:Float,g:Float,b:Float):Int {
         val matrix=linearProPhotoFromSrgbMatrixCopy()
-        val r=decode(((argb ushr 16) and 255)/255f)
-        val g=decode(((argb ushr 8) and 255)/255f)
-        val b=decode((argb and 255)/255f)
         val x=encode(matrix[0]*r+matrix[1]*g+matrix[2]*b)*(size-1)
         val y=encode(matrix[3]*r+matrix[4]*g+matrix[5]*b)*(size-1)
         val z=encode(matrix[6]*r+matrix[7]*g+matrix[8]*b)*(size-1)
@@ -177,7 +180,7 @@ internal object CameraLiveLookShader {
         half4 main(float2 p) {
             half4 s=source.eval(p);
             if (s.a<=0.0001) return s;
-            float3 lin=clamp(float3(toLinearSrgb(s.rgb/s.a)),0.0,1.0);
+            float3 lin=float3(toLinearSrgb(s.rgb/s.a));
             float3 pp=float3(dot(ppR,lin),dot(ppG,lin),dot(ppB,lin));
             float3 q=encodeSrgb(pp)*(dimension-1.0);
             float z0=floor(q.b);
@@ -186,8 +189,8 @@ internal object CameraLiveLookShader {
             // the neighbouring B slice. Bilinear filtering within each plane.
             float3 a=float3(table.eval(float2(z0*dimension+q.r+0.5,q.g+0.5)).rgb);
             float3 b=float3(table.eval(float2(z1*dimension+q.r+0.5,q.g+0.5)).rgb);
-            half3 output=fromLinearSrgb(half3(decodeSrgb(mix(a,b,q.b-z0))));
-            return half4(output*s.a,s.a);
+            half3 shown=fromLinearSrgb(half3(decodeSrgb(mix(a,b,q.b-z0))));
+            return half4(shown*s.a,s.a);
         }
     """.trimIndent()
     fun shader(table:CameraLiveLookTable):RuntimeShader = RuntimeShader(source).apply{
