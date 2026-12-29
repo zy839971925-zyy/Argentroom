@@ -201,3 +201,13 @@ and new `camera-common` (an official compile-scope dependency of
 camera-core). Their exact official 1.7.0 POMs and existing transitive
 dependencies were checked. No unrelated lock is relaxed or regenerated;
 the actual Gradle strict-lock build must resolve the new graph.
+
+The first lifecycle revision's AVD successfully retained the native surface
+until the device closed (no old abandoned-buffer evidence), but RAW→JPEG at
+the same preview dimensions stopped waiting for a new SurfaceHolder
+notification. Keep a preview buffer keyed by its genuine size across
+format changes; after the real owner releases, a valid same-size surface
+can serve the next physical connection. Only genuinely changed dimensions
+need a different SurfaceView, and readiness checks the real holder frame
+in creation/change/already-valid cases. This is a separate AVD regression,
+not evidence that changing CameraX alone fixes the native finder.

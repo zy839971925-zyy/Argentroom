@@ -4,6 +4,7 @@ package com.argentroom.app.camera
 import android.hardware.camera2.CameraManager
 import android.media.MediaActionSound
 import android.net.Uri
+import android.util.Size
 import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -52,7 +53,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Session-only continuation. Never changes the usual CameraX preference. */
-private data class NativeFinderSurface(val tuple:NativeOpticTuple,val surface:Surface)
+private data class NativeFinderSurface(val buffer:Size,val surface:Surface)
 private enum class NativeNavigation { NONE,EDITOR,REGULAR }
 internal data class NativeOpticBookmark(val sensor:String?,val format:NativeOpticFormat,
     val filmEv:Float=0f,val filmicLc:Boolean=false)
@@ -118,14 +119,14 @@ internal fun NativeOpticContent(
             if(controller===prior)controller=null
         }
         if(!resumed||tuple==null||navigation!=NativeNavigation.NONE||
-            sourceSurface?.tuple!=tuple)return@LaunchedEffect
+            sourceSurface?.buffer!=tuple.preview)return@LaunchedEffect
         while(controller==null){
             NativeOpticOwnership.cameraXDrained.first{it}
             MaxRawRuntime.busy.first{!it}
             SpCameraIntake.state.first{!it.busy}
             NativeOpticOwnership.nativeHeld.first{!it}
             if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)||navigation!=NativeNavigation.NONE)return@LaunchedEffect
-            val surface=sourceSurface?.takeIf{it.tuple==tuple&&it.surface.isValid}?.surface?:return@LaunchedEffect
+            val surface=sourceSurface?.takeIf{it.buffer==tuple.preview&&it.surface.isValid}?.surface?:return@LaunchedEffect
             controller=NativeOpticController.start(app,tuple,surface)
             if(controller==null)delay(50)
         }
@@ -289,22 +290,31 @@ internal fun NativeOpticContent(
                     BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
                         val w=minOf(maxWidth,maxHeight*aspect)
                         val h=w/aspect
-                        key(displayTuple){
+                        // RAW/JPEG and several physical lenses may share the
+                        // exact same preview buffer. The actual device closes
+                        // before reuse; do not recreate and then wait forever
+                        // for a new same-size SurfaceHolder notification.
+                        fun ready(holder:SurfaceHolder){
+                            val frame=holder.surfaceFrame
+                            if(holder.surface.isValid&&frame.width()==size.width&&frame.height()==size.height){
+                                val binding=NativeFinderSurface(size,holder.surface)
+                                if(sourceSurface!=binding)sourceSurface=binding
+                            }
+                        }
+                        key(size){
                             AndroidView(factory={context->
                                 SurfaceView(context).apply{
                                     holder.setFixedSize(size.width,size.height)
                                     holder.addCallback(object:SurfaceHolder.Callback{
-                                        override fun surfaceCreated(holder:SurfaceHolder){}
-                                        override fun surfaceChanged(holder:SurfaceHolder,fmt:Int,width:Int,height:Int){
-                                            if(width==size.width&&height==size.height&&holder.surface.isValid)
-                                                sourceSurface=NativeFinderSurface(displayTuple,holder.surface)
-                                        }
+                                        override fun surfaceCreated(holder:SurfaceHolder){ready(holder)}
+                                        override fun surfaceChanged(holder:SurfaceHolder,fmt:Int,width:Int,height:Int){ready(holder)}
                                         override fun surfaceDestroyed(holder:SurfaceHolder){
-                                            if(sourceSurface?.tuple==displayTuple&&sourceSurface?.surface===holder.surface)sourceSurface=null
+                                            if(sourceSurface?.buffer==size&&sourceSurface?.surface===holder.surface)sourceSurface=null
                                         }
                                     })
+                                    post{ready(holder)}
                                 }
-                            },modifier=Modifier.size(w,h))
+                            },update={finder->ready(finder.holder)},modifier=Modifier.size(w,h))
                         }
                     }
                 }
