@@ -13,6 +13,11 @@ adb -s "$serial" shell settings put system user_rotation 0
 adb -s "$serial" shell settings put global animator_duration_scale 0
 adb -s "$serial" shell settings put global window_animation_scale 0
 adb -s "$serial" shell settings put global transition_animation_scale 0
+# Only this disposable AVD: acknowledge the OS navigation tutorial, which
+# previously ANR-ed before the shutter. No app permission is bypassed.
+# AOSP ImmersiveModeConfirmation uses this exact persisted tutorial value.
+adb -s "$serial" shell settings put secure immersive_mode_confirmations confirmed
+[[ "$(adb -s "$serial" shell settings get secure immersive_mode_confirmations | tr -d '\r')" == "confirmed" ]]
 adb -s "$serial" logcat -c
 # Stream logcat while ADB is actually alive. Preserve it even if the emulator dies.
 adb -s "$serial" logcat -v threadtime >avd-evidence/live-logcat.txt 2>&1 &
