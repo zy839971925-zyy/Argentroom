@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_catalog_incomplete">Une partie seulement de la photothèque est affichée. Touchez pour ouvrir d’autres photos avec le sélecteur système.</string>
+</resources>

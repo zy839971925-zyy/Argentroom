@@ -337,7 +337,7 @@ internal fun AlbumDetail(
     }
     // The album keeps the Library's view and order; filter and search belong to the folder.
     val albumQuery = query.copy(filter = null, text = "")
-    val shown = remember(entries, albumQuery.sort, albumQuery.descending) { entries?.let { applyLibraryQuery(it, albumQuery) } }
+    val shown = entries?.let { rememberLibraryQueryProjection(it,albumQuery).current(it,albumQuery) }
     val selecting = selection.isNotEmpty()
     val requestOriginalShare = rememberOriginalShareRequest { frames -> onExport(frames, vm::clearSelection) }
     var renaming by rememberSaveable { mutableStateOf(false) }
@@ -407,7 +407,7 @@ internal fun AlbumDetail(
                         .fillMaxWidth(),
                 )
                 when {
-                    shown == null -> Unit
+                    shown == null -> LibraryQueryPending(Modifier.weight(1f))
                     shown.isEmpty() -> LibraryMessage(
                         title = stringResource(R.string.album_empty_title),
                         body = stringResource(R.string.album_empty_body),

@@ -146,6 +146,7 @@ internal fun LibraryFolderAndAlbums(
     onArchiveResumeTaken:()->Unit={},
     onOpenArchiveRoll:((Uri,List<LibraryEntry>,com.argentroom.app.camera.CameraArchiveBrowsePosition)->Unit)?=null,
     resumeTarget:LibraryResumeTarget?=null,
+    queryWorker:kotlinx.coroutines.CoroutineDispatcher=libraryQueryLane,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
@@ -155,7 +156,6 @@ internal fun LibraryFolderAndAlbums(
     val aspects by vm.aspects.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val res = LocalResources.current
-    val openFrame = { uri: Uri -> onOpen(uri, vm.visibleEntries()) }
     // Re-read on every visit, so frames shot since the last one appear.
     LaunchedEffect(Unit) { vm.refresh() }
     // A batch export that wrote files: list them now (the export folder is in the gallery,
@@ -209,12 +209,44 @@ internal fun LibraryFolderAndAlbums(
     val galleryState by galleryVm.state.collectAsStateWithLifecycle()
     val gallerySelection by galleryVm.selection.collectAsStateWithLifecycle()
     val gallerySelecting = gallerySelection.isNotEmpty() && tab == LibraryTab.GALLERY
+    // One exact projection for both the visible grid and its actions. Do not
+    // recalculate a possibly different/new filter on the UI thread during
+    // a tap, or leave a stale batch action enabled while sorting.
+    val folderProjection = if (tab == LibraryTab.FOLDER)
+        rememberLibraryQueryProjection(state.entries,query,queryWorker) else null
+    val galleryProjection = if (tab == LibraryTab.GALLERY)
+        rememberLibraryQueryProjection(galleryState.entries,query,queryWorker) else null
+    val folderReady = folderProjection?.current(state.entries,query) != null
+    val galleryReady = galleryProjection?.current(galleryState.entries,query) != null
+    fun currentFolderFrames(): List<LibraryEntry>? {
+        val live=vm.state.value
+        if(live.treeUri==null || live.treeUri!=state.treeUri || live.unreadable)return null
+        return folderProjection?.current(live.entries,vm.query.value)
+    }
+    fun currentGalleryFrames(): List<LibraryEntry>? {
+        val live=galleryVm.state.value
+        if(live.access==GalleryAccess.NONE || live.access!=galleryState.access || live.failed)return null
+        return galleryProjection?.current(live.entries,vm.query.value)
+    }
+    fun withFolderSelection(action:(List<LibraryEntry>)->Unit) {
+        val selected=vm.selection.value
+        currentFolderFrames()?.filter { it.documentUri in selected }
+            ?.takeIf { it.isNotEmpty() }?.let(action)
+    }
+    fun withGallerySelection(action:(List<LibraryEntry>)->Unit) {
+        val selected=galleryVm.selection.value
+        currentGalleryFrames()?.filter { it.documentUri in selected }
+            ?.takeIf { it.isNotEmpty() }?.let(action)
+    }
+    val openFrame = { uri: Uri ->
+        currentFolderFrames()?.takeIf { frames -> frames.any { it.documentUri == uri.toString() } }
+            ?.let { onOpen(uri,it) }; Unit
+    }
     // Float inside the scaffold's already-safe content. Reserve the actual measured
     // footprint, not a second system-bar inset, so the last row can scroll clear.
     val homeDock = !selecting && !gallerySelecting
     val density = LocalDensity.current
     var homeDockHeight by remember { mutableStateOf(58.dp + LibraryDockBottomInset) }
-    val galleryShown = { applyLibraryQuery(galleryState.entries, query) }
     val requestOriginalShare = rememberOriginalShareRequest { frames ->
         onExport(frames) {
             vm.clearSelection()
@@ -415,7 +447,8 @@ internal fun LibraryFolderAndAlbums(
                         StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.library_save_sidecars)) },
-                                onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
+                                enabled = folderReady,
+                                onClick = { menuOpen = false; if(currentFolderFrames()!=null) vm.saveEditsBesidePhotos() },
                             )
                         }
                     }
@@ -429,8 +462,8 @@ internal fun LibraryFolderAndAlbums(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.slideshow)) },
                                 leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
-                                enabled = state.entries.isNotEmpty(),
-                                onClick = { menuOpen = false; onSlideshow(vm.visibleEntries()) },
+                                enabled = folderReady && !folderProjection.entries.isNullOrEmpty(),
+                                onClick = { menuOpen = false; currentFolderFrames()?.takeIf { it.isNotEmpty() }?.let(onSlideshow) },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.library_refresh)) },
@@ -495,12 +528,15 @@ internal fun LibraryFolderAndAlbums(
                                     selection = selection,
                                     onChooseFolder = choose,
                                     onOpen = openFrame,
-                                    onToggleSelected = vm::toggleSelected,
+                                    onToggleSelected = { if(currentFolderFrames()!=null) vm.toggleSelected(it) },
                                     query = query,
                                     onQueryChange = vm::setQuery,
                                     aspects = aspects,
-                                    onSelectRange = vm::selectRange,
-                                    onToggleDay = vm::toggleDay,
+                                    onSelectRange = { _,anchor,to,base ->
+                                        currentFolderFrames()?.let { vm.selectRange(it,anchor,to,base) }
+                                    },
+                                    onToggleDay = { if(currentFolderFrames()!=null) vm.toggleDay(it) },
+                                    projection = folderProjection,
                                 )
                                 LibraryTab.GALLERY -> GalleryTab(
                                     vm = galleryVm,
@@ -509,13 +545,17 @@ internal fun LibraryFolderAndAlbums(
                                     onAccessUnavailable = {
                                         scope.launch { snackbar.showSnackbar(res.getString(R.string.gallery_access_unavailable)) }
                                     },
-                                    onSlideshow = onSlideshow,
+                                    onSlideshow = { currentGalleryFrames()?.takeIf { it.isNotEmpty() }?.let(onSlideshow) },
                                     onOpenArchive={archiveStart=null;originalArchive=true},
                                     query = query,
                                     onQueryChange = vm::setQuery,
                                     currentUri = currentUri,
-                                    onOpen = onOpen,
+                                    onOpen = { uri,_ ->
+                                        currentGalleryFrames()?.takeIf { frames -> frames.any { it.documentUri==uri.toString() } }
+                                            ?.let { onOpen(uri,it) }
+                                    },
                                     resumeTarget=galleryResume,onResumeEditing=onContinueEditing,
+                                    projection=galleryProjection,
                                 )
                                 LibraryTab.ALBUMS -> AlbumsTab(
                                     albums = albums,
@@ -540,23 +580,16 @@ internal fun LibraryFolderAndAlbums(
                         LibraryHomeBar(tab, onTab, onOpenCamera)
                     }
                 }
-                if (selecting) {
+                if (selecting && folderReady) {
                     LibrarySelectionBar(
                         pasteEnabled = !running,
-                        onPaste = { vm.pasteLookFrom(currentUri) },
-                        onShare = {
-                            val picked = vm.visibleEntries().filter { it.documentUri in selection }
-                            requestOriginalShare(picked)
-                        },
-                        onExport = {
-                            onExport(vm.visibleEntries().filter { it.documentUri in selection }, vm::clearSelection)
-                        },
-                        onSelectAll = vm::selectAll,
-                        onDelete = { deleter.request(vm.visibleEntries().filter { it.documentUri in selection }) },
+                        onPaste = { if(currentFolderFrames()!=null) vm.pasteLookFrom(currentUri) },
+                        onShare = { withFolderSelection(requestOriginalShare) },
+                        onExport = { withFolderSelection { onExport(it,vm::clearSelection) } },
+                        onSelectAll = { currentFolderFrames()?.let(vm::selectAll) },
+                        onDelete = { withFolderSelection { deleter.request(it) } },
                         onAddToAlbum = {
-                            addToAlbum = vm.visibleEntries()
-                                .filter { it.documentUri in selection }
-                                .map { AlbumItem.of(it, state.treeUri) }
+                            withFolderSelection { selected -> addToAlbum=selected.map { AlbumItem.of(it,state.treeUri) } }
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -564,7 +597,7 @@ internal fun LibraryFolderAndAlbums(
                             .padding(bottom = 16.dp),
                     )
                 }
-                if (gallerySelecting) {
+                if (gallerySelecting && galleryReady) {
                     // Add to album, Share and Select all; pasting a look stays a folder action for now.
                     LibraryActionPill(
                         Modifier
@@ -573,21 +606,19 @@ internal fun LibraryFolderAndAlbums(
                             .padding(bottom = 16.dp),
                     ) {
                         LibraryBarAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true) {
-                            addToAlbum = galleryShown()
-                                .filter { it.documentUri in gallerySelection }
-                                .map { AlbumItem.of(it, treeUri = null) }
+                            withGallerySelection { selected -> addToAlbum = selected.map { AlbumItem.of(it,treeUri=null) } }
                         }
                         LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true) {
-                            onExport(galleryShown().filter { it.documentUri in gallerySelection }, galleryVm::clearSelection)
+                            withGallerySelection { onExport(it,galleryVm::clearSelection) }
                         }
                         LibraryBarAction(SpectraIcons.Share, R.string.library_share, true) {
-                            requestOriginalShare(galleryShown().filter { it.documentUri in gallerySelection })
+                            withGallerySelection(requestOriginalShare)
                         }
                         LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true) {
-                            deleter.request(galleryShown().filter { it.documentUri in gallerySelection })
+                            withGallerySelection { deleter.request(it) }
                         }
                         LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true) {
-                            galleryVm.selectAll(galleryShown().map { it.documentUri })
+                            currentGalleryFrames()?.let { galleryVm.selectAll(it.map { row -> row.documentUri }) }
                         }
                     }
                 }

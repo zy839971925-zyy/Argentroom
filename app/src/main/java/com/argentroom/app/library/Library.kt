@@ -84,6 +84,25 @@ internal fun libraryEntriesOf(rows: List<LibraryEntry>): List<LibraryEntry> = ro
     // Providers can repeat an item (e.g. a pagination boundary). Lazy lists need unique keys.
     .distinctBy { it.documentUri }
 
+/** StateFlow and Compose conflate equal states. Preserve the same immutable
+ * row identity on a metadata-identical refresh, including revision and edit
+ * flags, so an intervening loading emission cannot leave a stale projection
+ * key in a composable that correctly conflated the final equal state.
+ * Called on the listing worker, not during input or composition. */
+internal fun reuseEqualLibraryRows(
+    previous: List<LibraryEntry>,
+    next: List<LibraryEntry>,
+    checkActive: () -> Unit = {},
+): List<LibraryEntry> {
+    if (previous === next) return previous
+    if (previous.size != next.size) return next
+    for (i in next.indices) {
+        if ((i and 255) == 0) checkActive()
+        if (previous[i] != next[i]) return next
+    }
+    return previous
+}
+
 /**
  * Marks the entries that already carry a saved edit. A lookup that throws counts as not
  * edited: the badge is a hint, and a failed check must not hide the frame.
@@ -156,8 +175,17 @@ internal data class LibraryQuery(
  * between refreshes. A size the provider did not report (-1) sorts after every known size in
  * both directions.
  */
-internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery): List<LibraryEntry> {
+internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery): List<LibraryEntry> =
+    applyLibraryQuery(entries, query) {}
+
+internal fun applyLibraryQuery(
+    entries: List<LibraryEntry>,
+    query: LibraryQuery,
+    checkpoint: () -> Unit,
+): List<LibraryEntry> {
+    checkpoint()
     val words = query.text.lowercase(Locale.ROOT).split(' ', '\t').filter { it.isNotEmpty() }
+    var filtered = 0
     // Normalize each identity at most once per query, including search
     // and tie-breaks. A date-only browse need not normalize distinct dates.
     val names = java.util.IdentityHashMap<LibraryEntry, String>(
@@ -165,14 +193,8 @@ internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery)
     )
     fun key(entry: LibraryEntry) = names.getOrPut(entry) { entry.name.lowercase(Locale.ROOT) }
     val shown = if (!query.narrows) entries else entries.filter { entry ->
-        val kept = when (query.filter) {
-            null -> true
-            LibraryFilter.RAW -> entry.isRaw
-            LibraryFilter.PHOTO -> !entry.isRaw
-            LibraryFilter.EDITED -> entry.edited
-            LibraryFilter.NOT_EDITED -> !entry.edited
-        }
-        kept && (words.isEmpty() || key(entry).let { name -> words.all(name::contains) })
+        if ((filtered++ and 255) == 0) checkpoint()
+        matchesLibraryQueryFilter(entry, query.filter, words) { key(entry) }
     }
     val byName = compareBy<LibraryEntry> { key(it) }.thenBy { it.documentUri }
     val primary: Comparator<LibraryEntry> = when (query.sort) {
@@ -182,7 +204,48 @@ internal fun applyLibraryQuery(entries: List<LibraryEntry>, query: LibraryQuery)
     }
     val ordered = if (query.descending) primary.reversed() else primary
     val unknownSizeLast = compareBy<LibraryEntry> { query.sort == LibrarySort.SIZE && it.sizeBytes < 0 }
-    return shown.sortedWith(unknownSizeLast.then(ordered).then(byName))
+    val comparator = unknownSizeLast.then(ordered).then(byName)
+    var compared = 0
+    val result = shown.sortedWith { a, b ->
+        if ((compared++ and 1023) == 0) checkpoint()
+        comparator.compare(a,b)
+    }
+    checkpoint()
+    return result
+}
+
+private inline fun matchesLibraryQueryFilter(
+    entry: LibraryEntry,
+    filter: LibraryFilter?,
+    words: List<String>,
+    lowerName: () -> String,
+): Boolean {
+    val kept = when(filter) {
+        null -> true
+        LibraryFilter.RAW -> entry.isRaw
+        LibraryFilter.PHOTO -> !entry.isRaw
+        LibraryFilter.EDITED -> entry.edited
+        LibraryFilter.NOT_EDITED -> !entry.edited
+    }
+    return kept && (words.isEmpty() || lowerName().let { name -> words.all(name::contains) })
+}
+
+/** Selection pruning needs the exact filter, not a second full sort. Only
+ * examine selected identities; retainedSelection still checks revisions. */
+internal fun retainedSelectionForQuery(
+    selection: Set<String>,
+    entries: List<LibraryEntry>,
+    query: LibraryQuery,
+    previous: List<LibraryEntry>? = null,
+): Set<String> {
+    if (selection.isEmpty()) return selection
+    if (!query.narrows) return retainedSelection(selection,entries,previous)
+    val words = query.text.lowercase(Locale.ROOT).split(' ', '\t').filter { it.isNotEmpty() }
+    val matches = entries.filter { entry ->
+        if (entry.documentUri !in selection) return@filter false
+        matchesLibraryQueryFilter(entry, query.filter, words) { entry.name.lowercase(Locale.ROOT) }
+    }
+    return retainedSelection(selection,matches,previous)
 }
 
 /** A reused URI must not silently transfer an existing batch selection to another photo. */

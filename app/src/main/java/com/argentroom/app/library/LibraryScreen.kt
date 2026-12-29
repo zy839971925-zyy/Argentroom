@@ -239,6 +239,7 @@ internal fun LibraryDestination(
             onExport = export::request,
             archiveResume=archiveResume,onArchiveResumeTaken=onArchiveResumeTaken,
             onOpenArchiveRoll=onOpenArchiveRoll,resumeTarget=resumeTarget,
+            queryWorker=libraryQueryLane,
         )
     }
     // Compact and medium: an open album replaces the Library. Expanded and wider: M3
@@ -299,6 +300,7 @@ internal fun LibraryScreen(
     onToggleDay: (List<String>) -> Unit = {},
     onPickPhoto: (() -> Unit)? = null,
     onPickFile: (() -> Unit)? = null,
+    projection: LibraryQueryProjection? = null,
 ) {
     val choose = onChooseFolder
     when {
@@ -336,8 +338,11 @@ internal fun LibraryScreen(
         )
         else -> Column(Modifier.fillMaxSize()) {
             LibraryFindBar(query, onQueryChange)
-            val shown = remember(state.entries, query.sort, query.descending, query.filter, query.text) { applyLibraryQuery(state.entries, query) }
-            if (shown.isEmpty()) {
+            val projected = projection ?: rememberLibraryQueryProjection(state.entries,query)
+            val shown = projected.current(state.entries,query)
+            if (shown == null) {
+                LibraryQueryPending(Modifier.weight(1f))
+            } else if (shown.isEmpty()) {
                 LibraryMessage(
                     title = stringResource(R.string.library_no_match_title),
                     body = stringResource(R.string.library_no_match_body),
@@ -432,13 +437,15 @@ internal fun LibraryFindBar(
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)){
         val wide=maxWidth>=580.dp&&LocalDensity.current.fontScale<=1.3f
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            if(visibleCount!=null){
+            if(visibleCount!=null || onOpenArchive!=null){
                 // The phone gallery is image-first but its tools still have
                 // room: all filters get a full row at narrow widths. The
                 // original archive is a direct independent local source.
                 Row(Modifier.fillMaxWidth().spControlId("ar_library_browse_tools"),
                     verticalAlignment=Alignment.CenterVertically) {
-                    Text(pluralStringResource(R.plurals.library_day_count,visibleCount,visibleCount),
+                    val countLabel=if(visibleCount!=null)pluralStringResource(R.plurals.library_day_count,visibleCount,visibleCount)
+                        else stringResource(R.string.library_loading)
+                    Text(countLabel,
                         style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier=Modifier.weight(if(wide).38f else 1f).spControlId("ar_library_visible_count"),
                         maxLines=1,overflow=TextOverflow.Ellipsis)

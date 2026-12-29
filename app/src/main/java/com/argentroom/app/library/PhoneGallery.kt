@@ -13,6 +13,7 @@ import com.argentroom.app.look.*
 import com.argentroom.app.render.*
 import com.argentroom.app.settings.galleryPermissionsFor
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
@@ -37,7 +38,12 @@ import kotlinx.coroutines.ensureActive
 internal enum class GalleryAccess { FULL, PARTIAL, NONE }
 
 /** One listing: the frames, and the shapes MediaStore already knows (no file is opened). */
-internal data class GalleryListing(val entries: List<LibraryEntry>, val aspects: Map<String, Float>)
+internal data class GalleryListing(
+    val entries: List<LibraryEntry>,
+    val aspects: Map<String, Float>,
+    /** More provider rows existed beyond the bounded metadata catalog. */
+    val truncated: Boolean = false,
+)
 
 internal fun interface GalleryLister {
     /** Blocking; called on the IO dispatcher. */
@@ -49,6 +55,7 @@ internal data class GalleryUiState(
     val loading: Boolean = false,
     val failed: Boolean = false,
     val entries: List<LibraryEntry> = emptyList(),
+    val catalogTruncated: Boolean = false,
 )
 
 internal object PhoneGallery {
@@ -57,8 +64,11 @@ internal object PhoneGallery {
     private const val COLUMN_DATE_TAKEN = "datetaken"
     private const val COLUMN_ORIENTATION = "orientation"
 
-    /** More than any phone roll a grid should hold in memory at once. */
-    const val MAX_FRAMES = 20_000
+    /** Bound metadata, not decoded pixels. A normal phone roll may exceed 50k.
+     * Only low-RAM devices retain the previous conservative 20k row cap. */
+    const val MAX_FRAMES = 60_000
+    const val LOW_RAM_MAX_FRAMES = 20_000
+    internal fun catalogLimit(lowRam: Boolean): Int = if (lowRam) LOW_RAM_MAX_FRAMES else MAX_FRAMES
 
     /** The permissions to ask for: Android 14 adds the partial "selected photos" one. */
     fun permissions(): Array<String> = galleryPermissionsFor(Build.VERSION.SDK_INT).toTypedArray()
@@ -127,8 +137,11 @@ internal object PhoneGallery {
             } else {
                 query(projection)
             } ?: error("provider returned no cursor")
+            val lowRam = runCatching { app.getSystemService(ActivityManager::class.java)?.isLowRamDevice }
+                .getOrNull() ?: true // unknown device budget remains conservative
             cursor.use {
-                readRows(collection, it, signal, restricted = access(app) != GalleryAccess.FULL) { volume ->
+                readRows(collection, it, signal, restricted = access(app) != GalleryAccess.FULL,
+                    limit = catalogLimit(lowRam)) { volume ->
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         runCatching { MediaStore.getVersion(app, volume) }.getOrNull()
                     } else null
@@ -143,6 +156,7 @@ internal object PhoneGallery {
         c: Cursor,
         signal: CancellationSignal,
         restricted: Boolean = false,
+        limit: Int = MAX_FRAMES,
         version: (String) -> String?,
     ): GalleryListing {
         val id = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
@@ -164,7 +178,8 @@ internal object PhoneGallery {
         val aspects = HashMap<String, Float>()
         val versions = HashMap<String, String?>()
         val scope = LibraryRevision.ListingScope()
-        while (rows.size < MAX_FRAMES) {
+        require(limit in 1..MAX_FRAMES)
+        while (rows.size < limit) {
             signal.throwIfCanceled()
             if (!c.moveToNext()) break
             if (c.isNull(id)) continue
@@ -191,7 +206,11 @@ internal object PhoneGallery {
             aspectOf(c.getInt(width), c.getInt(height), c.getInt(orientation))?.let { aspects.putIfAbsent(uri, it) }
         }
         signal.throwIfCanceled()
-        return GalleryListing(libraryEntriesOf(rows), aspects)
+        // Distinguish an exact-size result from actual unexamined provider
+        // rows, without collecting more metadata or opening another image.
+        val truncated = rows.size == limit && c.moveToNext()
+        signal.throwIfCanceled()
+        return GalleryListing(libraryEntriesOf(rows), aspects, truncated)
     }
 }
 
@@ -232,6 +251,7 @@ internal class GalleryViewModel(
         // previous frames before a slow provider starts, not only once it answers.
         if (now != GalleryAccess.FULL || now != _state.value.access) clearRows(now)
         if (now == GalleryAccess.NONE) return
+        val previousRows = _state.value.entries
         _state.value = _state.value.copy(access = now, loading = true, failed = false)
         loadJob = viewModelScope.launch {
             val owner = coroutineContext[Job]
@@ -239,7 +259,8 @@ internal class GalleryViewModel(
                 readFromProvider(io) { signal ->
                     val raw = lister.list(signal)
                     signal.throwIfCanceled()
-                    raw.copy(entries = markEdited(raw.entries, owner, hasEdit))
+                    val frames = markEdited(raw.entries, owner, hasEdit)
+                    raw.copy(entries = reuseEqualLibraryRows(previousRows, frames) { owner?.ensureActive() })
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -255,7 +276,7 @@ internal class GalleryViewModel(
             }
             _aspects.value = listing.aspects
             _selection.value = retainedSelection(_selection.value, listing.entries, _state.value.entries)
-            _state.value = GalleryUiState(access = now, entries = listing.entries)
+            _state.value = GalleryUiState(access = now, entries = listing.entries, catalogTruncated = listing.truncated)
         }
     }
 

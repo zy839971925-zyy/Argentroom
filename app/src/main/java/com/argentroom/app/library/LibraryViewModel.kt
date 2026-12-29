@@ -27,6 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,7 +94,7 @@ internal class LibraryViewModel(
         }
         // A frame the new filter hides cannot stay selected: actions would reach it unseen.
         if (query.narrows && _selection.value.isNotEmpty()) {
-            _selection.value = retainedSelection(_selection.value, visibleEntries())
+            _selection.value = retainedSelectionForQuery(_selection.value, _state.value.entries, query)
         }
     }
 
@@ -196,8 +197,11 @@ internal class LibraryViewModel(
     }
 
     /** Selects every frame on screen; frames hidden by a filter or search stay unselected. */
-    fun selectAll() {
-        _selection.value = visibleEntries().mapTo(LinkedHashSet()) { it.documentUri }
+    fun selectAll() = selectAll(visibleEntries())
+
+    /** The caller has verified this is the exact on-screen projection. */
+    fun selectAll(shown: List<LibraryEntry>) {
+        _selection.value = shown.mapTo(LinkedHashSet()) { it.documentUri }
     }
 
     /**
@@ -292,6 +296,7 @@ internal class LibraryViewModel(
             return
         }
         loadJob?.cancel()
+        val previousRows = _state.value.takeIf { it.treeUri == tree }?.entries ?: emptyList()
         _state.value = _state.value.copy(treeUri = tree, loading = true, unreadable = false)
         // On the write scope too: a paste or save that outlives this entry joins this
         // listing to pick its frames, and a listing cancelled with the entry would hand it
@@ -305,7 +310,9 @@ internal class LibraryViewModel(
                     // that have none here; before the badges are read, so they show at once.
                     runCatching { sidecars.importMissing(frames, listed.rows) }
                         .onFailure { Diag.w("sidecar import failed: ${it.message}") }
-                    listed.copy(rows = markEdited(frames, coroutineContext[Job], hasEdit)) to listed.rows
+                    val job = coroutineContext[Job]
+                    val edited = markEdited(frames, job, hasEdit)
+                    listed.copy(rows = reuseEqualLibraryRows(previousRows, edited) { job?.ensureActive() }) to listed.rows
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -324,8 +331,8 @@ internal class LibraryViewModel(
             } else {
                 if (_selection.value.isNotEmpty()) {
                     // A replaced, hidden or missing frame must not inherit a batch action.
-                    val shown = if (_query.value.narrows) applyLibraryQuery(listing.rows, _query.value) else listing.rows
-                    _selection.value = retainedSelection(_selection.value, shown, _state.value.entries)
+                    _selection.value = retainedSelectionForQuery(_selection.value, listing.rows,
+                        _query.value, _state.value.entries)
                 }
                 measureAspects(listing.rows)
             }

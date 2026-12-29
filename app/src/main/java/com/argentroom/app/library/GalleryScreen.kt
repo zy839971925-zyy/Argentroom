@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +62,7 @@ internal fun GalleryTab(
     onOpen: (uri: Uri, frames: List<LibraryEntry>) -> Unit,
     resumeTarget:LibraryResumeTarget?=null,
     onResumeEditing:(()->Unit)?=null,
+    projection: LibraryQueryProjection? = null,
 ) {
     val ctx = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
@@ -132,18 +134,24 @@ internal fun GalleryTab(
                 ),
                 onSecondaryAction = if (partial) request else vm::refresh,
                 title = if (partial) R.string.gallery_partial_empty else R.string.gallery_empty_title,
-                body = if (partial) R.string.gallery_partial_empty_body else R.string.gallery_empty_body,
+                body = if (state.catalogTruncated) R.string.gallery_catalog_incomplete
+                    else if (partial) R.string.gallery_partial_empty_body else R.string.gallery_empty_body,
             )
         }
         else -> Column(Modifier.fillMaxSize()) {
             if (state.access == GalleryAccess.PARTIAL) GalleryPartialBanner(onChange = request)
+            if (state.catalogTruncated) GalleryCatalogNotice(onPickPhoto)
             if(selection.isEmpty()&&resumeTarget!=null&&onResumeEditing!=null)
                 LibraryResumeCard(resumeTarget,onResumeEditing,Modifier.padding(horizontal=12.dp,vertical=5.dp))
-            val shown = remember(state.entries, query.sort, query.descending, query.filter, query.text) { applyLibraryQuery(state.entries, query) }
-            LaunchedEffect(shown) { vm.retainVisible(shown) }
-            LibraryFindBar(query, onQueryChange, onSlideshow={onSlideshow(shown)},hasFrames=shown.isNotEmpty(),
-                visibleCount=shown.size,onOpenArchive=onOpenArchive)
-            if (shown.isEmpty()) {
+            val projected = projection ?: rememberLibraryQueryProjection(state.entries,query)
+            val shown = projected.current(state.entries,query)
+            LaunchedEffect(projected) { if (shown != null && projected.current(vm.state.value.entries,query) != null) vm.retainVisible(shown) }
+            LibraryFindBar(query, onQueryChange,
+                onSlideshow={projected.current(vm.state.value.entries,query)?.let(onSlideshow)},
+                hasFrames=!shown.isNullOrEmpty(),visibleCount=shown?.size,onOpenArchive=onOpenArchive)
+            if (shown == null) {
+                LibraryQueryPending(Modifier.weight(1f))
+            } else if (shown.isEmpty()) {
                 LibraryMessage(
                     title = stringResource(R.string.library_no_match_title),
                     body = stringResource(R.string.library_no_match_body),
@@ -157,10 +165,12 @@ internal fun GalleryTab(
                     aspects,
                     currentUri,
                     selection,
-                    onOpen = { uri -> onOpen(uri, shown) },
-                    onToggleSelected = vm::toggleSelected,
-                    onSelectRange = { anchor, to, base -> vm.selectRange(shown, anchor, to, base) },
-                    onToggleDay = vm::toggleDay,
+                    onOpen = { uri -> projected.current(vm.state.value.entries,query)?.let{onOpen(uri,it)} },
+                    onToggleSelected = { if(projected.current(vm.state.value.entries,query)!=null) vm.toggleSelected(it) },
+                    onSelectRange = { anchor, to, base ->
+                        projected.current(vm.state.value.entries,query)?.let{vm.selectRange(it,anchor,to,base)}
+                    },
+                    onToggleDay = { if(projected.current(vm.state.value.entries,query)!=null) vm.toggleDay(it) },
                 )
             }
         }
@@ -185,5 +195,24 @@ private fun GalleryPartialBanner(onChange: () -> Unit) {
             stringResource(R.string.gallery_partial) + " · " + stringResource(R.string.gallery_partial_change),
             style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
         )
+    }
+}
+
+/** A catalog limit is not the end of the library. Keep the explicit system
+ * picker available instead of silently claiming all photos are on screen. */
+@Composable
+internal fun GalleryCatalogNotice(onPickPhoto: () -> Unit) {
+    TextButton(
+        onClick = onPickPhoto,
+        shape = MaterialTheme.shapes.large,
+        colors = ButtonDefaults.textButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .heightIn(min = 48.dp).testTag("ar_gallery_catalog_more"),
+    ) {
+        Text(stringResource(R.string.gallery_catalog_incomplete),
+            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }

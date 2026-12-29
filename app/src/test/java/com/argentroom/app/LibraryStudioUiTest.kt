@@ -198,6 +198,25 @@ class LibraryStudioUiTest {
         compose.runOnIdle{assertEquals(1,resumeClicks);assertTrue(requests.isEmpty())}
     }
 
+    @Test fun largeGallerySearchKeepsTheSameActualFilteredFramesForOpening(){
+        val rows=List(3000){i->
+            val name=when(i){0->"alpha.jpg";1->"beta.jpg";else->"other-$i.jpg"}
+            LibraryEntry("content://test/large/$i",name,"image/jpeg",(3000-i).toLong(),44L)
+        }
+        start(style=StudioStyle.MATERIAL,fontScale=1f,access=GalleryAccess.FULL,
+            galleryLister=GalleryLister{GalleryListing(rows,emptyMap())})
+        compose.waitUntil(10000){compose.onAllNodesWithContentDescription("alpha.jpg").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithTag("ar_library_search").performClick()
+        compose.onNodeWithTag("ar_library_search_field").performTextInput("beta")
+        compose.waitUntil(10000){compose.onAllNodesWithContentDescription("beta.jpg").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithContentDescription("alpha.jpg").assertDoesNotExist()
+        compose.onNodeWithContentDescription("beta.jpg").assertIsDisplayed().performClick()
+        compose.runOnIdle{
+            assertEquals(rows[1].documentUri,opened.single().first.toString())
+            assertEquals(listOf(rows[1]),opened.single().second)
+        }
+    }
+
     @Test fun largeGridSwitchesSourcesWithoutKeepingOldInteractiveRows() {
         fun listing(prefix:String) = List(3000) { index ->
             LibraryEntry("content://test/$prefix/$index", "$prefix-$index.jpg", "image/jpeg", 1000L, 1L)
