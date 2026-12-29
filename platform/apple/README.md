@@ -48,7 +48,26 @@ The separate native development branch CI performs actual iPhone/iPad simulator
 tests and an unsigned arm64 device archive. Its fixtures are pinned to public
 CC0 camera files, downloaded only during tests. Verified sample support is not a
 promise of every camera, compression, transfer function or future phone.
-The 24 MP RAW decode ceiling is a conservative current preview limitation.
+These are distinct limits, not sensor resolutions:
+
+- The interactive editor requests a 2 MP / 1,700-pixel-edge RAW proxy
+  (contact-sheet proofs request 0.3 MP). Its actual grid may be smaller.
+  A deep crop can require a larger uncropped working grid, with the normal
+  half-size fallback only on a typed full-decode memory rejection.
+- The ordinary export controls offer 3, 6 or 12 MP **scene** pixel ceilings.
+  Export independently decodes the original; it does not enlarge the proxy.
+  Physical film edges can enlarge the final canvas, which currently has a
+  separate 24 million-pixel hard limit.
+- LibRaw input admission uses half the process's current available memory,
+  bounded to 1,400 MiB (at least 352 MiB). Original sensor geometry can still
+  exceed this limit even when the requested output is only 3 MP. It is not
+  a promise of successful full-resolution rendering, 24 MP export, or support
+  for every 50/60 MP input on a particular iPhone or iPad.
+- A previously recorded 24 MP project output ceiling is accepted by project
+  storage for compatibility; it is not an offered current standard export
+  option. Preserve the original project and choose a supported smaller export
+  target if necessary. No ordinary export setting alters the source RAW bytes,
+  and the original portable project/source identity is separate from its proxy.
 Camera sensor capabilities, memory/thermal limits, frame rate and absolute
 film-color accuracy on physical devices remain unverified.
 
