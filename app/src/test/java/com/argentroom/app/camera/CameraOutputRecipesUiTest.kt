@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -20,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.performClick
@@ -91,6 +94,100 @@ class CameraOutputRecipesUiTest {
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle { assertEquals(preset to CameraPixelLimit.MP24,applied) }
     }
+    @Test fun ordinaryFilmEdgeIsReachableOnEntryEvenWithSavedSetupsAndExperiments(){
+        val app=RuntimeEnvironment.getApplication()
+        val bank=CameraOutputBank.save(emptyList(),"纪实",CameraOutputPreset(),CameraPixelLimit.MP12)!!
+        var applied:CameraOutputPreset?=null
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false){
+                CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,
+                    savedSetups=bank,onSavedSetupsChange={},onNativeRawModeChange={},onDismiss={}) { p,_->applied=p }
+            }
+        }
+        proof("camera-common-output-entry")
+        val edge=compose.onNodeWithText(app.getString(R.string.sp_edge_show)).assertIsDisplayed()
+        edge.assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(app.getString(R.string.camera_output_fit)).performScrollTo().assertIsOn()
+        compose.onNode(hasText(app.getString(R.string.sp_edge_135)) and hasClickAction()).performScrollTo().performClick()
+        compose.runOnIdle{assertNull(applied)}
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle{assertEquals(CameraOutputPreset(filmEdge=true,format="135"),applied)}
+    }
+
+    @Test fun directSectionsStayReachableAtTwoTimesTextAndPreserveAllDraftChoices(){
+        val app=RuntimeEnvironment.getApplication()
+        val bank=CameraOutputBank.save(emptyList(),"纪实",CameraOutputPreset(),CameraPixelLimit.MP12)!!
+        var applied:Pair<CameraOutputPreset?,CameraPixelLimit>?=null
+        var open by mutableStateOf(true)
+        RuntimeEnvironment.setFontScale(2f)
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalDensity provides Density(1f,2f),LocalSpReduceMotion provides true){
+                    if(open)CameraOutputDialog(null,CameraPixelLimit.MP12,24_000_000,savedSetups=bank,
+                        onSavedSetupsChange={},onNativeRawModeChange={},onDismiss={open=false}){p,l->applied=p to l;open=false}
+                }
+            }
+        }
+        fun jump(id:Int){
+            compose.onNodeWithTag("ar_camera_output_sections").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("ar_camera_output_section_$id").performScrollTo().assertIsDisplayed().performClick()
+            compose.waitForIdle()
+        }
+        jump(R.string.camera_output_raw_balance)
+        compose.onNodeWithText(app.getString(R.string.camera_output_raw_balance)).assertIsDisplayed()
+        proof("camera-output-direct-raw-large")
+        compose.onNodeWithText(app.getString(R.string.sp_wb_calibrated)).performScrollTo().performClick()
+        jump(R.string.sp_edge_show)
+        compose.onNodeWithText(app.getString(R.string.sp_edge_show)).assertIsDisplayed().assertIsOff().performClick()
+        compose.onNode(hasText(app.getString(R.string.sp_edge_645)) and hasClickAction()).performScrollTo().performClick()
+        jump(R.string.camera_output_pixels)
+        compose.onNodeWithText(app.getString(R.string.camera_output_pixels)).assertIsDisplayed()
+        compose.onNodeWithText("24 MP").performScrollTo().performClick()
+        jump(R.string.camera_output_setups_title)
+        compose.onNodeWithText(app.getString(R.string.camera_output_setups_title)).assertIsDisplayed()
+        proof("camera-output-direct-bank-large")
+        jump(R.string.camera_compat_experiments_title)
+        compose.onNodeWithTag("ar_camera_experiments").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.camera_native_raw_title)).assertDoesNotExist()
+        compose.runOnIdle{assertNull(applied)}
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).assertIsDisplayed().performClick()
+        compose.runOnIdle{
+            assertEquals(CameraOutputPreset(filmEdge=true,format="120_645",
+                rawWhiteBalance=WhiteBalance.CALIBRATED_AS_SHOT) to CameraPixelLimit.MP24,applied)
+        }
+    }
+
+    @Test fun normalMotionSectionMenuAndActiveExperimentBannerKeepOrdinaryResetReachable(){
+        val app=RuntimeEnvironment.getApplication()
+        var native by mutableStateOf(true)
+        var applied=false
+        compose.setContent{
+            SpektraTheme(dark=true,dynamicColor=false){
+                CompositionLocalProvider(LocalSpReduceMotion provides false){
+                    CameraOutputDialog(null,CameraPixelLimit.MAX,12_000_000,nativeRawMode=native,
+                        onNativeRawModeChange={native=it},onDismiss={}){_,_->applied=true}
+                }
+            }
+        }
+        compose.onNodeWithTag("ar_camera_active_experiment").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("ar_camera_experiments").assertIsDisplayed()
+        compose.onNodeWithTag("ar_camera_experiments_reset").performScrollTo().performClick()
+        compose.runOnIdle{assertTrue(native);assertFalse(applied)}
+        compose.onNodeWithTag("ar_camera_output_sections").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("ar_camera_output_section_${R.string.sp_edge_show}").assertIsDisplayed()
+        if(System.getenv("ARGENTROOM_STUDIO_PROOFS")=="1"){
+            val image=compose.onNode(isPopup()).captureToImage().asAndroidBitmap()
+            File("build/reports/studio").apply{mkdirs()}.resolve("camera-output-sections-menu.png")
+                .outputStream().use{check(image.compress(Bitmap.CompressFormat.PNG,100,it))}
+        }
+        compose.onNodeWithTag("ar_camera_output_section_${R.string.sp_edge_show}").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.sp_edge_show)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).assertIsDisplayed().performClick()
+        compose.runOnIdle{assertFalse(native);assertTrue(applied)}
+    }
+
     private fun proof(name:String) {
         if (System.getenv("ARGENTROOM_STUDIO_PROOFS") != "1") return
         compose.waitForIdle()
