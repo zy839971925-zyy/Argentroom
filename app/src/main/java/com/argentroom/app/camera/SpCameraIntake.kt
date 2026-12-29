@@ -224,7 +224,9 @@ internal object SpCameraIntake {
             }
             val accepted=runCatching{intake.start(request.proof,capture,shutter,lane.asExecutor(),
                 cancelled=stopped::get,event={event->worker.launch{process(event)}},started=::onCaptureStarted,
-                progress=::onCaptureProcessProgressed)}.getOrDefault(false)
+                progress=::onCaptureProcessProgressed,observe={ facts->
+                    Diag.i("camera shot=$token trace=${recipe.shotSettings?.shutterEvidence?.trace} fresh $facts")
+                })}.getOrDefault(false)
             if(!accepted){
                 stopped.set(true);request.proof.cancel(shutter)
                 worker.launch{observedFailure=observedFailure?:CameraCaptureFailure.PREPARE;intake.timeout()?.let(::process)}
