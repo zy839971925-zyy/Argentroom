@@ -8,9 +8,8 @@ adb install -t apk/app-debug-androidTest.apk
 adb shell pm list instrumentation | tee avd-evidence/instrumentation.txt
 runner=$(sed -n 's/^instrumentation:\([^ ]*ReleaseCandidateSmokeInstrumentation\) .*/\1/p' avd-evidence/instrumentation.txt | tr -d '\r')
 test -n "$runner"
-adb push apk/cc0-camera-fixture.dng /data/local/tmp/argentroom-cc0-fixture.dng
 adb shell 'run-as com.argentroom.app mkdir -p files/shared-sources'
-adb shell 'run-as com.argentroom.app sh -c "cat /data/local/tmp/argentroom-cc0-fixture.dng > files/shared-sources/cc0-camera-fixture.dng"'
+adb shell -T 'run-as com.argentroom.app sh -c "cat > files/shared-sources/cc0-camera-fixture.dng"' < apk/cc0-camera-fixture.dng
 adb shell 'run-as com.argentroom.app sha256sum files/shared-sources/cc0-camera-fixture.dng' | tee avd-evidence/input-sha256.txt
 grep -q '^50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6' avd-evidence/input-sha256.txt
 adb shell am instrument -w -r -e night_private_restore_phase seed "$runner" | tee avd-evidence/seed.txt

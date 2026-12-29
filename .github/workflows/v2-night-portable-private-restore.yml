@@ -69,7 +69,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p apk
-          curl -fSL --retry 2 --connect-timeout 30 --max-time 120 'https://raw.pixls.us/getfile.php/3372/nice/Apple%20-%20iPhone%20XS%20-%2016bit%20%284%3A3%29.dng' -o apk/cc0-camera-fixture.dng
+          # PhotoPrism mirrors the same public CC0 camera file. Never accept
+          # an HTTP success or different DNG in lieu of the exact licensed SHA.
+          for url in 'https://dl.photoprism.app/samples/Formats/Raw/DNG/Apple%20-%20iPhone%20XS%20-%2016bit%20%284_3%29.dng' 'https://raw.pixls.us/getfile.php/3372/nice/Apple%20-%20iPhone%20XS%20-%2016bit%20%284%3A3%29.dng'
+          do
+            if curl -fSL --retry 1 --connect-timeout 25 --max-time 120 "$url" -o apk/cc0-camera-fixture.pending &&
+              printf '%s  %s\n' 50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6 apk/cc0-camera-fixture.pending | sha256sum -c -
+            then
+              mv apk/cc0-camera-fixture.pending apk/cc0-camera-fixture.dng
+              break
+            fi
+          done
+          test "$(wc -c < apk/cc0-camera-fixture.dng)" -eq 10290665
           printf '%s  %s\n' 50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6 apk/cc0-camera-fixture.dng | sha256sum -c -
       - name: Compile sandbox instrumentation and run affected host contracts
         run: |

@@ -200,7 +200,19 @@ internal object CameraPortableProject {
             val file=File(SpCameraStorage.directory(app),checkNotNull(original.lastPathSegment))
             check(file.length()==m.bytes && file.extension==m.name.substringAfterLast('.'))
             if(m.edit.state==CameraProjectCodec.RecipeState.ORIGINAL_ONLY) return@runCatching true
-            check(file.inputStream().use { cameraPayloadSha256(it,m.bytes) { true } }==m.sourceSha)
+            val io=cameraOriginalIo()
+            val original=checkNotNull(io.state(file))
+            check(original.regular&&file.inputStream().use { cameraPayloadSha256(it,m.bytes) { true } }==m.sourceSha)
+            check(io.state(file)==original)
+            // A rename that survived an interrupted final directory sync is
+            // still an exact private original, but restore the durability
+            // of both parent entries before the saved edit becomes ready.
+            io.syncFile(file)
+            io.syncDirectory(checkNotNull(file.parentFile))
+            val staging=File(checkNotNull(file.parentFile),STAGING)
+            if(staging.isDirectory)io.syncDirectory(staging)
+            io.syncDirectory(checkNotNull(marker.parentFile))
+            check(io.state(file)==original)
             installWorkingEdit(app,key,m)
         }.getOrDefault(false)
     }
@@ -455,7 +467,10 @@ internal object CameraPortableProject {
             var verified=read(true){candidates=it}
             if(candidates.isNotEmpty()){
                 val existing=previous?.exact(verified,candidates,isCurrent,progress)
-                if(existing!=null)return@synchronized CameraRestoredProject(existing,verified,true,true)
+                if(existing!=null){
+                    val ready=restoreMissing(app,existing)
+                    return@synchronized CameraRestoredProject(existing,verified,true,ready)
+                }
                 // A duplicate hint was not authoritative. Reopen and verify
                 // exactly the same container before publishing another copy.
                 // A mutable/cloud source changing in between is rejected.
