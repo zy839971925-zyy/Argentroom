@@ -70,7 +70,10 @@ class EditorDropIndicationUiTest {
             androidView.dispatchDragEvent(event(action,data.description,if(action==DragEvent.ACTION_DROP)data else null))
         }
         fun enter(){
-            assertTrue(send(DragEvent.ACTION_DRAG_STARTED))
+            // A new Android drag starts in a separate user event, after the frame that
+            // re-enables the editor. Do not deliver both inside the same test frame.
+            compose.waitForIdle()
+            assertTrue("Eligible target accepts a new OS drag after the UI frame",send(DragEvent.ACTION_DRAG_STARTED))
             send(DragEvent.ACTION_DRAG_ENTERED)
             send(DragEvent.ACTION_DRAG_LOCATION)
             compose.waitForIdle()
