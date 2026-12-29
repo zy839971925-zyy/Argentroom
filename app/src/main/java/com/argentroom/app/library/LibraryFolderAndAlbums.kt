@@ -248,6 +248,10 @@ internal fun LibraryFolderAndAlbums(
     val homeDock = !selecting && !gallerySelecting
     val density = LocalDensity.current
     var homeDockHeight by remember { mutableStateOf(58.dp + LibraryDockBottomInset) }
+    var selectionDockHeight by remember { mutableStateOf(0.dp) }
+    val measuredSelectionDock = selectionDockHeight.takeIf {
+        it > 0.dp && ((selecting && folderReady) || (gallerySelecting && galleryReady))
+    }
     val requestOriginalShare = rememberOriginalShareRequest { frames ->
         onExport(frames) {
             vm.clearSelection()
@@ -415,7 +419,7 @@ internal fun LibraryFolderAndAlbums(
         // One host per state: beside an open album, the album's pane shows them.
         snackbarHost = {
             if (!albumOpen) {
-                SnackbarHost(snackbar, modifier = Modifier.padding(bottom = if (homeDock) homeDockHeight else 76.dp))
+                SnackbarHost(snackbar, modifier = Modifier.padding(bottom = if (homeDock) homeDockHeight else measuredSelectionDock ?: 76.dp))
             }
         },
         floatingActionButton = {},
@@ -494,7 +498,10 @@ internal fun LibraryFolderAndAlbums(
             enabled = homeDock,
             frosted = true,
             scene = {
-                CompositionLocalProvider(LocalLibraryHomeDockHeight provides homeDockHeight.takeIf { homeDock }) {
+                CompositionLocalProvider(
+                    LocalLibraryHomeDockHeight provides homeDockHeight.takeIf { homeDock },
+                    LocalLibrarySelectionDockHeight provides measuredSelectionDock,
+                ) {
                     Column(Modifier.fillMaxSize()) {
                         // A running export (and then its result) stays near the top; beside an
                         // open album, that pane shows it.
@@ -586,34 +593,30 @@ internal fun LibraryFolderAndAlbums(
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .onSizeChanged { selectionDockHeight = with(density) { it.height.toDp() } }
                             .padding(WindowInsets.navigationBars.asPaddingValues())
                             .padding(bottom = 16.dp),
                     )
                 }
                 if (gallerySelecting && galleryReady) {
-                    // Add to album, Share and Select all; pasting a look stays a folder action for now.
                     LibraryActionPill(
-                        Modifier
-                            .align(Alignment.BottomCenter)
+                        actions = listOf(
+                            LibrarySelectionAction(SpectraIcons.Export,R.string.tool_export_action,true,
+                                { withGallerySelection { onExport(it,galleryVm::clearSelection) } }),
+                            LibrarySelectionAction(SpectraIcons.Share,R.string.library_share,true,
+                                { withGallerySelection(requestOriginalShare) }),
+                            LibrarySelectionAction(SpectraIcons.Check,R.string.library_select_all,true,
+                                { currentGalleryFrames()?.let { galleryVm.selectAll(it.map { row -> row.documentUri }) } }),
+                            LibrarySelectionAction(SpectraIcons.AddToAlbum,R.string.album_add_to,true,
+                                { withGallerySelection { selected -> addToAlbum = selected.map { AlbumItem.of(it,treeUri=null) } } }),
+                            LibrarySelectionAction(SpectraIcons.Delete,R.string.library_delete,true,
+                                { withGallerySelection { deleter.request(it) } },destructive=true),
+                        ),
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .onSizeChanged { selectionDockHeight = with(density) { it.height.toDp() } }
                             .padding(WindowInsets.navigationBars.asPaddingValues())
                             .padding(bottom = 16.dp),
-                    ) {
-                        LibraryBarAction(SpectraIcons.AddToAlbum, R.string.album_add_to, true) {
-                            withGallerySelection { selected -> addToAlbum = selected.map { AlbumItem.of(it,treeUri=null) } }
-                        }
-                        LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true) {
-                            withGallerySelection { onExport(it,galleryVm::clearSelection) }
-                        }
-                        LibraryBarAction(SpectraIcons.Share, R.string.library_share, true) {
-                            withGallerySelection(requestOriginalShare)
-                        }
-                        LibraryBarAction(SpectraIcons.Delete, R.string.library_delete, true) {
-                            withGallerySelection { deleter.request(it) }
-                        }
-                        LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true) {
-                            currentGalleryFrames()?.let { galleryVm.selectAll(it.map { row -> row.documentUri }) }
-                        }
-                    }
+                    )
                 }
             },
         )

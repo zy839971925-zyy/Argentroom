@@ -56,6 +56,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -340,6 +343,10 @@ internal fun AlbumDetail(
     val shown = entries?.let { rememberLibraryQueryProjection(it,albumQuery).current(it,albumQuery) }
     val browsing = rememberLibraryGridViewport(albumQuery,album.id)
     val selecting = selection.isNotEmpty()
+    val density = LocalDensity.current
+    var selectionDockHeight by remember { mutableStateOf(0.dp) }
+    val measuredSelectionDock = selectionDockHeight.takeIf { selecting && shown!=null && it>0.dp }
+
     val requestOriginalShare = rememberOriginalShareRequest { frames -> onExport(frames, vm::clearSelection) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     BackHandler { if (selecting) vm.clearSelection() else onBack() }
@@ -399,6 +406,7 @@ internal fun AlbumDetail(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalLibrarySelectionDockHeight provides measuredSelectionDock) {
             Column(Modifier.fillMaxSize()) {
                 // A running export (and then its result) above the grid, pushing it down so the
                 // day header and first row stay visible.
@@ -429,41 +437,42 @@ internal fun AlbumDetail(
                     )
                 }
             }
+            }
             if (selecting && shown != null) {
                 LibraryActionPill(
-                    Modifier
-                        .align(Alignment.BottomCenter)
+                    actions = listOf(
+                        LibrarySelectionAction(SpectraIcons.Export,R.string.tool_export_action,true,
+                            { onExport(shown.filter { it.documentUri in selection },vm::clearSelection) }),
+                        LibrarySelectionAction(SpectraIcons.Share,R.string.library_share,true,
+                            { requestOriginalShare(shown.filter { it.documentUri in selection }) }),
+                        LibrarySelectionAction(SpectraIcons.Check,R.string.library_select_all,true,
+                            { vm.selectAll(shown.map { it.documentUri }) }),
+                        LibrarySelectionAction(SpectraIcons.SetCover,R.string.album_set_cover,selection.size==1,{
+                            // Keep the original single-selection constraint even if state changes.
+                            selection.singleOrNull()?.let { id ->
+                                vm.setCover(album.id,id)
+                                scope.launch { snackbar.showSnackbar(res.getString(R.string.album_cover_set)) }
+                            }
+                        }),
+                        LibrarySelectionAction(SpectraIcons.RemoveFromAlbum,R.string.album_remove,true,{
+                            val removed = vm.removeSelected(album.id)
+                            scope.launch {
+                                snackbar.showSnackbar(res.getQuantityString(R.plurals.album_removed,removed,removed))
+                            }
+                        },destructive=true),
+                    ),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .onSizeChanged { selectionDockHeight = with(density) { it.height.toDp() } }
                         .padding(WindowInsets.navigationBars.asPaddingValues())
                         .padding(bottom = 16.dp),
-                ) {
-                    LibraryBarAction(SpectraIcons.RemoveFromAlbum, R.string.album_remove, true) {
-                        val removed = vm.removeSelected(album.id)
-                        scope.launch {
-                            snackbar.showSnackbar(
-                                res.getQuantityString(R.plurals.album_removed, removed, removed),
-                            )
-                        }
-                    }
-                    LibraryBarAction(SpectraIcons.SetCover, R.string.album_set_cover, selection.size == 1) {
-                        vm.setCover(album.id, selection.first())
-                        scope.launch { snackbar.showSnackbar(res.getString(R.string.album_cover_set)) }
-                    }
-                    LibraryBarAction(SpectraIcons.Export, R.string.tool_export_action, true) {
-                        onExport(shown.filter { it.documentUri in selection }, vm::clearSelection)
-                    }
-                    LibraryBarAction(SpectraIcons.Share, R.string.library_share, true) {
-                        requestOriginalShare(shown.filter { it.documentUri in selection })
-                    }
-                    LibraryBarAction(SpectraIcons.Check, R.string.library_select_all, true) {
-                        vm.selectAll(shown.map { it.documentUri })
-                    }
-                }
+                )
             }
             SnackbarHost(
                 snackbar,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(WindowInsets.navigationBars.asPaddingValues()),
+                    .then(if (measuredSelectionDock != null) Modifier.padding(bottom=measuredSelectionDock)
+                        else Modifier.padding(WindowInsets.navigationBars.asPaddingValues())),
             )
         }
     }
