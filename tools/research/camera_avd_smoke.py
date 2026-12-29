@@ -355,7 +355,7 @@ class Smoke:
         self.save_results()
         assert fit_ok,"cropped preview still undershoots or exceeds actual pixels"
         assert restored,"finder did not restore the actual 2x composition"
-        assert key or gesture,"system Back failed; visible return and capture evidence retained"
+        assert key,"first system Back failed; gesture/visible return and capture evidence retained"
 
 
 def main():

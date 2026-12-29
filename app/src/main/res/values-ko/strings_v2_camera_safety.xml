@@ -4,7 +4,7 @@
     <string name="camera_fresh_raw_note">자동 후면 카메라 전용이며, 확인된 일반 센서 읽기는 최대 2,000만 화소입니다. 동일한 센서 프레임의 정확한 촬영 결과와 대응 JPEG를 사용해 새 DNG를 기록합니다. 기본값은 꺼짐이며 펌웨어에 따라 지원 여부가 달라집니다. 대응 관계를 확인할 수 없으면 이용 가능한 원본을 앱 내부에 보존하고, 자동 JPEG 전환이나 재촬영은 하지 않습니다.</string>
     <string name="camera_fresh_raw_refused">현재 RAW 세션을 확인하지 못했습니다. 미리 보기를 기다리거나 이 실험 기능을 끄세요. 사진은 촬영되지 않았습니다.</string>
     <string name="camera_fresh_raw_title">동일 프레임 CameraX RAW (실험 기능)</string>
-    <string name="camera_lens_no_raw">공개된 일반 RAW 지원 없음 · 필요하면 JPEG 선택</string>
+    <string name="camera_lens_no_raw">공개된 일반 RAW 지원 없음 · JPEG 촬영 시도 가능</string>
     <string name="camera_lens_pending">렌즈 미확인</string>
     <string name="camera_lens_raw_advertised">RAW 지원이 보고됨 · 실제 촬영 확인 필요</string>
     <string name="camera_lens_raw_identity_unknown">RAW 렌즈를 확인할 수 없습니다. 자동을 선택하거나 JPEG를 명시적으로 선택하세요.</string>

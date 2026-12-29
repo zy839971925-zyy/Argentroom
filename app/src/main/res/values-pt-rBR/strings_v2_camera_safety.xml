@@ -4,7 +4,7 @@
     <string name="camera_fresh_raw_note">Somente câmera traseira em modo automático, com leitura comum verificada de até 20 MP. Grava um novo DNG usando o resultado exato do mesmo quadro do sensor e o JPEG correspondente. Desativado por padrão; o suporte depende do firmware. Se não for possível associá-los, o original aproveitável será mantido no espaço privado do app quando disponível, sem troca automática para JPEG ou segunda captura.</string>
     <string name="camera_fresh_raw_refused">A sessão RAW atual não foi confirmada. Aguarde a prévia ou desative este recurso experimental; nenhuma foto foi tirada.</string>
     <string name="camera_fresh_raw_title">RAW CameraX do mesmo quadro (experimental)</string>
-    <string name="camera_lens_no_raw">Sem RAW comum disponível publicamente · escolha JPEG se necessário</string>
+    <string name="camera_lens_no_raw">Sem RAW comum disponível publicamente · é possível tentar JPEG</string>
     <string name="camera_lens_pending">Lente ainda não verificada</string>
     <string name="camera_lens_raw_advertised">RAW informado · a captura deve confirmar</string>
     <string name="camera_lens_raw_identity_unknown">Não foi possível verificar a identidade da lente RAW. Escolha Automático ou selecione JPEG expressamente.</string>

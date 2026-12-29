@@ -33,3 +33,8 @@ internal fun spCoverSampleSize(reqWidthPx: Int): Int {
 
 /** Cache / request key of a cover asset at a requested width. */
 internal fun spCoverKey(asset: String, reqWidthPx: Int): String = "$asset@${spCoverSampleSize(reqWidthPx)}"
+
+
+/** Bundled covers are immutable assets; only their decode sample changes. */
+internal fun sameSpCoverAsset(old:String,next:String):Boolean =
+    old.substringBeforeLast('@')==next.substringBeforeLast('@')

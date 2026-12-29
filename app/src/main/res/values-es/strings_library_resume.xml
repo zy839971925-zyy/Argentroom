@@ -1,0 +1,4 @@
+<resources>
+    <string name="library_continue_editing">Continuar editando</string>
+    <string name="library_resume_access">Se requiere acceso al original</string>
+</resources>

@@ -48,3 +48,15 @@ internal fun finderRestoreLens(
     !matchExists -> FinderRestoreLens.ABANDON
     else -> FinderRestoreLens.REQUEST
 }
+
+
+/** A new Nav3 destination's pre-transition lifecycle is a wait, not a
+ * cancellation. A new shot, explicit user surface or compatibility rebind
+ * always supersedes this optional continuation. */
+internal enum class FinderResumeAdmission { WAIT, ABANDON, READY }
+internal fun finderResumeAdmission(resumed:Boolean,sameShutterGeneration:Boolean,
+    adjustable:Boolean,basicPreview:Boolean):FinderResumeAdmission=when{
+    !sameShutterGeneration||!adjustable||basicPreview->FinderResumeAdmission.ABANDON
+    !resumed->FinderResumeAdmission.WAIT
+    else->FinderResumeAdmission.READY
+}

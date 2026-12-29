@@ -237,6 +237,8 @@ internal fun StudioStart(
     @androidx.annotation.StringRes title: Int,
     @androidx.annotation.StringRes body: Int,
     onOpenArchive:(()->Unit)?=null,
+    resumeTarget:LibraryResumeTarget?=null,
+    onResumeEditing:(()->Unit)?=null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val clearFab = libraryActionClearance()
@@ -266,6 +268,10 @@ internal fun StudioStart(
         val actions:@Composable (Modifier)->Unit = { modifier ->
             Column(modifier.spControlId("ar_library_start_actions").spStage(1,whenSeen=false),
                 verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                // An explicit, existing durable edit is separate from
+                // selecting a new photograph, even without library access.
+                if(resumeTarget!=null&&onResumeEditing!=null)
+                    LibraryResumeCard(resumeTarget,onResumeEditing,Modifier.spControlId("ar_library_start_resume"))
                 // The picker keeps the only filled primary action. The
                 // document/archive routes are distinct, larger list targets.
                 StudioButton(onClick=onPickPhoto,
@@ -320,6 +326,49 @@ internal fun StudioStart(
                 hero(Modifier.fillMaxWidth())
                 actions(Modifier.fillMaxWidth())
             }
+        }
+    }
+}
+
+/** UI-only snapshot of the editor's reconciled source. No new URI read,
+ * decode, persisted preference, or photo permission is needed to show it. */
+internal data class LibraryResumeTarget(val displayName:String,val needsAuthorization:Boolean){
+    val safeName:String get()=displayName.substringAfterLast('/').substringAfterLast('\\')
+        .filterNot{it.isISOControl()}.take(240)
+}
+
+/** Short landscape windows keep the existing compact toolbar shortcut so
+ * a resumed session never steals the remaining photograph viewport. */
+internal fun libraryShowsResumeCard(heightDp:Int,fontScale:Float):Boolean =
+    heightDp>=if(fontScale>1.6f)560 else 460
+
+@Composable
+internal fun LibraryResumeCard(
+    target:LibraryResumeTarget,onClick:()->Unit,modifier:Modifier=Modifier,
+) {
+    val press=remember{MutableInteractionSource()}
+    val colors=MaterialTheme.colorScheme
+    Surface(onClick=onClick,modifier=modifier.fillMaxWidth().heightIn(min=60.dp)
+        .spPressFeedback(press,pressedScale=.98f).semantics{role=Role.Button},
+        shape=RoundedCornerShape(19.dp),color=colors.secondaryContainer,
+        contentColor=colors.onSecondaryContainer,interactionSource=press) {
+        Row(Modifier.padding(horizontal=14.dp,vertical=11.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Surface(shape=RoundedCornerShape(13.dp),
+                color=colors.onSecondaryContainer.copy(alpha=.09f),contentColor=colors.onSecondaryContainer){
+                Box(Modifier.size(38.dp),contentAlignment=Alignment.Center){
+                    Icon(MaterialSymbols.Tune,contentDescription=null,modifier=Modifier.size(24.dp))
+                }
+            }
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                Text(stringResource(R.string.library_continue_editing),
+                    style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+                if(target.safeName.isNotBlank()) Text(target.safeName,
+                    style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(target.needsAuthorization)Text(stringResource(R.string.library_resume_access),
+                    style=MaterialTheme.typography.labelMedium)
+            }
+            StartChevron()
         }
     }
 }

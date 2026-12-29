@@ -4,7 +4,7 @@
     <string name="camera_fresh_raw_note">背面カメラの自動選択のみ。確認済みの通常読み出しで最大2,000万画素に対応します。同一センサーフレームの正確な撮影結果と対応するJPEGから新たにDNGを書き出します。初期設定ではオフで、対応状況はファームウェアによって異なります。照合できない場合は、利用可能な原版をアプリ内に保持し、JPEGへの自動切り替えや再撮影は行いません。</string>
     <string name="camera_fresh_raw_refused">現在のRAWセッションは未確認です。プレビューを待つか、この実験機能をオフにしてください。撮影は行われていません。</string>
     <string name="camera_fresh_raw_title">同一フレーム CameraX RAW（実験機能）</string>
-    <string name="camera_lens_no_raw">通常RAWの公開対応なし · 必要ならJPEGを選択</string>
+    <string name="camera_lens_no_raw">通常 RAW の公開対応なし · JPEG 撮影を試せます</string>
     <string name="camera_lens_pending">レンズ未確認</string>
     <string name="camera_lens_raw_advertised">RAW対応を通知 · 実際の撮影で確認が必要</string>
     <string name="camera_lens_raw_identity_unknown">RAWのレンズを特定できません。自動選択、または明示的にJPEGを選んでください。</string>

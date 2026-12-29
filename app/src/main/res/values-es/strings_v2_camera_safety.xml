@@ -4,7 +4,7 @@
     <string name="camera_fresh_raw_note">Solo cámara trasera en modo automático, con lectura ordinaria verificada de hasta 20 MP. Escribe un DNG nuevo con el resultado exacto del mismo fotograma del sensor y su JPEG asociado. Desactivado por defecto; la compatibilidad depende del firmware. Si no se pueden asociar, se conserva el original utilizable en el espacio privado de la aplicación cuando sea posible, sin cambiar automáticamente a JPEG ni repetir la toma.</string>
     <string name="camera_fresh_raw_refused">La sesión RAW actual no está confirmada. Espera la vista previa o desactiva este experimento; no se ha tomado ninguna foto.</string>
     <string name="camera_fresh_raw_title">RAW CameraX del mismo fotograma (experimental)</string>
-    <string name="camera_lens_no_raw">Sin RAW ordinario público · elige JPEG si es necesario</string>
+    <string name="camera_lens_no_raw">Sin RAW ordinario público · se puede probar JPEG</string>
     <string name="camera_lens_pending">Objetivo aún sin verificar</string>
     <string name="camera_lens_raw_advertised">RAW anunciado · se debe verificar en la captura</string>
     <string name="camera_lens_raw_identity_unknown">No se puede verificar la identidad del objetivo RAW. Elige Automático o selecciona JPEG expresamente.</string>

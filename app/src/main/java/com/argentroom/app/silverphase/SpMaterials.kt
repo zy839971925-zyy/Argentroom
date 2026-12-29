@@ -213,6 +213,7 @@ internal fun SpCover(asset: String?, fallback: SpGlyph, modifier: Modifier, reqW
         request,
         cached = { bitmapAsset?.let { SpCovers.cached(it, reqPx) } },
         load = { bitmapAsset?.let { SpCovers.load(ctx, it, reqPx) } },
+        retainWhileLoading=::sameSpCoverAsset,
     )
     Box(modifier.background(SpStyle.well), contentAlignment = Alignment.Center) {
         if (bitmap == null) SpGlyphIcon(fallback, SpStyle.primary, Modifier.size(SpDesign.glyphSize))

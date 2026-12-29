@@ -189,6 +189,7 @@ internal fun LibrarySlideshow(frames: List<LibraryEntry>, start: Int = 0, onClos
                 LibraryPreviewKey(entry.browseFrame(), edge),
                 cached = SlideshowFrames::cached,
                 load = { SlideshowFrames.load(ctx.applicationContext, it) },
+                retainWhileLoading=::sameLibraryPreviewSource,
             )
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 bitmap?.let {

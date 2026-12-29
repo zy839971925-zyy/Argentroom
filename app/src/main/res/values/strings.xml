@@ -15,7 +15,7 @@
     <string name="camera_output_highest">Highest available</string>
     <string name="camera_independent_sensor_mode">The device advertises a separate %1$d MP RAW sensor mode; it is not the current CameraX stream.</string>
     <string name="camera_lens_raw_advertised">RAW advertised · capture must verify</string>
-    <string name="camera_lens_no_raw">No public ordinary RAW · choose JPEG if needed</string>
+    <string name="camera_lens_no_raw">No public ordinary RAW · JPEG can be tried</string>
     <string name="camera_lens_raw_unknown">RAW availability unknown</string>
     <string name="camera_lens_pending">Lens not yet verified</string>
     <string name="camera_lens_unconfirmed">The requested physical lens is not verified. Try Auto or another lens. No photo was taken.</string>

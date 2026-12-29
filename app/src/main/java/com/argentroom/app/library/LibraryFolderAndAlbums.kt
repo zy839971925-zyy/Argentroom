@@ -145,6 +145,7 @@ internal fun LibraryFolderAndAlbums(
     archiveResume:com.argentroom.app.camera.CameraArchiveBrowsePosition?=null,
     onArchiveResumeTaken:()->Unit={},
     onOpenArchiveRoll:((Uri,List<LibraryEntry>,com.argentroom.app.camera.CameraArchiveBrowsePosition)->Unit)?=null,
+    resumeTarget:LibraryResumeTarget?=null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
@@ -356,6 +357,11 @@ internal fun LibraryFolderAndAlbums(
             )
         }
     }
+    val galleryResume=resumeTarget.takeIf{
+        currentUri!=null&&onContinueEditing!=null&&tab==LibraryTab.GALLERY&&
+            libraryShowsResumeCard(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp,
+                LocalDensity.current.fontScale)
+    }
     LibraryStudioScaffold(
         home = !selecting && !gallerySelecting && (tab != LibraryTab.FOLDER || state.folderName == null),
         title = if (selecting) {
@@ -391,7 +397,7 @@ internal fun LibraryFolderAndAlbums(
                         )
                     }
                 }
-                if (!selecting && !gallerySelecting && onContinueEditing != null) {
+                if (!selecting && !gallerySelecting && onContinueEditing != null && galleryResume==null) {
                     StudioIconAction(onClick = onContinueEditing) {
                         Icon(
                             com.argentroom.app.ui.MaterialSymbols.Tune,
@@ -509,6 +515,7 @@ internal fun LibraryFolderAndAlbums(
                                     onQueryChange = vm::setQuery,
                                     currentUri = currentUri,
                                     onOpen = onOpen,
+                                    resumeTarget=galleryResume,onResumeEditing=onContinueEditing,
                                 )
                                 LibraryTab.ALBUMS -> AlbumsTab(
                                     albums = albums,

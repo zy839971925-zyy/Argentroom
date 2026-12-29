@@ -42,4 +42,13 @@ class CameraFinderBookmarkTest {
         assertEquals(FinderRestoreLens.USE_SESSION,finderRestoreLens(null,null,false,false,false,false))
         assertEquals(FinderRestoreLens.ABANDON,finderRestoreLens(null,pin,true,true,true,false))
     }
+
+    @Test fun preTransitionLifecycleWaitsWithoutAbandoningTheAcknowledgedSession(){
+        assertEquals(FinderResumeAdmission.WAIT,finderResumeAdmission(false,true,true,false))
+        assertEquals(FinderResumeAdmission.READY,finderResumeAdmission(true,true,true,false))
+        assertEquals(FinderResumeAdmission.ABANDON,finderResumeAdmission(false,false,true,false))
+        assertEquals(FinderResumeAdmission.ABANDON,finderResumeAdmission(true,true,false,false))
+        assertEquals(FinderResumeAdmission.ABANDON,finderResumeAdmission(true,true,true,true))
+    }
+
 }

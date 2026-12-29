@@ -64,6 +64,7 @@ class LibraryStudioUiTest {
     private val folders = mutableListOf<String>()
     private var pickerUnavailable = false
     private var cameraOpens = 0
+    private var resumeClicks = 0
     private val opened = mutableListOf<Pair<Uri, List<LibraryEntry>>>()
     private val owner = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -83,6 +84,7 @@ class LibraryStudioUiTest {
         access: GalleryAccess = GalleryAccess.NONE,
         galleryLister: GalleryLister = GalleryLister { error("Must not list without access") },
         dark: Boolean = false,
+        resume:LibraryResumeTarget?=null,
     ) {
         val library = LibraryViewModel(
             object : LibraryFolderStore {
@@ -110,8 +112,9 @@ class LibraryStudioUiTest {
                 ) {
                     LibraryDestination(
                         library, albums, gallery, sharedIn = null, onSharedInTaken = {},
-                        currentUri = null, onBack = {}, onOpen = { uri, frames -> opened += uri to frames },
+                        currentUri = resume?.let{"content://test/current.dng"}, onBack = {}, onOpen = { uri, frames -> opened += uri to frames },
                         onOpenCamera = { cameraOpens++ }, onOpenSettings = {},
+                        resumeTarget=resume,onContinueEditing=if(resume!=null){{resumeClicks++}}else null,
                     )
                 }
             }
@@ -127,6 +130,72 @@ class LibraryStudioUiTest {
         val fab = compose.onNodeWithContentDescription(app.getString(R.string.library_sources_add))
         assertFalse("Picker action is covered by the add menu", bounds.overlaps(fab.fetchSemanticsNode().touchBoundsInRoot))
         button.performClick()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun originalResumeIsVisibleAtDoubleTypeWithoutGalleryPermission() {
+        start(fontScale=2f,resume=LibraryResumeTarget("private/folder/frame.dng",true),dark=true)
+        val title=compose.onNodeWithText(app.getString(R.string.library_continue_editing))
+        title.performScrollTo().assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("frame.dng").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.library_resume_access)).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription(app.getString(R.string.library_continue_editing))
+            .assertCountEquals(0) // only the explicit card, no duplicate invisible icon
+        val bounds=title.fetchSemanticsNode().touchBoundsInRoot
+        assertTrue(bounds.height >= with(compose.density){48.dp.toPx()}-.5f)
+        if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1"){
+            val out=java.io.File("build/reports/desk-proofs").apply{mkdirs()}
+            java.io.File(out,"gallery-current-edit-no-access-2x.png").outputStream().use{
+                assertTrue(compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))}
+        }
+        title.performClick()
+        compose.runOnIdle{assertEquals(1,resumeClicks);assertTrue(requests.isEmpty());assertTrue(opened.isEmpty())}
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h844dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun loadedGalleryShowsCurrentEditAndIndependentPhotoOpens() {
+        bindCameraTestProviders(app)
+        val capture=SpCameraStorage.newCapture(app,1798502400000L)
+        val image=checkNotNull(android.graphics.BitmapFactory.decodeResource(app.resources,R.drawable.guide_harbour))
+        try {capture.jpeg.outputStream().use{check(image.compress(Bitmap.CompressFormat.JPEG,94,it))}}
+        finally {image.recycle()}
+        val photo=checkNotNull(capture.retainCompleted(false))
+        val other=LibraryEntry(SpCameraStorage.uriFor(app,photo).toString(),"Harbour.jpg","image/jpeg",1798502400000L,photo.length())
+        start(fontScale=1f,access=GalleryAccess.FULL,galleryLister=GalleryLister{
+            GalleryListing(listOf(other),emptyMap())
+        },resume=LibraryResumeTarget("Current negative.dng",false))
+        compose.waitUntil(10000){compose.onAllNodesWithContentDescription("Harbour.jpg").fetchSemanticsNodes().isNotEmpty()}
+        compose.waitUntil(10000){LibraryThumbnails.cached(other.browseFrame())!=null}
+        val resume=compose.onNodeWithText(app.getString(R.string.library_continue_editing))
+        resume.assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("Current negative.dng").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.library_resume_access)).assertDoesNotExist()
+        if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1"){
+            val out=java.io.File("build/reports/desk-proofs").apply{mkdirs()}
+            java.io.File(out,"gallery-current-edit-loaded.png").outputStream().use{
+                assertTrue(compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))}
+        }
+        resume.performClick()
+        compose.onNodeWithContentDescription("Harbour.jpg").assertIsDisplayed().performClick()
+        compose.runOnIdle{
+            assertEquals(1,resumeClicks);assertEquals(other.documentUri,opened.single().first.toString())
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w740dp-h360dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shortLandscapeKeepsTheCompactResumeShortcutAndNoExtraCard() {
+        start(fontScale=2f,resume=LibraryResumeTarget("Current negative.dng",false))
+        compose.onNodeWithText("Current negative.dng").assertDoesNotExist()
+        compose.onNodeWithContentDescription(app.getString(R.string.library_continue_editing))
+            .assertIsDisplayed().assertHasClickAction().performClick()
+        compose.runOnIdle{assertEquals(1,resumeClicks);assertTrue(requests.isEmpty())}
     }
 
     @Test fun largeGridSwitchesSourcesWithoutKeepingOldInteractiveRows() {

@@ -19,6 +19,8 @@ import androidx.navigationevent.DirectNavigationEventInput
 import kotlinx.coroutines.flow.collect
 import com.argentroom.app.editor.CameraOriginBackHandler
 import com.argentroom.app.editor.cameraEditorOriginMatches
+import com.argentroom.app.editor.Category
+import com.argentroom.app.editor.editorWideBackCategory
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -99,6 +101,31 @@ class CameraOriginBackUiTest {
         compose.runOnIdle{input.backCompleted()}
         compose.waitForIdle()
         compose.runOnIdle{assertEquals(1,cameraReturns);assertEquals("camera",stack.last());assertEquals(0,navPops)}
+    }
+
+
+    @Test fun aHiddenWideCategoryCannotConsumeTheActualNarrowCameraReturn(){
+        val origin="content://test/CameraOriginal.dng"
+        var narrow by mutableStateOf(true)
+        var visiblePhonePanel by mutableStateOf(true)
+        val hiddenWideCursor=Category.FRAME
+        var returned=0;var wideClosed=0
+        lateinit var hostActivity:ComponentActivity
+        compose.setContent{
+            val owner=LocalActivity.current as ComponentActivity
+            SideEffect{hostActivity=owner}
+            CameraOriginBackHandler(origin,origin){returned++}
+            PredictiveBackHandler(enabled=editorWideBackCategory(hiddenWideCursor,narrow)!=null){events->
+                events.collect{};wideClosed++
+            }
+            BackHandler(enabled=narrow&&visiblePhonePanel){visiblePhonePanel=false}
+            Box{}
+        }
+        fun back(){compose.runOnIdle{hostActivity.onBackPressedDispatcher.onBackPressed()};compose.waitForIdle()}
+        back();compose.runOnIdle{assertFalse(visiblePhonePanel);assertEquals(0,returned);assertEquals(0,wideClosed)}
+        back();compose.runOnIdle{assertEquals(1,returned);assertEquals(0,wideClosed)}
+        compose.runOnIdle{narrow=false}
+        back();compose.runOnIdle{assertEquals(1,returned);assertEquals(1,wideClosed)}
     }
 
 }

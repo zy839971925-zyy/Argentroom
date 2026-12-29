@@ -4,7 +4,7 @@
     <string name="camera_fresh_raw_note">Nur für die rückwärtige Kamera im Automatikmodus; verifizierte normale Auslesung bis 20 MP. Erstellt ein neues DNG aus dem Ergebnis genau desselben Sensorframes und dem zugehörigen JPEG. Standardmäßig aus; die Unterstützung hängt von der Firmware ab. Ist keine Zuordnung möglich, bleibt ein brauchbares Original nach Möglichkeit im privaten App-Speicher erhalten. Kein automatischer JPEG-Wechsel und keine zweite Aufnahme.</string>
     <string name="camera_fresh_raw_refused">Die aktuelle RAW-Sitzung ist nicht bestätigt. Warte auf die Vorschau oder schalte dieses Experiment aus. Es wurde kein Foto aufgenommen.</string>
     <string name="camera_fresh_raw_title">CameraX RAW vom selben Frame (experimentell)</string>
-    <string name="camera_lens_no_raw">Kein öffentlich verfügbares normales RAW · bei Bedarf JPEG wählen</string>
+    <string name="camera_lens_no_raw">Kein öffentlich verfügbares normales RAW · JPEG kann versucht werden</string>
     <string name="camera_lens_pending">Objektiv noch nicht verifiziert</string>
     <string name="camera_lens_raw_advertised">RAW gemeldet · Aufnahme muss es bestätigen</string>
     <string name="camera_lens_raw_identity_unknown">Die Identität des RAW-Objektivs ist nicht verifizierbar. Wähle Automatik oder ausdrücklich JPEG.</string>

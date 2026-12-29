@@ -36,6 +36,11 @@ internal fun CameraOriginBackHandler(origin:String?,current:String?,onLeave:()->
     }
 }
 
+/** Phone chrome has its own actual visible morph/tool Back owners. A
+ * restored wide-panel cursor must not swallow Back on the narrow canvas. */
+internal fun editorWideBackCategory(category:Category?,narrow:Boolean):Category? =
+    category.takeUnless{narrow}
+
 @Composable
 internal fun EditorBackAndShortcuts(
     toolUi: EditorToolUiState,

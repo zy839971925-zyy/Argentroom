@@ -1,7 +1,7 @@
 name: V2 actual cropped RAW and camera return
 on:
   push:
-    branches: ['research/v2-camera-fit-continuity']
+    branches: ['research/v2-camera-fit-continuity', 'research/v2-camera-return-fixed']
   workflow_dispatch:
 permissions:
   contents: read

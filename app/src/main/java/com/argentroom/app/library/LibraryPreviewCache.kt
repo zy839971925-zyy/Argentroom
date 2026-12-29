@@ -41,6 +41,11 @@ internal data class LibraryRevision(
 
 internal data class LibraryPreviewKey(val frame: BrowseFrame, val edge: Int)
 
+/** Window/raster size is not a different photograph. Only a known
+ * source revision may carry pixels across that size change. */
+internal fun sameLibraryPreviewSource(old:LibraryPreviewKey,next:LibraryPreviewKey):Boolean =
+    old.frame==next.frame&&old.frame.revision?.known==true
+
 /** Keep the cancellation hook installed while a provider is blocked in query/open. */
 internal suspend fun <T> readFromProvider(io: CoroutineDispatcher, read: (CancellationSignal) -> T): T =
     withContext(io) {

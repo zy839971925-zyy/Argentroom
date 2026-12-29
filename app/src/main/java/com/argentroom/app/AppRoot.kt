@@ -715,6 +715,7 @@ internal fun AppRoot(
                                         else archiveReturn.take(uri?.toString(),PhotoBrowse.frames)
                                     archiveAdmissionIntent=null
                                     pendingFinderResume = cameraFinderBookmark.takeIf{ returnToCamera }
+                                    Diag.i("studio finder handoff available="+(pendingFinderResume!=null))
                                     cameraFinderBookmark=null
                                     cameraEditorUri = null;cameraAdmissionIntent=null
                                     push(LibraryRoute)
@@ -816,6 +817,9 @@ internal fun AppRoot(
                         // into the editor.
                         onBack = { (ctx as? android.app.Activity)?.moveTaskToBack(true) },
                         onContinueEditing = activeRestoration.source.uri?.let { { growIntoEditor = true; popToEditor() } },
+                        resumeTarget=activeRestoration.source.takeIf{it.uri!=null}?.let{
+                            LibraryResumeTarget(it.displayName,it.authorizationRequired)
+                        },
                         launchGeneration = galleryLaunch,
                         onOpenCamera = if (hasCamera) ({ clearArchiveReturn();pendingFinderResume=null;cameraFinderBookmark=null;push(CameraRoute) }) else null,
                         onOpenSettings = { push(SettingsRoute) },

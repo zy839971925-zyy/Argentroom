@@ -4,7 +4,7 @@
     <string name="camera_fresh_raw_note">Uniquement avec l’appareil arrière en mode automatique, en lecture normale vérifiée jusqu’à 20 Mpx. Écrit un nouveau DNG avec le résultat exact de la même trame du capteur et le JPEG associé. Désactivé par défaut ; la compatibilité dépend du micrologiciel. Si la correspondance est impossible, l’original exploitable est conservé dans l’espace privé de l’appli, lorsqu’il est disponible. Aucun basculement automatique vers JPEG ni seconde prise.</string>
     <string name="camera_fresh_raw_refused">La session RAW actuelle n’est pas confirmée. Attendez l’aperçu ou désactivez cette expérience ; aucune photo n’a été prise.</string>
     <string name="camera_fresh_raw_title">CameraX RAW de la même trame (expérimental)</string>
-    <string name="camera_lens_no_raw">Pas de RAW normal accessible · choisir JPEG si nécessaire</string>
+    <string name="camera_lens_no_raw">Pas de RAW normal accessible · JPEG peut être essayé</string>
     <string name="camera_lens_pending">Objectif non encore vérifié</string>
     <string name="camera_lens_raw_advertised">RAW annoncé · à vérifier lors de la capture</string>
     <string name="camera_lens_raw_identity_unknown">L’identité de l’objectif RAW ne peut pas être vérifiée. Choisissez Auto ou explicitement JPEG.</string>

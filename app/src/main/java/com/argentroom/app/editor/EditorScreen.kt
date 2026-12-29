@@ -1185,7 +1185,7 @@ internal fun EditorScreen(
         viewerVm = viewerVm,
         exportMaskVisible = exportMaskVisible,
         magnifierOpen = magnifierOpen,
-        activeCategory = activeCategory,
+        activeCategory = editorWideBackCategory(activeCategory,spNarrow),
         onCloseCategory = { activeCategory = null },
         onCloseCrop = ::closeCrop,
         cropDraftPending = cropDraftRef.value?.touched == true,
@@ -1707,7 +1707,10 @@ internal fun EditorScreen(
             } else closeCrop()
         }
         var spCategorySyncPrimed by remember { mutableStateOf(false) }
-        LaunchedEffect(spStage, spTool, spToolsOpen) {
+        // AppRoot's durable restore can arrive after the initial phone
+        // composition. Keep the underlying wide cursor aligned to the
+        // actual narrow stage, including a late restored category.
+        LaunchedEffect(spStage, spTool, spToolsOpen, activeCategory) {
             val want = when {
                 spToolsOpen && spTool != null -> spTool
                 !spToolsOpen && spStage == com.argentroom.app.silverphase.SpStage.FILM_EDGE -> Category.FRAME

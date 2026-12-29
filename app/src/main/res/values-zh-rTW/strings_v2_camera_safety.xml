@@ -4,7 +4,7 @@
     <string name="camera_fresh_raw_note">僅限自動後置相機，經確認的普通感光元件讀出最高 2,000 萬像素。以同一感光元件影格的實際結果與配對 JPEG 寫入新的 DNG。預設關閉，韌體支援程度因裝置而異。若無法配對，會在可行時保留可用的私有原片，絕不自動改拍 JPEG 或再次按下快門。</string>
     <string name="camera_fresh_raw_refused">目前的 RAW 工作階段尚未確認。請等待預覽或關閉此實驗功能；本次沒有拍攝照片。</string>
     <string name="camera_fresh_raw_title">同影格 CameraX RAW（實驗功能）</string>
-    <string name="camera_lens_no_raw">無公開的普通 RAW · 如有需要請選擇 JPEG</string>
+    <string name="camera_lens_no_raw">無公開的普通 RAW · 可嘗試 JPEG 拍攝</string>
     <string name="camera_lens_pending">鏡頭尚未確認</string>
     <string name="camera_lens_raw_advertised">裝置宣告支援 RAW · 仍須實際拍攝驗證</string>
     <string name="camera_lens_raw_identity_unknown">無法確認 RAW 鏡頭身分。請選擇自動，或明確選擇 JPEG。</string>

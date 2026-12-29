@@ -24,7 +24,7 @@
     <string name="cam_quick">빠른 촬영 · JPEG</string>
     <string name="cam_save_busy">카메라 사진 %1$d장 처리 중입니다. 완료 후 다시 저장하세요.</string>
     <string name="camera_source_fallback">현재 구도에서 RAW를 사용할 수 없음</string>
-    <string name="camera_source_note">렌즈와 화각이 확인되면 실제 DNG로 현상합니다. RAW를 사용할 수 없다면 지원 렌즈 또는 JPEG를 직접 선택하세요. 자동으로 JPEG로 전환하지 않습니다.</string>
+    <string name="camera_source_note">일반 촬영은 실제 DNG를 우선합니다. RAW를 사용할 수 없거나 확인할 수 없으면 같은 셔터에서 얻은 실제 JPEG를 현상하고 JPEG로 표시할 수 있으며, 수신한 DNG는 보존합니다. 실험적 RAW는 형식을 조용히 변경하지 않습니다.</string>
     <string name="spcam_prefer_raw">RAW 우선</string>
     <string name="cam_meter_toggle">히스토그램 · 윤곽 · 필름</string>
     <string name="cam_meter_scope">하이라이트 / 윤곽</string>

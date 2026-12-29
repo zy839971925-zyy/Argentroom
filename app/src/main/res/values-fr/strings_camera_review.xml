@@ -24,7 +24,7 @@
     <string name="cam_quick">Instantané JPEG</string>
     <string name="cam_save_busy">Appareil photo · %1$d photos en attente. Réessayez ensuite.</string>
     <string name="camera_source_fallback">RAW indisponible avec ce cadrage</string>
-    <string name="camera_source_note">Le véritable DNG est développé lorsque l’objectif et le champ sont confirmés. Si le RAW est indisponible, sélectionnez un objectif compatible ou choisissez explicitement JPEG. Aucun basculement silencieux.</string>
+    <string name="camera_source_note">La prise de vue normale privilégie un véritable DNG. Si le RAW est indisponible ou invérifiable, le vrai JPEG de cette même prise peut être développé et signalé ; tout DNG reçu est conservé. Le RAW expérimental ne change jamais de format en silence.</string>
     <string name="spcam_prefer_raw">Préférer le RAW</string>
     <string name="cam_meter_toggle">Histogramme · contours · film</string>
     <string name="cam_meter_scope">Hautes lumières / contours</string>

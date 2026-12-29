@@ -59,6 +59,8 @@ internal fun GalleryTab(
     onSlideshow: (List<LibraryEntry>) -> Unit,
     onOpenArchive: () -> Unit,
     onOpen: (uri: Uri, frames: List<LibraryEntry>) -> Unit,
+    resumeTarget:LibraryResumeTarget?=null,
+    onResumeEditing:(()->Unit)?=null,
 ) {
     val ctx = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
@@ -93,7 +95,7 @@ internal fun GalleryTab(
         state.access == GalleryAccess.NONE -> StudioStart(
             onPickPhoto = onPickPhoto,
             onPickFile = onPickFile,
-            onOpenArchive=onOpenArchive,
+            onOpenArchive=onOpenArchive,resumeTarget=resumeTarget,onResumeEditing=onResumeEditing,
             secondaryAction = stringResource(
                 if (refused) R.string.studio_gallery_settings else R.string.studio_gallery_request,
             ),
@@ -103,16 +105,20 @@ internal fun GalleryTab(
         )
         state.failed -> StudioStart(
             onPickPhoto = onPickPhoto, onPickFile = onPickFile,
-            onOpenArchive=onOpenArchive,
+            onOpenArchive=onOpenArchive,resumeTarget=resumeTarget,onResumeEditing=onResumeEditing,
             secondaryAction = stringResource(R.string.library_refresh), onSecondaryAction = vm::refresh,
             title = R.string.gallery_failed_title, body = R.string.gallery_failed_body,
         )
-        state.entries.isEmpty() && state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val loading = stringResource(R.string.library_loading)
-            SpectraLoadingIndicator(
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { contentDescription = loading },
-            )
+        state.entries.isEmpty() && state.loading -> Column(Modifier.fillMaxSize()){
+            if(resumeTarget!=null&&onResumeEditing!=null)
+                LibraryResumeCard(resumeTarget,onResumeEditing,Modifier.padding(horizontal=12.dp,vertical=5.dp))
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val loading = stringResource(R.string.library_loading)
+                SpectraLoadingIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { contentDescription = loading },
+                )
+            }
         }
         state.entries.isEmpty() -> {
             // A partial grant with no eligible rows says nothing about the rest of the device.
@@ -120,7 +126,7 @@ internal fun GalleryTab(
             val partial = state.access == GalleryAccess.PARTIAL
             StudioStart(
                 onPickPhoto = onPickPhoto, onPickFile = onPickFile,
-                onOpenArchive=onOpenArchive,
+                onOpenArchive=onOpenArchive,resumeTarget=resumeTarget,onResumeEditing=onResumeEditing,
                 secondaryAction = stringResource(
                     if (partial) R.string.gallery_partial_change else R.string.library_refresh,
                 ),
@@ -131,6 +137,8 @@ internal fun GalleryTab(
         }
         else -> Column(Modifier.fillMaxSize()) {
             if (state.access == GalleryAccess.PARTIAL) GalleryPartialBanner(onChange = request)
+            if(selection.isEmpty()&&resumeTarget!=null&&onResumeEditing!=null)
+                LibraryResumeCard(resumeTarget,onResumeEditing,Modifier.padding(horizontal=12.dp,vertical=5.dp))
             val shown = remember(state.entries, query.sort, query.descending, query.filter, query.text) { applyLibraryQuery(state.entries, query) }
             LaunchedEffect(shown) { vm.retainVisible(shown) }
             LibraryFindBar(query, onQueryChange, onSlideshow={onSlideshow(shown)},hasFrames=shown.isNotEmpty(),

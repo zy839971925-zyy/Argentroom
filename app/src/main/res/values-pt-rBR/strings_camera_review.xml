@@ -24,7 +24,7 @@
     <string name="cam_quick">Captura rápida · JPEG</string>
     <string name="cam_save_busy">Câmera · %1$d fotos pendentes. Tente salvar novamente depois.</string>
     <string name="camera_source_fallback">RAW indisponível neste enquadramento</string>
-    <string name="camera_source_note">O DNG real é revelado quando a lente e o campo de visão são confirmados. Se RAW não estiver disponível, escolha uma lente compatível ou selecione JPEG explicitamente. Sem troca silenciosa.</string>
+    <string name="camera_source_note">A captura comum prefere um DNG real. Se o RAW estiver indisponível ou não puder ser verificado, o JPEG real da mesma captura pode ser revelado e identificado; qualquer DNG recebido é preservado. O RAW experimental nunca troca de formato silenciosamente.</string>
     <string name="spcam_prefer_raw">Preferir RAW</string>
     <string name="cam_meter_toggle">Histograma · contornos · filme</string>
     <string name="cam_meter_scope">Luzes / bordas</string>

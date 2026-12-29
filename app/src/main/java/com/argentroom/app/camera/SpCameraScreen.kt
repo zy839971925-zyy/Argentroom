@@ -154,8 +154,18 @@ internal fun SpCameraScreen(
     finderResume:CameraFinderBookmark?=null,
     onResumeConsumed:()->Unit={},
 ) {
-    var initialResume by remember{mutableStateOf(finderResume)}
-    LaunchedEffect(Unit){onResumeConsumed()}
+    // Navigation3 can pre-compose a destination at CREATED/STARTED before
+    // its transition commits. Never consume the parent handoff in that
+    // disposable preview; the actual destination will own it at RESUMED.
+    val entryBookmark=remember{finderResume}
+    var initialResume by remember{mutableStateOf(entryBookmark)}
+    val entryLifecycle=LocalLifecycleOwner.current
+    LaunchedEffect(entryLifecycle,entryBookmark){
+        if(entryBookmark!=null){
+            entryLifecycle.lifecycle.currentStateFlow.first{it.isAtLeast(Lifecycle.State.RESUMED)}
+            onResumeConsumed()
+        }
+    }
     val ctx = LocalContext.current
     SpText.bind(ctx.resources)
     val prefs = remember(ctx) { SpCameraPrefs(ctx.applicationContext) }
@@ -298,7 +308,10 @@ private fun SpCameraContent(
     val resumeSerial=remember{SpCameraIntake.state.value.serial}
     var resumeOpticRequested by remember{mutableStateOf(false)}
     fun cancelFinderBookmark(){resumePending=null}
-    LaunchedEffect(resumePending){if(resumePending!=null){delay(6000);cancelFinderBookmark()}}
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE){cancelFinderBookmark()}
+    LaunchedEffect(resumePending,resumed){
+        if(resumePending!=null&&resumed){delay(6000);cancelFinderBookmark()}
+    }
     var outputPreset by remember { mutableStateOf(prefs.outputPreset) }
     var presetOpen by remember { mutableStateOf(false) }
     var outputPixels by remember { mutableStateOf(prefs.pixelLimit) }
@@ -757,8 +770,10 @@ private fun SpCameraContent(
         val actualRoute=boundFinderSession.takeIf{controlsProven&&cameraOpen&&streaming&&!nativeRawMode&&!freshRawMode&&!nightRawMode&&
             effectiveMaxRaw==null&&it?.optic==selectedHardware?.let(FinderOptic::from)}
         val acknowledged=lens?.takeUnless{it.adjusting}?.takeIf{controlsProven&&actualRoute!=null}
-        onEditorRoute(source,frames,CameraFinderBookmark(actualRoute,acknowledged?.confirmedRatio(),
-            acknowledged?.acknowledgedExposureEv(),exposureEv,quick,filmicLc))
+        val savedZoom=acknowledged?.confirmedRatio()
+        val savedEv=acknowledged?.acknowledgedExposureEv()
+        Diag.i("camera editor handoff: session="+(actualRoute!=null)+", acknowledged zoom="+savedZoom)
+        onEditorRoute(source,frames,CameraFinderBookmark(actualRoute,savedZoom,savedEv,exposureEv,quick,filmicLc))
     }
     fun explicitEditOriginal(original: Uri,roll:List<CameraOriginalEntry>?=null) {
         cancelLatestEditor()
@@ -951,11 +966,14 @@ private fun SpCameraContent(
     // Missing catalog/zoom data is not a shutter gate. Never automatically
     // jump lenses after a usable Auto preview or after a new user action.
     LaunchedEffect(resumePending,hardwareLenses,selectedHardware,boundFinderSession,lens,cameraOpen,streaming,
-        adjustable,resumed,provider,useFront,basicPreview,drive.serial,resumeOpticRequested) {
+        adjustable,resumed,provider,useFront,basicPreview,drive.serial,resumeOpticRequested,zoom,
+        lens?.zoomConfirmed,lens?.adjusting,selectedPhysicalProof) {
         val wanted=resumePending?:return@LaunchedEffect
         val savedRoute=wanted.session?:return@LaunchedEffect
-        if(SpCameraIntake.state.value.serial!=resumeSerial||!adjustable||!resumed||basicPreview){
-            cancelFinderBookmark();return@LaunchedEffect
+        when(finderResumeAdmission(resumed,SpCameraIntake.state.value.serial==resumeSerial,adjustable,basicPreview)){
+            FinderResumeAdmission.WAIT -> return@LaunchedEffect
+            FinderResumeAdmission.ABANDON -> {cancelFinderBookmark();return@LaunchedEffect}
+            FinderResumeAdmission.READY -> Unit
         }
         if(provider==null)return@LaunchedEffect
         if(useFront!=savedRoute.front){cancelFinderBookmark();return@LaunchedEffect}
@@ -972,18 +990,22 @@ private fun SpCameraContent(
         }
         if(!ready||boundFinderSession==null)return@LaunchedEffect
         if(savedRoute.optic!=null&&boundFinderSession?.optic!=savedRoute.optic)return@LaunchedEffect
-        // One ready-view attempt. A pinned physical output additionally needs
-        // current metadata; if absent, don't apply another optic's controls.
-        cancelFinderBookmark()
+        // A ready texture can precede initial zoom/physical metadata. Wait
+        // only for the real controls, bounded by the resumed timeout above;
+        // the ordinary shutter remains independent of this optional wait.
         val confirmed=physicalLensProof(selectedHardware,opticalState)
-        val controls=wanted.controlsFor(boundFinderSession,confirmed==PhysicalLensProof.CONFIRMED)?:return@LaunchedEffect
+        if(confirmed==PhysicalLensProof.AWAITING)return@LaunchedEffect
+        val controls=wanted.controlsFor(boundFinderSession,confirmed==PhysicalLensProof.CONFIRMED)
+        if(controls==null){cancelFinderBookmark();return@LaunchedEffect}
         val actualLens=lens?:return@LaunchedEffect
         if(actualLens.adjusting||SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return@LaunchedEffect
         val z=zoom
+        val clamped=controls.zoom?.let{cameraRestoreZoom(it,z?.minZoomRatio,z?.maxZoomRatio,z?.zoomRatio)}
+        if(controls.zoom!=null&&(clamped==null||actualLens.confirmedRatio()==null))return@LaunchedEffect
+        cancelFinderBookmark()
         Diag.i("camera finder resume: matched ordinary session, requested zoom="+controls.zoom+
             ", sensor EV="+controls.sensorEv)
-        controls.zoom?.let{cameraRestoreZoom(it,z?.minZoomRatio,z?.maxZoomRatio,z?.zoomRatio)}
-            ?.takeIf{it!=z?.zoomRatio}?.let(actualLens::zoom)
+        clamped?.takeIf{it!=z?.zoomRatio}?.let(actualLens::zoom)
         val sensor=actualLens.exposure
         if(sensor!=null)controls.sensorEv?.let{actualLens.setExposure((it/sensor.step).roundToInt().coerceIn(sensor.first,sensor.last))}
     }
