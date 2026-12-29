@@ -193,3 +193,11 @@ the native same-frame adapter independently covers those boundaries.
 Accept this upgrade only on real repeated ordinary RAW/JPEG results and
 actual Camera2→CameraX return. No missing companion is inferred from
 length, another exposure, or an unverified staging pathname.
+
+The first upgrade qualification correctly stopped at the pre-existing
+strict `app/gradle.lockfile`, which still required 1.6.2. The lock update
+is limited to the seven existing CameraX/feature-combination components
+and new `camera-common` (an official compile-scope dependency of
+camera-core). Their exact official 1.7.0 POMs and existing transitive
+dependencies were checked. No unrelated lock is relaxed or regenerated;
+the actual Gradle strict-lock build must resolve the new graph.
