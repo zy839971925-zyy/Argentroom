@@ -63,6 +63,8 @@ data class UpdateInfo(
     val stableFallback: Boolean = false,
     /** Different valid-looking manifests for the same version disagree. */
     val metadataConflict: Boolean = false,
+    /** Reachable mirror reported no newer tag; fixed official source did not confirm it. */
+    val mirrorNegativeUnconfirmed: Boolean = false,
 )
 
 object AppUpdater {
@@ -168,7 +170,7 @@ object AppUpdater {
     ): UpdateInfo? {
         val mirror = checkMirrors(channel, fetch) ?: return fetch(UpdateMirrors.officialMetadata(channel))
         if (mirror.metadataConflict || mirror.isNewer) return mirror
-        val origin = confirmNegative?.invoke() ?: return mirror
+        val origin = confirmNegative?.invoke() ?: return mirror.copy(mirrorNegativeUnconfirmed = true)
         return if (origin.latestTag == mirror.latestTag) chooseMirroredRelease(listOf(origin, mirror)) else origin
     }
 

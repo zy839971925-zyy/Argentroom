@@ -55,6 +55,7 @@ class CurrentBuildUpdaterUiTest {
     }
     private inner class Backend:UpdateBackend{
         var downloads=0;var verifies=0;var installs=0
+        var simulatedMetadata:UpdateInfo?=null
         val done=CompletableDeferred<Unit>()
         val verification=CompletableDeferred<Unit>()
         var progress:((Long)->Unit)?=null
@@ -64,6 +65,7 @@ class CurrentBuildUpdaterUiTest {
         override suspend fun fetchLatest(currentVersion:String,channel:ReleaseChannel, manualCheck: () -> Boolean):UpdateInfo?{
             assertEquals(installed,currentVersion)
             assertEquals(ReleaseChannel.STABLE,channel)
+            simulatedMetadata?.let{return it}
             val json=JSONObject().put("tag_name",next)
                 .put("html_url",com.argentroom.app.settings.Links.RELEASES+"/tag/"+next)
                 .put("draft",false).put("prerelease",false).put("body",notes)
@@ -120,6 +122,28 @@ class CurrentBuildUpdaterUiTest {
     private fun onePanel(){
         compose.onAllNodes(isDialog()).assertCountEquals(1)
         compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
+    }
+    @Test fun staleOlderMirrorShowsOnlyAvailableSourceResultAndNoInstallAction() {
+        val (b,c)=start(false,settings=true)
+        val res=RuntimeEnvironment.getApplication().resources
+        compose.onNodeWithTag("ar_settings_direct_update").assertExists()
+        compose.runOnIdle {
+            b.simulatedMetadata=UpdateInfo("v2.0.0",installed,AppUpdater.releasePageUrl("v2.0.0"),false,
+                notes="较早版本的缓存日志",mirrorNegativeUnconfirmed=true)
+        }
+        control(R.string.screen_settings_check_updates).performScrollTo().performClick()
+        val noNew=res.getString(R.string.screen_settings_up_to_date,installed)
+        compose.onNodeWithText(noNew).assertIsDisplayed()
+        compose.onNodeWithTag("ar_settings_direct_update").assertDoesNotExist()
+        control(R.string.github_update_wait_for_newer).assertDoesNotExist()
+        control(R.string.screen_settings_update_view).performScrollTo().performClick()
+        compose.onNode(hasText(noNew) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        control(R.string.github_update_install).assertDoesNotExist()
+        control(R.string.update_now).assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(c.state.value.offer!!.canInstallInApp)
+            assertEquals(0,b.downloads+b.installs+b.verifies)
+        }
     }
     @Test fun settingsSelectInstallerThenDirectUpdateEndsInExplicitChooserButton() {
         allowSource=true

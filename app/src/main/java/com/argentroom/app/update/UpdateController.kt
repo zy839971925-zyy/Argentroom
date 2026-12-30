@@ -194,7 +194,7 @@ internal class UpdateController(
                 if (_state.value.offer == null) showOffer(info, notes = true)
                 else _state.update { it.copy(offer = it.offer?.copy(showNotes = true)) }
             }
-            UpdateAction.DownloadNow -> latest?.takeIf { it.isNewer }?.let { info ->
+            UpdateAction.DownloadNow -> latest?.takeIf { it.isNewer && _state.value.status != UpdateStatus.CHECKING }?.let { info ->
                 if (_state.value.offer != null && (transfer?.isActive==true || stage==UpdateStage.Installing)) return@let
                 // One deliberate user action opens the same update surface
                 // and begins the authenticated APK transfer. Notes are optional.
@@ -202,7 +202,8 @@ internal class UpdateController(
                 if (canDownload(info)) transfer(user = true)
             }
             UpdateAction.NoticeShown -> _state.update { it.copy(notice = null) }
-            UpdateAction.Install -> if (_state.value.offer != null && stage != UpdateStage.Installing) transfer(user = true)
+            UpdateAction.Install -> if (_state.value.offer != null && stage != UpdateStage.Installing &&
+                _state.value.status != UpdateStatus.CHECKING) transfer(user = true)
             UpdateAction.OpenInstallSettings -> if (_state.value.offer != null && stage == UpdateStage.NeedsPermission) {
                 if (backend.canRequestInstall()) setStage(UpdateStage.Ready)
                 else if (!backend.openInstallSettings()) setStage(UpdateStage.Failed(UpdateProblem.INSTALL_FAILED))
@@ -246,10 +247,26 @@ internal class UpdateController(
     private fun syncPrefs() {
         _state.update { it.copy(autoCheck = prefs.autoCheck, autoDownload = prefs.autoDownload) }
     }
-    private fun clearFiles() {
+    private fun clearFiles(after:Job?=null) {
         prefs.prepared = null
         val previous = cleanup
-        cleanup = scope.launch { previous?.join(); backend.clearDownloads() }
+        cleanup = scope.launch { previous?.join(); after?.join(); backend.clearDownloads() }
+    }
+
+    /** A negative answer is not permission to install an earlier candidate.
+     * If it is only a possibly stale mirror, keep the private bytes but
+     * remove their persistent resume receipt. A subsequent positive offer
+     * must supply the exact asset identity and verify the package again.
+     * No previous Ready/ExternalReady stage survives, even across restart. */
+    private fun revokeNegativeTransfer(clearCached:Boolean) {
+        val oldTransfer=transfer
+        epoch++; oldTransfer?.cancel(); transfer=null; automaticTransfer=false
+        prefs.prepared=null
+        if(clearCached) clearFiles(oldTransfer)
+        else {
+            val previous=cleanup
+            cleanup=scope.launch { previous?.join();oldTransfer?.join() }
+        }
     }
 
     private fun check(manual: Boolean) {
@@ -318,12 +335,12 @@ internal class UpdateController(
             if (info.metadataConflict) {
                 // Publish the failed authorization before suspending for disk
                 // cleanup. Even a tap during slow cache deletion is denied.
-                epoch++; transfer?.cancel(); transfer = null; automaticTransfer = false
+                // Publish no executable offer, then cancel old writers and clear bytes.
                 remember(info.copy(apk = null, cachedAssetOnly = false))
                 setStage(UpdateStage.Failed(UpdateProblem.METADATA_CONFLICT))
                 if (showManual || _state.value.offer != null) showOffer(requireNotNull(latest), notes = true)
                 else if(info.latestTag != prefs.skippedTag) _state.update { it.copy(notice = info.latestTag) }
-                clearFiles()
+                revokeNegativeTransfer(clearCached=true)
                 cleanup?.join()
                 return@launch
             }
@@ -339,10 +356,14 @@ internal class UpdateController(
             }
             if (ticket != checkEpoch) return@launch
             if (!info.isNewer) {
+                // Revoke the old executable offer, even if a user previously
+                // prepared its signed APK. An unconfirmed older mirror must
+                // neither throw away reusable bytes nor authorize their use.
                 setStage(UpdateStage.Offer)
-                if (prefs.prepared != null) clearFiles()
                 remember(info)
                 _state.update { it.copy(status = statusFor(info), offer = it.offer?.takeIf { old -> old.showNotes && old.info.latestTag == info.latestTag }?.copy(info = info), notice = null) }
+                if (prefs.savedNotes?.let { AppUpdater.isNewer(current,it.tag) }==true) prefs.savedNotes=null
+                revokeNegativeTransfer(clearCached=!info.mirrorNegativeUnconfirmed)
                 return@launch
             }
             if (latest?.latestTag != info.latestTag || latest?.apk != info.apk) {
@@ -365,6 +386,9 @@ internal class UpdateController(
     }
     private fun statusFor(info: UpdateInfo): UpdateStatus = when {
         info.isNewer -> UpdateStatus.AVAILABLE
+        // UP_TO_DATE's localized text deliberately says "available sources".
+        // Do not assert this channel is behind the installed build on one stale mirror.
+        info.mirrorNegativeUnconfirmed -> UpdateStatus.UP_TO_DATE
         AppUpdater.isNewer(info.latestTag, info.currentVersion) -> UpdateStatus.WAITING_FOR_STABLE
         else -> UpdateStatus.UP_TO_DATE
     }
@@ -385,7 +409,7 @@ internal class UpdateController(
             offer = it.offer?.copy(info=info,stage=stage,canInstallInApp=canDownload(info))) }
     }
     private fun maybePrepare(force: Boolean = false) {
-        if (!prefs.autoCheck || !prefs.autoDownload || latest?.isNewer != true || latest?.latestTag == prefs.skippedTag ||
+        if (_state.value.status == UpdateStatus.CHECKING || !prefs.autoCheck || !prefs.autoDownload || latest?.isNewer != true || latest?.latestTag == prefs.skippedTag ||
             stage != UpdateStage.Offer || _state.value.offer != null) return
         val now = clock()
         if (!force && !UpdateCheckPolicy.due(now, lastPrepareAttempt, UpdateCheckPolicy.RETRY_MS)) return

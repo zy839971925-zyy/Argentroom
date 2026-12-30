@@ -43,7 +43,7 @@ class AppUpdaterTest {
     @Test fun canonicalApiIsOnlyUsedWhenNeitherMirrorCanAnswer() = kotlinx.coroutines.runBlocking {
         val cached = UpdateInfo("v2.0.3","2.0.3",AppUpdater.releasePageUrl("v2.0.3"),false)
         val called = mutableListOf<String>()
-        assertEquals(cached,AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
+        assertEquals(cached.copy(mirrorNegativeUnconfirmed=true),AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
             called.add(it.host)
             if(it.host=="gh-proxy.org") cached else null
         })
@@ -51,7 +51,9 @@ class AppUpdaterTest {
         // A manual check distinguishes two reachable-but-stale mirrors from no update.
         val fresh = cached.copy(latestTag = "v2.0.4", isNewer = true)
         assertEquals(fresh, AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE, { fresh }) { cached })
-        assertEquals(cached, AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE, { null }) { cached })
+        assertEquals(cached.copy(mirrorNegativeUnconfirmed=true),
+            AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE, { null }) { cached })
+        assertEquals(cached,AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE,{ cached }){cached})
         called.clear()
         assertEquals(cached,AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
             called.add(it.host)

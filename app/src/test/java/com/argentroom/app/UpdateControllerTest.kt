@@ -237,6 +237,48 @@ class UpdateControllerTest {
         assertTrue(c.state.value.offer!!.canInstallInApp)
     }
 
+    private fun unconfirmedOlderMirror()=info.copy(latestTag="v1.3.9",isNewer=false,
+        releaseUrl=AppUpdater.releasePageUrl("v1.3.9"),apk=null,mirrorNegativeUnconfirmed=true)
+
+    @Test fun unconfirmedMirrorNegativeQuarantinesOldReceiptAndFreshMetadataReverifiesSameCache() {
+        val b=Fake();val c=create(b)
+        c.onAction(UpdateAction.SetAutoCheck(true));c.onAction(UpdateAction.SetAutoDownload(true))
+        assertTrue(c.state.value.ready);assertNotNull(prefs.prepared)
+        b.latest=unconfirmedOlderMirror()
+        c.onAction(UpdateAction.CheckNow)
+        val ui=c.state.value
+        assertEquals(UpdateStatus.UP_TO_DATE,ui.status) // text promises only available sources
+        assertFalse(ui.ready);assertFalse(ui.canDownload);assertNull(prefs.prepared)
+        assertTrue(b.hasCache);assertEquals(0,b.clears)
+        c.onAction(UpdateAction.ShowOffer);c.onAction(UpdateAction.Install);c.onAction(UpdateAction.DownloadNow)
+        assertEquals(0,b.installs);assertEquals(1,b.verifies)
+        // A cold launch with no official source must not restore an executable receipt.
+        b.online=false;val restarted=create(b);restarted.onAction(UpdateAction.AutoCheck)
+        restarted.onAction(UpdateAction.ShowOffer);restarted.onAction(UpdateAction.Install)
+        assertFalse(restarted.state.value.ready);assertEquals(0,b.installs)
+        // A later valid positive manifest can re-admit the exact cached asset,
+        // after the existing digest and signer verification, without downloading again.
+        b.online=true;b.latest=info;restarted.onAction(UpdateAction.CheckNow)
+        assertTrue(restarted.state.value.offer!!.canInstallInApp)
+        restarted.onAction(UpdateAction.DownloadNow)
+        assertEquals(1,b.downloads);assertEquals(2,b.verifies);assertEquals(1,b.installs)
+    }
+    @Test fun automaticStaleMirrorQuarantinesThenAuthoritativeWithdrawalClearsTheBytes() {
+        val b=Fake();val c=create(b)
+        c.onAction(UpdateAction.SetAutoCheck(true));c.onAction(UpdateAction.SetAutoDownload(true))
+        assertTrue(c.state.value.ready)
+        b.latest=unconfirmedOlderMirror()
+        val restarted=create(b);restarted.onAction(UpdateAction.AutoCheck)
+        assertFalse(restarted.state.value.ready);assertNull(prefs.prepared);assertTrue(b.hasCache)
+        b.latest=info.copy(latestTag="v1.3.10",isNewer=false,
+            releaseUrl=AppUpdater.releasePageUrl("v1.3.10"),apk=null)
+        restarted.onAction(UpdateAction.CheckNow)
+        assertFalse(b.hasCache);assertNull(prefs.prepared);assertEquals(1,b.clears)
+        b.latest=unconfirmedOlderMirror()
+        restarted.onAction(UpdateAction.CheckNow);restarted.onAction(UpdateAction.ShowOffer);restarted.onAction(UpdateAction.Install)
+        assertEquals(0,b.installs);assertFalse(restarted.state.value.ready)
+    }
+
     @Test fun partialWebResponseKeepsSameTagCachedNotesAndPreparedVerifiedFile() {
         val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.SetAutoDownload(true))
         assertTrue(c.state.value.ready)
