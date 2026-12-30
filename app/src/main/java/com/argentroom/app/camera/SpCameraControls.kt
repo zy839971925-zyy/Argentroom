@@ -736,13 +736,14 @@ internal fun FilmStrip(
         id -> com.argentroom.app.silverphase.SpMaterialMemory.toggleStoredFavorite(ctx,id); Unit
     }}
     var group by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(R.string.sp_filter_all) }
-    val onlyStars = group==R.string.sp_filter_favorites
+    var onlyStars by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val shownGroup = if (onlyStars) R.string.sp_filter_favorites else group
     var findRoll by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (findRoll && enabled) {
         CameraRollSearchPanel(films,if(filmicLc)LcPreset.CARD else selectedId,
             offerLook=onLook!=null && films.any{it.id==LcPreset.BASE && it.isPositive},
             favorites=starred, onlyStars=onlyStars, onFilter={
-                group=if(onlyStars) R.string.sp_filter_all else R.string.sp_filter_favorites
+                onlyStars = !onlyStars
             }, onStar=toggleStar, onDismiss={findRoll=false},onPick=onPick,onLook=onLook)
         return
     }
@@ -759,8 +760,8 @@ internal fun FilmStrip(
     val gutter = with(LocalDensity.current) { 8.dp.roundToPx() }
     // A tap near an edge reveals only the missing part of the tab. Never
     // move the bank during a roll change, fling or finder gesture.
-    LaunchedEffect(group, rail.maxValue, widths.toMap(), viewport) {
-        if (group !in tabs || viewport <= 0 || widths.size != tabs.size || rail.maxValue !in 1 until Int.MAX_VALUE) {
+    LaunchedEffect(group, onlyStars, rail.maxValue, widths.toMap(), viewport) {
+        if (onlyStars || group !in tabs || viewport <= 0 || widths.size != tabs.size || rail.maxValue !in 1 until Int.MAX_VALUE) {
             return@LaunchedEffect
         }
         val start = tabs.takeWhile { it != group }.sumOf { widths.getValue(it) }
@@ -778,7 +779,7 @@ internal fun FilmStrip(
                 .padding(horizontal = 8.dp),
           ) {
             for (id in tabs) {
-                val active = id == group
+                val active = id == shownGroup
                 val length = animateFloatAsState(
                     if (active) 1f else 0f,
                     if (reduce) SpMotion.snap() else SpMotion.easeOut(175),
@@ -791,6 +792,7 @@ internal fun FilmStrip(
                         .spPressable(enabled = enabled, role = Role.Tab) {
                             if (!active) {
                                 group = id
+                                onlyStars = false
                                 studioTouch.select()
                             }
                         }
@@ -813,7 +815,7 @@ internal fun FilmStrip(
             }
           }
           FavoriteRollFilter(onlyStars, enabled) {
-              group=if(onlyStars) R.string.sp_filter_all else R.string.sp_filter_favorites
+              onlyStars = !onlyStars
               studioTouch.select()
           }
           SpChromeButton(stringResource(R.string.camera_roll_search_title), SpGlyph.SEARCH,
@@ -821,13 +823,13 @@ internal fun FilmStrip(
               studioTouch.select(); findRoll = true
           }
         }
-        val bank = groups[group] ?: CameraRollBank(if(onlyStars) emptyList() else films)
+        val bank = groups[shownGroup] ?: CameraRollBank(if(onlyStars) emptyList() else films)
         if(onlyStars && bank.films.isEmpty() && bank.look<0) Text(
             stringResource(R.string.studio_no_favorites),style=SpDesign.help,color=SpStyle.secondaryText,
             modifier=Modifier.padding(horizontal=16.dp,vertical=12.dp),
         ) else FilmBank(
             bank.films, if (filmicLc) LcPreset.CARD else selectedId,
-            enabled, bank.look, onLook, onPick, starred, toggleStar, group,
+            enabled, bank.look, onLook, onPick, starred, toggleStar, shownGroup,
         )
     }
 }
@@ -848,6 +850,9 @@ internal fun FilmBank(
     favorites:List<String> = emptyList(), onStar:((String)->Unit)?=null, bankKey:Any?=null,
 ) {
     val state = rememberLazyListState()
+    // Make the stock identity legible (Velvia 100 vs 100F etc.). Let the
+    // title wrap and give larger type more width instead of truncating the model.
+    val cardWidth=104.dp * LocalDensity.current.fontScale.coerceIn(1f,1.64f)
     var noteId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     noteId?.let { id -> films.firstOrNull { it.id == id }?.let { StockNoteDialog(it) { noteId = null } } }
     val rows = remember(films, lcIndex) {
@@ -877,7 +882,7 @@ internal fun FilmBank(
             Row(Modifier.spBrowserSelectionAnimated(selected), verticalAlignment = Alignment.CenterVertically) {
               Column(
                 Modifier
-                    .width(104.dp)
+                    .width(cardWidth)
                     .heightIn(min = SpDesign.cardHeight)
                     .then(androidx.compose.ui.Modifier.testTag("camera.roll.${stock?.id ?: LcPreset.CARD}"))
                     .spPressable(enabled = enabled, role = Role.RadioButton) {
@@ -898,8 +903,7 @@ internal fun FilmBank(
                     reqWidth = 96.dp,
                 )
                 Text(
-                    title, style = CameraCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
+                    title, style = CameraCardTitle,
                     modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
                 )
                 Text(

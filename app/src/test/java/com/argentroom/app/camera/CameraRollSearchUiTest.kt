@@ -79,6 +79,11 @@ class CameraRollSearchUiTest {
         val star=compose.onNodeWithTag("camera.roll.star.fujifilm_velvia_100")
         star.assertIsDisplayed().performClick().assertIsOn()
         compose.onNodeWithTag("camera.roll.filter.favorites").performClick().assertIsOn()
+        val fullTitle=checkNotNull(films.find { it.id=="fujifilm_velvia_100" }).name
+        val typeset=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(fullTitle,useUnmergedTree=true).performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(typeset) }
+        assertTrue("The film model suffix must remain visible",typeset.single().let { !it.hasVisualOverflow && !it.isLineEllipsized(it.lineCount-1) })
         proof("camera-roll-search-favorite")
         // Return to search-all before continuing the original select/cancel journey.
         compose.onNodeWithTag("camera.roll.filter.favorites").performClick().assertIsOff()

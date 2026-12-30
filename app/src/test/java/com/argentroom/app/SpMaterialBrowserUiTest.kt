@@ -250,9 +250,12 @@ class SpMaterialBrowserUiTest {
             else SpMaterialList(host,false,memory,true)
         }
         val only=compose.onNodeWithTag("camera.roll.filter.favorites")
+        val positive=label(R.string.sp_filter_positive)
+        positive.performScrollTo().performClick().assertIsSelected()
         only.assertIsDisplayed().performClick().assertIsOn()
         label(R.string.studio_no_favorites).assertIsDisplayed()
         only.performClick()
+        positive.assertIsSelected() // Leaving Favorites returns to the user's category.
         compose.onNodeWithContentDescription(app.getString(R.string.camera_roll_search_title)).performClick()
         compose.onNodeWithTag("camera.roll.query").performTextInput("800t")
         val star=compose.onNodeWithTag("camera.roll.star.$id")
