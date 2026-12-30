@@ -24,7 +24,17 @@ val keystoreProps = Properties().apply {
 val hasReleaseKeystore = keystorePropsFile.exists() &&
     keystoreProps.getProperty("storeFile") != null
 
+val prismRepo = providers.gradleProperty("spk.prismAar").orNull
 android {
+    if (providers.gradleProperty("spk.prismProbe").isPresent) {
+        require(prismRepo != null) { "The emulator probe requires the lab AAR" }
+        sourceSets.getByName("debug").java.srcDir(rootProject.file("lab/prism_fieldguide/probe/java"))
+        sourceSets.getByName("debug").manifest.srcFile(rootProject.file("lab/prism_fieldguide/probe/AndroidManifest.xml"))
+    }
+    if (prismRepo != null) {
+        sourceSets.getByName("main").java.srcDir("src/prismFieldGuide/java")
+        // Merged as a low-priority local library manifest by the dedicated lab project.
+    }
     // Versioned, offline release notes, sourced from the same files used for publication.
     sourceSets.getByName("main").assets.srcDir(rootProject.file("docs/releases"))
     namespace = "com.argentroom.app"
@@ -167,6 +177,10 @@ android {
             engineVersion = libs.versions.screenshotEngine.get()
             targetVariants.add("debug")
             dependencies {
+    if (prismRepo != null) {
+        implementation(project(":prism-lab-host"))
+        implementation(providers.gradleProperty("spk.prismCoordinate").get())
+    }
                 implementation(libs.androidx.ui.tooling)
                 implementation(libs.screenshot.validation.api)
             }

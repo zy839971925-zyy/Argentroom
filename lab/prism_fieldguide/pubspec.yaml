@@ -1,0 +1,24 @@
+name: argentroom_fieldguide
+description: "Optional, offline native-hosted film workflow field guide."
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: '>=3.47.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  prism_ui:
+    git:
+      url: https://github.com/chen08209/prism_ui.git
+      ref: 9e728349ffc6c33b910be5fe602f8060d8cdc590
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  module:
+    androidX: true
+    androidPackage: app.argentroom.argentroom_fieldguide
+    iosBundleIdentifier: app.argentroom.fieldguide

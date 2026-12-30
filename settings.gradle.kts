@@ -16,6 +16,13 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        providers.gradleProperty("spk.prismAar").orNull?.let { aar ->
+            maven { url = uri(aar) }
+            maven {
+                url = uri("https://storage.googleapis.com/download.flutter.io")
+                content { includeGroup("io.flutter") }
+            }
+        }
     }
 }
 
@@ -27,3 +34,8 @@ include(":lib:tiffwriter")
 include(":lib:pngwriter")
 // Baseline/Startup Profile generator and Macrobenchmarks for :app (#459). Test-only module.
 include(":baselineprofile")
+
+if (providers.gradleProperty("spk.prismAar").isPresent) {
+    include(":prism-lab-host")
+    project(":prism-lab-host").projectDir = file("lab/prism_fieldguide/host")
+}

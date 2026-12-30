@@ -1,0 +1,120 @@
+name: Opt-in Prism field guide · no release
+on:
+  push:
+    branches: [experiment/prism-field-guide-android]
+permissions:
+  contents: read
+concurrency:
+  group: optional-field-guide-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  field-guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: {distribution: temurin, java-version: '17'}
+      - name: Verify official stable Flutter SDK
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.4-stable.tar.xz -o "$RUNNER_TEMP/flutter-sdk.xz"
+          echo "42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468  $RUNNER_TEMP/flutter-sdk.xz" | sha256sum -c -
+          tar xJf "$RUNNER_TEMP/flutter-sdk.xz" -C "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/flutter-sdk.xz"
+          git config --global --add safe.directory "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Generate wrappers, test actual Prism control and build AOT guest
+        run: |
+          set -euo pipefail
+          flutter config --no-analytics
+          lab="$RUNNER_TEMP/argentroom_fieldguide"
+          flutter create --no-pub --template=module --org app.argentroom --project-name argentroom_fieldguide "$lab"
+          cp lab/prism_fieldguide/pubspec.yaml "$lab/"
+          cp lab/prism_fieldguide/lib/main.dart "$lab/lib/"
+          rm -rf "$lab/test"; cp -r lab/prism_fieldguide/test "$lab/test"
+          cd "$lab"; flutter pub get
+          grep -F '9e728349ffc6c33b910be5fe602f8060d8cdc590' pubspec.lock
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+          flutter test test/field_guide_test.dart
+          flutter build aar --no-debug --no-profile --target-platform android-arm64,android-x64
+          tar czf "$RUNNER_TEMP/fieldguide-maven.tgz" -C build/host/outputs/repo .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: fieldguide-private-test-aar
+          path: ${{ runner.temp }}/fieldguide-maven.tgz
+          retention-days: 3
+  actual-host:
+    needs: field-guide
+    strategy:
+      fail-fast: false
+      matrix: {target: [arm64-size, x86-interaction]}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: {distribution: temurin, java-version: '21'}
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with: {packages: platform-tools}
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: fieldguide-private-test-aar, path: /tmp/fieldguide-transport}
+      - name: Resolve only the AAR produced in this run
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aar" evidence
+          tar xzf /tmp/fieldguide-transport/fieldguide-maven.tgz -C "$RUNNER_TEMP/aar"
+          python3 - "$RUNNER_TEMP/aar" >> "$GITHUB_ENV" <<'PY'
+          import pathlib,sys,xml.etree.ElementTree as E
+          p,=pathlib.Path(sys.argv[1]).glob('**/flutter_release-*.pom')
+          xml=E.parse(p); coord=':'.join(xml.findtext('{*}'+k) for k in ['groupId','artifactId','version'])
+          assert coord.endswith(':flutter_release:1.0'), coord
+          print('PRISM_COORD='+coord)
+          PY
+          sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - name: Compare same-source ARM64 optimized APKs (test signature only)
+        if: matrix.target == 'arm64-size'
+        run: |
+          set -euo pipefail
+          ./gradlew -Pspk.abis=arm64-v8a :app:assembleOptimized
+          apk=app/build/outputs/apk/optimized/app-optimized.apk
+          cp "$apk" "$RUNNER_TEMP/baseline.apk"
+          # Resolve the new, pinned Flutter engine coordinates only in this disposable checkout.
+          # Normal and release builds keep strict dependency locking.
+          ./gradlew -Pspk.abis=arm64-v8a "-Pspk.prismAar=$RUNNER_TEMP/aar" "-Pspk.prismCoordinate=$PRISM_COORD" --write-locks :app:assembleOptimized
+          python3 - "$RUNNER_TEMP/baseline.apk" "$apk" <<'PY' | tee evidence/arm64-size.json
+          import json,os,sys,zipfile
+          def data(p):
+              with zipfile.ZipFile(p) as z:
+                  libs=[n for n in z.namelist() if n.startswith('lib/')]
+                  assert all(n.startswith('lib/arm64-v8a/') for n in libs),libs
+                  return {'apk_bytes':os.path.getsize(p),'engine_lib_bytes':sum(z.getinfo(n).file_size for n in libs if n.endswith('/libflutter.so')),'dart_aot_bytes':sum(z.getinfo(n).file_size for n in libs if n.endswith('/libapp.so')),'flutter_asset_bytes':sum(z.getinfo(n).file_size for n in z.namelist() if n.startswith('assets/flutter_assets/'))}
+          a,b=map(data,sys.argv[1:]);assert a['engine_lib_bytes']==0 and b['engine_lib_bytes']>0
+          print(json.dumps(dict(native=a,hybrid=b,delta_bytes=b['apk_bytes']-a['apk_bytes']),indent=2))
+          PY
+      - name: Exercise actual native About → Flutter → Back in Android x86 emulator
+        if: matrix.target == 'x86-interaction'
+        run: |
+          set -euo pipefail
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
+          test -c /dev/kvm; sudo chmod a+rw /dev/kvm
+          echo no | avdmanager create avd --force --name guide --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
+          ./gradlew --write-locks -Pspk.abis=x86_64 "-Pspk.prismAar=$RUNNER_TEMP/aar" "-Pspk.prismCoordinate=$PRISM_COORD" -Pspk.prismProbe=true :app:assembleDebug
+          "$ANDROID_HOME/emulator/emulator" -avd guide -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -cores 3 -memory 3072 >"$RUNNER_TEMP/guide-emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 190 adb wait-for-device
+          for n in $(seq 1 120); do test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 && break; sleep 2; done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell wm dismiss-keyguard; adb shell input keyevent 82
+          adb install -t app/build/outputs/apk/debug/app-debug.apk
+          PROOF="$PWD/evidence" python3 lab/prism_fieldguide/probe/run.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: field-guide-evidence-${{ matrix.target }}
+          path: evidence/
+          retention-days: 5
+          if-no-files-found: warn

@@ -195,6 +195,20 @@ private fun AboutContent(onOpenHowTo: () -> Unit) {
         }
     }
 
+    val reduced = com.argentroom.app.silverphase.LocalSpReduceMotion.current
+    // No Flutter references on normal startup. The entry exists only when the
+    // explicit AAR build installed its private Activity in this Android app.
+    val guide = remember(ctx) {
+        android.content.Intent().setClassName(ctx, "com.argentroom.app.lab.FieldGuideActivity")
+            .takeIf { it.resolveActivityInfo(ctx.packageManager,0) != null }
+    }
+    if (guide != null) {
+        OutlinedButton(onClick = { ctx.startActivity(android.content.Intent(guide).putExtra("reduce",reduced)) },
+            modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.prism_camera_fieldguide))
+        }
+    }
+
     AboutSection(stringResource(R.string.screen_about_thanks_heading)) {
         Text(
             stringResource(R.string.screen_about_thanks_body),
