@@ -25,11 +25,46 @@ jobs:
           packages: platform-tools
       - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Restore checksum-pinned Android15 Robolectric runtime
+        id: robolectric-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify the test runtime and prefetch only when absent
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          base=android-all-instrumented-$version
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          module="org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dir"; cd "$dir"
+          # SHA-512 values from the official Maven Central artifacts. Re-check
+          # even on cache hit; retry transient HTTP responses with finite backoff.
+          for spec in             jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c             pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659
+          do
+            ext=${spec%%:*}; hash=${spec#*:}; file="$base.$ext"
+            if [[ ! -f "$file" ]]; then
+              for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2
+              do
+                rm -f "$file.pending"
+                if curl --fail --location --silent --show-error --connect-timeout 20 --retry 1 --retry-delay 5 --retry-max-time 45 --max-time 240 --output "$file.pending" "$root/$module/$file" &&
+                  printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -
+                then
+                  mv "$file.pending" "$file"; break
+                fi
+              done
+              [[ -f "$file" ]]
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+
       - name: Compile solely for the actual disposable virtual camera
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest -Pspk.abis=x86_64 --tests '*NativeOpticPolicyTest' --tests '*CameraRecoveryRegressionTest' --stacktrace
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest -Pspk.abis=x86_64 --tests '*NativeOpticPolicyTest' --tests '*CameraRecoveryRegressionTest' --tests '*CameraCapabilityReportTest' --stacktrace
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/
           (cd apk && sha256sum app-debug.apk > SHA256SUMS)
