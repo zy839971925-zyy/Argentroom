@@ -11,8 +11,8 @@
     <string name="camera_lens_refused">This lens cannot be bound; returned to system camera.</string>
     <string name="camera_linear_crop">linear crop</string>
     <string name="camera_output_pixels">Developed image size</string>
-    <string name="camera_output_pixels_note">Ceiling for the saved print. Actual capture and crop may contain fewer pixels; no enlargement.</string>
-    <string name="camera_output_highest">Highest available</string>
+    <string name="camera_output_pixels_note">Limits the final developed image, not the sensor RAW readout. A smaller capture or crop keeps its true resolution without enlargement. High-resolution sensor readout, where available, is a separate choice in Labs.</string>
+    <string name="camera_output_highest">No output cap</string>
     <string name="camera_independent_sensor_mode">The device advertises a separate %1$d MP RAW sensor mode; it is not the current CameraX stream.</string>
     <string name="camera_lens_raw_advertised">RAW advertised · capture must verify</string>
     <string name="camera_lens_no_raw">No public ordinary RAW · JPEG can be tried</string>

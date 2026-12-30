@@ -68,7 +68,7 @@ jobs:
             --tests '*SpCameraBenchUiTest' --tests '*CameraFinderCatalogMemoUiTest' --tests '*CameraChromeBoundaryUiTest' \
             --tests '*NormalRawPolicyTest' --tests '*FreshAutoBudgetTest' --tests '*NightBurstJournalTest' \
             --tests '*NativeExposurePolicyTest' --tests '*CameraOutput*Test' --tests '*CameraShotSettings*Test' \
-            --tests '*Update*Test' --tests '*ReleaseNotes*Test' --tests '*Frame*Test' --tests '*SpCameraSessionPolicyTest' --tests '*CameraSourceChoiceUiTest' --tests '*TransferMeterTest'
+            --tests '*Update*Test' --tests '*ReleaseNotes*Test' --tests '*Frame*Test' --tests '*SpCameraSessionPolicyTest' --tests '*CameraSourceChoiceUiTest' --tests '*TransferMeterTest' --tests '*SettingsScreenUiTest' --tests '*SessionExportCardTest'
       - name: Count local test outcomes
         if: always()
         run: |

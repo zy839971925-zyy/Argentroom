@@ -495,4 +495,5 @@
     <string name="studio_reduce_transparency">Reduce transparency</string>
     <string name="studio_reduce_transparency_note">Use solid navigation surfaces instead of frosted effects.</string>
     <string name="screen_about_doc_xxhash">xxHash BSD-2-Clause license</string>
+    <string name="settings_launch_access">Launch &amp; access</string>
 </resources>

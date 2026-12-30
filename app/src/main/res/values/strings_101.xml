@@ -14,4 +14,8 @@
     <string name="settings_gpu_unavailable">Device info unavailable. Open diagnostics.</string>
     <string name="about_oss_heading">Open-source components</string>
     <string name="about_oss_note">Every library and data set built into this app, with its version, licence and source. The full licence texts are under Open-source notices.</string>
+    <string name="diag_maintenance_heading">Diagnostic maintenance</string>
+    <string name="diag_clear_confirm_title">Clear diagnostic records?</string>
+    <string name="diag_clear_confirm_events">This removes the event log and app exit history. Share a report first if you need these records.</string>
+    <string name="diag_clear_confirm_crash">This permanently removes the last crash record. Copy or share it first if needed.</string>
 </resources>

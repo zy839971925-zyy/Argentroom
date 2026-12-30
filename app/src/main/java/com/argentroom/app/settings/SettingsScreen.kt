@@ -286,6 +286,15 @@ internal fun SettingsScreen(
                         onClick = { ctx.startActivity(appLanguageSettingsIntent(ctx)) },
                     )
                 }
+            },
+        )
+
+        // Launch behavior and camera/photo permissions are functional
+        // settings, not display preferences. Reuse their existing routes.
+        SettingsGroup(
+            stringResource(R.string.settings_launch_access),
+            order = 2,
+            rows = groupRows {
                 if (cameraAvailable) add {
                     ChoiceRow(
                         title = stringResource(R.string.screen_settings_start_screen),
@@ -310,7 +319,7 @@ internal fun SettingsScreen(
         // Keep the darkroom preference intact while motion is reduced.
         SettingsGroup(
             stringResource(R.string.studio_feedback),
-            order = 2,
+            order = 3,
             rows = groupRows {
                 add {
                     SettingToggleRow(
@@ -358,7 +367,7 @@ internal fun SettingsScreen(
         // --- Export (what people change most, so it comes before the render internals) ---
         SettingsGroup(
             stringResource(R.string.screen_settings_export),
-            order = 3,
+            order = 4,
             rows = groupRows {
                 add {
                     ChoiceRow(
@@ -455,7 +464,7 @@ internal fun SettingsScreen(
         // --- Render defaults ---
         SettingsGroup(
             stringResource(R.string.screen_settings_render_defaults),
-            order = 4,
+            order = 5,
             rows = groupRows {
                 add {
                     ChoiceRow(
@@ -566,7 +575,7 @@ internal fun SettingsScreen(
         }
         SettingsGroup(
             stringResource(R.string.settings_gpu_heading),
-            order = 5,
+            order = 6,
             rows = groupRows {
                 add {
                     NavRow(
@@ -582,7 +591,7 @@ internal fun SettingsScreen(
         // --- Diagnostics (1.0.1: error logs, exit history, export) ---
         SettingsGroup(
             stringResource(R.string.screen_settings_diagnostics_logs),
-            order = 6,
+            order = 7,
             rows = groupRows {
                 add {
                     NavRow(
@@ -600,7 +609,7 @@ internal fun SettingsScreen(
         // --- Help & feedback, with About folded in ---
         SettingsGroup(
             stringResource(R.string.screen_settings_help_heading),
-            order = 7,
+            order = 8,
             rows = fixedRows(
                 {
                     NavRow(

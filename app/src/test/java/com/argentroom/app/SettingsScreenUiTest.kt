@@ -152,6 +152,7 @@ class SettingsScreenUiTest {
         compose.onNodeWithText(str(R.string.screen_settings_theme)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(str(R.string.studio_glass)).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.studio_reduce_transparency)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.settings_launch_access)).performScrollTo().assertIsDisplayed()
         click(R.string.studio_access)
         assertEquals(1, calls.access)
         assertTrue(calls.settings.isEmpty())

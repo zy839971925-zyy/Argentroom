@@ -265,4 +265,5 @@
     <string name="library_start_pick_file">打开文件（含 RAW）</string>
     <string name="library_continue_editing">继续编辑</string>
     <string name="gallery_access_body">允许Argentroom读取你的照片，以便在图库中浏览。照片始终保存在你的手机上。</string>
+    <string name="settings_launch_access">启动与权限</string>
 </resources>

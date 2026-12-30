@@ -13,13 +13,14 @@ import com.argentroom.app.export.ExportEncodedProbe
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -88,6 +89,17 @@ fun DiagnosticsScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        // --- share full report ---
+        Button(
+            onClick = {
+                scope.launch {
+                    val report = withContext(dispatchers.io) { Diagnostics.buildReport(ctx) }
+                    Diagnostics.shareAsFile(ctx, report)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.screen_diag_share_report)) }
+
         SessionExportCard()
 
         val edgeProbeRequest by ExportEncodedProbe.pendingRequest.collectAsState()
@@ -154,17 +166,6 @@ fun DiagnosticsScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SpReveal(events?.takeIf { it.isNotBlank() }) { MonoBlock(it) }
-        OutlinedButton(
-            onClick = {
-                scope.launch {
-                    withContext(dispatchers.io) { DiagLog.clear(ctx); ExitHistory.clear(ctx) }
-                    events = withContext(dispatchers.io) { DiagLog.read(ctx, 16 * 1024) }
-                    exits = ""
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.diag_clear_logs)) }
-
         // --- last crash ---
         SectionHeading(stringResource(R.string.screen_diag_last_crash))
         val crashText = crash
@@ -175,24 +176,12 @@ fun DiagnosticsScreen() {
             )
         } else {
             MonoBlock(crashText)
-            // Short visible labels ("Copy"/"Clear") get a fuller spoken description of what they act on.
+            // The short copy label gets a precise spoken description.
             val copyDesc = stringResource(R.string.screen_diag_copy_crash_desc)
-            val clearDesc = stringResource(R.string.screen_diag_clear_crash_desc)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { clipboard.setText(AnnotatedString(crashText)) },
-                    modifier = Modifier.semantics { contentDescription = copyDesc },
-                ) { Text(stringResource(R.string.screen_diag_copy)) }
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            withContext(dispatchers.io) { Diagnostics.clearLastCrash(ctx) }
-                            crash = null
-                        }
-                    },
-                    modifier = Modifier.semantics { contentDescription = clearDesc },
-                ) { Text(stringResource(R.string.screen_diag_clear)) }
-            }
+            OutlinedButton(
+                onClick = { clipboard.setText(AnnotatedString(crashText)) },
+                modifier = Modifier.semantics { contentDescription = copyDesc },
+            ) { Text(stringResource(R.string.screen_diag_copy)) }
         }
 
         // --- bounded native cache state ---
@@ -220,7 +209,7 @@ fun DiagnosticsScreen() {
 
         // --- logcat snapshot ---
         SectionHeading(stringResource(R.string.screen_diag_logcat_heading))
-        // Outlined: "Share report" below is the screen's one filled (primary) action.
+        // Outlined: "Share report" above is the screen's one filled (primary) action.
         OutlinedButton(onClick = {
             scope.launch { val l = withContext(dispatchers.io) { Diagnostics.captureLogcat() }; log = l }
         }, modifier = Modifier.fillMaxWidth()) {
@@ -231,16 +220,57 @@ fun DiagnosticsScreen() {
         }
         SpReveal(log) { MonoBlock(it) }
 
-        // --- share full report ---
-        Button(
-            onClick = {
+        DiagnosticMaintenanceActions(
+            hasCrash = crash != null,
+            onClearEvents = {
                 scope.launch {
-                    val report = withContext(dispatchers.io) { Diagnostics.buildReport(ctx) }
-                    Diagnostics.shareAsFile(ctx, report)
+                    withContext(dispatchers.io) { DiagLog.clear(ctx); ExitHistory.clear(ctx) }
+                    events = withContext(dispatchers.io) { DiagLog.read(ctx, 16 * 1024) }
+                    exits = ""
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.screen_diag_share_report)) }
+            onClearCrash = {
+                scope.launch {
+                    withContext(dispatchers.io) { Diagnostics.clearLastCrash(ctx) }
+                    crash = null
+                }
+            },
+        )
+    }
+}
+
+private enum class DiagnosticClearTarget { EVENTS, CRASH }
+
+/** Keep destructive maintenance separate from the primary share action.
+ * Confirmation is local UI state; dismissal does not clear anything. */
+@Composable
+internal fun DiagnosticMaintenanceActions(
+    hasCrash: Boolean, onClearEvents: () -> Unit, onClearCrash: () -> Unit,
+) {
+    var target by remember { mutableStateOf<DiagnosticClearTarget?>(null) }
+    SectionHeading(stringResource(R.string.diag_maintenance_heading))
+    OutlinedButton(onClick = { target = DiagnosticClearTarget.EVENTS }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.diag_clear_logs), color = MaterialTheme.colorScheme.error)
+    }
+    if (hasCrash) OutlinedButton(onClick = { target = DiagnosticClearTarget.CRASH }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.screen_diag_clear_crash_desc), color = MaterialTheme.colorScheme.error)
+    }
+    target?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { target = null },
+            title = { Text(stringResource(R.string.diag_clear_confirm_title)) },
+            text = { Text(stringResource(if (pending == DiagnosticClearTarget.EVENTS)
+                R.string.diag_clear_confirm_events else R.string.diag_clear_confirm_crash)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    target = null
+                    if (pending == DiagnosticClearTarget.EVENTS) onClearEvents() else onClearCrash()
+                }) { Text(stringResource(R.string.screen_diag_clear), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { target = null }) { Text(stringResource(R.string.editor_cancel)) }
+            },
+        )
     }
 }
 

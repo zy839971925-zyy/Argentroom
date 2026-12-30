@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.diagnostics.DiagLog
+import com.argentroom.app.diagnostics.DiagnosticMaintenanceActions
 import com.argentroom.app.diagnostics.SessionExportCard
 import com.argentroom.app.export.EditorExportTrace.Route
 import com.argentroom.app.export.ExportFormat
@@ -56,6 +57,27 @@ class SessionExportCardTest {
         ),
     )
     private val state = MutableStateFlow<ExportReading?>(saved)
+
+    @Test fun diagnosticClearRequiresAnExplicitConfirmationAndCancelDoesNotDelete() {
+        var events=0
+        var crash=0
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                Column { DiagnosticMaintenanceActions(true,{events++},{crash++}) }
+            }
+        }
+        fun press(res:Int)=compose.onNodeWithText(context.getString(res)).performClick()
+        press(R.string.diag_clear_logs)
+        compose.runOnIdle { assertEquals(0,events);assertEquals(0,crash) }
+        press(R.string.editor_cancel)
+        compose.runOnIdle { assertEquals(0,events);assertEquals(0,crash) }
+        press(R.string.diag_clear_logs)
+        press(R.string.screen_diag_clear)
+        compose.runOnIdle { assertEquals(1,events);assertEquals(0,crash) }
+        press(R.string.screen_diag_clear_crash_desc)
+        press(R.string.screen_diag_clear)
+        compose.runOnIdle { assertEquals(1,events);assertEquals(1,crash) }
+    }
 
     private fun mount(rtl: Boolean = false, reduce: Boolean = false, session: Boolean = false) {
         compose.setContent {
