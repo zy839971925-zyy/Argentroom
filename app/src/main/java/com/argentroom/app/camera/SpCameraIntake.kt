@@ -84,7 +84,7 @@ internal object SpCameraIntake {
             return false
         // The roll can advance before the next UI frame after a fast handoff.
         if (SpCameraDevelop.shots.value.count { it.phase.inProgress } >= CAMERA_QUEUE_LIMIT) return false
-        val settings = recipe.shotSettings ?: AppSettings.from(app).cameraShotSettings()
+        val settings = recipe.shotSettings ?: AppSettings.from(app).cameraShotSettings().withOutputPreset(null)
         val previous = mutable.value
         val request = previous.issue() ?: return false
         if (!mutable.compareAndSet(previous, request)) return false

@@ -11,7 +11,7 @@
   <string name="camera_output_glow_title">Light &amp; halo</string>
   <string name="camera_output_override_halo">Adjust film halo strength</string>
   <string name="camera_output_headroom">800T highlight halo EV</string>
-  <string name="camera_output_inherit">Use app export defaults</string>
+  <string name="camera_output_inherit">Reset camera output (no border)</string>
   <string name="camera_output_apply">Apply to following shots</string>
     <string name="camera_output_fit">Preserve composition</string>
     <string name="camera_output_fit_note">Fit the upright image into the film gate without trimming its composition. Turn off to crop precisely to the selected format.</string>

@@ -87,6 +87,20 @@ class CameraShotSettingsTest {
         }
     }
 
+    @Test fun resettingCameraOutputDoesNotInheritEditorPaperOrRewriteOldReceipts() {
+        assertEquals(FilmBorder.CAMERA_PROOF,frozen.frame.style)
+        assertEquals(.08f,requireNotNull(frozen.frame.look.width),0f)
+        val reset = frozen.withOutputPreset(null)
+        assertEquals(FrameSpec.NONE, reset.frame)
+        assertNull(reset.outputPreset)
+        assertEquals(frozen.defaultFilm, reset.defaultFilm)
+        assertEquals(frozen.quality, reset.quality)
+        assertEquals(reset, CameraShotSettings.decode(reset.encode()))
+        // Persisted receipts represent already captured data. Never remove a
+        // paper frame the user chose intentionally in an earlier version.
+        assertEquals(frozen, CameraShotSettings.decode(frozen.encode()))
+    }
+
     @Test fun legacySnapshotRemainsReadableAndInvalidWideDatePresetFailsClosed() {
         val old = JSONObject(frozen.encode()).put("version",1).apply { remove("outputPreset") }
         assertEquals(frozen,CameraShotSettings.decode(old.toString()))

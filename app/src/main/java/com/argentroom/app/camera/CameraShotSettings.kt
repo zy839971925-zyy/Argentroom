@@ -62,8 +62,11 @@ internal data class CameraShotSettings(
         ) state.printProfile = SilverPrint.MULTIGRADE
     }
 
+    // Editor export defaults (including deliberately selected paper frames)
+    // belong to the editor. Camera reset/first capture means a clean print.
+    // Old persisted snapshots still decode their own explicitly stored frame.
     fun withOutputPreset(preset: CameraOutputPreset?): CameraShotSettings =
-        if (preset == null) this else copy(frame = preset.outputFrame(), outputPreset = preset)
+        copy(frame = preset?.outputFrame() ?: FrameSpec.NONE, outputPreset = preset)
 
     fun forShutter(seed: Int): CameraShotSettings =
         if (outputPreset == null) this else copy(outputPreset = outputPreset.copy(frameSeed = seed))

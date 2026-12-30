@@ -48,6 +48,22 @@ class CameraOutputRecipesUiTest {
     @get:Rule(order=0) val host=ComposeHostActivityRule()
     @get:Rule(order=1) val compose=createComposeRule()
 
+    @Test fun allSixSettingsSectionsRemainDirectlyVisibleAtLargeText() {
+        var page by mutableStateOf(CameraSection.SHOOT)
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                CompositionLocalProvider(LocalDensity provides Density(1f,2f), LocalSpReduceMotion provides true) {
+                    CameraSectionPicker(page){page=it}
+                }
+            }
+        }
+        for (section in CameraSection.entries) {
+            compose.onNodeWithTag("finder_section_"+section.name).assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp).performClick()
+            compose.runOnIdle { assertEquals(section,page) }
+        }
+    }
+
     private fun openExperiments(){
         compose.onNodeWithTag("ar_camera_experiments").performScrollTo().assertIsDisplayed()
             .assertHasClickAction().performClick()

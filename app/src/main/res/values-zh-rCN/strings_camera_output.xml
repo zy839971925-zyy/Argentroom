@@ -11,7 +11,7 @@
   <string name="camera_output_glow_title">光晕与漏光</string>
   <string name="camera_output_override_halo">自定义胶片光晕强度</string>
   <string name="camera_output_headroom">800T 高光红晕 EV</string>
-  <string name="camera_output_inherit">改用应用默认出片设置</string>
+  <string name="camera_output_inherit">恢复相机默认出片（无边框）</string>
   <string name="camera_output_apply">应用至后续拍摄</string>
     <string name="camera_output_fit">保留原片构图</string>
     <string name="camera_output_fit_note">片门随实际横竖画面适配，不强制裁切；关闭后才严格按选定片幅裁切。</string>

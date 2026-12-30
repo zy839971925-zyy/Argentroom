@@ -2,6 +2,9 @@
 package com.argentroom.app.camera
 
 import androidx.camera.core.ImageCapture
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.spControlId
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 
 internal enum class CameraSection(val label: Int) {
     SHOOT(R.string.finder_tab_shoot), VIEW(R.string.finder_tab_view), EDGE(R.string.finder_tab_edge),
@@ -34,19 +38,33 @@ internal data class FinderPreferences(
 
 @Composable
 internal fun CameraSectionPicker(current: CameraSection, choose: (CameraSection) -> Unit) {
-    val compact = LocalConfiguration.current.screenHeightDp < 520 || LocalDensity.current.fontScale > 1.35f
+    val configuration = LocalConfiguration.current
+    val shortWindow = configuration.screenHeightDp < 520
+    // Preserve direct access to every section on ordinary portrait screens,
+    // especially when 2× accessibility text makes a horizontal strip unreadable.
+    // A shallow landscape/multi-window can still use a single scrollable row.
+    val columns = when {
+        shortWindow -> 6
+        configuration.screenWidthDp < 340 || LocalDensity.current.fontScale > 1.35f -> 2
+        else -> 3
+    }
+    val reduce = LocalSpReduceMotion.current
     val scroll = rememberScrollState()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        CameraSection.entries.chunked(if(compact) 6 else 3).forEach { group ->
-            Row(if(compact) Modifier.horizontalScroll(scroll) else Modifier.fillMaxWidth(),
+        CameraSection.entries.chunked(columns).forEach { group ->
+            Row(if(shortWindow) Modifier.horizontalScroll(scroll) else Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (section in group) {
                     val active = section == current
+                    val container = animateColorAsState(
+                        if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        if (reduce) snap() else tween(140), label = "finderSection"
+                    ).value
                     Surface(onClick = { choose(section) }, shape = RoundedCornerShape(13.dp),
-                        modifier = (if(compact) Modifier.widthIn(min=76.dp) else Modifier.weight(1f))
-                            .heightIn(min=46.dp).spControlId("finder_section_"+section.name)
+                        modifier = (if(shortWindow) Modifier.widthIn(min=76.dp) else Modifier.weight(1f))
+                            .heightIn(min=48.dp).spControlId("finder_section_"+section.name)
                             .semantics { selected = active },
-                        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = container,
                         contentColor = if(active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
                         Box(Modifier.padding(horizontal=6.dp, vertical=5.dp), contentAlignment=Alignment.Center) {
                             Text(stringResource(section.label), style=MaterialTheme.typography.labelLarge)
