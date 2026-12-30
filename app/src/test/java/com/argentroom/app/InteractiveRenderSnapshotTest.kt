@@ -58,6 +58,36 @@ class InteractiveRenderSnapshotTest {
     }
 
     @Test
+    fun cameraCropLoupeAndPatchReadOnlyTheOnceCroppedNegative() {
+        val state = ParamsState().apply {
+            crop = true
+            cropCenter = .75f to .5f
+            cropSize = .5f to .375f
+        }
+        val shot = state.captureInteractiveRenderSnapshot(1)
+        val frame = shot.viewportFrame(2048, 1536)
+        assertEquals(CropBox(1024,384,1024,768), frame)
+        val local = centredCropBox(frame.width, frame.height, .75f, .25f, 512, 512)
+        val actual = frame.toSourceBox(local)
+        assertEquals(CropBox(1536,384,512,512), actual)
+        val old = engineCropBox(512,512,state.cropCenter,state.cropSize)
+        assertEquals(CropBox(256,160,256,192), old)
+        assertEquals(false,shot.paramsForCrop(.25f).io.crop)
+        assertEquals(true,shot.params.io.crop) // the shutter's original edit stays non-destructive
+
+        val roi = com.argentroom.app.library.RoiRect(.83f,.22f,.2f,.3f)
+        val patch = RoiPatch.box(roi, frame.width, frame.height)
+        val sourcePatch = frame.toSourceBox(patch)
+        assertEquals(frame.x0 + patch.x0, sourcePatch.x0)
+        assertEquals(frame.y0 + patch.y0, sourcePatch.y0)
+        assertEquals(patch.width, sourcePatch.width)
+        assertEquals(patch.height, sourcePatch.height)
+        val noCrop = ParamsState().captureInteractiveRenderSnapshot(2).viewportFrame(4000,3000)
+        assertEquals(CropBox(0,0,4000,3000),noCrop)
+        assertEquals(actual,noCrop.toSourceBox(actual))
+    }
+
+    @Test
     fun aCroppedRenderKeepsTheContrastMaskTheSamePhysicalSize() {
         val state = ParamsState().apply {
             contrastMaskActive = true

@@ -131,7 +131,7 @@
     <string name="sp_length_unit">Length Unit</string>
     <string name="sp_lens_diffusion">Lens &amp; Diffusion</string>
     <string name="sp_long_edge">Long edge</string>
-    <string name="sp_loupe" formatted="false">100% Loupe</string>
+    <string name="sp_loupe" formatted="false">Preview loupe</string>
     <string name="sp_magenta_m">Magenta (M)</string>
     <string name="sp_material_category">Material category</string>
     <string name="sp_menu">Menu</string>

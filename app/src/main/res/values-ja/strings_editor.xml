@@ -108,8 +108,8 @@
     <string name="editor_status_paste_failed">貼り付けに失敗しました：%1$s</string>
     <string name="editor_status_baking_lut">%1$sのLUTを生成中…</string>
     <string name="editor_magnifier_edit_changed">編集が変更されました · もう一度プレビューをタップしてください</string>
-    <string name="editor_magnifier_rendering" formatted="false">100%の切り抜きをレンダリング中…</string>
-    <string name="editor_magnifier_done">%1$d×%2$dpx · 等倍のフル解像度レンダリング</string>
+    <string name="editor_magnifier_rendering" formatted="false">プレビューの細部を描画中…</string>
+    <string name="editor_magnifier_done">%1$d×%2$d px · プレビュー画素を等倍表示</string>
     <string name="editor_magnifier_failed">切り抜きのレンダリングに失敗しました：%1$s</string>
     <string name="editor_status_rendering_preview">プレビューをレンダリング中…</string>
     <string name="editor_status_preview_interrupted">プレビューが中断されました。設定を変えると再試行します</string>
@@ -149,7 +149,7 @@
     <string name="editor_preview_desc_empty">プレビュー領域。画像はまだ読み込まれていません。</string>
     <string name="editor_preview_desc_compare">ビフォー/アフター比較。境界線をドラッグして比べます。</string>
     <string name="editor_preview_desc_film" formatted="false">フィルムプレビュー。タップで操作部を表示または非表示にします。粒子はルーペで確認できます。</string>
-    <string name="editor_preview_action_magnifier" formatted="false">中央で100%粒状ルーペを開く</string>
+    <string name="editor_preview_action_magnifier" formatted="false">中央にプレビュールーペを開く</string>
     <string name="editor_preview_none">プレビューはまだありません</string>
     <string name="editor_histogram">ヒストグラム</string>
     <string name="editor_compare">ビフォー/アフター比較</string>
@@ -164,7 +164,7 @@
     <string name="editor_panel_expand">パネルを高くする</string>
     <string name="editor_panel_collapse">パネルを低くする</string>
     <string name="editor_close">閉じる</string>
-    <string name="editor_magnifier">100%ルーペ</string>
+    <string name="editor_magnifier">プレビュールーペ</string>
     <string name="editor_menu_clipping">白飛び・黒つぶれ警告</string>
     <string name="editor_toggle_chrome">エディターの操作部を表示/非表示</string>
     <string name="editor_folder_strip_show">フォルダのストリップを表示</string>

@@ -112,8 +112,8 @@
     <string name="editor_status_paste_failed">no se pudo pegar: %1$s</string>
     <string name="editor_status_baking_lut">generando LUT %1$s…</string>
     <string name="editor_magnifier_edit_changed">la edición cambió · vuelve a tocar la vista previa</string>
-    <string name="editor_magnifier_rendering" formatted="false">renderizando recorte al 100 %…</string>
-    <string name="editor_magnifier_done">%1$d×%2$d px · renderizado 1:1 a resolución completa</string>
+    <string name="editor_magnifier_rendering" formatted="false">Procesando el detalle de la vista previa…</string>
+    <string name="editor_magnifier_done">%1$d×%2$d px · píxeles de vista previa 1:1</string>
     <string name="editor_magnifier_failed">no se pudo renderizar el recorte: %1$s</string>
     <string name="editor_status_rendering_preview">renderizando la vista previa…</string>
     <string name="editor_status_preview_interrupted">vista previa interrumpida: cambia cualquier ajuste para reintentar</string>
@@ -153,7 +153,7 @@
     <string name="editor_preview_desc_empty">Lienzo de vista previa. Aún no hay ninguna imagen cargada.</string>
     <string name="editor_preview_desc_compare">Comparación antes y después. Arrastra el divisor para comparar.</string>
     <string name="editor_preview_desc_film" formatted="false">Vista de película. Toca para mostrar u ocultar los controles. Usa la lupa para ver el grano.</string>
-    <string name="editor_preview_action_magnifier" formatted="false">Abrir la lupa de grano al 100 % en el centro</string>
+    <string name="editor_preview_action_magnifier" formatted="false">Abrir la lupa de vista previa en el centro</string>
     <string name="editor_preview_none">Aún no hay vista previa</string>
     <string name="editor_histogram">Histograma</string>
     <string name="editor_compare">Comparar antes / después</string>
@@ -168,7 +168,7 @@
     <string name="editor_panel_expand">Hacer el panel más alto</string>
     <string name="editor_panel_collapse">Hacer el panel más bajo</string>
     <string name="editor_close">Cerrar</string>
-    <string name="editor_magnifier">Lupa al 100 %</string>
+    <string name="editor_magnifier">Lupa de vista previa</string>
     <string name="editor_menu_clipping">Avisos de recorte</string>
     <string name="editor_toggle_chrome">Ocultar o mostrar los controles del editor</string>
     <string name="editor_folder_strip_show">Mostrar la tira de la carpeta</string>

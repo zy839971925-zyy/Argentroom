@@ -105,7 +105,7 @@
     <string name="editor_status_paste_failed">粘贴失败：%1$s</string>
     <string name="editor_status_baking_lut">正在烘焙 %1$s LUT…</string>
     <string name="editor_magnifier_edit_changed">编辑已变更 · 请再次点按预览</string>
-    <string name="editor_magnifier_done">%1$d×%2$dpx · 1:1 全分辨率渲染</string>
+    <string name="editor_magnifier_done">%1$d×%2$d 像素 · 预览像素 1:1</string>
     <string name="editor_magnifier_failed">局部图像渲染失败：%1$s</string>
     <string name="editor_status_rendering_preview">正在渲染预览…</string>
     <string name="editor_status_preview_interrupted">预览已中断 — 更改任一设置以重试</string>
@@ -154,7 +154,7 @@
     <string name="editor_preview_desc_empty">预览画布。尚未加载图像。</string>
     <string name="editor_preview_desc_compare">编辑前后对比。拖动分隔线进行比较。</string>
     <string name="editor_preview_desc_film" formatted="false">胶片预览。轻点照片显示或隐藏控件。用放大镜查看颗粒。</string>
-    <string name="editor_preview_action_magnifier" formatted="false">在中心打开 100% 颗粒放大镜</string>
+    <string name="editor_preview_action_magnifier" formatted="false">在中央打开预览放大镜</string>
     <string name="editor_preview_none">暂无预览</string>
     <string name="editor_histogram">直方图</string>
     <string name="editor_compare">编辑前后对比</string>
@@ -167,7 +167,7 @@
     <string name="editor_panel_title">%1$s面板</string>
     <string name="editor_close_panel_named">关闭%1$s面板</string>
     <string name="editor_close">关闭</string>
-    <string name="editor_magnifier">100% 放大镜</string>
+    <string name="editor_magnifier">预览放大镜</string>
     <string name="editor_menu_clipping">裁切警告</string>
     <string name="editor_toggle_chrome">隐藏或显示编辑控件</string>
     <string name="editor_folder_strip_show">显示文件夹胶片条</string>

@@ -19,6 +19,15 @@ internal data class InteractiveRenderSnapshot(
     val localAdjustments: List<LocalAdjustment>,
     val filmicLc: Boolean = false,
 ) {
+    /** Viewport coordinates refer to the photographed (possibly cropped) frame, not
+     * the full decoded negative. Translate that window exactly once before rendering. */
+    fun viewportFrame(width: Int, height: Int): CropBox {
+        if (!params.io.crop) return CropBox(0, 0, width, height)
+        val frame = engineCropBox(width, height, params.io.cropCenter, params.io.cropSize)
+        require(frame.width > 0 && frame.height > 0) { "Empty crop in zoom proxy" }
+        return frame
+    }
+
     fun paramsForCrop(
         cropFraction: Float,
         previewMaxSize: Int? = null,
@@ -57,6 +66,9 @@ internal data class InteractiveRenderSnapshot(
                     scale = params.printRender.contrastMask.scale / cropFraction,
                 ),
             ),
+            // The caller already sliced the visible negative in source coordinates.
+            // Keeping io.crop here would crop the sliced patch a second time.
+            io = if (params.io.crop) params.io.copy(crop = false) else params.io,
             settings = settings,
         )
     }
@@ -76,3 +88,11 @@ internal fun ParamsState.captureInteractiveRenderSnapshot(
     gamutCompress = gamutCompress,
     localAdjustments = localAdjustments.toList(),
 )
+
+/** Convert a box within the visible frame back to decoded-source coordinates;
+ * no interpolation, reorientation, or new full-size buffer. */
+internal fun CropBox.toSourceBox(local: CropBox): CropBox {
+    require(local.x0 >= 0 && local.y0 >= 0 && local.width > 0 && local.height > 0 &&
+        local.x0 + local.width <= width && local.y0 + local.height <= height)
+    return local.copy(x0 = x0 + local.x0, y0 = y0 + local.y0)
+}

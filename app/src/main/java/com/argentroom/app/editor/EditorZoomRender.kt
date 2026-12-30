@@ -109,7 +109,9 @@ internal fun startMagnifierRender(
                         }
                     }
                     val frameGain = frameExposureGain(e, full, renderSnapshot.params)
-                    cropLinearImage(full, nx, ny, MAGNIFIER_CROP_PX, frameGain).use { crop ->
+                    val frame = renderSnapshot.viewportFrame(full.width, full.height)
+                    val local = centredCropBox(frame.width, frame.height, nx, ny, MAGNIFIER_CROP_PX, MAGNIFIER_CROP_PX)
+                    cropLinearImageBox(full, frame.toSourceBox(local), frameGain).use { crop ->
                         // Effective film format so the crop's pixel_size_um matches the proxy it was
                         // cut from (the crop spans only cropFrac of the frame). Without it the engine
                         // treats the crop as a whole 35mm frame and grain/halation (µm-based) render
@@ -237,18 +239,19 @@ internal fun startRoiPatchRender(
                 // Render a grid-snapped patch around the viewport, not the viewport
                 // itself (RoiPatch): the margin keeps halation/blur light from just off
                 // screen, and a later pan inside the patch reuses this render.
-                val box = RoiPatch.box(roi, full.width, full.height)
-                val patchRect = RoiPatch.rectOf(box, full.width, full.height)
+                val frame = renderSnapshot.viewportFrame(full.width, full.height)
+                val box = RoiPatch.box(roi, frame.width, frame.height)
+                val patchRect = RoiPatch.rectOf(box, frame.width, frame.height)
                 val scale = RoiPatch.neededScale(
-                    roi, full.width, full.height, ROI_RENDER_MAX_PX,
+                    roi, frame.width, frame.height, ROI_RENDER_MAX_PX,
                 )
                 val draftScale = RoiPatch.neededScale(
-                    roi, full.width, full.height, ROI_DRAFT_MAX_PX,
+                    roi, frame.width, frame.height, ROI_DRAFT_MAX_PX,
                 )
                 val patchRecord = RoiPatchRecord(
                     renderKey = renderSnapshot.renderKey,
-                    srcW = full.width,
-                    srcH = full.height,
+                    srcW = frame.width,
+                    srcH = frame.height,
                     box = box,
                     scale = scale,
                 )
@@ -263,7 +266,7 @@ internal fun startRoiPatchRender(
                     dispose = LinearImage::close,
                 ) {
                     // Expose the patch like the whole frame, not like the patch on its own.
-                    cropLinearImageBox(full, box, frameExposureGain(e, full, renderSnapshot.params))
+                    cropLinearImageBox(full, frame.toSourceBox(box), frameExposureGain(e, full, renderSnapshot.params))
                 }.use { crop ->
                     // Effective film format so the crop's pixel_size_um matches the proxy (the crop
                     // spans only cropFrac of the frame); keeps grain/halation at the right strength

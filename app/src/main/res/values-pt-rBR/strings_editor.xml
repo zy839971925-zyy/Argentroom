@@ -112,8 +112,8 @@
     <string name="editor_status_paste_failed">não foi possível colar: %1$s</string>
     <string name="editor_status_baking_lut">gerando LUT %1$s…</string>
     <string name="editor_magnifier_edit_changed">a edição mudou · toque na prévia de novo</string>
-    <string name="editor_magnifier_rendering" formatted="false">renderizando recorte a 100%…</string>
-    <string name="editor_magnifier_done">%1$d×%2$d px · renderização 1:1 em resolução total</string>
+    <string name="editor_magnifier_rendering" formatted="false">Renderizando detalhe da prévia…</string>
+    <string name="editor_magnifier_done">%1$d×%2$d px · pixels da prévia em 1:1</string>
     <string name="editor_magnifier_failed">não foi possível renderizar o recorte: %1$s</string>
     <string name="editor_status_rendering_preview">renderizando a prévia…</string>
     <string name="editor_status_preview_interrupted">prévia interrompida: mude qualquer configuração para tentar de novo</string>
@@ -153,7 +153,7 @@
     <string name="editor_preview_desc_empty">Tela de prévia. Nenhuma imagem carregada ainda.</string>
     <string name="editor_preview_desc_compare">Comparação antes e depois. Arraste o divisor para comparar.</string>
     <string name="editor_preview_desc_film" formatted="false">Prévia do filme. Toque para mostrar ou ocultar os controles. Use a lupa para ver a granulação.</string>
-    <string name="editor_preview_action_magnifier" formatted="false">Abrir a lupa de grão a 100% no centro</string>
+    <string name="editor_preview_action_magnifier" formatted="false">Abrir a lupa da prévia no centro</string>
     <string name="editor_preview_none">Ainda sem prévia</string>
     <string name="editor_histogram">Histograma</string>
     <string name="editor_compare">Comparar antes / depois</string>
@@ -168,7 +168,7 @@
     <string name="editor_panel_expand">Deixar o painel mais alto</string>
     <string name="editor_panel_collapse">Deixar o painel mais baixo</string>
     <string name="editor_close">Fechar</string>
-    <string name="editor_magnifier">Lupa de 100%</string>
+    <string name="editor_magnifier">Lupa da prévia</string>
     <string name="editor_menu_clipping">Avisos de recorte</string>
     <string name="editor_toggle_chrome">Ocultar ou mostrar os controles do editor</string>
     <string name="editor_folder_strip_show">Mostrar a faixa da pasta</string>

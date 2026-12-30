@@ -130,8 +130,8 @@
 
     <!-- Preview render status, magnifier, stock-switch suggestions -->
     <string name="editor_magnifier_edit_changed">edit changed · tap preview again</string>
-    <string name="editor_magnifier_rendering" formatted="false">rendering 100% crop…</string>
-    <string name="editor_magnifier_done">%1$d×%2$dpx · 1:1 full-res render</string>
+    <string name="editor_magnifier_rendering" formatted="false">Rendering preview detail…</string>
+    <string name="editor_magnifier_done">%1$d×%2$d px · preview pixels 1:1</string>
     <string name="editor_magnifier_failed">crop render failed: %1$s</string>
     <string name="editor_status_rendering_preview">rendering preview…</string>
     <!-- A render that was cancelled rather than finished. Without this the editor kept
@@ -189,7 +189,7 @@
     <string name="editor_preview_desc_empty">Preview canvas. No image loaded yet.</string>
     <string name="editor_preview_desc_compare">Before and after comparison. Drag the divider to compare.</string>
     <string name="editor_preview_desc_film" formatted="false">Film preview. Tap to show or hide controls. Use the magnifier to inspect grain.</string>
-    <string name="editor_preview_action_magnifier" formatted="false">Open 100% grain magnifier at centre</string>
+    <string name="editor_preview_action_magnifier" formatted="false">Open preview loupe at the center</string>
     <string name="editor_preview_none">No preview yet</string>
     <string name="editor_histogram">Histogram</string>
     <string name="editor_compare">Before / after compare</string>
@@ -211,7 +211,7 @@
     <string name="editor_close">Close</string>
     <!-- The 100% magnifier, which until now had no button and could only be reached by
          tapping the photo — a gesture the guide never documented. -->
-    <string name="editor_magnifier">100% magnifier</string>
+    <string name="editor_magnifier">Preview loupe</string>
     <string name="editor_menu_clipping">Clipping warnings</string>
     <!-- Single tap on the photo now hides the editor chrome (Lightroom's own gesture). -->
     <string name="editor_toggle_chrome">Hide or show the editor controls</string>

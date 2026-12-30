@@ -196,9 +196,9 @@
     <string name="tool_viewer_histogram_desc_clipped_high">미리보기 표본의 밝기 및 RGB 히스토그램입니다. 밝은 부분이 잘렸습니다.</string>
     <string name="tool_viewer_histogram_desc_clipped_low">미리보기 표본의 밝기 및 RGB 히스토그램입니다. 어두운 부분이 잘렸습니다.</string>
     <string name="tool_viewer_histogram_desc_clipped_both">미리보기 표본의 밝기 및 RGB 히스토그램입니다. 밝은 부분과 어두운 부분이 잘렸습니다.</string>
-    <string name="tool_viewer_magnifier_title" formatted="false">100% 크롭</string>
-    <string name="tool_viewer_magnifier_image_desc">사진의 전체 해상도 크롭</string>
-    <string name="tool_viewer_magnifier_rendering">전체 해상도 크롭 렌더링 중…</string>
+    <string name="tool_viewer_magnifier_title" formatted="false">미리보기 돋보기</string>
+    <string name="tool_viewer_magnifier_image_desc">편집 미리보기의 확대 영역</string>
+    <string name="tool_viewer_magnifier_rendering">미리보기 세부 영역 렌더링 중…</string>
     <string name="tool_curve_title">톤 커브</string>
     <string name="tool_curve_contrast">대비</string>
     <string name="tool_curve_contrast_help">마스터 톤 커브를 통한 색상 중립적 대비. 음수는 너무 강한 룩을 부드럽게, 양수는 힘을 더합니다. 직접 그린 커브와 함께 적용됩니다.</string>

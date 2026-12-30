@@ -9,8 +9,8 @@
  *     rendered output (after) in the same frame.
  *   - PreviewHistogramOverlay: compact RGB + luma histogram overlaid on the live
  *     preview, computed off the main thread and drawn with a Compose Canvas.
- *   - MagnifierOverlay: a full-screen 1:1 view of a real full-resolution crop that
- *     the caller renders through the engine, so dye-cloud grain truly resolves.
+ *   - MagnifierOverlay: displays processed preview pixels at device-pixel scale;
+ *     it does not claim that the bounded preview is the full-resolution original.
  *
  * No new gradle dependency: everything is built on Compose pointerInput, graphicsLayer
  * and Canvas plus the Material3 widgets already used elsewhere.
@@ -741,31 +741,32 @@ fun MagnifierOverlay(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() },
             )
-            // True 1:1: a crop of N device pixels must occupy N device pixels, so the dp
-            // size is N / density. Capped at 360.dp so it still fits a phone; below the cap
-            // the inspector finally shows native pixels instead of a bilinear upscale.
+            // A 512×384 preview patch must not be fitted into a square. If the
+            // screen is smaller, show its center at native preview-pixel scale.
+            // No extra resampling, and no promise this is sensor resolution.
             val density = LocalDensity.current
-            val magnifierSide = with(density) {
-                val cropPx = crop?.width ?: MAGNIFIER_CROP_PX
-                cropPx.toDp().coerceAtMost(360.dp)
-            }
+            val cellW = with(density) { (crop?.width ?: MAGNIFIER_CROP_PX).toDp().coerceAtMost(360.dp) }
+            val cellH = with(density) { (crop?.height ?: MAGNIFIER_CROP_PX).toDp().coerceAtMost(360.dp) }
             Box(
                 Modifier
-                    .size(magnifierSide)
+                    .size(cellW, cellH)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 contentAlignment = Alignment.Center,
             ) {
                 val c = crop
                 if (c != null) {
-                    // The crop is a real full-resolution engine render (~512px native), shown
-                    // 1:1 — no upscale of the preview — so dye-cloud grain truly resolves.
-                    Image(
-                        bitmap = c.asImageBitmap(),
-                        contentDescription = stringResource(R.string.tool_viewer_magnifier_image_desc),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    val image = remember(c) { c.asImageBitmap() }
+                    val desc = stringResource(R.string.tool_viewer_magnifier_image_desc)
+                    Canvas(Modifier.fillMaxSize().semantics { contentDescription = desc }) {
+                        val pixels = IntSize(image.width, image.height)
+                        drawImage(
+                            image = image, srcOffset = IntOffset.Zero, srcSize = pixels,
+                            dstOffset = IntOffset((size.width.roundToInt() - pixels.width) / 2,
+                                (size.height.roundToInt() - pixels.height) / 2),
+                            dstSize = pixels, filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
+                        )
+                    }
                 } else {
                     SpectraLoadingIndicator(color = SpektraBrand.onCanvas)
                 }
