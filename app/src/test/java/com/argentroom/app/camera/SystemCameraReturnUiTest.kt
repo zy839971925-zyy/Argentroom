@@ -14,7 +14,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.core.app.ActivityOptionsCompat
@@ -57,18 +60,20 @@ class SystemCameraReturnUiTest{
             }
         }
     }
-    private fun mount(scale:Float=1f){
-        RuntimeEnvironment.setFontScale(scale)
-        compose.setContent{
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner,
-                LocalDensity provides Density(1f,scale),LocalSpReduceMotion provides true){
-                SpektraTheme(dark=true,dynamicColor=false){
-                    if(mounted)SystemCameraReturn(close={mounted=false},open={uri,raw->
-                        imports+=uri to raw;mounted=false
-                    })
-                }
+    @Composable
+    private fun DialogContent(scale:Float){
+        CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner,
+            LocalDensity provides Density(1f,scale),LocalSpReduceMotion provides true){
+            SpektraTheme(dark=true,dynamicColor=false){
+                if(mounted)SystemCameraReturn(close={mounted=false},open={uri,raw->
+                    imports+=uri to raw;mounted=false
+                })
             }
         }
+    }
+    private fun mount(scale:Float=1f){
+        RuntimeEnvironment.setFontScale(scale)
+        compose.setContent{DialogContent(scale)}
     }
     private fun node(id:Int)=compose.onNodeWithText(app.getString(id))
     private fun press(id:Int){
@@ -108,6 +113,7 @@ class SystemCameraReturnUiTest{
         node(R.string.camera_system_import).assertIsNotEnabled()
         node(android.R.string.cancel).assertIsNotEnabled()
         node(R.string.camera_system_wait_camera).assertExists()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion,LiveRegionMode.Polite)).assertExists()
         // Back from OEM without shooting: result.data is never an import.
         answer(Activity.RESULT_CANCELED,Intent().setData(selected))
         assertTrue(imports.isEmpty())
@@ -167,6 +173,33 @@ class SystemCameraReturnUiTest{
         assertTrue(imports.isEmpty())
         press(android.R.string.cancel)
         compose.runOnIdle{assertFalse(mounted)}
+    }
+    @Test
+    @Config(qualifiers="en-rUS-w320dp-h600dp-port-mdpi")
+    fun savedFlightSurvivesCompositionRestorationAndReturnsToBothActions(){
+        RuntimeEnvironment.setFontScale(2f)
+        val restoration=StateRestorationTester(compose)
+        restoration.setContent{DialogContent(2f)}
+        press(R.string.camera_system_launch);launched(1)
+        restoration.emulateSavedInstanceStateRestore()
+        node(R.string.camera_system_launch).assertIsNotEnabled()
+        node(R.string.camera_system_import).assertIsNotEnabled()
+        // No implicit relaunch after restoration, only the original result.
+        assertEquals(1,requests.size)
+        answer(Activity.RESULT_CANCELED)
+        node(R.string.camera_system_reopen).assertIsEnabled()
+        node(R.string.camera_system_import).assertIsEnabled()
+        screenshot("returned-en-320-2x.png")
+        press(R.string.camera_system_import);launched(2)
+        restoration.emulateSavedInstanceStateRestore()
+        node(R.string.camera_system_reopen).assertIsNotEnabled()
+        node(R.string.camera_system_import).assertIsNotEnabled()
+        assertEquals(2,requests.size)
+        answer(Activity.RESULT_CANCELED)
+        node(R.string.camera_system_reopen).assertIsEnabled()
+        node(R.string.camera_system_import).assertIsEnabled()
+        press(android.R.string.cancel)
+        compose.runOnIdle{assertFalse(mounted);assertTrue(imports.isEmpty())}
     }
     @Test fun missingOemActivityIsNotCountedAsAReturnAndCanBeRetried(){
         mount()

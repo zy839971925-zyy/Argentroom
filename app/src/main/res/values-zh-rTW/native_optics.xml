@@ -41,8 +41,13 @@
     <string name="camera_optic_recheck_note">無法確認目前畫面來自所選鏡頭。可以使用 Camera2 直連這顆鏡頭，或前往系統相機。</string>
     <string name="camera_system_title">系統相機拍攝</string>
     <string name="camera_system_note">開啟系統相機，選擇鏡頭，在專業模式開啟 RAW（DNG），或選擇高畫素模式。儲存後返回這裡，選擇原片顯影。可用鏡頭與格式組合由裝置決定。</string>
-    <string name="camera_system_return">請選擇剛儲存的原片。若同時儲存兩張相片，選 DNG 可進行 RAW 顯影。</string>
+    <string name="camera_system_return">若已儲存相片，請選擇原片顯影；若尚未拍攝，可以再次開啟系統相機。若同時儲存 DNG 與 JPEG，請選擇 DNG 進行 RAW 顯影。</string>
     <string name="camera_system_failed">無法開啟相機或讀取檔案。請重試或直接選擇現有原片。</string>
     <string name="camera_system_launch">開啟系統相機</string>
     <string name="camera_system_import">選擇原片顯影</string>
+    <string name="camera_system_reopen">再次開啟系統相機</string>
+    <string name="camera_system_wait_release">正在等待應用程式內的相機釋放…</string>
+    <string name="camera_system_wait_camera">正在等待系統相機返回…</string>
+    <string name="camera_system_wait_document">正在等待你的檔案選擇…</string>
+    <string name="camera_system_reading">正在讀取選取的原片…</string>
 </resources>
