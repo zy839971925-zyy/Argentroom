@@ -1,7 +1,7 @@
 name: V2 actual cropped RAW and camera return
 on:
   push:
-    branches: ['research/v2-camera-fit-continuity', 'research/v2-camera-return-fixed']
+    branches: ['research/v2-camera-fit-continuity', 'research/v2-camera-return-fixed', 'repair/main-camera-crop-detail']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          ./gradlew :app:assembleDebug -Pspk.abis=x86_64 --stacktrace
+          if [[ "$GITHUB_REF_NAME" == repair/main-camera-crop-detail ]]; then
+            ./gradlew :app:assembleDebug :app:testDebugUnitTest -Pspk.abis=x86_64 --tests '*InteractiveRenderSnapshotTest' --stacktrace
+          else
+            ./gradlew :app:assembleDebug -Pspk.abis=x86_64 --stacktrace
+          fi
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/
           (cd apk && sha256sum app-debug.apk > SHA256SUMS)
