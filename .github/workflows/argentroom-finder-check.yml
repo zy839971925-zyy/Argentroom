@@ -1,7 +1,7 @@
 name: Camera and update regression checks
 on:
   push:
-    branches: ['research/argentroom-finder-check']
+    branches: ['research/argentroom-finder-check', 'repair/android-finder-followup-dec30']
 permissions:
   contents: read
 concurrency:

@@ -13,6 +13,19 @@ class FinderAutoZoomTest {
     private val tele = OpticAnchor(3.15f,lens("4"))
     private val marks = listOf(wide,OpticAnchor(1f,lens("2")),tele)
 
+    @Test fun noUnambiguousOpticalAnchorRetainsTheReportedCameraRange() {
+        // Unknown catalog at startup, or two ambiguous lenses with the same label.
+        val equivalent = OpticAnchor(wide.ratio, lens("5"))
+        for (anchors in listOf(emptyList(), uniqueOpticMarks(listOf(wide, equivalent)))) {
+            assertTrue(anchors.isEmpty())
+            val dial = FinderAutoZoom(anchors)
+            assertNull(dial.range)
+            dial.home = 1f..8f
+            assertEquals(1f..8f, dial.range)
+            assertNull(automaticModule(anchors, 2f, null, false))
+        }
+    }
+
     @Test fun globalDragSurvivesSessionChangeAndReturnsToAuto() {
         val dial = FinderAutoZoom(marks)
         dial.home = 1f..10f

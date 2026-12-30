@@ -49,7 +49,10 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
     var tap by mutableStateOf<Float?>(null)
         private set
     val scale get() = module?.ratio ?: 1f
-    val range get() = home?.let { minOf(it.start, marks.first().ratio)..maxOf(it.endInclusive, marks.last().ratio) }
+    val range get() = home?.let { supported ->
+        if (marks.isEmpty()) supported
+        else minOf(supported.start, marks.first().ratio)..maxOf(supported.endInclusive, marks.last().ratio)
+    }
     val pending get() = switching || dragging || tap != null || target != null
 
     fun begin() { tap = null; dragging = true }
@@ -96,9 +99,9 @@ internal fun DriveFinderZoom(
     observe: () -> CameraOpticsObservation?, maySwitch: () -> Boolean,
 ) {
     // Suppress recomposition for intermediate values on the same sensor.
-    val wanted by remember(dial) { derivedStateOf {
+    val wanted = remember(dial) { derivedStateOf {
         automaticModule(dial.marks, dial.target ?: 1f, dial.module, dial.dragging)
-    } }
+    } }.value // Immutable target for this effect; a different optical route restarts it.
     val latestObserve by rememberUpdatedState(observe)
     val allowed by rememberUpdatedState(maySwitch)
     val outside by remember(dial, limit) { derivedStateOf {
