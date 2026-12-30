@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class UpdateStatus { IDLE, CHECKING, UP_TO_DATE, WAITING_FOR_STABLE, AVAILABLE, FAILED }
-internal enum class UpdateProblem { DOWNLOAD_FAILED, SIGNER_MISMATCH, VERIFY_FAILED, INSTALL_FAILED, NO_INSTALLER }
+internal enum class UpdateProblem { METADATA_CONFLICT, DOWNLOAD_FAILED, SIGNER_MISMATCH, VERIFY_FAILED, INSTALL_FAILED, NO_INSTALLER }
 internal sealed interface UpdateStage {
     data object Offer : UpdateStage
     data object Preparing : UpdateStage // checking the immutable local cache, not verifying bytes yet
@@ -312,6 +312,20 @@ internal class UpdateController(
             prefs.lastAutoCheckMillis = now
             if (fetched.notesAvailable && fetched.notes.isNotBlank()) prefs.savedNotes = SavedReleaseNotes(fetched.latestTag, fetched.notes, fetched.prerelease)
             var info = withCachedNotes(fetched)
+            // Conflicting manifests are not equivalent to an incomplete web
+            // response. Do not resurrect a previously prepared same-tag APK,
+            // nor allow a transfer started during this check to publish it.
+            if (info.metadataConflict) {
+                stopTransfer()
+                if (prefs.prepared != null) clearFiles()
+                cleanup?.join()
+                if (ticket != checkEpoch) return@launch
+                remember(info.copy(apk = null, cachedAssetOnly = false))
+                setStage(UpdateStage.Failed(UpdateProblem.METADATA_CONFLICT))
+                if (showManual || _state.value.offer != null) showOffer(requireNotNull(latest), notes = true)
+                else if(info.latestTag != prefs.skippedTag) _state.update { it.copy(notice = info.latestTag) }
+                return@launch
+            }
             // A partial web fallback must not discard an already downloaded, verified
             // package of the SAME release. It can only keep that private cached package,
             // never authorize a fresh transfer without fresh size+digest metadata.
@@ -358,7 +372,7 @@ internal class UpdateController(
         _state.update { it.copy(notice=null,offer=UpdateOffer(info,stage,canDownload(info),showNotes=notes,installerRoute=prefs.installerRoute)) }
     }
 
-    private fun canDownload(info:UpdateInfo):Boolean = info.isNewer && info.apk?.let {
+    private fun canDownload(info:UpdateInfo):Boolean = !info.metadataConflict && info.isNewer && info.apk?.let {
         UpdateDownloadPolicy.isAllowedStart(it,info.latestTag)
     } == true
 

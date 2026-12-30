@@ -60,6 +60,38 @@ class UpdateDownloadPolicyTest {
         }
     }
 
+    @Test fun officialFallbackAloneMayFollowOneVerifiedCdnRedirect() = kotlinx.coroutines.runBlocking {
+        val signed="https://release-assets.githubusercontent.com/github-production-release-asset/123/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee?token=test"
+        assertNotNull(UpdateDownloadPolicy.officialAssetRedirect(302,signed))
+        for (bad in listOf(
+            signed.replace("https:","http:"),
+            signed.replace("release-assets.githubusercontent.com","release-assets.githubusercontent.com.invalid"),
+            signed.replace("release-assets.githubusercontent.com","person@release-assets.githubusercontent.com"),
+            signed.replace("/github-production-release-asset/","/elsewhere/"),
+            signed.substringBefore("?"), signed+"#bad",
+            signed.replace("githubusercontent.com","githubusercontent.com:443")
+        )) assertNull(UpdateDownloadPolicy.officialAssetRedirect(302,bad))
+        val dir=java.nio.file.Files.createTempDirectory("official-fallback").toFile()
+        try {
+            val tried=mutableListOf<String>()
+            val result=UpdateDownloader(dir,kotlinx.coroutines.Dispatchers.IO).download(tag,asset,connectionFor={ uri ->
+                tried.add(uri.host)
+                object : java.net.HttpURLConnection(uri.toURL()) {
+                    override fun connect(){}
+                    override fun disconnect(){}
+                    override fun usingProxy()=false
+                    override fun getResponseCode()=if(uri.host=="release-assets.githubusercontent.com")200 else 302
+                    override fun getHeaderField(name:String?)=signed
+                    override fun getContentLengthLong()=10L
+                    override fun getInputStream():InputStream=ByteArrayInputStream(ByteArray(10){it.toByte()})
+                }
+            }){}
+            assertTrue(result is DownloadResult.Ok)
+            assertEquals(listOf("gh-proxy.com","gh-proxy.org","ghproxy.net","github.com","release-assets.githubusercontent.com"),tried)
+        } finally {dir.deleteRecursively()}
+        Unit
+    }
+
     @Test
     fun copyExactAcceptsOnlyTheDeclaredByteCount() {
         val bytes = ByteArray(10) { it.toByte() }

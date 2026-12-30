@@ -10,10 +10,13 @@ internal object UpdateMirrors {
     private val proxies = listOf("gh-proxy.com", "gh-proxy.org")
     private val downloads = proxies + "ghproxy.net"
 
-    fun metadata(channel: ReleaseChannel): List<URI> {
+    fun officialMetadata(channel: ReleaseChannel): URI {
         val path = if (channel == ReleaseChannel.BETA) "?per_page=${AppUpdater.BETA_PAGE_SIZE}" else "/latest"
-        return proxies.map { URI("https://$it/https://api.github.com/repos/${Links.REPOSITORY}/releases$path") }
+        return URI("https://api.github.com/repos/${Links.REPOSITORY}/releases$path")
     }
+
+    fun metadata(channel: ReleaseChannel): List<URI> =
+        proxies.map { URI("https://$it/${officialMetadata(channel)}") }
 
     fun packages(tag: String): List<URI> {
         require(AppUpdater.validTag(tag))

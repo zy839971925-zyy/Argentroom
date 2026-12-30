@@ -203,6 +203,10 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                 stage == UpdateStage.Ready -> StudioButton(onClick = { onAction(UpdateAction.Install) }) {
                     Text(stringResource(R.string.github_update_install))
                 }
+                stage is UpdateStage.Failed && stage.problem == UpdateProblem.METADATA_CONFLICT ->
+                    StudioButton(onClick = { onAction(UpdateAction.CheckNow) }) {
+                        Text(stringResource(R.string.update_try_again))
+                    }
                 stage is UpdateStage.Failed && (stage.problem == UpdateProblem.DOWNLOAD_FAILED ||
                     stage.problem == UpdateProblem.INSTALL_FAILED || stage.problem == UpdateProblem.NO_INSTALLER) ->
                     StudioButton(onClick = { onAction(UpdateAction.Install) }) {
@@ -257,6 +261,7 @@ private fun StageLine(stage: UpdateStage) {
             UpdateStage.Verifying -> R.string.update_verifying
             UpdateStage.Installing -> R.string.update_installing
             is UpdateStage.Failed -> when(stage.problem) {
+                UpdateProblem.METADATA_CONFLICT -> R.string.update_failed_metadata_conflict
                 UpdateProblem.DOWNLOAD_FAILED -> R.string.update_failed_download
                 UpdateProblem.SIGNER_MISMATCH -> R.string.update_failed_signer
                 UpdateProblem.VERIFY_FAILED -> R.string.update_failed_verify

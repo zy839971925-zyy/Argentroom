@@ -61,6 +61,8 @@ data class UpdateInfo(
     val prerelease: Boolean = false,
     /** Beta discovery failed; only the canonical Stable source was available. */
     val stableFallback: Boolean = false,
+    /** Different valid-looking manifests for the same version disagree. */
+    val metadataConflict: Boolean = false,
 )
 
 object AppUpdater {
@@ -151,13 +153,19 @@ object AppUpdater {
         val packages = same.mapNotNull { it.apk }.distinct()
         // An untrusted proxy can provide false metadata. Conflicting full
         // manifests never authorize installation; browser/notes remain advisory.
-        if (packages.size > 1) return newest.copy(apk = null, completeMetadata = false)
+        if (packages.size > 1) return newest.copy(apk = null, completeMetadata = false, metadataConflict = true)
         val eligible = same.filter { it.apk == packages.singleOrNull() }
         return eligible.firstOrNull { it.notes.isNotBlank() } ?: eligible.firstOrNull() ?: newest
     }
 
+    // A mirror disagreement is a non-null, advisory-only result, so the
+    // official fallback cannot silently bypass the digest conflict gate.
+    internal suspend fun checkReleaseTransports(
+        channel: ReleaseChannel, fetch: suspend (URI) -> UpdateInfo?,
+    ): UpdateInfo? = checkMirrors(channel, fetch) ?: fetch(UpdateMirrors.officialMetadata(channel))
+
     private suspend fun fetchApi(currentVersion: String, channel: ReleaseChannel): UpdateInfo? =
-        checkMirrors(channel) { uri ->
+        checkReleaseTransports(channel) { uri ->
             request(uri, "application/json") { connection ->
                 connection.inputStream.use { body ->
                     if (channel == ReleaseChannel.BETA) evaluateBetaResponse(

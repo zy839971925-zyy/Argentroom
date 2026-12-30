@@ -40,6 +40,35 @@ class AppUpdaterTest {
         }
     }
 
+    @Test fun canonicalApiIsOnlyUsedWhenNeitherMirrorCanAnswer() = kotlinx.coroutines.runBlocking {
+        val cached = UpdateInfo("v2.0.3","2.0.3",AppUpdater.releasePageUrl("v2.0.3"),false)
+        val called = mutableListOf<String>()
+        assertEquals(cached,AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
+            called.add(it.host)
+            if(it.host=="gh-proxy.org") cached else null
+        })
+        assertEquals(setOf("gh-proxy.org","gh-proxy.com"),called.toSet())
+        called.clear()
+        assertEquals(cached,AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
+            called.add(it.host)
+            if(it.host=="api.github.com")cached else null
+        })
+        assertEquals("api.github.com",called.last())
+        assertEquals(3,called.size)
+        called.clear()
+        val tag="v2.0.4"
+        val conflicted=AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
+            called.add(it.host)
+            val digest = if(it.host=="gh-proxy.com") "a" else "b"
+            UpdateInfo(tag,"2.0.3",AppUpdater.releasePageUrl(tag),true,apk=ApkAsset(
+                AppUpdater.apkName(tag),AppUpdater.apkDownloadUrl(tag),22_000_000L,digest.repeat(64)))
+        }
+        assertEquals(2,called.size)
+        assertNull(conflicted!!.apk)
+        assertFalse(conflicted.completeMetadata)
+        assertTrue(conflicted.metadataConflict)
+    }
+
     @Test fun correctedV2UsesOneCanonicalStableAssetForBothOldVersionsWithoutAnUpdateLoop() {
         val tag="v2.0.1"
         val apk="Argentroom-v2.0.1.apk"

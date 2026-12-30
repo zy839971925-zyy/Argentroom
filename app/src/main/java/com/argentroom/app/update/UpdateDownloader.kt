@@ -5,7 +5,8 @@
  * Fetches the one APK asset AppUpdater accepted, into no-backup app storage, under a fixed
  * request policy (docs/UPDATER_SECURITY.md):
  *   - only canonical release paths pass through the fixed mirror set;
- *   - no redirects or direct GitHub connections, including after mirror failure;
+ *   - mirrors never redirect; canonical GitHub is last and permits one strictly
+ *     validated redirect to the actual official release-asset CDN;
  *   - the body must be exactly the size the release API declared, never more;
  *   - when the API reported a SHA-256 the bytes must match it.
  * The size/digest checks catch truncation and accidents; they are not the integrity gate
@@ -42,6 +43,20 @@ internal object UpdateDownloadPolicy {
         AppUpdater.validTag(tag) && asset.sizeBytes in 1..AppUpdater.MAX_APK_BYTES &&
             asset.sha256?.matches(Regex("[0-9a-f]{64}")) == true &&
             asset.name == AppUpdater.apkName(tag) && asset.downloadUrl == AppUpdater.apkDownloadUrl(tag)
+
+    /** Only GitHub's canonical package request can reach this helper. A
+     * third-party mirror is never allowed to direct network destinations. */
+    fun officialAssetRedirect(status: Int, location: String?): URI? {
+        if (status !in setOf(301,302,303,307,308) || location.isNullOrBlank() || location.length > 16_384) return null
+        val uri = runCatching { URI(location) }.getOrNull() ?: return null
+        val path = uri.rawPath.orEmpty()
+        return uri.takeIf {
+            it.scheme.equals("https",true) && it.host.equals("release-assets.githubusercontent.com",true) &&
+                it.port == -1 && it.rawUserInfo == null && it.rawFragment == null &&
+                !it.rawQuery.isNullOrBlank() &&
+                path.matches(Regex("/github-production-release-asset(?:-[a-zA-Z0-9]+)?/[0-9]+/[a-fA-F0-9-]{36}"))
+        }
+    }
 
     fun configure(connection: HttpURLConnection) {
         connection.instanceFollowRedirects = false
@@ -134,19 +149,21 @@ internal class UpdateDownloader(
         val partial = File(directory, "$attempt-${asset.name}.part")
         val context = coroutineContext
         fun active() = context.isActive && allowed() && attemptCounter.get() == attempt
-        val ok = UpdateMirrors.packages(tag).any { uri ->
-            if (!active()) return@any false
-            if (partial.exists()) {
-                if (!partial.delete()) return@any false
-                onProgress(0L)
-            }
-            runCatching {
-                val connection = connectionFor(uri)
-                try {
-                    UpdateDownloadPolicy.configure(connection)
-                    if (connection.responseCode != HttpURLConnection.HTTP_OK) return@runCatching false
+        val official = URI(asset.downloadUrl)
+        fun transfer(uri: URI, officialRedirectAllowed: Boolean): Boolean {
+            if (!active()) return false
+            var redirect: URI? = null
+            val connection = connectionFor(uri)
+            try {
+                UpdateDownloadPolicy.configure(connection)
+                val status = connection.responseCode
+                if (status != HttpURLConnection.HTTP_OK) {
+                    // Never follow a Location from any mirror or a second CDN redirect.
+                    if (officialRedirectAllowed && uri == official)
+                        redirect = UpdateDownloadPolicy.officialAssetRedirect(status, connection.getHeaderField("Location"))
+                } else {
                     val length = connection.contentLengthLong
-                    if (length != -1L && length != asset.sizeBytes) return@runCatching false
+                    if (length != -1L && length != asset.sizeBytes) return false
                     val sha = connection.inputStream.use { body ->
                         partial.outputStream().use { out ->
                             UpdateDownloadPolicy.copyExact(body, out, asset.sizeBytes,
@@ -154,12 +171,21 @@ internal class UpdateDownloader(
                         }
                     }
                     if (sha != asset.sha256) {
-                        Diag.w("update mirror returned an incomplete or mismatched APK")
-                        return@runCatching false
+                        Diag.w("update transport returned an incomplete or mismatched APK")
+                        return false
                     }
-                    active() && partial.renameTo(target)
-                } finally { connection.disconnect() }
-            }.getOrDefault(false)
+                    return active() && partial.renameTo(target)
+                }
+            } finally { connection.disconnect() }
+            return redirect?.let { transfer(it, false) } ?: false
+        }
+        val ok = (UpdateMirrors.packages(tag) + official).any { uri ->
+            if (!active()) return@any false
+            if (partial.exists()) {
+                if (!partial.delete()) return@any false
+                onProgress(0L)
+            }
+            runCatching { transfer(uri, uri == official) }.getOrDefault(false)
         }
         if (ok) DownloadResult.Ok(target) else {
             partial.delete()

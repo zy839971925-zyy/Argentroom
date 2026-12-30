@@ -221,6 +221,22 @@ class UpdateControllerTest {
         c.onAction(UpdateAction.Install); assertEquals(0,b.downloads+b.installs)
     }
 
+    @Test fun mirrorConflictRevokesAnAlreadyPreparedSameVersionAndRequiresFreshMetadata() {
+        val b=Fake()
+        val c=create(b)
+        c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.SetAutoDownload(true))
+        assertTrue(c.state.value.ready); assertNotNull(prefs.prepared)
+        b.latest=info.copy(apk=null,completeMetadata=false,metadataConflict=true)
+        c.onAction(UpdateAction.CheckNow)
+        val offer=c.state.value.offer!!
+        assertEquals(UpdateStage.Failed(UpdateProblem.METADATA_CONFLICT),offer.stage)
+        assertFalse(offer.canInstallInApp); assertNull(prefs.prepared); assertFalse(b.hasCache)
+        c.onAction(UpdateAction.Install); assertEquals(0,b.installs);assertEquals(1,b.downloads)
+        b.latest=info
+        c.onAction(UpdateAction.CheckNow)
+        assertTrue(c.state.value.offer!!.canInstallInApp)
+    }
+
     @Test fun partialWebResponseKeepsSameTagCachedNotesAndPreparedVerifiedFile() {
         val b=Fake(); val c=create(b); c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.SetAutoDownload(true))
         assertTrue(c.state.value.ready)

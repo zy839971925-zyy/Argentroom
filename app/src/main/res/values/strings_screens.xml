@@ -223,6 +223,7 @@
     <string name="update_downloading">Downloading… %1$d%%</string>
     <string name="update_verifying">Checking the download is a genuine Argentroom release…</string>
     <string name="update_installing">Confirm the update in the Android installer.</string>
+    <string name="update_failed_metadata_conflict">Release mirrors disagree about the APK. Installation is disabled. Check again to obtain consistent metadata.</string>
     <string name="update_failed_download">The download didn\'t finish. Check your connection and try again.</string>
     <string name="update_failed_signer">This copy of the app is signed with a different key than the release (for example a debug or self-built copy), so Android can\'t update it in place. Install the release from its GitHub page instead.</string>
     <string name="update_failed_verify">The downloaded file isn\'t the expected release, so it was deleted. You can install it from the GitHub page instead.</string>
