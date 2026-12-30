@@ -12,12 +12,22 @@ import com.argentroom.app.R
 import com.argentroom.app.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.settings.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,6 +103,12 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
         }
     }
     val busy = stage == UpdateStage.Preparing || stage is UpdateStage.Downloading || stage is UpdateStage.Verifying
+    val reduce = LocalSpReduceMotion.current
+    val scroll = rememberScrollState()
+    val offerOnly = stage == UpdateStage.Offer
+    // Reading long notes must not strand the active transfer off screen. Jump once,
+    // never for new bytes, an idle-rate tick or a verification status change.
+    LaunchedEffect(offerOnly) { if (!offerOnly) { picking = false; scroll.scrollTo(0) } }
     AlertDialog(
         // While bytes are moving, an outside tap must not silently cancel the download.
         onDismissRequest = { if (!busy) onAction(UpdateAction.Later) },
@@ -105,36 +121,16 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
         },
         text = {
             val availableHeight=androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-            Column(Modifier.heightIn(max=(availableHeight*.64f).coerceIn(144.dp,600.dp)).verticalScroll(rememberScrollState()),
+            Column(Modifier.heightIn(max=(availableHeight*.64f).coerceIn(144.dp,600.dp)).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    stringResource(R.string.update_dialog_current, offer.info.currentVersion),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(MaterialSymbols.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(if (offer.info.latestTag == "v2.0.1") "V2.0 · v2.0.1" else offer.info.latestTag, style = MaterialTheme.typography.titleMedium.copy(
-                                fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
-                            val asset = offer.info.apk
-                            Text(
-                                if (asset != null && offer.info.isNewer) stringResource(R.string.github_update_size,
-                                    android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, asset.sizeBytes))
-                                else stringResource(R.string.github_update_official_source),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+                // The title already names the candidate. Keep the installed version and
+                // download size in a single secondary line instead of a second card.
+                if (!offerOnly) StageLine(stage)
+                val installed = stringResource(R.string.update_dialog_current, offer.info.currentVersion)
+                val asset = offer.info.apk
+                val size = if (asset != null && offer.info.isNewer) android.text.format.Formatter.formatShortFileSize(context, asset.sizeBytes) else null
+                Text(listOfNotNull(installed, size).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (offer.info.prerelease) Text(stringResource(R.string.github_update_beta_release_warning),
                     color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
                 if (AppUpdater.isNewer(offer.info.latestTag, offer.info.currentVersion))
@@ -151,28 +147,32 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     enabled=stage!=UpdateStage.Installing) {
                     Text(stringResource(R.string.screen_settings_update_view))
                 }
-                if (offer.canInstallInApp) {
-                    val routeEnabled = !busy && stage != UpdateStage.Installing
-                    TextButton(enabled = routeEnabled, onClick = { picking = !picking }, modifier = Modifier.testTag("update-installer-options")) {
+                if (offer.canInstallInApp && !busy && stage != UpdateStage.Installing) {
+                    TextButton(onClick = { picking = !picking }, modifier = Modifier.testTag("update-installer-options")) {
                         Text(stringResource(R.string.updater_using, stringResource(installerRouteLabel(offer.installerRoute))))
+                        val rotation by animateFloatAsState(if (picking) 180f else 0f,
+                            if (reduce) SpMotion.snap() else SpMotion.easeInOut(150), label="installerDisclosure")
+                        Icon(MaterialSymbols.ExpandMore, null, modifier=Modifier.size(20.dp).graphicsLayer { rotationZ = rotation })
                     }
-                    if (picking) Column(Modifier.fillMaxWidth().selectableGroup()) {
-                        Text(stringResource(R.string.updater_installer_info), style = MaterialTheme.typography.bodySmall)
-                        InstallerRoute.entries.forEach { route ->
-                            val selected = route == offer.installerRoute
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                                selected, enabled = routeEnabled, role = Role.RadioButton,
-                                onClick = { picking = false; onAction(UpdateAction.SetInstallerRoute(route)) }
-                            ), verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected, onClick = null)
-                                Text(stringResource(installerRouteLabel(route)), modifier = Modifier.padding(start = 12.dp))
+                    AnimatedVisibility(visible=picking,
+                        enter=if (reduce) EnterTransition.None else expandVertically(SpMotion.easeOut(170),expandFrom=Alignment.Top)+fadeIn(SpMotion.easeOut(125)),
+                        exit=if (reduce) ExitTransition.None else shrinkVertically(SpMotion.easeInOut(140),shrinkTowards=Alignment.Top)+fadeOut(SpMotion.easeOut(90))) {
+                        Column(Modifier.fillMaxWidth().selectableGroup()) {
+                            Text(stringResource(R.string.updater_installer_info), style = MaterialTheme.typography.bodySmall)
+                            InstallerRoute.entries.forEach { route ->
+                                val selected = route == offer.installerRoute
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                                    selected, enabled = picking, role = Role.RadioButton,
+                                    onClick = { picking = false; onAction(UpdateAction.SetInstallerRoute(route)) }
+                                ), verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(selected, onClick = null)
+                                    Text(stringResource(installerRouteLabel(route)), modifier = Modifier.padding(start = 12.dp))
+                                }
                             }
                         }
                     }
                 }
-                // One stable panel for all stages; no exiting/entering copy
-                // and no spring-size transition on every progress callback.
-                StageLine(stage)
+                if (offerOnly) StageLine(stage)
             }
         },
         confirmButton = {
@@ -243,12 +243,41 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
 
 @Composable
 private fun StageLine(stage: UpdateStage) {
+    if (stage == UpdateStage.Offer) {
+        Text(stringResource(R.string.update_direct_hint), modifier=Modifier.testTag("update-stage-panel"),
+            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val reduce = LocalSpReduceMotion.current
     val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     Column(Modifier.fillMaxWidth().heightIn(min=100.dp).testTag("update-stage-panel"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val progress = (stage as? UpdateStage.Downloading)?.let {
+            if (it.total > 0) {
+                if (it.received >= it.total) 100 else ((it.received.toDouble()/it.total)*100).toInt().coerceIn(0,99)
+            } else (it.fraction*100).toInt().coerceIn(0,100)
+        }
         when(stage) {
-            is UpdateStage.Downloading -> LinearProgressIndicator(progress = { stage.fraction }, modifier=Modifier.fillMaxWidth())
-            UpdateStage.Preparing,UpdateStage.Verifying -> LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+            is UpdateStage.Downloading -> {
+                val actual = stage.fraction.coerceIn(0f,1f)
+                val shown = remember { Animatable(actual) }
+                LaunchedEffect(actual,reduce) {
+                    if (reduce || actual <= shown.value) shown.snapTo(actual)
+                    else shown.animateTo(actual,SpMotion.easeOut(145))
+                }
+                // A mirror retry may restore zero; never show more than the confirmed bytes,
+                // even for the frame before the animation coroutine sees the new sample.
+                LinearProgressIndicator(progress={ if (reduce) actual else minOf(actual,shown.value) },
+                    modifier=Modifier.fillMaxWidth().clearAndSetSemantics {
+                        progressBarRangeInfo=ProgressBarRangeInfo((progress ?: 0)/100f,0f..1f)
+                    })
+            }
+            UpdateStage.Preparing,UpdateStage.Verifying -> {
+                if (reduce) Spacer(Modifier.fillMaxWidth().height(4.dp)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(2.dp))
+                    .semantics { progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate })
+                else LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+            }
             else -> Spacer(Modifier.height(4.dp))
         }
         val status = when(stage) {
@@ -269,7 +298,7 @@ private fun StageLine(stage: UpdateStage) {
                 UpdateProblem.INSTALL_FAILED -> R.string.update_failed_install
             }
         }
-        Text(if(stage is UpdateStage.Downloading)stringResource(status,(stage.fraction*100).toInt()) else stringResource(status),
+        Text(if(progress!=null)stringResource(status,progress) else stringResource(status),
             style=MaterialTheme.typography.bodySmall,modifier=if(stage is UpdateStage.Downloading) Modifier else live,minLines=2,
             color=if(stage is UpdateStage.Failed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         // Reserve the byte/rate lines before transfer and through verification,

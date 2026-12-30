@@ -752,12 +752,11 @@ private fun DirectUpdateCard(ui:UpdateUiState,onAction:(UpdateAction)->Unit){
                         Icon(MaterialSymbols.SystemUpdate,contentDescription=null,modifier=Modifier.size(25.dp))
                     }
                 }
-                Text(if(ui.latestTag=="v2.0.1")"Argentroom V2.0 · v2.0.1" else ui.latestTag.orEmpty(),
+                Text(stringResource(if (ui.ready) R.string.github_update_ready_tag else R.string.screen_settings_update_available_tag,
+                    ui.latestTag.orEmpty()),
                     style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,
                     modifier=Modifier.weight(1f))
             }
-            Text(stringResource(if(ui.ready)R.string.github_update_ready_tag else R.string.screen_settings_update_available_tag,
-                ui.latestTag.orEmpty()),style=MaterialTheme.typography.bodySmall)
             StudioButton(onClick={onAction(UpdateAction.DownloadNow)},
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).spControlId("ar_settings_direct_update")){
                 Text(stringResource(R.string.update_now))

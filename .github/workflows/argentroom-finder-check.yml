@@ -69,18 +69,23 @@ jobs:
           # camera, gallery, installer or updater. On an unrecognised range, run all.
           if [[ "$(git rev-parse HEAD^)" == "$BEFORE" ]]; then
             mapfile -t changed < <(git diff --name-only "$BEFORE" HEAD -- . ':(exclude).github/workflows/argentroom-finder-check.yml')
-            directory=false; menus=false; other=false
+            directory=false; menus=false; update=false; settings=false; other=false
             for path in "${changed[@]}"; do
               case "$path" in
                 app/src/main/java/com/argentroom/app/settings/SettingsDirectory.kt) directory=true ;;
+                app/src/main/java/com/argentroom/app/settings/SettingsScreen.kt) settings=true ;;
+                app/src/main/java/com/argentroom/app/update/UpdateDialog.kt|app/src/test/java/com/argentroom/app/UpdatePermissionUiTest.kt|app/src/test/java/com/argentroom/app/CurrentBuildUpdaterUiTest.kt) update=true ;;
                 app/src/main/res/values-zh-rTW/strings_screens.xml) ;;
                 app/src/main/java/com/argentroom/app/ui/MenuDrop.kt|app/src/main/java/com/argentroom/app/ui/StudioDropdown.kt|app/src/test/java/com/argentroom/app/camera/CameraSourceChoiceUiTest.kt) menus=true ;;
                 *) other=true ;;
               esac
             done
-            if ! "$other" && "$menus"; then
+            if ! "$other" && "$update" && ! "$menus"; then
+              suites=(CurrentBuildUpdaterUiTest UpdatePermissionUiTest)
+              if "$settings" || "$directory"; then suites+=(SettingsScreenUiTest SettingsPanesUiTest); fi
+            elif ! "$other" && "$menus" && ! "$settings" && ! "$update"; then
               suites=(SettingsScreenUiTest LibraryCompactFilterUiTest LibraryStudioUiTest CameraSourceChoiceUiTest CameraOutputRecipesUiTest)
-            elif ! "$other" && "$directory"; then suites=(SettingsScreenUiTest); fi
+            elif ! "$other" && "$directory" && ! "$settings" && ! "$update"; then suites=(SettingsScreenUiTest); fi
           fi
           tests=(); for suite in "${suites[@]}"; do tests+=(--tests "*$suite"); done
           ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest --console=plain "${tests[@]}"
@@ -92,6 +97,9 @@ jobs:
           name: settings-native-ui
           path: |
             app/build/reports/studio/settings-directory-zh-320dp-2x.png
+            app/build/reports/studio/update-compact-offer.png
+            app/build/reports/studio/update-transfer-large.png
+            app/build/reports/studio/update-ready-large.png
             app/build/reports/desk-proofs/gallery-loaded-direct-archive-large.png
             app/build/reports/desk-proofs/finder-morph-*.png
             app/build/reports/desk-proofs/camera-source-large.png

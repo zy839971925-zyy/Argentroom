@@ -169,7 +169,13 @@ class CurrentBuildUpdaterUiTest {
         onePanel();compose.onNodeWithText(notes).assertDoesNotExist()
         control(R.string.screen_settings_update_view).performScrollTo().performClick()
         compose.onNodeWithText(notes).assertExists();onePanel()
+        compose.onNodeWithTag("update-installer-options").performScrollTo().performClick()
+        control(R.string.updater_installer_info).performScrollTo().assertIsDisplayed()
         control(R.string.update_now).assertIsDisplayed().performClick()
+        // The picker was left open deliberately. The transfer now takes its place at
+        // the top without having to scroll past notes or disabled installation options.
+        compose.onNodeWithTag("update-installer-options").assertDoesNotExist()
+        compose.onNodeWithTag("update-stage-panel",useUnmergedTree=true).assertIsDisplayed()
         compose.runOnIdle{assertEquals(1,b.downloads);assertTrue(c.state.value.offer!!.showNotes)}
         val progressBounds=compose.onNodeWithTag("update-stage-panel",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
         for(value in listOf(2048L,4096L,6144L)){

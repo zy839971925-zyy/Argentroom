@@ -62,6 +62,10 @@ class UpdatePermissionUiTest {
             compose.runOnIdle { current.value=current.value.copy(stage=stage) }
             compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
             compose.onNodeWithText("唯一详细更新说明").assertDoesNotExist()
+            if (stage is UpdateStage.Downloading) {
+                compose.onNodeWithTag("update-stage-panel",useUnmergedTree=true).assertIsDisplayed()
+                compose.onNodeWithTag("update-installer-options").assertDoesNotExist()
+            }
             if(index==2||index==3||index==4)updateProof("update-transfer-stage-$index")
         }
         compose.onNodeWithText(app.getString(R.string.github_update_install)).assertExists()
@@ -97,7 +101,11 @@ class UpdatePermissionUiTest {
             }
         }
         compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
+        compose.onNodeWithText(app.getString(R.string.update_downloading,58)).assertIsDisplayed()
         updateProof("update-transfer-large")
+        // The last byte of a 64 MiB file rounds to 1f. Never show 100% before it arrives.
+        compose.runOnIdle{stage.value=UpdateStage.Downloading(1f,67_108_863L,67_108_864L,512)}
+        compose.onNodeWithText(app.getString(R.string.update_downloading,99)).assertIsDisplayed()
         compose.runOnIdle{stage.value=UpdateStage.Ready}
         compose.onAllNodesWithTag("update-stage-panel",useUnmergedTree=true).assertCountEquals(1)
         compose.onNodeWithText(app.getString(R.string.github_update_install)).assertIsDisplayed().assertHasClickAction()
