@@ -74,6 +74,26 @@ class FinderAutoZoomTest {
         assertFalse(logicalModuleSeen(direct,null))
     }
 
+    @Test fun knownWideAndTeleCannotSilentlyBecomeTheOnlyMainRaw() {
+        val size = RawSize(4080,3056)
+        val main = NormalRawLens("0","2",6.7f,size,size,90,5f,3.75f)
+        val wideRaw = NormalRawLens("0","3",2.57f,size,size,90,5f,3.75f)
+        fun test(options:List<NormalRawLens>,zoom:Float,selected:CameraHardwareLens?=null,
+                 seen:CameraOpticsObservation?=null) =
+            trialReadout(options,"0",selected,seen,marks[1].route,zoom,marks,0,true)
+        assertNull(test(listOf(main), .85f))
+        assertNull(test(listOf(main), 3.15f))
+        assertNull(test(listOf(main), .85f, seen=CameraOpticsObservation("3",2.57f,.85f,logicalCameraId="0")))
+        // Even a known wide RAW stream cannot cover more than its full field.
+        assertNull(test(listOf(wideRaw), .7f))
+        assertEquals(1.5f, requireNotNull(test(listOf(wideRaw),1.5f, selected=wide.route)).digitalCrop,.0001f)
+        assertEquals(2f,requireNotNull(test(listOf(main),2f)).digitalCrop,.0001f)
+        val direct=NormalRawLens("3",null,2.57f,size,size,90,5f,3.75f)
+        val directRoute=OpticAnchor(.774f,lens(null,"3"))
+        assertEquals(direct, trialReadout(listOf(direct),"3",null,CameraOpticsObservation("3",2.57f,.85f,logicalCameraId="3"),
+            marks[1].route,.85f,listOf(directRoute,marks[1],tele),0,true)?.lens)
+    }
+
     @Test fun trialDoesNotInventPreviewProofOrPickAnotherPinnedLens() {
         val size = RawSize(4080,3056)
         val candidate = NormalRawLens("0","3",2.57f,size,size,90,5f,3.75f)

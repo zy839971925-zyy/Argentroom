@@ -23,6 +23,9 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -132,10 +135,30 @@ object AppUpdater {
         } finally { connection.disconnect() }
     } catch (_: Exception) { null }
 
-    private fun fetchApi(currentVersion: String, channel: ReleaseChannel): UpdateInfo? {
-        var partial: UpdateInfo? = null
-        for (uri in UpdateMirrors.metadata(channel)) {
-            val info = request(uri, "application/json") { connection ->
+    /** Proxies may independently cache a successful but stale response.
+     * Check both fixed transports concurrently; no additional serial timeout
+     * when one is unhealthy. A missing or incomplete reply must not override
+     * a newer release, nor splice together competing APK digests. */
+    internal suspend fun checkMirrors(
+        channel: ReleaseChannel, fetch: suspend (URI) -> UpdateInfo?,
+    ): UpdateInfo? = coroutineScope {
+        chooseMirroredRelease(UpdateMirrors.metadata(channel).map { uri -> async { fetch(uri) } }.awaitAll().filterNotNull())
+    }
+
+    internal fun chooseMirroredRelease(infos: List<UpdateInfo>): UpdateInfo? {
+        val newest = infos.maxWithOrNull { a, b -> compareVersions(a.latestTag, b.latestTag) ?: 0 } ?: return null
+        val same = infos.filter { it.latestTag == newest.latestTag && it.prerelease == newest.prerelease }
+        val packages = same.mapNotNull { it.apk }.distinct()
+        // An untrusted proxy can provide false metadata. Conflicting full
+        // manifests never authorize installation; browser/notes remain advisory.
+        if (packages.size > 1) return newest.copy(apk = null, completeMetadata = false)
+        val eligible = same.filter { it.apk == packages.singleOrNull() }
+        return eligible.firstOrNull { it.notes.isNotBlank() } ?: eligible.firstOrNull() ?: newest
+    }
+
+    private suspend fun fetchApi(currentVersion: String, channel: ReleaseChannel): UpdateInfo? =
+        checkMirrors(channel) { uri ->
+            request(uri, "application/json") { connection ->
                 connection.inputStream.use { body ->
                     if (channel == ReleaseChannel.BETA) evaluateBetaResponse(
                         currentVersion, connection.responseCode, connection.contentType, connection.contentLengthLong, body,
@@ -143,12 +166,8 @@ object AppUpdater {
                         currentVersion, connection.responseCode, connection.contentType, connection.contentLengthLong, body,
                     )
                 }
-            } ?: continue
-            if (!info.isNewer || info.apk != null) return info
-            if (partial == null) partial = info
+            }
         }
-        return partial
-    }
 
     /** Policy seam for the canonical web `/releases/latest` redirect fallback. */
     internal fun evaluateLatestRedirect(

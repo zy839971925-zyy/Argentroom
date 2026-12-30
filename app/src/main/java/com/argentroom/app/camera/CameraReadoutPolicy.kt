@@ -89,22 +89,26 @@ internal fun trialReadout(
             (!night || it.size.pixels <= 20_000_000L && it.size.width % 2 == 0 && it.size.height % 2 == 0)
     }
     val observed = seen?.takeIf { it.logicalCameraId == parent }
-    val preferred = when {
-        selected != null -> options.filter { it.physicalId == selected.physicalId }
-        observed?.physicalId != null -> options.filter { it.physicalId == observed.physicalId }
-        else -> {
-            val stop = automaticModule(marks, zoom, null, false)?.route ?: main
-            val id = stop?.let { it.physicalId ?: it.logicalId }
-            options.filter { it.physicalId == id }.ifEmpty { options }
-        }
-    }
+    fun NormalRawLens.sensorId(): String = physicalId ?: cameraId
+    val requested = selected?.let { it.physicalId ?: it.logicalId }
+        ?: observed?.physicalId
+        ?: (automaticModule(marks, zoom, null, false)?.route ?: main)
+            ?.let { it.physicalId ?: it.logicalId }
+    // Being the only RAW-capable camera does not make a different sensor
+    // able to frame the requested optical field. Try unknown evidence, but
+    // never override a known sensor with an unrelated RAW stream.
+    val preferred = if (requested == null) options else options.filter { it.sensorId() == requested }
     val choice = preferred.singleOrNull() ?: preferred.singleOrNull {
         observed?.focalMm?.let { f -> abs(f-it.focalMm) < .05f } == true
     } ?: return null
     val scale = if (selected != null) 1f else marks.singleOrNull {
-        (it.route.physicalId ?: it.route.logicalId) == (choice.physicalId ?: choice.cameraId)
-    }?.ratio
-    val crop = if (scale != null) (zoom / scale).coerceIn(1f,100f) else 1f
+        (it.route.physicalId ?: it.route.logicalId) == choice.sensorId()
+    }?.ratio ?: main?.takeIf { (it.physicalId ?: it.logicalId) == choice.sensorId() }?.let { 1f }
+    // No native trial can synthesize a field wider than its own physical
+    // lens. A small tolerance admits float rounding at the optical anchor.
+    // Unknown geometry is still trial-eligible at unity, not arbitrary zoom.
+    val crop = scale?.let { (zoom / it).takeIf { q -> q >= .999f && q <= 100f }?.coerceAtLeast(1f) }
+        ?: (if (scale == null && zoom == 1f) 1f else return null)
     val exif = intArrayOf(1,6,3,8)[((choice.orientation-rotation+360)%360)/90]
     return com.argentroom.app.camera.maxraw.NativeRawMode.Normal(choice,rotation,exif,zoom,crop,null)
 }

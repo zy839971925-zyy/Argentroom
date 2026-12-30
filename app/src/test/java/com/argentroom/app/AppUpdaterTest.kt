@@ -16,6 +16,30 @@ import org.junit.Test
 
 class AppUpdaterTest {
 
+    @Test fun mirrorFreshnessAndDigestDisagreementAreHandledWithoutRepeatingTheFirstReply() {
+        fun info(tag:String, notes:String="", digest:Char?='a'):UpdateInfo = UpdateInfo(
+            tag,"2.0.3",AppUpdater.releasePageUrl(tag),AppUpdater.isNewer("2.0.3",tag),
+            notes,digest?.let { ApkAsset(AppUpdater.apkName(tag),AppUpdater.apkDownloadUrl(tag),22_000_000L,it.toString().repeat(64)) })
+        val cached = info("v2.0.3","old")
+        val current = info("v2.0.4","fresh")
+        assertEquals(current,AppUpdater.chooseMirroredRelease(listOf(cached,current)))
+        assertEquals(current,AppUpdater.chooseMirroredRelease(listOf(current,cached)))
+        assertEquals(current,AppUpdater.chooseMirroredRelease(listOf(current.copy(notes=""),current)))
+        assertEquals(current,AppUpdater.chooseMirroredRelease(listOf(current.copy(apk=null),current)))
+        assertNull(AppUpdater.chooseMirroredRelease(listOf(current,current.copy(apk=current.apk!!.copy(sha256="b".repeat(64)))))!!.apk)
+        assertEquals(null,AppUpdater.chooseMirroredRelease(emptyList()))
+        assertEquals("v2.0.5",AppUpdater.chooseMirroredRelease(listOf(current,info("v2.0.5",digest=null)))!!.latestTag)
+        kotlinx.coroutines.runBlocking {
+            val seen=mutableListOf<String>()
+            val latest=AppUpdater.checkMirrors(ReleaseChannel.STABLE) {
+                seen.add(it.host)
+                if(it.host=="gh-proxy.com") cached else current
+            }
+            assertEquals(current,latest)
+            assertEquals(2,seen.size)
+        }
+    }
+
     @Test fun correctedV2UsesOneCanonicalStableAssetForBothOldVersionsWithoutAnUpdateLoop() {
         val tag="v2.0.1"
         val apk="Argentroom-v2.0.1.apk"

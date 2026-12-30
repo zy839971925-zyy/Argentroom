@@ -16,6 +16,7 @@ import com.argentroom.app.R
 import com.argentroom.app.ui.SpektraTheme
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,6 +98,24 @@ class CameraPublicLensMenuUiTest {
             assertTrue(gate.beforeShutter(CameraSaveChoice.APP_ONLY))}
         val next=ManualOpticFormatConsent();next.onKnownJpeg()
         assertEquals(null,next.chooseJpeg()) // Selecting JPEG before pressing the shutter never triggers a capture.
+    }
+
+    @Test fun unityShortcutNeverPinsAutoButManualTeleStillCanChooseMain() {
+        val main = lens("M",23,6f,true)
+        val tele = lens("T",69,18f,true)
+        val anchors = listOf(OpticAnchor(1f,main),OpticAnchor(3f,tele))
+        var pinned by mutableStateOf<CameraHardwareLens?>(null)
+        val commands = mutableListOf<Float>()
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                CameraZoomRing(1f,8f,2f,true,0f,true,{},physicalAnchors=anchors,
+                    pinned=pinned,onSelectOptic={pinned=it},onZoom={commands+=it})
+            }
+        }
+        compose.onNodeWithContentDescription("1×").performClick()
+        compose.runOnIdle { assertNull(pinned); assertEquals(listOf(1f),commands); pinned=tele }
+        compose.onNodeWithContentDescription("1×").performClick()
+        compose.runOnIdle { assertEquals(main,pinned); assertEquals(listOf(1f),commands) }
     }
 
     @Test fun physicalShortcutsRequestExactModuleAndDoNotDigitalZoomToTele(){

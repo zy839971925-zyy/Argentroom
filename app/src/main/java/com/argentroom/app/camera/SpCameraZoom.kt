@@ -267,7 +267,10 @@ internal fun CameraZoomRing(
                             .spClickable(enabled = enabled) {
                                 if (active) {
                                     val anchor=anchors.firstOrNull{it.ratio==mark}
-                                    if(anchor!=null && opticalModule(pinned)!=opticalModule(anchor.route))
+                                    // In Auto, unity is a zoom target, not a request to
+                                    // leave Auto and pin the only available sensor anew.
+                                    if (pinned == null && mark == 1f) request(1f.coerceIn(low,high))
+                                    else if(anchor!=null && opticalModule(pinned)!=opticalModule(anchor.route))
                                         onSelectOptic(anchor.route)
                                     else request(1f.coerceIn(low,high))
                                     tactile()
