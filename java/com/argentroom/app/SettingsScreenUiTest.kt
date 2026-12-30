@@ -140,6 +140,13 @@ class SettingsScreenUiTest {
         }
     }
 
+    @Test fun idleExportPreparationIsAnExplicitDiscoverableChoice() {
+        val calls = show()
+        click(R.string.prepare_title)
+        click(R.string.prepare_only_on_export)
+        assertEquals(listOf(SettingsAction.SetExportPreparation(ExportPreparationMode.ON_EXPORT)), calls.settings)
+    }
+
     @Test fun chooseBalancedWithoutEnablingExperimentalObserver() {
         val calls = show()
         click(R.string.lab_default_intent)

@@ -13,6 +13,7 @@ import org.junit.Test
 class SettingsViewModelTest {
     /** In-memory store that clamps like AppSettings does. */
     private class FakeStore : SettingsStore {
+        override var exportPreparation = ExportPreparationMode.WHILE_CHARGING
         override var darkroomAnimation = true
         override var studioStyle = StudioStyle.MATERIAL
         override var reduceTransparency = false
@@ -42,6 +43,16 @@ class SettingsViewModelTest {
     }
 
     private val edges = AutoPreviewEdges(PreviewTier.MAX, 1024, 512)
+
+    @Test fun exportPreparationChoiceSurvivesRecreationWithoutChangingExportSettings() {
+        val store = FakeStore()
+        val first = SettingsViewModel(store, edges)
+        val before = first.uiState.value
+        assertEquals(ExportPreparationMode.WHILE_CHARGING, before.exportPreparation)
+        first.onAction(SettingsAction.SetExportPreparation(ExportPreparationMode.ON_EXPORT))
+        val next = SettingsViewModel(store, edges).uiState.value
+        assertEquals(before.copy(exportPreparation = ExportPreparationMode.ON_EXPORT), next)
+    }
 
     @Test fun lookAndTransparencySurviveModelRecreationWithoutChangingExportOrTheme() {
         val store = FakeStore()

@@ -16,6 +16,7 @@ import org.junit.Test
 
 class AppViewModelFactoryTest {
     private object Store : SettingsStore {
+        override var exportPreparation = ExportPreparationMode.WHILE_CHARGING
         override var darkroomAnimation = true
         override var studioStyle = StudioStyle.GLASS
         override var reduceTransparency = false
