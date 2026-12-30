@@ -106,6 +106,23 @@ internal fun canUseLogicalStop(stop:OpticAnchor,parent:String?,range:ClosedFloat
     range!=null && stop.route.physicalId!=null && stop.route.logicalId==parent && !stop.route.front &&
         stop.ratio in range && stop.ratio<=1f && stop.ratio>0f
 
+/** An explicit clean release can choose a public optical stop outside the
+ * current logical zoom range. It is a new lens selection, not a synthetic
+ * CameraControl zoom value. A small boundary overshoot, reversal, or a
+ * pinned physical session never triggers a switch. */
+internal fun externalOpticAtRelease(anchors:List<OpticAnchor>, pinned:Boolean,
+    low:Float,high:Float,target:Float):OpticAnchor? {
+    if(pinned||!low.isFinite()||!high.isFinite()||low<=0f||high<low||
+        !target.isFinite()||target<=0f||target in low..high)return null
+    val boundary=if(target<low)low else high
+    val side=anchors.filter{it.ratio.isFinite()&&it.ratio>0f&&
+        (if(target<low)it.ratio<low else it.ratio>high)}
+    val closest=side.minByOrNull{abs(log2(target/it.ratio))}?:return null
+    // Commit only once the user has deliberately passed the log-space
+    // midpoint. Inside that midpoint, continue to use the actual bound lens.
+    return closest.takeIf{abs(log2(target/it.ratio)) < abs(log2(target/boundary))}
+}
+
 internal fun zoomTransition(from:Float,to:Float,fraction:Float):Float {
     if(fraction<=0f)return from
     if(fraction>=1f)return to
