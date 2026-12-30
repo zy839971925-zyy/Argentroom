@@ -65,7 +65,11 @@ class _GuideState extends State<Guide> {
     final t=tips[selected];
     const cream=Color(0xfff2e5d4),accent=Color(0xffe5b977);
     final title=zh?'暗房速查':'Field guide';
-    return MediaQuery(data:source.copyWith(disableAnimations:reduced),child:ColoredBox(color:const Color(0xff181715),child:SafeArea(child:
+    // PrismApp is built on WidgetsApp, not MaterialApp. Provide our own text
+    // surface; otherwise WidgetsApp's diagnostic monospace/underline leaks into every tip.
+    return DefaultTextStyle(style:const TextStyle(inherit:false,fontFamily:'sans-serif',fontSize:16,
+      height:1.35,color:cream,fontWeight:FontWeight.w400,decoration:TextDecoration.none),
+      child:MediaQuery(data:source.copyWith(disableAnimations:reduced),child:ColoredBox(color:const Color(0xff181715),child:SafeArea(child:
       LayoutBuilder(builder:(context,area) {
         // The upstream optical slider has a deliberately fixed-height track.
         // Large text gets the exact same destinations as full-size wrapping rows.
@@ -97,6 +101,6 @@ class _GuideState extends State<Guide> {
                  Text(zh?t.$3:t.$6,style:const TextStyle(fontSize:17,height:1.45,color:cream))]))),
         ]);
       }),
-    )));
+    ))));
   }
 }
