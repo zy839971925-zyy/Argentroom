@@ -137,6 +137,33 @@ class CameraOutputRecipesUiTest {
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle { assertEquals(preset to CameraPixelLimit.MP24,applied) }
     }
+    @Test fun deletingNamedRecipeIsAReversibleSettingsDraftUntilApply() {
+        val app=RuntimeEnvironment.getApplication()
+        val preset=CameraOutputPreset(filmEdge=true,format="135")
+        val original=CameraOutputBank.save(emptyList(),"可撤销",preset,CameraPixelLimit.MP12)!!
+        var bank by mutableStateOf(original)
+        var open by mutableStateOf(true)
+        var writes=0
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                if(open) CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,
+                    savedSetups=bank,onSavedSetupsChange={writes++;bank=it},onDismiss={open=false}) { _,_->open=false }
+            }
+        }
+        fun draftDelete() {
+            compose.onNodeWithText("可撤销").performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.camera_output_delete_setup)).performScrollTo().performClick()
+            compose.onNodeWithText("可撤销").assertDoesNotExist()
+            compose.runOnIdle{assertEquals(original,bank);assertEquals(0,writes)}
+        }
+        draftDelete()
+        compose.onNodeWithText(app.getString(R.string.editor_cancel)).performClick()
+        compose.runOnIdle { assertEquals(original,bank);assertEquals(0,writes);open=true }
+        draftDelete()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle { assertTrue(bank.isEmpty());assertEquals(1,writes) }
+    }
+
     @Test fun ordinaryFilmEdgeIsReachableOnEntryEvenWithSavedSetupsAndExperiments(){
         val app=RuntimeEnvironment.getApplication()
         val bank=CameraOutputBank.save(emptyList(),"纪实",CameraOutputPreset(),CameraPixelLimit.MP12)!!

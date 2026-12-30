@@ -1,6 +1,6 @@
 <resources>
     <string name="camera_output_setups_title">Saved output recipes</string>
-    <string name="camera_output_setups_note">Save edge, metadata, pixel ceiling and glow. The next shutter changes only after Apply.</string>
+    <string name="camera_output_setups_note">Keep edge, metadata, pixel ceiling and glow together. Saving or removing recipes takes effect only after Apply. Cancel leaves them unchanged.</string>
     <string name="camera_output_save_setup">Save setup</string>
     <string name="camera_output_delete_setup">Remove setup</string>
     <string name="camera_output_setup_name">Recipe name</string>

@@ -148,6 +148,9 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     var naming by rememberSaveable { mutableStateOf(false) }
     var setupName by rememberSaveable { mutableStateOf("") }
     var chosenSetup by rememberSaveable { mutableStateOf<String?>(null) }
+    // Recipe-bank edits are part of this settings transaction too. Closing
+    // or cancelling the dialog must never persist an accidental deletion.
+    var draftSetups by remember(savedSetups) { mutableStateOf(savedSetups) }
 
     fun edgeChange(value: CameraOutputPreset) {
         draft = if (value.canStamp) value else value.copy(stamp = CameraStamp.NONE)
@@ -155,6 +158,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     fun applyChoices(preset: CameraOutputPreset?) {
         val next = controls?.let { if (experimentalDraft) it.forExperiment() else it }
         if (next != null && next != finder) onFinder(next)
+        if (draftSetups != savedSetups) onSavedSetupsChange?.invoke(draftSetups)
         onApply(preset, limit)
         if (nativeDraft != nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft)
         if (freshDraft != freshRawMode) onFreshRawModeChange?.invoke(freshDraft)
@@ -418,8 +422,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                     Text(stringResource(R.string.camera_output_setups_title), modifier=sectionAnchor(R.string.camera_output_setups_title), style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.camera_output_setups_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (savedSetups.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (setup in savedSetups) {
+                    if (draftSetups.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (setup in draftSetups) {
                             FilterChip(
                                 selected = setup.name == chosenSetup && setup.matches(draft, limit),
                                 onClick = {
@@ -434,15 +438,15 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         StudioQuietButton(onClick = {
                             setupName = chosenSetup.orEmpty(); naming = !naming
                         }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.camera_output_save_setup)) }
-                        val existing = chosenSetup?.let { CameraOutputBank.named(savedSetups, it) }
+                        val existing = chosenSetup?.let { CameraOutputBank.named(draftSetups, it) }
                         if (existing != null) StudioQuietButton(onClick = {
-                            onSavedSetupsChange(CameraOutputBank.remove(savedSetups, existing.name))
+                            draftSetups = CameraOutputBank.remove(draftSetups, existing.name)
                             chosenSetup = null; naming = false
                         }) { Text(stringResource(R.string.camera_output_delete_setup)) }
                     }
                     AnimatedVisibility(naming, enter = SpMotion.revealPanel(reduce), exit = SpMotion.hidePanel(reduce)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val existing = CameraOutputBank.named(savedSetups, setupName)
+                            val existing = CameraOutputBank.named(draftSetups, setupName)
                             OutlinedTextField(
                                 value = setupName,
                                 onValueChange = { if (it.length <= CameraOutputBank.MAX_NAME_CHARS) setupName = it },
@@ -450,13 +454,13 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                             )
                             StudioButton(onClick = {
-                                CameraOutputBank.save(savedSetups, setupName, draft, limit, replace = existing != null)
+                                CameraOutputBank.save(draftSetups, setupName, draft, limit, replace = existing != null)
                                     ?.let { next ->
-                                        onSavedSetupsChange(next)
+                                        draftSetups = next
                                         chosenSetup = CameraOutputBank.normalizeName(setupName)
                                         naming = false
                                     }
-                            }, enabled = CameraOutputBank.canSave(savedSetups, setupName, draft)) {
+                            }, enabled = CameraOutputBank.canSave(draftSetups, setupName, draft)) {
                                 Text(stringResource(if (existing == null) R.string.camera_output_save_named
                                     else R.string.camera_output_replace_named))
                             }

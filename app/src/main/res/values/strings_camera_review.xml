@@ -36,7 +36,7 @@
     <string name="cam_meter_unavailable">Meter unavailable</string>
     <string name="camera_gallery_open">Open in system gallery</string>
     <string name="camera_gallery_review">Photo preview</string>
-    <string name="camera_gallery_archive">Retained original · gallery preview</string>
+    <string name="camera_gallery_archive">Original retained</string>
     <string name="camera_gallery_no_viewer">No external photo viewer is available. This is a read-only preview of the saved photo.</string>
     <string name="camera_gallery_no_print">No verified developed photo is available. The original is retained when possible; long-press for original review.</string>
     <string name="camera_gallery_pending">The photo is still developing. Preview only.</string>

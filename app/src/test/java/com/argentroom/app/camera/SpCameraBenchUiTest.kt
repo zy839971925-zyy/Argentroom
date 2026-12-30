@@ -27,6 +27,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -518,6 +520,23 @@ class SpCameraBenchUiTest {
         view.assertDoesNotExist()
         advance(96) { queued = true }
         view.assertDoesNotExist()
+    }
+
+    @Test fun retainedOriginalThumbnailAdvertisesTheActualEditAndPreviewActions() {
+        val app=RuntimeEnvironment.getApplication()
+        var edits=0
+        var compares=0
+        compose.setContent {
+            SpektraTheme(dark=true,dynamicColor=false) {
+                LatestShot(null,true,0,null,0f,true,Modifier,onInspect={compares++},onClick={edits++})
+            }
+        }
+        val thumb=compose.onNodeWithContentDescription(app.getString(R.string.spcam_latest))
+        thumb.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
+            app.getString(R.string.camera_gallery_archive)+" · "+app.getString(R.string.camera_drive_inspect_hint)))
+        thumb.performClick()
+        thumb.performSemanticsAction(SemanticsActions.OnLongClick) { assertTrue(it()) }
+        compose.runOnIdle { assertEquals(1,edits);assertEquals(1,compares) }
     }
 
     @Test fun shutterPreservesTheOpenFinderAndMovesOpaqueLeavesWithoutAFlash() {

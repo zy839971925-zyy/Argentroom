@@ -528,7 +528,9 @@ internal fun LatestShot(
     val archive = shot == null && hasPrevious
     val status = when {
         awaitingEditor->stringResource(R.string.camera_latest_edit_waiting)
-        archive -> stringResource(R.string.camera_gallery_archive)
+        archive -> if (onInspect != null) {
+            stringResource(R.string.camera_gallery_archive) + " · " + stringResource(R.string.camera_drive_inspect_hint)
+        } else stringResource(R.string.camera_gallery_archive)
         shot != null -> stringResource(shot.reviewStatus())
         else -> null
     }

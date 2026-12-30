@@ -32,7 +32,7 @@
     <string name="cam_meter_unavailable">辅助流不可用</string>
     <string name="camera_gallery_open">在系统相册中查看</string>
     <string name="camera_gallery_review">照片预览</string>
-    <string name="camera_gallery_archive">原片已保留 · 相册预览</string>
+    <string name="camera_gallery_archive">原片已保留</string>
     <string name="camera_gallery_no_viewer">未找到可用的系统照片查看器。这里仅预览已保存的成片。</string>
     <string name="camera_gallery_no_print">尚无可核实的显影成片。原片会尽可能保留；长按查看原片。</string>
     <string name="camera_gallery_pending">照片仍在显影中，这里仅作查看。</string>
