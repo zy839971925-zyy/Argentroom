@@ -20,27 +20,55 @@ class Proof(Smoke):
     def unchanged(self,before,stage):
         assert (self.originals(),self.prints())==before,stage+" initiated an extra exposure"
 
-    def cap(self,label):
+    def cap(self,label,oldcap,newcap,actual,rebind):
         self.click({"Capture output"},60)
-        # Resolve the actual scroll container and actual chip; retry transient
-        # UIAutomator extraction only, never bypass a real application error.
+        self.click({"Sections"},60)
+        self.click({"Developed image size"},60)
+        # Compose exposes a partially clipped FilterChip as a semantics
+        # node even when only its rounded top sliver is visible. Confirm
+        # real centered, visible click bounds, AND the selected state before
+        # Apply. The prior run's screenshot and absent output-cap log
+        # demonstrated precisely this fixture error, not a shutter result.
         def locate():
-            chip=matching_node(self,lambda n:label in (n.get("text",""),n.get("content-desc","")))
-            if chip is not None:return ("chip",self.bounds(chip))
             root=self.nodes()
+            parents={child:parent for parent in root.iter() for child in parent}
             scroll=[self.bounds(n) for n in root.iter("node") if n.get("package")==PACKAGE and n.get("scrollable")=="true"]
             scroll=[m for m in scroll if m]
-            if scroll:return ("scroll",max(scroll,key=lambda b:(b[2]-b[0])*(b[3]-b[1])))
-            return None
-        for attempt in range(12):
-            kind,bounds=self.poll("actual cap chip or dialog scroll area",locate,45)
+            if not scroll:return None
+            area=max(scroll,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
+            for n in root.iter("node"):
+                if n.get("package")!=PACKAGE or n.get("enabled")!="true" or label not in (n.get("text",""),n.get("content-desc","")):continue
+                chip=n
+                while chip is not None and chip.get("package")==PACKAGE and chip.get("clickable")!="true":
+                    chip=parents.get(chip)
+                if chip is None or chip.get("package")!=PACKAGE or chip.get("clickable")!="true":continue
+                bounds=self.bounds(chip)
+                if bounds and bounds[3]-bounds[1]>=40 and bounds[1]>=area[1]+8 and bounds[3]<=area[3]-8:
+                    # Android exposes Compose selectable checkbox-role
+                    # controls through checked semantics on some API levels.
+                    def selected_state(node):
+                        return node.get("selected")=="true" or (node.get("checkable")=="true" and node.get("checked")=="true")
+                    return ("chip",bounds,selected_state(chip) or selected_state(n))
+            return ("scroll",area,False)
+        for attempt in range(8):
+            kind,bounds,selected=self.poll("fully visible real cap chip or dialog scroll area",locate,45)
             a,b,c,d=bounds
             if kind=="chip":
-                self.screenshot("cap-choice-"+label.replace(" ","-"))
-                self.shell("input","tap",str((a+c)//2),str((b+d)//2));break
-            self.shell("input","swipe",str((a+c)//2),str(b+(d-b)*4//5),str((a+c)//2),str(b+(d-b)//5),"400")
-        else:raise AssertionError("output cap not reachable: "+label)
+                self.screenshot("cap-before-"+actual+"-"+label.replace(" ","-"))
+                if not selected:self.shell("input","tap",str((a+c)//2),str((b+d)//2))
+                def chosen():
+                    result=locate()
+                    return result if result is not None and result[0]=="chip" and result[2] else None
+                self.poll("real UI selected "+label,chosen,30)
+                self.screenshot("cap-selected-"+actual+"-"+label.replace(" ","-"))
+                (self.out/("cap-selected-"+actual+"-"+label.replace(" ","-")+".xml")).write_bytes((self.out/"latest-window.xml").read_bytes())
+                break
+            self.shell("input","swipe",str((a+c)//2),str(b+(d-b)*3//4),str((a+c)//2),str(b+(d-b)//3),"400")
+        else:raise AssertionError("fully visible output cap not reachable: "+label)
+        expected=f"camera output cap {oldcap}->{newcap} actual={actual} rebind={str(rebind).lower()}"
+        previous=self.logs().count(expected)
         self.click({"Apply to following shots"},60)
+        self.poll("actual applied cap policy "+expected,lambda:self.logs().count(expected)>previous,45)
         self.poll("camera shutter after applying print limit",lambda:self.node({"Take Photo"}),120)
 
     def run(self):
@@ -80,7 +108,7 @@ class Proof(Smoke):
         self.poll("metering never gates ordinary shutter",lambda:self.node({"Take Photo"}),60)
         held=self.poll("actual held marker or finished meter",lambda:True if focus[3] not in ("HELD","METER_ONLY_HELD") else
             self.node({"Point held","Metering point held · no AF trigger"},clickable=False),25)
-        before=(self.originals(),self.prints());self.cap(labels[newcap]);self.unchanged(before,"RAW cap change")
+        before=(self.originals(),self.prints());self.cap(labels[newcap],oldcap,newcap,"RAW_JPEG",False);self.unchanged(before,"RAW cap change")
         assert self.bind()==generation,"a print-only RAW cap re-bound CameraX"
         if focus[3] in ("HELD","METER_ONLY_HELD"):
             self.poll("same held point after print-only RAW cap",lambda:self.node({"Point held","Metering point held · no AF trigger"},clickable=False),25)
@@ -95,7 +123,7 @@ class Proof(Smoke):
         before=(self.originals(),self.prints());self.click({"Original & composition"},60);self.click({"Camera JPEG"},60)
         jpeg_gen=self.poll("actual explicit JPEG session",lambda:(b if (b:=self.bind())[1]=="JPEG" and b[0]!=generation[0] else None),120)
         self.poll("JPEG finder ready",lambda:self.node({"Take Photo"}),120);self.unchanged(before,"explicit format change")
-        before=(self.originals(),self.prints());self.cap(labels[oldcap]);self.unchanged(before,"normal JPEG target change")
+        before=(self.originals(),self.prints());self.cap(labels[oldcap],newcap,oldcap,"JPEG",True);self.unchanged(before,"normal JPEG target change")
         jpeg_new=self.poll("new actual normal JPEG capture target",lambda:(b if (b:=self.bind())[1]=="JPEG" and b[0]!=jpeg_gen[0] else None),120)
         jpeg=self.capture("jpeg-new-target","JPEG");assert jpeg["captureReport"]["cap"]==oldcap
         before=(self.originals(),self.prints());self.click({"Original & composition"},60);self.click({"Prefer RAW capture"},60)
