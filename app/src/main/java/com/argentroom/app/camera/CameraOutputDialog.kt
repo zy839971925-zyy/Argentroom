@@ -352,7 +352,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (working != null && !working.front && working.raw && !working.quick &&
-                        !experimentalDraft && !maxOffRoute && onMaxRawChange != null &&
+                        working.flash == androidx.camera.core.ImageCapture.FLASH_MODE_OFF &&
+                        working.square == squareCapture && !experimentalDraft && !maxOffRoute && onMaxRawChange != null &&
                         offerHigherRawReadout(confirmedReadoutShortcutZoom, availablePixels, limit,
                             maxRawChoices, maxRawActiveExtents, squareCapture)) {
                         val locale = LocalConfiguration.current.locales[0]
