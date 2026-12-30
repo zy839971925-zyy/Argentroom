@@ -33,9 +33,12 @@ internal object NativeDngSamples {
         }
     }
 
-    fun verify(file:File,w:Int,h:Int,samples:List<Sample>):Boolean=runCatching{
+    fun verify(file:File,w:Int,h:Int,samples:List<Sample>,expectedActiveArea:List<Int>?=null):Boolean=runCatching{
         require(w in 1..32768&&h in 1..32768&&samples.isNotEmpty()&&samples.size<=512)
         require(samples.all{it.x in 0 until w&&it.y in 0 until h&&it.value in 0..65535})
+        if(expectedActiveArea!=null)require(expectedActiveArea.size==4 &&
+            expectedActiveArea[0] in 0 until expectedActiveArea[2] && expectedActiveArea[2]<=h &&
+            expectedActiveArea[1] in 0 until expectedActiveArea[3] && expectedActiveArea[3]<=w)
         RandomAccessFile(file,"r").use{f->
             val length=f.length();require(length>=8L)
             val order=f.readUnsignedShort();require(order==0x4949||order==0x4d4d)
@@ -48,7 +51,7 @@ internal object NativeDngSamples {
             val seen=mutableSetOf<Long>()
             var matched=0
             data class Tag(val type:Int,val count:Long,val offset:Long)
-            val keys=setOf(256,257,258,259,262,273,277,278,279,284,322,323,324,325,330)
+            val keys=setOf(256,257,258,259,262,273,277,278,279,284,322,323,324,325,330,50829)
             while(pending.isNotEmpty()){
                 val at=pending.removeFirst()
                 if(at==0L||!seen.add(at))continue
@@ -76,6 +79,7 @@ internal object NativeDngSamples {
                 fun one(id:Int)=list(id,1).singleOrNull()
                 if(one(256)!=w.toLong()||one(257)!=h.toLong()||one(262)!=32803L)continue
                 require(one(258)==16L&&(one(259)?:1L)==1L&&(one(277)?:1L)==1L&&(one(284)?:1L)==1L)
+                if(expectedActiveArea!=null)require(list(50829,4)==expectedActiveArea.map(Int::toLong))
                 matched++
                 val tiled=tags.containsKey(324)||tags.containsKey(325)
                 require(!tiled||(!tags.containsKey(273)&&!tags.containsKey(279)))

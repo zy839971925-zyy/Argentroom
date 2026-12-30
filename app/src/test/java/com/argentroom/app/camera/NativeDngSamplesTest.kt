@@ -21,17 +21,18 @@ class NativeDngSamplesTest {
         b.position(skip)
         return b
     }
-    private fun fixture(file:File,order:ByteOrder,tiled:Boolean,tamper:Boolean=false):Long{
+    private fun fixture(file:File,order:ByteOrder,tiled:Boolean,tamper:Boolean=false,activeArea:List<Int>?=null):Long{
         val blockW=if(tiled)4 else w
         val blockH=if(tiled)3 else 2
         val nx=(w+blockW-1)/blockW
         val ny=(h+blockH-1)/blockH
         val blocks=nx*ny
-        val n=if(tiled)12 else 11
+        val n=(if(tiled)12 else 11)+(if(activeArea!=null)1 else 0)
         val ifdBytes=8+2+n*12+4
         val offsetsAt=ifdBytes
         val countsAt=offsetsAt+blocks*4
-        var pos=countsAt+blocks*4
+        val activeAt=countsAt+blocks*4
+        var pos=activeAt+(if(activeArea!=null)16 else 0)
         val offsets=IntArray(blocks)
         val sizes=IntArray(blocks)
         for(i in 0 until blocks){
@@ -58,9 +59,11 @@ class NativeDngSamplesTest {
             tag(273,4,blocks,offsetsAt);tag(278,4,1,blockH);tag(279,4,blocks,countsAt)
             tag(282,4,1,72)
         }
+        if(activeArea!=null)tag(50829,4,4,activeAt)
         b.putInt(0)
         b.position(offsetsAt);offsets.forEach{b.putInt(it)}
         b.position(countsAt);sizes.forEach{b.putInt(it)}
+        if(activeArea!=null){b.position(activeAt);activeArea.forEach{b.putInt(it)}}
         var lastAt=0L
         for(y in 0 until h)for(x in 0 until w){
             val i=(y/blockH)*nx+x/blockW
@@ -85,6 +88,28 @@ class NativeDngSamplesTest {
                 fixture(f,order,tiled)
                 RandomAccessFile(f,"rw").use{it.setLength(at+1)}
                 assertFalse(NativeDngSamples.verify(f,w,h,samples))
+            }
+        }finally{dir.deleteRecursively()}
+    }
+    @Test fun fullPlaneWithCalibratedActiveAreaRequiresExactWrittenCoordinates(){
+        val dir=Files.createTempDirectory("native-dng-active").toFile()
+        try {
+            val samples=NativeDngSamples.fromPlane(plane(),w,h,row,pixel)
+            val expected=listOf(1,1,4,6) // top/left/bottom/right
+            for(order in listOf(ByteOrder.LITTLE_ENDIAN,ByteOrder.BIG_ENDIAN))for(tiled in listOf(false,true)){
+                val f=File(dir,"active.dng")
+                fixture(f,order,tiled,activeArea=expected)
+                assertTrue(NativeDngSamples.verify(f,w,h,samples,expected))
+                assertFalse(NativeDngSamples.verify(f,w,h,samples,listOf(0,1,3,6)))
+                assertFalse(NativeDngSamples.verify(f,w,h,samples,listOf(1,2,4,7)))
+                fixture(f,order,tiled,activeArea=listOf(0,0,h,w))
+                assertFalse(NativeDngSamples.verify(f,w,h,samples,expected))
+                fixture(f,order,tiled)
+                assertFalse(NativeDngSamples.verify(f,w,h,samples,expected))
+                // The original full-stride witness is intact; no cropping or
+                // remapping of the samples was performed by the exception.
+                fixture(f,order,tiled,tamper=true,activeArea=expected)
+                assertFalse(NativeDngSamples.verify(f,w,h,samples,expected))
             }
         }finally{dir.deleteRecursively()}
     }

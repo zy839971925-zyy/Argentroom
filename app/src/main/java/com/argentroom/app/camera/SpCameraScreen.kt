@@ -387,13 +387,22 @@ private fun SpCameraContent(
     val noLens = provider != null && !hasBack && !hasFront
     val useFront = (wantFront && hasFront) || (!hasBack && hasFront)
 
-    val hardwareLenses by produceState<List<CameraHardwareLens>?>(null, provider) {
+    // Query only public metadata together, off the UI thread. A manual lens
+    // row and its native RAW candidate belong to one inventory; a late
+    // probe must never replace an already selected/in-flight CameraX lens.
+    val hardwareInventory by produceState<Pair<List<CameraHardwareLens>,List<NativeOpticModule>>?>(null, provider) {
         value = null
         val p = provider ?: return@produceState
         value = withContext(ProcessDispatchers.io) {
-            runCatching { cameraHardwareCatalog(app, p) }.getOrDefault(emptyList())
+            val cameraX=runCatching { cameraHardwareCatalog(app, p) }.getOrDefault(emptyList())
+            val native=if(android.os.Build.VERSION.SDK_INT>=28)runCatching {
+                app.getSystemService(android.hardware.camera2.CameraManager::class.java)?.let(::nativeOpticCatalog).orEmpty()
+            }.getOrDefault(emptyList())else emptyList()
+            cameraX to native
         }
     }
+    val hardwareLenses=hardwareInventory?.first
+    val nativeModules=hardwareInventory?.second.orEmpty()
     val lensChoices = hardwareLenses.orEmpty().filter { it.front == useFront }
     val separateCameras=publicCameraLensChoices(lensChoices)
     // Retain the user preference, not a failed stream combination. A basic
@@ -1248,9 +1257,41 @@ private fun SpCameraContent(
     // In Auto, a wide stop can stay in the same logical session when
     // Android actually advertises zoom-out. A menu selection always pins.
     var autoStop by remember(lens,imageCapture){mutableStateOf<OpticAnchor?>(null)}
+    fun enterNativeOptic(requestRaw:Boolean,sensor:String?=menuLens?.physicalId?:menuLens?.logicalId):Boolean {
+        if(android.os.Build.VERSION.SDK_INT<28||useFront||!adjustable||!resumed||
+            SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return false
+        cancelFinderBookmark()
+        // Drop the actual display effect and per-surface assumption before
+        // handing the camera to the native owner. A later regular finder is
+        // a fresh session, including after native editor navigation.
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { previewView.setRenderEffect(null) }
+        unknownSdrGrant=null
+        liveLookWanted=false
+        lookSurface=null
+        NativeOpticOwnership.expectCameraXClose(camera)
+        onNativeOptic(NativeOpticBookmark(sensor,
+            if(requestRaw)NativeOpticFormat.RAW else NativeOpticFormat.JPEG,
+            exposureEv,filmicLc))
+        return true
+    }
+    // The separate native workbench currently doesn't offer all regular
+    // controls (flash, spot meter, square finder, hardware EV, timer, live
+    // film look). Do not silently drop those settings through a shortcut.
+    // Their existing explicit native/compatible choice remains available.
+    fun nativeShortcut(choice:CameraHardwareLens?):String? = preferredPinnedNativeRaw(choice,nativeModules,
+        rawRequested,ordinarySession && !square && (!hasFlash || flashMode==ImageCapture.FLASH_MODE_OFF) &&
+            timer==ShotDelay.NOW && metering!=SpCameraMetering.SPOT_POINT &&
+            (lens?.exposure?.index?:0)==0 && !liveLookWanted)
     fun selectHardware(choice: CameraHardwareLens?) {
         autoStop=null
-        if (!adjustable || (choice == menuLens&&!basicPreview&&!opticExhausted)) return
+        if (!adjustable || !resumed || SpCameraIntake.state.value.busy || MaxRawRuntime.busy.value) return
+        nativeShortcut(choice)?.let { sensor ->
+            // The explicit optic already requests RAW. Don't bind a known
+            // JPEG-only CameraX child first and ask to choose RAW again.
+            Diag.i("optic preferred native RAW sensor=${diagnosticOpticId(sensor)}")
+            if(enterNativeOptic(true,sensor)){studioTouch.select();return}
+        }
+        if(choice == menuLens&&!basicPreview&&!opticExhausted)return
         Diag.i("optic select requested=${diagnosticOpticId(choice?.physicalId?:choice?.logicalId)?:"auto"} "+
             "focalMm=${choice?.actualFocalMm} equivMm=${choice?.equivalentMm}")
         opticAttemptIndex=0
@@ -1264,6 +1305,10 @@ private fun SpCameraContent(
         studioTouch.select()
     }
     fun selectStop(choice:CameraHardwareLens){
+        // Both explicit entry points (badge and optical stop) take the
+        // same native-RAW route when suitable. Auto continuous gestures
+        // otherwise retain the normal CameraX logical session.
+        if(nativeShortcut(choice)!=null){selectHardware(choice);return}
         val anchor=opticAnchors.singleOrNull{it.route==choice}
         val parent=opticalState?.logicalCameraId
         if(menuLens==null && !basicPreview && ordinarySession && lens!=null &&
@@ -1309,22 +1354,6 @@ private fun SpCameraContent(
             selectHardware(stop.route)
         }else autoStop=null
     }
-    fun enterNativeOptic(requestRaw:Boolean){
-        if(android.os.Build.VERSION.SDK_INT<28||useFront||!adjustable||!resumed||
-            SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return
-        cancelFinderBookmark()
-        // Drop the actual display effect and per-surface assumption before
-        // handing the camera to the native owner. A later regular finder is
-        // a fresh session, including after native editor navigation.
-        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { previewView.setRenderEffect(null) }
-        unknownSdrGrant=null
-        liveLookWanted=false
-        lookSurface=null
-        NativeOpticOwnership.expectCameraXClose(camera)
-        onNativeOptic(NativeOpticBookmark(menuLens?.physicalId?:menuLens?.logicalId,
-            if(requestRaw)NativeOpticFormat.RAW else NativeOpticFormat.JPEG,
-            exposureEv,filmicLc))
-    }
     // RAW is a preference for Auto. An explicitly selected *manual optic* is a separate
     // decision: never perform a JPEG under that RAW choice without the photographer opting in.
     val formatConsent=remember(menuLens?.id,session,imageCapture,resumed,rawRequested,useNativeOrdinary,effectiveMaxRaw) { ManualOpticFormatConsent() }
@@ -1354,7 +1383,7 @@ private fun SpCameraContent(
             fallbackPrompt=true
         }else fallbackPrompt=false
     }
-    val manualJpegOnly=menuLens!=null && (!checkOptic || fallbackDismissed) && rawRequested && !useNativeOrdinary && effectiveMaxRaw==null &&
+    val manualJpegOnly=menuLens!=null && !mismatch && (!checkOptic || fallbackDismissed) && rawRequested && !useNativeOrdinary && effectiveMaxRaw==null &&
         imageCapture?.let{it.outputFormat!=ImageCapture.OUTPUT_FORMAT_RAW_JPEG}==true
     LaunchedEffect(formatConsent,manualJpegOnly,streaming,resumed,reviewing,presetOpen) {
         if(manualJpegOnly && streaming && resumed && !reviewing && !presetOpen)formatConsent.onKnownJpeg()
@@ -1797,6 +1826,7 @@ private fun SpCameraContent(
                         else -> null
                     },
                     connectionAction = when{
+                        mismatch && !opticExhausted -> R.string.camera_native_optics_failure_details
                         opticExhausted -> R.string.camera_manual_use_auto
                         retrySameSession->R.string.camera_session_reopen
                         tryBasicNext->R.string.camera_compat_try_jpeg
@@ -1804,6 +1834,7 @@ private fun SpCameraContent(
                         else->null
                     },
                     onConnectionAction = when {
+                        mismatch && !opticExhausted -> ({formatConsent.dismiss();fallbackDismissed=false;fallbackPrompt=true})
                         opticExhausted -> ({selectHardware(null)})
                         retrySameSession -> ({
                             if(dismissedFailureSerial!=drive.serial && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value){
@@ -1825,7 +1856,7 @@ private fun SpCameraContent(
                         if (separateCameras.isNotEmpty() || android.os.Build.VERSION.SDK_INT>=28) CameraLensDial(
                             separateCameras, menuLens, adjustable,
                             finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),
-                            openNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront) {{enterNativeOptic(prefersRaw&&!quick)}} else null,
+                            openNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront) {{enterNativeOptic(prefersRaw&&!quick);Unit}} else null,
                             openSystem=onSystemCamera, select=::selectHardware,
                         ) else {
                             val note=finderOpticLabel(streaming && !opticExhausted,null,opticalState,lensChoices)
@@ -2050,14 +2081,14 @@ private fun SpCameraContent(
         )
 
         if(fallbackPrompt && checkOptic && adjustable) OpticRecoveryDialog(
-            native={fallbackDismissed=true;formatConsent.dismiss();enterNativeOptic(rawRequested)},
+            native={fallbackDismissed=true;formatConsent.dismiss();enterNativeOptic(rawRequested);Unit},
             system={fallbackDismissed=true;onSystemCamera()},
             dismiss={fallbackDismissed=true},
         )
         if(formatConsent.open && !fallbackPrompt)ManualOpticFormatDialog(
             onJpeg={val armedDestination=formatConsent.chooseJpeg();if(armedDestination!=null)take(armedDestination)},
             onKeepRaw=formatConsent::dismiss,
-            onNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront){{formatConsent.dismiss();enterNativeOptic(true)}}else null)
+            onNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront){{formatConsent.dismiss();enterNativeOptic(true);Unit}}else null)
         if (presetOpen) {
             var outputSetups by remember { mutableStateOf(prefs.outputSetups) }
             CameraOutputDialog(outputPreset, outputPixels, ordinaryReadout.estimatedPrintPixels,
