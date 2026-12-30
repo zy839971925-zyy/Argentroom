@@ -747,6 +747,8 @@ internal fun AppRoot(
                         },
                     ) { selected, open ->
                         SettingsScreen(
+                            persistenceFailed = settings.persistenceFailed.collectAsStateWithLifecycle().value,
+                            retryPersistence = settings::retryPersistence,
                             state = settingsUi,
                             onAction = onSettingsAction,
                             filmGroups = settingsFilmGroups,

@@ -131,6 +131,8 @@ internal fun SettingsScreen(
     onUpdateAction: (UpdateAction) -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
     hasCamera: Boolean? = null,
+    persistenceFailed: Boolean = false,
+    retryPersistence: () -> Unit = {},
 ) {
     var history by remember { mutableStateOf(false) }
     if (history) com.argentroom.app.update.ReleaseHistory(updateUi.currentVersion) { history = false }
@@ -167,6 +169,11 @@ internal fun SettingsScreen(
             .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
     ) {
+        if (persistenceFailed) NavRow(
+            title = stringResource(R.string.settings_retry_save),
+            supporting = stringResource(R.string.settings_not_persisted),
+            supportingLive = true, onClick = retryPersistence,
+        )
         androidx.compose.material3.FilledTonalButton(
             onClick = { directoryOpen = true },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).spControlId("ar_settings_directory"),

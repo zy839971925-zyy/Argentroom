@@ -10,7 +10,7 @@
  *    activity waits for it behind the splash screen ([awaitLoaded]); any other read made
  *    before it lands waits for it (bounded), as a first SharedPreferences get did.
  *  - [edit] applies the change to the snapshot at once, so the next read sees it, and queues
- *    the same change for DataStore. A single consumer drains the queue in order, so the
+ *    the latest complete snapshot for DataStore. A single consumer preserves edit order, so the
  *    file ends up with the edits in the order they were made.
  *  - This process is the only writer, so the snapshot is never refreshed from the file
  *    after the first read (retried if it failed, see [reconcile]). Edits made before that
@@ -31,6 +31,7 @@ package com.argentroom.app.settings
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.render.*
+import kotlinx.coroutines.CancellationException
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -38,11 +39,9 @@ import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,7 +56,6 @@ internal class SettingsDataStore(
 ) {
     private val lock = Any()
     private val snapshot = MutableStateFlow(emptyPreferences())
-    private val writes = Channel<(MutablePreferences) -> Unit>(Channel.UNLIMITED)
 
     /**
      * Edits made before the file has been read (or while the first read had failed), replayed
@@ -68,9 +66,16 @@ internal class SettingsDataStore(
     /** True once the first read has finished, successfully or not (then defaults are used). */
     private val loadedFlow = MutableStateFlow(false)
 
-    /** Edits queued so far, and edits the writer has finished with (persisted or failed). */
+    /** The single owner writes complete immutable snapshots, preserving edit order. */
     private var queued = 0L
-    private val done = MutableStateFlow(0L)
+    private val writer = SettingsWriteQueue(
+        loadLatest = { if (reconcile()) synchronized(lock) { queued to snapshot.value } else null },
+        commit = { latest -> dataStore.updateData { latest }; Unit },
+        onFailure = { Diag.e("settings not persisted: " + it.javaClass.simpleName) },
+    )
+    val writeFailed: StateFlow<Boolean> get() = writer.writeFailed
+
+    fun retryPersistence() = writer.changed()
 
     /** Every setting as last written in this process. */
     val data: StateFlow<Preferences> = snapshot.asStateFlow()
@@ -90,17 +95,7 @@ internal class SettingsDataStore(
             // splash screen with awaitLoaded().
             if (!reconcile()) Diag.e("settings read failed, using defaults until a retry succeeds")
             loadedFlow.value = true
-            for (first in writes) {
-                // Take every edit already waiting and write them as ONE DataStore edit, in
-                // order: a burst of edits costs one file write instead of one each, so the
-                // queue drains quickly and flush() usually finds it empty.
-                val batch = mutableListOf(first)
-                while (true) batch += writes.tryReceive().getOrNull() ?: break
-                reconcile()
-                runCatching { dataStore.edit { prefs -> batch.forEach { it(prefs) } } }
-                    .onFailure { Diag.e("settings write failed: ${it.message}") }
-                done.value += batch.size
-            }
+            writer.start(this)
         }
     }
 
@@ -130,7 +125,7 @@ internal class SettingsDataStore(
             snapshot.value = snapshot.value.toMutablePreferences().apply(block).toPreferences()
             unreconciled?.add(block)
             queued += 1
-            writes.trySend(block)
+            writer.changed()
         }
     }
 
@@ -141,8 +136,8 @@ internal class SettingsDataStore(
      */
     fun flush(timeoutMs: Long = FLUSH_TIMEOUT_MS): Boolean {
         val target = synchronized(lock) { queued }
-        if (done.value >= target) return true
-        return runBlocking { withTimeoutOrNull(timeoutMs) { done.first { it >= target } } } != null
+        if (writer.isDurable(target)) return true
+        return runBlocking { writer.flush(target, timeoutMs) }
     }
 
     /**
@@ -152,9 +147,14 @@ internal class SettingsDataStore(
      */
     private suspend fun reconcile(): Boolean {
         if (synchronized(lock) { unreconciled } == null) return true
-        val read = runCatching { dataStore.data.first() }
-            .onFailure { Diag.w("settings read failed: ${it.message}") }
-            .getOrNull() ?: return false
+        val read = try {
+            dataStore.data.first()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Diag.w("settings read failed: " + failure.javaClass.simpleName)
+            return false
+        }
         synchronized(lock) {
             val replay = unreconciled ?: return true
             snapshot.value = read.toMutablePreferences().apply { replay.forEach { it(this) } }.toPreferences()

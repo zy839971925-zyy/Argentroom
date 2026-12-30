@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_retry_save">Retry saving settings</string>
+    <string name="settings_not_persisted">Changes are active for this session but have not been saved.</string>
+</resources>

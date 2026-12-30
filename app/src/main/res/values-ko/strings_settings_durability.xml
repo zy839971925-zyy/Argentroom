@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_retry_save">설정 저장 다시 시도</string>
+    <string name="settings_not_persisted">변경 사항은 이번 세션에 적용되었지만 저장되지 않았습니다.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_retry_save">Einstellungen erneut speichern</string>
+    <string name="settings_not_persisted">Die Änderungen gelten für diese Sitzung, wurden aber nicht gespeichert.</string>
+</resources>

@@ -393,6 +393,9 @@ class AppSettings private constructor(
     /** Suspends until saved settings have been read (the splash screen waits on this). */
     suspend fun awaitLoaded() = store.awaitLoaded()
 
+    internal val persistenceFailed get() = store.writeFailed
+    internal fun retryPersistence() = store.retryPersistence()
+
     /** Waits up to [timeoutMs] for queued writes to reach disk; see [SettingsDataStore.flush]. */
     fun flush(timeoutMs: Long): Boolean = store.flush(timeoutMs)
 

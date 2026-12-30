@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_retry_save">重试保存设置</string>
+    <string name="settings_not_persisted">更改已在本次使用中生效，但尚未写入存储。</string>
+</resources>

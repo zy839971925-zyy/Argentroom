@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_retry_save">Volver a guardar los ajustes</string>
+    <string name="settings_not_persisted">Los cambios están activos en esta sesión, pero no se han guardado.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_retry_save">設定の保存を再試行</string>
+    <string name="settings_not_persisted">変更はこのセッションで有効ですが、保存されていません。</string>
+</resources>
