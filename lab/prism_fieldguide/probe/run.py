@@ -11,20 +11,36 @@ def adb(*a,raw=False):
 def tree():
     adb("shell","uiautomator","dump","/sdcard/fieldguide-probe.xml")
     return ET.fromstring(adb("exec-out","cat","/sdcard/fieldguide-probe.xml"))
-def find(label,timeout=18,tap=False,scroll=False):
+aliases={"Camera field guide":("Camera field guide","相机与取景速查"),"Keep the sensor original":("Keep the sensor original","保留传感器原片"),"Keep the existing tones":("Keep the existing tones","保留照片已有的影调"),"Finder":("Finder","取景"),"Preview without altering RAW":("Preview without altering RAW","只影响取景，不烘焙到 RAW")}
+def find(label,timeout=35,tap=False,scroll=False):
     end=time.monotonic()+timeout
+    seen=set();packages=set();scrolls=0
     while time.monotonic()<end:
         try:
-            nodes=tree().iter("node")
-            node=next((n for n in nodes if any(label.casefold() in (n.attrib.get(s) or "").casefold() for s in ("text","content-desc"))),None)
+            nodes=list(tree().iter("node"))
+            packages.update(n.get("package","") for n in nodes)
+            seen.update((n.get("text") or n.get("content-desc") or "")[:72] for n in nodes if n.get("package")==pkg)
+            labels=[v.casefold() for v in aliases.get(label,(label,))]
+            node=next((n for n in nodes if any(v in (n.attrib.get(s) or "").casefold() for v in labels for s in ("text","content-desc"))),None)
             if node is not None:
                 nums=[int(i) for i in re.findall(r"-?\d+",node.get("bounds",""))]
                 if len(nums)==4 and nums[2]>nums[0] and nums[3]>nums[1]:
                     if tap:adb("shell","input","tap",str((nums[0]+nums[2])//2),str((nums[1]+nums[3])//2))
                     return
-            if scroll:adb("shell","input","swipe","510","1450","510","900","260")
+            if scroll and any(n.get("package")==pkg for n in nodes):
+                # Read actual viewport; do not fling away a just-appearing optional entry.
+                bounds=[list(map(int,re.findall(r"-?\d+",n.get("bounds","")))) for n in nodes if n.get("package")==pkg]
+                w=max(b[2] for b in bounds if len(b)==4);h=max(b[3] for b in bounds if len(b)==4)
+                y0,y1=(.74,.46) if scrolls%8<4 else (.4,.7)
+                adb("shell","input","swipe",str(w//2),str(int(h*y0)),str(w//2),str(int(h*y1)),"330")
+                scrolls+=1
         except (ET.ParseError,subprocess.CalledProcessError): pass
         time.sleep(.35)
+    focus=[x.strip() for x in adb("shell","dumpsys","window").splitlines() if "mCurrentFocus=" in x][:1]
+    crash=[x.strip().split("AndroidRuntime:")[-1][:260] for x in adb("logcat","-b","crash","-d","-t","60").splitlines() if any(t in x for t in ("Exception","Caused by","Error","FATAL"))][:4]
+    # This CI uses a disposable empty AVD; do not dump arbitrary windows/logs or upload UI trees.
+    print("Synthetic AVD screen:",focus,"packages:",sorted(packages),"app labels:",sorted(seen)[:30],"crash summary:",crash,flush=True)
+    if pkg in packages:screenshot("app-only-blocked-" + re.sub(r"[^a-zA-Z0-9-]","-",label))
     raise AssertionError("Unreachable via Android accessibility: "+label)
 def screenshot(name):
     (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p",raw=True))
@@ -36,7 +52,10 @@ def draw_ms():
     text=adb("logcat","-d","-s","FieldGuideTiming:I","*:S")
     return [int(x) for x in re.findall(r"activity_to_flutter_draw_ms=(\d+)",text)]
 def launch():
-    adb("shell","am","start","-W","-n",app)
+    start=adb("shell","am","start","-W","-n",app)
+    print("Android launch:",start.strip(),flush=True)
+    assert "Status: ok" in start, start
+    time.sleep(1.2)
     find('Camera field guide',scroll=True)
 def back_to_about():
     adb("shell","input","keyevent","4")
