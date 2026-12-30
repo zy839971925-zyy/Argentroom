@@ -7,14 +7,31 @@ permissions:
   actions: read
 concurrency:
   group: optional-field-guide-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   field-guide:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
+    outputs:
+      targets: ${{ steps.targets.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false, fetch-depth: 0}
+      - name: Do not repeat the ARM64 size comparison on a probe-only edit
+        id: targets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          matrix='["arm64-size","x86-interaction"]'
+          sha=74fd28d9cc341ba50e300ef74fb05e896ff20489
+          old=52751266361
+          accounting() { python3 -c 'import json,sys,yaml; ss=yaml.safe_load(sys.stdin)["jobs"]["actual-host"]["steps"];print(json.dumps([s for s in ss if s.get("name","").startswith(("Compare same-source","Resolve only")) or "uses" in s and not s["uses"].startswith("actions/upload-artifact")]))'; }
+          if git merge-base --is-ancestor "$sha" HEAD && git diff --quiet "$sha" HEAD -- . ':(exclude)lab/prism_fieldguide/probe' ':(exclude).github/workflows/prism-fieldguide-experiment.yml' &&             [[ "$(git show "$sha":.github/workflows/prism-fieldguide-experiment.yml | accounting)" == "$(accounting < .github/workflows/prism-fieldguide-experiment.yml)" ]] &&             [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$old" --jq .head_sha)" == "$sha" ]] &&             [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$old/jobs" --jq '.jobs[]|select(.name=="actual-host (arm64-size)")|.conclusion')" == success ]]; then
+            matrix='["x86-interaction"]'
+            echo "Unchanged ARM64 evidence: https://github.com/$GITHUB_REPOSITORY/actions/runs/$old"
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Reuse the same AOT guest on host-only fixes
         id: reuse
         env:
@@ -74,7 +91,8 @@ jobs:
     needs: field-guide
     strategy:
       fail-fast: false
-      matrix: {target: [arm64-size, x86-interaction]}
+      matrix:
+        target: ${{ fromJSON(needs.field-guide.outputs.targets) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
