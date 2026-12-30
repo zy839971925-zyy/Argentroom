@@ -48,6 +48,30 @@ class ExportCacheTest {
     private fun ExportCache.putBytes(key: String, bytes: ByteArray): Boolean =
         put(key) { sink: OutputStream -> sink.write(bytes) }
 
+    @Test fun oversizedReplacementRetainsThePublishedEntryAndNeverOwnsTheStage() {
+        val subject = cache(budget = ExportCache.Budget(maxBytes = 16, maxEntries = 2))
+        val old = payload(8)
+        assertTrue(subject.putBytes("image", old))
+        assertFalse(subject.put("image") { it.write(payload(16)); it.write(42) })
+        assertArrayEquals(old, requireNotNull(subject.get("image")).payload.readBytes())
+        assertFalse(File(root, "image.bin.tmp").exists())
+        val stage = temp.newFile("already-published-stage")
+        stage.writeBytes(payload(17))
+        assertFalse(subject.adopt("image", stage, stage.length(), "unused"))
+        assertTrue(stage.isFile)
+        assertArrayEquals(old, requireNotNull(subject.get("image")).payload.readBytes())
+    }
+
+    @Test fun touchedOlderMetadataCannotPushTheCacheOverBudget() {
+        val subject = cache(budget = ExportCache.Budget(maxBytes = 16, maxEntries = 3))
+        assertTrue(subject.putBytes("old", payload(12)))
+        File(root, "old.json").setLastModified(System.currentTimeMillis() + 3_000)
+        assertTrue(subject.putBytes("new", payload(12)))
+        assertNotNull(subject.get("new"))
+        assertNull(subject.get("old"))
+        assertTrue(root.listFiles()!!.filter { it.extension == "bin" }.sumOf { it.length() } <= 16)
+    }
+
     @Test
     fun cancelledValidationPreservesACompleteEntry() {
         val c = cache()
