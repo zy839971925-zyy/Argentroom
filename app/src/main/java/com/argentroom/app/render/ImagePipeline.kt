@@ -324,7 +324,8 @@ fun decodeToLinearProPhoto(
 ): LinearImage {
     val decodeStart = System.nanoTime()
     val decoded=decodeDownscaled(ctx,uri,maxEdge,cameraPixelLimit,cameraSquare,cameraGateRatio,
-        attemptHdr=!jpegBaseOnly||maxEdge<EXPORT_MAX_EDGE_PX,timings=timings,isCancelled=isCancelled)
+        attemptHdr=!jpegBaseOnly||maxEdge<EXPORT_MAX_EDGE_PX,timings=timings,isCancelled=isCancelled,
+        allowEciSdr=true)
     val src=decoded.bitmap
     // This Bitmap is our temporary decode, never the stored original. Camera
     // JPEG base is color-managed exactly like an SDR photo; do not amplify
@@ -352,7 +353,7 @@ fun decodeToLinearProPhoto(
             src, exif, manual,
             offHeap = maxEdge > MAX_EDGE_PX,
             isCancelled = isCancelled,
-            timings = timings,ownsSourceBitmap = true,
+            timings = timings,ownsSourceBitmap = true,allowEciEquivalent=decoded.eciSdrAllowed,
         )
     } finally {
         decoded.close()
@@ -370,6 +371,7 @@ internal fun bitmapToOrientedLinearProPhoto(
     offHeap: Boolean = false, isCancelled: () -> Boolean = { false },
     timings: DecodeTimings? = null, allowFused: Boolean = true,
     ownsSourceBitmap: Boolean = false,
+    allowEciEquivalent: Boolean = false,
 ): LinearImage {
     val rotation = exif.rotation.then(manual)
     val geometry = ExifOrientation(rotation, exif.flipH)
@@ -382,7 +384,7 @@ internal fun bitmapToOrientedLinearProPhoto(
     val ordinary = try {
         if (allowFused && !geometry.isIdentity) {
             val fused = try {
-                tryBitmapToLinearWithOrientation(src, geometry, isCancelled, timings)
+                tryBitmapToLinearWithOrientation(src, geometry, isCancelled, timings, allowEciEquivalent)
             } catch (_: LinkageError) {
                 null // host or older native ABI: keep exact fallback
             } catch (_: OutOfMemoryError) {
@@ -390,7 +392,7 @@ internal fun bitmapToOrientedLinearProPhoto(
             }
             if (fused != null) return fused
         }
-        bitmapToLinearProPhoto(src, offHeap, isCancelled, timings)
+        bitmapToLinearProPhoto(src, offHeap, isCancelled, timings, allowEciEquivalent = allowEciEquivalent)
     } finally {
         // Preserve the old fallback peak: the decoded Bitmap must be freed
         // BEFORE allocating a second full LinearImage for legacy orientation.
@@ -406,13 +408,13 @@ internal fun bitmapToOrientedLinearProPhoto(
 
 private fun tryBitmapToLinearWithOrientation(
     src: Bitmap, geometry: ExifOrientation, isCancelled: () -> Boolean,
-    timings: DecodeTimings?,
+    timings: DecodeTimings?, allowEciEquivalent: Boolean,
 ): LinearImage? {
     if (Build.VERSION.SDK_INT < 30 || src.isRecycled ||
         src.config != Bitmap.Config.ARGB_8888 || src.hasAlpha() ||
         (Build.VERSION.SDK_INT >= 34 && src.hasGainmap())) return null
     val srgb = src.colorSpace == android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
-    val terms = if (srgb) SRGB_PROPHOTO_TERMS else BitmapInputProfile.table(src.colorSpace) ?: return null
+    val terms = if (srgb) SRGB_PROPHOTO_TERMS else BitmapInputProfile.table(src.colorSpace, allowEciEquivalent = allowEciEquivalent) ?: return null
     val start = System.nanoTime()
     val w = src.width; val h = src.height
     val swapped = geometry.rotation == SourceRotation.CW90 || geometry.rotation == SourceRotation.CW270
@@ -548,6 +550,9 @@ fun bitmapToLinearProPhoto(
     // Test oracle can force the previous per-pixel fallback on modern Android.
     // Normal user decoding always permits the exact bounded strip reader.
     preferProfiledSoftwareBands: Boolean = true,
+    // Only the ordinary photo JPEG entry can opt in to the narrow eciRGB v2 equivalent.
+    // RAW platform fallback, live preview and gain-map admission keep their existing policy.
+    allowEciEquivalent: Boolean = false,
 ): LinearImage {
     val convertStart = System.nanoTime()
     val w = src.width
@@ -576,7 +581,7 @@ fun bitmapToLinearProPhoto(
             src.colorSpace != android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
         val direct = try {
             if (Build.VERSION.SDK_INT >= 30 && wide) {
-                tryOpaqueWideBands(src, bandRows, isCancelled) { y, rows, terms ->
+                tryOpaqueWideBands(src, bandRows, isCancelled, allowEciEquivalent) { y, rows, terms ->
                     SpektraEngine.unpackSrgbBand(src, buf, w, h, y, rows, terms)
                 }
             } else {
@@ -629,6 +634,7 @@ fun bitmapToLinearProPhoto(
             wide && src.config == Bitmap.Config.ARGB_8888 && !src.hasAlpha()
         ) BitmapInputProfile.table(
             src.colorSpace, allowAdobeEquivalent = !(Build.VERSION.SDK_INT >= 34 && src.hasGainmap()),
+            allowEciEquivalent = allowEciEquivalent && !(Build.VERSION.SDK_INT >= 34 && src.hasGainmap()),
         ) else null
         var profileReadNanos = 0L
         if (Build.VERSION.SDK_INT >= 28 && preferProfiledSoftwareBands &&
@@ -859,7 +865,7 @@ fun readExifOrientation(ctx: Context, uri: Uri): ExifOrientation {
  * the primary photo import, was not, so both now share the one helper.
  */
 private class DecodedPhotoBitmap(val bitmap:Bitmap,val advertised:Boolean,
-    private val ownedGainmap:Bitmap?=null):AutoCloseable{
+    private val ownedGainmap:Bitmap?=null,val eciSdrAllowed:Boolean=false):AutoCloseable{
     override fun close(){
         try{if(!bitmap.isRecycled)bitmap.recycle()}finally{
             if(ownedGainmap!=null&&!ownedGainmap.isRecycled)ownedGainmap.recycle()
@@ -869,7 +875,8 @@ private class DecodedPhotoBitmap(val bitmap:Bitmap,val advertised:Boolean,
 
 private fun decodeDownscaled(ctx: Context, uri: Uri, maxEdge: Int = MAX_EDGE_PX,
     cameraPixelLimit: Long? = null, cameraSquare: Boolean = false, cameraGateRatio: Double? = null,
-    attemptHdr:Boolean=true,timings:DecodeTimings?=null,isCancelled:()->Boolean={false}):DecodedPhotoBitmap {
+    attemptHdr:Boolean=true,timings:DecodeTimings?=null,isCancelled:()->Boolean={false},
+    allowEciSdr:Boolean=false):DecodedPhotoBitmap {
     val resolver = ctx.contentResolver
     // Only bounded markers, using the normal bounds stream. Ordinary JPEG
     // and non-JPEG inputs do not get an extra full source copy or decoder.
@@ -904,10 +911,11 @@ private fun decodeDownscaled(ctx: Context, uri: Uri, maxEdge: Int = MAX_EDGE_PX,
         inSampleSize = platformSampleSize(longest, targetEdge)
         inPreferredConfig = Bitmap.Config.ARGB_8888
     }
-    // The narrow Adobe matrix recognition was validated for ordinary SDR.
+    // Only the normal JPEG entry enables the narrow eciRGB v2 recognition.
     // An advertised JPEG/R gain map keeps the existing base-gamut policy.
+    val eciSdrAllowed = allowEciSdr && !header.advertised && bounds.outMimeType == "image/jpeg"
     if (Build.VERSION.SDK_INT >= 26) BitmapInputProfile.request(bounds, opts,
-        allowAdobeEquivalent = !header.advertised)
+        allowAdobeEquivalent = !header.advertised, allowEciEquivalent = eciSdrAllowed)
     val decoded = (if(snapshot!=null) BitmapFactory.decodeByteArray(snapshot,0,snapshot.size,opts)
         else resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) })
         ?: error("Could not decode image")
@@ -929,11 +937,14 @@ private fun decodeDownscaled(ctx: Context, uri: Uri, maxEdge: Int = MAX_EDGE_PX,
     }catch(failure:Throwable){decoded.recycle();throw failure}
     timings?.recoveredJpegGainMap=ownedGain!=null
     try{
+        // Inspect the actual decoded bitmap before any later base-only detach.
+        val actualEciSdrAllowed = eciSdrAllowed && !header.advertised &&
+            !(Build.VERSION.SDK_INT >= 34 && decoded.hasGainmap())
         if(isCancelled())throw CancellationException()
         // inSampleSize is power-of-two; finish at the same exact previous
         // edge. Gain map coordinates remain normalized to the base.
         val long2=max(decoded.width,decoded.height)
-        if(long2<=targetEdge)return DecodedPhotoBitmap(decoded,header.advertised,ownedGain)
+        if(long2<=targetEdge)return DecodedPhotoBitmap(decoded,header.advertised,ownedGain,actualEciSdrAllowed)
         val scale=targetEdge.toFloat()/long2
         // Bitmap.createScaledBitmap normally attempts to create another
         // native Gainmap and resample it. That may fail in a decoder, and
@@ -948,7 +959,7 @@ private fun decodeDownscaled(ctx: Context, uri: Uri, maxEdge: Int = MAX_EDGE_PX,
             if(Build.VERSION.SDK_INT>=34&&gain!=null)scaled.gainmap=gain
         }catch(failure:Throwable){if(scaled!==decoded)scaled.recycle();throw failure}
         if(scaled!==decoded)decoded.recycle()
-        return DecodedPhotoBitmap(scaled,header.advertised,ownedGain)
+        return DecodedPhotoBitmap(scaled,header.advertised,ownedGain,actualEciSdrAllowed)
     }catch(failure:Throwable){
         if(!decoded.isRecycled)decoded.recycle()
         ownedGain?.recycle()
