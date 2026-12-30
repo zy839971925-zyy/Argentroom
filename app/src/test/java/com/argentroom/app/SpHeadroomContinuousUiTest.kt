@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.argentroom.app.editor.HalationSection
@@ -106,6 +107,60 @@ class SpHeadroomContinuousUiTest {
     @Test fun mainPanelUsesTheSameContinuousRecipeAndKeepsAZero() {
         mount { HalationSection(state) }
         assertContinuousContract()
+    }
+
+    private fun prepareDisabledRadius() {
+        state.halHalationAmount = 1.7f
+        state.halHalationSpatialScale = 0f
+        state.halationHeadroomEv = 2.374819f
+        state.halScatterAmount = .7f
+    }
+
+    private fun assertDisabledRadiusThenExplicitRestore() {
+        val res = RuntimeEnvironment.getApplication().resources
+        node.assertIsNotEnabled()
+        assertNull(node.fetchSemanticsNode().config.getOrNull(SemanticsActions.SetProgress))
+        compose.onNodeWithText(res.getString(R.string.sp_800t_radius_zero)).assertExists()
+        compose.runOnIdle {
+            assertEquals(0f, state.halHalationSpatialScale, 0f)
+            assertEquals(2.374819f, state.halationHeadroomEv, 0f)
+            assertTrue(events.isEmpty())
+        }
+        compose.onNodeWithText(res.getString(R.string.sp_800t_restore)).performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(1f, state.halHalationSpatialScale, 0f)
+            assertEquals(1.7f, state.halHalationAmount, 0f)
+            assertEquals(.7f, state.halScatterAmount, 0f)
+            assertEquals(2.374819f, state.halationHeadroomEv, 0f)
+        }
+        node.assertIsEnabled()
+        assertEquals(0, node.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].steps)
+        val unquantized = 3.719835f
+        node.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(unquantized)) }
+        compose.runOnIdle { assertEquals(unquantized, state.toParams().filmRender.halation.headroomEv, 0f) }
+        compose.runOnIdle { state.halHalationSpatialScale = .125f }
+        node.assertIsEnabled()
+        compose.onNodeWithText(res.getString(R.string.sp_800t_headroom_attenuated)).assertExists()
+        compose.runOnIdle { assertEquals(unquantized, state.halationHeadroomEv, 0f) }
+    }
+
+    @Test fun simpleZeroRadiusHonestDisabledControlThenExplicitRestore() {
+        prepareDisabledRadius()
+        mount { SpSimpleTexture(fakeHost) }
+        assertDisabledRadiusThenExplicitRestore()
+    }
+
+    @Test fun processZeroRadiusHonestDisabledControlThenExplicitRestore() {
+        prepareDisabledRadius()
+        val ui = SpUiKeys().apply { filmSection = SpFilmSection.HALATION }
+        mount { SpProcessControls(SpStage.FILM, fakeHost, ui) }
+        assertDisabledRadiusThenExplicitRestore()
+    }
+
+    @Test fun mainZeroRadiusHonestDisabledControlThenExplicitRestore() {
+        prepareDisabledRadius()
+        mount { HalationSection(state) }
+        assertDisabledRadiusThenExplicitRestore()
     }
 
     @Test fun dragBetweenMarksDoesNotSnapOnRelease() {

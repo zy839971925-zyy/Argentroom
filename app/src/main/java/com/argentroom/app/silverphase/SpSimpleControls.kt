@@ -184,6 +184,7 @@ internal fun SpSimpleTexture(
     if (s.halationActive) SimpleDial(host, R.string.sp_halation_strength, R.string.sp_help_halation_strength,
         s.halHalationAmount, 0.0, 4.0, 1.0, .1, 1) { s.halHalationAmount = it }
     if (halo != null) {
+        SpHelp(spS(halo.guidance()))
         if (!halo.canAdjustHeadroom) SpTextAction(spS(R.string.sp_800t_restore), en) {
             s.restoreCineStillHalo(host::setAntihalationMode)
         }
