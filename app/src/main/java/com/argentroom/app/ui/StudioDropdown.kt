@@ -102,20 +102,29 @@ internal fun StudioDropdown(
     pageKey: Any? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (LocalSpReduceMotion.current || LocalInspectionMode.current) {
+    val reduce = LocalSpReduceMotion.current
+    if (LocalInspectionMode.current) {
         DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest,
             scrollState = key(pageKey) { rememberScrollState() }, content = content)
         return
     }
     var mounted by remember { mutableStateOf(false) }
-    if (!expanded && !mounted) return
+    if (!expanded && (reduce || !mounted)) return
     val inset = 14.dp
     val pad = with(LocalDensity.current) { inset.roundToPx() }
     val position = remember(pad) { DropPosition(pad) }
-    val motion = LocalDropDriver.current ?: remember { Animatable(0f) }
+    val motion = LocalDropDriver.current ?: remember { Animatable(if (reduce) 1f else 0f) }
+    val amount: () -> Float = remember(motion, reduce) { { if (reduce) 1f else motion.value } }
     val dismiss by rememberUpdatedState(onDismissRequest)
     val glass = LocalStudioChrome.current.glass
-    LaunchedEffect(expanded) {
+    LaunchedEffect(expanded, reduce) {
+        // The app's Reduce Motion switch is independent of the Android animator scale.
+        // A stock DropdownMenu would still perform its own entrance/exit transition.
+        if (reduce) {
+            mounted = false
+            motion.snapTo(1f)
+            return@LaunchedEffect
+        }
         // Keep the window alive while folding. Reopening cancels this
         // coroutine and continues from the current value and velocity.
         if (expanded) {
@@ -145,8 +154,8 @@ internal fun StudioDropdown(
                     // Both themes use the same measured source and one interruptible
                     // spring. Material keeps opaque ink and the true chip/icon bounds;
                     // it no longer scales an almost-full popup around an approximate pivot.
-                    val container = Modifier.menuDrop({ position.source }, { motion.value }, useAnchorBounds = !glass)
-                        .menuInk { motion.value }
+                    val container = Modifier.menuDrop({ position.source }, amount, useAnchorBounds = !glass)
+                        .menuInk(amount)
                     Column(
                         Modifier.widthIn(min = 180.dp, max = 308.dp)
                             .semantics { isTraversalGroup = true }

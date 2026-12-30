@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +52,9 @@ internal class SettingsDirectory {
         val item = target.layout?.takeIf { it.isAttached } ?: return
         val view = viewport?.takeIf { it.isAttached } ?: return
         val token = ++revealGeneration
+        // A second jump can itself be cancelled by a finger. Never leave the
+        // previous result painted after its generation has been invalidated.
+        highlighted = null
         val y = (scroll.value + item.positionInRoot().y - view.positionInRoot().y).roundToInt().coerceIn(0, scroll.maxValue)
         if (reduceMotion) scroll.scrollTo(y) else scroll.animateScrollTo(y, SpMotion.easeOut(240))
         if (token != revealGeneration) return
@@ -90,6 +95,7 @@ internal fun Modifier.settingsTarget(label: String, group: String = LocalSetting
 @Composable
 internal fun SettingsDirectoryDialog(index: SettingsDirectory, onDismiss: () -> Unit, onChoose: (DirectoryTarget) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    val field = remember { FocusRequester() }
     val rows = index.targets.filter {
         if (query.isBlank()) it.group == it.label else it.label.contains(query.trim(), ignoreCase = true) || it.terms.any { term -> term.contains(query.trim(), ignoreCase = true) }
     }.sortedBy { it.layout?.takeIf { l -> l.isAttached }?.positionInRoot()?.y ?: Float.MAX_VALUE }
@@ -105,12 +111,16 @@ internal fun SettingsDirectoryDialog(index: SettingsDirectory, onDismiss: () -> 
             Column(Modifier.padding(16.dp)) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it.take(80) }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().spControlId("ar_settings_directory_query")
+                    modifier = Modifier.fillMaxWidth().focusRequester(field).spControlId("ar_settings_directory_query")
                         .semantics { contentDescription = search },
                     placeholder = { Text(search) },
-                    leadingIcon = { Icon(MaterialSymbols.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                    trailingIcon = { IconButton(onClick = onDismiss) {
-                        Icon(MaterialSymbols.Close, contentDescription = stringResource(R.string.screen_close))
+                    leadingIcon = { IconButton(onClick = onDismiss) {
+                        Icon(MaterialSymbols.ArrowBack, contentDescription = stringResource(R.string.screen_back))
+                    } },
+                    trailingIcon = if (query.isEmpty()) null else { {
+                        IconButton(onClick = { query = ""; field.requestFocus() }) {
+                            Icon(MaterialSymbols.Close, contentDescription = stringResource(R.string.library_search_clear))
+                        }
                     } },
                 )
                 Spacer(Modifier.height(8.dp))

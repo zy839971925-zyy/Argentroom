@@ -139,9 +139,14 @@ class CameraSourceChoiceUiTest {
             gate().assertIsDisplayed()
             compose.onNode(isPopup()).assertDoesNotExist()
             compose.runOnUiThread { assertTrue(choices.isEmpty()); reduced = true }
+            compose.mainClock.advanceTimeByFrame()
+            gate().performClick()
+            compose.mainClock.advanceTimeByFrame()
+            text(R.string.camera_source_jpeg).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            // No material/window exit animation is allowed to linger under this app setting.
+            compose.onNode(isPopup()).assertDoesNotExist()
         } finally { compose.mainClock.autoAdvance = true }
-        gate().performClick()
-        text(R.string.camera_source_jpeg).performClick()
         gate().assert(hasStateDescription(label(R.string.camera_source_jpeg)))
         compose.runOnIdle { assertEquals(listOf(false), choices) }
     }

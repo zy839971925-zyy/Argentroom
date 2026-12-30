@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertHasClickAction
 import org.robolectric.annotation.GraphicsMode
@@ -290,7 +291,11 @@ class SettingsScreenUiTest {
         RuntimeEnvironment.setFontScale(2f)
         val calls = show(base.copy(reduceMotion = true))
         compose.onNodeWithTag("ar_settings_directory").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("ar_settings_directory_query").performTextInput("ProPhoto")
+        val field = compose.onNodeWithTag("ar_settings_directory_query")
+        field.performTextInput("no-such-color-873")
+        compose.onNodeWithText(str(R.string.settings_directory_empty)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(str(R.string.library_search_clear)).performClick()
+        field.assertIsDisplayed().performTextInput("ProPhoto")
         val label = str(R.string.screen_settings_default_output_cs)
         val dialog = hasAnyAncestor(isDialog())
         compose.onNode(dialog and hasText(label)).assertIsDisplayed()

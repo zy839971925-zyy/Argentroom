@@ -72,7 +72,7 @@ jobs:
             directory=false; menus=false; update=false; settings=false; other=false
             for path in "${changed[@]}"; do
               case "$path" in
-                app/src/main/java/com/argentroom/app/settings/SettingsDirectory.kt) directory=true ;;
+                app/src/main/java/com/argentroom/app/settings/SettingsDirectory.kt|app/src/test/java/com/argentroom/app/SettingsScreenUiTest.kt) directory=true ;;
                 app/src/main/java/com/argentroom/app/settings/SettingsScreen.kt) settings=true ;;
                 app/src/main/java/com/argentroom/app/update/UpdateDialog.kt|app/src/test/java/com/argentroom/app/UpdatePermissionUiTest.kt|app/src/test/java/com/argentroom/app/CurrentBuildUpdaterUiTest.kt) update=true ;;
                 app/src/main/res/values-zh-rTW/strings_screens.xml) ;;
