@@ -477,12 +477,15 @@ private fun SpCameraContent(
     // The real shutter still obtains its own actual witness at admission.
     val opticsObservation=opticalState
     val activeHardware = resolveActiveCameraOptics(lensChoices, opticsObservation)
-    val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, mainHardware?.physicalId, useFront) {
-        value = null
-        if (!useFront) mainHardware?.logicalId?.let { id ->
-            value = withContext(ProcessDispatchers.io) {
-                app.getSystemService(android.hardware.camera2.CameraManager::class.java)
-                    ?.let { MaxRawCapture.probeForLens(it, id, mainHardware?.physicalId) }
+    // Do not present the previous optic's catalog during a change of provider identity.
+    val maxCatalog by androidx.compose.runtime.key(mainHardware?.logicalId, mainHardware?.physicalId, useFront) {
+        produceState<MaxRawCapture.Catalog?>(null) {
+            value = null
+            if (!useFront) mainHardware?.logicalId?.let { id ->
+                value = withContext(ProcessDispatchers.io) {
+                    app.getSystemService(android.hardware.camera2.CameraManager::class.java)
+                        ?.let { MaxRawCapture.probeForLens(it, id, mainHardware?.physicalId) }
+                }
             }
         }
     }
@@ -2234,6 +2237,15 @@ private fun SpCameraContent(
                 maxRawActiveExtents = if(offerMaximum)maxCatalog?.let { catalog ->
                     catalog.choices.mapNotNull { size -> catalog.developExtent(size)?.let { size to it } }.toMap()
                 }.orEmpty() else emptyMap(),
+                // Menu suggestions require a live same-module witness, not a focal-length guess,
+                // a JPEG companion, or the weaker default that keeps experiments discoverable.
+                confirmedReadoutShortcutZoom = sessionPlan.rawCropRatio?.takeIf {
+                    rawRequested && offerMaximum && ordinarySession && finderNativeOffer == null &&
+                        !formatConsent.accepted && !fallbackPrompt &&
+                        imageCapture?.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG &&
+                        mainHardware != null && focusMount?.id == mainHardware.id &&
+                        currentOptics?.id == mainHardware.id && observedMaximumOptic?.id == mainHardware.id
+                },
                 maxRawUnavailableReason = if(offerMaximum)maxCatalog?.reason else null,
                 maxRawMixedChoices = if(offerMaximum)maxCatalog?.mixed?.keys.orEmpty() else emptySet(),
                 maxOffRoute=rawRequested&&!maximumForRoute&&maxCatalog?.choices?.isNotEmpty()==true,
