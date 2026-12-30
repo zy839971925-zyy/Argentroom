@@ -11,8 +11,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.runtime.collectAsState
@@ -87,15 +85,18 @@ class UpdatePermissionUiTest {
     @Config(sdk=[35],qualifiers="zh-rCN-w320dp-h600dp-port-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeTypeCompactTransferKeepsInstallReachableAndOneStagePanel(){
+        // A separate Android Dialog window uses the host Configuration.
+        // Changing a Compose LocalDensity in the parent alone is not a device-size proof.
+        RuntimeEnvironment.setFontScale(2f)
         val app=RuntimeEnvironment.getApplication()
+        assertEquals(2f, app.resources.configuration.fontScale, 0f)
         val tag="v2.0.1"
         val asset=ApkAsset(AppUpdater.apkName(tag),AppUpdater.apkDownloadUrl(tag),1024,"c".repeat(64))
         val info=UpdateInfo(tag,"2.0.0",com.argentroom.app.settings.Links.RELEASES+"/tag/"+tag,true,"版本说明",asset)
         val stage=mutableStateOf<UpdateStage>(UpdateStage.Downloading(.58f,594,1024,512))
         compose.setContent{
             SpektraTheme(dark=true,dynamicColor=false){
-                CompositionLocalProvider(LocalDensity provides Density(1f,2f),
-                    com.argentroom.app.silverphase.LocalSpReduceMotion provides true){
+                CompositionLocalProvider(com.argentroom.app.silverphase.LocalSpReduceMotion provides true){
                     UpdateDialog(UpdateOffer(info,stage.value,true,showNotes=false),{})
                 }
             }
