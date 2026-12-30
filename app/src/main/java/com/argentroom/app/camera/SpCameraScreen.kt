@@ -1757,7 +1757,7 @@ private fun SpCameraContent(
         hints = resumed && streaming
         if (hints) { delay(4200); hints = false }
     }
-    Box(
+    CameraChromeBoundary(
         Modifier.fillMaxSize()
             .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
             .cameraReleaseKeys(
