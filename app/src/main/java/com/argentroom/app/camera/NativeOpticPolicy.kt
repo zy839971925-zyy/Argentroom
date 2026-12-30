@@ -60,6 +60,7 @@ internal fun nativeOpticModules(routes: List<NativeOpticRoute>): List<NativeOpti
  * These are not maximum-mode/UHR stream maps and may be refused by the HAL.
  * A different preview aspect is not silently treated as the same framing. */
 internal fun nativeOpticAttempts(module: NativeOpticModule, format: NativeOpticFormat): List<NativeOpticTuple> {
+    val alternates = mutableListOf<NativeOpticTuple>()
     val routes = module.routes.flatMap { r ->
         if(r.sensor!=module.sensor || r.orientation !in listOf(0,90,180,270)) return@flatMap emptyList()
         val still=(if(format==NativeOpticFormat.RAW)r.dngRaw.takeIf{r.bayer!=null}.orEmpty() else r.jpeg)
@@ -79,21 +80,24 @@ internal fun nativeOpticAttempts(module: NativeOpticModule, format: NativeOpticF
             val smaller=matching.firstOrNull{it.area()<=1280L*720L}
             // A PRIVATE size and a RAW size individually advertised by a
             // physical camera need not work together. If the HAL rejects the
-            // matching choices, try one conservative advertised alternate
-            // before giving up (or reducing the still readout). Only the
-            // finder aspect changes; its existing warning remains visible.
+            // preferred choices, a conservative alternate may still work.
+            // Only the finder aspect changes; the existing warning remains.
             val alternate=if(exact.isEmpty())null else previews.asSequence()
                 .filter{it !in exact && it.area()<=1280L*720L}
                 .sortedWith(compareBy<Size>{abs(it.ratio()/size.ratio()-1.0)}.thenByDescending{it.area()})
                 .firstOrNull()
-            listOfNotNull(nominal,smaller,alternate).distinct().map{NativeOpticTuple(r,format,size,it)}
+            if(alternate!=null)alternates+=NativeOpticTuple(r,format,size,alternate)
+            listOfNotNull(nominal,smaller).distinct().map{NativeOpticTuple(r,format,size,it)}
         }
     }
     // Try a primary candidate for each real route before multiple readout
     // sizes on one parent. A HAL's first advertised combination may fail.
     val grouped=routes.groupBy{it.route.parent to it.route.child}.values
     val maxDepth=grouped.maxOfOrNull{it.size}?:0
-    return (0 until maxDepth).flatMap{depth->grouped.mapNotNull{it.getOrNull(depth)}}.take(8)
+    val preferred=(0 until maxDepth).flatMap{depth->grouped.mapNotNull{it.getOrNull(depth)}}.take(8)
+    // Never evict or delay a previously tried combination from the bounded
+    // retry budget, even when several routes alias one physical sensor.
+    return preferred + alternates.sortedByDescending{it.image.area()}.take(8-preferred.size)
 }
 
 internal fun nativeBayerPattern(cfa:Int?):List<Int>?=when(cfa){
