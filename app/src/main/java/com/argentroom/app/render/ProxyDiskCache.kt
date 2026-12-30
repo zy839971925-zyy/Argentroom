@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import com.argentroom.engine.LinearImage
 import com.argentroom.app.export.SourceDigests
+import com.argentroom.app.source.SourceKind
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -169,6 +170,7 @@ internal object ProxyDiskCache {
             append(sourceIdentity).append('\n')
             append("uri=").append(request.uri).append('\n')
             append("kind=").append(request.kind).append('\n')
+            if (request.kind == SourceKind.PHOTO.name) append("photoIcc=").append(ORDINARY_PHOTO_ICC_CONTRACT).append('\n')
             append("wb=").append(request.whiteBalance.name).append('\n')
             append("temp=").append(request.temperature.toRawBits()).append('\n')
             append("tint=").append(request.tint.toRawBits()).append('\n')

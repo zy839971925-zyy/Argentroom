@@ -300,9 +300,6 @@ private fun SpCameraContent(
     val reduceMotion = LocalSpReduceMotion.current
     val maxBusy by MaxRawRuntime.busy.collectAsStateWithLifecycle()
     val nativeOwned by NativeOpticOwnership.nativeHeld.collectAsStateWithLifecycle()
-    val normalActive by MaxRawRuntime.normalActive.collectAsStateWithLifecycle()
-    val nightActive by MaxRawRuntime.nightActive.collectAsStateWithLifecycle()
-    val nightFusing by MaxRawRuntime.nightFusing.collectAsStateWithLifecycle()
     val normalNotice by MaxRawRuntime.normalNotice.collectAsStateWithLifecycle()
     val maxNotice by MaxRawRuntime.notice.collectAsStateWithLifecycle()
 
@@ -412,8 +409,9 @@ private fun SpCameraContent(
     }
     val hardwareLenses=hardwareInventory?.first
     val nativeModules=hardwareInventory?.second.orEmpty()
-    val lensChoices = hardwareLenses.orEmpty().filter { it.front == useFront }
-    val separateCameras=publicCameraLensChoices(lensChoices)
+    val facingCatalog=rememberFacingCameraCatalog(provider,hardwareLenses,useFront)
+    val lensChoices=facingCatalog.routes
+    val separateCameras=facingCatalog.selectable
     // Retain the user preference, not a failed stream combination. A basic
     // compatibility retry uses the public logical selector and no optional
     // stream or output-pinning metadata; it genuinely captures JPEG only.
@@ -461,12 +459,14 @@ private fun SpCameraContent(
     var opticalState by remember { mutableStateOf<CameraOpticsObservation?>(null) }
     var opticalPhysicalTransitions by remember { mutableLongStateOf(0L) }
     var observedMainId by remember(useFront) { mutableStateOf<String?>(null) }
-    val activeHardware = resolveActiveCameraOptics(lensChoices, opticalState)
-    val mainHardware = lensChoices.singleOrNull { it.mainMatch }
-        ?: lensChoices.singleOrNull { it.id == observedMainId }
-        ?: lensChoices.singleOrNull()?.takeIf { it.physicalId == null }
-    val finderUnity=finderOpticalUnity(lensChoices,observedMainId)
-    val opticAnchors=remember(finderUnity,separateCameras){ opticalAnchors(finderUnity,separateCameras) }
+    // Immutable observations used together by this presentation pass.
+    // The real shutter still obtains its own actual witness at admission.
+    val opticsObservation=opticalState
+    val activeHardware = resolveActiveCameraOptics(lensChoices, opticsObservation)
+    val opticalReference=rememberFinderOpticalReference(facingCatalog,observedMainId)
+    val mainHardware=opticalReference.main
+    val finderUnity=opticalReference.unity
+    val opticAnchors=opticalReference.anchors
     val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, mainHardware?.physicalId, useFront) {
         value = null
         if (!useFront) mainHardware?.logicalId?.let { id ->
@@ -811,26 +811,12 @@ private fun SpCameraContent(
         else deviceRotation = displayRotation
         onDispose { listener.disable() }
     }
-    val unwrapped = remember { FloatArray(1) }
-    val wantedRotation = (quarterDegrees(deviceRotation) - quarterDegrees(displayRotation)).toFloat()
-    val controlTarget = remember(wantedRotation) {
-        val current = unwrapped[0]
-        val delta = Math.IEEEremainder((wantedRotation - current).toDouble(), 360.0).toFloat()
-        (current + delta).also { unwrapped[0] = it }
-    }
-    val controlRotation by animateFloatAsState(
-        controlTarget,
-        animationSpec = if (reduceMotion) tween(0) else SpMotion.easeOut(220),
-        label = "controlRotation",
-    )
-
     // --- shots -------------------------------------------------------------------------------
     val shots by SpCameraDevelop.shots.collectAsStateWithLifecycle()
     val latest = shots.lastOrNull()
     val reviewAttempt by CameraReviewAttempts.current.collectAsStateWithLifecycle()
     val editorTarget=resolveCameraEditorTarget(reviewAttempt,shots,previousOriginal)
     val reviewShot=editorTarget?.shot
-    val active = shots.firstOrNull { it.phase == SpShotPhase.DEVELOPING }
     val developing = shots.count { it.phase.inProgress }
     val drive by SpCameraIntake.state.collectAsStateWithLifecycle()
     val feedback = remember { CameraFeedback() }
@@ -1013,43 +999,7 @@ private fun SpCameraContent(
             (actual?.zoomRatio?.let { kotlin.math.abs(it - 1f) <= .025f } != false))
             observedMainId = actualHardware.id
     }
-    val selectedPhysicalProof=physicalLensProof(selectedHardware,opticalState)
-    val currentOptics = activeHardware?.takeIf {
-        val metadataZoom = opticalState?.zoomRatio
-        metadataZoom == null || (actualZoom != null &&
-            kotlin.math.abs(metadataZoom - actualZoom) <= maxOf(.025f, actualZoom * .025f))
-    }
-    val observedRatio = if (boundRawGeometry == null && currentOptics?.actualFocalMm != null)
-        opticalDigitalCropRatio(actualZoom, selectedHardware?.equivalentMm?:mainHardware?.equivalentMm, currentOptics.equivalentMm)
-    else null
-    val observedGeometry = currentOptics?.takeIf { observedRatio != null }?.rawGeometry()
-    val fixedRawGeometry = boundRawGeometry ?: observedGeometry
-    val sessionPlan = planCameraSession(
-        frontCamera = useFront,
-        rawSupported = rawSupported,
-        prefersRaw = rawRequested,
-        rawBindRefused = rawBindRefused,
-        requestedRatio = lens?.desiredZoom ?: zoom?.zoomRatio ?: 1f,
-        confirmedRatio = zoom?.zoomRatio,
-        zoomConfirmed = lens?.zoomConfirmed == true,
-        zoomAdjusting = pendingZoomAfterRebind != null || lens?.settingZoom == true || lens?.zoomingGesture == true,
-        fixedRawFieldOfView = fixedRawGeometry != null,
-        observedRawCropRatio = observedRatio,
-        opticalRawSupport = currentOptics?.opticalRawSupport,
-        automaticLogicalCamera = selectedHardware?.physicalId == null,
-    )
-    val rawCandidate = currentOptics?.let {
-        nativeReadoutCandidate(nativeCandidates,it.logicalId,it.physicalId,opticalState?.focalMm,
-            opticalState?.logicalCameraId,opticalState?.physicalId)
-    }?.takeIf {
-        selectedPhysicalProof == PhysicalLensProof.NOT_PINNED || selectedPhysicalProof == PhysicalLensProof.CONFIRMED
-    }
-    val boundJpeg = imageCapture?.takeIf { it.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG }
-        ?.resolutionInfo?.resolution?.let{RawSize(it.width,it.height)}
-    val ordinaryReadout = cameraReadoutOffer(rawRequested,false,false,null,
-        sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
-    val currentReadout = cameraReadoutOffer(rawRequested,useNativeOrdinary,nightRawMode,rawCandidate,
-        sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
+    val selectedPhysicalProof=physicalLensProof(selectedHardware,opticsObservation)
     LaunchedEffect(lens?.issue) {
         lens?.issue?.let {
             feedback.say(it)
@@ -1069,7 +1019,6 @@ private fun SpCameraContent(
     var countdown by remember { mutableIntStateOf(0) }
     var scheduled by remember { mutableStateOf<CameraSaveChoice?>(null) }
     var filmsOpen by remember { mutableStateOf(false) }
-    var recentRolls by remember { mutableStateOf(emptyList<String>()) }
     var draggingEv by remember { mutableStateOf(false) }
     var finder by remember { mutableStateOf(Rect.Zero) }
     var thumb by remember { mutableStateOf(Rect.Zero) }
@@ -1723,41 +1672,13 @@ private fun SpCameraContent(
             }
         }
     }
-    // An actual failed ordinary dual-output request can be followed by an
-    // explicitly chosen simpler connection, never an automatic second shot.
-    val currentFailure=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.FAILED
-    val rawPairFallback=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.QUEUED&&drive.rawUnavailable
-    val retrySameSession=adjustable&&resumed&&ordinarySession&&
-        (rawPairFallback||currentFailure&&drive.failure.retrySameCameraSession())
-    val tryBasicNext=adjustable&&resumed&&ordinarySession&&rawRequested&&!basicPreview&&currentFailure&&
-        drive.failure.canTryBasicConnection()&&
-        imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
-    val retryPreference=adjustable&&resumed&&ordinarySession&&rawRequested&&basicPreview
     val keyFocus = remember { FocusRequester() }
     val keyLatch = remember(session, resumed, streaming, issue, canShoot || armed) { CameraKeyLatch() }
     val accessibility = remember(app) {
         app.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     }
     LaunchedEffect(resumed, reviewing) { if (resumed && !reviewing) runCatching { keyFocus.requestFocus() } }
-    var reviewTaught by remember { mutableStateOf(false) }
-    var reviewHint by remember { mutableStateOf(false) }
-    LaunchedEffect(proof?.id, proof?.phase, reviewing) {
-        reviewHint = false
-        if (reviewing) reviewTaught = true
-        if (proof?.phase == SpShotPhase.DONE && !reviewTaught) {
-            delay(850)
-            reviewHint = true
-            delay(3600)
-            reviewHint = false
-            reviewTaught = true
-        }
-    }
-    var hints by remember { mutableStateOf(false) }
-    LaunchedEffect(resumed, streaming) {
-        hints = resumed && streaming
-        if (hints) { delay(4200); hints = false }
-    }
-    Box(
+    CameraChromeBoundary(
         Modifier.fillMaxSize()
             .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
             .cameraReleaseKeys(
@@ -1766,6 +1687,91 @@ private fun SpCameraContent(
                 onRelease = ::shoot,
             ),
     ) {
+        // Presentation-only state lives with the chrome. Actual optical
+        // proof, resource ownership, timer cleanup and the shutter's frozen
+        // recipe continue to be owned above (the readout below is an estimate).
+        val normalActive by MaxRawRuntime.normalActive.collectAsStateWithLifecycle()
+        val nightActive by MaxRawRuntime.nightActive.collectAsStateWithLifecycle()
+        val nightFusing by MaxRawRuntime.nightFusing.collectAsStateWithLifecycle()
+        val unwrapped = remember { FloatArray(1) }
+        val wantedRotation = (quarterDegrees(deviceRotation) - quarterDegrees(displayRotation)).toFloat()
+        val controlTarget = remember(wantedRotation) {
+            val current = unwrapped[0]
+            val delta = Math.IEEEremainder((wantedRotation - current).toDouble(), 360.0).toFloat()
+            (current + delta).also { unwrapped[0] = it }
+        }
+        val controlRotation by animateFloatAsState(
+            controlTarget,
+            animationSpec = if (reduceMotion) tween(0) else SpMotion.easeOut(220),
+            label = "controlRotation",
+        )
+
+        val active = shots.firstOrNull { it.phase == SpShotPhase.DEVELOPING }
+        val currentOptics = activeHardware?.takeIf {
+            val metadataZoom = opticsObservation?.zoomRatio
+            metadataZoom == null || (actualZoom != null &&
+                kotlin.math.abs(metadataZoom - actualZoom) <= maxOf(.025f, actualZoom * .025f))
+        }
+        val observedRatio = if (boundRawGeometry == null && currentOptics?.actualFocalMm != null)
+            opticalDigitalCropRatio(actualZoom, selectedHardware?.equivalentMm?:mainHardware?.equivalentMm, currentOptics.equivalentMm)
+        else null
+        val observedGeometry = currentOptics?.takeIf { observedRatio != null }?.rawGeometry()
+        val fixedRawGeometry = boundRawGeometry ?: observedGeometry
+        val sessionPlan = planCameraSession(
+            frontCamera = useFront,
+            rawSupported = rawSupported,
+            prefersRaw = rawRequested,
+            rawBindRefused = rawBindRefused,
+            requestedRatio = lens?.desiredZoom ?: actualZoom ?: 1f,
+            confirmedRatio = actualZoom,
+            zoomConfirmed = lens?.zoomConfirmed == true,
+            zoomAdjusting = pendingZoomAfterRebind != null || lens?.settingZoom == true || lens?.zoomingGesture == true,
+            fixedRawFieldOfView = fixedRawGeometry != null,
+            observedRawCropRatio = observedRatio,
+            opticalRawSupport = currentOptics?.opticalRawSupport,
+            automaticLogicalCamera = selectedHardware?.physicalId == null,
+        )
+        val rawCandidate = currentOptics?.let {
+            nativeReadoutCandidate(nativeCandidates,it.logicalId,it.physicalId,opticsObservation?.focalMm,
+                opticsObservation?.logicalCameraId,opticsObservation?.physicalId)
+        }?.takeIf {
+            selectedPhysicalProof == PhysicalLensProof.NOT_PINNED || selectedPhysicalProof == PhysicalLensProof.CONFIRMED
+        }
+        val boundJpeg = imageCapture?.takeIf { it.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG }
+            ?.resolutionInfo?.resolution?.let{RawSize(it.width,it.height)}
+        val ordinaryReadout = cameraReadoutOffer(rawRequested,false,false,null,
+            sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
+        val currentReadout = cameraReadoutOffer(rawRequested,useNativeOrdinary,nightRawMode,rawCandidate,
+            sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
+        var recentRolls by remember { mutableStateOf(emptyList<String>()) }
+        // An actual failed ordinary dual-output request can be followed by an
+        // explicitly chosen simpler connection, never an automatic second shot.
+        val currentFailure=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.FAILED
+        val rawPairFallback=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.QUEUED&&drive.rawUnavailable
+        val retrySameSession=adjustable&&resumed&&ordinarySession&&
+            (rawPairFallback||currentFailure&&drive.failure.retrySameCameraSession())
+        val tryBasicNext=adjustable&&resumed&&ordinarySession&&rawRequested&&!basicPreview&&currentFailure&&
+            drive.failure.canTryBasicConnection()&&
+            imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+        val retryPreference=adjustable&&resumed&&ordinarySession&&rawRequested&&basicPreview
+        var reviewTaught by remember { mutableStateOf(false) }
+        var reviewHint by remember { mutableStateOf(false) }
+        LaunchedEffect(proof?.id, proof?.phase, reviewing) {
+            reviewHint = false
+            if (reviewing) reviewTaught = true
+            if (proof?.phase == SpShotPhase.DONE && !reviewTaught) {
+                delay(850)
+                reviewHint = true
+                delay(3600)
+                reviewHint = false
+                reviewTaught = true
+            }
+        }
+        var hints by remember { mutableStateOf(false) }
+        LaunchedEffect(resumed, streaming) {
+            hints = resumed && streaming
+            if (hints) { delay(4200); hints = false }
+        }
         var acceptedIndex by remember {
             androidx.compose.runtime.mutableLongStateOf(latest?.takeUnless { it.phase == SpShotPhase.RETAIN_FAILED }?.id ?: 0L)
         }
@@ -1904,11 +1910,11 @@ private fun SpCameraContent(
                     lensControl = {
                         if (separateCameras.isNotEmpty() || android.os.Build.VERSION.SDK_INT>=28) CameraLensDial(
                             separateCameras, menuLens, adjustable,
-                            finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticalState,lensChoices),
+                            finder=finderOpticLabel(streaming && !opticExhausted,selectedHardware,opticsObservation,lensChoices),
                             openNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront) {{enterNativeOptic(prefersRaw&&!quick);Unit}} else null,
                             openSystem=onSystemCamera, select=::selectHardware,
                         ) else {
-                            val note=finderOpticLabel(streaming && !opticExhausted,null,opticalState,lensChoices)
+                            val note=finderOpticLabel(streaming && !opticExhausted,null,opticsObservation,lensChoices)
                             androidx.compose.material3.Text(liveFinderOpticText(note),
                                 style=com.argentroom.app.silverphase.SpDesign.parameter,
                                 color=com.argentroom.app.silverphase.SpStyle.primary)
@@ -1927,7 +1933,7 @@ private fun SpCameraContent(
                         effectiveMaxRaw != null && effectiveMaxRaw in maxCatalog?.choices.orEmpty() &&
                             currentOptics != null && currentOptics.id == mainHardware?.id && !pinnedPhysicalRaw && prefersRaw && !useFront &&
                             (actualZoom ?: 0f) >= 1f && flashMode == ImageCapture.FLASH_MODE_OFF &&
-                            ((lens?.exposure?.index ?: 0) == 0 || opticalState?.sensorExposureIndex == lens?.exposure?.index) ->
+                            ((lens?.exposure?.index ?: 0) == 0 || opticsObservation?.sensorExposureIndex == lens?.exposure?.index) ->
                                 stringResource(R.string.camera_raw_candidate) + " MAX · " +
                                 stringResource(R.string.camera_print_candidate_pixels,
                                     estimatedCapturePixelCeiling(maxCatalog?.developExtent(effectiveMaxRaw)?.let { extent ->
@@ -2061,7 +2067,7 @@ private fun SpCameraContent(
                                 showLiveReadout = !filmsOpen,
                                 pendingRatio = lens?.takeIf { it.settingZoom }?.desiredZoom,
                                 physicalAnchors=opticAnchors,pinned=menuLens,
-                                reportedModule=currentOptics?.takeIf{opticalState?.physicalId!=null},
+                                reportedModule=currentOptics?.takeIf{opticsObservation?.physicalId!=null},
                                 onSelectOptic=::selectStop,
                                 onDraggingChange = { if(it){autoStop=null;cancelFinderBookmark()};lens?.setZoomDragging(it) },
                                 onZoom = { autoStop=null;cancelFinderBookmark();lens?.gestureZoom(it) },

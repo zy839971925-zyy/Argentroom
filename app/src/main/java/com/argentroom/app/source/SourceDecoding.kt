@@ -142,7 +142,8 @@ internal fun decodeIdentityOf(request: SourceDecodeRequest): String = with(reque
         (if (rawChromaNoise > 0f) ";cnr=${rawChromaNoise.toRawBits()}" else "") +
         // Likewise appended only when non-zero, so unstraightened identities are unchanged.
         (if (straightenDegrees != 0f) ";str=${straightenDegrees.toRawBits()}" else "") +
-        (if (jpegBaseOnly) ";jpegBase=1" else "")
+        (if (jpegBaseOnly) ";jpegBase=1" else "") +
+        (if (kind == SourceKind.PHOTO) ";photoIcc=$ORDINARY_PHOTO_ICC_CONTRACT" else "")
 }
 
 /**
