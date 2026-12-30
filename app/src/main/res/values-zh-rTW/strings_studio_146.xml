@@ -1,6 +1,0 @@
-<resources>
-    <string name="studio_film_gate">底片邊緣</string>
-    <string name="studio_paper_mount">相紙與畫框</string>
-    <string name="studio_auto">自動</string>
-    <string name="studio_bound_size">已綁定的拍攝串流 · %1$d × %2$d</string>
-</resources>

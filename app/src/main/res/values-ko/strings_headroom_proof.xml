@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="sp_800t_proof">이 사진에서 하이라이트 비교</string>
-    <string name="sp_800t_proof_current">800T · 현재 %1$s EV</string>
-    <string name="sp_800t_proof_tip">입자 없는 작은 미리보기로 밝기를 비교하세요. 0 EV에서도 빛 번짐이 남을 수 있습니다. 가장자리는 기본 미리보기에서 확인하세요.</string>
-    <string name="sp_800t_proof_apply">%1$d EV 적용</string>
-    <string name="sp_800t_proof_failed">미리보기를 사용할 수 없습니다</string>
-    <string name="sp_800t_proof_ev">%1$d EV</string>
-</resources>

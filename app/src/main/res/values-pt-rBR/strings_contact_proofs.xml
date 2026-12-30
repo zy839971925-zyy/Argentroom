@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="studio_show_photo">Prévia com esta foto</string>
-    <string name="studio_show_boxes">Mostrar embalagens</string>
-    <string name="studio_photo_caption">Prévia da foto · sem grão</string>
-    <string name="studio_photo_paused">Prévia indisponível · exibindo embalagens</string>
-    <string name="studio_photo_proof">Prévia da foto</string>
-</resources>

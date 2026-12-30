@@ -1,6 +1,0 @@
-cmake_minimum_required(VERSION 3.22)
-project(ArgentroomHarmony LANGUAGES C CXX)
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../common" "${CMAKE_CURRENT_BINARY_DIR}/portable")
-add_library(entry SHARED native_bridge.cpp)
-target_compile_features(entry PRIVATE cxx_std_17)
-target_link_libraries(entry PRIVATE argentroom_portable libace_napi.z.so)

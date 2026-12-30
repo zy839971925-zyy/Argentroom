@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="settings_export_fast_noise">Schnelleres Korn und Streulicht</string>
-    <string name="settings_export_fast_noise_note">Beschleunigte Abtastung kann das Muster von Korn und Streulicht ändern.</string>
-    <string name="settings_default_export_frame">Standardrahmen für den Export · %1$s</string>
-    <string name="settings_frame_sample">Beispiel · Beschriftung und Farben variieren je nach Bild.</string>
-    <string name="frame_markings_hint">A–Z, Ziffern und ASCII-Satzzeichen · %1$d / %2$d</string>
-    <string name="export_use_global_frame">Standard-Exportrahmen verwenden</string>
-</resources>

@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="export_darkroom_animation">書き出し時の暗室アニメーション</string>
-    <string name="export_darkroom_animation_note">現像液の中で印画紙に像が浮かびます。オフにすると従来のシャッターに戻ります。</string>
-</resources>

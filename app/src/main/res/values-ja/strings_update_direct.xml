@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="update_preparing">検証済みアップデートを準備中…</string>
-    <string name="update_direct_hint">公式 APK を検証してから Android のインストール確認を表示します。</string>
-</resources>

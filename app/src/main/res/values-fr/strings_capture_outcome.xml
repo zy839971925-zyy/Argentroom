@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="capture_rejected_geometry">Cadrage ou focale RAW non vérifié · original conservé, aucun JPEG développé</string>
-    <string name="capture_rejected_memory">Mémoire RAW insuffisante ou limite atteinte · original conservé, aucun JPEG développé</string>
-    <string name="capture_rejected_decoder">Décodage RAW inachevé · original conservé, aucun JPEG développé</string>
-    <string name="capture_requested_title">Demande de prise de vue enregistrée</string>
-    <string name="capture_requested_disclosure">Aucun justificatif de développement complet vérifié pour cet original. Les informations indiquent la demande de prise de vue et le type de fichier archivé, non le capteur réel, les dimensions décodées ou une preuve de développement.</string>
-    <string name="capture_requested_file_kind">Type de fichier original archivé</string>
-</resources>

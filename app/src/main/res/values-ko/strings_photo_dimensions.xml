@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="photo_info_stored_dimensions">파일 기록 크기(메타데이터)</string>
-    <string name="photo_info_decoded_dimensions">디코딩 크기</string>
-</resources>

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="studio_show_photo">用这张照片试片</string>
-    <string name="studio_show_boxes">显示包装</string>
-    <string name="studio_photo_caption">照片试片 · 不含颗粒</string>
-    <string name="studio_photo_paused">暂时无法试片，显示包装</string>
-    <string name="studio_photo_proof">照片试片</string>
-</resources>

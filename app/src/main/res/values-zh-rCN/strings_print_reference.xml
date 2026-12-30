@@ -1,5 +1,0 @@
-<resources>
-    <string name="editor_print_reference_film_gamma">以负片 Gamma 计算印相中灰</string>
-    <string name="editor_print_reference_film_gamma_help">光学印相的中灰曝光参考按负片显影 Gamma 计算，不再随相纸 Gamma 改变。底片直扫及数字中间片不受影响。</string>
-    <string name="editor_print_reference_legacy">旧配方保留原印相中灰基准与历史观感。主动开启才会切换新的光学基准，关闭可恢复旧行为。</string>
-</resources>

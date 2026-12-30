@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="studio_show_photo">Previsualizar con esta foto</string>
-    <string name="studio_show_boxes">Mostrar envases</string>
-    <string name="studio_photo_caption">Vista previa · sin grano</string>
-    <string name="studio_photo_paused">Sin vista previa · se muestran los envases</string>
-    <string name="studio_photo_proof">Vista previa de la foto</string>
-</resources>

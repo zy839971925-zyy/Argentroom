@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="diag_edge_probe_heading">Export edge check</string>
-    <string name="diag_edge_probe_note">Checks only the upper 16 rows of the final canvas and, if framed, the photo. Uses the next successfully saved ordinary JPEG or 8-bit PNG from the editor or camera; a cached file is re-encoded for this check. Local counts only, no photos or upload. Other formats are unchanged.</string>
-    <string name="diag_edge_probe_arm">Check next export</string>
-    <string name="diag_edge_probe_cancel">Cancel next-export check</string>
-    <string name="diag_edge_probe_pending">Waiting for the next eligible export. This one-shot check may take extra time.</string>
-</resources>

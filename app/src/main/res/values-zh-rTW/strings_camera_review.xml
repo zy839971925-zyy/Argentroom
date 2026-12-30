@@ -1,3 +1,0 @@
-<resources>
-    <string name="camera_source_note">一般拍攝優先使用真實 DNG。RAW 無法使用或確認時，可能顯影同一次快門的真實 JPEG 並明確標示，收到的 DNG 仍會保留。實驗 RAW 不會靜默切換格式。</string>
-</resources>

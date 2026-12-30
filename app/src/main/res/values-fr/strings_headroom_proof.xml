@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="sp_800t_proof">Comparer les hautes lumières</string>
-    <string name="sp_800t_proof_current">800T · Actuel : %1$s EV</string>
-    <string name="sp_800t_proof_tip">Comparez la luminosité sans grain. Un halo peut subsister à 0 EV. Vérifiez ses contours dans la vue principale.</string>
-    <string name="sp_800t_proof_apply">Appliquer %1$d EV</string>
-    <string name="sp_800t_proof_failed">Aperçu indisponible</string>
-    <string name="sp_800t_proof_ev">%1$d EV</string>
-</resources>

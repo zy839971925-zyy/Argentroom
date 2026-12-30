@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="camera_raw_candidate_pre_crop">Kandidat %1$.1f MP vor Zuschnitt</string>
-    <string name="camera_print_candidate_pixels">Geschätzt ≤%1$.1f MP</string>
-    <string name="camera_raw_candidate_dimensions">Nativer RAW-Kandidat · %1$d × %2$d (vor Zuschnitt)</string>
-    <string name="camera_raw_candidate_crop_pending">Bildgröße erst nach bestätigtem RAW-Zuschnitt</string>
-    <string name="camera_max_off_route">Die maximale Auslesung des Hauptsensors erfordert die bestätigte Hauptoptik im Automatikmodus oder die direkte Hauptkamera. Sie gilt nicht für dieses Objektiv.</string>
-    <string name="camera_front_jpeg_only">Die Frontkamera verwendet JPEG. Die RAW-Einstellung der Rückkamera bleibt erhalten.</string>
-</resources>

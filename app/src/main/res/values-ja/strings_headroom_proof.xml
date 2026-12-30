@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="sp_800t_proof">この写真でハイライトを比較</string>
-    <string name="sp_800t_proof_current">800T · 現在 %1$s EV</string>
-    <string name="sp_800t_proof_tip">粒子なしの小さなプレビューで明るさを比較します。0 EV でもハレーションが残る場合があります。輪郭はメインプレビューで確認してください。</string>
-    <string name="sp_800t_proof_apply">%1$d EV を適用</string>
-    <string name="sp_800t_proof_failed">プレビューできません</string>
-    <string name="sp_800t_proof_ev">%1$d EV</string>
-</resources>

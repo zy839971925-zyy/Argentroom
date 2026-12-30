@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="camera_raw_candidate_pre_crop">Candidat %1$.1f MP avant recadrage</string>
-    <string name="camera_print_candidate_pixels">Est. ≤%1$.1f MP</string>
-    <string name="camera_raw_candidate_dimensions">Flux RAW natif annoncé · %1$d × %2$d (avant recadrage)</string>
-    <string name="camera_raw_candidate_crop_pending">Dimensions finales après confirmation du recadrage RAW</string>
-    <string name="camera_max_off_route">La lecture maximale du capteur principal exige que son optique soit confirmée en Auto ou via la caméra principale directe. Ce mode ne concerne pas cet objectif.</string>
-    <string name="camera_front_jpeg_only">La caméra avant utilise le JPEG. La préférence RAW de la caméra arrière est conservée.</string>
-</resources>

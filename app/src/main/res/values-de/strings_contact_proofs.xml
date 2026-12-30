@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="studio_show_photo">Dieses Foto als Vorschau</string>
-    <string name="studio_show_boxes">Verpackungen zeigen</string>
-    <string name="studio_photo_caption">Fotovorschau · ohne Korn</string>
-    <string name="studio_photo_paused">Keine Vorschau · Verpackungen angezeigt</string>
-    <string name="studio_photo_proof">Fotovorschau</string>
-</resources>

@@ -1,6 +1,0 @@
-<resources>
-    <string name="studio_film_gate">胶片片边</string>
-    <string name="studio_paper_mount">相纸与画框</string>
-    <string name="studio_auto">自动</string>
-    <string name="studio_bound_size">已绑定的拍摄流 · %1$d × %2$d</string>
-</resources>

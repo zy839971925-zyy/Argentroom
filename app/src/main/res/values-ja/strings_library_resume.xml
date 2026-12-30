@@ -1,5 +1,0 @@
-<resources>
-    <string name="library_continue_editing">編集を再開</string>
-    <string name="library_resume_access">元画像へのアクセスが必要</string>
-    <string name="library_filter_title">写真を絞り込む</string>
-</resources>

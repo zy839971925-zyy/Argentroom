@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="update_preparing">Preparando a atualização verificada…</string>
-    <string name="update_direct_hint">O APK oficial será verificado antes de o Android solicitar a instalação.</string>
-</resources>

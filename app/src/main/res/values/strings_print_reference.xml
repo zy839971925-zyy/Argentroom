@@ -1,5 +1,0 @@
-<resources>
-    <string name="editor_print_reference_film_gamma">Use film gamma for print midgray</string>
-    <string name="editor_print_reference_film_gamma_help">In the optical print route, calculate the midgray exposure reference from the developed negative’s gamma, independently of the paper’s gamma. Direct film scanning and digital intermediate are unchanged.</string>
-    <string name="editor_print_reference_legacy">Legacy print reference keeps the previous appearance. Turn this on only when you want to adopt the corrected optical reference; turn it off to restore the historical behavior.</string>
-</resources>

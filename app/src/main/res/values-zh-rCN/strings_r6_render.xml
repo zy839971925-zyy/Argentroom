@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="settings_export_exact_route">精确导出</string>
-    <string name="settings_export_exact_route_note">导出时使用参考渲染流程，耗时较长。编辑器预览仍使用快速模式。</string>
-</resources>

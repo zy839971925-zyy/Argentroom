@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="export_edge_cap">Long edge ≤ %1$d px</string>
-    <string name="export_edge_empty">Blank keeps full size. Enter %1$d–%2$d px to limit the saved image.</string>
-    <string name="export_edge_after_render">Saved long edge: up to %1$d px. This does not set the processing size. On a new render, any downscaling follows the film simulation.</string>
-</resources>

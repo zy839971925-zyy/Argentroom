@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="camera_raw_candidate_pre_crop">Candidato de %1$.1f MP antes do corte</string>
-    <string name="camera_print_candidate_pixels">Est. ≤%1$.1f MP</string>
-    <string name="camera_raw_candidate_dimensions">Fluxo RAW nativo anunciado · %1$d × %2$d (antes do corte)</string>
-    <string name="camera_raw_candidate_crop_pending">Tamanho final após confirmar o recorte RAW</string>
-    <string name="camera_max_off_route">A leitura máxima do sensor principal exige a ótica principal confirmada no modo Auto ou na câmera principal direta. Não é um modo da lente atual.</string>
-    <string name="camera_front_jpeg_only">A câmera frontal usa JPEG. A preferência RAW da câmera traseira é mantida.</string>
-</resources>

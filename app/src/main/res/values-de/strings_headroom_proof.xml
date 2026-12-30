@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="sp_800t_proof">Lichter auf diesem Foto vergleichen</string>
-    <string name="sp_800t_proof_current">800T · Aktuell: %1$s EV</string>
-    <string name="sp_800t_proof_tip">Die Vorschau ohne Korn zeigt die Helligkeit. Auch bei 0 EV kann ein Lichthof bleiben. Prüfe die Ränder im Hauptbild.</string>
-    <string name="sp_800t_proof_apply">%1$d EV anwenden</string>
-    <string name="sp_800t_proof_failed">Vorschau nicht verfügbar</string>
-    <string name="sp_800t_proof_ev">%1$d EV</string>
-</resources>

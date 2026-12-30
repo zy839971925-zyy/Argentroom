@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="photo_drop_ready">放開以開啟這張照片</string>
-    <string name="photo_drop_busy">目前操作期間無法開啟照片</string>
-</resources>

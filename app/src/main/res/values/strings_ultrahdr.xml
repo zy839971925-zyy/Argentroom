@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="editor_msg_export_hdr_failed">No Ultra HDR file saved. Could not attach the gain map. Try JPEG for an SDR copy.</string>
-</resources>

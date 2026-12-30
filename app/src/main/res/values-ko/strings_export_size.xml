@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="export_edge_cap">출력 긴 변 ≤ %1$d px</string>
-    <string name="export_edge_empty">비워 두면 전체 크기로 저장합니다. 긴 변을 제한하려면 %1$d~%2$d px을 입력하세요.</string>
-    <string name="export_edge_after_render">출력 긴 변은 최대 %1$d px이며 처리 크기를 제한하지 않습니다. 다시 렌더링하면 필름 시뮬레이션 후 필요할 때 축소합니다.</string>
-</resources>

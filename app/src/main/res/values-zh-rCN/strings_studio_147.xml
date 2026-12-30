@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="frame_future_title">已保存为将来设置，不在本次文件里</string>
-    <string name="frame_future_body">%1$s 只写入照片本身。你的相纸会保留，切回 JPEG、PNG 或 Ultra HDR 时自动生效。</string>
-    <string name="sp_reset_paper_follow">相纸：重新跟随默认</string>
-    <string name="sp_reset_paper_capture">相纸：恢复打开照片时的边框</string>
-    <string name="sp_reset_film_gate">重置物理片边与日期</string>
-</resources>

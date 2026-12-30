@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Review 1.4.6 follow-up: honest edge/paper wording and named resets. -->
-<resources>
-    <string name="frame_future_title">Saved for later, not in this file</string>
-    <string name="frame_future_body">%1$s writes the bare photo. Your paper stays saved and comes back when you switch to JPEG, PNG or Ultra HDR.</string>
-    <string name="sp_reset_paper_follow">Paper: follow default again</string>
-    <string name="sp_reset_paper_capture">Paper: back to frame at opening</string>
-    <string name="sp_reset_film_gate">Reset film edge &amp; date</string>
-</resources>

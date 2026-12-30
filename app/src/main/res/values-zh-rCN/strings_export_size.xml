@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="export_edge_cap">输出长边 ≤ %1$d px</string>
-    <string name="export_edge_empty">留空将按完整尺寸导出。输入 %1$d–%2$d px 可限制输出长边。</string>
-    <string name="export_edge_after_render">输出长边最多 %1$d px，不限定处理尺寸。重新渲染时，先模拟胶片，再按需缩图。</string>
-</resources>

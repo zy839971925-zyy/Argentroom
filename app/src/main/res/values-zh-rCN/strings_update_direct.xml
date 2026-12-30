@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="update_preparing">正在准备更新…</string>
-    <string name="update_direct_hint">先下载并验证官方 APK，最后由你确认 Android 安装。</string>
-</resources>

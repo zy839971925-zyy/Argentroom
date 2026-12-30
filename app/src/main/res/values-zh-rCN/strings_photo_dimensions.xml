@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="photo_info_stored_dimensions">文件标称尺寸（元数据）</string>
-    <string name="photo_info_decoded_dimensions">实际解码尺寸</string>
-</resources>

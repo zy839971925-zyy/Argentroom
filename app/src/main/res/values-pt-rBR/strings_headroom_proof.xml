@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="sp_800t_proof">Comparar altas luzes nesta foto</string>
-    <string name="sp_800t_proof_current">800T · Atual: %1$s EV</string>
-    <string name="sp_800t_proof_tip">Compare o brilho sem grão. Mesmo com 0 EV, pode haver um halo. Confira o contorno na prévia principal.</string>
-    <string name="sp_800t_proof_apply">Aplicar %1$d EV</string>
-    <string name="sp_800t_proof_failed">Prévia indisponível</string>
-    <string name="sp_800t_proof_ev">%1$d EV</string>
-</resources>

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="editor_export_waiting_preview">Waiting for the preview to finish before exporting…</string>
-    <string name="editor_export_preview_wait_timeout">The preview is still working. Your export settings are kept; try again once it settles.</string>
-    <string name="editor_export_selection_changed">Export settings changed while waiting. Tap Export again to use them.</string>
-</resources>
