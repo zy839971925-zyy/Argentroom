@@ -279,9 +279,9 @@ internal fun rememberEditorZoom(
 internal fun EditorMagnifierLayer(zoom: EditorZoomController) {
     if (zoom.magnifierOpen) {
         val magnifierBitmap = zoom.magnifierBitmap
-        // MEMORY: the magnifier crop is a real full-resolution ARGB_8888 render
-        // (~512px native here, but it is the only path that decodes at MAX_EDGE_PX
-        // before cropping). Recycle it deterministically once the overlay leaves
+        // The loupe's processed patch is a separate ARGB_8888 bitmap from the
+        // bounded editing proxy; it is not a full sensor-resolution decode.
+        // Recycle it deterministically once the overlay leaves
         // composition (close) or the rendered crop is replaced by a re-render. This
         // DisposableEffect is scoped INSIDE `if (magnifierOpen)`, so onDispose runs
         // only after the overlay is no longer composed/drawn — never a use-after-

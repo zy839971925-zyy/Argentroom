@@ -196,9 +196,9 @@
     <string name="tool_viewer_histogram_desc_clipped_high">Histogramme de l’aperçu : échantillon de luma et RVB. Hautes lumières écrêtées.</string>
     <string name="tool_viewer_histogram_desc_clipped_low">Histogramme de l’aperçu : échantillon de luma et RVB. Ombres écrêtées.</string>
     <string name="tool_viewer_histogram_desc_clipped_both">Histogramme de l’aperçu : échantillon de luma et RVB. Hautes lumières et ombres écrêtées.</string>
-    <string name="tool_viewer_magnifier_title" formatted="false">Extrait à 100 %</string>
-    <string name="tool_viewer_magnifier_image_desc">Extrait de la photo en pleine résolution</string>
-    <string name="tool_viewer_magnifier_rendering">Rendu de l’extrait en pleine résolution…</string>
+    <string name="tool_viewer_magnifier_title" formatted="false">Loupe d’aperçu</string>
+    <string name="tool_viewer_magnifier_image_desc">Détail agrandi de l’aperçu de retouche</string>
+    <string name="tool_viewer_magnifier_rendering">Rendu du détail de l’aperçu…</string>
     <string name="tool_curve_title">Courbe de tonalité</string>
     <string name="tool_curve_contrast">Contraste</string>
     <string name="tool_curve_contrast_help">Contraste neutre en teinte via la courbe de tonalité principale. Négatif adoucit un rendu trop percutant ; positif ajoute du mordant. Se combine avec une courbe dessinée.</string>

@@ -8,7 +8,7 @@
     <!-- strings_editor.xml -->
     <string name="editor_action_more">更多选项</string>
     <string name="editor_snack_export_without_gps">未获得照片位置权限，导出时将不包含 GPS 信息。</string>
-    <string name="editor_magnifier_rendering" formatted="false">正在渲染 100% 局部…</string>
+    <string name="editor_magnifier_rendering" formatted="false">正在显影局部预览…</string>
     <string name="editor_status_media_location_denied">照片位置权限被拒绝；导出将不包含 GPS 信息</string>
     <string name="editor_panel_expand">加高面板</string>
     <string name="editor_panel_collapse">降低面板</string>
@@ -112,7 +112,7 @@
     <string name="export_format_scene_linear_tiff">场景线性输入（32 位 TIFF）</string>
 
     <!-- strings_tools.xml -->
-    <string name="tool_viewer_magnifier_title" formatted="false">100% 局部</string>
+    <string name="tool_viewer_magnifier_title" formatted="false">预览放大镜</string>
     <!-- strings_editor.xml: keyboard shortcuts -->
     <string name="shortcut_group_editor">编辑器</string>
     <string name="shortcut_undo">撤销</string>

@@ -196,9 +196,9 @@
     <string name="tool_viewer_histogram_desc_clipped_high">Histogramm der Vorschau: Luma und RGB, stichprobenartig erfasst. Lichter beschnitten.</string>
     <string name="tool_viewer_histogram_desc_clipped_low">Histogramm der Vorschau: Luma und RGB, stichprobenartig erfasst. Tiefen beschnitten.</string>
     <string name="tool_viewer_histogram_desc_clipped_both">Histogramm der Vorschau: Luma und RGB, stichprobenartig erfasst. Lichter und Tiefen beschnitten.</string>
-    <string name="tool_viewer_magnifier_title" formatted="false">100-%-Ausschnitt</string>
-    <string name="tool_viewer_magnifier_image_desc">Ausschnitt des Fotos in voller Auflösung</string>
-    <string name="tool_viewer_magnifier_rendering">Ausschnitt in voller Auflösung wird gerendert…</string>
+    <string name="tool_viewer_magnifier_title" formatted="false">Vorschaulupe</string>
+    <string name="tool_viewer_magnifier_image_desc">Vergrößertes Detail der Bearbeitungsvorschau</string>
+    <string name="tool_viewer_magnifier_rendering">Vorschaudetail wird gerendert…</string>
     <string name="tool_curve_title">Tonwertkurve</string>
     <string name="tool_curve_contrast">Kontrast</string>
     <string name="tool_curve_contrast_help">Farbtonneutraler Kontrast über die Master-Tonwertkurve. Negativ mildert einen zu knackigen Look; positiv gibt mehr Biss. Wirkt zusammen mit einer gezeichneten Kurve.</string>

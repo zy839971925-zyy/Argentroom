@@ -108,8 +108,8 @@
     <string name="editor_status_paste_failed">붙여넣기 실패: %1$s</string>
     <string name="editor_status_baking_lut">%1$s LUT 생성 중…</string>
     <string name="editor_magnifier_edit_changed">편집이 변경됨 · 미리보기를 다시 탭하세요</string>
-    <string name="editor_magnifier_rendering" formatted="false">100% 크롭 렌더링 중…</string>
-    <string name="editor_magnifier_done">%1$d×%2$dpx · 1:1 전체 해상도 렌더링</string>
+    <string name="editor_magnifier_rendering" formatted="false">미리보기 세부 영역 렌더링 중…</string>
+    <string name="editor_magnifier_done">%1$d×%2$d px · 미리보기 픽셀 1:1</string>
     <string name="editor_magnifier_failed">크롭 렌더링 실패: %1$s</string>
     <string name="editor_status_rendering_preview">미리보기 렌더링 중…</string>
     <string name="editor_status_preview_interrupted">미리보기가 중단되었습니다 — 설정을 바꾸면 다시 시도합니다</string>
@@ -149,7 +149,7 @@
     <string name="editor_preview_desc_empty">미리보기 영역. 아직 불러온 이미지가 없습니다.</string>
     <string name="editor_preview_desc_compare">전후 비교. 구분선을 드래그해 비교하세요.</string>
     <string name="editor_preview_desc_film" formatted="false">필름 미리보기입니다. 탭하면 조작 버튼이 표시되거나 숨겨집니다. 입자는 돋보기로 확인하세요.</string>
-    <string name="editor_preview_action_magnifier" formatted="false">가운데에서 100% 그레인 돋보기 열기</string>
+    <string name="editor_preview_action_magnifier" formatted="false">중앙에서 미리보기 돋보기 열기</string>
     <string name="editor_preview_none">아직 미리보기가 없습니다</string>
     <string name="editor_histogram">히스토그램</string>
     <string name="editor_compare">전후 비교</string>
@@ -164,7 +164,7 @@
     <string name="editor_panel_expand">패널 높이기</string>
     <string name="editor_panel_collapse">패널 낮추기</string>
     <string name="editor_close">닫기</string>
-    <string name="editor_magnifier">100% 돋보기</string>
+    <string name="editor_magnifier">미리보기 돋보기</string>
     <string name="editor_menu_clipping">클리핑 경고</string>
     <string name="editor_toggle_chrome">편집기 컨트롤 숨기기/보이기</string>
     <string name="editor_folder_strip_show">폴더 스트립 표시</string>

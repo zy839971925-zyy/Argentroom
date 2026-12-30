@@ -110,8 +110,8 @@
     <string name="editor_status_paste_failed">Einfügen fehlgeschlagen: %1$s</string>
     <string name="editor_status_baking_lut">%1$s-LUT wird erzeugt…</string>
     <string name="editor_magnifier_edit_changed">Bearbeitung geändert · tippe erneut auf die Vorschau</string>
-    <string name="editor_magnifier_rendering" formatted="false">100-%-Ausschnitt wird gerendert…</string>
-    <string name="editor_magnifier_done">%1$d×%2$d px · 1:1-Rendering in voller Auflösung</string>
+    <string name="editor_magnifier_rendering" formatted="false">Vorschaudetail wird gerendert…</string>
+    <string name="editor_magnifier_done">%1$d×%2$d px · Vorschaupixel 1:1</string>
     <string name="editor_magnifier_failed">Ausschnitt-Rendering fehlgeschlagen: %1$s</string>
     <string name="editor_status_rendering_preview">Vorschau wird gerendert…</string>
     <string name="editor_status_preview_interrupted">Vorschau unterbrochen: ändere eine Einstellung, um es erneut zu versuchen</string>
@@ -151,7 +151,7 @@
     <string name="editor_preview_desc_empty">Vorschaufläche. Noch kein Bild geladen.</string>
     <string name="editor_preview_desc_compare">Vorher-Nachher-Vergleich. Zieh den Teiler, um zu vergleichen.</string>
     <string name="editor_preview_desc_film" formatted="false">Filmvorschau. Tippen blendet die Steuerung ein oder aus. Die Lupe zeigt das Korn.</string>
-    <string name="editor_preview_action_magnifier" formatted="false">100-%-Kornlupe in der Mitte öffnen</string>
+    <string name="editor_preview_action_magnifier" formatted="false">Vorschaulupe in der Mitte öffnen</string>
     <string name="editor_preview_none">Noch keine Vorschau</string>
     <string name="editor_histogram">Histogramm</string>
     <string name="editor_compare">Vorher-Nachher-Vergleich</string>
@@ -166,7 +166,7 @@
     <string name="editor_panel_expand">Panel höher machen</string>
     <string name="editor_panel_collapse">Panel niedriger machen</string>
     <string name="editor_close">Schließen</string>
-    <string name="editor_magnifier">100-%-Lupe</string>
+    <string name="editor_magnifier">Vorschaulupe</string>
     <string name="editor_menu_clipping">Clipping-Warnungen</string>
     <string name="editor_toggle_chrome">Editor-Regler aus- oder einblenden</string>
     <string name="editor_folder_strip_show">Ordnerleiste einblenden</string>
