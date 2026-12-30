@@ -207,6 +207,19 @@ if(BUILD_TESTING)
   add_test(NAME sfraw.snapshot.metadata COMMAND sfraw_raw_snapshot_metadata_test)
 endif()
 
+# Bounded synthetic per-frame BlackLevel offsets and exact equal-black
+# compatibility through the real night fusion. No downloaded RAW fixtures.
+add_executable(sfraw_night_frame_black_test test_night_frame_black.cpp
+               "${CMAKE_CURRENT_LIST_DIR}/../../main/cpp/night_raw_fusion.cpp")
+target_include_directories(sfraw_night_frame_black_test PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../main/cpp")
+# This fixture uses assertions for both actions and comparisons; preserve
+# them even in Release test builds, and retain the native precision contract.
+target_compile_options(sfraw_night_frame_black_test PRIVATE -UNDEBUG -fno-fast-math -ffp-contract=off)
+target_link_libraries(sfraw_night_frame_black_test PRIVATE sfraw_host_sanitizers Threads::Threads)
+if(BUILD_TESTING)
+  add_test(NAME sfraw.night.frame_black COMMAND sfraw_night_frame_black_test)
+endif()
+
 # Lossy-JPEG DNG (Compression 0x884C) through the production wrapper and the
 # pinned libjpeg-turbo, including LibRaw patch 0026's hostile-tile gates.
 add_executable(sfraw_lossy_dng_test
