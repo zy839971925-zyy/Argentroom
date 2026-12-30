@@ -7,6 +7,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
@@ -57,6 +62,56 @@ class SettingsDataStoreTest {
     @After fun tearDown() {
         closeAll()
         dir.deleteRecursively()
+    }
+
+    @Test fun diskFullIsNeverAcknowledgedAndRetrySurvivesReopening() = runBlocking {
+        val admitted = AtomicBoolean(false)
+        val (store, durable) = open { delegate ->
+            object : DataStore<Preferences> by delegate {
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                    if (!admitted.get()) throw IOException("simulated full storage")
+                    return delegate.updateData(transform)
+                }
+            }
+        }
+        store.edit { it[theme] = "DARK" }
+        withTimeout(5_000) { store.writeFailed.first { it } }
+        assertEquals("DARK", store[theme])
+        assertNull(durable.data.first()[theme])
+        assertFalse(store.flush(timeoutMs = 0))
+        admitted.set(true)
+        store.retryPersistence()
+        assertTrue(store.flush(timeoutMs = 5_000))
+        closeAll()
+        assertEquals("DARK", open().first[theme])
+    }
+
+    @Test fun initialReadFailureDoesNotEraseUnrelatedSavedKeys() = runBlocking {
+        val old = open().first
+        old.edit { it[theme] = "DARK"; it[quality] = 85 }
+        assertTrue(old.flush(timeoutMs = 5_000))
+        closeAll()
+        val unreadable = AtomicBoolean(true)
+        val writes = AtomicInteger()
+        val (store, durable) = open { delegate ->
+            object : DataStore<Preferences> by delegate {
+                override val data: Flow<Preferences> = flow {
+                    if (unreadable.get()) throw IOException("temporarily unreadable")
+                    emit(delegate.data.first())
+                }
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                    writes.incrementAndGet()
+                    return delegate.updateData(transform)
+                }
+            }
+        }
+        store.awaitLoaded(); store.edit { it[quality] = 95 }
+        withTimeout(5_000) { store.writeFailed.first { it } }
+        assertEquals(0, writes.get())
+        unreadable.set(false); store.retryPersistence()
+        assertTrue(store.flush(timeoutMs = 5_000))
+        val recovered = durable.data.first()
+        assertEquals("DARK", recovered[theme]); assertEquals(95, recovered[quality])
     }
 
     @Test fun emptyFileReadsAsDefaults() {
