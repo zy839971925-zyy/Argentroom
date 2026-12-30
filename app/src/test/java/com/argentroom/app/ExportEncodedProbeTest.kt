@@ -186,22 +186,29 @@ class ExportEncodedProbeTest {
         val bitmap=Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888)
         try {
             ExportEncodedProbe.disarm()
-            assertFalse(ExportEncodedProbe.isArmedFor(ExportFormat.JPEG))
+            assertNull(ExportEncodedProbe.requestFor(ExportFormat.JPEG))
             ExportEncodedProbe.arm()
-            assertTrue(ExportEncodedProbe.isArmedFor(ExportFormat.PNG))
-            assertFalse(ExportEncodedProbe.isArmedFor(ExportFormat.ULTRA_HDR))
+            val first=requireNotNull(ExportEncodedProbe.requestFor(ExportFormat.PNG))
+            assertNull(ExportEncodedProbe.requestFor(ExportFormat.ULTRA_HDR))
             for(format in listOf(ExportFormat.ULTRA_HDR,ExportFormat.PNG16,ExportFormat.TIFF)) {
-                ExportEncodedProbe.afterPublication(format,bitmap,empty,1,null,1,1){false}
-                assertTrue(ExportEncodedProbe.armed.value)
+                ExportEncodedProbe.afterPublication(format,bitmap,empty,1,null,1,1,first){false}
+                assertEquals(first,ExportEncodedProbe.pendingRequest.value)
             }
-            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,1,1){true}
-            assertTrue(ExportEncodedProbe.armed.value)
-            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,null,null){false}
-            assertTrue(ExportEncodedProbe.armed.value)
-            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,1,1){false}
-            assertFalse(ExportEncodedProbe.armed.value)
+            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,1,1,first){true}
+            assertEquals(first,ExportEncodedProbe.pendingRequest.value)
+            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,null,null,first){false}
+            assertEquals(first,ExportEncodedProbe.pendingRequest.value)
+            ExportEncodedProbe.disarm(); ExportEncodedProbe.arm()
+            val second=requireNotNull(ExportEncodedProbe.requestFor(ExportFormat.JPEG))
+            assertNotEquals(first,second)
+            // A stale export and one started before arming cannot consume the new request.
+            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,1,1,first){false}
+            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,1,1,null){false}
+            assertEquals(second,ExportEncodedProbe.pendingRequest.value)
+            ExportEncodedProbe.afterPublication(ExportFormat.JPEG,bitmap,empty,1,null,1,1,second){false}
+            assertNull(ExportEncodedProbe.pendingRequest.value)
             ExportEncodedProbe.arm(); ExportEncodedProbe.disarm()
-            assertFalse(ExportEncodedProbe.armed.value)
+            assertNull(ExportEncodedProbe.pendingRequest.value)
         } finally { ExportEncodedProbe.disarm(); bitmap.recycle() }
     }
 }

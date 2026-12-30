@@ -413,6 +413,7 @@ private suspend fun exportBatchPhoto(
     onCommitted: (Uri?) -> Unit,
 ): Uri {
     val evidenceId = ExportEdgeEvidence.newTraceId()
+    val diagnosticProbeRequest = ExportEncodedProbe.requestFor(options.format)
     val imageStartedNs = System.nanoTime()
     val app = context.applicationContext
     val io = ProcessDispatchers.io
@@ -653,6 +654,7 @@ private suspend fun exportBatchPhoto(
                         onReserved = reserved,onEncodedGeometry=source.onEncodedGeometry,
                         diagnosticRenderId = res.renderId, diagnosticTraceId = evidenceId,
                         diagnosticPhotoRect = diagnosticPhotoRect,
+                        diagnosticProbeRequest = diagnosticProbeRequest,
                     )
                 }
             }

@@ -26,6 +26,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -225,14 +229,15 @@ class ExportLocationHandoffTest {
                 val ordinaryTrace=ExportEdgeEvidence.newTraceId()
                 val ordinary=savePreparedToGallery(app,bitmap,descriptor,displayName="private-normal",
                     diagnosticRenderId=1, diagnosticTraceId=ordinaryTrace,diagnosticPhotoRect=photo)
-                assertFalse(ExportEncodedProbe.armed.value)
+                assertNull(ExportEncodedProbe.pendingRequest.value)
                 ExportEncodedProbe.arm()
                 val armedTrace=ExportEdgeEvidence.newTraceId()
                 var staged:ByteArray?=null
                 val diagnosed=savePreparedToGallery(app,bitmap,descriptor,displayName="private-probed",
                     diagnosticRenderId=1, diagnosticTraceId=armedTrace,diagnosticPhotoRect=photo,
+                    diagnosticProbeRequest=ExportEncodedProbe.requestFor(format),
                     onStaged={file,_,_->staged=digest(file)})
-                assertFalse(ExportEncodedProbe.armed.value)
+                assertNull(ExportEncodedProbe.pendingRequest.value)
                 val afterTrace=ExportEdgeEvidence.newTraceId()
                 val next=savePreparedToGallery(app,bitmap,descriptor,displayName="private-next",
                     diagnosticRenderId=1, diagnosticTraceId=afterTrace,diagnosticPhotoRect=photo)
@@ -256,6 +261,76 @@ class ExportLocationHandoffTest {
                 println("published-proof format=$format bytes=${inspectedFile.length()} $only")
             }
         } finally {ExportEncodedProbe.disarm(); bitmap.recycle()}
+        // Keep the same Robolectric application and process-local diagnostic
+        // writer while proving the two post-commit failure boundaries.
+        proveDeniedProbeAndCancelAfterGalleryCommitLeavePublishedBytesIntact()
+    }
+
+    private suspend fun proveDeniedProbeAndCancelAfterGalleryCommitLeavePublishedBytesIntact() = coroutineScope {
+        val rows=Rows(app,tmp.newFolder())
+        val bitmap=Bitmap.createBitmap(129,65,Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.rgb(76,76,76))
+        val descriptor=ExportOptions(ExportFormat.PNG,95,ExportSize.FULL,0,"proof")
+            .outputDescriptor(ColorSpace.SRGB,true,35)
+        val engine=com.argentroom.engine.SpektraEngine
+        val log=com.argentroom.app.diagnostics.DiagLog
+        log.init(app)
+        // The host engine's original limit may be unsigned UINT64_MAX; the largest
+        // accepted signed Kotlin value is still effectively unlimited for all tests.
+        val oldLimit=org.json.JSONObject(engine.memoryBudgetSnapshotJson())
+            .optLong("limit_bytes",Long.MAX_VALUE).takeIf{it>0}?:Long.MAX_VALUE
+        try {
+            ExportEncodedProbe.disarm()
+            val original=savePreparedToGallery(app,bitmap,descriptor,displayName="baseline")
+            val expected=digest(rows.media.getValue(original).file)
+            ExportEncodedProbe.arm()
+            val deniedTrace=ExportEdgeEvidence.newTraceId()
+            var committed:Uri?=null
+            var stageDigest:ByteArray?=null
+            val denied=savePreparedToGallery(app,bitmap,descriptor,displayName="denied",
+                diagnosticRenderId=1,diagnosticTraceId=deniedTrace,
+                diagnosticProbeRequest=ExportEncodedProbe.requestFor(ExportFormat.PNG),
+                onCommitted={uri->committed=uri; engine.configureMemoryBudget(1)},
+                onStaged={file,_,_->stageDigest=digest(file)})
+            engine.configureMemoryBudget(oldLimit)
+            assertEquals(committed,denied)
+            assertFalse(rows.media.getValue(denied).pending)
+            assertArrayEquals(expected,digest(rows.media.getValue(denied).file))
+            assertArrayEquals(expected,stageDigest)
+            assertNull(ExportEncodedProbe.pendingRequest.value)
+            var deniedLog=""
+            for(n in 0 until 200){
+                deniedLog=log.read(app,128*1024).lineSequence().firstOrNull{"export-edge-probe trace=$deniedTrace " in it}.orEmpty()
+                if(deniedLog.isNotBlank())break
+                Thread.sleep(10)
+            }
+            assertTrue(deniedLog,"status=memory" in deniedLog)
+            // Cancel the exporter from the real post-commit callback. This job may
+            // no longer return a URI, but must not remove the committed gallery row
+            // or consume the ticket on a cancelled diagnostic.
+            ExportEncodedProbe.arm()
+            val ticket=requireNotNull(ExportEncodedProbe.requestFor(ExportFormat.PNG))
+            val cancelledTrace=ExportEdgeEvidence.newTraceId()
+            var cancelledUri:Uri?=null
+            val task=async {
+                val job=currentCoroutineContext().job
+                savePreparedToGallery(app,bitmap,descriptor,displayName="cancelled",
+                    diagnosticRenderId=1,diagnosticTraceId=cancelledTrace,
+                    diagnosticProbeRequest=ticket,
+                    onCommitted={uri->cancelledUri=uri;job.cancel()})
+            }
+            assertTrue(runCatching{task.await()}.exceptionOrNull() is java.util.concurrent.CancellationException)
+            val published=requireNotNull(cancelledUri)
+            assertFalse(rows.media.getValue(published).pending)
+            assertArrayEquals(expected,digest(rows.media.getValue(published).file))
+            assertEquals(ticket,ExportEncodedProbe.pendingRequest.value)
+            assertFalse(log.read(app,128*1024).contains("export-edge-probe trace=$cancelledTrace "))
+            println("published-denial-proof status=memory unchangedBytes=${rows.media.getValue(denied).file.length()} cancelledAfterCommit=true")
+        }finally{
+            engine.configureMemoryBudget(oldLimit)
+            ExportEncodedProbe.disarm()
+            bitmap.recycle()
+        }
     }
 
     @Test fun lcIsVisibleInTheSrgbJpegButNotBakedIntoOtherSpaces() = runBlocking {

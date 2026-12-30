@@ -90,7 +90,8 @@ fun DiagnosticsScreen() {
 
         SessionExportCard()
 
-        val edgeProbeArmed by ExportEncodedProbe.armed.collectAsState()
+        val edgeProbeRequest by ExportEncodedProbe.pendingRequest.collectAsState()
+        val edgeProbeArmed = edgeProbeRequest != null
         SectionHeading(stringResource(R.string.diag_edge_probe_heading))
         Text(
             stringResource(R.string.diag_edge_probe_note),

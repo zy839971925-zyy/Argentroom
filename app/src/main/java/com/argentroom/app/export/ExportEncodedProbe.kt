@@ -14,6 +14,7 @@ import com.argentroom.app.render.JvmMemoryReservation
 import com.argentroom.app.render.MemoryBudgetDeniedException
 import com.argentroom.engine.MemoryBudgetStage
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,14 +26,17 @@ import kotlinx.coroutines.flow.asStateFlow
  * not change. This is local evidence, not a whiteness rejection criterion.
  */
 internal object ExportEncodedProbe {
-    private val pending = MutableStateFlow(false)
-    val armed: StateFlow<Boolean> = pending.asStateFlow()
+    private val sequence = AtomicLong(0)
+    private val pending = MutableStateFlow<Long?>(null)
+    val pendingRequest: StateFlow<Long?> = pending.asStateFlow()
 
-    fun arm() { pending.value = true }
-    fun disarm() { pending.value = false }
+    fun arm() { pending.value = sequence.incrementAndGet() }
+    fun disarm() { pending.value = null }
 
     private fun supports(format: ExportFormat) = format == ExportFormat.JPEG || format == ExportFormat.PNG
-    fun isArmedFor(format: ExportFormat): Boolean = supports(format) && pending.value
+
+    /** Freeze at export start: a cancelled/re-armed request cannot be consumed by an older export. */
+    fun requestFor(format: ExportFormat): Long? = pending.value.takeIf { supports(format) }
 
     private const val RAIL_ROWS = 16
     private const val MAX_EDGE = 32_768
@@ -139,10 +143,11 @@ internal object ExportEncodedProbe {
         photo: BorderRect?,
         traceId: Long?,
         renderId: Long?,
+        request: Long?,
         isCancelled: () -> Boolean,
     ) {
-        if (!isArmedFor(format) || traceId == null || renderId == null || isCancelled() ||
-            !pending.compareAndSet(true, false)) return
+        if (request == null || !supports(format) || traceId == null || renderId == null || isCancelled() ||
+            !pending.compareAndSet(request, null)) return
         // Only this completed, eligible export consumes the opt-in. The first
         // gate is a state read; no extra file/bitmap work on normal exports.
         runCatching {

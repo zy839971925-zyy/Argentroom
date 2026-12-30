@@ -255,6 +255,7 @@ internal fun startEditorExport(
             var servedFromCache = false
             var renderId = 0L
             var diagnosticPhotoRect: BorderRect? = null
+            val diagnosticProbeRequest = ExportEncodedProbe.requestFor(exportFmt)
             val destinationCommit = ExportCommitLinearization()
             val owner = currentCoroutineContext().job
             val cameraPrint = cameraVersionRecipe?.let { recipe ->
@@ -317,7 +318,10 @@ internal fun startEditorExport(
                     }
                     val exportContract = ExportCaches.contractVersionOf(exportContext)
                     exportCacheKey = exportSource?.takeIf {
-                        outputDescriptor.canReuseEncodedArtifact &&
+                        // Opt-in probes must neither read nor replace/adopt an
+                        // ordinary cached file. The independent float payload
+                        // key below remains available for reuse.
+                        diagnosticProbeRequest == null && outputDescriptor.canReuseEncodedArtifact &&
                             !usesExternalShotExif(exportContext, exportSourceUri, outputDescriptor, exportFrame)
                     }?.let { source ->
                         fun artifactKey(params: com.argentroom.engine.SpektraParams) = ExportCacheKey.compute(
@@ -354,12 +358,7 @@ internal fun startEditorExport(
                     // Only the validated, finished container makes an in-flight float render
                     // unnecessary. On a miss, keep the join-and-reuse path for the same edit.
                     trace.enter(Step.ENCODED_LOOKUP)
-                    // An explicitly armed edge probe needs a fresh encoder pass
-                    // and its photo/frame geometry. Only that opt-in bypasses
-                    // the finished-file cache; the float pre-render remains reusable.
-                    val cached = exportCacheKey?.takeUnless {
-                        ExportEncodedProbe.isArmedFor(exportFmt)
-                    }?.let {
+                    val cached = exportCacheKey?.let {
                         ExportCaches.of(exportContext).get(it, isCancelled)
                     }
                     exportJob.ensureActive()
@@ -756,6 +755,7 @@ internal fun startEditorExport(
                                         displayName = baseName,
                                         diagnosticRenderId = res.renderId, diagnosticTraceId = evidenceId,
                                         diagnosticPhotoRect = diagnosticPhotoRect,
+                                        diagnosticProbeRequest = diagnosticProbeRequest,
                                         onCommitted = onCommitted,
                                         onPrepared = cameraPrint?.let { version -> { bytes, digest -> version.prepared(bytes,digest,sourceDigest) } },
                                         onReserved = { row -> cameraPrint?.reserved(row) },
