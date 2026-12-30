@@ -181,7 +181,7 @@
     <string name="screen_settings_checking">確認中…</string>
     <string name="screen_settings_update_check_failed">確認できませんでした（接続がない可能性があります）。</string>
     <string name="screen_settings_update_available_tag">アップデートがあります：%1$s</string>
-    <string name="screen_settings_up_to_date">最新です（%1$s）。</string>
+    <string name="screen_settings_up_to_date">利用できる配信元に新しい版はありません（%1$s）。</string>
     <string name="screen_settings_check_updates">アップデートを確認</string>
     <string name="screen_settings_diagnostics_logs">診断とログ</string>
     <string name="screen_settings_update_view">新機能を見る</string>
@@ -334,4 +334,9 @@
     <string name="screen_about_email_unavailable">メールアプリが見つかりません。上記のアドレスをコピーできます。</string>
     <string name="studio_reduce_transparency">透明度を下げる</string>
     <string name="studio_reduce_transparency_note">すりガラス効果を使わず、不透明なナビゲーションにします。</string>
+    <string name="settings_directory">設定を探す</string>
+    <string name="settings_directory_query">設定を検索</string>
+    <string name="settings_directory_empty">一致する設定がありません。短い名前で検索してください。</string>
+    <string name="settings_detail_directory">ヘルプ・ガイド・診断</string>
+    <string name="library_originals_short">原本</string>
 </resources>

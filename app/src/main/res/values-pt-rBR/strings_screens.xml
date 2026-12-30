@@ -181,7 +181,7 @@
     <string name="screen_settings_checking">Verificando…</string>
     <string name="screen_settings_update_check_failed">Não foi possível verificar (sem conexão?).</string>
     <string name="screen_settings_update_available_tag">Atualização disponível: %1$s</string>
-    <string name="screen_settings_up_to_date">Atualizado (%1$s).</string>
+    <string name="screen_settings_up_to_date">Nenhuma versão mais recente nas fontes disponíveis (%1$s).</string>
     <string name="screen_settings_check_updates">Verificar atualizações</string>
     <string name="screen_settings_diagnostics_logs">Diagnósticos e registros</string>
     <string name="screen_settings_update_view">Ver novidades</string>
@@ -346,4 +346,9 @@
     <string name="screen_about_email_unavailable">Nenhum aplicativo de e-mail encontrado. Você pode copiar o endereço acima.</string>
     <string name="studio_reduce_transparency">Reduzir transparência</string>
     <string name="studio_reduce_transparency_note">Use superfícies de navegação opacas em vez do efeito fosco.</string>
+    <string name="settings_directory">Encontrar uma configuração</string>
+    <string name="settings_directory_query">Buscar nas configurações</string>
+    <string name="settings_directory_empty">Nenhuma correspondência. Tente um nome mais curto.</string>
+    <string name="settings_detail_directory">Ajuda, guias e diagnóstico</string>
+    <string name="library_originals_short">Originais</string>
 </resources>

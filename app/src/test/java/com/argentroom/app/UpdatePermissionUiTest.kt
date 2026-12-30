@@ -123,7 +123,7 @@ class UpdatePermissionUiTest {
             val file=File(app.cacheDir,"test.apk")
             override fun currentVersion()="1.3.10"
             override fun canSelfUpdate()=true
-            override suspend fun fetchLatest(currentVersion:String, channel:ReleaseChannel)=info
+            override suspend fun fetchLatest(currentVersion:String, channel:ReleaseChannel, manualCheck: () -> Boolean)=info
             override suspend fun cached(tag:String,asset:ApkAsset)=file.takeIf { downloads>0 }
             override suspend fun download(tag:String,asset:ApkAsset,unmetered:Boolean,onProgress:(Long)->Unit):DownloadResult {
                 downloads++; return DownloadResult.Ok(file)

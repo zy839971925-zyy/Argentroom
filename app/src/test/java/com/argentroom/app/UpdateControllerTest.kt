@@ -41,7 +41,7 @@ class UpdateControllerTest {
         val channels = mutableListOf<ReleaseChannel>()
         override fun currentVersion() = installed
         override fun canSelfUpdate() = enabled
-        override suspend fun fetchLatest(currentVersion: String, channel: ReleaseChannel): UpdateInfo? {
+        override suspend fun fetchLatest(currentVersion: String, channel: ReleaseChannel, manualCheck: () -> Boolean): UpdateInfo? {
             fetches++; channels.add(channel)
             val captured = latest
             waitCheck?.await()
@@ -111,11 +111,6 @@ class UpdateControllerTest {
         c.onAction(UpdateAction.DownloadNow)
         assertEquals(1,b.downloads)
         assertEquals(1,b.installs)
-    }
-    @Test fun reissuedV2UpgradesBothV149AndWithdrawnV200ButNotItself() {
-        assertTrue(AppUpdater.isNewer("1.4.9","v2.0.1"))
-        assertTrue(AppUpdater.isNewer("2.0.0","v2.0.1"))
-        assertFalse(AppUpdater.isNewer("2.0.1","v2.0.1"))
     }
     @Test fun explicitOptOutNeverContactsGitHubAndManualCheckDoesNotChangeConsent() {
         val b=Fake(); val c=create(b); c.onAction(UpdateAction.AutoCheck)

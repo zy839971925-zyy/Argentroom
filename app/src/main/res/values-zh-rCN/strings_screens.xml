@@ -172,7 +172,7 @@
     <string name="screen_settings_checking">正在检查…</string>
     <string name="screen_settings_update_check_failed">暂时无法连接 GitHub，请更换网络后重试。</string>
     <string name="screen_settings_update_available_tag">有可用更新：%1$s</string>
-    <string name="screen_settings_up_to_date">已是最新版本（%1$s）。</string>
+    <string name="screen_settings_up_to_date">当前可用来源未发现新版（%1$s）。</string>
     <string name="screen_settings_check_updates">检查更新</string>
     <string name="screen_settings_diagnostics_logs">诊断与日志</string>
     <string name="screen_settings_help_heading">帮助与反馈</string>
@@ -258,4 +258,9 @@
     <string name="studio_reduce_transparency">减少透明效果</string>
     <string name="studio_reduce_transparency_note">使用不透明的导航表面，关闭磨砂效果。</string>
     <string name="screen_about_doc_xxhash">xxHash BSD-2-Clause 许可证</string>
+    <string name="settings_directory">查找设置</string>
+    <string name="settings_directory_query">搜索设置项</string>
+    <string name="settings_directory_empty">未找到匹配项，试试更短的名称。</string>
+    <string name="settings_detail_directory">帮助、指南与诊断</string>
+    <string name="library_originals_short">原片</string>
 </resources>

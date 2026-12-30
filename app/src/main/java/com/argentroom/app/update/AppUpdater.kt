@@ -91,13 +91,13 @@ object AppUpdater {
      * Query advisory release metadata. Any transport, policy, or parse failure returns
      * null; no response may choose a different endpoint or browser destination.
      */
-    suspend fun checkForUpdate(context: Context, io: CoroutineDispatcher, channel: ReleaseChannel = ReleaseChannel.STABLE): UpdateInfo? = withContext(io) {
+    suspend fun checkForUpdate(context: Context, io: CoroutineDispatcher, channel: ReleaseChannel = ReleaseChannel.STABLE, manualCheck: () -> Boolean = { false }): UpdateInfo? = withContext(io) {
         val current = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: return@withContext null
 
-        val release = fetchApi(current, channel)
-            ?: if (channel == ReleaseChannel.BETA) fetchApi(current, ReleaseChannel.STABLE)?.copy(stableFallback = true)
+        val release = fetchApi(current, channel, manualCheck)
+            ?: if (channel == ReleaseChannel.BETA) fetchApi(current, ReleaseChannel.STABLE, manualCheck)?.copy(stableFallback = true)
                 else null
         release?.let { info ->
             if (info.notes.isNotBlank()) info else {
@@ -123,13 +123,13 @@ object AppUpdater {
         }.getOrNull()
     }
 
-    private fun <T> request(uri: URI, accept: String, read: (HttpURLConnection) -> T?): T? = try {
+    private fun <T> request(uri: URI, accept: String, brief: Boolean = false, read: (HttpURLConnection) -> T?): T? = try {
         val connection = uri.toURL().openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
+            connection.connectTimeout = if (brief) 1_200 else CONNECT_TIMEOUT_MS
+            connection.readTimeout = if (brief) 1_200 else READ_TIMEOUT_MS
             connection.setRequestProperty("Accept", accept)
             connection.setRequestProperty("Cache-Control", "no-cache")
             connection.setRequestProperty("User-Agent", "Argentroom-Android")
@@ -158,15 +158,23 @@ object AppUpdater {
         return eligible.firstOrNull { it.notes.isNotBlank() } ?: eligible.firstOrNull() ?: newest
     }
 
-    // A mirror disagreement is a non-null, advisory-only result, so the
-    // official fallback cannot silently bypass the digest conflict gate.
+    // A cached 200 can mean the mirror is reachable, not that its release is fresh.
+    // Background launches stay mirror-first. An explicit check can corroborate a negative
+    // result with the fixed origin using shorter socket timeouts. Never override a conflict.
     internal suspend fun checkReleaseTransports(
-        channel: ReleaseChannel, fetch: suspend (URI) -> UpdateInfo?,
-    ): UpdateInfo? = checkMirrors(channel, fetch) ?: fetch(UpdateMirrors.officialMetadata(channel))
+        channel: ReleaseChannel,
+        confirmNegative: (suspend () -> UpdateInfo?)? = null,
+        fetch: suspend (URI) -> UpdateInfo?,
+    ): UpdateInfo? {
+        val mirror = checkMirrors(channel, fetch) ?: return fetch(UpdateMirrors.officialMetadata(channel))
+        if (mirror.metadataConflict || mirror.isNewer) return mirror
+        val origin = confirmNegative?.invoke() ?: return mirror
+        return if (origin.latestTag == mirror.latestTag) chooseMirroredRelease(listOf(origin, mirror)) else origin
+    }
 
-    private suspend fun fetchApi(currentVersion: String, channel: ReleaseChannel): UpdateInfo? =
-        checkReleaseTransports(channel) { uri ->
-            request(uri, "application/json") { connection ->
+    private suspend fun fetchApi(currentVersion: String, channel: ReleaseChannel, manualCheck: () -> Boolean): UpdateInfo? {
+        fun read(uri: URI, brief: Boolean): UpdateInfo? =
+            request(uri, "application/json", brief) { connection ->
                 connection.inputStream.use { body ->
                     if (channel == ReleaseChannel.BETA) evaluateBetaResponse(
                         currentVersion, connection.responseCode, connection.contentType, connection.contentLengthLong, body,
@@ -175,7 +183,10 @@ object AppUpdater {
                     )
                 }
             }
-        }
+        return checkReleaseTransports(channel, confirmNegative = {
+            if (manualCheck()) read(UpdateMirrors.officialMetadata(channel), brief = true) else null
+        }) { read(it, brief = false) }
+    }
 
     /** Policy seam for the canonical web `/releases/latest` redirect fallback. */
     internal fun evaluateLatestRedirect(

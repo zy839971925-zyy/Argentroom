@@ -61,7 +61,7 @@ class CurrentBuildUpdaterUiTest {
         private val file=File(RuntimeEnvironment.getApplication().cacheDir,"virtual-update-test.apk")
         override fun currentVersion()=installed
         override fun canSelfUpdate()=true
-        override suspend fun fetchLatest(currentVersion:String,channel:ReleaseChannel):UpdateInfo?{
+        override suspend fun fetchLatest(currentVersion:String,channel:ReleaseChannel, manualCheck: () -> Boolean):UpdateInfo?{
             assertEquals(installed,currentVersion)
             assertEquals(ReleaseChannel.STABLE,channel)
             val json=JSONObject().put("tag_name",next)

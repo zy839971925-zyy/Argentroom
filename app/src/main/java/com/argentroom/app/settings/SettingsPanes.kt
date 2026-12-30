@@ -10,6 +10,11 @@ import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
 import com.argentroom.app.ui.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -51,8 +56,8 @@ internal fun settingsTwoPane(widthDp: Float): Boolean = listDetailTwoPane(widthD
  *
  * Expanded and wider: the material3-adaptive list-detail scaffold ([ListDetailPanes], #457),
  * the list in a fixed-width leading pane (360dp, 412dp from the large
- * class) and the selected page beside it, with the open row highlighted in the list. About
- * is shown until another row is picked, so the wide pane is never an empty placeholder.
+ * class) and the selected page beside it, with the open row highlighted in the list. A task directory
+ * appears until a detail destination is selected.
  * Back leaves Settings as a whole, because both panes are one destination.
  */
 @Composable
@@ -68,15 +73,23 @@ internal fun SettingsDestination(
         // Read here: inside the pane lambdas the BoxWithConstraints receiver is not implicitly reachable.
         val windowWidthDp = maxWidth.value
         // Held across a fold/unfold so the wide layout comes back on the page it showed.
-        var detail by rememberSaveable { mutableStateOf(SettingsDetail.ABOUT) }
+        var detail by rememberSaveable { mutableStateOf<SettingsDetail?>(null) }
         if (!settingsTwoPane(windowWidthDp)) {
             NavScaffold(title, onBack = onBack) { settings(null, onOpenDetail) }
         } else ListDetailPanes(
             listWidthDp = sidePaneWidthDp(windowWidthDp),
             list = { NavScaffold(title, onBack = onBack) { settings(detail) { detail = it } } },
             detail = {
-                DetailPane(stringResource(detail.titleRes)) {
-                    detailContent(detail) { detail = it }
+                val selected = detail
+                DetailPane(stringResource(selected?.titleRes ?: R.string.settings_detail_directory)) {
+                    if (selected != null) detailContent(selected) { detail = it }
+                    else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        listOf(SettingsDetail.HOW_TO, SettingsDetail.DIAGNOSTICS, SettingsDetail.ABOUT).forEach { page ->
+                            TextButton(onClick = { detail = page }, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(page.titleRes))
+                            }
+                        }
+                    }
                 }
             },
         )

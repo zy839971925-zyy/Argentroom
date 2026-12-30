@@ -36,12 +36,11 @@ import androidx.compose.ui.semantics.stateDescription
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.SpDesign
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import com.argentroom.app.silverphase.rememberSpHaptics
 import com.argentroom.app.R
 import com.argentroom.app.*
@@ -146,38 +145,34 @@ internal fun SettingsScreen(
 
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalSpReduceMotion.current
-    val anchors = remember { mutableMapOf<Int, Int>() }
-    val shortcuts = listOf(R.string.screen_settings_export, R.string.screen_settings_render_defaults,
-        R.string.studio_feedback, R.string.screen_settings_help_heading)
+    val directory = remember { SettingsDirectory() }
+    var directoryOpen by rememberSaveable { mutableStateOf(false) }
+    if (directoryOpen) SettingsDirectoryDialog(directory, { directoryOpen = false }) { target ->
+        directoryOpen = false
+        scope.launch { directory.reveal(target, scrollState, reduceMotion) }
+    }
     val opensInBrowser = stringResource(R.string.screen_opens_in_browser)
     // Label only: each link row keeps its own click action (null action merges).
     val linkSemantics = Modifier.semantics { onClick(label = opensInBrowser, action = null) }
 
+    CompositionLocalProvider(LocalSettingsDirectory provides directory) {
     Column(
         Modifier
             .fillMaxSize()
             .wrapContentWidth(Alignment.CenterHorizontally)
             .widthIn(max = 640.dp)
             .fillMaxWidth()
+            .onGloballyPositioned { directory.viewport = it }
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
     ) {
-        // Locations are measured after wrapping, including changed permissions or font scale.
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            shortcuts.forEachIndexed { i, id -> androidx.compose.material3.FilledTonalButton(
-                modifier = Modifier.spStage(i),
-                onClick = {
-                    anchors[id]?.let { y ->
-                        scope.launch {
-                            if (reduceMotion) scrollState.scrollTo(y)
-                            else scrollState.animateScrollTo(y, SpMotion.easeOut(260))
-                        }
-                    }
-                },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
-            ) { Text(stringResource(id), style = MaterialTheme.typography.labelLarge) } }
+        androidx.compose.material3.FilledTonalButton(
+            onClick = { directoryOpen = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).spControlId("ar_settings_directory"),
+        ) {
+            Icon(MaterialSymbols.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(stringResource(R.string.settings_directory), modifier = Modifier.padding(start = 10.dp))
         }
         // The direct channel's first Settings group is visible even while networking is off.
         if (updateUi.enabled) SettingsGroup(
@@ -361,7 +356,6 @@ internal fun SettingsScreen(
                     )
                 }
             },
-            anchor = Modifier.onGloballyPositioned { anchors[R.string.studio_feedback] = it.positionInParent().y.roundToInt().coerceAtLeast(0) },
         )
 
         // --- Export (what people change most, so it comes before the render internals) ---
@@ -377,6 +371,16 @@ internal fun SettingsScreen(
                         options = ExportFormat.entries.toList(),
                         display = { formatLabels.getValue(it) },
                         onSelect = { onAction(SettingsAction.SetExportFormat(it)) },
+                    )
+                }
+                add {
+                    ChoiceRow(
+                        title = stringResource(R.string.screen_settings_default_output_cs),
+                        icon = MaterialSymbols.Monitor,
+                        selected = state.outputColorSpace,
+                        options = ColorSpace.entries.toList(),
+                        display = { it.name },
+                        onSelect = { onAction(SettingsAction.SetOutputColorSpace(it)) },
                     )
                 }
                 reveal(state.showsQuality) {
@@ -403,7 +407,7 @@ internal fun SettingsScreen(
                             label = "default-frame",
                         )
                         TextButton(
-                            modifier = Modifier.fillMaxWidth().semantics { stateDescription = detail },
+                            modifier = Modifier.fillMaxWidth().settingsTarget(stringResource(R.string.tool_export_border_heading)).semantics { stateDescription = detail },
                             onClick = { pulse.select(); expanded = !expanded },
                         ) {
                             Text(
@@ -458,7 +462,6 @@ internal fun SettingsScreen(
                     )
                 }
             },
-            anchor = Modifier.onGloballyPositioned { anchors[R.string.screen_settings_export] = it.positionInParent().y.roundToInt().coerceAtLeast(0) },
         )
 
         // --- Render defaults ---
@@ -466,16 +469,6 @@ internal fun SettingsScreen(
             stringResource(R.string.screen_settings_render_defaults),
             order = 5,
             rows = groupRows {
-                add {
-                    ChoiceRow(
-                        title = stringResource(R.string.screen_settings_default_output_cs),
-                        icon = MaterialSymbols.Monitor,
-                        selected = state.outputColorSpace,
-                        options = ColorSpace.entries.toList(),
-                        display = { it.name },
-                        onSelect = { onAction(SettingsAction.SetOutputColorSpace(it)) },
-                    )
-                }
                 add {
                     ChoiceRow(
                         title = stringResource(R.string.lab_default_intent),
@@ -487,24 +480,24 @@ internal fun SettingsScreen(
                     )
                 }
                 if (filmGroups.isNotEmpty()) add {
-                    RowBody {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().settingsTarget(stringResource(R.string.screen_settings_default_film))) { RowBody {
                         GroupedDropdown(
                             label = stringResource(R.string.screen_settings_default_film),
                             selectedId = state.defaultFilm.ifEmpty { filmGroups.firstOrNull()?.options?.firstOrNull()?.id ?: "" },
                             groups = filmGroups,
                             onSelect = { onAction(SettingsAction.SetDefaultFilm(it)) },
                         )
-                    }
+                    } }
                 }
                 if (printGroups.isNotEmpty()) add {
-                    RowBody {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().settingsTarget(stringResource(R.string.screen_settings_default_print))) { RowBody {
                         GroupedDropdown(
                             label = stringResource(R.string.screen_settings_default_print),
                             selectedId = state.defaultPrint.ifEmpty { printGroups.firstOrNull()?.options?.firstOrNull()?.id ?: "" },
                             groups = printGroups,
                             onSelect = { onAction(SettingsAction.SetDefaultPrint(it)) },
                         )
-                    }
+                    } }
                 }
                 add {
                     SettingToggleRow(
@@ -556,7 +549,6 @@ internal fun SettingsScreen(
                 }
             },
             note = stringResource(R.string.screen_settings_render_defaults_note),
-            anchor = Modifier.onGloballyPositioned { anchors[R.string.screen_settings_render_defaults] = it.positionInParent().y.roundToInt().coerceAtLeast(0) },
         )
 
         // --- 1.0.1: Performance (which GPU renders) ---
@@ -574,34 +566,21 @@ internal fun SettingsScreen(
             }
         }
         SettingsGroup(
-            stringResource(R.string.settings_gpu_heading),
+            stringResource(R.string.screen_settings_diagnostics_logs),
             order = 6,
             rows = groupRows {
                 add {
-                    NavRow(
-                        title = stringResource(R.string.settings_gpu_device),
-                        supporting = gpuLine,
-                        icon = MaterialSymbols.Monitor,
-                        onClick = onOpenDiagnostics,
-                    )
-                }
-            },
-        )
-
-        // --- Diagnostics (1.0.1: error logs, exit history, export) ---
-        SettingsGroup(
-            stringResource(R.string.screen_settings_diagnostics_logs),
-            order = 7,
-            rows = groupRows {
-                add {
-                    NavRow(
-                        title = stringResource(R.string.settings_diag_row),
+                    NavRow(title = stringResource(R.string.settings_diag_row),
                         supporting = stringResource(R.string.settings_diag_row_note),
-                        icon = MaterialSymbols.BugReport,
-                        trailing = MaterialSymbols.ChevronRight,
-                        onClick = onOpenDiagnostics,
-                        selected = selectedDetail == SettingsDetail.DIAGNOSTICS,
-                    )
+                        icon = MaterialSymbols.BugReport, trailing = MaterialSymbols.ChevronRight,
+                        onClick = onOpenDiagnostics, selected = selectedDetail == SettingsDetail.DIAGNOSTICS)
+                }
+                add {
+                    val title = stringResource(R.string.settings_gpu_device)
+                    Column(Modifier.fillMaxWidth().settingsTarget(title).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(title, style = MaterialTheme.typography.bodyMedium)
+                        Text(gpuLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             },
         )
@@ -665,8 +644,8 @@ internal fun SettingsScreen(
                     )
                 },
             ),
-            anchor = Modifier.onGloballyPositioned { anchors[R.string.screen_settings_help_heading] = it.positionInParent().y.roundToInt().coerceAtLeast(0) },
         )
+    }
     }
 }
 
@@ -696,20 +675,20 @@ private fun SettingsGroup(
     title: String,
     rows: List<GroupRow>,
     note: String? = null,
-    anchor: Modifier = Modifier,
     order: Int = 0,
 ) {
     Text(
         title,
         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = anchor
+        modifier = Modifier.settingsTarget(title, title)
             .spStage(order)
             .padding(start = 6.dp, top = 22.dp, bottom = 8.dp)
             .semantics { heading() },
     )
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(SpDesign.groupRadius),
         modifier = Modifier.spStage(order + 1)) {
+        CompositionLocalProvider(LocalSettingsGroup provides title) {
         Column(Modifier.fillMaxWidth()) {
             rows.forEachIndexed { i, row ->
                 if (row.conditional) SpRevealWhen(row.visible) {
@@ -721,6 +700,7 @@ private fun SettingsGroup(
                 }
             }
         }
+    }
     }
     if (note != null) {
         Text(
@@ -829,6 +809,7 @@ private fun NavRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .settingsTarget(title)
             .background(rowFill)
             .clickable(interactionSource = contact, indication = LocalIndication.current,
                 enabled = enabled, role = Role.Button, onClick = onClick)
@@ -973,6 +954,7 @@ private fun SettingToggleRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .settingsTarget(title)
             .then(face)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1016,12 +998,12 @@ private fun SavedOnReleaseSlider(
     LaunchedEffect(value) { draft.intValue = value }
     val saved by rememberUpdatedState(value)
     val commit by rememberUpdatedState(onCommit)
-    IntSlider(
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().settingsTarget(label)) { IntSlider(
         label = label,
         value = draft.intValue,
         range = range,
         onValueChange = { draft.intValue = it },
         tooltip = tooltip,
         onValueChangeFinished = { if (draft.intValue != saved) commit(draft.intValue) },
-    )
+    ) }
 }

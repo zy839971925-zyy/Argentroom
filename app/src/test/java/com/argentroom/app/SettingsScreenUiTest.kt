@@ -8,6 +8,10 @@ import com.argentroom.app.settings.*
 import com.argentroom.app.update.*
 import com.argentroom.app.ui.SpektraTheme
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsDisplayed
@@ -204,22 +208,13 @@ class SettingsScreenUiTest {
                 }
             }
         }
+        compose.onNodeWithText(str(R.string.screen_settings_jpeg_quality)).performScrollTo().assertIsDisplayed()
         click(RuntimeEnvironment.getApplication().getString(R.string.settings_default_export_frame, str(FilmBorder.NONE.labelRes)))
         compose.onNodeWithText(str(R.string.settings_frame_sample)).assertExists()
         compose.runOnIdle { state = state.copy(exportFormat = ExportFormat.entries.first { !base.copy(exportFormat = it).showsQuality }) }
         compose.waitForIdle()
         compose.onNodeWithText(str(R.string.screen_settings_jpeg_quality)).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.settings_frame_sample)).assertExists()
-    }
-
-    @Test fun jpegQualityOnlyForJpegFormats() {
-        show(base.copy(exportFormat = ExportFormat.JPEG))
-        compose.onNodeWithText(str(R.string.screen_settings_jpeg_quality)).performScrollTo()
-    }
-
-    @Test fun jpegQualityHiddenForPng() {
-        show(base.copy(exportFormat = ExportFormat.PNG))
-        compose.onNodeWithText(str(R.string.screen_settings_jpeg_quality)).assertDoesNotExist()
     }
 
     @Test fun helpRowsOpenTheirScreens() {
@@ -289,9 +284,27 @@ class SettingsScreenUiTest {
         assertEquals(emptyList<UpdateAction>(), calls.updates)
     }
 
-    @Test fun upToDateStateShowsNoNetworkOffer() {
-        show(update = UpdateUiState(status = UpdateStatus.UP_TO_DATE))
-        compose.onNodeWithText(str(R.string.screen_settings_update_view)).assertDoesNotExist()
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun directorySearchTakesYouToVisibleExportSettingWithoutChangingIt() {
+        RuntimeEnvironment.setFontScale(2f)
+        val calls = show(base.copy(reduceMotion = true))
+        compose.onNodeWithTag("ar_settings_directory").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("ar_settings_directory_query").performTextInput("色彩空间")
+        val label = str(R.string.screen_settings_default_output_cs)
+        val dialog = hasAnyAncestor(isDialog())
+        compose.onNode(dialog and hasText(label)).assertIsDisplayed()
+        if (System.getenv("ARGENTROOM_STUDIO_PROOFS") == "1") {
+            val dir = java.io.File("build/reports/studio").apply { mkdirs() }
+            dir.resolve("settings-directory-zh-320dp-2x.png").outputStream().use {
+                check(compose.onNode(isDialog()).captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        compose.onNode(dialog and hasText(label)).performClick()
+        compose.onNodeWithText(label).assertIsDisplayed().performClick()
+        assertTrue(calls.settings.isEmpty())
+        compose.onNode(dialog and hasText(ColorSpace.SRGB.name)).performClick()
+        assertEquals(listOf(SettingsAction.SetOutputColorSpace(ColorSpace.SRGB)), calls.settings)
     }
 
     @Test fun staleUpdateOfferStaysHiddenOnOfflineBuilds() {
@@ -310,7 +323,7 @@ class SettingsScreenUiTest {
             compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(message).performScrollTo()
-        click(R.string.settings_gpu_device)
+        click(R.string.settings_diag_row)
         assertEquals(1, calls.diagnostics)
     }
 

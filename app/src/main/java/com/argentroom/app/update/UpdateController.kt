@@ -96,7 +96,7 @@ internal data class SavedReleaseNotes(val tag: String, val notes: String, val pr
 internal interface UpdateBackend {
     fun currentVersion(): String?
     fun canSelfUpdate(): Boolean
-    suspend fun fetchLatest(currentVersion: String, channel: ReleaseChannel): UpdateInfo?
+    suspend fun fetchLatest(currentVersion: String, channel: ReleaseChannel, manualCheck: () -> Boolean): UpdateInfo?
     suspend fun cached(tag: String, asset: ApkAsset): File?
     suspend fun download(tag: String, asset: ApkAsset, unmetered: Boolean, onProgress: (Long) -> Unit): DownloadResult
     suspend fun verify(apk: File, tag: String): VerifyFailure?
@@ -130,7 +130,7 @@ internal class UpdateController(
     private var transfer: Job? = null
     private var automaticTransfer = false
     private var automaticCheck = false
-    private var manualRequested = false
+    @Volatile private var manualRequested = false
     private var restoreAttempted = false
     // Controller lives in its activity ViewModel: resuming after permission, a picker,
     // rotation or camera navigation cannot trigger redundant cold-start queries.
@@ -298,7 +298,7 @@ internal class UpdateController(
             if (!shouldFetch) { maybePrepare(); return@launch }
             if (!manual) prefs.lastAttemptMillis = now
             _state.update { it.copy(status = UpdateStatus.CHECKING) }
-            val fetched = backend.fetchLatest(current, channel)
+            val fetched = backend.fetchLatest(current, channel) { manual || manualRequested }
                 ?.takeIf { channel == ReleaseChannel.BETA || !it.prerelease }
             if (ticket != checkEpoch) return@launch
             val showManual = manual || manualRequested

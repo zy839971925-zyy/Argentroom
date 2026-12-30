@@ -80,10 +80,11 @@ class SettingsPanesUiTest {
     @Config(qualifiers = "w1280dp-h800dp")
     fun tablet_showsListAndDetailSideBySide() {
         show()
-        // About is the opening page, highlighted in the list and shown beside it.
-        compose.onNodeWithText(str(R.string.editor_action_settings)).assertIsDisplayed()
-        compose.onNodeWithText("selected:ABOUT").assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.editor_action_about)).assertIsDisplayed()
+        // Entering Settings does not pre-select About. A visible shortcut routes in-place.
+        compose.onNodeWithText(str(R.string.settings_detail_directory)).assertIsDisplayed()
+        compose.onNodeWithText("selected:null").assertIsDisplayed()
+        compose.onNodeWithText("body:ABOUT").assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.editor_action_about)).performClick()
         compose.onNodeWithText("body:ABOUT").assertIsDisplayed()
 
         // Picking a row swaps the detail pane in place; nothing is pushed.

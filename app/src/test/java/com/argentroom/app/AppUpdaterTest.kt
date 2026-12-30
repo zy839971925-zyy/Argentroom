@@ -48,6 +48,10 @@ class AppUpdaterTest {
             if(it.host=="gh-proxy.org") cached else null
         })
         assertEquals(setOf("gh-proxy.org","gh-proxy.com"),called.toSet())
+        // A manual check distinguishes two reachable-but-stale mirrors from no update.
+        val fresh = cached.copy(latestTag = "v2.0.4", isNewer = true)
+        assertEquals(fresh, AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE, { fresh }) { cached })
+        assertEquals(cached, AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE, { null }) { cached })
         called.clear()
         assertEquals(cached,AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
             called.add(it.host)
@@ -57,7 +61,7 @@ class AppUpdaterTest {
         assertEquals(3,called.size)
         called.clear()
         val tag="v2.0.4"
-        val conflicted=AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE) {
+        val conflicted=AppUpdater.checkReleaseTransports(ReleaseChannel.STABLE, { error("Conflict must not consult origin") }) {
             called.add(it.host)
             val digest = if(it.host=="gh-proxy.com") "a" else "b"
             UpdateInfo(tag,"2.0.3",AppUpdater.releasePageUrl(tag),true,apk=ApkAsset(

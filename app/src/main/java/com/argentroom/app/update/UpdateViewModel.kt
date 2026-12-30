@@ -120,8 +120,8 @@ internal class AndroidUpdateBackend(
 
     override suspend fun cached(tag: String, asset: ApkAsset) = downloader.cached(tag, asset)
 
-    override suspend fun fetchLatest(currentVersion: String, channel: ReleaseChannel): UpdateInfo? =
-        if (channelEnabled) AppUpdater.checkForUpdate(app, io, channel) else null
+    override suspend fun fetchLatest(currentVersion: String, channel: ReleaseChannel, manualCheck: () -> Boolean): UpdateInfo? =
+        if (channelEnabled) AppUpdater.checkForUpdate(app, io, channel, manualCheck) else null
 
     override suspend fun download(tag: String, asset: ApkAsset, unmetered: Boolean,
         onProgress: (Long) -> Unit): DownloadResult = withContext(io) {
