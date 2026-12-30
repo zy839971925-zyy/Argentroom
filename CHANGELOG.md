@@ -1,5 +1,12 @@
 # Changelog
 
+## Argentroom v2.0.4 (versionCode 53)
+
+- Improve automatic lens selection, native same-sensor camera recovery and crop-resolution guidance for supported higher-resolution RAW choices. Preserve full originals and correct the editor's repeated capture crop in the detail loupe.
+- Separate finder controls from shot settings, eliminate unintended camera borders/metadata when film edges are disabled, and share a searchable film-favorites shelf across the camera and editor.
+- Make settings searchable by their actual controls. Refine anchored native menus, reduced-motion behavior, large text layouts, diagnostics and update progress.
+- Improve mirror freshness checks and verified HTTPS package download fallback. Android ARM64 stable; physical lens and maximum-RAW compatibility remain hardware-dependent. [完整中文更新日志](docs/releases/v2.0.4.md).
+
 ## Argentroom v2.0.3 (versionCode 52)
 
 - Improve ordinary Camera2 RAW geometry compatibility and physical-lens negotiation, with explicit evidence and no automatic JPEG masquerade, plus smoother zoom and safer optical/focus handoff.

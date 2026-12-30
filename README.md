@@ -75,7 +75,7 @@ The [material catalogue](app/src/main/assets/silverphase/stock_catalog.json) lis
 
 ## Inside the darkroom
 
-**V2.0.3**　Improved physical-lens negotiation, zoom and ordinary native RAW compatibility; explicit system camera/DNG import, opt-in night RAW calibration, and one-shot local export-edge diagnostics. Device-specific optics, maximum RAW and export artifacts still need real-hardware verification. Android ARM64 only; Apple and OpenHarmony remain separate previews. See the [release notes](docs/releases/v2.0.3.md).
+**V2.0.4**　More reliable physical-lens and finder recovery, clear crop-resolution choices, a corrected negative-detail loupe, shared film favorites, refined native menus, searchable settings and more resilient verified updates. High-resolution RAW and physical lenses still depend on hardware and firmware. Android ARM64 only; Apple and OpenHarmony remain separate previews. See the [release notes](docs/releases/v2.0.4.md).
 
 **Shoot now, develop later.** Tap to meter in the camera. Development starts after the shutter. When the gallery recognises a camera print, reopen the retained source and try a different treatment.
 
