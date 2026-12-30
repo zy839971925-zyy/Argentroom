@@ -94,6 +94,31 @@ class FinderAutoZoomTest {
             marks[1].route,.85f,listOf(directRoute,marks[1],tele),0,true)?.lens)
     }
 
+    @Test fun sameFinderNativeRawAdmissionRequiresActualChildNotMerelyAdvertisedCapability() {
+        val size=RawSize(4096,3072)
+        val child=NormalRawLens("parent","wide",2.5f,size,size,90,5f,3.75f)
+        val pinned=lens("wide","parent").copy(actualFocalMm=2.5f)
+        val route=SameFinderRawRoute("parent","wide")
+        val logicalFrame=CameraOpticsObservation("wide",2.5f,.8f,logicalCameraId="parent")
+        val pinnedFrame=logicalFrame.copy(physicalOutputResultId="wide",zoomRatio=1f)
+        fun offer(selected:CameraHardwareLens?, seen:CameraOpticsObservation?, blocked:Set<SameFinderRawRoute> = emptySet(), jpeg:Boolean=true)=
+            sameFinderRawRoute(child,selected,seen,blocked,jpeg)
+        assertEquals(route,offer(null,logicalFrame))
+        assertEquals(route,offer(pinned,pinnedFrame))
+        assertNull(offer(pinned,logicalFrame))
+        assertNull(offer(null,logicalFrame.copy(physicalId="main")))
+        assertNull(offer(null,logicalFrame.copy(logicalCameraId="unrelated")))
+        assertNull(offer(null,logicalFrame.copy(focalMm=8f)))
+        assertNull(offer(null,null))
+        assertNull(offer(null,logicalFrame,setOf(route)))
+        assertNull(offer(null,logicalFrame,jpeg=false)) // preserve a working ordinary RAW_JPEG session
+        assertTrue(blockSameFinderRawAttempt(42L,43L to "combination"))
+        assertTrue(blockSameFinderRawAttempt(42L,43L to "configuration"))
+        assertTrue(blockSameFinderRawAttempt(42L,42L to "saved")) // stale previous shot
+        assertFalse(blockSameFinderRawAttempt(42L,43L to "saved"))
+        assertFalse(blockSameFinderRawAttempt(42L,43L to "retained"))
+    }
+
     @Test fun trialDoesNotInventPreviewProofOrPickAnotherPinnedLens() {
         val size = RawSize(4080,3056)
         val candidate = NormalRawLens("0","3",2.57f,size,size,90,5f,3.75f)

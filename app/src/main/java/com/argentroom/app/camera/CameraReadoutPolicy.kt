@@ -112,3 +112,34 @@ internal fun trialReadout(
     val exif = intArrayOf(1,6,3,8)[((choice.orientation-rotation+360)%360)/90]
     return com.argentroom.app.camera.maxraw.NativeRawMode.Normal(choice,rotation,exif,zoom,crop,null)
 }
+
+
+/** Explicit route identity, never a focal-length-only substitution. */
+internal data class SameFinderRawRoute(val parent: String, val child: String)
+internal data class SameFinderRawAttempt(val route: SameFinderRawRoute, val previousNotice: Long?)
+
+/** An ordinary JPEG-only finder can offer a same-page native RAW attempt when
+ * its public Camera2 physical child was truly observed. Metadata advertises a
+ * candidate, not a working RAW combination. Unknown or blocked combinations
+ * keep the basic shutter and explicit experimental controls available. */
+internal fun sameFinderRawRoute(
+    candidate: NormalRawLens?, selected: CameraHardwareLens?,
+    observed: CameraOpticsObservation?, rejected: Set<SameFinderRawRoute>,
+    eligibleOrdinaryJpeg: Boolean,
+): SameFinderRawRoute? {
+    if (!eligibleOrdinaryJpeg || candidate == null || !candidate.size.valid ||
+        observed == null || candidate.physicalId == null ||
+        observed.logicalCameraId != candidate.cameraId || observed.physicalId != candidate.physicalId ||
+        observed.focalMm?.let { abs(it - candidate.focalMm) < .05f } != true) return null
+    if (selected != null && (selected.logicalId != candidate.cameraId ||
+        selected.physicalId != candidate.physicalId ||
+        physicalLensProof(selected, observed) != PhysicalLensProof.CONFIRMED)) return null
+    val route = SameFinderRawRoute(candidate.cameraId, candidate.physicalId)
+    return route.takeUnless { it in rejected }
+}
+
+/** An in-flight notice is not a terminal decision. At the end of a failed
+ * ordinary native attempt keep the finder usable without a second exposure.
+ * A retained, valid DNG is still usable evidence for the physical route. */
+internal fun blockSameFinderRawAttempt(previous: Long?, notice: Pair<Long, String>?): Boolean =
+    notice == null || notice.first == previous || notice.second !in setOf("saved", "retained")

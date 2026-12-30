@@ -457,8 +457,13 @@ private fun SpCameraContent(
     val pinnedPhysicalRaw=selectedHardware?.physicalId!=null && prefersRaw && !quick && !useFront
     val useNativeOrdinary=(nativeRawMode||nightRawMode)&&!useFront&&prefersRaw&&!quick
     val useFreshAuto=freshRawMode&&!useNativeOrdinary&&!useFront&&selectedHardware==null&&prefersRaw&&!quick&&android.os.Build.VERSION.SDK_INT>=26
-    val nativeCandidates by produceState<List<NormalRawLens>>(emptyList(),lensChoices,useNativeOrdinary,presetOpen) {
-        if((useNativeOrdinary||presetOpen)&&!useFront&&android.os.Build.VERSION.SDK_INT>=28) {
+    // Probe public characteristics in the existing background catalog pass,
+    // not by opening cameras or switching to the separate native workbench.
+    val probeNativeRaw = android.os.Build.VERSION.SDK_INT >= 28 && prefersRaw && !quick && !useFront
+    var rejectedSameFinderRaw by remember(provider) { mutableStateOf(emptySet<SameFinderRawRoute>()) }
+    var sameFinderAttempt by remember(provider) { mutableStateOf<SameFinderRawAttempt?>(null) }
+    val nativeCandidates by produceState<List<NormalRawLens>>(emptyList(),lensChoices,probeNativeRaw,presetOpen) {
+        if((probeNativeRaw||presetOpen)&&!useFront&&android.os.Build.VERSION.SDK_INT>=28) {
             value=withContext(ProcessDispatchers.io){
                 val manager=app.getSystemService(android.hardware.camera2.CameraManager::class.java)
                 lensChoices.flatMap{lens->manager?.let{NormalRawCamera.probe(it,lens.logicalId,lens.physicalId)}.orEmpty()}
@@ -577,7 +582,7 @@ private fun SpCameraContent(
         }
         if(!basicPreview)runCatching {
             if(useNativeOrdinary)runCatching{prepareNativeRawPreview(app,prov,selector,previewBuilder)}
-            observeCameraOptics(previewBuilder,onNativePreview=if(useNativeOrdinary||useFreshAuto) { evidence->
+            observeCameraOptics(previewBuilder,onNativePreview=if(useNativeOrdinary||useFreshAuto||probeNativeRaw) { evidence->
                 if(observationsActive.get()&&nativePreviewEpoch.get()==previewEpoch) nativePreview.set(previewEpoch to evidence)
             }else null,requestedPhysicalId=selectedHardware?.physicalId,
                 onSessionClosed=if(useFreshAuto)freshProof::sessionClosed else null,
@@ -880,6 +885,16 @@ private fun SpCameraContent(
             "memory","storage"->R.string.camera_native_raw_resource
             else->R.string.camera_native_raw_failed
         })
+    }
+    LaunchedEffect(maxBusy, normalNotice, sameFinderAttempt) {
+        val attempt = sameFinderAttempt ?: return@LaunchedEffect
+        if (MaxRawRuntime.busy.value) return@LaunchedEffect
+        val completed = MaxRawRuntime.normalNotice.value
+        if (blockSameFinderRawAttempt(attempt.previousNotice, completed)) {
+            rejectedSameFinderRaw = rejectedSameFinderRaw + attempt.route
+            Diag.i("same finder native RAW paused: terminal reason=${completed?.second ?: "no_receipt"}; ordinary shutter remains")
+        }
+        sameFinderAttempt = null
     }
     val chooseSave = rememberCameraSaveChoice()
     val navigation = rememberCoroutineScope()
@@ -1371,7 +1386,28 @@ private fun SpCameraContent(
             fallbackPrompt=true
         }else fallbackPrompt=false
     }
-    val manualJpegOnly=manualLens!=null && !mismatch && (!checkOptic || fallbackDismissed) && rawRequested && !useNativeOrdinary && effectiveMaxRaw==null &&
+    fun sameFinderCandidate(seen: CameraOpticsObservation?, ratio: Float?, capture: ImageCapture?, wantsRaw: Boolean): NormalRawLens? {
+        val eligible = ordinarySession && !useNativeOrdinary && !basicPreview && effectiveMaxRaw == null &&
+            wantsRaw && !useFront && !quick && capture?.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG &&
+            flashMode == ImageCapture.FLASH_MODE_OFF && (lens?.exposure?.index ?: 0) == 0 && developing == 0 &&
+            probeNativeRaw && opticsMatchesConfirmedZoom(seen?.zoomRatio, ratio)
+        if (!eligible || seen == null || ratio == null) return null
+        val optic = resolveActiveCameraOptics(lensChoices, seen) ?: return null
+        val candidate = nativeReadoutCandidate(nativeCandidates, optic.logicalId, optic.physicalId,
+            seen.focalMm, seen.logicalCameraId, seen.physicalId) ?: return null
+        if (sameFinderRawRoute(candidate, selectedHardware, seen, rejectedSameFinderRaw, true) == null) return null
+        val info = previewUseCase.get()?.resolutionInfo ?: return null
+        if (!nativePreviewViewport(info.resolution.width, info.resolution.height,
+                info.cropRect.left, info.cropRect.top, info.cropRect.width(), info.cropRect.height(),
+                previewView.width, previewView.height, candidate.pre.width, candidate.pre.height, square)) return null
+        // If measured Camera2 crop evidence is unavailable later, even a
+        // trial must be able to frame this exact requested optical field.
+        if (trialReadout(listOf(candidate), seen.logicalCameraId, selectedHardware, seen,
+                mainHardware, ratio, dial.marks, 0, false) == null) return null
+        return candidate
+    }
+    val finderNativeOffer = sameFinderCandidate(opticsObservation, actualZoom, imageCapture, rawRequested && !formatConsent.accepted)
+    val manualJpegOnly=finderNativeOffer==null && manualLens!=null && !mismatch && (!checkOptic || fallbackDismissed) && rawRequested && !useNativeOrdinary && effectiveMaxRaw==null &&
         imageCapture?.let{it.outputFormat!=ImageCapture.OUTPUT_FORMAT_RAW_JPEG}==true
     LaunchedEffect(formatConsent,manualJpegOnly,streaming,resumed,reviewing,presetOpen) {
         if(manualJpegOnly && streaming && resumed && !reviewing && !presetOpen)formatConsent.onKnownJpeg()
@@ -1427,8 +1463,9 @@ private fun SpCameraContent(
         // Missing OEM preview metadata is not a reason to refuse a valid
         // ordinary CameraX shutter. Never call the requested optic proven.
         if(physicalUnproven) feedback.say(R.string.camera_compat_optics)
+        val automaticNative = sameFinderCandidate(observed, confirmed, capture, rawRequested)
         val nativeExposure = lens.confirmedNativeExposure(observed?.sensorExposureIndex)
-            ?: if ((useNativeOrdinary || effectiveMaxRaw != null) && (lens.exposure?.index ?: 0) == 0)
+            ?: if ((useNativeOrdinary || effectiveMaxRaw != null || automaticNative != null) && (lens.exposure?.index ?: 0) == 0)
                 com.argentroom.app.camera.maxraw.NativeExposureIntent.Neutral else null
         val shotOptics=resolveActiveCameraOptics(lensChoices,observed)?.takeIf{
             opticsMatchesConfirmedZoom(observed?.zoomRatio,confirmed)
@@ -1524,10 +1561,10 @@ private fun SpCameraContent(
         }
         // Prefer a measured crop, then try an addressable native stream.
         // The still is checked independently in the new session.
-        if(useNativeOrdinary&&rawRequested&&session!=null&&confirmed!=null&&shutterEvidence!=null){
+        if((useNativeOrdinary||automaticNative!=null)&&rawRequested&&session!=null&&confirmed!=null&&shutterEvidence!=null){
             val latestPreview=nativePreview.get()?.takeIf{it.first==nativePreviewEpoch.get()}?.second
             val previewInfo=previewUseCase.get()?.resolutionInfo
-            val candidate=nativeReadoutCandidate(nativeCandidates,shotOptics?.logicalId,
+            val candidate=automaticNative?:nativeReadoutCandidate(nativeCandidates,shotOptics?.logicalId,
                 shotOptics?.physicalId,observed?.focalMm,observed?.logicalCameraId,observed?.physicalId)
             val manager=app.getSystemService(android.hardware.camera2.CameraManager::class.java)
             val source=if(manager!=null&&candidate!=null)runCatching{
@@ -1542,14 +1579,23 @@ private fun SpCameraContent(
                 runCatching{NormalRawCamera.freeze(candidate,source,latestPreview.session,latestPreview.result,
                     latestPreview.receivedNs,when(deviceRotation){Surface.ROTATION_90->90;Surface.ROTATION_180->180;Surface.ROTATION_270->270;else->0},
                     lens.desiredZoom,confirmed,requirePinnedResult=pinnedPhysicalRaw)}.getOrNull()else null
-            val mode = measured ?: trialReadout(nativeCandidates, boundFinderSession?.logicalId,
+            val trialCandidates = automaticNative?.let { listOf(it) } ?: nativeCandidates
+            val mode = measured ?: trialReadout(trialCandidates, boundFinderSession?.logicalId,
                 selectedHardware, observed, mainHardware, confirmed, dial.marks,
                 when(deviceRotation){Surface.ROTATION_90->90;Surface.ROTATION_180->180;Surface.ROTATION_270->270;else->0},
                 nightRawMode)
             Diag.i("sensor trial night=$nightRawMode measured=${measured!=null} candidate=${mode!=null} " +
                 "choices=${nativeCandidates.size} viewport=$viewport zoom=$confirmed ev=${nativeExposure?.index}")
+            val automaticRoute = automaticNative?.let {
+                sameFinderRawRoute(it, selectedHardware, observed, rejectedSameFinderRaw, true)
+            }
+            val beforeNotice = MaxRawRuntime.normalNotice.value?.first
             if(mode!=null&&MaxRawRuntime.startNormal(app,session,mode,recipe,destination==CameraSaveChoice.APP_ONLY,
                     flashMode==ImageCapture.FLASH_MODE_OFF,nativeExposure,developing,nightFrames=if(nightRawMode)3 else 0)){
+                if(automaticRoute!=null) {
+                    sameFinderAttempt=SameFinderRawAttempt(automaticRoute,beforeNotice)
+                    Diag.i("same finder native RAW admitted; exact physical route; measured=${measured!=null}")
+                }
                 pendingZoomAfterRebind=confirmed
                 pendingExposure=lens.exposure?.ev
                 filmsOpen=false
@@ -1561,7 +1607,8 @@ private fun SpCameraContent(
                 // failed night admission; preserve the visibly chosen mode.
                 feedback.say(R.string.camera_night_raw_unavailable);return
             }
-            feedback.say(R.string.camera_compat_experiment)
+            if(useNativeOrdinary)feedback.say(R.string.camera_compat_experiment)
+            else Diag.i("same finder native RAW unavailable before admission; ordinary JPEG remains")
         }
         // Experimental night is an explicit different capture transaction;
         // never replace it with an unrequested single exposure. For ordinary
@@ -1750,7 +1797,7 @@ private fun SpCameraContent(
             ?.resolutionInfo?.resolution?.let{RawSize(it.width,it.height)}
         val ordinaryReadout = cameraReadoutOffer(rawRequested,false,false,null,
             sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
-        val currentReadout = cameraReadoutOffer(rawRequested,useNativeOrdinary,nightRawMode,rawCandidate,
+        val currentReadout = cameraReadoutOffer(rawRequested,useNativeOrdinary||finderNativeOffer!=null,nightRawMode,finderNativeOffer?:rawCandidate,
             sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
         var recentRolls by remember { mutableStateOf(emptyList<String>()) }
         // An actual failed ordinary dual-output request can be followed by an

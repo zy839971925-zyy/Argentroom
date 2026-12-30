@@ -478,8 +478,9 @@ internal object MaxRawCapture {
                     override fun onConfigureFailed(s: CameraCaptureSession) { stop("configuration") }
                 })
             val supported = try { d.isSessionConfigurationSupported(config) }
-                catch (_: UnsupportedOperationException) { true } // attempt the documented YUV+RAW pair
-            if (!supported) return stop("combination")
+                catch (_: UnsupportedOperationException) { null } // unknown: attempt the documented YUV+RAW pair
+            com.argentroom.app.diagnostics.Diag.i("native RAW combination query=${when(supported){true->"supported";false->"rejected";null->"unknown"}}")
+            if (supported == false) return stop("combination")
             d.createCaptureSession(config)
         }
 
