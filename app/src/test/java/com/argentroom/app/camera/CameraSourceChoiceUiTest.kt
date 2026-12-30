@@ -36,6 +36,7 @@ class CameraSourceChoiceUiTest {
     private var front by mutableStateOf(false)
     private var quick by mutableStateOf(false)
     private var liveLook by mutableStateOf(true)
+    private var reduced by mutableStateOf(false)
     private var monitor by mutableStateOf(false)
     private var nativeCandidate by mutableStateOf(false)
     private var atUnity by mutableStateOf(true)
@@ -63,6 +64,7 @@ class CameraSourceChoiceUiTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 SpektraTheme(dark = true, dynamicColor = false) {
+                    CompositionLocalProvider(com.argentroom.app.silverphase.LocalSpReduceMotion provides reduced) {
                     CompositionMenu(grid, level, enabled, 0f, { grid = it }, { level = it }, if(front)null else raw, {
                         choices += it
                         raw = it
@@ -70,6 +72,7 @@ class CameraSourceChoiceUiTest {
                     }, atUnity, quick = quick, onQuick = { quick = !quick },
                         monitor = monitor, onMonitor = { monitor = !monitor }, frontJpegOnly=front, nativeRawCandidate=nativeCandidate,
                         liveLook=liveLook, onLiveLook={liveLook=!liveLook})
+                    }
                 }
             }
         }
@@ -105,6 +108,42 @@ class CameraSourceChoiceUiTest {
         text(R.string.spcam_prefer_raw).performScrollTo().performClick()
         gate().assert(hasStateDescription(label(R.string.spcam_prefer_raw)))
         compose.runOnIdle { assertTrue(monitor && !quick) }
+    }
+
+    @Test fun formatMenuGrowsAndFoldsIntoItsTriggerWithoutChangingCapture() {
+        mount()
+        compose.mainClock.autoAdvance = false
+        try {
+            fun frame(name: String): android.graphics.Bitmap {
+                val bitmap = compose.onNode(isPopup()).captureToImage().asAndroidBitmap()
+                if (System.getenv("ARGENTROOM_STUDIO_PROOFS") == "1") {
+                    val dir = java.io.File("build/reports/desk-proofs").apply { mkdirs() }
+                    dir.resolve("finder-morph-$name.png").outputStream().use {
+                        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                }
+                return bitmap
+            }
+            gate().performClick()
+            compose.mainClock.advanceTimeBy(48)
+            val opening = frame("open-048")
+            compose.mainClock.advanceTimeBy(96)
+            val visible = frame("open-144")
+            assertTrue("Rendered opening must change", !opening.sameAs(visible))
+            // Choose the already active format during the spring, not after waiting to settle.
+            text(R.string.spcam_prefer_raw).performClick()
+            compose.mainClock.advanceTimeBy(64)
+            val closing = frame("close-064")
+            assertTrue("Closing must not leave a static full plate", !visible.sameAs(closing))
+            compose.mainClock.advanceTimeBy(640)
+            gate().assertIsDisplayed()
+            compose.onNode(isPopup()).assertDoesNotExist()
+            compose.runOnUiThread { assertTrue(choices.isEmpty()); reduced = true }
+        } finally { compose.mainClock.autoAdvance = true }
+        gate().performClick()
+        text(R.string.camera_source_jpeg).performClick()
+        gate().assert(hasStateDescription(label(R.string.camera_source_jpeg)))
+        compose.runOnIdle { assertEquals(listOf(false), choices) }
     }
 
     @Test fun aDifferentCropUpdatesTheExpectedSourceButDoesNotRewriteThePreference() {

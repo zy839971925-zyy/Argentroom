@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.argentroom.app.settings
 
+import androidx.compose.animation.core.Animatable
+import com.argentroom.app.silverphase.LocalSpReduceMotion
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +20,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Dialog
+import com.argentroom.app.ui.MaterialSymbols
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.R
@@ -27,21 +34,34 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Local to this mounted Settings screen; never store a preference or index hidden controls. */
-internal class DirectoryTarget(val group: String, val label: String, val terms: List<String>) {
+internal class DirectoryTarget(val id: Long, val group: String, val label: String, val terms: List<String>) {
     var layout: LayoutCoordinates? = null
 }
 internal class SettingsDirectory {
     val targets = mutableStateListOf<DirectoryTarget>()
+    private var nextId = 0L
+    private var revealGeneration = 0L
+    val focusInk = Animatable(0f)
+    fun target(group: String, label: String, terms: List<String>) = DirectoryTarget(++nextId, group, label, terms)
     var viewport: LayoutCoordinates? = null
     var highlighted by mutableStateOf<DirectoryTarget?>(null)
 
     suspend fun reveal(target: DirectoryTarget, scroll: ScrollState, reduceMotion: Boolean) {
         val item = target.layout?.takeIf { it.isAttached } ?: return
         val view = viewport?.takeIf { it.isAttached } ?: return
+        val token = ++revealGeneration
         val y = (scroll.value + item.positionInRoot().y - view.positionInRoot().y).roundToInt().coerceIn(0, scroll.maxValue)
         if (reduceMotion) scroll.scrollTo(y) else scroll.animateScrollTo(y, SpMotion.easeOut(240))
+        if (token != revealGeneration) return
         highlighted = target
-        try { delay(1400) } finally { if (highlighted === target) highlighted = null }
+        try {
+            focusInk.snapTo(if (reduceMotion) 1f else 0f)
+            if (!reduceMotion) focusInk.animateTo(1f, SpMotion.easeOut(140))
+            delay(980)
+            if (!reduceMotion && token == revealGeneration) focusInk.animateTo(0f, SpMotion.easeOut(220))
+        } finally {
+            if (token == revealGeneration) highlighted = null
+        }
     }
 }
 
@@ -51,7 +71,7 @@ internal val LocalSettingsGroup = staticCompositionLocalOf { "" }
 @Composable
 internal fun Modifier.settingsTarget(label: String, group: String = LocalSettingsGroup.current, terms: List<String> = emptyList()): Modifier {
     val index = LocalSettingsDirectory.current ?: return this
-    val target = remember(index, group, label, terms) { DirectoryTarget(group, label, terms) }
+    val target = remember(index, group, label, terms) { index.target(group, label, terms) }
     DisposableEffect(index, target) {
         index.targets.add(target)
         onDispose { index.targets.remove(target); target.layout = null }
@@ -62,7 +82,7 @@ internal fun Modifier.settingsTarget(label: String, group: String = LocalSetting
         if (index.highlighted === target) {
             val w = 2.dp.toPx()
             drawRect(accent, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, size.height * .16f),
-                Size(w, size.height * .68f))
+                Size(w, size.height * .68f), alpha = index.focusInk.value)
         }
     }
 }
@@ -73,18 +93,37 @@ internal fun SettingsDirectoryDialog(index: SettingsDirectory, onDismiss: () -> 
     val rows = index.targets.filter {
         if (query.isBlank()) it.group == it.label else it.label.contains(query.trim(), ignoreCase = true) || it.terms.any { term -> term.contains(query.trim(), ignoreCase = true) }
     }.sortedBy { it.layout?.takeIf { l -> l.isAttached }?.positionInRoot()?.y ?: Float.MAX_VALUE }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.settings_directory)) },
-        text = {
-            Column {
-                OutlinedTextField(query, { query = it.take(80) }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().spControlId("ar_settings_directory_query"),
-                    label = { Text(stringResource(R.string.settings_directory_query)) })
+    val reduceMotion = LocalSpReduceMotion.current
+    val title = stringResource(R.string.settings_directory)
+    val search = stringResource(R.string.settings_directory_query)
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 520.dp)
+                .semantics { paneTitle = title },
+            shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it.take(80) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().spControlId("ar_settings_directory_query")
+                        .semantics { contentDescription = search },
+                    placeholder = { Text(search) },
+                    leadingIcon = { Icon(MaterialSymbols.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    trailingIcon = { IconButton(onClick = onDismiss) {
+                        Icon(MaterialSymbols.Close, contentDescription = stringResource(R.string.screen_close))
+                    } },
+                )
                 Spacer(Modifier.height(8.dp))
                 if (rows.isEmpty()) Text(stringResource(R.string.settings_directory_empty),
-                    style = MaterialTheme.typography.bodyMedium)
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp))
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                    items(rows) { target ->
-                        Column(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    items(rows, key = { it.id }) { target ->
+                        // Disappearing actions leave immediately. Only live results move;
+                        // characters and TalkBack focus do not ride a second, outgoing copy.
+                        val motion = if (reduceMotion) Modifier else Modifier.animateItem(
+                            fadeInSpec = SpMotion.easeOut(100), placementSpec = SpMotion.smooth028(), fadeOutSpec = null,
+                        )
+                        Column(motion.fillMaxWidth().heightIn(min = 52.dp)
                             .clickable(role = Role.Button) { onChoose(target) }
                             .padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
                             if (target.label != target.group) Text(target.group, style = MaterialTheme.typography.labelMedium,
@@ -94,5 +133,6 @@ internal fun SettingsDirectoryDialog(index: SettingsDirectory, onDismiss: () -> 
                     }
                 }
             }
-        }, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.screen_close)) } })
+        }
+    }
 }

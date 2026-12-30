@@ -2,7 +2,6 @@
 package com.argentroom.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LocalContentColor
@@ -28,7 +26,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -118,8 +115,6 @@ internal fun StudioDropdown(
     val motion = LocalDropDriver.current ?: remember { Animatable(0f) }
     val dismiss by rememberUpdatedState(onDismissRequest)
     val glass = LocalStudioChrome.current.glass
-    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val menuShape = remember { RoundedCornerShape(16.dp) }
     LaunchedEffect(expanded) {
         // Keep the window alive while folding. Reopening cancels this
         // coroutine and continues from the current value and velocity.
@@ -147,26 +142,11 @@ internal fun StudioDropdown(
                         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                     }
                 }.padding(inset)) {
-                    val container = if (glass) {
-                        Modifier.menuDrop({ position.source }, { motion.value })
-                            .menuInk { motion.value }
-                    } else {
-                        val shadowPx = with(LocalDensity.current) { 6.dp.toPx() }
-                        Modifier.graphicsLayer {
-                            val p = motion.value.coerceIn(0f, 1f)
-                            val from = position.source
-                            val pivotX = if (from != null && size.width > 0f) {
-                                (from.center.x / size.width).coerceIn(0f, 1f)
-                            } else 1f
-                            transformOrigin = TransformOrigin(pivotX, 0f)
-                            scaleX = 0.88f + 0.12f * p
-                            scaleY = 0.82f + 0.18f * p
-                            alpha = (p / 0.35f).coerceIn(0f, 1f)
-                            shape = menuShape
-                            clip = true
-                            shadowElevation = shadowPx * p
-                        }.background(surfaceColor, menuShape)
-                    }
+                    // Both themes use the same measured source and one interruptible
+                    // spring. Material keeps opaque ink and the true chip/icon bounds;
+                    // it no longer scales an almost-full popup around an approximate pivot.
+                    val container = Modifier.menuDrop({ position.source }, { motion.value }, useAnchorBounds = !glass)
+                        .menuInk { motion.value }
                     Column(
                         Modifier.widthIn(min = 180.dp, max = 308.dp)
                             .semantics { isTraversalGroup = true }

@@ -43,10 +43,12 @@ internal fun Modifier.menuDrop(
     anchor: () -> Rect?,
     progress: () -> Float,
     destination: (() -> Rect)? = null,
+    useAnchorBounds: Boolean = false,
 ): Modifier {
     val palette = glassPalette()
     val chrome = LocalStudioChrome.current
     val opaque = chrome.opaque || !chrome.glass
+    val outline = MaterialTheme.colorScheme.outlineVariant
     val background = if (!chrome.glass) MaterialTheme.colorScheme.surfaceContainerHigh
         else if (opaque) palette.solid else palette.base
     return drawWithCache {
@@ -63,8 +65,10 @@ internal fun Modifier.menuDrop(
             if (p <= .001f) return@onDrawWithContent
             val diameter = (from.size.minDimension - 2 * pad).coerceAtLeast(1f)
             val seed = diameter * .55f
-            val w = seed + (end.width - seed) * p
-            val h = seed + (end.height - seed) * p * (.68f + .32f * p)
+            val initialW = if (useAnchorBounds) from.width else seed
+            val initialH = if (useAnchorBounds) from.height else seed
+            val w = initialW + (end.width - initialW) * p
+            val h = initialH + (end.height - initialH) * p * (.68f + .32f * p)
             val center = lerp(from.center, end.center, p)
             val card = Rect(center - Offset(w * .5f, h * .5f), Size(w, h))
             val cap = min(w, h) * .5f
@@ -92,7 +96,8 @@ internal fun Modifier.menuDrop(
                     }
                 }
             }
-            if (chrome.glass && opaque) drawRoundRect(palette.outline, card.topLeft, card.size, corner, alpha = alpha, style = stroke)
+            if (!chrome.glass) drawRoundRect(outline, card.topLeft, card.size, corner, alpha = alpha * .55f, style = stroke)
+            else if (opaque) drawRoundRect(palette.outline, card.topLeft, card.size, corner, alpha = alpha, style = stroke)
             else if (chrome.glass) drawRoundRect(palette.rim(card.topLeft, card.bottomRight), card.topLeft, card.size, corner, alpha = alpha, style = stroke)
         }
     }

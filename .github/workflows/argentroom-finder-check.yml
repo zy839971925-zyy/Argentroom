@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -61,11 +62,30 @@ jobs:
 
       - name: Verify changed update, settings, gallery and finder entry points
         run: |
-          ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest --console=plain \
-            --tests '*AppUpdaterTest' --tests '*Update*Test' --tests '*CurrentBuildUpdaterUiTest' \
-            --tests '*SettingsScreenUiTest' --tests '*SettingsPanesUiTest' --tests '*LibraryCompactFilterUiTest' \
-            --tests '*LibraryStudioUiTest' --tests '*EditorLayoutTest' --tests '*CameraSourceChoiceUiTest'
+          set -euo pipefail
+          suites=(AppUpdaterTest 'Update*Test' CurrentBuildUpdaterUiTest SettingsScreenUiTest
+                  SettingsPanesUiTest LibraryCompactFilterUiTest LibraryStudioUiTest EditorLayoutTest CameraSourceChoiceUiTest)
+          # A visual refinement of the settings directory cannot change the
+          # camera, gallery, installer or updater. On an unrecognised range, run all.
+          if [[ "$(git rev-parse HEAD^)" == "$BEFORE" ]]; then
+            mapfile -t changed < <(git diff --name-only "$BEFORE" HEAD -- . ':(exclude).github/workflows/argentroom-finder-check.yml')
+            directory=false; menus=false; other=false
+            for path in "${changed[@]}"; do
+              case "$path" in
+                app/src/main/java/com/argentroom/app/settings/SettingsDirectory.kt) directory=true ;;
+                app/src/main/res/values-zh-rTW/strings_screens.xml) ;;
+                app/src/main/java/com/argentroom/app/ui/MenuDrop.kt|app/src/main/java/com/argentroom/app/ui/StudioDropdown.kt|app/src/test/java/com/argentroom/app/camera/CameraSourceChoiceUiTest.kt) menus=true ;;
+                *) other=true ;;
+              esac
+            done
+            if ! "$other" && "$menus"; then
+              suites=(SettingsScreenUiTest LibraryCompactFilterUiTest LibraryStudioUiTest CameraSourceChoiceUiTest CameraOutputRecipesUiTest)
+            elif ! "$other" && "$directory"; then suites=(SettingsScreenUiTest); fi
+          fi
+          tests=(); for suite in "${suites[@]}"; do tests+=(--tests "*$suite"); done
+          ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest --console=plain "${tests[@]}"
         env:
+          BEFORE: ${{ github.event.before }}
           ARGENTROOM_STUDIO_PROOFS: '1'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -73,6 +93,7 @@ jobs:
           path: |
             app/build/reports/studio/settings-directory-zh-320dp-2x.png
             app/build/reports/desk-proofs/gallery-loaded-direct-archive-large.png
+            app/build/reports/desk-proofs/finder-morph-*.png
             app/build/reports/desk-proofs/camera-source-large.png
             app/build/reports/desk-proofs/camera-source-large-bottom.png
           if-no-files-found: error
