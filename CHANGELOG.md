@@ -1,5 +1,18 @@
 # Changelog
 
+## Argentroom v2.0.3 (versionCode 52)
+
+- Improve ordinary Camera2 RAW geometry compatibility and physical-lens negotiation, with explicit evidence and no automatic JPEG masquerade, plus smoother zoom and safer optical/focus handoff.
+- Improve system camera relaunch and explicit DNG import, maximum-RAW validation, verified private metadata copy efficiency, and opt-in night RAW fusion/black calibration.
+- Add an opt-in, one-shot local diagnostic for the top edges of exported standard JPEG/8-bit PNG, without changing ordinary exports. Reported device-specific issues still require real hardware verification.
+- Android ARM64 stable. [完整中文更新日志](docs/releases/v2.0.3.md).
+
+## Argentroom v2.0.2 (versionCode 51)
+
+- Optional live film finder, physical lens/capture reporting, experimental per-shot RAW calibration, recoverable night originals and print comparison; improved JPEG, optical printing, gallery and export motion.
+- [完整中文更新日志](docs/releases/v2.0.2.md).
+
+
 ## Argentroom V2.0 compatibility reissue — v2.0.1 (versionCode 50)
 
 - Ordinary capture is no longer blocked by optional physical-lens proof or experimental session admission. Preserve credible RAW and explicitly identify real same-shot JPEG fallback. Keep strict experimental RAW opt-in, and separate output size from actual sensor readout.
