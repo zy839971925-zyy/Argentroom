@@ -413,6 +413,7 @@ private suspend fun exportBatchPhoto(
     onCommitted: (Uri?) -> Unit,
 ): Uri {
     val evidenceId = ExportEdgeEvidence.newTraceId()
+    val diagnosticProbeRequest = ExportEncodedProbe.requestFor(options.format)
     val imageStartedNs = System.nanoTime()
     val app = context.applicationContext
     val io = ProcessDispatchers.io
@@ -585,6 +586,7 @@ private suspend fun exportBatchPhoto(
                     filmicLc = state.filmicLc, evidenceId = evidenceId,
                 )
                 bitmap = full
+                var diagnosticPhotoRect: BorderRect? = null
                 val prepared = res.finishPackedBitmap(descriptor) { gainSource ->
                     val renderedWidth = full.width
                     val renderedHeight = full.height
@@ -616,6 +618,7 @@ private suspend fun exportBatchPhoto(
                         frameNumber,
                         frameCaption,
                     )
+                    diagnosticPhotoRect = layout?.image
                     val photoWidth = sized.width
                     val photoHeight = sized.height
                     val framed = layout?.let { l ->
@@ -650,6 +653,8 @@ private suspend fun exportBatchPhoto(
                         displayName = baseName, onCommitted = committed, onPrepared = encodedPrepared,
                         onReserved = reserved,onEncodedGeometry=source.onEncodedGeometry,
                         diagnosticRenderId = res.renderId, diagnosticTraceId = evidenceId,
+                        diagnosticPhotoRect = diagnosticPhotoRect,
+                        diagnosticProbeRequest = diagnosticProbeRequest,
                     )
                 }
             }

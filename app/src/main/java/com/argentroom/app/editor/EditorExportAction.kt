@@ -254,6 +254,8 @@ internal fun startEditorExport(
             var skippedPayloadKey: String? = null
             var servedFromCache = false
             var renderId = 0L
+            var diagnosticPhotoRect: BorderRect? = null
+            val diagnosticProbeRequest = ExportEncodedProbe.requestFor(exportFmt)
             val destinationCommit = ExportCommitLinearization()
             val owner = currentCoroutineContext().job
             val cameraPrint = cameraVersionRecipe?.let { recipe ->
@@ -316,7 +318,10 @@ internal fun startEditorExport(
                     }
                     val exportContract = ExportCaches.contractVersionOf(exportContext)
                     exportCacheKey = exportSource?.takeIf {
-                        outputDescriptor.canReuseEncodedArtifact &&
+                        // Opt-in probes must neither read nor replace/adopt an
+                        // ordinary cached file. The independent float payload
+                        // key below remains available for reuse.
+                        diagnosticProbeRequest == null && outputDescriptor.canReuseEncodedArtifact &&
                             !usesExternalShotExif(exportContext, exportSourceUri, outputDescriptor, exportFrame)
                     }?.let { source ->
                         fun artifactKey(params: com.argentroom.engine.SpektraParams) = ExportCacheKey.compute(
@@ -662,6 +667,7 @@ internal fun startEditorExport(
                                         ),
                                         frameCaption,
                                     )
+                                    diagnosticPhotoRect = borderLayout?.image
                                     val framed = borderLayout?.let { layout ->
                                         FilmBorderRenderer.render(sized, layout).also {
                                             previewCandidate = it
@@ -748,6 +754,8 @@ internal fun startEditorExport(
                                         srcExif,
                                         displayName = baseName,
                                         diagnosticRenderId = res.renderId, diagnosticTraceId = evidenceId,
+                                        diagnosticPhotoRect = diagnosticPhotoRect,
+                                        diagnosticProbeRequest = diagnosticProbeRequest,
                                         onCommitted = onCommitted,
                                         onPrepared = cameraPrint?.let { version -> { bytes, digest -> version.prepared(bytes,digest,sourceDigest) } },
                                         onReserved = { row -> cameraPrint?.reserved(row) },

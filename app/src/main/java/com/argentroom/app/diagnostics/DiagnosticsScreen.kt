@@ -9,6 +9,7 @@ package com.argentroom.app.diagnostics
 
 import com.argentroom.app.R
 import com.argentroom.app.*
+import com.argentroom.app.export.ExportEncodedProbe
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.argentroom.app.silverphase.SpReveal
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +89,24 @@ fun DiagnosticsScreen() {
         )
 
         SessionExportCard()
+
+        val edgeProbeRequest by ExportEncodedProbe.pendingRequest.collectAsState()
+        val edgeProbeArmed = edgeProbeRequest != null
+        SectionHeading(stringResource(R.string.diag_edge_probe_heading))
+        Text(
+            stringResource(R.string.diag_edge_probe_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { if (edgeProbeArmed) ExportEncodedProbe.disarm() else ExportEncodedProbe.arm() },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(if (edgeProbeArmed) R.string.diag_edge_probe_cancel else R.string.diag_edge_probe_arm)) }
+        if (edgeProbeArmed) Text(
+            stringResource(R.string.diag_edge_probe_pending),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
 
         // --- 1.0.1: device and GPU ---
         SectionHeading(stringResource(R.string.diag_device_heading))
