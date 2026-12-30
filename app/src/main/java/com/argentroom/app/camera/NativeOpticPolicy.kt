@@ -77,7 +77,16 @@ internal fun nativeOpticAttempts(module: NativeOpticModule, format: NativeOpticF
             val nominal=matching.firstOrNull{it.area()<=1920L*1080L}
                 ?: matching.lastOrNull()
             val smaller=matching.firstOrNull{it.area()<=1280L*720L}
-            listOfNotNull(nominal,smaller).distinct().map{NativeOpticTuple(r,format,size,it)}
+            // A PRIVATE size and a RAW size individually advertised by a
+            // physical camera need not work together. If the HAL rejects the
+            // matching choices, try one conservative advertised alternate
+            // before giving up (or reducing the still readout). Only the
+            // finder aspect changes; its existing warning remains visible.
+            val alternate=if(exact.isEmpty())null else previews.asSequence()
+                .filter{it !in exact && it.area()<=1280L*720L}
+                .sortedWith(compareBy<Size>{abs(it.ratio()/size.ratio()-1.0)}.thenByDescending{it.area()})
+                .firstOrNull()
+            listOfNotNull(nominal,smaller,alternate).distinct().map{NativeOpticTuple(r,format,size,it)}
         }
     }
     // Try a primary candidate for each real route before multiple readout
