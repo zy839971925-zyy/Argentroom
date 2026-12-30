@@ -268,10 +268,14 @@ class EciSdrIngressRegressionTest : EciSyntheticFixtureRegression() {
 
 }
 
-/** Class-level real-open-FD sandbox; method-local shadow switching after
- * the plain graphics tests was not a stable Robolectric identity witness. */
+/** Use an explicit source-package instrumentation boundary for this real-FD
+ * sandbox. Robolectric caches Libcore's Linux instance; changing only its
+ * shadow map can reuse the old ShadowLinux instance after another API35
+ * graphics suite. A distinct class-loader configuration prevents that reuse
+ * without skipping the actual descriptor or changing the app's cache path. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk=[35], application=Application::class, shadows=[ActualFixtureFstatShadow::class])
+@Config(sdk=[35], application=Application::class,
+    instrumentedPackages=["com.argentroom.app.source"], shadows=[ActualFixtureFstatShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class EciSdrCacheIdentityRegressionTest : EciSyntheticFixtureRegression() {
     private fun request(file:File,kind:SourceKind=SourceKind.PHOTO,camera:Boolean=false)=
