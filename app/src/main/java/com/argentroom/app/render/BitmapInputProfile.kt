@@ -8,6 +8,9 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlin.math.abs
 
+// Only ordinary photo decode/cache identities advance; RAW and HDR policy remain intact.
+internal const val ORDINARY_PHOTO_ICC_CONTRACT = "sdr-icc-v2"
+
 /**
  * Matrix/TRC RGB inputs only, using the profile of the actual decoded pixels.
  * Bitmap.getPixels exposes sRGB Ints, so mapping those Ints to ProPhoto would
@@ -25,7 +28,9 @@ internal object BitmapInputProfile {
      * gain maps, alpha unpremultiplication or attempted interpretation of
      * arbitrary ICC LUTs. Android may already have converted the original file.
      */
-    private fun source(space: ColorSpace?, allowAdobeEquivalent: Boolean): ColorSpace.Rgb? {
+    private fun source(
+        space: ColorSpace?, allowAdobeEquivalent: Boolean, allowEciEquivalent: Boolean,
+    ): ColorSpace.Rgb? {
         if (space !is ColorSpace.Rgb || space.transferParameters == null) return null
         // Android's isWideGamut tests a geometric containment heuristic.
         // It can reject PRO_PHOTO_RGB despite its larger chromaticity area.
@@ -37,7 +42,9 @@ internal object BitmapInputProfile {
         // numerically matching Adobe RGB equivalents in that case, not a
         // name, EXIF hint or original-file profile substituted for these pixels.
         if (space.id < 0 && !space.isWideGamut &&
-            !(Build.VERSION.SDK_INT >= 28 && allowAdobeEquivalent && nearAdobeRgb(space))
+            !(Build.VERSION.SDK_INT >= 28 &&
+                ((allowAdobeEquivalent && nearAdobeRgb(space)) ||
+                    (allowEciEquivalent && nearEciRgbV2(space))))
         ) return null
         if (space.id >= 0 && space.id !in sdrIds) return null
         if ((0..2).any { space.getMinValue(it) != 0f || space.getMaxValue(it) != 1f }) return null
@@ -59,6 +66,37 @@ internal object BitmapInputProfile {
         false
     }
 
+    /**
+     * ISO 22028-4.2 eciRGB (2008), D50, L* encoding. Its red extends
+     * outside sRGB but its blue primary does not enclose the sRGB triangle:
+     * Android's isWideGamut therefore rejects it. Match the ACTUAL decoded
+     * matrix and every 8-bit transfer code to the published encoding, not
+     * an ICC/EXIF name. These reference values are admission tests ONLY;
+     * pixel conversion still uses the framework's observed matrix/TRC.
+     * https://registry.color.org/rgb-registry/ecirgb
+     */
+    private fun nearEciRgbV2(space: ColorSpace.Rgb): Boolean = try {
+        val adapted = ColorSpace.adapt(
+            space, ColorSpace.ILLUMINANT_D50, ColorSpace.Adaptation.BRADFORD,
+        ) as? ColorSpace.Rgb
+        val observed = adapted?.transform
+        val reference = floatArrayOf(
+            .65024589f, .32030214f, 0f,
+            .17804728f, .60202910f, .06781744f,
+            .13590683f, .07766875f, .75708256f,
+        )
+        observed != null && observed.size == reference.size &&
+            observed.indices.all { abs(observed[it] - reference[it]) <= .003f } &&
+            (0..255).all { i ->
+                val code = i / 255.0
+                val t = (code + .16) / 1.16
+                val expected = if (code > .08) t * t * t else code / 9.033
+                abs(space.eotf.applyAsDouble(code) - expected) <= .002
+            }
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
     private val sdrIds by lazy {
         setOf(
             ColorSpace.Named.DISPLAY_P3, ColorSpace.Named.ADOBE_RGB, ColorSpace.Named.PRO_PHOTO_RGB,
@@ -71,13 +109,16 @@ internal object BitmapInputProfile {
         bounds: BitmapFactory.Options,
         actual: BitmapFactory.Options,
         allowAdobeEquivalent: Boolean = true,
+        allowEciEquivalent: Boolean = false,
     ) {
-        source(bounds.outColorSpace, allowAdobeEquivalent)?.let { actual.inPreferredColorSpace = it }
+        source(bounds.outColorSpace, allowAdobeEquivalent, allowEciEquivalent)?.let { actual.inPreferredColorSpace = it }
     }
 
     /** No global profile cache: a custom matrix may have the same Android id/name as another. */
-    fun table(space: ColorSpace?, allowAdobeEquivalent: Boolean = true): FloatArray? {
-        val rgb = source(space, allowAdobeEquivalent) ?: return null
+    fun table(
+        space: ColorSpace?, allowAdobeEquivalent: Boolean = true, allowEciEquivalent: Boolean = false,
+    ): FloatArray? {
+        val rgb = source(space, allowAdobeEquivalent, allowEciEquivalent) ?: return null
         return try {
             val toD50 = ColorSpace.adapt(
                 rgb, ColorSpace.ILLUMINANT_D50, ColorSpace.Adaptation.BRADFORD,
@@ -121,10 +162,11 @@ internal inline fun tryOpaqueWideBands(
     src: Bitmap,
     bandRows: Int,
     isCancelled: () -> Boolean,
+    allowEciEquivalent: Boolean = false,
     convert: (Int, Int, FloatArray) -> Boolean,
 ): Boolean {
-    if (src.isRecycled) return false
-    val terms = BitmapInputProfile.table(src.colorSpace) ?: return false
+    if (src.isRecycled || (Build.VERSION.SDK_INT >= 34 && src.hasGainmap())) return false
+    val terms = BitmapInputProfile.table(src.colorSpace, allowEciEquivalent = allowEciEquivalent) ?: return false
     return tryOpaqueRows(src, bandRows, isCancelled) { y, rows -> convert(y, rows, terms) }
 }
 
