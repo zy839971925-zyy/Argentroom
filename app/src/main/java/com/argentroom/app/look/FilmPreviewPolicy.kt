@@ -46,18 +46,28 @@ internal enum class HeadroomDraft(val ev: Float) {
 }
 
 /** Distinguish the fitted back-reflection model from a generic layer override. */
-internal data class CineStillHalo(val active: Boolean, val mode: String, val amount: Float, val headroomEv: Float) {
-    // A positive amount enables the full, separately specified headroom. Zero EV is
-    // still a valid, adjustable choice: the reflected halo can remain without the boost.
+internal data class CineStillHalo(
+    val active: Boolean, val mode: String, val amount: Float, val headroomEv: Float,
+    val radius: Float = 1f,
+) {
     val followsStock: Boolean get() = active && mode == "profile"
-    val canAdjustHeadroom: Boolean get() = followsStock && amount > 0f
-    val headroomEnabled: Boolean get() = canAdjustHeadroom && headroomEv > 0f
+    val hasStrength: Boolean get() = amount.isFinite() && amount > 0f
+    val hasRadius: Boolean get() = radius.isFinite() && radius > 0f
+    // The actual back-reflection/headroom stage (scanned_reflection_weight)
+    // requires BOTH optical controls. A saved EV stays adjustable only when
+    // changing it can affect rendering. 0 EV remains a valid recorded-light choice.
+    val canAdjustHeadroom: Boolean get() = followsStock && hasStrength && hasRadius
+    val headroomEnabled: Boolean get() = canAdjustHeadroom && headroomEv.isFinite() && headroomEv > 0f
+    // Native smoothstep^2 turns headroom on over the first quarter of either
+    // control. Report the gate without quantizing or replacing the saved EV.
+    val headroomAttenuated: Boolean get() = headroomEnabled && minOf(amount, radius) < .25f
 
-    /** Explicit user action. Do not erase a nonzero custom amount or highlight setting. */
+    /** Explicit user action. Do not erase a positive custom amount, radius or highlight setting. */
     fun restored() = CineStillHalo(
         active = true, mode = "profile",
-        amount = if (amount > 0f) amount else 1f,
-        headroomEv = if (headroomEv > 0f) headroomEv else SILVERPHASE_HEADROOM_EV,
+        amount = if (hasStrength) amount else 1f,
+        headroomEv = if (headroomEv.isFinite() && headroomEv > 0f) headroomEv else SILVERPHASE_HEADROOM_EV,
+        radius = if (hasRadius) radius else 1f,
     )
 }
 
@@ -68,6 +78,7 @@ internal fun ParamsState.cineStillHalo(): CineStillHalo? =
         antihalationMode.takeIf { it in com.argentroom.engine.ANTIHALATION_MODES } ?: "profile",
         halHalationAmount,
         halationHeadroomEv,
+        halHalationSpatialScale,
     )
 
 /** Explicit reset only. Never infer daylight or rewrite a recipe when the panel opens. */
@@ -76,5 +87,6 @@ internal fun ParamsState.restoreCineStillHalo(setMode: (String) -> Unit = { anti
     halationActive = restored.active
     setMode(restored.mode)
     halHalationAmount = restored.amount
+    halHalationSpatialScale = restored.radius
     halationHeadroomEv = restored.headroomEv
 }
