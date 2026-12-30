@@ -356,8 +356,11 @@ internal fun NativeOpticContent(
             Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp)){
                 // This is an unfiltered Camera2 SurfaceView. The regular
                 // CameraX TextureView effect/consent never transfers here.
-                Text(stringResource(R.string.camera_native_optics_original_finder),style=SpDesign.help,color=SpStyle.muted)
-                Text(stringResource(R.string.camera_native_optics_limit),style=SpDesign.help,color=SpStyle.muted)
+                // Small, essential capture-state and readout-limit text
+                // needs WCAG AA contrast on the fixed dark CameraBench.
+                val readableNote=SpStyle.primary.copy(alpha=.70f)
+                Text(stringResource(R.string.camera_native_optics_original_finder),style=SpDesign.help,color=readableNote)
+                Text(stringResource(R.string.camera_native_optics_limit),style=SpDesign.help,color=readableNote)
                 if(tuple!=null&&!tuple.previewMatchesStill)Text(stringResource(R.string.camera_native_optics_preview_aspect),
                     style=SpDesign.help,color=SpStyle.accent)
             }

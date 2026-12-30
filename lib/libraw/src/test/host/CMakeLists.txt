@@ -195,6 +195,18 @@ target_compile_options(sfraw_direct_processed_area_rows_test PRIVATE -fno-fast-m
 target_link_libraries(sfraw_direct_processed_area_rows_test PRIVATE sfraw_public_api_test_support)
 
 
+# The actual private fd snapshot normalization path, failure permissions,
+# exact decoded pixels and optional public fractional-BlackLevel specimens.
+add_executable(sfraw_raw_snapshot_metadata_test test_raw_snapshot_metadata.cpp
+               "${CMAKE_CURRENT_LIST_DIR}/../../main/cpp/raw_decoder.cpp")
+target_include_directories(sfraw_raw_snapshot_metadata_test PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../main/cpp")
+target_compile_definitions(sfraw_raw_snapshot_metadata_test PRIVATE SFRAW_TESTING=1 USE_ZLIB=1 USE_JPEG=1)
+target_compile_options(sfraw_raw_snapshot_metadata_test PRIVATE -fno-fast-math -ffp-contract=off)
+target_link_libraries(sfraw_raw_snapshot_metadata_test PRIVATE sfraw_public_api_test_support Threads::Threads)
+if(BUILD_TESTING)
+  add_test(NAME sfraw.snapshot.metadata COMMAND sfraw_raw_snapshot_metadata_test)
+endif()
+
 # Lossy-JPEG DNG (Compression 0x884C) through the production wrapper and the
 # pinned libjpeg-turbo, including LibRaw patch 0026's hostile-tile gates.
 add_executable(sfraw_lossy_dng_test
