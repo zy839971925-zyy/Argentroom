@@ -4,6 +4,7 @@ on:
     branches: [experiment/prism-field-guide-android]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: optional-field-guide-${{ github.ref }}
   cancel-in-progress: true
@@ -13,10 +14,33 @@ jobs:
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Reuse the same AOT guest on host-only fixes
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # One documented, immutable source, artifact and successful guest job on this branch.
+          # If the module, dependencies, SDK/envelope or test changes, build it again instead.
+          src=6a7968da1f786a4953667da09d0f862b97489613
+          if ! git merge-base --is-ancestor "$src" HEAD || ! git diff --quiet "$src" HEAD -- lab/prism_fieldguide/lib lab/prism_fieldguide/test lab/prism_fieldguide/pubspec.yaml; then exit 0; fi
+          # This recovery job only reuses the known compiler recipe/toolchain, never a changed one.
+          recipe() { python3 -c 'import sys,yaml,json; steps=yaml.safe_load(sys.stdin)["jobs"]["field-guide"]["steps"]; names={"Verify official stable Flutter SDK","Generate wrappers, test actual Prism control and build AOT guest"}; print(json.dumps([s["run"] for s in steps if s.get("name") in names]))'; }
+          a=$(git show "$src":.github/workflows/prism-fieldguide-experiment.yml | recipe) || exit 0
+          b=$(recipe < .github/workflows/prism-fieldguide-experiment.yml) || exit 0
+          [[ "$a" == "$b" ]] || exit 0
+          id=18241276144
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq 'select(.expired==false and .workflow_run.head_sha=="6a7968da1f786a4953667da09d0f862b97489613")|.digest') || exit 0
+          [[ "$digest" == sha256:* ]] || exit 0
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/known-guest.zip" || exit 0
+          echo "${digest#sha256:}  $RUNNER_TEMP/known-guest.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/known-guest.zip" fieldguide-maven.tgz > "$RUNNER_TEMP/fieldguide-maven.tgz"
+          test -s "$RUNNER_TEMP/fieldguide-maven.tgz"; echo "hit=yes" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with: {distribution: temurin, java-version: '17'}
       - name: Verify official stable Flutter SDK
+        if: steps.reuse.outputs.hit != 'yes'
         run: |
           set -euo pipefail
           curl -fL --retry 2 https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.4-stable.tar.xz -o "$RUNNER_TEMP/flutter-sdk.xz"
@@ -26,6 +50,7 @@ jobs:
           git config --global --add safe.directory "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Generate wrappers, test actual Prism control and build AOT guest
+        if: steps.reuse.outputs.hit != 'yes'
         run: |
           set -euo pipefail
           flutter config --no-analytics

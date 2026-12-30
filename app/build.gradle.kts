@@ -177,10 +177,6 @@ android {
             engineVersion = libs.versions.screenshotEngine.get()
             targetVariants.add("debug")
             dependencies {
-    if (prismRepo != null) {
-        implementation(project(":prism-lab-host"))
-        implementation(providers.gradleProperty("spk.prismCoordinate").get())
-    }
                 implementation(libs.androidx.ui.tooling)
                 implementation(libs.screenshot.validation.api)
             }
@@ -242,6 +238,10 @@ kotlin {
 }
 
 dependencies {
+    if (prismRepo != null) {
+        implementation(project(":prism-lab-host"))
+        implementation(providers.gradleProperty("spk.prismCoordinate").get())
+    }
     implementation(project(":engine:spektra-core"))
     implementation(project(":lib:libraw"))
     implementation(project(":lib:tiffwriter"))
