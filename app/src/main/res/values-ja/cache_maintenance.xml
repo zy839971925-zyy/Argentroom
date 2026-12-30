@@ -13,4 +13,8 @@
     <string name="cache_partial">%1$s を解放しました。一部のファイルは使用中、または取得できません。</string>
     <string name="cache_freed">%1$s を解放しました。</string>
     <string name="cache_clear">キャッシュを削除</string>
+    <string name="prepare_title">フルサイズ書き出しの事前処理</string>
+    <string name="prepare_only_on_export">書き出すときだけ</string>
+    <string name="prepare_charging">充電中のみ</string>
+    <string name="prepare_idle">編集操作がないとき</string>
 </resources>

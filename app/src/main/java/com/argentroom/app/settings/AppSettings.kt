@@ -261,6 +261,10 @@ class AppSettings private constructor(
             store.edit { if (v == null) it.remove(KEY_LIBRARY_QUERY) else it[KEY_LIBRARY_QUERY] = v }
         }
 
+    override var exportPreparation: ExportPreparationMode
+        get() = ExportPreparationMode.fromPersisted(store[KEY_EXPORT_PREPARATION])
+        set(v) { store.edit { it[KEY_EXPORT_PREPARATION] = v.name } }
+
     override var darkroomAnimation: Boolean
         get() = store[KEY_DARKROOM_ANIMATION] ?: true
         set(v) { store.edit { it[KEY_DARKROOM_ANIMATION] = v } }
@@ -474,6 +478,7 @@ class AppSettings private constructor(
         private const val KEY_BIG_CORES = "big_cores_experiment"
         private const val LEGACY_KEY_BIG_CORES = "big_cores"
         // DataStore-only keys: there are no legacy SharedPreferences values to migrate.
+        private val KEY_EXPORT_PREPARATION = stringPreferencesKey("export_preparation")
         private val KEY_DARKROOM_ANIMATION = booleanPreferencesKey("darkroom_animation")
         private val KEY_STUDIO_STYLE = stringPreferencesKey("studio_style")
         private val KEY_REDUCE_MOTION = booleanPreferencesKey("reduce_motion")

@@ -14,4 +14,8 @@
     <string name="cache_freed">Freed %1$s.</string>
     <string name="cache_clear">Clear cache</string>
     <string name="cache_entry" translatable="false">%1$s · %2$s</string>
+    <string name="prepare_title">Prepare full-size export</string>
+    <string name="prepare_only_on_export">Only when I export</string>
+    <string name="prepare_charging">While charging</string>
+    <string name="prepare_idle">Whenever editing is idle</string>
 </resources>

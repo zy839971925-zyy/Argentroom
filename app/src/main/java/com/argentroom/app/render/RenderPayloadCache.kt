@@ -393,6 +393,10 @@ internal object RenderPayloads {
     fun shouldPrerender(context: android.content.Context, sourcePixels: Long? = null): Boolean {
         val power = context.getSystemService(android.os.PowerManager::class.java)
         val battery = context.getSystemService(android.os.BatteryManager::class.java)
+        val charging = battery?.isCharging == true
+        // This policy is never consulted by the explicit export path. On unknown power
+        // state a charging-only preference declines speculation, not capture or export.
+        if (!com.argentroom.app.settings.AppSettings.from(context).exportPreparation.maySpeculate(charging)) return false
         val conditions = PrerenderConditions(
             powerSave = power?.isPowerSaveMode == true,
             thermalStatus = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
@@ -406,7 +410,7 @@ internal object RenderPayloads {
             } else Float.NaN,
             batteryPercent = battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 ?: -1,
-            charging = battery?.isCharging == true,
+            charging = charging,
         )
         conditions.refusal()?.let { reason ->
             Diag.i("pre-render skipped: $reason")
@@ -433,13 +437,17 @@ internal object RenderPayloads {
     fun continuePrerender(context: android.content.Context): Boolean {
         val power = context.getSystemService(android.os.PowerManager::class.java)
         val battery = context.getSystemService(android.os.BatteryManager::class.java)
+        val charging = battery?.isCharging == true
+        // This policy is never consulted by the explicit export path. On unknown power
+        // state a charging-only preference declines speculation, not capture or export.
+        if (!com.argentroom.app.settings.AppSettings.from(context).exportPreparation.maySpeculate(charging)) return false
         val conditions = PrerenderConditions(
             powerSave = power?.isPowerSaveMode == true,
             thermalStatus = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)
                 power?.currentThermalStatus ?: 0 else 0,
             thermalHeadroom = Float.NaN, // Forecast is only the admission probe.
             batteryPercent = battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1,
-            charging = battery?.isCharging == true,
+            charging = charging,
         )
         if (conditions.refusal() != null) return false
         val manager = context.getSystemService(android.app.ActivityManager::class.java) ?: return true

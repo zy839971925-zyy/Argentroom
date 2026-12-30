@@ -13,4 +13,8 @@
     <string name="cache_partial">%1$s freigegeben. Einige Dateien sind in Gebrauch oder nicht verfügbar.</string>
     <string name="cache_freed">%1$s freigegeben.</string>
     <string name="cache_clear">Cache leeren</string>
+    <string name="prepare_title">Export in voller Auflösung vorbereiten</string>
+    <string name="prepare_only_on_export">Erst beim Export</string>
+    <string name="prepare_charging">Nur beim Laden</string>
+    <string name="prepare_idle">Bei inaktiver Bearbeitung</string>
 </resources>

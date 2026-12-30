@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** The settings the Settings screen edits. [AppSettings] is the real store. */
 interface SettingsStore {
     var studioStyle: StudioStyle
+    var exportPreparation: ExportPreparationMode
     var darkroomAnimation: Boolean
     var reduceTransparency: Boolean
     var reduceMotion: Boolean
@@ -88,6 +89,7 @@ internal data class SettingsUiState(
     val reduceMotion: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val startScreen: StartScreen = StartScreen.LIBRARY,
+    val exportPreparation: ExportPreparationMode = ExportPreparationMode.WHILE_CHARGING,
 ) {
     /** JPEG quality only means something for the JPEG-based formats. */
     val showsQuality: Boolean
@@ -96,6 +98,7 @@ internal data class SettingsUiState(
 
 internal sealed interface SettingsAction {
     data class SetStudioStyle(val value: StudioStyle) : SettingsAction
+    data class SetExportPreparation(val mode: ExportPreparationMode) : SettingsAction
     data class SetDarkroomAnimation(val value: Boolean) : SettingsAction
     data class SetReduceMotion(val value: Boolean) : SettingsAction
     data class SetHaptics(val value: Boolean) : SettingsAction
@@ -130,6 +133,7 @@ internal class SettingsViewModel(
     fun onAction(action: SettingsAction) {
         when (action) {
             is SettingsAction.SetStudioStyle -> store.studioStyle = action.value
+            is SettingsAction.SetExportPreparation -> store.exportPreparation = action.mode
             is SettingsAction.SetDarkroomAnimation -> store.darkroomAnimation = action.value
             is SettingsAction.SetReduceMotion -> store.reduceMotion = action.value
             is SettingsAction.SetHaptics -> store.hapticsEnabled = action.value
@@ -161,6 +165,7 @@ internal class SettingsViewModel(
     private fun read() = SettingsUiState(
         studioStyle = store.studioStyle,
         darkroomAnimation = store.darkroomAnimation,
+        exportPreparation = store.exportPreparation,
         reduceTransparency = store.reduceTransparency,
         reduceMotion = store.reduceMotion,
         hapticsEnabled = store.hapticsEnabled,

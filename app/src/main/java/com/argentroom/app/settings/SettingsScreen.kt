@@ -141,6 +141,11 @@ internal fun SettingsScreen(
         ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     }
     val intentLabels = ColourIntent.defaults.associateWith { stringResource(it.title) }
+    val preparationLabels = mapOf(
+        ExportPreparationMode.ON_EXPORT to stringResource(R.string.prepare_only_on_export),
+        ExportPreparationMode.WHILE_CHARGING to stringResource(R.string.prepare_charging),
+        ExportPreparationMode.WHEN_IDLE to stringResource(R.string.prepare_idle),
+    )
     val themeLabels = ThemeMode.entries.associateWith { stringResource(it.labelRes) }
     val startScreenLabels = StartScreen.entries.associateWith { stringResource(it.labelRes) }
     val formatLabels = ExportFormat.entries.associateWith { stringResource(it.labelRes) }
@@ -597,6 +602,11 @@ internal fun SettingsScreen(
         SettingsGroup(
             stringResource(R.string.cache_group), order = 7,
             rows = fixedRows({
+                ChoiceRow(title = stringResource(R.string.prepare_title), icon = MaterialSymbols.Tune,
+                    selected = state.exportPreparation, options = ExportPreparationMode.entries.toList(),
+                    display = { preparationLabels.getValue(it) },
+                    onSelect = { onAction(SettingsAction.SetExportPreparation(it)) })
+            }, {
                 NavRow(title = stringResource(R.string.cache_title), icon = MaterialSymbols.FolderOpen,
                     trailing = MaterialSymbols.ChevronRight, onClick = { storageOpen = true })
             }),

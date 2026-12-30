@@ -13,4 +13,8 @@
     <string name="cache_partial">已釋放 %1$s，部分檔案正在使用或無法讀取。</string>
     <string name="cache_freed">已釋放 %1$s。</string>
     <string name="cache_clear">清除快取</string>
+    <string name="prepare_title">全尺寸輸出預先運算</string>
+    <string name="prepare_only_on_export">僅在點選輸出時</string>
+    <string name="prepare_charging">僅充電時預先運算</string>
+    <string name="prepare_idle">編輯閒置時預先運算</string>
 </resources>

@@ -13,4 +13,8 @@
     <string name="cache_partial">%1$s 확보했습니다. 일부 파일은 사용 중이거나 접근할 수 없습니다.</string>
     <string name="cache_freed">%1$s 확보했습니다.</string>
     <string name="cache_clear">캐시 지우기</string>
+    <string name="prepare_title">전체 크기 내보내기 사전 처리</string>
+    <string name="prepare_only_on_export">내보낼 때만</string>
+    <string name="prepare_charging">충전 중에만</string>
+    <string name="prepare_idle">편집 작업이 없을 때</string>
 </resources>
