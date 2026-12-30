@@ -28,6 +28,7 @@ mkdir -p "$OUT"
 # its .build log would land in a directory that does not exist. The default is
 # absolute, which is why a plain local run never hit this.
 OUT="$(cd "$OUT" && pwd)"
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tools/parity/small_preview_input.py" > "$OUT/small_preview_aa_input_rgb.f64"
 cd "$CPP"
 SRC=(spektra.cpp gpu/*.cpp kernels/*.cpp io/*.cpp model/*.cpp profiles/*.cpp runtime/*.cpp runtime/stages/*.cpp)
 DEF=(-DSPK_TEST_DIR="\"$CPP/tests\"")
@@ -51,7 +52,7 @@ TESTS=(
   "test_crop_resize|$ASSET|$G/scan_portra_crop|tests/scan_portra_input_rgb.f64"
   "test_downscale|$ASSET|$G/scan_portra_downscale|tests/scan_portra_input_rgb.f64"
   "test_autoexposure|$ASSET|$G/scan_portra_autoexp|tests/scan_portra_input_rgb.f64|$G"
-  "test_small_preview_aa|$ASSET|$G/small_preview_aa|tests/small_preview_aa_input_rgb.f64|$G"
+  "test_small_preview_aa|$ASSET|$G/small_preview_aa|$OUT/small_preview_aa_input_rgb.f64|$G"
   "test_diffusion|$G"
   "test_diffusion_e2e|$ASSET|$G/scan_diffusion|tests/scan_portra_input_rgb.f64|$G"
   "test_fft_convolve"

@@ -15,6 +15,7 @@
 # This golden is STAGE-LOCAL (depends only on skimage, not the negative->print->
 # scan pipeline), so unlike the end-to-end goldens it is independent of the
 # argentroom oracle SHA. Regenerate with: python3 gen_small_preview_golden.py
+import hashlib
 import json
 import pathlib
 import sys
@@ -28,8 +29,6 @@ import spkvec  # noqa: E402  (local module, see spkvec_format.md)
 from gen_goldens import make_test_image  # noqa: E402  (deterministic test image)
 
 MAX_SIZE = 256
-REPO = HERE.parent.parent
-CPP_TESTS = REPO / "engine/spektra-core/src/main/cpp/tests"
 GOLDEN_DIR = HERE / "goldens" / "small_preview_aa"
 
 
@@ -45,11 +44,12 @@ def main() -> None:
     oh, ow = int(out.shape[0]), int(out.shape[1])
 
     GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
-    # Input fixture: raw little-endian float64, row-major (H, W, 3), no header —
-    # the same convention as tests/scan_portra_input_rgb.f64.
-    (CPP_TESTS / "small_preview_aa_input_rgb.f64").write_bytes(
-        np.ascontiguousarray(img, dtype="<f8").tobytes()
-    )
+    # Do not commit the 1.84 MB deterministic input. The lightweight parity
+    # harness reconstructs it, independent of NumPy, under its build directory.
+    from small_preview_input import EXPECTED
+    digest = hashlib.sha256(np.ascontiguousarray(img, dtype="<f8").tobytes()).hexdigest()
+    if digest != EXPECTED:
+        raise ValueError("oracle input does not match the historical certification")
     spkvec.write(GOLDEN_DIR / "preview_rgb.spkvec", out.astype(np.float32))
 
     manifest = {
@@ -57,7 +57,7 @@ def main() -> None:
         "generator": "gen_small_preview_golden.py",
         "stage_local": True,
         "skimage_version": __import__("skimage").__version__,
-        "input": {"file": "tests/small_preview_aa_input_rgb.f64",
+        "input": {"generator": "small_preview_input.py", "sha256": digest,
                   "dtype": "float64", "shape": [h, w, 3], "kind": "make_test_image(384)[:200]"},
         "call": "skimage.transform.rescale(image, %s/max(H,W), channel_axis=2, order=0)" % MAX_SIZE,
         "notes": (
