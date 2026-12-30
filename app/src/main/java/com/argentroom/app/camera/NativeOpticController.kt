@@ -271,18 +271,20 @@ internal class NativeOpticController private constructor(
         override fun onCaptureCompleted(s:CameraCaptureSession,request:Q,result:TotalCaptureResult){
             if(stopping||s!==session)return
             val source=sourceResult(result)
+            val focal=source?.get(R.LENS_FOCAL_LENGTH)?.takeIf{it.isFinite()&&it>0f}
+            val confirmed=source!=null && !nativeFocalContradicts(tuple.route.focalChoices,focal)
             val now=SystemClock.elapsedRealtime()
             // No per-frame logging or state/recomposition. First frame
             // establishes the working session, independently of 3A state.
             if(!configured){
                 configured=true
-                log("preview-frame bound=${source!=null} focal=${source?.get(R.LENS_FOCAL_LENGTH)} format=${tuple.format}")
+                log("preview-frame bound=$confirmed focal=$focal format=${tuple.format}")
                 mutable.update{it.copy(phase=NativeOpticPhase.READY)}
             }
-            if(now-previewUpdated<250L&&mutable.value.previewConfirmed==(source!=null))return
+            if(now-previewUpdated<250L&&mutable.value.previewConfirmed==confirmed)return
             previewUpdated=now
-            mutable.update{it.copy(previewConfirmed=source!=null,
-                actualFocalMm=source?.get(R.LENS_FOCAL_LENGTH)?.takeIf{f->f.isFinite()&&f>0f},
+            mutable.update{it.copy(previewConfirmed=confirmed,
+                actualFocalMm=focal.takeIf{confirmed},
                 af=source?.get(R.CONTROL_AF_STATE),ae=source?.get(R.CONTROL_AE_STATE),
                 awb=source?.get(R.CONTROL_AWB_STATE))}
         }
@@ -411,6 +413,14 @@ internal class NativeOpticController private constructor(
         val raw=tuple.format==NativeOpticFormat.RAW
         try{
             val focal=result.get(R.LENS_FOCAL_LENGTH)?.takeIf{it.isFinite()&&it>0f}
+            if(nativeFocalContradicts(tuple.route.focalChoices,focal)){
+                // A positive contradictory same-frame focal report must not
+                // become the expected focal of an independently calibrated
+                // physical sensor. Missing optional metadata is not treated
+                // as a contradiction; the normal DNG writer still validates.
+                log("trace=${pending.trace} physical-focal-conflict actual=$focal listed=${tuple.route.focalChoices}")
+                image.close();fail(NativeOpticFailure.FRAME,false);return
+            }
             if(raw){
                 pending.stage="ordinary_geometry"
                 val pixelMode=if(Build.VERSION.SDK_INT>=31)result.get(R.SENSOR_PIXEL_MODE)else null
@@ -421,7 +431,7 @@ internal class NativeOpticController private constructor(
                 val pixel=sensor.get(C.SENSOR_INFO_PIXEL_ARRAY_SIZE)
                 val buffer=Rect(0,0,image.width,image.height)
                 val imageCrop=image.cropRect
-                val reason=ordinaryGeometryIssue(pixelMode,binning,crop,imageCrop,buffer,pre,pixel)
+                val reason=ordinaryGeometryIssue(pixelMode,binning,crop,imageCrop,buffer,pre,pixel,allowActiveAreaCrop=true)
                 log("trace=${pending.trace} geometry=${reason?:"ok"} mode=$pixelMode binning=$binning "+
                     "rawCrop=$crop bufferCrop=$imageCrop pre=$pre pixels=$pixel actual=${image.width}x${image.height} "+
                     "iso=${result.get(R.SENSOR_SENSITIVITY)} exposureNs=${result.get(R.SENSOR_EXPOSURE_TIME)}")
@@ -431,7 +441,12 @@ internal class NativeOpticController private constructor(
                     fail(NativeOpticFailure.GEOMETRY,false)
                     return
                 }
-                writeRaw(pending,result,image)
+                // The complete pixel-array buffer may legitimately mark
+                // only its calibrated active area as valid. Keep the full
+                // plane; independently require the DNG to encode that exact
+                // ActiveArea whenever this narrow geometry exception is used.
+                val activeArea=imageCrop.takeUnless{it==buffer}?.let{listOf(it.top,it.left,it.bottom,it.right)}
+                writeRaw(pending,result,image,activeArea)
                 pending.completedFile=true
                 val native=focal?.let{
                     CameraNativeEvidence(CaptureExtent(image.width,image.height),tuple.route.parent,tuple.route.child,
@@ -465,7 +480,7 @@ internal class NativeOpticController private constructor(
         }
     }
 
-    private fun writeRaw(pending:Flight,result:R,image:Image){
+    private fun writeRaw(pending:Flight,result:R,image:Image,expectedActiveArea:List<Int>?){
         pending.stage="raw16_layout"
         check(image.format==ImageFormat.RAW_SENSOR&&image.planes.size==1)
         val plane=image.planes.single()
@@ -503,8 +518,8 @@ internal class NativeOpticController private constructor(
         pending.stage="dng_structure"
         check(verifyMaximumBayerDng(target.part,size,pattern))
         pending.stage="dng_samples"
-        check(NativeDngSamples.verify(target.part,size.width,size.height,imageSamples)) { "DNG sample mismatch" }
-        log("trace=${pending.trace} raw-samples-matched=${imageSamples.size}")
+        check(NativeDngSamples.verify(target.part,size.width,size.height,imageSamples,expectedActiveArea)) { "DNG sample/active area mismatch" }
+        log("trace=${pending.trace} raw-samples-matched=${imageSamples.size} activeAreaChecked=${expectedActiveArea!=null}")
         pending.stage="raw_seal"
         target.sealVerified(size,digest.digest().rawDigestHex())
         pending.stage="raw_publish"

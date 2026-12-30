@@ -181,13 +181,53 @@ internal fun nativeRearExif(sensor:Int,deviceRotation:Int):Int?=
 internal fun nativeDisplayedTuple(owned:NativeOpticTuple?,released:Boolean,requested:NativeOpticTuple?)=
     owned.takeUnless{released}?:requested
 
+/** A public capability candidate, never a guarantee that the HAL will open it.
+ * CameraX cannot safely use a parent's DngCreator for a pinned physical child.
+ * Start the already explicit native workbench on that exact sensor only when
+ * the photographer chose the child, wants RAW and a native tuple is offered.
+ * Auto/standalone CameraX, explicit JPEG and incompatible active controls stay
+ * on their ordinary paths. No fallback to a different sensor is implied. */
+internal fun preferredPinnedNativeRaw(request:CameraHardwareLens?, modules:List<NativeOpticModule>,
+    rawRequested:Boolean, nativeControlsSuitable:Boolean):String? {
+    val sensor=request?.physicalId ?: return null
+    if(request.front || !rawRequested || !nativeControlsSuitable)return null
+    val module=modules.singleOrNull { it.sensor==sensor } ?: return null
+    return sensor.takeIf { nativeOpticAttempts(module,NativeOpticFormat.RAW).isNotEmpty() }
+}
+
+/** Returning the current unpinned, actually bound Auto camera to its own
+ * unity stop is an ordinary zoom action, not an explicit physical lock.
+ * The unity reference may be advertised through an alias of the same sensor.
+ * Never apply this exception to another sensor, parent, or manually pinned
+ * camera. An optional active-physical preview result is not required. */
+internal fun retainAutoUnityStop(anchor:OpticAnchor?,unity:CameraHardwareLens?,
+    bound:FinderSession?,range:ClosedFloatingPointRange<Float>?):Boolean =
+    anchor!=null && unity!=null && bound!=null && range!=null && bound.optic==null &&
+        anchor.ratio==1f && 1f in range && bound.front==unity.front &&
+        bound.logicalId==unity.logicalId && opticalModule(anchor.route)==opticalModule(unity)
+
+/** A same-result sensor ID is strong evidence; optional focal metadata missing
+ * is NOT a reason to block the finder. But a positive contradiction to the
+ * selected sensor's public focal list cannot be used to rewrite its expected
+ * focal length and grant a different camera's DNG calibration. */
+internal fun nativeFocalContradicts(advertised:List<Float>, observed:Float?):Boolean {
+    val choices=advertised.filter{it.isFinite()&&it>0f}
+    val focal=observed?.takeIf{it.isFinite()&&it>0f}?:return false
+    return choices.isNotEmpty() && choices.none { abs(it-focal)<=maxOf(.1f,it*.05f) }
+}
+
 /** Only for DEFAULT, non-CROPPED_RAW tuples from nativeDngNormalSizes.
  * RAW crop uses sensor coordinates. Image.cropRect uses buffer coordinates.
  * Accept a redundant full readout, never a translated or partial readout.
- * A zero sentinel needs independent evidence from both static extents. */
+ * A zero sentinel needs independent evidence from both static extents.
+ * The optional exception accepts the entire calibrated active area in a full
+ * pixel-array RAW buffer (e.g. the crop excludes optical-black margins only).
+ * A caller opting into it MUST independently check the written DNG ActiveArea
+ * and original plane extent, not trim/relabel the buffer or its CFA. */
 internal fun ordinaryGeometryIssue(
     mode:Int?, binning:Boolean?, raw:android.graphics.Rect?, image:android.graphics.Rect,
     full:android.graphics.Rect, pre:android.graphics.Rect?, pixels:Size?,
+    allowActiveAreaCrop:Boolean=false,
 ):String? {
     if(mode!=null && mode!=CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT)return "pixel_mode"
     if(binning==true)return "raw_binning"
@@ -195,8 +235,12 @@ internal fun ordinaryGeometryIssue(
     val pixelMatch=pixels?.width==full.width() && pixels.height==full.height()
     val preMatch=pre!=null && pre.width()==full.width() && pre.height()==full.height()
     if(!pixelMatch && !preMatch)return "sensor_size"
+    // A real active area is nonempty and inside the sensor pixel array.
+    // Refuse malformed static metadata even if one size happened to match.
+    if(pre!=null && (pre.isEmpty || pre.left<0 || pre.top<0 ||
+        (pixels!=null && (pre.right>pixels.width || pre.bottom>pixels.height))))return "sensor_area"
     val redundantZero=pre==full && pixelMatch && raw==android.graphics.Rect()
     if(raw!=null && !redundantZero && raw!=pre && !(pixelMatch && raw==full))return "raw_crop"
-    if(image!=full)return "buffer_crop"
+    if(image!=full && !(allowActiveAreaCrop && pixelMatch && pre!=null && image==pre && full.contains(pre)))return "buffer_crop"
     return null
 }

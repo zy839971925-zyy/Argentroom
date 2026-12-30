@@ -88,8 +88,13 @@ internal fun CameraZoomRing(
     // Hardware range is relative to the bound module; labels are relative to
     // the confirmed main-camera reference. Never send a 4.3× digital command
     // to a telephoto merely because that module itself is 4.3×.
-    val track = remember(low, high,anchors,scale) {
-        SpZoomTrack.from(low,high,anchors.map{it.ratio/scale},usableWithoutZoom=anchors.isNotEmpty())
+    val track = remember(low, high,anchors,scale,pinned) {
+        // Auto alone may scrub toward a real external optical mark not
+        // reachable by CameraControl (e.g. a separate ultra-wide). Only the
+        // gesture extends; actual sensor zoom commands remain bounded below.
+        val gestureLow=if(pinned==null)minOf(low,anchors.minOfOrNull{it.ratio}?:low) else low
+        val gestureHigh=if(pinned==null)maxOf(high,anchors.maxOfOrNull{it.ratio}?:high) else high
+        SpZoomTrack.from(gestureLow,gestureHigh,anchors.map{it.ratio/scale},usableWithoutZoom=anchors.isNotEmpty())
     } ?: return
     if (!ratio.isFinite() || ratio !in low..high) return
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -98,6 +103,7 @@ internal fun CameraZoomRing(
     val label = stringResource(R.string.camera_drive_zoom_roll)
     val current by rememberUpdatedState(ratio)
     val request by rememberUpdatedState(onZoom)
+    val chooseOptic by rememberUpdatedState(onSelectOptic)
     val tactile by rememberUpdatedState(onTick)
     val active by rememberUpdatedState(enabled)
     val dragNotify by rememberUpdatedState(onDraggingChange)
@@ -157,7 +163,7 @@ internal fun CameraZoomRing(
                 .semantics {
                     contentDescription = label
                     stateDescription = if(dragging || awaiting!=null) "$requestLabel ${formatZoom(shownGlobal, dragging=dragging)}" else formatZoom(shownGlobal)
-                    progressBarRangeInfo = ProgressBarRangeInfo(shownGlobal, (low*scale)..(high*scale))
+                    progressBarRangeInfo = ProgressBarRangeInfo(shownGlobal.coerceIn(low*scale,high*scale), (low*scale)..(high*scale))
                     if (enabled) setProgress { next ->
                         if (!next.isFinite() || !active) return@setProgress false
                         val value = (next/scale).coerceIn(low, high)
@@ -168,7 +174,7 @@ internal fun CameraZoomRing(
                 }
                 // Never key pointerInput on animated `rotation`, otherwise rotating
                 // the phone cancels an active zoom drag on every animation frame.
-                .pointerInput(track, enabled, rtl, width) {
+                .pointerInput(track, enabled, rtl, width,low,high) {
                     if (!enabled) return@pointerInput
                     coroutineScope {
                         var gesture: SpZoomTrack.Gesture? = null
@@ -176,11 +182,18 @@ internal fun CameraZoomRing(
                         fun end(commit: Boolean) {
                             frame?.cancel()
                             frame = null
-                            if (commit && active) gesture?.drain()?.let { request(it) }
+                            val target=gesture?.requested
+                            val optical=if(commit&&active&&target!=null)
+                                externalOpticAtRelease(anchors,pinned!=null,low,high,target)else null
+                            if (commit && active && optical==null) gesture?.drain()?.let { request(it.coerceIn(low,high)) }
                             val wasDragging = gesture != null || intent != null
                             gesture = null
                             intent = null
                             if (wasDragging) dragNotify(false)
+                            // Only a clean release selects another proven
+                            // inventory module. No capture or switch while
+                            // the finger is inside the continuous gesture.
+                            if(optical!=null)chooseOptic(optical.route)
                         }
                         try {
                             detectHorizontalDragGestures(
@@ -199,7 +212,7 @@ internal fun CameraZoomRing(
                                 if (frame?.isActive != true) {
                                     frame = launch {
                                         withFrameNanos { }
-                                        if (gesture === turn && active) turn.drain()?.let { request(it) }
+                                        if (gesture === turn && active) turn.drain()?.let { request(it.coerceIn(low,high)) }
                                     }
                                 }
                             }
@@ -275,7 +288,8 @@ internal fun CameraZoomRing(
             }
             if (dragging || open > 0f) {
                 Text(
-                    formatZoom(shownGlobal, dragging = true), style = style, color = amber, maxLines = 1,
+                    if(shown !in low..high) "$requestLabel ${formatZoom(shownGlobal, dragging=true)}"
+                    else formatZoom(shownGlobal, dragging = true), style = style, color = amber, maxLines = 1,
                     modifier = Modifier.graphicsLayer {
                         alpha=open
                         scaleX=.87f+.13f*open
