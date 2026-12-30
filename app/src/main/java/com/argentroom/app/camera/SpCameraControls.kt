@@ -50,6 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -720,6 +721,24 @@ internal val CameraCardCaption = SpDesign.caption.copy(
     platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
 )
 
+/** Remember a *browsed* card, not the mounted emulsion. A removed favorite must
+ * never accidentally resolve to the unrelated stock at its old numeric position. */
+internal data class RollBankOrigin(val group:Int,val first:String,val next:String,val offset:Int) {
+    companion object {
+        val None=RollBankOrigin(0,"","",0)
+        val Saver=androidx.compose.runtime.saveable.listSaver<RollBankOrigin,Any>(
+            save={listOf(it.group,it.first,it.next,it.offset)},
+            restore={RollBankOrigin(it[0] as Int,it[1] as String,it[2] as String,it[3] as Int)})
+        fun capture(group:Int,list:LazyListState):RollBankOrigin {
+            val visible=list.layoutInfo.visibleItemsInfo
+            val start=list.firstVisibleItemIndex
+            val first=visible.find{it.index==start}?.key as? String ?: return None
+            return RollBankOrigin(group,first,visible.find{it.index==start+1}?.key as? String ?: "",
+                list.firstVisibleItemScrollOffset)
+        }
+    }
+}
+
 @Composable
 internal fun FilmStrip(
     films: List<SpStock>, selectedId: String, filmicLc: Boolean = false, enabled: Boolean = true,
@@ -739,16 +758,13 @@ internal fun FilmStrip(
     var onlyStars by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val shownGroup = if (onlyStars) R.string.sp_filter_favorites else group
     var findRoll by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (findRoll && enabled) {
-        CameraRollSearchPanel(films,if(filmicLc)LcPreset.CARD else selectedId,
-            offerLook=onLook!=null && films.any{it.id==LcPreset.BASE && it.isPositive},
-            favorites=starred, onlyStars=onlyStars, onFilter={
-                onlyStars = !onlyStars
-            }, onStar=toggleStar, onDismiss={findRoll=false},onPick=onPick,onLook=onLook)
-        return
-    }
     LaunchedEffect(enabled) { if(!enabled)findRoll=false }
-    val rail = rememberScrollState()
+    val rail=rememberScrollState()
+    val stockList=rememberLazyListState()
+    var origin by androidx.compose.runtime.saveable.rememberSaveable(stateSaver=RollBankOrigin.Saver) {
+        mutableStateOf(RollBankOrigin.None)
+    }
+    var pickedInSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val groups = remember(films, starred, recent, onLook != null) {
         cameraRollBanks(films, starred, recent, onLook != null)
     }
@@ -772,65 +788,81 @@ internal fun FilmStrip(
         }
     }
     val studioTouch = rememberSpHaptics()
-    Column {
-        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-          Row(
-            Modifier.weight(1f).onSizeChanged { viewport = it.width }.horizontalScroll(rail)
-                .padding(horizontal = 8.dp),
-          ) {
-            for (id in tabs) {
-                val active = id == shownGroup
-                val length = animateFloatAsState(
-                    if (active) 1f else 0f,
-                    if (reduce) SpMotion.snap() else SpMotion.easeOut(175),
-                    label = "bankIndex",
-                )
-                val accent = if (enabled) SpStyle.accent else SpStyle.muted
-                Box(
-                    Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
-                        .onSizeChanged { widths[id] = it.width }
-                        .spPressable(enabled = enabled, role = Role.Tab) {
-                            if (!active) {
-                                group = id
-                                onlyStars = false
-                                studioTouch.select()
-                            }
-                        }
-                        .semantics { selected = active }
-                        .drawBehind {
-                            val radius = 10.dp.toPx() * length.value
-                            val y = size.height - 3.dp.toPx()
-                            if (radius > 0f) drawLine(
-                                accent, Offset(center.x - radius, y), Offset(center.x + radius, y),
-                                2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            )
-                        }.padding(horizontal = 11.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(id), style = SpDesign.label,
-                        color = if (active) accent else if (enabled) SpStyle.secondaryText else SpStyle.muted,
-                    )
-                }
-            }
-          }
-          FavoriteRollFilter(onlyStars, enabled) {
-              onlyStars = !onlyStars
-              studioTouch.select()
-          }
-          SpChromeButton(stringResource(R.string.camera_roll_search_title), SpGlyph.SEARCH,
-              enabled = enabled, tint = if (enabled) SpStyle.secondaryText else SpStyle.muted) {
-              studioTouch.select(); findRoll = true
-          }
+    val searching=findRoll && enabled
+    com.argentroom.app.silverphase.SpSingleLivePane(searching,if(searching)1 else 0,reduce,
+        distance=10.dp,contentModifier=Modifier.fillMaxWidth()) { showingSearch ->
+        if (showingSearch) {
+            CameraRollSearchPanel(films,if(filmicLc)LcPreset.CARD else selectedId,
+                offerLook=onLook!=null && films.any{it.id==LcPreset.BASE && it.isPositive},
+                favorites=starred,onlyStars=onlyStars,onFilter={onlyStars=!onlyStars},onStar=toggleStar,
+                onDismiss={findRoll=false},onPick={pickedInSearch=it.id;onPick(it)},
+                onLook=onLook?.let { pick -> {pickedInSearch=LcPreset.CARD;pick()} })
+            return@SpSingleLivePane
         }
-        val bank = groups[shownGroup] ?: CameraRollBank(if(onlyStars) emptyList() else films)
-        if(onlyStars && bank.films.isEmpty() && bank.look<0) Text(
-            stringResource(R.string.studio_no_favorites),style=SpDesign.help,color=SpStyle.secondaryText,
-            modifier=Modifier.padding(horizontal=16.dp,vertical=12.dp),
-        ) else FilmBank(
-            bank.films, if (filmicLc) LcPreset.CARD else selectedId,
-            enabled, bank.look, onLook, onPick, starred, toggleStar, shownGroup,
-        )
+        Column {
+            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                Modifier.weight(1f).onSizeChanged { viewport = it.width }.horizontalScroll(rail)
+                    .padding(horizontal = 8.dp),
+              ) {
+                for (id in tabs) {
+                    val active = id == shownGroup
+                    val length = animateFloatAsState(
+                        if (active) 1f else 0f,
+                        if (reduce) SpMotion.snap() else SpMotion.easeOut(175),
+                        label = "bankIndex",
+                    )
+                    val accent = if (enabled) SpStyle.accent else SpStyle.muted
+                    Box(
+                        Modifier.widthIn(min = SpDesign.hitSize).heightIn(min = SpDesign.hitSize)
+                            .onSizeChanged { widths[id] = it.width }
+                            .spPressable(enabled = enabled, role = Role.Tab) {
+                                if (!active) {
+                                    group = id
+                                    origin=RollBankOrigin.None; pickedInSearch=null
+                                    onlyStars = false
+                                    studioTouch.select()
+                                }
+                            }
+                            .semantics { selected = active }
+                            .drawBehind {
+                                val radius = 10.dp.toPx() * length.value
+                                val y = size.height - 3.dp.toPx()
+                                if (radius > 0f) drawLine(
+                                    accent, Offset(center.x - radius, y), Offset(center.x + radius, y),
+                                    2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                )
+                            }.padding(horizontal = 11.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(id), style = SpDesign.label,
+                            color = if (active) accent else if (enabled) SpStyle.secondaryText else SpStyle.muted,
+                        )
+                    }
+                }
+              }
+              FavoriteRollFilter(onlyStars, enabled) {
+                  origin=RollBankOrigin.None; pickedInSearch=null
+                  onlyStars = !onlyStars
+                  studioTouch.select()
+              }
+              SpChromeButton(stringResource(R.string.camera_roll_search_title), SpGlyph.SEARCH,
+                  enabled = enabled, tint = if (enabled) SpStyle.secondaryText else SpStyle.muted) {
+                  origin=RollBankOrigin.capture(shownGroup,stockList); pickedInSearch=null
+                  studioTouch.select(); findRoll = true
+              }
+            }
+            val bank = groups[shownGroup] ?: CameraRollBank(if(onlyStars) emptyList() else films)
+            if(onlyStars && bank.films.isEmpty() && bank.look<0) Text(
+                stringResource(R.string.studio_no_favorites),style=SpDesign.help,color=SpStyle.secondaryText,
+                modifier=Modifier.padding(horizontal=16.dp,vertical=12.dp),
+            ) else FilmBank(
+                bank.films, if (filmicLc) LcPreset.CARD else selectedId,
+                enabled, bank.look, onLook, onPick, starred, toggleStar, shownGroup,
+                state=stockList,origin=origin.takeIf{it.group==shownGroup},revealId=pickedInSearch,
+            )
+        }
     }
 }
 
@@ -848,8 +880,8 @@ internal fun FilmBank(
     films: List<SpStock>, selectedId: String, enabled: Boolean, lcIndex: Int,
     onLook: (() -> Unit)?, onPick: (SpStock) -> Unit,
     favorites:List<String> = emptyList(), onStar:((String)->Unit)?=null, bankKey:Any?=null,
+    state:LazyListState=rememberLazyListState(),origin:RollBankOrigin?=null,revealId:String?=null,
 ) {
-    val state = rememberLazyListState()
     // Make the stock identity legible (Velvia 100 vs 100F etc.). Let the
     // title wrap and give larger type more width instead of truncating the model.
     val cardWidth=104.dp * LocalDensity.current.fontScale.coerceIn(1f,1.64f)
@@ -863,8 +895,17 @@ internal fun FilmBank(
         }
     }
     LaunchedEffect(bankKey, rows.isEmpty()) {
-        val index = rows.indexOfFirst { (it?.id ?: LcPreset.CARD) == selectedId }
-        state.scrollToItem((index - 1).coerceAtLeast(0))
+        if(rows.isEmpty()) return@LaunchedEffect
+        fun index(id:String?)=if(id.isNullOrEmpty()) -1 else rows.indexOfFirst { (it?.id ?: LcPreset.CARD)==id }
+        val picked=index(revealId)
+        val first=index(origin?.first)
+        val neighbor=index(origin?.next)
+        when {
+            picked>=0 -> state.scrollToItem((picked-1).coerceAtLeast(0))
+            first>=0 -> state.scrollToItem(first,origin?.offset ?: 0)
+            neighbor>=0 -> state.scrollToItem(neighbor)
+            else -> state.scrollToItem((index(selectedId)-1).coerceAtLeast(0))
+        }
     }
     LazyRow(
         state = state,

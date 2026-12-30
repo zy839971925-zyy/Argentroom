@@ -52,6 +52,7 @@ internal fun <T> SpSingleLivePane(
     modifier:Modifier=Modifier,
     distance:Dp=14.dp,
     additionalOpacity:()->Float={1f},
+    contentModifier:Modifier=Modifier.fillMaxSize(),
     content:@Composable BoxScope.(T)->Unit,
 ){
     val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
@@ -70,7 +71,7 @@ internal fun <T> SpSingleLivePane(
     }
     Box(modifier.clipToBounds()){
         key(target){
-            Box(Modifier.fillMaxSize().graphicsLayer{
+            Box(contentModifier.graphicsLayer{
                 val frame=spPaneFrame(arrival.progress.value,arrival.direction,distance.toPx(),still)
                 alpha=frame.alpha*additionalOpacity().coerceIn(0f,1f)
                 translationX=frame.translation

@@ -73,6 +73,9 @@ internal fun CameraRollSearchPanel(stocks: List<SpStock>, selectedId: String, of
     val showLook = words.isNotEmpty() && offerLook && onLook != null && (!onlyStars || com.argentroom.app.look.LcPreset.CARD in favorites) && matchesCameraLook(words)
     val resultCount=matches.size+if(showLook)1 else 0
     val focusManager=LocalFocusManager.current
+    // First Back from the IME is handled by Android; once the keyboard is gone,
+    // close just this inline finder instead of dismissing the camera.
+    androidx.activity.compose.BackHandler { focusManager.clearFocus();onDismiss() }
     Column(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             OutlinedTextField(query,{query=it.take(120)},singleLine=true,
