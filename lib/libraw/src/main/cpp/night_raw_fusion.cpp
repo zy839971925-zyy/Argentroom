@@ -37,6 +37,7 @@ static uint16_t roundCode(float code) {
 struct Frame {
     int fd,w,h,dy=0,dx=0;
     const FusionRequest* p;
+    std::array<float,4> black;
     float scale;
     I codes(int a,int b) const {
         req(a>=0&&b<=h&&a<b,"row range");
@@ -49,7 +50,7 @@ struct Frame {
         auto native=codes(a,b); F out(native.size());
         for(int y=0;y<b-a;y++)for(int x=0;x<w;x++)for(int c=0;c<4;c++){
             size_t j=(size_t(y*2+c/2)*w*2)+x*2+c%2;
-            out[(size_t(y)*w+x)*4+c]=(float(native[j])-p->black[c])/scale;
+            out[(size_t(y)*w+x)*4+c]=(float(native[j])-black[c])/scale;
         }return out;
     }
     F gray(const std::array<int,2>& g) const {
@@ -59,7 +60,7 @@ struct Frame {
         }return out;
     }
     float noise(float x,int c) const {int colour=p->mosaic.cfa[c];return std::max(x,0.f)*p->slope[colour]+p->offset[colour];}
-    float saturation(int c) const {return (p->white-p->black[c])/scale*.995f;}
+    float saturation(int c) const {return (p->white-black[c])/scale*.995f;}
 };
 static F half4(const F& src,int w,int h) {
   int ow=w/4,oh=h/4;F out(size_t(ow)*oh);
@@ -169,6 +170,16 @@ FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const Fusio
         std::isfinite(p.offset[c])&&p.offset[c]>0.f&&p.offset[c]<=1.f,"noise profile");
     const float scale=p.white-*std::max_element(p.black.begin(),p.black.end());
     req(scale>=1.f,"common Stage 1 ADC denominator");
+    req(p.frameBlack.empty()||p.frameBlack.size()==inputs.size(),"per-frame black count");
+    if(!p.frameBlack.empty()){
+        req(p.frameBlack[p.reference]==p.black,"per-frame reference black mismatch");
+        for(const auto& b:p.frameBlack){
+            for(int c=0;c<4;c++)
+                req(std::isfinite(b[c])&&b[c]>=0.f&&b[c]<p.white&&
+                    std::abs(b[c]-p.black[c])<=1.f,"unsupported per-frame black");
+            req(p.white-*std::max_element(b.begin(),b.end())>=1.f,"per-frame ADC denominator");
+        }
+    }
     // Largest live alignment buffer pair or bounded band vectors, plus
     // conservative overhead. FD scratch ownership remains with the caller.
     const uint64_t reserve=std::max(uint64_t(m.width)*m.height*2,
@@ -184,10 +195,13 @@ FusionResult fuseMosaics(const std::vector<int>& inputs,int outputFd,const Fusio
     };
     req(validScratch(outputFd,outStat)&&outStat.st_size==0,"exclusive output scratch");
     std::vector<Frame> frames; std::vector<struct stat> identities{outStat};
-    for(int fd:inputs){
+    for(size_t i=0;i<inputs.size();i++){
+        const int fd=inputs[i];
         struct stat in{}; req(validScratch(fd,in)&&in.st_size==size,"exact mosaic scratch");
         for(const auto& seen:identities)req(seen.st_dev!=in.st_dev||seen.st_ino!=in.st_ino,"aliased mosaic scratch");
-        identities.push_back(in);frames.push_back({fd,w,h,0,0,&p,scale});
+        const auto& black=p.frameBlack.empty()?p.black:p.frameBlack[i];
+        const float frameScale=p.white-*std::max_element(black.begin(),black.end());
+        identities.push_back(in);frames.push_back({fd,w,h,0,0,&p,black,frameScale});
     }
     auto& ref=frames[p.reference]; std::array<int,2> greens{}; int n=0;
     for(int c=0;c<4;c++)if(m.cfa[c]==1)greens[n++]=c;

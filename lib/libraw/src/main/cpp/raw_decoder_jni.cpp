@@ -842,17 +842,23 @@ JNI(jlongArray, nativeFuseNightMosaics)(JNIEnv* env,jobject,jintArray inputs,jin
         if(token!=0&&!cancellation)return nullptr;
         if(isCancelled(cancellation)){throwCancelled(env);return nullptr;}
         const jsize count=inputs?env->GetArrayLength(inputs):0;
+        const jsize levelCount=levels?env->GetArrayLength(levels):0;
         if(count<3||count>5||!cfa||env->GetArrayLength(cfa)!=4||
-           !levels||env->GetArrayLength(levels)!=5||!noise||env->GetArrayLength(noise)!=6||
+           (levelCount!=5&&levelCount!=5+4*count)||!noise||env->GetArrayLength(noise)!=6||
            reference<0||reference>=count||budget<=0){
             throwRawDecodeException(env,"invalid night fusion contract",argentroom::SFRAW_ERR_INPUT,0);return nullptr;
         }
-        jint fds[5],pattern[4];jfloat l[5],n[6];
+        jint fds[5],pattern[4];jfloat l[25],n[6];
         env->GetIntArrayRegion(inputs,0,count,fds);env->GetIntArrayRegion(cfa,0,4,pattern);
-        env->GetFloatArrayRegion(levels,0,5,l);env->GetFloatArrayRegion(noise,0,6,n);
+        env->GetFloatArrayRegion(levels,0,levelCount,l);env->GetFloatArrayRegion(noise,0,6,n);
         if(env->ExceptionCheck())return nullptr;
         argentroom::night::FusionRequest request;request.mosaic.width=width;request.mosaic.height=height;
         for(size_t i=0;i<4;i++){request.mosaic.cfa[i]=pattern[i];request.black[i]=l[i];}
+        if(levelCount!=5){
+            request.frameBlack.resize(size_t(count));
+            for(jsize i=0;i<count;++i)
+                for(size_t c=0;c<4;++c)request.frameBlack[size_t(i)][c]=l[5+4*size_t(i)+c];
+        }
         for(size_t i=0;i<3;i++){request.slope[i]=n[2*i];request.offset[i]=n[2*i+1];}
         request.white=l[4];request.reference=size_t(reference);request.bandCells=band;
         request.admittedBytes=static_cast<uint64_t>(budget);request.cancelFlag=cancellation.get();

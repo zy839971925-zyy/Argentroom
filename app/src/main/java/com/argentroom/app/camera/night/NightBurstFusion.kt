@@ -94,7 +94,9 @@ internal object NightBurstFusion {
                 }
                 scratch(journal.directory).use{merged->
                     val facts=RawDecoder.fuseNightMosaics(inputs,merged,c.width,c.height,c.cfa.toIntArray(),
-                        (c.black+c.white).toFloatArray(),c.noise.toFloatArray(),reference,reserve,cancellation)
+                        // Reference phase levels + unchanged white + every actual
+                        // source's phase offsets in frozen capture order.
+                        (c.black+c.white+metadata.flatMap{it.black}).toFloatArray(),c.noise.toFloatArray(),reference,reserve,cancellation)
                     check(facts.size==2+2*inputs.size&&facts.drop(2).all{it in -32..32})
                     val receipt=NightDngContract.NativeReceipt(sources.map{it.sha256},reference,c.width,c.height,
                         facts[0],facts[1],facts.drop(2).chunked(2).map{it[0].toInt() to it[1].toInt()},

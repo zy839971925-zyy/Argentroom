@@ -10,9 +10,10 @@ private fun seal(f:File)=NightDngContract.Sealed(f,digest(f))
 private fun reject(label:String,body:()->Unit){check(runCatching(body).isFailure){label};println("expected refusal: $label")}
 fun main(args:Array<String>){
  val root=File(args[0]);val out=File(args[1]);check(out.mkdirs())
- for(scene in listOf("0006_20160727_200154_366","0043_20160825_193900_964")){
+ val dynamic=if(args.getOrNull(2)=="dynamic")listOf("0030_20151214_101221_477") else emptyList()
+ for(scene in listOf("0006_20160727_200154_366","0043_20160825_193900_964")+dynamic){
     val sources=File(root,scene).listFiles()!!.filter{it.name.matches(Regex("payload_N[0-9]+[.]dng"))}.sortedBy{it.name}.map(::seal)
-    val ref=sources.size/2;val c=NightDngContract.validate(sources,ref)[ref]
+    val ref=if(scene in dynamic)0 else sources.size/2;val c=NightDngContract.validate(sources,ref)[ref]
     val raw=File(root,"native/$scene-64.raw");val sha=digest(raw)
     val log=File(root,"native/$scene-64.log").readLines()
     val support=Regex("supported ([0-9]+)/([0-9]+)").find(log.first{it.contains("supported")})!!.groupValues

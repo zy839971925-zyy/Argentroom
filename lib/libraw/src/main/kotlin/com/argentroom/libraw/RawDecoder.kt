@@ -427,7 +427,10 @@ object RawDecoder {
         cancellation.throwIfCancellationRequested()
     }
 
-    /** All inputs must be verified native codes from a single frozen burst; no RGB/preview. */
+    /** All inputs must be verified native codes from a single frozen burst; no RGB/preview.
+     * levels: reference four black offsets + white, optionally followed by
+     * one four-phase actual black array for every input in capture order.
+     */
     fun fuseNightMosaics(
         inputs: List<ParcelFileDescriptor>, output: ParcelFileDescriptor,
         width: Int, height: Int, cfa: IntArray, levels: FloatArray,

@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Isolated engineering proof only: no secrets, app signing, release, or writes.
+name: Night RAW per-frame black calibration proof
+on:
+  push:
+    branches: ['research/night-per-frame-black']
+permissions:
+  contents: read
+concurrency:
+  group: night-per-frame-black-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  native-contract:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/night-per-frame-black'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            sanitizers: '-fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer'
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            sanitizers: ''
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Independent per-phase calibration, known-code boundaries, existing motion/noise tests
+        env:
+          ASAN_OPTIONS: abort_on_error=1:detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          SANITIZERS: ${{ matrix.sanitizers }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          d=lib/libraw/src/main/cpp
+          { uname -a; g++ --version; } | tee evidence/host.txt
+          for driver in frame-black-proof fusion-proof shadow-proof; do
+            g++ -O2 -std=c++17 -pthread -ffp-contract=off -fno-fast-math $SANITIZERS -I"$d" "tools/research/night-burst-native/$driver.cpp" "$d/night_raw_fusion.cpp" -o "$RUNNER_TEMP/$driver"
+            "$RUNNER_TEMP/$driver" 2>&1 | tee "evidence/$driver.log"
+          done
+      - name: Actual JNI bridge and native fusion invocation on JDK21
+        run: |
+          set -euo pipefail
+          d=lib/libraw/src/main/cpp
+          # Isolate actual nativeFuseNightMosaics; no-LibRaw test compile only
+          # affects unrelated decoder entry points. Android production library
+          # below is built with the real pinned LibRaw dependency.
+          g++ -O2 -std=c++17 -pthread -fPIC -shared -Wl,--no-undefined -ffp-contract=off -fno-fast-math \
+            -DSFRAW_FORCE_NO_LIBRAW=1 -I"$d" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+            "$d/raw_decoder_jni.cpp" "$d/raw_decoder.cpp" "$d/night_raw_fusion.cpp" \
+            "$d/raw_preview.cpp" "$d/native_allocation_registry.cpp" "$d/raw_result_publication.cpp" \
+            -o "$RUNNER_TEMP/libnight-jni-proof.so"
+          javac -d "$RUNNER_TEMP" tools/research/night-burst-native/jni/RawDecoder.java
+          java --add-opens java.base/java.io=ALL-UNNAMED -cp "$RUNNER_TEMP" com.argentroom.libraw.RawDecoder "$RUNNER_TEMP/libnight-jni-proof.so" | tee evidence/actual-jni.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: night-black-native-${{ matrix.arch }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn
+  android-link-and-contract:
+    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/night-per-frame-black'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Actual ARM64 LibRaw/JNI build and app metadata contract tests once
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14' gradle/wrapper/gradle-wrapper.properties
+          ./gradlew --no-daemon -Pspk.abis=arm64-v8a :lib:libraw:assembleDebug :app:testDebugUnitTest --tests '*NightDynamicBlackContractTest' --stacktrace |& tee evidence/android-native-and-contract.log
+          aar=$(find lib/libraw/build/outputs/aar -name '*debug.aar' -print -quit)
+          test -n "$aar"
+          test "$(unzip -Z1 "$aar" | grep -E '^jni/[^/]+/libsfraw.so$')" = 'jni/arm64-v8a/libsfraw.so'
+          unzip -p "$aar" jni/arm64-v8a/libsfraw.so > "$RUNNER_TEMP/libsfraw.so"
+          readelf -h "$RUNNER_TEMP/libsfraw.so" | tee evidence/android-elf.txt
+          grep -q AArch64 evidence/android-elf.txt
+          sha256sum "$RUNNER_TEMP/libsfraw.so" | tee evidence/android-native-sha.txt
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          p=glob.glob('app/build/test-results/testDebugUnitTest/TEST-*NightDynamicBlackContractTest.xml')
+          assert len(p)==1,p
+          n=ET.parse(p[0]).getroot()
+          assert int(n.attrib['tests'])==3 and all(int(n.attrib.get(k,0))==0 for k in ('failures','errors','skipped')),n.attrib
+          print(n.attrib)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: night-black-android-${{ github.sha }}
+          path: |
+            evidence/
+            app/build/test-results/testDebugUnitTest/TEST-*NightDynamicBlackContractTest.xml
+          retention-days: 7
+          if-no-files-found: warn

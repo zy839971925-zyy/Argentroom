@@ -34,6 +34,10 @@ int main(int argc,char**argv){
    fds.push_back(out->fd());owner.emplace_back(std::move(out));
    std::cout<<"unpack exact "<<i<<"\n";
  }
+ if(std::string(argv[4])=="frame-black"){
+   p.frameBlack.resize(count);
+   for(auto& black:p.frameBlack)for(auto& v:black)if(!(config>>v)){std::cerr<<"missing actual per-frame black\n";return 7;}
+ }
  File output;auto r=night::fuseMosaics(fds,output.fd(),p);
  auto len=lseek(output.fd(),0,SEEK_END);
  std::cout<<r.ok<<" "<<r.error<<" supported "<<r.supportedCells<<"/"<<r.totalCells<<" size "<<len<<"\n";

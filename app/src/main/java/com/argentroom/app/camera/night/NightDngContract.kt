@@ -46,6 +46,12 @@ internal object NightDngContract {
         50933,50937,50938,50939,50940,50966,50967,50968,50969,50970,50971,50972,50973,50974,50975)
     private const val MAX_SOURCE=512L*1024*1024
     private const val MAX_METADATA=1_048_576
+    // Permit only an at-most-one-code dynamic black offset, which is routinely
+    // reported across consecutive real DNGs without a change in exposure,
+    // physical sensor or color calibration. The actual offsets, not a
+    // rounded shared black, go to native fusion. Larger differences remain
+    // conservatively unsupported until independently characterized.
+    private const val MAX_DYNAMIC_BLACK_DELTA_DN=1.0
     private val units=mapOf(1 to 1,2 to 1,3 to 2,4 to 4,5 to 8,6 to 1,7 to 1,8 to 2,9 to 4,10 to 8,11 to 4,12 to 8,13 to 4)
     private fun need(ok:Boolean,reason:String){require(ok){reason}}
     private fun sha(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt() and 255)}
@@ -194,13 +200,20 @@ internal object NightDngContract {
     }
     fun inspect(s:Sealed,cancel:()->Boolean={false}):Calibration=read(s,cancel).calibration
     fun validate(sources:List<Sealed>,reference:Int,cancel:()->Boolean={false}):List<Calibration>{
-        return validatedHeaders(sources,reference,cancel).map{it.calibration}
+        return validatedHeaders(sources,reference,cancel,allowDynamicBlack=true).map{it.calibration}
     }
-    private fun validatedHeaders(sources:List<Sealed>,reference:Int,cancel:()->Boolean):List<Header>{
+    private fun validatedHeaders(sources:List<Sealed>,reference:Int,cancel:()->Boolean,allowDynamicBlack:Boolean=false):List<Header>{
         need(sources.size in 3..5&&reference in sources.indices&&sources.map{it.sha256}.distinct().size==sources.size,"burst source identity")
         val h=sources.map{read(it,cancel)};val r=h[reference]
         for(v in h){
-            need(v.order==r.order&&v.tags.keys==r.tags.keys&&v.tags.all{(id,tag)->tag.same(r.tags[id])},"burst calibration changed")
+            need(v.order==r.order&&v.tags.keys==r.tags.keys&&v.tags.all{(id,tag)->
+                val referenceTag=requireNotNull(r.tags[id])
+                tag.same(referenceTag)||(allowDynamicBlack&&id==50714&&
+                    tag.type==referenceTag.type&&tag.count==referenceTag.count&&
+                    tag.numbers(v.order).zip(referenceTag.numbers(r.order)).all{(a,b)->
+                        kotlin.math.abs(a-b)<=MAX_DYNAMIC_BLACK_DELTA_DN
+                    })
+            },"burst calibration changed")
             for(id in listOf(33434,33437,34855,37386)){
                 val a=v.exif[id];val b=r.exif[id]
                 need((a==null&&b==null)||(a!=null&&a.same(b)),"burst exposure/optics changed")
@@ -307,7 +320,7 @@ internal object NightDngContract {
     fun writeNative(sources:List<Sealed>,receipt:NativeReceipt,merged:InputStream,destination:File,
         cancel:()->Boolean={false},syncDirectory:(File)->Unit=cameraOriginalIo()::syncDirectory
         ):Derived=NightPrivateCommit.inGroup(requireNotNull(destination.parentFile)){
-        val headers=validatedHeaders(sources,receipt.reference,cancel)
+        val headers=validatedHeaders(sources,receipt.reference,cancel,allowDynamicBlack=true)
         val h=headers[receipt.reference];val c=h.calibration
         need(receipt.originals==sources.map{it.sha256}&&receipt.width==c.width&&receipt.height==c.height&&
             receipt.totalCells==c.width.toLong()*c.height/4&&receipt.supportedCells in (receipt.totalCells/10)..receipt.totalCells&&
