@@ -167,10 +167,7 @@ internal object NormalRawCamera {
         if ((r.get(R.SENSOR_EXPOSURE_TIME) ?: 0L) <= 0 || (r.get(R.SENSOR_SENSITIVITY) ?: 0) <= 0 ||
             r.get(R.SENSOR_NEUTRAL_COLOR_POINT)?.let { point ->
                 point.size == 3 && point.all { it.toFloat().isFinite() && it.toFloat() > 0f }
-            } != true || r.get(R.LENS_STATE) == M.LENS_STATE_MOVING ||
-            r.get(R.CONTROL_AF_STATE) == M.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED ||
-            r.get(R.CONTROL_AE_STATE) == M.CONTROL_AE_STATE_SEARCHING ||
-            r.get(R.CONTROL_AWB_STATE) == M.CONTROL_AWB_STATE_SEARCHING ||
+            } != true ||
             (Build.VERSION.SDK_INT >= 31 && (r.get(R.SCALER_ROTATE_AND_CROP) ?: 0) != M.SCALER_ROTATE_AND_CROP_NONE))
             throw NormalRawRejected("raw_3a")
         val rawRegion=if(Build.VERSION.SDK_INT>=34)r.get(R.SCALER_RAW_CROP_REGION)else null

@@ -12,7 +12,8 @@ internal sealed interface NativeRawMode {
         val exif: Int,
         val confirmedZoom: Float,
         val digitalCrop: Float,
-        val previewTimestamp: Long,
+        /** Null for a trial relying on the new session and its still result. */
+        val previewTimestamp: Long?,
     ) : NativeRawMode
 }
 

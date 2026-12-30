@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="camera_night_raw_title">Night RAW · 3 frames (experimental)</string>
-  <string name="camera_night_raw_note">Aligned shadows receive extra noise reduction. Moving areas keep the reference frame. Ordinary verified rear RAW only, flash off and camera EV 0. Hold steady while exposure, focus and white balance are locked. Unsupported calibration or motion leaves the original frames; there is no automatic JPEG or single-frame replacement.</string>
-  <string name="camera_night_raw_unavailable">This lens, framing, exposure setting or current resources cannot verify a night RAW burst. No exposure was started.</string>
+  <string name="camera_night_raw_note">With flash off and sensor EV at zero, try three RAW exposures. Hold steady. If locks are missing or frames differ, keep valid originals without automatic fusion.</string>
+  <string name="camera_night_raw_unavailable">Could not start the burst. Use a RAW rear camera with flash off and sensor EV at zero. Wait for pending work to finish.</string>
   <string name="camera_night_raw_busy">Capturing three verified RAW frames…</string>
   <string name="camera_night_raw_fusing">Aligning and fusing actual RAW sensor samples…</string>
   <string name="camera_night_raw_retained">Night RAW did not produce a verified fusion. Any captured originals, and any verified derivative, remain in Night RAW archive.</string>
@@ -26,4 +26,5 @@
   <string name="camera_night_compare_overview">Overview</string>
   <string name="camera_night_compare_detail">Centre detail</string>
   <string name="camera_night_compare_failed">The exact RAW comparison could not be loaded. Your originals remain saved.</string>
+  <string name="camera_night_no_frame">No usable night RAW was received. See the camera diagnostics for details.</string>
 </resources>

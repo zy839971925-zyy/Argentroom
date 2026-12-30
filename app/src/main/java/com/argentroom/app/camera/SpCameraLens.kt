@@ -280,20 +280,21 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     fun previewPinch(value:Float) {
         if(pinchFrames.offer(value)) finder.postOnAnimation(presentPinch)
     }
-    fun cancelPinchFrame(){finder.removeCallbacks(presentPinch);pinchFrames.cancel()}
-    private fun finishPinchFrame(){
+    fun cancelPinchFrame() {
         finder.removeCallbacks(presentPinch)
-        pinchFrames.drain()?.let(::zoom)
+        pinchFrames.cancel()
+        finder.removeCallbacks(followFrame)
+        framePending = false
+        followTarget = null
     }
     fun setZoomDragging(active: Boolean) {
         if(active && !zoomingGesture)lastStepMs=android.os.SystemClock.uptimeMillis()-12
         if(!active){
             finder.removeCallbacks(followFrame)
             framePending=false
-            val last=followTarget
-            followTarget=null
+            val last=pinchFrames.drain() ?: followTarget
+            cancelPinchFrame()
             last?.let(::zoom)
-            finishPinchFrame()
         }
         zoomTracker.setDragging(active)
         zoomingGesture = active

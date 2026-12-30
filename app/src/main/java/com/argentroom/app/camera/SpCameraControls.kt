@@ -506,7 +506,7 @@ internal fun Shutter(
                 .shutterFace(busy || countdown > 0),
         )
         if (busy && !reduceMotion) {
-            CircularProgressIndicator(modifier = Modifier.size(26.dp), color = SpStyle.ink, strokeWidth = 2.dp)
+            ApertureIndex(Modifier.size(26.dp), SpStyle.ink, reduceMotion)
         }
     }
 }

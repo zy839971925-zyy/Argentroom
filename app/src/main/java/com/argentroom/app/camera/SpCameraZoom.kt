@@ -80,6 +80,7 @@ internal fun CameraZoomRing(
     pinned:CameraHardwareLens? = null,
     reportedModule:CameraHardwareLens? = null,
     onSelectOptic:(CameraHardwareLens)->Unit = {},
+    onDragCancel: () -> Unit = {},
     onDraggingChange: (Boolean) -> Unit = {},
     onZoom: (Float) -> Unit,
 ) {
@@ -106,6 +107,7 @@ internal fun CameraZoomRing(
     val chooseOptic by rememberUpdatedState(onSelectOptic)
     val tactile by rememberUpdatedState(onTick)
     val active by rememberUpdatedState(enabled)
+    val cancel by rememberUpdatedState(onDragCancel)
     val dragNotify by rememberUpdatedState(onDraggingChange)
     var intent by remember(track) { mutableStateOf<Float?>(null) }
     val dragging = intent != null
@@ -189,10 +191,9 @@ internal fun CameraZoomRing(
                             val wasDragging = gesture != null || intent != null
                             gesture = null
                             intent = null
+                            if (wasDragging && !commit) cancel()
                             if (wasDragging) dragNotify(false)
-                            // Only a clean release selects another proven
-                            // inventory module. No capture or switch while
-                            // the finger is inside the continuous gesture.
+                            // Legacy local ranges only resolve external stops on release.
                             if(optical!=null)chooseOptic(optical.route)
                         }
                         try {

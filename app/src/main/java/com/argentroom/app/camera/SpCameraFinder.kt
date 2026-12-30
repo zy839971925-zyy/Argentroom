@@ -47,6 +47,7 @@ internal fun BoxScope.CameraFinder(
     onBounds: (Rect) -> Unit, onRetry: () -> Unit,
     countdown: Int, onCancel: () -> Unit, curtain: Long?,
     square: Boolean = false, spotMeter: Boolean = false, instruments: @Composable BoxScope.() -> Unit = {},
+    gestureOwner:Any? = null, onPinchEnd: (Boolean) -> Unit = {}, switching:Boolean = false,
     onInteraction:()->Unit={}, approximateLook:Boolean=false, assumedLook:Boolean=false, preview: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -57,7 +58,8 @@ internal fun BoxScope.CameraFinder(
     // focus timer expires or CameraX acknowledges a compensation request.
     var sensorDrag by remember(lens) { mutableStateOf<Float?>(null) }
     val film = remember(lens) { FilmDrag() }
-    val pinch = remember(lens) { LensPinch() }
+    var pinching by remember(gestureOwner ?: lens) { mutableStateOf(false) }
+    val pinch = remember(gestureOwner ?: lens) { LensPinch() }
     fun setEv(value: Float) {
         val new = value.coerceIn(SpCameraDevelop.EV_MIN, SpCameraDevelop.EV_MAX)
         if (new == ev && !dragging) return
@@ -113,7 +115,7 @@ internal fun BoxScope.CameraFinder(
                 }
             }
             .finderGestures(
-                session = lens,
+                session = gestureOwner ?: lens,
                 enabled = inputEnabled,
                 onTap = {
                     onInteraction()
@@ -153,16 +155,24 @@ internal fun BoxScope.CameraFinder(
                     if (!dragging) { dragging = true; onDragging(true) }
                     film.notch(ev, -dy / with(density) { 90.dp.toPx() })?.let { setEv(it) }
                 },
-                onGestureCancel = { lens?.cancelPinchFrame() },
+                onGestureCancel = {
+                    if (pinching) {
+                        pinching = false
+                        lens?.cancelPinchFrame()
+                        onPinchEnd(true)
+                    }
+                },
                 onDragEnd = {
                     if (dragging) { dragging = false; onDragging(false) }
                     sensorDrag = null
                     lens?.updateMeterDrag(false)
                     film.release()
+                    if (pinching) { pinching = false; onPinchEnd(false) }
                     pinch.release()
                     lens?.setZoomDragging(false)
                 },
                 onZoom = {
+                    pinching = true
                     lens?.setZoomDragging(true)
                     onZoom(it, pinch)
                 },
@@ -193,6 +203,7 @@ internal fun BoxScope.CameraFinder(
                 action = stringResource(R.string.spcam_retry),
                 onAction = onRetry,
             )
+            switching -> FinderLensChange(reduce)
             !streaming -> Text(
                 stringResource(R.string.spcam_opening),
                 style = SpDesign.label, color = SpStyle.secondaryText,

@@ -27,14 +27,24 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.argentroom.app.silverphase.SpFinderFinish
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.ui.Alignment
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
 import com.argentroom.app.silverphase.SpStyle
 import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val CURTAIN_MS = 172
+private const val CURTAIN_MS = 208
 private const val CONTACT_MS = 680
 
 private fun ease(t: Float, start: Float, end: Float): Float {
@@ -103,52 +113,76 @@ internal fun CaptureCurtain(token: Long, modifier: Modifier) {
     CameraClock(token, CURTAIN_MS) { t -> CurtainDrawing(modifier, t) }
 }
 
-/** Three overlapping vanes per curtain. The brushed finish moves with the
- * leaves; all gradients live in the draw cache, not the frame callback.
- * Outside the two moving slabs, the live finder is entirely untouched. */
+/** The inner edges describe a regular octagon. Adjacent vanes share
+ * the same curved seam after a 45 degree rotation. Cache the gradients
+ * and reuse one path for all eight blades, including on 120 Hz displays. */
 @Composable
 internal fun CurtainDrawing(modifier: Modifier, time: () -> Float) {
     Spacer(modifier.drawWithCache {
-        val w = size.width
-        val half = size.height * .5f
-        if (w < 1f || half < 1f) return@drawWithCache onDrawBehind {}
-        val leaf = Size(w, half)
-        val end = Offset(w, half * .55f)
-        val upper = SpFinderFinish.upperLeaf(end)
-        val lower = SpFinderFinish.lowerLeaf(end)
-        val glint = SpFinderFinish.leafEdge(w)
-        val hair = max(1f, .55.dp.toPx())
-        val rim = min(hair, half / 6f)
-        val bevel = SpFinderFinish.leafBevel
-        val shadow = SpFinderFinish.leafShadow
+        val outer = size.center.getDistance() * 1.12f
+        val blade = Path()
+        val metal = Brush.radialGradient(
+            listOf(Color(0xff3b3936), Color(0xff262629), Color(0xff0c0c0e)),
+            center = Offset.Zero, radius = outer,
+        )
+        val seam = Color(0xff080809)
+        val silver = Color(0xffaaa395)
+        val rim = .65.dp.toPx()
         onDrawBehind {
             val t = time()
-            val travel = ease(t, 0f, .32f) * (1f - ease(t, .33f, 1f))
-            val amount = travel * half
-            if (amount < .5f) return@onDrawBehind
+            val travel = ease(t, 0f, .276f) * (1f - ease(t, .336f, 1f))
+            if (travel <= .001f || outer < 1f) return@onDrawBehind
+            val radius = outer * (1f - travel)
+            val x = radius * .92388f
+            val y = radius * .3826834f
+            val a = x + (outer - radius) * .48f
+            val b = -y - (outer - radius) * .28f
+            blade.reset()
+            blade.moveTo(x, -y)
+            blade.quadraticTo(a, b, outer, -outer * .65f)
+            blade.lineTo(outer * 1.166726f, outer * .247487f)
+            blade.quadraticTo((a-b)*.707107f, (a+b)*.707107f, x, y)
+            blade.close()
             clipRect {
-                // Draw fixed-size slabs even on the first and last frame.
-                // Sliding a shader is cheaper than rebuilding it for each crop.
-                for (side in 0..1) {
-                    val top = side == 0
-                    translate(top = if (top) amount - half else size.height - amount) {
-                        drawRect(if (top) upper else lower, size = leaf, alpha = .97f)
-                        for (index in 1..2) {
-                            val y = index * half / 3f
-                            drawLine(shadow, Offset(0f, y), Offset(w, y), rim, alpha = .85f)
-                            val lip = if (top) y - rim else y + rim
-                            drawLine(bevel, Offset(0f, lip), Offset(w, lip), rim, alpha = .35f)
+                translate(center.x, center.y) {
+                    repeat(8) { n ->
+                        rotate(n * 45f + 32f * travel, Offset.Zero) {
+                            drawPath(blade, metal)
+                            drawPath(blade, seam, style = Stroke(rim))
+                            drawLine(silver, Offset(x+rim, -y), Offset(x+rim, y), rim,
+                                alpha = .42f * (1f-travel))
                         }
-                        val edge = if (top) half - rim * .5f else rim * .5f
-                        drawLine(
-                            glint, Offset(0f, edge), Offset(w, edge), rim,
-                            alpha = (if (top) .92f else .42f) * (1f - .84f * ease(travel, .88f, 1f)),
-                        )
                     }
                 }
             }
         }
     })
+}
+
+/** Same index marks as the shutter dial. Finite handoff lifetime is
+ * owned by the camera binding, never a timer pretending a frame arrived. */
+@Composable
+internal fun ApertureIndex(modifier: Modifier, tint: Color, reduce: Boolean) {
+    val spin = if (reduce) null else rememberInfiniteTransition(label="index").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(1150, easing=LinearEasing)), label="transport")
+    Canvas(modifier) {
+        val r = size.minDimension * .46f
+        rotate(spin?.value ?: 0f) {
+            repeat(8) { i ->
+                rotate(45f*i) {
+                    drawLine(tint, center + Offset(-.28f*r, -.52f*r), center + Offset(.47f*r,-.83f*r),
+                        r * .125f, alpha = .3f + .10f*i, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FinderLensChange(reduce: Boolean) {
+    Box(Modifier.fillMaxSize().background(Color(0xff151516).copy(alpha=.38f)), contentAlignment=Alignment.Center) {
+        ApertureIndex(Modifier.size(34.dp), SpStyle.accent, reduce)
+    }
 }
 
 private enum class ContactState { PENDING, WAITING, FLYING, RETIRED }
@@ -202,7 +236,10 @@ internal fun ContactDrawing(
         if (a <= .001f || box.width < 2f || box.height < 2f) return@Canvas
         rotate(pose.degrees, box.center) {
             val r = CornerRadius((2f + 3f * pose.edge).dp.toPx())
-            drawRoundRect(SpStyle.ink, box.topLeft + Offset(0f, 3.dp.toPx()), box.size, r, alpha = .38f * a)
+            for (layer in 3 downTo 1) {
+                val lift = layer * 2.dp.toPx() * pose.edge
+                drawRoundRect(SpStyle.ink, box.topLeft + Offset(0f, lift), box.size, r, alpha = .16f * a)
+            }
             drawRoundRect(SpStyle.ink, box.topLeft, box.size, r, alpha = a)
             val frame = box.deflate(rim)
             val aspect = frame.width / frame.height
@@ -235,7 +272,7 @@ internal fun ContactDrawing(
                 val hole = Size(min(rim * .66f, step * .45f), rim * .35f)
                 repeat(n) { i ->
                     val x = frame.left + step * (i + .5f) - hole.width * .5f
-                    val tint = if (i == 0) SpStyle.accent else SpStyle.secondaryText
+                    val tint = if (i == (pose.reveal * (n-1)).roundToInt()) SpStyle.accent else SpStyle.secondaryText
                     drawRoundRect(tint, Offset(x, box.top + rim * .3f), hole, CornerRadius(1.4f), alpha = a)
                     drawRoundRect(tint, Offset(x, frame.bottom + rim * .3f), hole, CornerRadius(1.4f), alpha = a)
                 }

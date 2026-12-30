@@ -97,7 +97,7 @@ internal class FinderZoomFrames {
 internal fun followZoom(previous:Float,target:Float,elapsedMs:Long):Float {
     if(!target.isFinite() || target<=0f)return previous
     if(!previous.isFinite() || previous<=0f || abs(log2(target/previous))<.001f)return target
-    val fraction=1f-kotlin.math.exp(-elapsedMs.coerceIn(1L,96L).toFloat()/24f)
+    val fraction=1f-kotlin.math.exp(-elapsedMs.coerceIn(1L,96L).toFloat()/18f)
     return (previous*2f.pow(log2(target/previous)*fraction))
         .coerceIn(minOf(previous,target),maxOf(previous,target))
 }

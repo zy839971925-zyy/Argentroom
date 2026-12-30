@@ -88,7 +88,7 @@ internal object MaxRawRuntime {
             lens.focalMm, strictFocalMatch = true,expectedOrientation=mode.exif)
         val route = if(nightFrames==0)CapturePlanRoute.NATIVE_RAW else CapturePlanRoute.NIGHT_BURST_RAW
         val frozen = recipe.copy(shotSettings = snapshot.copy(rawFraming = framing,
-            shutterEvidence = evidence.copy(plan = route, requestedMaximum = null, previewFocalMm = lens.focalMm, strictRaw = true)))
+            shutterEvidence = evidence.copy(plan = route, requestedMaximum = null, previewFocalMm = if(mode.previewTimestamp == null) evidence.previewFocalMm else lens.focalMm, strictRaw = true)))
         return startDedicated(context, camera, lens.cameraId, lens.physicalId, lens.focalMm,
             lens.size, mode.exif, frozen, appOnly, mode, exposureIntent,nightFrames)
     }
@@ -220,7 +220,11 @@ internal object MaxRawRuntime {
                 if(nightFrames>0){
                     val group=checkNotNull(journal)
                     if(result?.nightComplete!=true||owner.cancelled.get()){
-                        notices.value=++noticeSequence to "night_originals_retained"
+                        val retained = withContext(ProcessDispatchers.io) {
+                            (0 until nightFrames).count { group.frame(it).isFile }
+                        }
+                        Diag.w("night stopped saved=$retained reason=${result?.reason}")
+                        notices.value=++noticeSequence to if(retained>0)"night_originals_retained" else "night_no_frame"
                         return@launch
                     }
                     // The actual camera and its writer are closed; the

@@ -367,7 +367,7 @@ internal fun SpCameraNotice(title: String, body: String, action: String? = null,
 
 @Composable
 internal fun Modifier.finderGestures(
-    session: CameraLens?,
+    session: Any?,
     enabled: Boolean,
     onTap: (Offset) -> Unit,
     onLongPress: (Offset) -> Unit,

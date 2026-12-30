@@ -72,3 +72,39 @@ internal fun cameraReadoutOffer(
     val jpeg = boundJpeg?.takeIf { it.valid } ?: return CameraReadoutOffer()
     return CameraReadoutOffer(cameraCropPixels(jpeg.width,jpeg.height,1f,square))
 }
+
+/** Experimental sensor requests do not need the outgoing CameraX preview
+ * to prove a frame that will be captured by a new Camera2 session. Prefer
+ * the requested/observed module. In Auto, use the known optical baseline
+ * when preview metadata is absent. Never manufacture a capture receipt. */
+internal fun trialReadout(
+    candidates: List<NormalRawLens>, parent: String?, selected: CameraHardwareLens?,
+    seen: CameraOpticsObservation?, main: CameraHardwareLens?, zoom: Float,
+    marks: List<OpticAnchor>, rotation: Int, night: Boolean,
+): com.argentroom.app.camera.maxraw.NativeRawMode.Normal? {
+    if (parent == null || zoom !in .01f..100f || rotation !in listOf(0,90,180,270)) return null
+    val options = candidates.distinct().filter {
+        it.cameraId == parent && it.size.valid && it.orientation in listOf(0,90,180,270) &&
+            it.focalMm.isFinite() && it.focalMm > 0 &&
+            (!night || it.size.pixels <= 20_000_000L && it.size.width % 2 == 0 && it.size.height % 2 == 0)
+    }
+    val observed = seen?.takeIf { it.logicalCameraId == parent }
+    val preferred = when {
+        selected != null -> options.filter { it.physicalId == selected.physicalId }
+        observed?.physicalId != null -> options.filter { it.physicalId == observed.physicalId }
+        else -> {
+            val stop = automaticModule(marks, zoom, null, false)?.route ?: main
+            val id = stop?.let { it.physicalId ?: it.logicalId }
+            options.filter { it.physicalId == id }.ifEmpty { options }
+        }
+    }
+    val choice = preferred.singleOrNull() ?: preferred.singleOrNull {
+        observed?.focalMm?.let { f -> abs(f-it.focalMm) < .05f } == true
+    } ?: return null
+    val scale = if (selected != null) 1f else marks.singleOrNull {
+        (it.route.physicalId ?: it.route.logicalId) == (choice.physicalId ?: choice.cameraId)
+    }?.ratio
+    val crop = if (scale != null) (zoom / scale).coerceIn(1f,100f) else 1f
+    val exif = intArrayOf(1,6,3,8)[((choice.orientation-rotation+360)%360)/90]
+    return com.argentroom.app.camera.maxraw.NativeRawMode.Normal(choice,rotation,exif,zoom,crop,null)
+}

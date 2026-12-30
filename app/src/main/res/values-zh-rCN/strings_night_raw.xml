@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="camera_night_raw_title">夜景 RAW · 3 帧（实验）</string>
-  <string name="camera_night_raw_note">静止暗部会加强降噪，运动区域优先保留参考帧。仅支持已验证的后置普通 RAW、关闭闪光灯及拍摄 EV 0。拍摄时锁定曝光、对焦及白平衡，请保持稳定。标定不支持或运动过大时保留各原片，不自动改用 JPEG 或单帧。</string>
-  <string name="camera_night_raw_unavailable">当前镜头、构图、拍摄曝光设置或资源不能验证夜景 RAW 连拍。未开始曝光。</string>
+  <string name="camera_night_raw_note">关闭闪光灯，拍摄 EV 设为 0。将尝试拍摄 3 张 RAW。请保持稳定。设备未报告锁定或帧间差异过大时，仍保留有效原片，跳过自动融合。</string>
+  <string name="camera_night_raw_unavailable">未能启动夜景连拍。请使用支持 RAW 的后摄，关闭闪光灯，将拍摄 EV 设为 0，等上一张处理完再试。</string>
   <string name="camera_night_raw_busy">正在拍摄三张真实 RAW 原片…</string>
   <string name="camera_night_raw_fusing">正在配准并融合真实传感器 RAW 码值…</string>
   <string name="camera_night_raw_retained">未得到可验证的夜景融合图。已捕获原片及已验证的衍生 DNG 均保留在夜景原片组。</string>
@@ -26,4 +26,5 @@
   <string name="camera_night_compare_overview">全图</string>
   <string name="camera_night_compare_detail">中心细节</string>
   <string name="camera_night_compare_failed">无法加载真实 RAW 对比，原片仍已保留。</string>
+  <string name="camera_night_no_frame">本次夜景未收到可保存的 RAW。可在诊断日志查看相机返回的原因。</string>
 </resources>

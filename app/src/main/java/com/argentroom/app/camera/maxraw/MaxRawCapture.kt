@@ -315,6 +315,10 @@ internal object MaxRawCapture {
         var deadline = 0
         var tag = Any()
         private val night=spec.night?.let{NightBurstSequence(it.plan)}
+        private var nightLockSupported=false
+        private var meterStarted=0L
+        private var lockStarted=0L
+        private var writtenNightFrames=0
         private var nightLockRequested=false
         private val nightLockTag=Any()
         private var stillSequence:Int?=null
@@ -376,9 +380,9 @@ internal object MaxRawCapture {
                 spec.destination.exists()) return stop("storage")
             val focusCamera = if (normal != null) requireNotNull(physicalChars) else chars
             if(night!=null){
-                if(focusCamera.get(C.CONTROL_AE_LOCK_AVAILABLE)!=true||focusCamera.get(C.CONTROL_AWB_LOCK_AVAILABLE)!=true||
-                    Q.CONTROL_AE_LOCK !in chars.availableCaptureRequestKeys||Q.CONTROL_AWB_LOCK !in chars.availableCaptureRequestKeys)
-                    return stop("night_3a_lock_unavailable")
+                nightLockSupported = focusCamera.get(C.CONTROL_AE_LOCK_AVAILABLE) != false &&
+                    focusCamera.get(C.CONTROL_AWB_LOCK_AVAILABLE) != false &&
+                    Q.CONTROL_AE_LOCK in chars.availableCaptureRequestKeys && Q.CONTROL_AWB_LOCK in chars.availableCaptureRequestKeys
                 spec.night?.begin()
             }
             val af = focusCamera.get(C.CONTROL_AF_AVAILABLE_MODES) ?: intArrayOf()
@@ -546,6 +550,7 @@ internal object MaxRawCapture {
             }.build()
         }
         private fun focus(s: CameraCaptureSession) {
+            meterStarted = android.os.SystemClock.elapsedRealtime()
             watch("3a", 3500)
             s.setRepeatingRequest(request(false), captures, lane)
             if (afMode != M.CONTROL_AF_MODE_OFF) s.capture(request(false, true), captures, lane)
@@ -671,36 +676,36 @@ internal object MaxRawCapture {
                     result = r
                     pair()
                 } else if (!shooting) {
+                    val now = android.os.SystemClock.elapsedRealtime()
                     val meterResult = if (normal == null) r else
-                        NormalRawCamera.result(r,spec.expectedActiveId) ?: return@guarded stop("physical_meter")
-                    if (normal != null) {
-                        val awb = meterResult.get(R.CONTROL_AWB_STATE)
-                        if (awb != M.CONTROL_AWB_STATE_CONVERGED && awb != M.CONTROL_AWB_STATE_LOCKED)
-                            return@guarded
-                        if (meterResult.get(R.LENS_STATE) == M.LENS_STATE_MOVING ||
-                            meterResult.get(R.LENS_FOCAL_LENGTH)?.let { abs(it-spec.expectedFocalMm) < .05f } != true)
-                            return@guarded
-                    }
-                    if (exposurePlan.logical != null && !exposurePlan.metered(r.get(R.CONTROL_AE_EXPOSURE_COMPENSATION),
-                            confirmedAutoExposure(r))) return@guarded
+                        NormalRawCamera.result(r,spec.expectedActiveId) ?: r
+                    // Give AF, AE and AWB time to settle. Some HALs only return
+                    // physical data for STILL_CAPTURE, or never report a lock.
+                    // The still writer verifies the real frame independently.
+                    val awb = meterResult.get(R.CONTROL_AWB_STATE)
                     val af = meterResult.get(R.CONTROL_AF_STATE)
                     val ae = meterResult.get(R.CONTROL_AE_STATE)
-                    if ((afMode == M.CONTROL_AF_MODE_OFF || af == M.CONTROL_AF_STATE_FOCUSED_LOCKED) &&
-                        (ae == M.CONTROL_AE_STATE_CONVERGED || ae == M.CONTROL_AE_STATE_LOCKED)) {
-                        if (normal == null && !optics(r)) return@guarded stop("meter_optics")
-                        if(night!=null){
-                            // Lock only after the real physical meter converged.
-                            // A capability flag alone cannot admit a burst.
+                    val settled = (afMode == M.CONTROL_AF_MODE_OFF || af == M.CONTROL_AF_STATE_FOCUSED_LOCKED) &&
+                        (ae == M.CONTROL_AE_STATE_CONVERGED || ae == M.CONTROL_AE_STATE_LOCKED) &&
+                        (normal == null || awb == M.CONTROL_AWB_STATE_CONVERGED || awb == M.CONTROL_AWB_STATE_LOCKED) &&
+                        meterResult.get(R.LENS_STATE) != M.LENS_STATE_MOVING &&
+                        (exposurePlan.logical == null || exposurePlan.metered(r.get(R.CONTROL_AE_EXPOSURE_COMPENSATION),
+                            confirmedAutoExposure(r)))
+                    if (settled || now - meterStarted >= 1150L) {
+                        if(night != null && nightLockSupported){
                             if(!nightLockRequested){
                                 nightLockRequested=true
+                                lockStarted=now
                                 watch("night_3a_lock",3500)
                                 s.setRepeatingRequest(request(false),this,lane)
                                 return@guarded
                             }
                             if(q.tag!==nightLockTag)return@guarded
-                            val evidence=nightFacts(meterResult)?:return@guarded
-                            if(!night.lock(evidence))return@guarded stop("night_3a_mismatch")
+                            val evidence=nightFacts(meterResult)
+                            if(evidence == null && now - lockStarted < 480L)return@guarded
+                            if(evidence != null)night.lock(evidence)
                         }
+                        com.argentroom.app.diagnostics.Diag.i("sensor trial submit settled=$settled night=${night!=null} locked=${night?.lockEvidence()!=null}")
                         submitStill(s)
                     }
                 }
@@ -752,7 +757,7 @@ internal object MaxRawCapture {
                     i.timestamp, focal, if (Build.VERSION.SDK_INT >= 31) reported.get(R.SENSOR_PIXEL_MODE) else null,
                     maximum = normal == null, orientation = spec.exifOrientation, sensorExposure = actualExposure)
             }
-            val nightIndex=night?.count?:0
+            val nightIndex=writtenNightFrames
             val nightEvidence=if(night!=null)nightFacts(reported)else null
             val destination=spec.night?.frame(nightIndex)?:spec.destination
             val writer = Thread({
@@ -791,17 +796,22 @@ internal object MaxRawCapture {
                             // Metadata drift/partial failure cannot publish
                             // any automatic multi-frame result.
                             val accepted=error==null&&original!=null&&nightEvidence!=null&&night.accept(nightIndex,nightEvidence,original!!)
-                            if(!accepted||gate.stopping||cancelled.get()){
-                                night.abort()
+                            // A missing lock or drift disqualifies fusion, not the
+                            // remaining requested originals. Never repeat a frame.
+                            if (!accepted) night.abort()
+                            if(error != null || out == null || gate.stopping || cancelled.get()){
                                 failure=error?:if(cancelled.get())"cancelled" else "night_frame_mismatch"
                                 gate.stop();release();complete()
-                            }else if(night.count==night.plan.frameCount){
+                            }else if(++writtenNightFrames < night.plan.frameCount){
+                                guarded { submitStill(requireNotNull(session)) }
+                            }else if(night.complete() != null){
                                 // Journal fsync is an IO operation and no next
                                 // exposure is issued. Completion isn't inferred
                                 // from the number of files in the folder.
                                 finishNightJournal()
                             }else{
-                                guarded{submitStill(requireNotNull(session))}
+                                failure="night_originals_retained"
+                                gate.stop();release();complete()
                             }
                         }
                     }

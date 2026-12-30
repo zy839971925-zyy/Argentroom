@@ -174,9 +174,9 @@ internal fun formatZoom(ratio: Float, dragging: Boolean = false): String {
     if (dragging) {
         val rounded = kotlin.math.round(ratio * 100f) / 100f
         if (ratio != 1f && rounded == 1f) return "\u22481.00\u00D7"
-        val formatted = String.format(Locale.ROOT, "%.2f", rounded)
-        val trimmedLeading = if (formatted.startsWith("0.")) formatted.removePrefix("0") else formatted
-        return "$trimmedLeading\u00D7"
+        val hundredths = kotlin.math.round(ratio * 100f).toInt()
+        val whole = if (hundredths < 100) "" else (hundredths / 100).toString()
+        return "$whole.${hundredths / 10 % 10}${hundredths % 10}\u00D7"
     }
     val rounded = kotlin.math.round(ratio * 100f) / 100f
     if (ratio != 1f && rounded == 1f) return "\u22481\u00D7"
