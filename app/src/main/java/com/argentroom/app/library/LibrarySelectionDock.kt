@@ -111,7 +111,7 @@ internal fun LibraryActionPill(actions: List<LibrarySelectionAction>, modifier: 
                     StudioDropdown(expanded = expanded, onDismissRequest = { expanded = false }) {
                         for (i in direct..actions.lastIndex) {
                             val a = actions[i]
-                            DropdownMenuItem(
+                            StudioDropdownItem(
                                 text = { Text(labels[i],color=if(a.destructive&&a.enabled) MaterialTheme.colorScheme.error else Color.Unspecified) },
                                 leadingIcon = { Icon(a.icon,null,tint=if(a.destructive&&a.enabled) MaterialTheme.colorScheme.error else LocalContentColor.current) },
                                 enabled = a.enabled,

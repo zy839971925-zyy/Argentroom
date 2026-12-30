@@ -214,6 +214,11 @@ class CameraSourceChoiceUiTest {
         note.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue("English safety copy must wrap without ellipsis or overflow at 2x",
             layouts.isNotEmpty() && layouts.all { !it.hasVisualOverflow && it.lineCount > 1 })
+        val live = compose.onNodeWithText(label(R.string.camera_live_look_toggle), useUnmergedTree=true)
+        val meter = compose.onNodeWithText(label(R.string.cam_meter_toggle), useUnmergedTree=true)
+        meter.performScrollTo().assertIsDisplayed()
+        val gap = meter.fetchSemanticsNode().boundsInRoot.top - live.fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("Wrapped control labels need at least 8dp between their lines; gap=$gap", gap >= 8f)
         recordMenu("english-safe-320")
         text(R.string.spcam_prefer_raw).assertDoesNotExist()
         text(R.string.camera_source_jpeg).assertDoesNotExist()

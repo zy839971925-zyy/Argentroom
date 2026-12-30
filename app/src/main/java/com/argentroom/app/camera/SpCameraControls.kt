@@ -58,7 +58,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import com.argentroom.app.ui.StudioDropdown
 import com.argentroom.app.ui.StudioMenuAnchor
-import androidx.compose.material3.DropdownMenuItem
+import com.argentroom.app.ui.StudioDropdownItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -211,7 +211,7 @@ internal fun MeteringMenu(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             for (m in SpCameraMetering.entries) {
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(m.labelRes), style = SpDesign.parameter, color = glassPalette().ink) },
                     leadingIcon = { CheckSlot(m == value) },
                     onClick = { onChange(m); open = false },
@@ -289,7 +289,7 @@ internal fun CompositionMenu(
                 for (choice in listOf(true, false)) {
                     val checked = !quick && choice == raw
                     val label = if (choice) R.string.spcam_prefer_raw else R.string.camera_source_jpeg
-                    DropdownMenuItem(
+                    StudioDropdownItem(
                         text = { Text(stringResource(label), style = SpDesign.parameter, color = glassPalette().ink) },
                         leadingIcon = { CheckSlot(checked) },
                         modifier = Modifier.semantics { selected = checked },
@@ -301,7 +301,7 @@ internal fun CompositionMenu(
                 }
             }
             if (onQuick != null && !finderPage) {
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(R.string.cam_quick), style = SpDesign.parameter, color = glassPalette().ink) },
                     leadingIcon = { CheckSlot(quick) },
                     modifier = Modifier.semantics { selected = quick },
@@ -310,20 +310,20 @@ internal fun CompositionMenu(
             }
             if (raw != null && !finderPage) {
                 HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(R.string.finder_tab_view), style = SpDesign.parameter) },
                     leadingIcon = { SpGlyphIcon(SpGlyph.GRID, glassPalette().ink, Modifier.size(18.dp)) },
                     trailingIcon = { SpGlyphIcon(SpGlyph.CHEVRON_RIGHT, glassPalette().ink, Modifier.size(14.dp)) },
                     onClick = { finderPage = true },
                 )
-                if (onArchive != null) DropdownMenuItem(
+                if (onArchive != null) StudioDropdownItem(
                     text = { Text(stringResource(R.string.camera_archive_title), style = SpDesign.parameter) },
                     leadingIcon = { SpGlyphIcon(SpGlyph.PHOTO, glassPalette().ink, Modifier.size(18.dp)) },
                     onClick = { open = false; if (enabled) onArchive() },
                 )
                 return@StudioDropdown
             }
-            if (finderPage) DropdownMenuItem(
+            if (finderPage) StudioDropdownItem(
                 text = { Text(stringResource(R.string.finder_source), style = SpDesign.parameter) },
                 leadingIcon = { SpGlyphIcon(SpGlyph.BACK, glassPalette().ink, Modifier.size(16.dp)) },
                 onClick = { finderPage = false },
@@ -333,7 +333,7 @@ internal fun CompositionMenu(
                 modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
             if (onLiveLook != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DropdownMenuItem(
+                    StudioDropdownItem(
                         text = { Text(stringResource(R.string.camera_live_look_toggle), style = SpDesign.parameter, color = glassPalette().ink) },
                         leadingIcon = { CheckSlot(liveLook) },
                         modifier = Modifier.weight(1f).semantics { selected = liveLook },
@@ -347,7 +347,7 @@ internal fun CompositionMenu(
                 }
             }
             if (onAssumeUnknownSdr != null) {
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text={Text(stringResource(R.string.camera_live_look_assume_unknown),style=SpDesign.parameter,color=glassPalette().ink)},
                     leadingIcon={CheckSlot(unknownSdrAssumed)},
                     modifier=Modifier.semantics{selected=unknownSdrAssumed},
@@ -358,7 +358,7 @@ internal fun CompositionMenu(
                     modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp).widthIn(max=248.dp))
             }
             if (onMonitor != null) {
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(R.string.cam_meter_toggle), style = SpDesign.parameter, color = glassPalette().ink) },
                     leadingIcon = { CheckSlot(monitor) },
                     modifier = Modifier.semantics { selected = monitor },
@@ -382,7 +382,7 @@ internal fun CompositionMenu(
                 GridMode.GOLDEN to R.string.spcam_grid_golden,
             )
             for ((mode, res) in options) {
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(res), style = SpDesign.parameter, color = glassPalette().ink) },
                     leadingIcon = { CheckSlot(mode == grid) },
                     modifier = Modifier.semantics { selected = mode == grid },
@@ -390,7 +390,7 @@ internal fun CompositionMenu(
                 )
             }
             HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
-            DropdownMenuItem(
+            StudioDropdownItem(
                 text = { Text(stringResource(R.string.spcam_level), style = SpDesign.parameter, color = glassPalette().ink) },
                 leadingIcon = { CheckSlot(level) },
                 modifier = Modifier.semantics { selected = level },
@@ -398,7 +398,7 @@ internal fun CompositionMenu(
             )
             if (raw == null && onArchive != null) {
                 HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(R.string.camera_archive_title), style = SpDesign.parameter, color = glassPalette().ink) },
                     onClick = { open = false; if (enabled) onArchive() },
                 )
@@ -895,7 +895,7 @@ private fun LensOptions(
                 choice.equivalentMm, choice.physicalId ?: choice.logicalId)
             else -> stringResource(R.string.camera_lens_id, choice.physicalId ?: choice.logicalId)
         }
-        DropdownMenuItem(
+        StudioDropdownItem(
             text = {
                 Column{
                     Text(label, style = SpDesign.parameter, color = glassPalette().ink)
@@ -946,11 +946,11 @@ internal fun CameraLensDial(
                 open = false
                 if (enabled) select(choice)
             }
-            if(openSystem!=null)DropdownMenuItem(
+            if(openSystem!=null)StudioDropdownItem(
                 text={Text(stringResource(R.string.camera_system_title),style=SpDesign.parameter,color=glassPalette().ink)},
                 onClick={open=false;if(enabled)openSystem()},
             )
-            if(openNative!=null) DropdownMenuItem(
+            if(openNative!=null) StudioDropdownItem(
                 text={Column{
                     Text(stringResource(R.string.camera_native_optics),style=SpDesign.parameter,color=glassPalette().ink)
                     Text(stringResource(R.string.camera_native_optics_menu_note),style=SpDesign.help,color=glassPalette().ink.copy(alpha=.78f))

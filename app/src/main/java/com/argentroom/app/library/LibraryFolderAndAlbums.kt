@@ -70,7 +70,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material3.DropdownMenuItem
+import com.argentroom.app.ui.StudioDropdownItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -450,7 +450,7 @@ internal fun LibraryFolderAndAlbums(
                             Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                         }
                         StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
+                            StudioDropdownItem(
                                 text = { Text(stringResource(R.string.library_save_sidecars)) },
                                 enabled = folderReady,
                                 onClick = { menuOpen = false; if(currentFolderFrames()!=null) vm.saveEditsBesidePhotos() },
@@ -464,25 +464,25 @@ internal fun LibraryFolderAndAlbums(
                             Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                         }
                         StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
+                            StudioDropdownItem(
                                 text = { Text(stringResource(R.string.slideshow)) },
                                 leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
                                 enabled = folderReady && !folderProjection.entries.isNullOrEmpty(),
                                 onClick = { menuOpen = false; currentFolderFrames()?.takeIf { it.isNotEmpty() }?.let(onSlideshow) },
                             )
-                            DropdownMenuItem(
+                            StudioDropdownItem(
                                 text = { Text(stringResource(R.string.library_refresh)) },
                                 onClick = { menuOpen = false; vm.refresh() },
                             )
-                            DropdownMenuItem(
+                            StudioDropdownItem(
                                 text = { Text(stringResource(R.string.library_save_sidecars)) },
                                 onClick = { menuOpen = false; vm.saveEditsBesidePhotos() },
                             )
-                            DropdownMenuItem(
+                            StudioDropdownItem(
                                 text = { Text(stringResource(R.string.library_change_folder)) },
                                 onClick = { menuOpen = false; choose() },
                             )
-                            DropdownMenuItem(
+                            StudioDropdownItem(
                                 text = { Text(stringResource(R.string.library_forget_folder)) },
                                 onClick = { menuOpen = false; vm.forgetFolder() },
                             )

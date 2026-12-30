@@ -39,7 +39,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
+import com.argentroom.app.ui.StudioDropdownItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
@@ -226,7 +226,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         Icon(MaterialSymbols.ExpandMore,contentDescription=null,modifier=Modifier.size(18.dp))
                     }
                     StudioDropdown(sectionMenu,onDismissRequest={sectionMenu=false}){
-                        for(id in sectionIds)DropdownMenuItem(
+                        for(id in sectionIds)StudioDropdownItem(
                             text={Text(stringResource(id))},
                             onClick={sectionMenu=false;jumpToSection(id)},
                             modifier=Modifier.spControlId("ar_camera_output_section_$id"),

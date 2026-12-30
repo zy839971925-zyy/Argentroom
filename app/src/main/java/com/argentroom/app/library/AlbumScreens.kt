@@ -41,7 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
+import com.argentroom.app.ui.StudioDropdownItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -366,17 +366,17 @@ internal fun AlbumDetail(
                         Icon(SpectraIcons.More, contentDescription = stringResource(R.string.editor_action_more))
                     }
                     StudioDropdown(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
+                        StudioDropdownItem(
                             text = { Text(stringResource(R.string.slideshow)) },
                             leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
                             enabled = !shown.isNullOrEmpty(),
                             onClick = { menuOpen = false; shown?.let(onSlideshow) },
                         )
-                        DropdownMenuItem(
+                        StudioDropdownItem(
                             text = { Text(stringResource(R.string.album_rename)) },
                             onClick = { menuOpen = false; renaming = true },
                         )
-                        DropdownMenuItem(
+                        StudioDropdownItem(
                             text = { Text(stringResource(R.string.album_delete)) },
                             onClick = {
                                 menuOpen = false

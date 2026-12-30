@@ -3,6 +3,8 @@ package com.argentroom.app.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -41,11 +44,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.argentroom.app.silverphase.spPressFeedback
 import com.argentroom.app.silverphase.LocalSpReduceMotion
 import kotlinx.coroutines.flow.first
 
 private val LocalDropDriver = staticCompositionLocalOf<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>?> { null }
 internal val LocalDropAmount = staticCompositionLocalOf<(() -> Float)?> { null }
+
+/** Keep the full Material hit target and semantics steady. Only the ink yields
+ * to the same native press/cancel lifecycle. Multiline neighbours keep a real
+ * gutter even when the font alone is taller than the default 48dp row. */
+@Composable
+internal fun StudioDropdownItem(
+    text: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+) {
+    val press = remember { MutableInteractionSource() }
+    DropdownMenuItem(
+        text = { Box(Modifier.spPressFeedback(press, enabled, .978f)) { text() } },
+        onClick = onClick, modifier = modifier,
+        leadingIcon = leadingIcon, trailingIcon = trailingIcon,
+        enabled = enabled, interactionSource = press,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
 
 /** The toolbar and the popup use one clock. The original glyph and its pane
  * surrender their paint to the drop, but keep layout, focus and semantics. */

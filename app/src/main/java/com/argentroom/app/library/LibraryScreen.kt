@@ -71,7 +71,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material3.DropdownMenuItem
+import com.argentroom.app.ui.StudioDropdownItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -516,7 +516,7 @@ private fun LibraryCompactFilter(current:LibraryFilter?,onChoose:(LibraryFilter?
         StudioDropdown(expanded=open,onDismissRequest={open=false}){
             for((choice,res) in LIBRARY_FILTER_CHIPS){
                 val selectedNow=choice==current
-                DropdownMenuItem(text={Text(stringResource(res))},
+                StudioDropdownItem(text={Text(stringResource(res))},
                     trailingIcon={if(selectedNow)Icon(SpectraIcons.Check,contentDescription=null)},
                     modifier=Modifier.semantics{selected=selectedNow},
                     onClick={open=false;onChoose(choice)})
@@ -574,7 +574,7 @@ internal fun LibrarySortMenu(
                 LibrarySort.SIZE to R.string.library_sort_size,
             ).forEach { (sort, label) ->
                 val on = query.sort == sort
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(label)) },
                     trailingIcon = { tick(on) },
                     modifier = Modifier.semantics { selected = on },
@@ -593,7 +593,7 @@ internal fun LibrarySortMenu(
             }
             orders.forEach { (descending, label) ->
                 val on = query.descending == descending
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(label)) },
                     trailingIcon = { tick(on) },
                     modifier = Modifier.semantics { selected = on },
@@ -602,7 +602,7 @@ internal fun LibrarySortMenu(
             }
             if (onSlideshow != null) {
                 HorizontalDivider()
-                DropdownMenuItem(
+                StudioDropdownItem(
                     text = { Text(stringResource(R.string.slideshow)) },
                     leadingIcon = { Icon(SpectraIcons.Slideshow, contentDescription = null) },
                     enabled = hasFrames,

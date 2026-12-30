@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           suites=(AppUpdaterTest 'Update*Test' CurrentBuildUpdaterUiTest SettingsScreenUiTest
-                  SettingsPanesUiTest LibraryCompactFilterUiTest LibraryStudioUiTest EditorLayoutTest CameraSourceChoiceUiTest)
+                  SettingsPanesUiTest LibraryCompactFilterUiTest LibraryStudioUiTest EditorLayoutTest CameraSourceChoiceUiTest CameraOutputRecipesUiTest)
           # A visual refinement of the settings directory cannot change the
           # camera, gallery, installer or updater. On an unrecognised range, run all.
           if [[ "$(git rev-parse HEAD^)" == "$BEFORE" ]]; then
