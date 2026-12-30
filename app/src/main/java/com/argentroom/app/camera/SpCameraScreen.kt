@@ -2244,7 +2244,10 @@ private fun SpCameraContent(
                         !formatConsent.accepted && !fallbackPrompt &&
                         imageCapture?.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG &&
                         mainHardware != null && focusMount?.id == mainHardware.id &&
-                        currentOptics?.id == mainHardware.id && observedMaximumOptic?.id == mainHardware.id
+                        currentOptics?.id == mainHardware.id && observedMaximumOptic?.id == mainHardware.id &&
+                        actualZoom == it && opticsObservation?.focalMm?.let { live ->
+                            mainHardware.actualFocalMm?.let { default -> kotlin.math.abs(live-default) < .05f }
+                        } == true
                 },
                 maxRawUnavailableReason = if(offerMaximum)maxCatalog?.reason else null,
                 maxRawMixedChoices = if(offerMaximum)maxCatalog?.mixed?.keys.orEmpty() else emptySet(),
