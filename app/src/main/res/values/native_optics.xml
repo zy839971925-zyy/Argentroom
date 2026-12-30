@@ -40,12 +40,12 @@
     <string name="camera_optic_recheck">Lens not confirmed</string>
     <string name="camera_optic_recheck_note">The requested view could not be verified. Try this lens directly with Camera2 or use your system camera.</string>
     <string name="camera_system_title">System camera</string>
-    <string name="camera_system_note">In the camera app, choose a lens and Pro RAW (DNG) or high resolution if available. Save the photo, then return here and select the original. Supported combinations vary by device.</string>
-    <string name="camera_system_return">If you saved a photo, select its original to develop. If you did not take a photo, open the camera again. Select the DNG rather than its JPEG companion for RAW development.</string>
+    <string name="camera_system_note">Choose a lens in the camera app. Enable RAW (DNG) or high-res if offered. Save, return and choose the original.</string>
+    <string name="camera_system_return">Choose a saved original (DNG for RAW). No photo yet? Reopen the camera.</string>
     <string name="camera_system_failed">Could not open the camera or document. Try again or select an existing photo.</string>
     <string name="camera_system_launch">Open camera</string>
     <string name="camera_system_import">Choose original</string>
-    <string name="camera_system_reopen">Open camera again</string>
+    <string name="camera_system_reopen">Reopen camera</string>
     <string name="camera_system_wait_release">Waiting for the in-app camera to close…</string>
     <string name="camera_system_wait_camera">Waiting for the system camera to return…</string>
     <string name="camera_system_wait_document">Waiting for your file selection…</string>

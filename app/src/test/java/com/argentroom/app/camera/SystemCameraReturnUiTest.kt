@@ -180,6 +180,7 @@ class SystemCameraReturnUiTest{
         RuntimeEnvironment.setFontScale(2f)
         val restoration=StateRestorationTester(compose)
         restoration.setContent{DialogContent(2f)}
+        screenshot("initial-en-320-2x.png")
         press(R.string.camera_system_launch);launched(1)
         restoration.emulateSavedInstanceStateRestore()
         node(R.string.camera_system_launch).assertIsNotEnabled()
@@ -189,6 +190,8 @@ class SystemCameraReturnUiTest{
         answer(Activity.RESULT_CANCELED)
         node(R.string.camera_system_reopen).assertIsEnabled()
         node(R.string.camera_system_import).assertIsEnabled()
+        node(R.string.camera_system_reopen).assertIsDisplayed()
+        node(R.string.camera_system_import).assertIsDisplayed()
         screenshot("returned-en-320-2x.png")
         press(R.string.camera_system_import);launched(2)
         restoration.emulateSavedInstanceStateRestore()
