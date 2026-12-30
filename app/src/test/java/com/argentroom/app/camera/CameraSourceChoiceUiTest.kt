@@ -139,12 +139,15 @@ class CameraSourceChoiceUiTest {
             gate().assertIsDisplayed()
             compose.onNode(isPopup()).assertDoesNotExist()
             compose.runOnUiThread { assertTrue(choices.isEmpty()); reduced = true }
-            compose.mainClock.advanceTimeByFrame()
-            gate().performClick()
-            compose.mainClock.advanceTimeByFrame()
+        } finally { compose.mainClock.autoAdvance = true }
+        // Let Android attach the independent Popup window (not a Compose animation).
+        gate().assertIsDisplayed().performClick()
+        text(R.string.camera_source_jpeg).assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
             text(R.string.camera_source_jpeg).performClick()
-            compose.mainClock.advanceTimeByFrame()
-            // No material/window exit animation is allowed to linger under this app setting.
+            compose.mainClock.advanceTimeBy(32)
+            // Two UI frames: sufficient for removal, not for Material's stock exit animation.
             compose.onNode(isPopup()).assertDoesNotExist()
         } finally { compose.mainClock.autoAdvance = true }
         gate().assert(hasStateDescription(label(R.string.camera_source_jpeg)))

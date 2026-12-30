@@ -55,16 +55,20 @@ internal fun StudioMenuAnchor(
     progress: (() -> Float)? = null,
     content: @Composable () -> Unit,
 ) {
-    if (LocalSpReduceMotion.current || LocalInspectionMode.current) {
+    val reduce = LocalSpReduceMotion.current
+    if (LocalInspectionMode.current) {
         Box(modifier) { content() }
         return
     }
+    // Keep the anchor and pointer-input owner mounted when preferences change.
+    // Changing motion style is not a new shutter/menu button.
     val driver = remember { Animatable(0f) }
+    LaunchedEffect(reduce) { if (reduce) driver.snapTo(0f) }
     val latest by rememberUpdatedState(progress)
     val amount = remember(driver) { { latest?.invoke() ?: driver.value } }
     CompositionLocalProvider(LocalDropDriver provides driver, LocalDropAmount provides amount) {
         Box(modifier.graphicsLayer {
-            alpha = 1f - (amount() / .23f).coerceIn(0f, 1f)
+            alpha = if (reduce) 1f else 1f - (amount() / .23f).coerceIn(0f, 1f)
         }) { content() }
     }
 }
@@ -122,7 +126,9 @@ internal fun StudioDropdown(
         // A stock DropdownMenu would still perform its own entrance/exit transition.
         if (reduce) {
             mounted = false
-            motion.snapTo(1f)
+            // The reduced window paints directly at its destination via amount();
+            // don't leave the separate source glyph faded after it closes.
+            motion.snapTo(0f)
             return@LaunchedEffect
         }
         // Keep the window alive while folding. Reopening cancels this
