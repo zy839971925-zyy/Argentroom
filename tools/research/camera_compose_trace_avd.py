@@ -95,9 +95,22 @@ class ScopeProof(Smoke):
         self.shell("rm","-f",remote)
         self.shell("am","profile","start","--streaming",PACKAGE,remote,timeout=35)
         try:
-            if gesture:self.shell("input","swipe",*map(str,gesture),timeout=25)
+            def started():
+                size=self.shell("stat","-c","%s",remote,check=False).strip()
+                return size.isdigit() and int(size)>32
+            self.poll("method trace actual thread/header written",started,25)
+            if gesture:
+                self.shell("input","swipe",*map(str,gesture),timeout=25)
+                # Instrumentation is slow; allow the submitted input and
+                # CameraX confirmation to execute before asking ART to stop.
+                time.sleep(1.0)
             else:time.sleep(.55)
         finally:self.shell("am","profile","stop",PACKAGE,timeout=45)
+        # AM's profile stop is a request to ActivityThread, not an atomic
+        # filesystem commit. The first run's 824B SLOW header and thread
+        # names were incomplete because we pulled before the summary.
+        self.poll("ART stream actual complete summary terminator",
+            lambda:self.adb("exec-out","tail","-c","5",remote,check=False)==b"*end\n",45)
         path=self.out/(label+".trace")
         self.adb("pull",remote,str(path),timeout=100)
         self.shell("rm","-f",remote)
