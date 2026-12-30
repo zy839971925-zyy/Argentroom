@@ -1517,7 +1517,6 @@ internal fun EditorScreen(
     // is open, 300 ms after the last parameter change (never per ruler frame), off the main thread,
     // from the same cached source proxy the preview renders. The medium probe is cached by its
     // parameters, so only a film/paper/enlarger/scanner/Exp. Comp. change re-renders the ramp.
-    var spLatitudeUi by remember { mutableStateOf<com.argentroom.app.silverphase.SpLatitudeUi>(com.argentroom.app.silverphase.SpLatitudeUi.Idle) }
     var spLatitudeRetry by remember { mutableIntStateOf(0) }
     val workspace = rememberEditorWorkspace(
         settings, enabled = !exportInFlight && !modalOverlayShown && !interacting.value &&
@@ -1525,49 +1524,10 @@ internal fun EditorScreen(
     )
     val deskTouch = com.argentroom.app.silverphase.rememberSpHaptics()
     val spCameraOpen = !workspace.simple && spNarrow && spStage == com.argentroom.app.silverphase.SpStage.CAMERA
-    LaunchedEffect(engine, sourceUri, spCameraOpen, spLatitudeRetry) {
-        val e = engine
-        if (e == null || sourceUri == null || !spCameraOpen) return@LaunchedEffect
-        // While a ruler is dragged the flow reads only `interacting`, so no SpektraParams is built
-        // per drag frame on the main thread; the release publishes the settled params once.
-        snapshotFlow { if (interacting.value) null else session.params.toParams() }
-            .filterNotNull()
-            .distinctUntilChanged()
-            .collectLatest { p ->
-                delay(300)
-                // C02: never meter while a ruler is under the finger. The ramp simulate shares the
-                // engine with the live DRAFT preview, so a pause mid-drag must not start it.
-                snapshotFlow { interacting.value }.first { !it }
-                val prev = spLatitudeUi
-                spLatitudeUi = if (prev is com.argentroom.app.silverphase.SpLatitudeUi.Ready) prev.copy(refreshing = true)
-                else com.argentroom.app.silverphase.SpLatitudeUi.Measuring
-                val started = System.nanoTime()
-                val result = try {
-                    Result.success(withContext(dispatchers.default) {
-                        loadSourceCachedForPreview(cropAwarePreviewSourceEdge(session.params.previewMaxSize.coerceAtLeast(256),
-                            session.params.crop, session.params.cropSize)).use { lease ->
-                            com.argentroom.app.silverphase.SpLatitudeMeter.measure(e, lease.image, p)
-                        }
-                    })
-                } catch (c: kotlinx.coroutines.CancellationException) {
-                    throw c
-                } catch (t: Throwable) {
-                    Result.failure(t)
-                }
-                spLatitudeUi = result.fold(
-                    onSuccess = { lat ->
-                        Diag.i("sp latitude %.0f ms: shadow %+.2f highlight %+.2f within %.3f n=%d ev=%+.2f".format(
-                            (System.nanoTime() - started) / 1e6, lat.shadow, lat.highlight, lat.within, lat.samples, lat.meterEv))
-                        com.argentroom.app.silverphase.SpLatitudeUi.Ready(lat, refreshing = false)
-                    },
-                    onFailure = { t ->
-                        Diag.w("sp latitude failed: ${t.message}")
-                        com.argentroom.app.silverphase.SpLatitudeUi.Failed(t.message ?: t.javaClass.simpleName)
-                    },
-                )
-            }
-    }
-    LaunchedEffect(sourceUri) { spLatitudeUi = com.argentroom.app.silverphase.SpLatitudeUi.Idle }
+    val spLatitudeUi by rememberEditorLatitudeMeasurement(
+        engine, sourceUri, spCameraOpen, spLatitudeRetry, session.params, interacting,
+        dispatchers.default, ::loadSourceCachedForPreview,
+    )
     val profileAction by rememberUpdatedState<(Boolean) -> Unit> { paper ->
         val curve = session.params.profileInspection(ctx, paper)
         checkpointEditorSession()
@@ -1614,37 +1574,13 @@ internal fun EditorScreen(
         override fun materialOrigin(paper: Boolean, origin: com.argentroom.app.silverphase.SpOrigin) {
             spMaterialOrigins[if (paper) 1 else 0] = origin
         }
-        override fun setFilm(stock: com.argentroom.app.silverphase.SpStock) {
-            val s = session.params
-            // Including a tap on the plain stock underneath a community preset.
-            s.filmicLc = false
-            val oldFilm = s.filmProfile
-            if (stock.id == oldFilm) return
-            val oldPositive = com.argentroom.app.silverphase.SpCatalog.stock(ctx, oldFilm)?.isPositive == true
-            s.filmProfile = stock.id
-            val oldPrint = s.printProfile
-            val newPrint = SilverPrint.printAfterFilmChange(
-                oldFilm = oldFilm, newFilm = stock.id, print = oldPrint,
-                lastColourPrint = s.lastColourPrint, available = spPrintIdsNow,
-                targetPrint = stock.targetPrint,
-            )
-            s.lastColourPrint = SilverPrint.colourPrintToRemember(
-                newFilm = stock.id, oldPrint = oldPrint, newPrint = newPrint, remembered = s.lastColourPrint,
-            )
-            if (newPrint != oldPrint) s.printProfile = newPrint
-            val route = FilmRoute(s.scanFilm, s.digitalIntermediate).changeFilm(oldPositive, stock.isPositive)
-            s.scanFilm = route.scanFilm
-            s.digitalIntermediate = route.digitalIntermediate
-        }
-        override fun setPaper(stock: com.argentroom.app.silverphase.SpStock?) {
-            val s = session.params
-            if (stock != null && !SilverPrint.canPair(s.filmProfile, stock.id)) return
-            // Choosing a paper (or none) leaves the Digital Intermediate, which replaces the paper.
-            s.digitalIntermediate = false
-            if (stock == null) { s.scanFilm = true; return }
-            s.scanFilm = false
-            if (stock.id != s.printProfile) { s.printProfile = stock.id; s.lastColourPrint = null }
-        }
+        override fun setFilm(stock: com.argentroom.app.silverphase.SpStock) =
+            selectEditorFilm(session.params, stock, spPrintIdsNow) { id ->
+                com.argentroom.app.silverphase.SpCatalog.stock(ctx, id)?.isPositive == true
+            }
+
+        override fun setPaper(stock: com.argentroom.app.silverphase.SpStock?) =
+            selectEditorPaper(session.params, stock)
         @Composable override fun ColumnScope.cropControls() { spCropUi(this) }
     } }
     fun spResetStage(st: com.argentroom.app.silverphase.SpStage) {

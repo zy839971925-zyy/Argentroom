@@ -27,6 +27,12 @@ val hasReleaseKeystore = keystorePropsFile.exists() &&
 android {
     // Versioned, offline release notes, sourced from the same files used for publication.
     sourceSets.getByName("main").assets.srcDir(rootProject.file("docs/releases"))
+    // Host tests live on a release-independent, commit-pinned QA ref. The ordinary
+    // APK, its manifest, and its on-device same-artifact qualification need no submodule.
+    sourceSets.named("test") {
+        kotlin.directories += rootProject.file("qa/android/java").absolutePath
+        resources.srcDir(rootProject.file("qa/android/resources"))
+    }
     namespace = "com.argentroom.app"
     // The app module strips the packaged .so with this NDK's llvm-strip. AGP 9 defaults to
     // NDK r28.2 (not installed); left unpinned it packages every native library unstripped
@@ -317,4 +323,17 @@ tasks.withType<Test>().configureEach {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         showStackTraces = false
     }
+}
+
+
+// Do not silently run :app:test with just the single in-tree compliance marker.
+// Initialize explicitly for local/offline builds; CI may initialize the precise gitlink.
+val verifyAndroidQa = tasks.register<Exec>("verifyPinnedAndroidQa") {
+    workingDir(rootProject.projectDir)
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    val mode = if (providers.environmentVariable("CI").orNull == "true") "init" else "check"
+    commandLine(python, "tools/qa/android_suite.py", mode)
+}
+tasks.configureEach {
+    if (name.contains("UnitTest") && !name.startsWith("assemble")) dependsOn(verifyAndroidQa)
 }

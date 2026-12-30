@@ -50,7 +50,6 @@ import androidx.camera.core.Preview
 import androidx.camera.core.ZoomState
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -626,50 +625,10 @@ private fun SpCameraContent(
         Diag.i("optic bind $routeTag limit=$outputPixels target=$targetSize "+
             "childJpegMax=${child?.jpegSizes?.maxByOrNull{it.width.toLong()*it.height}} "+
             "childRawMax=${child?.rawSizes?.maxByOrNull{it.width.toLong()*it.height}}")
-        fun buildCapture(raw: Boolean): ImageCapture {
-            if(compatibleOptic) return ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .setFlashMode(flashMode).setTargetRotation(deviceRotation)
-                .setResolutionSelector(opticStreamSelector(selectedHardware?.jpegSizes.orEmpty()))
-                .apply { pinPhysicalOutput(this, selectedHardware?.physicalId) }.build()
-            if(basicPreview)return ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .setFlashMode(flashMode).setTargetRotation(deviceRotation).build()
-            return ImageCapture.Builder()
-            .setCaptureMode(
-                if (quick && !raw) ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
-                else ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY,
-            )
-            .setFlashMode(flashMode)
-            .setTargetRotation(deviceRotation)
-            .setResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(fourThree)
-                    .apply {
-                        val sizes=child?.jpegSizes.orEmpty()
-                        if(!raw && sizes.isNotEmpty()){
-                            val allowed=sizes.toSet()
-                            setResolutionFilter { offered,_ -> opticStreamSizes(offered,allowed) }
-                        }
-                    }
-                    .setAllowedResolutionMode(if (raw || !quick)
-                        ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE
-                        else ResolutionSelector.PREFER_CAPTURE_RATE_OVER_HIGHER_RESOLUTION)
-                    .setResolutionStrategy(
-                        if (raw || targetSize == null) ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
-                        else ResolutionStrategy(targetSize, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
-                    )
-                    .build(),
-            )
-            .apply {
-                pinPhysicalOutput(this,selectedHardware?.physicalId)
-                if(raw){
-                    setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
-                    if(useFreshAuto)freshProof.installStillObserver(this)
-                }
-            }
-            .build()
-        }
+        val still = FinderCaptureUseCase(
+            selectedHardware, compatibleOptic, basicPreview, quick, flashMode, deviceRotation,
+            targetSize, if (useFreshAuto) freshProof::installStillObserver else null,
+        )
         // RAW+JPEG only on the back camera (Silverphase: no RAW for the front/portrait capture).
         // Restore v1.x's direct CameraX capability admission for auto and
         // independently openable camera IDs. A missing vendor RAW map or
@@ -712,10 +671,10 @@ private fun SpCameraContent(
             }
             return runCatching { prov.bindToLifecycle(lifecycleOwner, selector, preview, c) }
         }
-        val primary = runCatching { buildCapture(!basicPreview&&!compatibleOptic&&rawCapable && prefersRaw && !quick) }.getOrNull()
+        val primary = runCatching { still.build(!basicPreview&&!compatibleOptic&&rawCapable && prefersRaw && !quick) }.getOrNull()
         val fallback = if (primary == null && !basicPreview&&!compatibleOptic&&rawCapable && prefersRaw && !quick) {
             bindRefused = true
-            runCatching { buildCapture(false) }.getOrNull()
+            runCatching { still.build(false) }.getOrNull()
         } else null
         var capture = primary ?: fallback ?: run {
             cameraIssue = true
@@ -729,7 +688,7 @@ private fun SpCameraContent(
             Diag.w("camera: RAW+JPEG bind refused (${bound.exceptionOrNull()?.javaClass?.simpleName}); JPEG only")
             bindRefused = true
             runCatching { prov.unbind(preview, capture) }
-            capture = runCatching { buildCapture(false) }.getOrNull() ?: run {
+            capture = runCatching { still.build(false) }.getOrNull() ?: run {
                 cameraIssue = true
                 opticBindingFailed()
                 return@DisposableEffect onDispose { closeOptics() }

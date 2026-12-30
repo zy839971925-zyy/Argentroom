@@ -1,0 +1,5 @@
+[submodule "qa/android"]
+	path = qa/android
+	url = https://github.com/zy839971925-zyy/Argentroom.git
+	shallow = true
+	branch = quality/android-regression-suite

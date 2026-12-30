@@ -107,6 +107,11 @@ jobs:
           ./gradlew -Pspk.abis=x86_64 :app:testDebugUnitTest :engine:spektra-core:testDebugUnitTest \
             :lib:libraw:testDebugUnitTest :lib:pngwriter:testDebugUnitTest \
             :lib:tiffwriter:testDebugUnitTest --stacktrace
+      - name: Record real Android host-test results for both pinned trees
+        if: always()
+        run: python3 tools/qa/android_suite.py report app/build/test-results/testDebugUnitTest | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
       - name: Assemble debug APK
         run: |
           ./gradlew -Pspk.abis=x86_64 :app:assembleDebug :engine:spektra-core:assembleDebugAndroidTest --stacktrace

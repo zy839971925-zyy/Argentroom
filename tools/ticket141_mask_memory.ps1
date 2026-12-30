@@ -13,6 +13,8 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $target = (Resolve-Path $TargetApk).Path
 $test = (Resolve-Path $TestApk).Path
+python "$repoRoot/tools/qa/android_suite.py" check
+if ($LASTEXITCODE -ne 0) { throw "Pinned Android QA checkout is required" }
 $sourceInputs = @(
     "app/src/main/java/com/argentroom/app/masks/Mask.kt"
     "app/src/main/java/com/argentroom/app/masks/MaskCompositor.kt"
@@ -21,7 +23,7 @@ $sourceInputs = @(
     "app/src/main/java/com/argentroom/app/masks/MaskTileScratch.kt"
     "app/src/main/java/com/argentroom/app/EngineHelpers.kt"
     "app/src/main/java/com/argentroom/app/AppMemoryBudget.kt"
-    "app/src/test/java/com/argentroom/app/masks/MaskTiledCompositorTest.kt"
+    "qa/android/java/com/argentroom/app/masks/MaskTiledCompositorTest.kt"
     "app/src/androidTest/java/com/argentroom/app/Ticket141MaskMemoryChecks.kt"
     "app/src/androidTest/java/com/argentroom/app/ReleaseCandidateSmokeInstrumentation.java"
     "app/src/main/AndroidManifest.xml"

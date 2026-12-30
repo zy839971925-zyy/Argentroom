@@ -86,7 +86,7 @@
 - Add optional develop metering and explicit shadow-only scene latitude; snapshot shutter-time recipe/export settings, preserve staged originals, and disclose metadata on original sharing.
 - Default to one asynchronous official-GitHub check per cold start, preserve opt-out, support current/versioned release notes and bounded official metadata fallbacks; keep signed, same-package user-confirmed ARM64 updates.
 - Respect CPU affinity, retain compiled Vulkan pipelines across idle buffer retirement, and refine speculative thermal/headroom checks. Existing film assets and recipes remain unchanged.
-- [Release notes / 中文说明](docs/releases/v1.4.4.md) · [Implementation and evidence](docs/ULTRA_PRODUCT_REFINEMENT.md)
+- [Release notes / 中文说明](docs/releases/v1.4.4.md) · [Implementation and evidence](https://github.com/zy839971925-zyy/Argentroom/blob/e451baf7e88228addf429b8f8475431132105d35/docs/ULTRA_PRODUCT_REFINEMENT.md)
 
 ## Argentroom v1.4.3 (versionCode 42)
 

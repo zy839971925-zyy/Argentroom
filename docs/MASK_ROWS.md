@@ -7,7 +7,7 @@
 
 ## Preserve the edge
 
-[MaskExposureParityTest](../app/src/test/java/com/argentroom/app/masks/MaskExposureParityTest.kt)
+[MaskExposureParityTest](https://github.com/zy839971925-zyy/Argentroom/blob/c46a07b32623fa7517e3bfe65918f20255049c1d/java/com/argentroom/app/masks/MaskExposureParityTest.kt)
 uses the original per-pixel float equations as an oracle. It compares the raw
 bits, not just mean opacity, including near a hard boundary. A copy with new
 radii or angle must rebuild the corresponding coefficients, not inherit stale

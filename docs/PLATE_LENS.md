@@ -62,8 +62,8 @@ texture out of a colour comparison.
 
 **Example, not a calibration.** Two flat test patches run in opposite
 directions must reverse the sign of Δh; two neutral patches have no
-reported hue. The [numeric tests](../app/src/test/java/com/argentroom/app/ProofPatchTest.kt)
+reported hue. The [numeric tests](https://github.com/zy839971925-zyy/Argentroom/blob/c46a07b32623fa7517e3bfe65918f20255049c1d/java/com/argentroom/app/ProofPatchTest.kt)
 also cover hue wrapping, partial transparency and mixed brightness.
-The [paired desk tests](../app/src/test/java/com/argentroom/app/SpMaterialBrowserUiTest.kt)
+The [paired desk tests](https://github.com/zy839971925-zyy/Argentroom/blob/c46a07b32623fa7517e3bfe65918f20255049c1d/java/com/argentroom/app/SpMaterialBrowserUiTest.kt)
 exercise the actual controls with substituted plates. For render evidence
 and remaining limitations, see [Film Lab validation](FILM_LAB_VALIDATION.md).

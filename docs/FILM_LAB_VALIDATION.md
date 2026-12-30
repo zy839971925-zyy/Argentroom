@@ -424,7 +424,7 @@ contributions up to the channel sum. It does not cache a custom ICC profile
 by Android's shared “unknown” ID. There is no extra per-image RGB bitmap.
 The regular sRGB unpacker, RAW decoding and output encoding are unchanged.
 
-[Host checks](../app/src/test/java/com/argentroom/app/BitmapInputProfileTest.kt)
+[Host checks](https://github.com/zy839971925-zyy/Argentroom/blob/c46a07b32623fa7517e3bfe65918f20255049c1d/java/com/argentroom/app/BitmapInputProfileTest.kt)
 compare six stimuli in Display P3, Adobe RGB, ProPhoto, DCI-P3 and BT.2020
 against the platform's relative connector. They also decode a synthetic
 Display P3 PNG and exercise fallback. This does **not** establish support

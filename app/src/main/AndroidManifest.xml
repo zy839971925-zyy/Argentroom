@@ -186,7 +186,7 @@
                 android:resource="@xml/shared_source_paths" />
         </provider>
 
-        <!-- Camera originals (camera/SpCameraStorage.kt), kept apart from the shared-source copies
+        <!-- Camera originals (camera/archive/SpCameraStorage.kt), kept apart from the shared-source copies
              above because those are pruned down to the editor's current source. Not exported;
              grantUriPermissions is required by FileProvider.attachInfo. -->
         <provider

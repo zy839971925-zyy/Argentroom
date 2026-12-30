@@ -229,7 +229,7 @@ report the one saved item, without triggering a second write.
 
 ## Check mirrored and rotated imports
 
-Use [DecodeOrientationTest](../app/src/test/java/com/argentroom/app/DecodeOrientationTest.kt)
+Use [DecodeOrientationTest](https://github.com/zy839971925-zyy/Argentroom/blob/c46a07b32623fa7517e3bfe65918f20255049c1d/java/com/argentroom/app/DecodeOrientationTest.kt)
 for the eight EXIF orientations, user quarter turns, buffer windows and cancellation.
 On a phone, try a mirrored portrait and a rotated panorama with labelled corners. Check
 the preview, crop, export and an interrupted retry. EXIF mirroring happens in the

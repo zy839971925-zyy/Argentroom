@@ -1,6 +1,6 @@
 # Argentroom architecture
 
-Argentroom is one Android app module (`app/`) on top of a native film engine
+Argentroom is one primary Android app module (`app/`) on top of a native film engine
 (`engine/spektra-core`) and three small native libraries (`lib/libraw`, `lib/pngwriter`,
 `lib/tiffwriter`). This page is the map: where each concern lives and which way dependencies
 point. When you add a file, put it in the package whose one-line job it shares.
@@ -24,6 +24,20 @@ engine     engine/spektra-core: SpektraEngine (Kotlin JNI facade) -> C++ pipelin
 Arrows point down: a feature may use the layers below it, never a sibling feature's screens.
 `editor` and `camera` both reach the engine only through `render` and `look`.
 
+## 从哪里开始 · Android developer map
+
+The Android entry points are [the finder](../app/src/main/java/com/argentroom/app/camera/SpCameraScreen.kt) and [the editor](../app/src/main/java/com/argentroom/app/editor/EditorScreen.kt). Directories below them group files by ownership, **not by Kotlin visibility**. Existing package/JVM names stay stable for saved state, instrumentation and shrinker rules.
+
+| When changing… | Start here (relative to `app/src/main/java/com/argentroom/app/`) |
+|---|---|
+| Lens choices, zoom anchors, switch evidence | `camera/optics/`; CameraX surface/session binding in `camera/binding/`, Camera2 viewport + capture controller in `camera/native/` |
+| Shutter, save, or an unprocessed original | `camera/capture/` → `camera/archive/`; development and publication in `camera/development/` |
+| A finder button or light meter | `camera/ui/`, `camera/metering/` |
+| Edit state, undo or reopening a photo | `editor/session/`; screen-owned lifecycle and view models at the editor root |
+| Film/paper selection or measuring latitude | `editor/materials/`, `editor/metering/` |
+| Crop, comparison, visual proof, export | `editor/geometry/`, `editor/preview/`, `editor/export/`; layout and tools in `editor/ui/` |
+| Regression tests versus a product build | [QA checkout and gates](../qa/README.md); do not put fixtures or workstation scripts in app production sources. |
+
 ## Packages
 
 | Package | Job |
@@ -32,16 +46,16 @@ Arrows point down: a feature may use the layers below it, never a sibling featur
 | `.ui` | App-wide design primitives: theme, widgets, Material Symbols, dropdowns, sliders, adaptive panes. |
 | `.silverphase` | The Silverphase v1.2.5 design system and motion port (cards, panels, SpMotion, haptics). |
 | `.look` | What a picture looks like: parameter state and groups, film/print catalog and stock previews, Silverphase print pairing (`SilverPrint`), curves, colour grade, white balance, presets, recipes, film rebate and captions. |
-| `.render` | Talking to the engine: `EngineHolder`, the image pipeline, display packing, GPU LUT preview, render caches and publication gates, prerender, ROI/zoom, memory budget, skin segmenter. |
+| `.render` | Talking to the engine: `EngineHolder`, the image pipeline, display packing, GPU LUT preview, render caches and publication gates, prerender, ROI/zoom, memory budget. |
 | `.source` | Getting pixels in: source access and grants, decoding, RAW (LibRaw), MCRAW, shared-file copies, GPS access. |
 | `.export` | Getting pixels out: export runtime and foreground service, progress model, transaction and cache, EXIF, Ultra HDR gain map, output colour/CCTF/sharpening, batch and gallery export, CLF/LUT writer. |
 | `.editor` | The editor screen and its session: view models, panels, tools, history, overlays, the editor's export glue. |
-| `.camera` | The in-app film camera (CameraX), its develop step and storage. |
+| `.camera` | CameraX/Camera2 finder, explicit physical routes, capture, development and original archive. |
 | `.masks` | Local masks and their compositor. |
 | `.library` | Library, albums, phone gallery, viewer, slideshow, versions. |
 | `.settings` | Settings, About (with the open-source component list), help, language, welcome. |
 | `.diagnostics` | Crash capture, the persistent event log, Android exit history, device/GPU summary, the report export, release test probes (Ticket139*). |
-| `.update` | Offline compatibility code for release metadata. No runtime network permission or in-app installer. |
+| `.update` | Release checks, verified APK downloads and installation hand-off; only the direct-release variant enables network updates. |
 
 ## Engine
 

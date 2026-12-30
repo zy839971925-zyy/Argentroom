@@ -14,7 +14,7 @@ python -m unittest discover -s tools/quality -p 'test_ingress_chart.py'
 Use a **new** directory. Default: 1536 × 1024, 6 × 4 tiles of 256 px, opaque
 SDR RGB8. Hashes are saved beside the three PNGs. No images, manufacturer
 profiles, platform fonts or device data are needed. `--tile 8` regenerates
-the small B fixture used in [the host test](../app/src/test/java/com/argentroom/app/BitmapInputProfileTest.kt).
+the small B fixture used in [the host test](https://github.com/zy839971925-zyy/Argentroom/blob/c46a07b32623fa7517e3bfe65918f20255049c1d/java/com/argentroom/app/BitmapInputProfileTest.kt).
 PNG compression can vary; compare decoded samples, not cross-version file bytes.
 
 | File | Rows 1–3 | Row 4 |

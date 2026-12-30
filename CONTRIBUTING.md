@@ -41,10 +41,11 @@ sdkmanager "platforms;android-37.0" "platforms;android-36" "platform-tools" "ndk
 # Portable source checks (Python 3.11+, Bash)
 bash tools/ci/source_checks.sh
 
-# JVM unit tests and lint
+# JVM unit tests and lint (APK assembly itself does not need QA)
+python3 tools/qa/android_suite.py init
 ./gradlew :app:testDebugUnitTest :app:lint
 
-# Debug APK for all three ABIs
+# Debug APK (defaults to ARM64)
 ./gradlew :app:assembleDebug
 
 # The engine parity suite — the real gate. Runs on the host g++ toolchain.

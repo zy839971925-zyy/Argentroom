@@ -42,7 +42,7 @@ class IngressChartTest(unittest.TestCase):
     @unittest.skipIf(ImageCms is None, "Pillow plus LittleCMS required")
     def test_phone_fixture_uses_the_same_chart_and_an_independent_icc_reader(self):
         p = (Path(__file__).resolve().parents[2] /
-             "app/src/test/java/com/argentroom/app/BitmapInputProfileTest.kt")
+             "qa/android/java/com/argentroom/app/BitmapInputProfileTest.kt")
         block = p.read_text().split("fun independentP3Chart", 1)[1].split("val bytes =", 1)[0]
         payload = base64.b64decode("".join(re.findall(r'"([A-Za-z0-9+/=]+)"', block)), validate=True)
         chart.verify(payload, "Display P3", chart.tiles()[1], 8)

@@ -21,7 +21,7 @@ for the maintained distribution procedure. This page describes this tree, not a 
 
 | Component | Source setting |
 | :--- | :--- |
-| App | `2.0.1` / versionCode `50` · `com.argentroom.app` |
+| App | `2.0.4` / versionCode `53` · `com.argentroom.app` |
 | SDK | min 24, target 36, compile 37 |
 | Build tools | Android `36.0.0`, JDK 21, JVM target 17 |
 | Build system | AGP `9.5.0`, Kotlin `2.4.21`, Gradle `9.6.1` |

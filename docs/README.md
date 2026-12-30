@@ -35,3 +35,5 @@
 - Historical development records (immutable public snapshots, not current release instructions): [1.4.5](https://github.com/zy839971925-zyy/Argentroom/blob/e676cb017f88639a4e84a575ba26bddfecd799b3/docs/PRODUCT_145_CAMERA_HANDOFF.md), [1.4.6](https://github.com/zy839971925-zyy/Argentroom/blob/e676cb017f88639a4e84a575ba26bddfecd799b3/docs/PRODUCT_146_STUDIO_HANDOFF.md), [old 1.3.10 procedure](https://github.com/zy839971925-zyy/Argentroom/blob/89edfddeeca7ec0d8362cb693882141b8ecf4e09/RELEASE_HANDOFF.md).
 - [R5](history/PERF_R5_REPORT.md) and [R6](history/PERF_R6_REPORT.md) record earlier host benchmarks.
 - The [upstream production plan](PRODUCTION_READINESS_PLAN.md) records the original project’s milestones.
+
+- [1.4.6 before/after UI proof (archived screenshots)](https://github.com/zy839971925-zyy/Argentroom/blob/e451baf7e88228addf429b8f8475431132105d35/docs/PRODUCT_146_COMPARISON.md).

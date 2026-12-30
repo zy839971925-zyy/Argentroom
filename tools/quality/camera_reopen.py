@@ -18,7 +18,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "engine/spektra-core/src/main/assets/spektra"
-TESTS = ROOT / "app/src/test/java/com/argentroom/app"
+TESTS = ROOT / "qa/android/java/com/argentroom/app"
 PROBE = Path(__file__).with_name("CameraReopenProbe.kt")
 SHAPE = ((288, 288), (288, 384), (384, 288), (384, 288))
 
@@ -107,6 +107,7 @@ def main() -> None:
     args = p.parse_args()
     check(sys.platform.startswith("linux"), "This probe targets Linux")
     check(re.fullmatch(r"[0-9a-f]{40}", args.compiled_at) is not None, "Use a full local commit ID")
+    subprocess.run([sys.executable, str(ROOT / "tools/qa/android_suite.py"), "check"], check=True)
     check(git("rev-parse", args.compiled_at + "^{commit}") == args.compiled_at, "Invalid source reference")
     roots = ["app", "engine", "lib", "gradle", "build.gradle.kts", "settings.gradle.kts"]
     check(not git("status", "--porcelain", "--", *roots), "Dirty source or build configuration")
