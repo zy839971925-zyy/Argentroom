@@ -601,40 +601,16 @@ internal fun EditorScreen(
         status = ctx.getString(if (backward) R.string.editor_status_undo else R.string.editor_status_redo)
     }
 
-    fun doUndo() {
-        if (exportVm.current.inFlight) return
-        if (discardCropDraft()) {
-            status = ctx.getString(R.string.editor_status_undo)
-            return
-        }
-        session.undo() ?: return
-        onHistoryMove(backward = true)
-    }
-
-    fun doRedo() {
-        if (exportVm.current.inFlight) return
-        if (cropDraftRef.value?.touched == true) return
-        session.redo() ?: return
-        onHistoryMove(backward = false)
-    }
-
     var historySheet by screen.historySheetState
-
-    fun pendingFrame() = cropDraftRef.value?.takeIf { it.touched }?.commit()
-
-    fun openHistory() {
-        if (exportVm.current.inFlight) return
-        historySheet = session.visibleHistory(pendingFrame())
-    }
-
-    fun jumpHistory(timeline: List<EditSnapshot>, from: Int, to: Int) {
-        // A dismissed phone modal can stay composed during its exit transition.
-        if (historySheet?.first !== timeline) return
-        historySheet = null
-        if (exportVm.current.inFlight || !session.selectHistory(timeline, from, to, pendingFrame())) return
-        discardCropDraft()
-        onHistoryMove(backward = to < from)
-    }
+    val historyNavigation = EditorHistoryNavigation(
+        session, screen.historySheetState,
+        exportInFlight = { exportVm.current.inFlight },
+        pendingFrame = { cropDraftRef.value?.takeIf { it.touched }?.commit() },
+        draftTouched = { cropDraftRef.value?.touched == true },
+        discardCropDraft = ::discardCropDraft,
+        onDiscardedDraft = { status = ctx.getString(R.string.editor_status_undo) },
+        onMove = ::onHistoryMove,
+    )
 
     fun captureEditorSessionDocument(): EditorSessionDocument? = buildEditorSessionDocument(
         recipeReady = recipeReady,
@@ -771,7 +747,7 @@ internal fun EditorScreen(
             EditHistorySheet(
                 timeline = timeline,
                 current = current,
-                onPick = { to -> jumpHistory(timeline, current, to) },
+                onPick = { to -> historyNavigation.select(timeline, current, to) },
                 onDismiss = { historySheet = null },
             )
         }
@@ -1209,8 +1185,8 @@ internal fun EditorScreen(
         onBackPressedDispatcher = onBackPressedDispatcher,
         setEditorShortcutHandler = setEditorShortcutHandler,
         editHistory = editHistory,
-        doUndo = ::doUndo,
-        doRedo = ::doRedo,
+        doUndo = historyNavigation::undo,
+        doRedo = historyNavigation::redo,
         openPhotoPicker = {
             closeCrop()
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1687,7 +1663,7 @@ internal fun EditorScreen(
         val canRedo = !exportInFlight && editHistory.canRedo && cropDraft?.touched != true
         val hasHistory = canUndo || canRedo
         val showHistory: () -> Unit = {
-            openHistory()
+            historyNavigation.open()
         }
         val compareAction: () -> Unit = { viewerVm.onAction(EditorViewerAction.ToggleCompare) }
         val peekAction = touchPeek
@@ -1695,7 +1671,7 @@ internal fun EditorScreen(
             stage = spStage.onDesk(workspace.simple),
             quickActions = if (sourceUri == null && !hasPhoto) null else SpQuickActions(
                 canUndo = canUndo, canRedo = canRedo, compareEnabled = comparison.enabled,
-                comparing = comparison.split, onUndo = ::doUndo, onRedo = ::doRedo,
+                comparing = comparison.split, onUndo = historyNavigation::undo, onRedo = historyNavigation::redo,
                 onHistory = showHistory.takeIf { hasHistory }, onCompare = compareAction, onPeekOriginal = peekAction, reference = referenceView,
                 beforeIncludesArtisticBalance=screen.beforePreviewState.value?.includesArtisticBalance==true,
             ),
@@ -1746,8 +1722,8 @@ internal fun EditorScreen(
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_files)) {
                         closeCrop(); rawPicker.launch(arrayOf("*/*"))
                     },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_undo), canUndo, divider = true) { doUndo() },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_redo), canRedo) { doRedo() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_undo), canUndo, divider = true) { historyNavigation.undo() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_redo), canRedo) { historyNavigation.redo() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_edit_history), hasHistory) { showHistory() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_reset_this_photo), sourceUri != null) {
                         spStageId = null; spToolName = Category.SOURCE.name; spToolsOpen = true
@@ -1954,9 +1930,9 @@ internal fun EditorScreen(
             if (wide && !viewerUi.chromeHidden) EditorTopBar(
                 canUndo = editHistory.canUndo || cropDraft?.touched == true,
                 canRedo = editHistory.canRedo && cropDraft?.touched != true,
-                onUndo = { doUndo() },
-                onRedo = { doRedo() },
-                onShowHistory = { openHistory() },
+                onUndo = { historyNavigation.undo() },
+                onRedo = { historyNavigation.redo() },
+                onShowHistory = { historyNavigation.open() },
                 onPeekOriginal = touchPeek, reference = referenceView,
                 fading = interacting,
                 onOpenSource = {
@@ -2149,7 +2125,7 @@ internal fun EditorScreen(
                 ) {
                     (history ?: displayedHistory)?.let { (timeline, current) ->
                         EditHistoryContent(timeline, current) { to ->
-                            jumpHistory(timeline, current, to)
+                            historyNavigation.select(timeline, current, to)
                         }
                     }
                 }

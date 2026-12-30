@@ -30,10 +30,10 @@ The Android entry points are [the finder](../app/src/main/java/com/argentroom/ap
 
 | When changing… | Start here (relative to `app/src/main/java/com/argentroom/app/`) |
 |---|---|
-| Lens choices, zoom anchors, switch evidence | `camera/optics/`; CameraX surface/session binding in `camera/binding/`, Camera2 viewport + capture controller in `camera/native/` |
+| Lens choices, zoom anchors, switch evidence | `camera/optics/`; CameraX surface/session binding and per-binding observer lifetime in `camera/binding/`, Camera2 viewport + capture controller in `camera/native/` |
 | Shutter, save, or an unprocessed original | `camera/capture/` → `camera/archive/`; development and publication in `camera/development/` |
 | A finder button or light meter | `camera/ui/`, `camera/metering/` |
-| Edit state, undo or reopening a photo | `editor/session/`; screen-owned lifecycle and view models at the editor root |
+| Edit state, undo or reopening a photo | `editor/session/` (`EditorHistoryNavigation` owns undo/redo/timeline gestures across all entry points); screen-owned lifecycle and view models at the editor root |
 | Film/paper selection or measuring latitude | `editor/materials/`, `editor/metering/` |
 | Crop, comparison, visual proof, export | `editor/geometry/`, `editor/preview/`, `editor/export/`; layout and tools in `editor/ui/` |
 | Regression tests versus a product build | [QA checkout and gates](../qa/README.md); do not put fixtures or workstation scripts in app production sources. |

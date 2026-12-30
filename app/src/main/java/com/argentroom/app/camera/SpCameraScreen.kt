@@ -118,7 +118,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -718,28 +717,14 @@ private fun SpCameraContent(
             Diag.w("optic bind failed $routeTag reason=${bound.exceptionOrNull()?.javaClass?.simpleName}")
             opticBindingFailed()
         }
-        val stateObserver = Observer<CameraState> { st ->
-            if(observationsActive.get()) {
-                st.error?.let { Diag.w("optic state $routeTag code=${it.code} type=${it.type}") }
-                cameraOpen = st.type == CameraState.Type.OPEN
-                cameraIssue = st.error?.type == CameraState.ErrorType.CRITICAL
-                streamConfigRejected = st.error?.code == CameraState.ERROR_STREAM_CONFIG
-            }
-        }
-        var rangeLogged=false
-        val zoomObserver = Observer<ZoomState> { state ->
-            if(observationsActive.get()){
-                zoom=state
-                if(!rangeLogged){
-                    Diag.i("optic range $routeTag min=${state.minZoomRatio} max=${state.maxZoomRatio} initial=${state.zoomRatio}")
-                    rangeLogged=true
-                }
-            }
-        }
-        val streamObserver = Observer<PreviewView.StreamState> { if(observationsActive.get())streaming = it == PreviewView.StreamState.STREAMING }
-        cam?.cameraInfo?.cameraState?.observe(lifecycleOwner, stateObserver)
-        cam?.cameraInfo?.zoomState?.observe(lifecycleOwner, zoomObserver)
-        previewView.previewStreamState.observe(lifecycleOwner, streamObserver)
+        val observers = FinderSessionObservers(
+            cam, previewView, lifecycleOwner, observationsActive::get, routeTag,
+            onCameraState = { open, critical, rejected ->
+                cameraOpen = open; cameraIssue = critical; streamConfigRejected = rejected
+            },
+            onZoom = { zoom = it },
+            onStreaming = { streaming = it },
+        )
         onDispose {
             closeOptics()
             if(android.os.Build.VERSION.SDK_INT>=33)
@@ -752,9 +737,7 @@ private fun SpCameraContent(
             boundMeter?.close()
             if (meterDelivery === boundMeter) meterDelivery = null
             samples.value = null
-            cam?.cameraInfo?.cameraState?.removeObserver(stateObserver)
-            cam?.cameraInfo?.zoomState?.removeObserver(zoomObserver)
-            previewView.previewStreamState.removeObserver(streamObserver)
+            observers.close()
             analysis?.let { it.clearAnalyzer(); runCatching { prov.unbind(it) } }
             NativeOpticOwnership.expectCameraXClose(cam)
             runCatching { prov.unbind(preview, capture) }
