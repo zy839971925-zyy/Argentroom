@@ -5,7 +5,6 @@ does not claim OEM optical zoom or physical phone results. GPL-3.0-or-later.
 """
 import argparse,json,re,time
 from pathlib import Path
-from PIL import Image,ImageStat
 from camera_avd_smoke import Smoke,PACKAGE
 
 OFF="Raw viewfinder · film look appears when developed"
@@ -89,6 +88,8 @@ class LiveProof(Smoke):
         self.click({OPTION},45)
 
     def frame_sequence(self,label,description):
+        # Independent native shutter proof doesn't perform this image comparison.
+        from PIL import Image, ImageStat
         gate=self.poll("actual finder "+description,lambda:self.find(description),90)
         x1,y1,x2,y2=self.bounds(gate)
         assert x2-x1>=240 and y2-y1>=240, self.bounds(gate)
