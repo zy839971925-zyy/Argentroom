@@ -115,6 +115,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     onDismiss: () -> Unit, onApply: (CameraOutputPreset?, CameraPixelLimit) -> Unit) {
     var page by remember { mutableStateOf(if (finder == null) null else CameraSection.SHOOT) }
     var controls by remember { mutableStateOf(finder) }
+    var edgeTouched by remember { mutableStateOf(false) }
     // The standalone Camera2 workbench has no ordinary finder settings.
     // Its output-only sheet retains a single scrollable set of controls.
     fun show(group: CameraSection) = page == null || page == group
@@ -153,7 +154,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     }
     fun applyChoices(preset: CameraOutputPreset?) {
         val next = controls?.let { if (experimentalDraft) it.forExperiment() else it }
-        if (next != null) onFinder(next)
+        if (next != null && next != finder) onFinder(next)
         onApply(preset, limit)
         if (nativeDraft != nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft)
         if (freshDraft != freshRawMode) onFreshRawModeChange?.invoke(freshDraft)
@@ -291,6 +292,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                 if (show(CameraSection.EDGE)) {
                     CaptureOutputSwitch(stringResource(R.string.sp_edge_show), draft.filmEdge,
                         modifier=sectionAnchor(R.string.sp_edge_show)) {
+                        edgeTouched = true
                         edgeChange(draft.copy(filmEdge = it))
                     }
                     AnimatedVisibility(draft.filmEdge, enter = SpMotion.revealPanel(reduce), exit = SpMotion.hidePanel(reduce)) {
@@ -533,7 +535,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
         },
         confirmButton = { StudioButton(onClick = {
             val selected = if (page != null && current == null && draft == CameraOutputPreset() &&
-                page != CameraSection.EDGE && page != CameraSection.SAVED && chosenSetup == null) null else draft
+                !edgeTouched && chosenSetup == null) null else draft
             applyChoices(selected)
         }, enabled = draft.valid()) {
             Text(stringResource(R.string.camera_output_apply))

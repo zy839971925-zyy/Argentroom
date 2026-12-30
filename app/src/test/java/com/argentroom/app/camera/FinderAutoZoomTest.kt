@@ -33,6 +33,21 @@ class FinderAutoZoomTest {
         assertNull(automaticModule(marks,3.12f,tele,false))
     }
 
+    @Test fun aReversalDuringBindingDoesNotSettleOnTheOldRequest() {
+        val dial = FinderAutoZoom(marks)
+        dial.begin()
+        dial.move(.774f,null,null)
+        dial.switched(wide)
+        dial.move(1.5f,null,null)
+        dial.end()
+        dial.rebound()
+        assertTrue(dial.pending)
+        assertEquals(1.5f,dial.target!!,0f)
+        dial.switched(null)
+        dial.rebound()
+        assertFalse(dial.pending)
+    }
+
     @Test fun wideCanBeExternalOrLogicalButNeverBelowHardwareLimit() {
         val external = OpticAnchor(.646f,lens("3"))
         assertEquals(external,automaticModule(listOf(external),.7f,null,false))

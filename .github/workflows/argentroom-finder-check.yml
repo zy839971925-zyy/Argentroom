@@ -68,4 +68,15 @@ jobs:
             --tests '*SpCameraBenchUiTest' --tests '*CameraFinderCatalogMemoUiTest' --tests '*CameraChromeBoundaryUiTest' \
             --tests '*NormalRawPolicyTest' --tests '*FreshAutoBudgetTest' --tests '*NightBurstJournalTest' \
             --tests '*NativeExposurePolicyTest' --tests '*CameraOutput*Test' --tests '*CameraShotSettings*Test' \
-            --tests '*Update*Test' --tests '*ReleaseNotes*Test' --tests '*Frame*Test'
+            --tests '*Update*Test' --tests '*ReleaseNotes*Test' --tests '*Frame*Test' --tests '*SpCameraSessionPolicyTest' --tests '*CameraSourceChoiceUiTest' --tests '*TransferMeterTest'
+      - name: Count local test outcomes
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          suites=[ET.parse(p).getroot() for p in glob.glob("app/build/test-results/testDebugUnitTest/*.xml")]
+          print("Summary",len(suites),"suites",*(str(sum(int(s.get(k,"0")) for s in suites))+" "+k for k in ["tests","skipped","failures","errors"]))
+          for suite in suites:
+              for case in suite.findall("testcase"):
+                  if case.find("failure") is not None:print("FAILED",case.get("classname"),case.get("name"))
+          PY

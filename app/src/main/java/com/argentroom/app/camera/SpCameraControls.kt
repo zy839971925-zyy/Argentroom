@@ -266,6 +266,8 @@ internal fun CompositionMenu(
             CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation, quick) { open = true }
         }
         StudioDropdown(expanded = open && enabled, onDismissRequest = { open = false }) {
+            if (raw != null) Text(stringResource(R.string.finder_source), style=SpDesign.sectionTitle,
+                color=glassPalette().ink,modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
             if(frontJpegOnly)Text(stringResource(R.string.camera_front_jpeg_only),style=SpDesign.help,
                 color=glassPalette().ink.copy(alpha=.74f),
                 modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp).widthIn(max=248.dp))
@@ -285,11 +287,6 @@ internal fun CompositionMenu(
                         },
                     )
                 }
-                Text(
-                    stringResource(R.string.camera_source_note), style = SpDesign.help, color = glassPalette().ink.copy(alpha = .74f),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 248.dp),
-                )
-                HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
             }
             if (onQuick != null) {
                 DropdownMenuItem(
@@ -299,6 +296,9 @@ internal fun CompositionMenu(
                     onClick = { open = false; if (enabled && (!quick || raw == null)) onQuick() },
                 )
             }
+            HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
+            Text(stringResource(R.string.finder_tab_view),style=SpDesign.sectionTitle,color=glassPalette().ink,
+                modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
             if (onLiveLook != null) {
                 DropdownMenuItem(
                     text={Text(stringResource(R.string.camera_live_look_toggle),style=SpDesign.parameter,color=glassPalette().ink)},
@@ -306,7 +306,7 @@ internal fun CompositionMenu(
                     modifier=Modifier.semantics{selected=liveLook},
                     onClick={open=false;if(enabled)onLiveLook()},
                 )
-                Text(stringResource(R.string.camera_live_look_note),style=SpDesign.help,
+                if (liveLook) Text(stringResource(R.string.camera_live_look_note),style=SpDesign.help,
                     color=glassPalette().ink.copy(alpha=.74f),
                     modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp).widthIn(max=248.dp))
             }

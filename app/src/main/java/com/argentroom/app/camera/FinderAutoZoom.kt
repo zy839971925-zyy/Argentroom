@@ -14,7 +14,7 @@ internal fun moduleZoom(global: Float, module: OpticAnchor?, limit: ClosedFloati
 internal fun automaticModule(marks: List<OpticAnchor>, target: Float, bound: OpticAnchor?, dragging: Boolean): OpticAnchor? {
     if (!target.isFinite() || target <= 0f) return null
     // Stay on a sensor near a seam while the finger is moving. On release
-    // settle to the widest uncropped field capable of the intended framing.
+    // choose the longest focal length that can still frame the subject.
     if (dragging && bound != null && bound.ratio > 1f && target in bound.ratio * .97f..bound.ratio) return bound
     if (target >= 1f) return marks.lastOrNull { it.ratio > 1f && it.ratio <= target }
     if (dragging && bound == null && target > .97f) return null
@@ -44,6 +44,8 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
         private set
     var switching by mutableStateOf(false)
         private set
+    var startedNs = 0L
+        private set
     var tap by mutableStateOf<Float?>(null)
         private set
     val scale get() = module?.ratio ?: 1f
@@ -69,9 +71,17 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
         tap = value
     }
     fun switched(next: OpticAnchor?) {
+        startedNs = System.nanoTime()
         switching = true
         tap = null
         module = next
+    }
+    /** A reversal received while CameraX was binding belongs to the new
+     * session. Keep the target pending until it reaches the correct route. */
+    fun rebound() {
+        switching = false
+        val next = target?.let { automaticModule(marks, it, module, dragging) }
+        if (next == module) settle()
     }
     fun settle() { switching = false; tap = null; if (!dragging) target = null }
     fun reset() { dragging = false; module = null; settle() }
@@ -85,11 +95,17 @@ internal fun DriveFinderZoom(
     ready: Boolean, enabled: Boolean, reduce: Boolean,
     observe: () -> CameraOpticsObservation?, maySwitch: () -> Boolean,
 ) {
-    val wanted = automaticModule(dial.marks, dial.target ?: 1f, dial.module, dial.dragging)
+    // Suppress recomposition for intermediate values on the same sensor.
+    val wanted by remember(dial) { derivedStateOf {
+        automaticModule(dial.marks, dial.target ?: 1f, dial.module, dial.dragging)
+    } }
     val latestObserve by rememberUpdatedState(observe)
     val allowed by rememberUpdatedState(maySwitch)
-    val outside = limit != null && dial.target?.let { it !in limit } == true
-    LaunchedEffect(dial, lens, ready, enabled, wanted, dial.module, dial.dragging, dial.tap, dial.switching, outside, dial.target != null, limit) {
+    val outside by remember(dial, limit) { derivedStateOf {
+        limit != null && dial.target?.let { it !in limit } == true
+    } }
+    val hasTarget by remember(dial) { derivedStateOf { dial.target != null } }
+    LaunchedEffect(dial, lens, ready, enabled, wanted, dial.module, dial.dragging, dial.tap, dial.switching, outside, hasTarget, limit) {
         if (!enabled) {
             lens?.setZoomDragging(false)
             dial.end()
@@ -102,9 +118,11 @@ internal fun DriveFinderZoom(
         val tap = dial.tap
         if (dial.switching) {
             lens.setZoomDragging(drag)
-            lens.zoom(moduleZoom(requireNotNull(dial.target), from, limit))
-            Diag.i("optic rebound target=${dial.target} scale=${dial.scale} local=${lens.desiredZoom}")
-            dial.settle()
+            val latest = dial.target ?: return@LaunchedEffect
+            lens.zoom(moduleZoom(latest, from, limit))
+            val elapsed = (System.nanoTime() - dial.startedNs) / 1_000_000
+            Diag.i("optic rebound target=$latest scale=${dial.scale} local=${lens.desiredZoom} bindMs=$elapsed")
+            dial.rebound()
             return@LaunchedEffect
         }
         val tryLogical = from == null && !outside
@@ -129,7 +147,11 @@ internal fun DriveFinderZoom(
             for (i in 0 until 10) {
                 delay(32)
                 val seen = latestObserve()
-                if (logicalModuleSeen(wanted, seen)) {
+                if (logicalModuleSeen(wanted, seen) &&
+                    (drag || lens.confirmedRatio()?.let { ratio ->
+                        abs(ratio - (dial.target ?: 0f)) < .001f &&
+                            (seen?.zoomRatio?.let { abs(it - ratio) <= maxOf(.025f,ratio*.025f) } != false)
+                    } == true)) {
                     if (!drag) {
                         Diag.i("optic logical target=${dial.target} reported=${diagnosticOpticId(seen?.physicalId)} focalMm=${seen?.focalMm}")
                         dial.settle()
@@ -139,7 +161,11 @@ internal fun DriveFinderZoom(
             }
         } else if (drag) delay(85)
         val target = dial.target ?: return@LaunchedEffect
-        if (automaticModule(dial.marks, target, from, dial.dragging) != wanted || !allowed()) return@LaunchedEffect
+        if (automaticModule(dial.marks, target, from, dial.dragging) != wanted) return@LaunchedEffect
+        if (!allowed()) {
+            if (!dial.dragging) dial.settle()
+            return@LaunchedEffect
+        }
         val seen = latestObserve()
         Diag.i("optic handoff target=$target from=${dial.scale} to=${wanted?.ratio ?: 1f} reported=${diagnosticOpticId(seen?.physicalId)} resultZoom=${seen?.zoomRatio}")
         dial.switched(wanted)

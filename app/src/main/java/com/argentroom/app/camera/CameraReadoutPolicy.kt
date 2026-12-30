@@ -82,7 +82,7 @@ internal fun trialReadout(
     seen: CameraOpticsObservation?, main: CameraHardwareLens?, zoom: Float,
     marks: List<OpticAnchor>, rotation: Int, night: Boolean,
 ): com.argentroom.app.camera.maxraw.NativeRawMode.Normal? {
-    if (parent == null || zoom !in .01f..100f || rotation !in listOf(0,90,180,270)) return null
+    if (candidates.isEmpty() || parent == null || zoom !in .01f..100f || rotation !in listOf(0,90,180,270)) return null
     val options = candidates.distinct().filter {
         it.cameraId == parent && it.size.valid && it.orientation in listOf(0,90,180,270) &&
             it.focalMm.isFinite() && it.focalMm > 0 &&

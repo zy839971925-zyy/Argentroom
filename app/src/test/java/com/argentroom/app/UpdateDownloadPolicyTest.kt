@@ -35,24 +35,29 @@ class UpdateDownloadPolicyTest {
     }
 
     @Test
-    fun redirectsGoOnlyToGithubReleaseAssetHostsOverHttps() {
-        val signed = "/github-production-release-asset-2e65be/1/abc?X-Amz-Signature=deadbeef&response-content-type=x"
-        assertNotNull(UpdateDownloadPolicy.allowedRedirect("https://objects.githubusercontent.com$signed"))
-        assertNotNull(UpdateDownloadPolicy.allowedRedirect("https://release-assets.githubusercontent.com$signed"))
-        listOf(
-            null,
-            "",
-            "http://objects.githubusercontent.com$signed",
-            "https://objects.githubusercontent.com.evil.test$signed",
-            "https://evil.githubusercontent.com$signed",
-            "https://raw.githubusercontent.com$signed",
-            "https://user@objects.githubusercontent.com$signed",
-            "https://objects.githubusercontent.com:8443$signed",
-            "https://objects.githubusercontent.com/a#frag",
-            "/relative/path",
-            "https://github.com/zy839971925-zyy/Argentroom",
-            "https://objects.githubusercontent.com/" + "a".repeat(5000),
-        ).forEach { assertNull(it.toString(), UpdateDownloadPolicy.allowedRedirect(it)) }
+    fun everyTransportIsMirroredAndRedirectsAreDisabled() {
+        val routes = UpdateMirrors.packages(tag) + UpdateMirrors.notes(tag) +
+            ReleaseChannel.entries.flatMap(UpdateMirrors::metadata)
+        assertTrue(routes.isNotEmpty())
+        for (uri in routes) {
+            assertEquals("https", uri.scheme)
+            assertNull(uri.userInfo)
+            assertNull(uri.fragment)
+            assertEquals(-1, uri.port)
+            assertTrue(uri.host in setOf("gh-proxy.com", "gh-proxy.org", "ghproxy.net",
+                "cdn.jsdelivr.net", "fastly.jsdelivr.net"))
+            val connection = object : java.net.HttpURLConnection(uri.toURL()) {
+                override fun connect() {}
+                override fun disconnect() {}
+                override fun usingProxy()=false
+            }
+            UpdateDownloadPolicy.configure(connection)
+            assertFalse(connection.instanceFollowRedirects)
+        }
+        for (fake in listOf("/path","https://github.com", "v1.2.3#x","v1.2.3?a", "..", "v1.2.3/../../")) {
+            assertTrue(runCatching { UpdateMirrors.notes(fake) }.isFailure)
+            assertTrue(runCatching { UpdateMirrors.packages(fake) }.isFailure)
+        }
     }
 
     @Test

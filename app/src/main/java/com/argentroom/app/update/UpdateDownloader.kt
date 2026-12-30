@@ -35,36 +35,13 @@ internal sealed interface DownloadResult {
 }
 
 internal object UpdateDownloadPolicy {
-    const val MAX_REDIRECTS = 3
     private const val CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 20_000
-    private val REDIRECT_HOSTS = setOf(
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-    )
-
-    /** The first hop: only the canonical asset URL for this exact asset. */
+    /** Only accept the fixed canonical identifier for this release. */
     fun isAllowedStart(asset: ApkAsset, tag: String): Boolean =
         AppUpdater.validTag(tag) && asset.sizeBytes in 1..AppUpdater.MAX_APK_BYTES &&
             asset.sha256?.matches(Regex("[0-9a-f]{64}")) == true &&
             asset.name == AppUpdater.apkName(tag) && asset.downloadUrl == AppUpdater.apkDownloadUrl(tag)
-
-    /**
-     * A redirect target. HTTPS, default port, no user-info or fragment, one of GitHub's
-     * release-asset hosts. Relative Locations are not accepted: GitHub sends absolute ones.
-     */
-    fun allowedRedirect(location: String?): URI? {
-        if (location.isNullOrEmpty() || location.length > 4096) return null
-        val uri = runCatching { URI(location) }.getOrNull() ?: return null
-        val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: return null
-        val ok = uri.isAbsolute &&
-            uri.scheme.equals("https", ignoreCase = true) &&
-            host in REDIRECT_HOSTS &&
-            uri.port == -1 &&
-            uri.rawUserInfo == null &&
-            uri.rawFragment == null
-        return uri.takeIf { ok }
-    }
 
     fun configure(connection: HttpURLConnection) {
         connection.instanceFollowRedirects = false

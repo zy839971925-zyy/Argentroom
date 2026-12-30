@@ -171,22 +171,14 @@ internal fun formatEv(ev: Float): String {
  */
 internal fun formatZoom(ratio: Float, dragging: Boolean = false): String {
     if (!ratio.isFinite() || ratio <= 0f) return "1\u00D7"
-    if (dragging) {
-        val rounded = kotlin.math.round(ratio * 100f) / 100f
-        if (ratio != 1f && rounded == 1f) return "\u22481.00\u00D7"
-        val hundredths = kotlin.math.round(ratio * 100f).toInt()
-        val whole = if (hundredths < 100) "" else (hundredths / 100).toString()
-        return "$whole.${hundredths / 10 % 10}${hundredths % 10}\u00D7"
+    val units = kotlin.math.round(ratio * 100f).toInt()
+    if (units == 100 && ratio != 1f) return if (dragging) "≈1.00×" else "≈1×"
+    val whole = if (units < 100) "" else (units / 100).toString()
+    return when {
+        !dragging && units % 100 == 0 -> "${units / 100}×"
+        !dragging && units % 10 == 0 -> "$whole.${units / 10 % 10}×"
+        else -> "$whole.${units / 10 % 10}${units % 10}×"
     }
-    val rounded = kotlin.math.round(ratio * 100f) / 100f
-    if (ratio != 1f && rounded == 1f) return "\u22481\u00D7"
-    val whole = rounded.toInt()
-    val text = when {
-        rounded == whole.toFloat() -> whole.toString()
-        kotlin.math.round(rounded * 10f) / 10f == rounded -> String.format(Locale.ROOT, "%.1f", rounded)
-        else -> String.format(Locale.ROOT, "%.2f", rounded)
-    }
-    return text.removePrefix("0") + "\u00D7"
 }
 
 internal suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider =

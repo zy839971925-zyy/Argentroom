@@ -334,4 +334,20 @@ class UpdateControllerTest {
         assertFalse(c.state.value.offer!!.info.prerelease)
         assertTrue(c.state.value.offer!!.canInstallInApp)
     }
+
+    @Test fun emptyReleaseBodyKeepsSameTagNotesAndReadingDoesNotRestartTransfer() {
+        prefs.savedNotes=SavedReleaseNotes(tag,"Read me offline")
+        val b=Fake().apply { latest=info.copy(notes="  "); wait=CompletableDeferred() }
+        val c=create(b)
+        c.onAction(UpdateAction.CheckNow)
+        assertEquals("Read me offline",prefs.savedNotes!!.notes)
+        c.onAction(UpdateAction.DownloadNow)
+        c.onAction(UpdateAction.ShowOffer)
+        val offer=c.state.value.offer!!
+        assertTrue(offer.showNotes && offer.info.notesCached)
+        assertEquals("Read me offline",offer.info.notes)
+        assertTrue(offer.stage is UpdateStage.Downloading)
+        assertEquals(1,b.downloads)
+        b.wait!!.complete(Unit)
+    }
 }

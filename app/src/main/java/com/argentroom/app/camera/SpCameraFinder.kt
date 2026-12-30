@@ -167,9 +167,12 @@ internal fun BoxScope.CameraFinder(
                     sensorDrag = null
                     lens?.updateMeterDrag(false)
                     film.release()
-                    if (pinching) { pinching = false; onPinchEnd(false) }
+                    if (pinching) {
+                        pinching = false
+                        onPinchEnd(false)
+                        lens?.setZoomDragging(false)
+                    }
                     pinch.release()
-                    lens?.setZoomDragging(false)
                 },
                 onZoom = {
                     pinching = true
