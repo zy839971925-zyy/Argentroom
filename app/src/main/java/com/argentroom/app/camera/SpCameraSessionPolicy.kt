@@ -8,6 +8,19 @@ package com.argentroom.app.camera
  */
 internal enum class CameraCaptureFormat { RAW_JPEG, JPEG }
 
+/** Print limits are not sensor-mode requests. The actual RAW+JPEG builder
+ * always uses HIGHEST_AVAILABLE; basic/compatible JPEG builders do not use
+ * the selected print limit either. Only the normal JPEG builder negotiates
+ * from that target. If no actual binding exists, permit a fresh negotiation
+ * (lower JPEG resolution may help an already rejected configuration).
+ */
+internal fun outputCapNeedsCameraRebind(actual:CameraCaptureFormat?,basic:Boolean,compatible:Boolean):Boolean =
+    when(actual){
+        CameraCaptureFormat.RAW_JPEG->false
+        CameraCaptureFormat.JPEG->!basic&&!compatible
+        null->true
+    }
+
 internal enum class CameraDevelopSource { RAW_DNG, CAMERA_JPEG }
 
 internal data class CameraSessionPlan(

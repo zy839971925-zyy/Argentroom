@@ -8,6 +8,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SpCameraSessionPolicyTest {
+    @Test fun printCeilingsRebindOnlyActualTargetNegotiatedJpegOrMissingBinding(){
+        for(basic in listOf(false,true))for(compatible in listOf(false,true)){
+            assertFalse(outputCapNeedsCameraRebind(CameraCaptureFormat.RAW_JPEG,basic,compatible))
+            assertEquals(!basic&&!compatible,outputCapNeedsCameraRebind(CameraCaptureFormat.JPEG,basic,compatible))
+            assertTrue(outputCapNeedsCameraRebind(null,basic,compatible))
+        }
+        // The exact same native/fixed stream still honors each new print
+        // ceiling after capture, rather than silently using an old recipe.
+        val actualWidth=8000;val actualHeight=6000
+        assertEquals(4000 to 3000,cameraPrintDimensions(actualWidth,actualHeight,CameraPixelLimit.MP12.pixels))
+        val mid=cameraPrintDimensions(actualWidth,actualHeight,CameraPixelLimit.MP24.pixels)
+        assertTrue(mid.first.toLong()*mid.second in 23_990_000L..24_000_000L)
+        assertEquals(actualWidth to actualHeight,cameraPrintDimensions(actualWidth,actualHeight,CameraPixelLimit.MP48.pixels))
+        assertEquals(actualWidth to actualHeight,cameraPrintDimensions(actualWidth,actualHeight,CameraPixelLimit.MAX.pixels))
+        // An 8 MP ultra-wide remains exactly its actual dimensions at all caps.
+        assertTrue(CameraPixelLimit.entries.all{cameraPrintDimensions(3264,2448,it.pixels)==(3264 to 2448)})
+    }
+
     @Test fun confirmedZoomIsDistinctFromUnityAndRequiresMatchingReport() {
         val tracker = ZoomCommandTracker(1f)
         val token = tracker.start(2f)

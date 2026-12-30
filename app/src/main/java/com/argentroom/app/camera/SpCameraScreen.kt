@@ -342,6 +342,10 @@ private fun SpCameraContent(
     var outputPreset by remember { mutableStateOf(prefs.outputPreset) }
     var presetOpen by remember { mutableStateOf(false) }
     var outputPixels by remember { mutableStateOf(prefs.pixelLimit) }
+    // This is an explicit real stream-negotiation revision, NOT the print
+    // ceiling. RAW and fixed compatible streams must retain their session,
+    // focus, preview and zoom while only their future develop recipe changes.
+    var captureSizeRevision by remember { mutableIntStateOf(0) }
     var lensChoice by remember { mutableStateOf<CameraHardwareLens?>(null) }
     var nativeRawMode by remember{mutableStateOf(false)}
     var nightRawMode by remember{mutableStateOf(false)}
@@ -408,15 +412,15 @@ private fun SpCameraContent(
     // Retain the user preference, not a failed stream combination. A basic
     // compatibility retry uses the public logical selector and no optional
     // stream or output-pinning metadata; it genuinely captures JPEG only.
-    var basicPreviewRequested by remember(provider,useFront,prefersRaw,quick,outputPixels){mutableStateOf(false)}
+    var basicPreviewRequested by remember(provider,useFront,prefersRaw,quick,captureSizeRevision){mutableStateOf(false)}
     val basicPreview = basicPreviewRequested&&!nativeRawMode&&!nightRawMode&&!freshRawMode
     val menuLens = lensChoice?.takeIf { !basicPreview && it.front == useFront && it in separateCameras }
     // Ordinary failures may be rejected synchronously during binding or later by the HAL.
     // Keep explicit physical intent across both. No retries after an issued shutter.
     var monitor by remember { mutableStateOf(false) }
     val routeAttempts = remember(menuLens,lensChoices) { menuLens?.let { opticBindAttempts(it,lensChoices) }.orEmpty() }
-    var opticAttemptIndex by remember(menuLens,provider,prefersRaw,quick,outputPixels,monitor,nativeRawMode,nightRawMode,freshRawMode) { mutableIntStateOf(0) }
-    var opticExhausted by remember(menuLens,provider,prefersRaw,quick,outputPixels,monitor,nativeRawMode,nightRawMode,freshRawMode) { mutableStateOf(false) }
+    var opticAttemptIndex by remember(menuLens,provider,prefersRaw,quick,captureSizeRevision,monitor,nativeRawMode,nightRawMode,freshRawMode) { mutableIntStateOf(0) }
+    var opticExhausted by remember(menuLens,provider,prefersRaw,quick,captureSizeRevision,monitor,nativeRawMode,nightRawMode,freshRawMode) { mutableStateOf(false) }
     val opticAttempt = routeAttempts.getOrNull(opticAttemptIndex)
     val selectedHardware = opticAttempt?.route
     val compatibleOptic = opticAttempt?.compatible == true
@@ -501,10 +505,10 @@ private fun SpCameraContent(
 
     var meterRefused by remember { mutableStateOf(false) }
     var meterDelivery by remember { mutableStateOf<MeterSampleHandoff<MeterSample>?>(null) }
-    val samples = remember(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic) {
+    val samples = remember(provider, useFront, selectedHardware, captureSizeRevision, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic) {
         mutableStateOf<MeterSample?>(null)
     }
-    DisposableEffect(provider, useFront, selectedHardware, outputPixels, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic,opticExhausted,nativeOwned) {
+    DisposableEffect(provider, useFront, selectedHardware, captureSizeRevision, lifecycleOwner, retry, prefersRaw, quick, monitor, maxBusy,useNativeOrdinary,useFreshAuto,basicPreview,compatibleOptic,opticExhausted,nativeOwned) {
         if(opticExhausted) return@DisposableEffect onDispose { }
         if (maxBusy || nativeOwned || NativeOpticOwnership.nativeHeld.value) return@DisposableEffect onDispose { }
         val prov = provider
@@ -2157,10 +2161,23 @@ private fun SpCameraContent(
                 prefs.outputPreset = chosen
                 outputPreset = chosen
                 if (outputPixels != pixels) {
-                    pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
-                    pendingExposure = lens?.exposure?.ev
+                    val actual=when(imageCapture?.outputFormat){
+                        ImageCapture.OUTPUT_FORMAT_RAW_JPEG->CameraCaptureFormat.RAW_JPEG
+                        ImageCapture.OUTPUT_FORMAT_JPEG->CameraCaptureFormat.JPEG
+                        else->null
+                    }
+                    val rebind=outputCapNeedsCameraRebind(actual,basicPreview,compatibleOptic)
+                    Diag.i("camera output cap $outputPixels->$pixels actual=$actual rebind=$rebind")
                     prefs.pixelLimit = pixels
                     outputPixels = pixels
+                    if(rebind){
+                        pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
+                        pendingExposure = lens?.exposure?.ev
+                        captureSizeRevision++
+                    }
+                    // A later real format/optic/experiment change still
+                    // builds from the current outputPixels; never cache an
+                    // obsolete JPEG target or alter the frozen next recipe.
                 }
                 presetOpen = false
                 studioTouch.select()
