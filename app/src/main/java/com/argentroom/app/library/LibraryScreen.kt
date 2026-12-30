@@ -454,12 +454,15 @@ internal fun LibraryFindBar(
                         maxLines=1,overflow=TextOverflow.Ellipsis)
                     if(wide&&!editing)filters(Modifier.weight(1f))
                     onOpenArchive?.let{archive->
-                        TextButton(onClick=archive,modifier=Modifier.heightIn(min=48.dp).spControlId("ar_library_browse_archive")){
-                            if(wide) {
-                                Icon(SpectraIcons.StageFilm,contentDescription=null,modifier=Modifier.size(20.dp))
-                                Spacer(Modifier.size(6.dp))
+                        val title = stringResource(R.string.camera_archive_title)
+                        if (wide) TextButton(onClick = archive, modifier = Modifier.heightIn(min=48.dp).spControlId("ar_library_browse_archive")) {
+                            Icon(MaterialSymbols.CameraRoll, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text(stringResource(R.string.library_originals_short))
+                        } else TextTooltip(title) {
+                            IconButton(onClick = archive, modifier = Modifier.size(48.dp).spControlId("ar_library_browse_archive")) {
+                                Icon(MaterialSymbols.CameraRoll, contentDescription = title, modifier = Modifier.size(24.dp))
                             }
-                            Text(stringResource(if(wide) R.string.camera_archive_title else R.string.library_originals_short))
                         }
                     }
                     if(!editing)search()

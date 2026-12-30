@@ -212,7 +212,7 @@ internal fun SettingsScreen(
                     }
                     add {
                         NavRow(title = stringResource(R.string.update_history_title),
-                            supporting = stringResource(R.string.update_history_offline),
+                            searchTerms = listOf(stringResource(R.string.update_history_offline)),
                             icon = MaterialSymbols.Info, onClick = { history = true })
                     }
                     add {
@@ -277,7 +277,7 @@ internal fun SettingsScreen(
                         title = stringResource(R.string.screen_settings_language),
                         icon = MaterialSymbols.Translate,
                         trailing = MaterialSymbols.OpenInNew,
-                        supporting = stringResource(R.string.screen_settings_language_note, currentAppLanguageLabel(ctx)),
+                        supporting = currentAppLanguageLabel(ctx),
                         onClick = { ctx.startActivity(appLanguageSettingsIntent(ctx)) },
                     )
                 }
@@ -571,7 +571,7 @@ internal fun SettingsScreen(
             rows = groupRows {
                 add {
                     NavRow(title = stringResource(R.string.settings_diag_row),
-                        supporting = stringResource(R.string.settings_diag_row_note),
+                        searchTerms = listOf(stringResource(R.string.settings_diag_row_note)),
                         icon = MaterialSymbols.BugReport, trailing = MaterialSymbols.ChevronRight,
                         onClick = onOpenDiagnostics, selected = selectedDetail == SettingsDetail.DIAGNOSTICS)
                 }
@@ -786,6 +786,7 @@ private fun NavRow(
     enabled: Boolean = true,
     supportingLive: Boolean = false,
     selected: Boolean = false,
+    searchTerms: List<String> = emptyList(),
     /** Leading Material Symbol (Pen board, Settings rows). */
     icon: ImageVector? = null,
     /** Trailing hint: chevron for a choice or sub-screen, open-in-new for a link. */
@@ -809,7 +810,7 @@ private fun NavRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .settingsTarget(title)
+            .settingsTarget(title, terms = searchTerms)
             .background(rowFill)
             .clickable(interactionSource = contact, indication = LocalIndication.current,
                 enabled = enabled, role = Role.Button, onClick = onClick)
@@ -881,6 +882,7 @@ private fun <T> ChoiceRow(
     NavRow(
         title = title,
         supporting = display(selected),
+        searchTerms = options.map(display),
         enabled = enabled,
         onClick = { open = true },
         icon = icon,

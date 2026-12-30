@@ -35,7 +35,9 @@ class CameraSourceChoiceUiTest {
     private var raw by mutableStateOf<Boolean?>(true)
     private var front by mutableStateOf(false)
     private var quick by mutableStateOf(false)
+    private var liveLook by mutableStateOf(true)
     private var monitor by mutableStateOf(false)
+    private var nativeCandidate by mutableStateOf(false)
     private var atUnity by mutableStateOf(true)
     private var enabled by mutableStateOf(true)
     private var grid by mutableStateOf(GridMode.THIRDS)
@@ -46,7 +48,7 @@ class CameraSourceChoiceUiTest {
     private fun text(id: Int) = compose.onNodeWithText(label(id))
 
     private fun recordMenu(name: String) {
-        if (System.getenv("ARGENTROOM_DESK_PROOFS") != "1") return
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") != "1" && System.getenv("ARGENTROOM_STUDIO_PROOFS") != "1") return
         val menu = compose.onNode(isPopup()).captureToImage().asAndroidBitmap()
         val dir = java.io.File("build/reports/desk-proofs").also { it.mkdirs() }
         java.io.File(dir, "camera-source-$name.png").outputStream().use {
@@ -66,7 +68,8 @@ class CameraSourceChoiceUiTest {
                         raw = it
                         quick = false
                     }, atUnity, quick = quick, onQuick = { quick = !quick },
-                        monitor = monitor, onMonitor = { monitor = !monitor }, frontJpegOnly=front)
+                        monitor = monitor, onMonitor = { monitor = !monitor }, frontJpegOnly=front, nativeRawCandidate=nativeCandidate,
+                        liveLook=liveLook, onLiveLook={liveLook=!liveLook})
                 }
             }
         }
@@ -80,6 +83,19 @@ class CameraSourceChoiceUiTest {
         text(R.string.spcam_prefer_raw).assertIsNotSelected()
         text(R.string.camera_source_jpeg).assertIsNotSelected()
         text(R.string.cam_quick).assertIsSelected()
+        text(R.string.cam_meter_toggle).assertDoesNotExist()
+        text(R.string.finder_tab_view).performScrollTo().performClick()
+        text(R.string.finder_source).performScrollTo().performClick()
+        text(R.string.cam_quick).assertIsSelected()
+        text(R.string.finder_tab_view).performScrollTo().performClick()
+        text(R.string.camera_live_look_note).assertDoesNotExist()
+        val help = RuntimeEnvironment.getApplication().getString(R.string.widget_help_badge_description, label(R.string.camera_live_look_toggle))
+        compose.onNodeWithContentDescription(help).performScrollTo().performClick()
+        text(R.string.camera_live_look_note).assertIsDisplayed()
+        text(R.string.screen_close).performClick()
+        compose.runOnIdle { assertTrue(liveLook && quick && !monitor) }
+        gate().performClick()
+        text(R.string.finder_tab_view).performScrollTo().performClick()
         text(R.string.cam_meter_toggle).performScrollTo().performClick()
         compose.runOnIdle {
             assertTrue(monitor && quick && raw == true)
@@ -95,6 +111,10 @@ class CameraSourceChoiceUiTest {
         mount()
         gate().assert(hasStateDescription(label(R.string.spcam_prefer_raw)))
         compose.runOnIdle { atUnity = false }
+        gate().assert(hasStateDescription(label(R.string.camera_source_fallback)))
+        compose.runOnIdle { nativeCandidate = true }
+        gate().assert(hasStateDescription(label(R.string.camera_native_raw_candidate)))
+        compose.runOnIdle { nativeCandidate = false }
         gate().assert(hasStateDescription(label(R.string.camera_source_fallback))).performClick()
         recordMenu("crop")
         text(R.string.spcam_prefer_raw).assertIsSelected().performClick()
@@ -159,6 +179,7 @@ class CameraSourceChoiceUiTest {
         recordMenu("large")
         text(R.string.camera_source_jpeg).performScrollTo().assertIsDisplayed().performClick()
         gate().performClick()
+        text(R.string.finder_tab_view).performScrollTo().performClick()
         text(R.string.spcam_level).performScrollTo().assertIsDisplayed()
         recordMenu("large-bottom")
         text(R.string.spcam_level).performClick()

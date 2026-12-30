@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,10 +102,12 @@ private class DropPosition(private val pad: Int) : PopupPositionProvider {
 internal fun StudioDropdown(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    pageKey: Any? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalSpReduceMotion.current || LocalInspectionMode.current) {
-        DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest,
+            scrollState = key(pageKey) { rememberScrollState() }, content = content)
         return
     }
     var mounted by remember { mutableStateOf(false) }
@@ -168,7 +171,7 @@ internal fun StudioDropdown(
                         Modifier.widthIn(min = 180.dp, max = 308.dp)
                             .semantics { isTraversalGroup = true }
                             .then(container)
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(key(pageKey) { rememberScrollState() })
                             .padding(vertical = 6.dp),
                         content = content,
                     )

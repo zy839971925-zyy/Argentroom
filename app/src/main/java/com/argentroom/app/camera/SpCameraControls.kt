@@ -253,25 +253,37 @@ internal fun CompositionMenu(
     onLiveLook:(()->Unit)?=null,
     unknownSdrAssumed:Boolean=false,
     onAssumeUnknownSdr:(()->Unit)?=null,
+    nativeRawCandidate: Boolean = false,
 ) {
     var open by remember(enabled, raw != null) { mutableStateOf(false) }
+    // Reset the subpage when opening a fresh menu, not during the closing animation.
+    var finderPage by remember(enabled, raw != null) { mutableStateOf(false) }
+    var previewHelp by remember { mutableStateOf(false) }
+    if (previewHelp) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { previewHelp = false },
+        title = { Text(stringResource(R.string.camera_live_look_toggle)) },
+        text = { Text(stringResource(R.string.camera_live_look_note)) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { previewHelp = false }) {
+            Text(stringResource(R.string.screen_close))
+        } },
+    )
     val aids = grid != GridMode.OFF || level || monitor || liveLook
     StudioMenuAnchor {
         if (raw == null) {
             SpCamButton(
                 title = stringResource(R.string.spcam_composition), glyph = SpCamGlyph.GRID, enabled = enabled,
                 rotation = rotation, selected = aids,
-            ) { open = true }
+            ) { finderPage = false; open = true }
         } else {
-            CameraOriginalGate(raw, nativeFraming, aids, enabled, rotation, quick) { open = true }
+            CameraOriginalGate(raw, nativeFraming, nativeRawCandidate, aids, enabled, rotation, quick) { finderPage = false; open = true }
         }
-        StudioDropdown(expanded = open && enabled, onDismissRequest = { open = false }) {
-            if (raw != null) Text(stringResource(R.string.finder_source), style=SpDesign.sectionTitle,
+        StudioDropdown(expanded = open && enabled, onDismissRequest = { open = false }, pageKey = finderPage) {
+            if (raw != null && !finderPage) Text(stringResource(R.string.finder_source), style=SpDesign.sectionTitle,
                 color=glassPalette().ink,modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
             if(frontJpegOnly)Text(stringResource(R.string.camera_front_jpeg_only),style=SpDesign.help,
                 color=glassPalette().ink.copy(alpha=.74f),
                 modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp).widthIn(max=248.dp))
-            if (raw != null) {
+            if (raw != null && !finderPage) {
                 // Choosing the active setting must not rebuild the capture session
                 // (and potentially lose a manual focus or zoom).
                 for (choice in listOf(true, false)) {
@@ -288,7 +300,7 @@ internal fun CompositionMenu(
                     )
                 }
             }
-            if (onQuick != null) {
+            if (onQuick != null && !finderPage) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.cam_quick), style = SpDesign.parameter, color = glassPalette().ink) },
                     leadingIcon = { CheckSlot(quick) },
@@ -296,19 +308,43 @@ internal fun CompositionMenu(
                     onClick = { open = false; if (enabled && (!quick || raw == null)) onQuick() },
                 )
             }
+            if (raw != null && !finderPage) {
+                HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.finder_tab_view), style = SpDesign.parameter) },
+                    leadingIcon = { SpGlyphIcon(SpGlyph.GRID, glassPalette().ink, Modifier.size(18.dp)) },
+                    trailingIcon = { SpGlyphIcon(SpGlyph.CHEVRON_RIGHT, glassPalette().ink, Modifier.size(14.dp)) },
+                    onClick = { finderPage = true },
+                )
+                if (onArchive != null) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.camera_archive_title), style = SpDesign.parameter) },
+                    leadingIcon = { SpGlyphIcon(SpGlyph.PHOTO, glassPalette().ink, Modifier.size(18.dp)) },
+                    onClick = { open = false; if (enabled) onArchive() },
+                )
+                return@StudioDropdown
+            }
+            if (finderPage) DropdownMenuItem(
+                text = { Text(stringResource(R.string.finder_source), style = SpDesign.parameter) },
+                leadingIcon = { SpGlyphIcon(SpGlyph.BACK, glassPalette().ink, Modifier.size(16.dp)) },
+                onClick = { finderPage = false },
+            )
             HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
             Text(stringResource(R.string.finder_tab_view),style=SpDesign.sectionTitle,color=glassPalette().ink,
                 modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
             if (onLiveLook != null) {
-                DropdownMenuItem(
-                    text={Text(stringResource(R.string.camera_live_look_toggle),style=SpDesign.parameter,color=glassPalette().ink)},
-                    leadingIcon={CheckSlot(liveLook)},
-                    modifier=Modifier.semantics{selected=liveLook},
-                    onClick={open=false;if(enabled)onLiveLook()},
-                )
-                if (liveLook) Text(stringResource(R.string.camera_live_look_note),style=SpDesign.help,
-                    color=glassPalette().ink.copy(alpha=.74f),
-                    modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp).widthIn(max=248.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.camera_live_look_toggle), style = SpDesign.parameter, color = glassPalette().ink) },
+                        leadingIcon = { CheckSlot(liveLook) },
+                        modifier = Modifier.weight(1f).semantics { selected = liveLook },
+                        onClick = { open = false; if (enabled) onLiveLook() },
+                    )
+                    androidx.compose.material3.IconButton(onClick = { open = false; previewHelp = true }) {
+                        androidx.compose.material3.Icon(com.argentroom.app.ui.MaterialSymbols.Info,
+                            contentDescription = stringResource(R.string.widget_help_badge_description, stringResource(R.string.camera_live_look_toggle)),
+                            tint = glassPalette().ink, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
             if (onAssumeUnknownSdr != null) {
                 DropdownMenuItem(
@@ -360,7 +396,7 @@ internal fun CompositionMenu(
                 modifier = Modifier.semantics { selected = level },
                 onClick = { open = false; if (enabled) onLevel(!level) },
             )
-            if (onArchive != null) {
+            if (raw == null && onArchive != null) {
                 HorizontalDivider(color = glassPalette().ink.copy(alpha = .12f))
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.camera_archive_title), style = SpDesign.parameter, color = glassPalette().ink) },
@@ -375,7 +411,7 @@ internal fun CompositionMenu(
  * extra slot in the header. Keep a full-size, labelled button at large type. */
 @Composable
 private fun CameraOriginalGate(
-    preferRaw: Boolean, nativeFraming: Boolean, aids: Boolean, enabled: Boolean,
+    preferRaw: Boolean, nativeFraming: Boolean, nativeRawCandidate: Boolean, aids: Boolean, enabled: Boolean,
     rotation: Float, quick: Boolean, onClick: () -> Unit,
 ) {
     val title = stringResource(R.string.camera_source_title)
@@ -383,6 +419,7 @@ private fun CameraOriginalGate(
         when {
             quick -> R.string.cam_quick
             !preferRaw -> R.string.camera_source_jpeg
+            nativeRawCandidate -> R.string.camera_native_raw_candidate
             nativeFraming -> R.string.spcam_prefer_raw
             else -> R.string.camera_source_fallback
         },
@@ -402,16 +439,21 @@ private fun CameraOriginalGate(
         if (LocalDensity.current.fontScale <= 1.35f) {
             val reduce = LocalSpReduceMotion.current
             AnimatedContent(
-                targetState = preferRaw && nativeFraming,
+                targetState = when {
+                    quick || !preferRaw -> stringResource(R.string.camera_badge_jpg)
+                    nativeRawCandidate -> stringResource(R.string.camera_badge_raw) + "?"
+                    nativeFraming -> stringResource(R.string.camera_badge_raw)
+                    else -> stringResource(R.string.camera_badge_jpg)
+                },
                 transitionSpec = {
                     if (reduce) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     else (scaleIn(SpMotion.pop(), initialScale = 0.84f) + fadeIn(SpMotion.easeOut(120)))
                         .togetherWith(scaleOut(SpMotion.easeOut(90), targetScale = 0.86f) + fadeOut(SpMotion.easeOut(90)))
                 },
                 label = "rawBadge",
-            ) { isRaw ->
+            ) { badge ->
                 Text(
-                    stringResource(if (isRaw) R.string.camera_badge_raw else R.string.camera_badge_jpg),
+                    badge,
                     style = SpDesign.badge, color = color, maxLines = 1,
                     modifier = Modifier.rotate(rotation).clearAndSetSemantics { }
                         .border(1.dp, color.copy(alpha = color.alpha * .66f), RoundedCornerShape(4.dp))

@@ -500,6 +500,7 @@ class LibraryStudioUiTest {
         start(StudioStyle.MATERIAL,fontScale=2f,dark=true,access=GalleryAccess.FULL,
             galleryLister=GalleryLister{GalleryListing(rows,emptyMap())})
         val archive=compose.onNodeWithTag("ar_library_browse_archive").assertIsDisplayed().assertHasClickAction()
+        archive.assert(hasContentDescription(app.getString(R.string.camera_archive_title)))
         val filters=compose.onNodeWithTag("ar_library_filters",useUnmergedTree=true).assertIsDisplayed()
         assertFalse(archive.fetchSemanticsNode().touchBoundsInRoot.overlaps(filters.fetchSemanticsNode().boundsInRoot))
         val window=compose.onRoot().fetchSemanticsNode().boundsInRoot
@@ -508,7 +509,7 @@ class LibraryStudioUiTest {
         assertTrue(count.fetchSemanticsNode().boundsInRoot.width>0f)
         compose.onNodeWithTag("ar_library_search").assertIsDisplayed().assertHasClickAction()
         compose.waitUntil(15000){rows.all{LibraryThumbnails.cached(it.browseFrame())!=null}}
-        if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1"){
+        if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1" || System.getenv("ARGENTROOM_STUDIO_PROOFS")=="1"){
             val file=File("build/reports/desk-proofs/gallery-loaded-direct-archive-large.png")
             file.parentFile!!.mkdirs()
             file.outputStream().use{check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it))}

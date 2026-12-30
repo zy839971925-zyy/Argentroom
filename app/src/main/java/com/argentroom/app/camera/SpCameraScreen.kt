@@ -1881,6 +1881,7 @@ private fun SpCameraContent(
                         studioTouch.select()
                     },
                     nativeFraming = sessionPlan.usesRawDevelop,
+                    nativeRawCandidate = currentReadout.nativeRawSource != null,
                     quick = quick,
                     onQuick = {
                         cancelFinderBookmark()

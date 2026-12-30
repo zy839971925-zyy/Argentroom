@@ -59,18 +59,22 @@ jobs:
             printf '%s\n' "$hash" > "$file.sha512"
           done
 
-      - name: Check automatic routing, camera controls, experiment policies and updates
+      - name: Verify changed update, settings, gallery and finder entry points
         run: |
           ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest --console=plain \
             --tests '*AppUpdaterTest' --tests '*Update*Test' --tests '*CurrentBuildUpdaterUiTest' \
             --tests '*SettingsScreenUiTest' --tests '*SettingsPanesUiTest' --tests '*LibraryCompactFilterUiTest' \
-            --tests '*LibraryStudioUiTest' --tests '*EditorLayoutTest'
+            --tests '*LibraryStudioUiTest' --tests '*EditorLayoutTest' --tests '*CameraSourceChoiceUiTest'
         env:
           ARGENTROOM_STUDIO_PROOFS: '1'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: settings-native-ui
-          path: app/build/reports/studio/settings-directory-zh-320dp-2x.png
+          path: |
+            app/build/reports/studio/settings-directory-zh-320dp-2x.png
+            app/build/reports/desk-proofs/gallery-loaded-direct-archive-large.png
+            app/build/reports/desk-proofs/camera-source-large.png
+            app/build/reports/desk-proofs/camera-source-large-bottom.png
           if-no-files-found: error
           retention-days: 5
       - name: Count local test outcomes

@@ -27,7 +27,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Local to this mounted Settings screen; never store a preference or index hidden controls. */
-internal class DirectoryTarget(val group: String, val label: String) {
+internal class DirectoryTarget(val group: String, val label: String, val terms: List<String>) {
     var layout: LayoutCoordinates? = null
 }
 internal class SettingsDirectory {
@@ -49,9 +49,9 @@ internal val LocalSettingsDirectory = staticCompositionLocalOf<SettingsDirectory
 internal val LocalSettingsGroup = staticCompositionLocalOf { "" }
 
 @Composable
-internal fun Modifier.settingsTarget(label: String, group: String = LocalSettingsGroup.current): Modifier {
+internal fun Modifier.settingsTarget(label: String, group: String = LocalSettingsGroup.current, terms: List<String> = emptyList()): Modifier {
     val index = LocalSettingsDirectory.current ?: return this
-    val target = remember(index, group, label) { DirectoryTarget(group, label) }
+    val target = remember(index, group, label, terms) { DirectoryTarget(group, label, terms) }
     DisposableEffect(index, target) {
         index.targets.add(target)
         onDispose { index.targets.remove(target); target.layout = null }
@@ -71,7 +71,7 @@ internal fun Modifier.settingsTarget(label: String, group: String = LocalSetting
 internal fun SettingsDirectoryDialog(index: SettingsDirectory, onDismiss: () -> Unit, onChoose: (DirectoryTarget) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val rows = index.targets.filter {
-        if (query.isBlank()) it.group == it.label else it.label.contains(query.trim(), ignoreCase = true)
+        if (query.isBlank()) it.group == it.label else it.label.contains(query.trim(), ignoreCase = true) || it.terms.any { term -> term.contains(query.trim(), ignoreCase = true) }
     }.sortedBy { it.layout?.takeIf { l -> l.isAttached }?.positionInRoot()?.y ?: Float.MAX_VALUE }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.settings_directory)) },
         text = {
