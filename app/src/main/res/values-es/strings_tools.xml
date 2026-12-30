@@ -196,9 +196,9 @@
     <string name="tool_viewer_histogram_desc_clipped_high">Histograma de la vista previa: muestra de luma y RGB. Altas luces recortadas.</string>
     <string name="tool_viewer_histogram_desc_clipped_low">Histograma de la vista previa: muestra de luma y RGB. Sombras recortadas.</string>
     <string name="tool_viewer_histogram_desc_clipped_both">Histograma de la vista previa: muestra de luma y RGB. Altas luces y sombras recortadas.</string>
-    <string name="tool_viewer_magnifier_title" formatted="false">Recorte al 100 %</string>
-    <string name="tool_viewer_magnifier_image_desc">Recorte de la foto a resolución completa</string>
-    <string name="tool_viewer_magnifier_rendering">Renderizando recorte a resolución completa…</string>
+    <string name="tool_viewer_magnifier_title" formatted="false">Lupa de vista previa</string>
+    <string name="tool_viewer_magnifier_image_desc">Detalle ampliado de la vista previa de edición</string>
+    <string name="tool_viewer_magnifier_rendering">Procesando el detalle de la vista previa…</string>
     <string name="tool_curve_title">Curva de tonos</string>
     <string name="tool_curve_contrast">Contraste</string>
     <string name="tool_curve_contrast_help">Contraste neutro en tono mediante la curva de tonos maestra. Los valores negativos suavizan un aspecto demasiado contundente; los positivos dan más fuerza. Se combina con una curva dibujada.</string>

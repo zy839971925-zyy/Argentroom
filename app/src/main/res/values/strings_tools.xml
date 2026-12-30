@@ -268,9 +268,9 @@
     <string name="tool_viewer_histogram_desc_clipped_high">Sampled preview histogram: luma and RGB. Highlight clipping.</string>
     <string name="tool_viewer_histogram_desc_clipped_low">Sampled preview histogram: luma and RGB. Shadow clipping.</string>
     <string name="tool_viewer_histogram_desc_clipped_both">Sampled preview histogram: luma and RGB. Highlights and shadows clipped.</string>
-    <string name="tool_viewer_magnifier_title" formatted="false">100% crop</string>
-    <string name="tool_viewer_magnifier_image_desc">Full-resolution crop of the photo</string>
-    <string name="tool_viewer_magnifier_rendering">Rendering full-resolution crop…</string>
+    <string name="tool_viewer_magnifier_title" formatted="false">Preview loupe</string>
+    <string name="tool_viewer_magnifier_image_desc">Enlarged detail from the editing preview</string>
+    <string name="tool_viewer_magnifier_rendering">Rendering preview detail…</string>
 
     <!-- Tone curve -->
     <string name="tool_curve_title">Tone Curve</string>

@@ -131,7 +131,7 @@
     <string name="sp_length_unit">长度单位</string>
     <string name="sp_lens_diffusion">镜头与柔光</string>
     <string name="sp_long_edge">长边</string>
-    <string name="sp_loupe" formatted="false">100% 放大镜</string>
+    <string name="sp_loupe" formatted="false">预览放大镜</string>
     <string name="sp_magenta_m">品红滤色（M）</string>
     <string name="sp_material_category">材料分类</string>
     <string name="sp_menu">菜单</string>

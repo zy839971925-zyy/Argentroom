@@ -28,7 +28,7 @@ EXTRA = {
  'sp_compare_original': ('原图对比', 'Compare Original'),
  'sp_histogram': ('直方图', 'Histogram'),
  'sp_clip_warnings': ('溢出警告', 'Clipping Warnings'),
- 'sp_loupe': ('100% 放大镜', '100% Loupe'),
+ 'sp_loupe': ('预览放大镜', 'Preview loupe'),
  'sp_photo_info': ('照片信息', 'Photo Info'),
  'sp_share': ('分享', 'Share'),
  'sp_more_tools': ('更多工具（Android）…', 'More Tools (Android)…'),

@@ -196,9 +196,9 @@
     <string name="tool_viewer_histogram_desc_clipped_high">プレビューから抽出した輝度とRGBのヒストグラム。白飛びがあります。</string>
     <string name="tool_viewer_histogram_desc_clipped_low">プレビューから抽出した輝度とRGBのヒストグラム。黒つぶれがあります。</string>
     <string name="tool_viewer_histogram_desc_clipped_both">プレビューから抽出した輝度とRGBのヒストグラム。白飛びと黒つぶれがあります。</string>
-    <string name="tool_viewer_magnifier_title" formatted="false">100%表示</string>
-    <string name="tool_viewer_magnifier_image_desc">写真のフル解像度の切り抜き</string>
-    <string name="tool_viewer_magnifier_rendering">フル解像度の切り抜きをレンダリング中…</string>
+    <string name="tool_viewer_magnifier_title" formatted="false">プレビュールーペ</string>
+    <string name="tool_viewer_magnifier_image_desc">編集プレビューの拡大部分</string>
+    <string name="tool_viewer_magnifier_rendering">プレビューの細部を描画中…</string>
     <string name="tool_curve_title">トーンカーブ</string>
     <string name="tool_curve_contrast">コントラスト</string>
     <string name="tool_curve_contrast_help">マスターのトーンカーブによる色相を変えないコントラスト。マイナスで強すぎる表現を和らげ、プラスで力強くします。描いたカーブと組み合わせて使えます。</string>

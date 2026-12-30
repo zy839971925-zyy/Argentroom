@@ -112,8 +112,8 @@
     <string name="editor_status_paste_failed">échec du collage : %1$s</string>
     <string name="editor_status_baking_lut">génération de la LUT %1$s…</string>
     <string name="editor_magnifier_edit_changed">retouche modifiée · touchez à nouveau l’aperçu</string>
-    <string name="editor_magnifier_rendering" formatted="false">rendu de l’extrait à 100 %…</string>
-    <string name="editor_magnifier_done">%1$d×%2$d px · rendu 1:1 en pleine résolution</string>
+    <string name="editor_magnifier_rendering" formatted="false">Rendu du détail de l’aperçu…</string>
+    <string name="editor_magnifier_done">%1$d×%2$d px · pixels de l’aperçu à 1:1</string>
     <string name="editor_magnifier_failed">échec du rendu de l’extrait : %1$s</string>
     <string name="editor_status_rendering_preview">rendu de l’aperçu…</string>
     <string name="editor_status_preview_interrupted">aperçu interrompu : modifiez un réglage pour réessayer</string>
@@ -153,7 +153,7 @@
     <string name="editor_preview_desc_empty">Zone d’aperçu. Aucune image chargée pour l’instant.</string>
     <string name="editor_preview_desc_compare">Comparaison avant/après. Faites glisser le séparateur pour comparer.</string>
     <string name="editor_preview_desc_film" formatted="false">Aperçu du film. Touchez pour afficher ou masquer les commandes. Utilisez la loupe pour voir le grain.</string>
-    <string name="editor_preview_action_magnifier" formatted="false">Ouvrir la loupe de grain à 100 % au centre</string>
+    <string name="editor_preview_action_magnifier" formatted="false">Ouvrir la loupe d’aperçu au centre</string>
     <string name="editor_preview_none">Pas encore d’aperçu</string>
     <string name="editor_histogram">Histogramme</string>
     <string name="editor_compare">Comparer avant / après</string>
@@ -168,7 +168,7 @@
     <string name="editor_panel_expand">Agrandir le panneau</string>
     <string name="editor_panel_collapse">Réduire le panneau</string>
     <string name="editor_close">Fermer</string>
-    <string name="editor_magnifier">Loupe 100 %</string>
+    <string name="editor_magnifier">Loupe d’aperçu</string>
     <string name="editor_menu_clipping">Alertes d’écrêtage</string>
     <string name="editor_toggle_chrome">Masquer ou afficher les réglages de l’éditeur</string>
     <string name="editor_folder_strip_show">Afficher la bande du dossier</string>
