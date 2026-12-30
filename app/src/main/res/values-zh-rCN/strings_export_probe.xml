@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_edge_probe_heading">导出顶边诊断</string>
+    <string name="diag_edge_probe_note">仅检查最终画布及片边内照片的顶部 16 行。在相机或编辑器下一次成功保存普通 JPEG 或 8 位 PNG 时执行；若存在成片缓存，仅本次重新编码。只记录本地统计，不保留照片或上传。其他格式不受影响。</string>
+    <string name="diag_edge_probe_arm">诊断下一张导出</string>
+    <string name="diag_edge_probe_cancel">取消下一张诊断</string>
+    <string name="diag_edge_probe_pending">等待下一张符合条件的成片。仅执行一次，可能额外耗时。</string>
+</resources>

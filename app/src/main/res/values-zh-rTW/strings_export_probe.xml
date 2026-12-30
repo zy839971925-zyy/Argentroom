@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_edge_probe_heading">匯出頂邊診斷</string>
+    <string name="diag_edge_probe_note">僅檢查最終畫布及片邊內照片的頂部 16 行。在相機或編輯器下一次成功儲存普通 JPEG 或 8 位元 PNG 時執行；若存在成片快取，僅本次重新編碼。只記錄本機統計，不保留照片或上傳。其他格式不受影響。</string>
+    <string name="diag_edge_probe_arm">診斷下一張匯出</string>
+    <string name="diag_edge_probe_cancel">取消下一張診斷</string>
+    <string name="diag_edge_probe_pending">等待下一張符合條件的成片。僅執行一次，可能額外耗時。</string>
+</resources>

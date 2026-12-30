@@ -254,6 +254,7 @@ internal fun startEditorExport(
             var skippedPayloadKey: String? = null
             var servedFromCache = false
             var renderId = 0L
+            var diagnosticPhotoRect: BorderRect? = null
             val destinationCommit = ExportCommitLinearization()
             val owner = currentCoroutineContext().job
             val cameraPrint = cameraVersionRecipe?.let { recipe ->
@@ -353,7 +354,12 @@ internal fun startEditorExport(
                     // Only the validated, finished container makes an in-flight float render
                     // unnecessary. On a miss, keep the join-and-reuse path for the same edit.
                     trace.enter(Step.ENCODED_LOOKUP)
-                    val cached = exportCacheKey?.let {
+                    // An explicitly armed edge probe needs a fresh encoder pass
+                    // and its photo/frame geometry. Only that opt-in bypasses
+                    // the finished-file cache; the float pre-render remains reusable.
+                    val cached = exportCacheKey?.takeUnless {
+                        ExportEncodedProbe.isArmedFor(exportFmt)
+                    }?.let {
                         ExportCaches.of(exportContext).get(it, isCancelled)
                     }
                     exportJob.ensureActive()
@@ -662,6 +668,7 @@ internal fun startEditorExport(
                                         ),
                                         frameCaption,
                                     )
+                                    diagnosticPhotoRect = borderLayout?.image
                                     val framed = borderLayout?.let { layout ->
                                         FilmBorderRenderer.render(sized, layout).also {
                                             previewCandidate = it
@@ -748,6 +755,7 @@ internal fun startEditorExport(
                                         srcExif,
                                         displayName = baseName,
                                         diagnosticRenderId = res.renderId, diagnosticTraceId = evidenceId,
+                                        diagnosticPhotoRect = diagnosticPhotoRect,
                                         onCommitted = onCommitted,
                                         onPrepared = cameraPrint?.let { version -> { bytes, digest -> version.prepared(bytes,digest,sourceDigest) } },
                                         onReserved = { row -> cameraPrint?.reserved(row) },

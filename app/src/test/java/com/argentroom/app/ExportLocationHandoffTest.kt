@@ -207,6 +207,57 @@ class ExportLocationHandoffTest {
         }
     }
 
+    @Test fun optedInPublishedProbeUsesSameFinalArtifactAndConsumesExactlyOnce() = runBlocking {
+        val rows = Rows(app, tmp.newFolder())
+        val bitmap=Bitmap.createBitmap(513,259,Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.rgb(80,80,80))
+        for(y in 23..28) for(x in 71..113) bitmap.setPixel(x,y,android.graphics.Color.WHITE)
+        val photo=com.argentroom.app.look.BorderRect(23,23,490,236)
+        val log=com.argentroom.app.diagnostics.DiagLog
+        log.init(app)
+        fun probeLines()=log.read(app,128*1024).lineSequence().filter{"export-edge-probe " in it}.toList()
+        try {
+            for(format in listOf(ExportFormat.PNG,ExportFormat.JPEG)) {
+                val descriptor=ExportOptions(format,95,ExportSize.FULL,0,"edge")
+                    .outputDescriptor(ColorSpace.SRGB,true,35)
+                ExportEncodedProbe.disarm()
+                val before=probeLines().size
+                val ordinaryTrace=ExportEdgeEvidence.newTraceId()
+                val ordinary=savePreparedToGallery(app,bitmap,descriptor,displayName="private-normal",
+                    diagnosticRenderId=1, diagnosticTraceId=ordinaryTrace,diagnosticPhotoRect=photo)
+                assertFalse(ExportEncodedProbe.armed.value)
+                ExportEncodedProbe.arm()
+                val armedTrace=ExportEdgeEvidence.newTraceId()
+                var staged:ByteArray?=null
+                val diagnosed=savePreparedToGallery(app,bitmap,descriptor,displayName="private-probed",
+                    diagnosticRenderId=1, diagnosticTraceId=armedTrace,diagnosticPhotoRect=photo,
+                    onStaged={file,_,_->staged=digest(file)})
+                assertFalse(ExportEncodedProbe.armed.value)
+                val afterTrace=ExportEdgeEvidence.newTraceId()
+                val next=savePreparedToGallery(app,bitmap,descriptor,displayName="private-next",
+                    diagnosticRenderId=1, diagnosticTraceId=afterTrace,diagnosticPhotoRect=photo)
+                val normalFile=rows.media.getValue(ordinary).file
+                val inspectedFile=rows.media.getValue(diagnosed).file
+                assertArrayEquals(digest(normalFile),digest(inspectedFile))
+                assertArrayEquals(staged,digest(inspectedFile))
+                assertArrayEquals(digest(inspectedFile),digest(rows.media.getValue(next).file))
+                var lines=probeLines()
+                for(n in 0 until 200) {
+                    if(lines.any{"trace=$armedTrace " in it})break
+                    Thread.sleep(10)
+                    lines=probeLines()
+                }
+                assertEquals(before+1,lines.size)
+                val only=lines.single{"trace=$armedTrace " in it}
+                assertTrue(only, "status=ok framed=true" in only)
+                assertTrue(only, "bitmap-photo=" in only && "encoded-photo=" in only)
+                assertFalse("private-" in only || ".part" in only)
+                assertFalse(lines.any{"trace=$ordinaryTrace " in it || "trace=$afterTrace " in it})
+                println("published-proof format=$format bytes=${inspectedFile.length()} $only")
+            }
+        } finally {ExportEncodedProbe.disarm(); bitmap.recycle()}
+    }
+
     @Test fun lcIsVisibleInTheSrgbJpegButNotBakedIntoOtherSpaces() = runBlocking {
         val rows = Rows(app, tmp.newFolder())
         val options = ExportOptions(ExportFormat.JPEG, 95, ExportSize.FULL, 0, "proof")

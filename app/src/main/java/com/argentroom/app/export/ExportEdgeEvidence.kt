@@ -77,13 +77,20 @@ internal object ExportEdgeEvidence {
     }
 
     fun scanBitmap(bitmap: Bitmap): Evidence? {
-        if (bitmap.isRecycled || bitmap.width !in 1..MAX_WIDTH || bitmap.height <= 0) return null
-        val width = bitmap.width
+        if (bitmap.isRecycled) return null
+        return scanBitmap(bitmap, 0, 0, bitmap.width, bitmap.height)
+    }
+
+    /** The same sRGB/opacity counters, at the top of an explicitly known region. */
+    fun scanBitmap(bitmap: Bitmap, left: Int, upper: Int, width: Int, height: Int): Evidence? {
+        if (bitmap.isRecycled || width !in 1..MAX_WIDTH || height <= 0 ||
+            left < 0 || upper < 0 || width > bitmap.width - left ||
+            height > bitmap.height - upper) return null
         val row = IntArray(width)
         val top = Counts()
         val next = Counts()
-        for (y in 0 until minOf(bitmap.height, ROWS * 2)) {
-            bitmap.getPixels(row, 0, width, 0, y, width, 1)
+        for (y in 0 until minOf(height, ROWS * 2)) {
+            bitmap.getPixels(row, 0, width, left, upper + y, width, 1)
             val counts = if (y < ROWS) top else next
             for (pixel in row) {
                 val opaque = (pixel ushr 24) == 255
@@ -92,7 +99,7 @@ internal object ExportEdgeEvidence {
             }
             counts.endRow()
         }
-        return Evidence(width, bitmap.height, top.result(), next.result())
+        return Evidence(width, height, top.result(), next.result())
     }
 
     private fun report(traceId: Long, renderId: Long, stage: Stage, domain: String, observed: Evidence?) {

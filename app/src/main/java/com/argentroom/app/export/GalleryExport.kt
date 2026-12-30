@@ -257,6 +257,7 @@ internal suspend fun savePreparedToGallery(
     onEncodedGeometry:((com.argentroom.app.camera.CaptureExtent)->Unit)?=null,
     diagnosticRenderId: Long? = null,
     diagnosticTraceId: Long? = null,
+    diagnosticPhotoRect: com.argentroom.app.look.BorderRect? = null,
 ): Uri {
     descriptor.requireExportable(Build.VERSION.SDK_INT)
     require(descriptor.encoder == OutputEncoder.ANDROID_BITMAP_PNG ||
@@ -378,6 +379,10 @@ internal suspend fun savePreparedToGallery(
                 "bitmap=${outW}x${outH} encoded=${extent?.let { "${it.width}x${it.height}" } ?: "unknown"} " +
                 "bytes=${artifact.length} published=true")
         }
+        // The one-shot observer opens only this already committed, app-private
+        // stage. It must precede onStaged, which may adopt/move the exact file.
+        ExportEncodedProbe.afterPublication(format, bmp, artifact.file, artifact.length,
+            diagnosticPhotoRect, diagnosticTraceId, diagnosticRenderId, isCancelled)
         onStaged(artifact.file, artifact.length, artifact.sha256)
         return published
     } finally {
