@@ -1,0 +1,102 @@
+name: Verify standalone ICC and real FD regression sandbox
+on:
+  push:
+    branches: ['research/android-post-v203-cumulative-fd-proof']
+permissions:
+  contents: read
+concurrency:
+  group: android-post-v203-cumulative-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  affected:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Restore checksum-pinned Android15 Robolectric runtime
+        id: robolectric-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify the test runtime and prefetch only when absent
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          base=android-all-instrumented-$version
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          module="org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dir"; cd "$dir"
+          # SHA-512 values from the official Maven Central artifacts. Re-check
+          # even on cache hit; retry transient HTTP responses with finite backoff.
+          for spec in             jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c             pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659
+          do
+            ext=${spec%%:*}; hash=${spec#*:}; file="$base.$ext"
+            if [[ ! -f "$file" ]]; then
+              for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2
+              do
+                rm -f "$file.pending"
+                if curl --fail --location --silent --show-error --connect-timeout 20 --retry 1 --retry-delay 5 --retry-max-time 45 --max-time 240 --output "$file.pending" "$root/$module/$file" &&
+                  printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -
+                then
+                  mv "$file.pending" "$file"; break
+                fi
+              done
+              [[ -f "$file" ]]
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+
+      - name: Retain only verified Android15 test runtime
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify exact cumulative tree, unchanged source and committed synthetic fixture
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 'eab68ec5abadb6744253314e20f04b25a58d13fc'
+          test "$(git rev-parse "$(git rev-parse HEAD^)^{tree}")" = '1e5ec7fcb4d50d4c1a6ac879d70bdba70f95d819'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/android-post-v203-cumulative-fd-proof.yml'
+          printf '%s\n' 'Reuse unchanged camera chrome and catalog proof runs 52676896058 and 52680532190; original eciRGB full/public proof runs 52683447815 and 52685447954.'
+          printf '%s  %s\n' 73cc1fafeb38999cccef62aa63f4264476f554b82b6c1fb2e2462a15a7b7a6a8 app/src/test/resources/eci/eci-tiles.jpg | sha256sum -c -
+          printf '%s  %s\n' fc50b48e3dec58424746c7989cf539e597d1dc443b7e269e9978d8950e2bd308 app/src/test/resources/eci/manifest.json | sha256sum -c -
+          ! grep -E 'assumeTrue|System.getenv|@Ignore' app/src/test/java/com/argentroom/app/EciSdrIngressRegressionTest.kt
+          echo 'ARM64 debug assembly actually succeeded on the identical production bytes in #52687038190; this is only the four standalone tests after the real FD test sandbox correction.'
+          unset LD_LIBRARY_PATH
+          ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest --tests '*EciSdrIngressRegressionTest' --tests '*EciSdrCacheIdentityRegressionTest' --stacktrace
+          python3 - <<'PYTEST'
+          import pathlib, xml.etree.ElementTree as E
+          root=pathlib.Path('app/build/test-results/testDebugUnitTest')
+          total=[0,0,0,0]
+          for name,n in [('EciSdrIngressRegressionTest',3),('EciSdrCacheIdentityRegressionTest',1)]:
+              x=E.parse(root/f'TEST-com.argentroom.app.{name}.xml').getroot()
+              vals=[int(x.get(k,'0')) for k in ['tests','failures','errors','skipped']]
+              assert vals==[n,0,0,0],x.attrib
+              total=[a+b for a,b in zip(total,vals)]
+              print(x.findtext('system-out') or '')
+          assert total==[4,0,0,0]
+          print('PERMANENT_ECI_REGRESSION_ACTUAL=4/4; no skip')
+          PYTEST
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: cumulative-post-v203-fd-evidence
+          retention-days: 7
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
