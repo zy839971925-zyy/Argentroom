@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.awaitCancellation
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
@@ -46,6 +48,8 @@ class CameraChromeBoundaryUiTest {
         var chrome=0
         var mounted=0
         var disposed=0
+        var effectStarted=0
+        var effectCancelled=0
         var clicked:Int?=null
     }
 
@@ -79,6 +83,13 @@ class CameraChromeBoundaryUiTest {
         DisposableEffect(Unit){
             counts.mounted++
             onDispose{counts.disposed++}
+        }
+        // Model a child's independent visual hint coroutine. An ordinary
+        // state update must not restart it, and removing the overlay must
+        // cancel it before another overlay can acquire its own effect.
+        LaunchedEffect(version){
+            counts.effectStarted++
+            try{awaitCancellation()}finally{counts.effectCancelled++}
         }
         Text("$version:$value",Modifier.align(Alignment.BottomEnd).testTag(tag)
             .clickable{counts.clicked=value})
@@ -122,6 +133,8 @@ class CameraChromeBoundaryUiTest {
             assertTrue(next.chrome-nextChild>=20)
             assertEquals(1,old.mounted);assertEquals(1,next.mounted)
             assertEquals(0,old.disposed);assertEquals(0,next.disposed)
+            assertEquals(1,old.effectStarted);assertEquals(1,next.effectStarted)
+            assertEquals(0,old.effectCancelled);assertEquals(0,next.effectCancelled)
         }
         equalBoxLocalGeometry()
         // Actual semantics and callback use the latest display, not a stale
@@ -132,7 +145,10 @@ class CameraChromeBoundaryUiTest {
         change{ownerVersion.intValue=11}
         compose.onNodeWithTag("inline").assertTextEquals("11:20")
         compose.onNodeWithTag("boundary").assertTextEquals("11:20")
-        compose.runOnIdle{assertTrue(next.owner>nextRoot);assertEquals(1,next.mounted)}
+        compose.runOnIdle{
+            assertTrue(next.owner>nextRoot);assertEquals(1,next.mounted)
+            assertEquals(2,next.effectStarted);assertEquals(1,next.effectCancelled)
+        }
     }
 
     @Test fun childOverlayLeavesAndReentersWithoutChangingOwnerLifetime(){
@@ -147,12 +163,16 @@ class CameraChromeBoundaryUiTest {
         val root=next.owner
         change{showing.value=false}
         compose.onNodeWithTag("boundary").assertDoesNotExist()
-        compose.runOnIdle{assertEquals(root,next.owner);assertEquals(1,next.mounted);assertEquals(1,next.disposed)}
+        compose.runOnIdle{
+            assertEquals(root,next.owner);assertEquals(1,next.mounted);assertEquals(1,next.disposed)
+            assertEquals(1,next.effectStarted);assertEquals(1,next.effectCancelled)
+        }
         change{display.intValue=5}
         change{showing.value=true}
         compose.onNodeWithTag("boundary").assertTextEquals("1:5").performClick()
         compose.runOnIdle{
             assertEquals(root,next.owner);assertEquals(2,next.mounted);assertEquals(1,next.disposed)
+            assertEquals(2,next.effectStarted);assertEquals(1,next.effectCancelled)
             assertEquals(5,next.clicked)
         }
     }
