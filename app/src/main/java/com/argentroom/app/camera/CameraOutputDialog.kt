@@ -92,6 +92,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     maxRawChoices: List<RawSize> = emptyList(),
     maxRawActiveExtents: Map<RawSize,RawSize> = emptyMap(),
     maxRawUnavailableReason: String? = null,
+    confirmedReadoutShortcutZoom: Float? = null,
     maxRawMixedChoices: Set<RawSize> = emptySet(),
     maxOffRoute: Boolean = false,
     selectedMaxRaw: RawSize? = null,
@@ -114,6 +115,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     onFinder: (FinderPreferences) -> Unit = {},
     onDismiss: () -> Unit, onApply: (CameraOutputPreset?, CameraPixelLimit) -> Unit) {
     var page by remember { mutableStateOf(if (finder == null) null else CameraSection.SHOOT) }
+    var readoutFirst by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(finder) }
     var edgeTouched by remember { mutableStateOf(false) }
     // The standalone Camera2 workbench has no ordinary finder settings.
@@ -142,6 +144,11 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     val experimentChoices=onNativeRawModeChange!=null||onNightRawModeChange!=null||
         (onMaxRawChange!=null&&(maxRawChoices.isNotEmpty()||separatelyAdvertisedRawPixels!=null))
     val experimentalDraft=nativeDraft||freshDraft||nightDraft||selectedReadout!=null
+    fun selectReadout(choice: RawSize?) {
+        maxReadoutDraft = choice
+        sensorExplicit = true
+        if (choice != null) { nightDraft = false; nativeDraft = false; freshDraft = false }
+    }
     fun clearMaxReadout(){maxReadoutDraft=null;sensorExplicit=true}
     fun ordinaryDraft(){nativeDraft=false;freshDraft=false;nightDraft=false;clearMaxReadout()}
     val reduce = LocalSpReduceMotion.current
@@ -211,7 +218,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                     if (availableHeight >= 520.dp && LocalDensity.current.fontScale <= 1.35f) {
                         Text(stringResource(R.string.finder_settings),style=MaterialTheme.typography.titleLarge)
                     }
-                    CameraSectionPicker(section) { page = it }
+                    CameraSectionPicker(section) { readoutFirst = false; page = it }
                 }
             } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Text(stringResource(R.string.camera_output_title),Modifier.weight(1f))
@@ -248,6 +255,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                     }
                 }
                 if (working != null && page == CameraSection.VIEW) FinderChoices(working) { controls = it }
+                if (page == CameraSection.SENSOR && readoutFirst && onMaxRawChange != null && maxRawChoices.isNotEmpty())
+                    MaximumReadoutPicker(maxRawChoices, maxRawMixedChoices.isNotEmpty(), selectedReadout, ::selectReadout)
                 if (page == CameraSection.SENSOR) {
                     Text(stringResource(if (working?.front == true) R.string.camera_front_jpeg_only
                         else if (experimentChoices || onFreshRawModeChange != null) R.string.finder_trial_note
@@ -341,6 +350,21 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                     separatelyAdvertisedRawPixels?.let {
                         Text(stringResource(R.string.camera_independent_sensor_mode, it / 1_000_000),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (working != null && !working.front && working.raw && !working.quick &&
+                        !experimentalDraft && !maxOffRoute && onMaxRawChange != null &&
+                        offerHigherRawReadout(confirmedReadoutShortcutZoom, availablePixels, limit,
+                            maxRawChoices, maxRawActiveExtents, squareCapture)) {
+                        val locale = LocalConfiguration.current.locales[0]
+                        val estimate = remember(locale, availablePixels) {
+                            java.text.NumberFormat.getNumberInstance(locale).apply {
+                                maximumFractionDigits = if (availablePixels < 1_000_000L) 3 else 1
+                            }.format(availablePixels / 1_000_000.0)
+                        }
+                        StudioQuietButton(onClick = { readoutFirst = true; page = CameraSection.SENSOR },
+                            modifier=Modifier.spControlId("ar_camera_cropped_raw_choice")) {
+                            Text(stringResource(R.string.camera_inspect_higher_readout, estimate))
+                        }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (choice in (CameraPixelLimit.available(selectablePixels) + limit).distinct().sortedBy { it.ordinal }) {
@@ -496,23 +520,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                                 R.string.camera_max_raw_grouped else R.string.camera_max_raw_unavailable),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (onMaxRawChange != null && maxRawChoices.isNotEmpty()) {
-                            Text(stringResource(R.string.camera_max_raw_title), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.camera_compat_max_note), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(stringResource(R.string.camera_max_fullframe_note), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (maxRawMixedChoices.isNotEmpty()) Text(stringResource(R.string.camera_max_raw_remosaic_note),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = selectedReadout == null, onClick = { maxReadoutDraft = null; sensorExplicit=true },
-                                    label = { Text(stringResource(R.string.camera_max_raw_normal)) })
-                                for (choice in maxRawChoices) FilterChip(
-                                    selected = selectedReadout == choice, onClick = { maxReadoutDraft = choice; sensorExplicit=true;nightDraft=false;nativeDraft=false;freshDraft=false },
-                                    label = { Text("${choice.width} × ${choice.height} · ${choice.pixels / 1_000_000} MP") },
-                                )
-                            }
-                        }
+                        if (!readoutFirst && onMaxRawChange != null && maxRawChoices.isNotEmpty())
+                            MaximumReadoutPicker(maxRawChoices, maxRawMixedChoices.isNotEmpty(), selectedReadout, ::selectReadout)
                         if(onNativeRawModeChange!=null){
                             CaptureOutputSwitch(stringResource(R.string.camera_native_raw_title),nativeDraft){nativeDraft=it;if(it){freshDraft=false;nightDraft=false;clearMaxReadout()}}
                             Text(stringResource(R.string.camera_native_raw_note),style=MaterialTheme.typography.bodySmall,
@@ -546,6 +555,40 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
         } },
         dismissButton = { StudioQuietButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) } },
     )
+}
+
+/** Offer an inspection, never a sensor-mode switch. Use post-crop active samples and
+ * the selected print cap; marginal calibration/rounding changes are not an upgrade. */
+internal fun offerHigherRawReadout(zoom: Float?, ordinary: Long, limit: CameraPixelLimit,
+    choices: List<RawSize>, active: Map<RawSize, RawSize>, square: Boolean): Boolean {
+    if (zoom == null || !zoom.isFinite() || zoom <= 1f || zoom > 100f || ordinary <= 0L) return false
+    val best = choices.maxOfOrNull { size ->
+        active[size]?.takeIf { it.valid && it.width <= size.width && it.height <= size.height }
+            ?.let { cameraCropPixels(it.width, it.height, zoom, square) } ?: 0L
+    } ?: return false
+    val usable = minOf(limit.pixels ?: best, best)
+    return usable.toDouble() >= ordinary * 1.25  // At least 25% more real printable samples.
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MaximumReadoutPicker(choices: List<RawSize>, mixed: Boolean,
+    selectedReadout: RawSize?, select: (RawSize?) -> Unit) {
+    Text(stringResource(R.string.camera_max_raw_title), style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = selectedReadout == null, onClick = { select(null) },
+            label = { Text(stringResource(R.string.camera_max_raw_normal)) })
+        for (choice in choices) FilterChip(
+            selected = selectedReadout == choice, onClick = { select(choice) },
+            label = { Text("${choice.width} × ${choice.height} · ${choice.pixels / 1_000_000} MP") },
+        )
+    }
+    Text(stringResource(R.string.camera_compat_max_note), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(stringResource(R.string.camera_max_fullframe_note), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (mixed) Text(stringResource(R.string.camera_max_raw_remosaic_note),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /**

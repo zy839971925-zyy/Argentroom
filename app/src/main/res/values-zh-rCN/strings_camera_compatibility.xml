@@ -46,4 +46,5 @@
     <string name="camera_optic_live">取景：%1$s</string>
     <string name="camera_optic_active">系统报告：%1$s</string>
     <string name="camera_optic_ticket">本次快门诊断码</string>
+    <string name="camera_inspect_higher_readout">裁后约 %1$s MP · 查看高像素 RAW</string>
 </resources>

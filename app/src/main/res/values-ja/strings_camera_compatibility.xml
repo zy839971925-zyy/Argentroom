@@ -26,4 +26,5 @@
     <string name="camera_compat_try_jpeg">次は JPEG で試す</string>
     <string name="camera_compat_retry_raw">優先 RAW を再試行</string>
     <string name="camera_back_to_camera">カメラに戻る</string>
+    <string name="camera_inspect_higher_readout">クロップ後 約 %1$s MP · 高画素 RAW を確認</string>
 </resources>

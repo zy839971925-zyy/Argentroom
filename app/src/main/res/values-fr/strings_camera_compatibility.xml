@@ -26,4 +26,5 @@
     <string name="camera_compat_try_jpeg">Essayer JPEG à la prochaine photo</string>
     <string name="camera_compat_retry_raw">Réessayer le RAW préféré</string>
     <string name="camera_back_to_camera">Revenir à la caméra</string>
+    <string name="camera_inspect_higher_readout">Après recadrage ≈ %1$s Mpx · Voir le RAW haute résolution</string>
 </resources>

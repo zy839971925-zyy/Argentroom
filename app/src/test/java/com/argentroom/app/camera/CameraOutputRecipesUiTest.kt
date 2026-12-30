@@ -502,6 +502,58 @@ class CameraOutputRecipesUiTest {
     }
 
 
+    @Test fun higherRawShortcutOnlyInspectsThisCropAndNeverChangesCameraUntilApply() {
+        val app=RuntimeEnvironment.getApplication()
+        val size=com.argentroom.app.camera.maxraw.RawSize(8000,6000)
+        val active=com.argentroom.app.camera.maxraw.RawSize(7984,5984)
+        val current=FinderPreferences(false,true,false,androidx.camera.core.ImageCapture.FLASH_MODE_OFF,
+            ShotDelay.NOW,SpCameraMetering.OFF,GridMode.OFF,false,false,false,false,null)
+        var open by mutableStateOf(true)
+        var confirmed by mutableStateOf<Float?>(null)
+        var ordinary by mutableStateOf(3_000_000L)
+        var allowed by mutableStateOf(false)
+        var applied=0
+        val selected=mutableListOf<com.argentroom.app.camera.maxraw.RawSize?>()
+        val finderUpdates=mutableListOf<FinderPreferences>()
+        compose.setContent { SpektraTheme(dark=true,dynamicColor=false) {
+            if(open) CameraOutputDialog(null,CameraPixelLimit.MP12,ordinary,
+                maxRawChoices=if(allowed)listOf(size) else emptyList(),
+                maxRawActiveExtents=mapOf(size to active),confirmedReadoutShortcutZoom=confirmed,
+                rawCropFactor=confirmed?:1f, onMaxRawChange={selected.add(it)},finder=current,
+                onFinder={finderUpdates.add(it)},onDismiss={open=false}) { _,_->applied++;open=false }
+        } }
+        fun shortcut()=compose.onNodeWithTag("ar_camera_cropped_raw_choice")
+        fun choice()=compose.onNodeWithText("8000 × 6000 · 48 MP")
+        shortcut().assertDoesNotExist()
+        compose.runOnIdle { confirmed=2f }
+        shortcut().assertDoesNotExist()  // no real readout offer
+        compose.runOnIdle { allowed=true; confirmed=null }
+        shortcut().assertDoesNotExist()  // unknown active lens / crop
+        compose.runOnIdle { confirmed=1f }
+        shortcut().assertDoesNotExist()  // not a digital crop
+        compose.runOnIdle { confirmed=2f; ordinary=12_000_000L }
+        shortcut().assertDoesNotExist()  // current print cap already met
+        compose.runOnIdle { ordinary=3_000_000L }
+        shortcut().performScrollTo().assertIsDisplayed().assertHasClickAction()
+        proof("camera-crop-resolution-entry")
+        shortcut().performClick()
+        choice().assertIsDisplayed()
+        proof("camera-crop-resolution-destination")
+        choice().performClick()
+        compose.runOnIdle { assertTrue(selected.isEmpty());assertTrue(finderUpdates.isEmpty());assertEquals(0,applied) }
+        compose.onNodeWithText(app.getString(R.string.editor_cancel)).performClick()
+        compose.runOnIdle { assertTrue(selected.isEmpty());assertEquals(0,applied);open=true }
+        shortcut().performScrollTo().performClick()
+        choice().assertIsDisplayed()
+        // Opening the options and applying without choosing must not change the sensor either.
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle { assertTrue(selected.isEmpty());assertTrue(finderUpdates.isEmpty());assertEquals(1,applied);open=true }
+        shortcut().performScrollTo().performClick()
+        choice().performClick()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle { assertEquals(listOf(size),selected);assertTrue(finderUpdates.isEmpty());assertEquals(2,applied) }
+    }
+
     @Test fun groupedSettingsStayOnOneScreenAndApplyOnce() {
         val app=RuntimeEnvironment.getApplication()
         var chosen:CameraOutputPreset?=null
