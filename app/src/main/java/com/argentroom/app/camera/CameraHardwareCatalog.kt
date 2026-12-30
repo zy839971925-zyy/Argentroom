@@ -46,6 +46,7 @@ internal data class CameraHardwareLens(
     val unityOpticalReference:Boolean=false,
     val reportedLogicalMulti:Boolean?=null,
     val analysisSizes:List<Size> = emptyList(),
+    val focusTrigger:FocusTriggerKind=FocusTriggerKind.UNKNOWN,
 ) {
     /** Lack of a physical capability alone is not a contradiction to an
      * actually bound logical RAW+JPEG capture. A listed stream is evidence of
@@ -117,6 +118,7 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
                 .filter { it.width > 0 && it.height > 0 }.distinct() to (base.isSuccess&&high.isSuccess)
         }
         val ordinaryRaw=ordinary(ImageFormat.RAW_SENSOR)
+        val afModes=optional(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
         val focals=optional(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()
             .filter{it.isFinite()&&it>0f}.distinct().sorted()
         val focal = focals.firstOrNull()
@@ -155,8 +157,8 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             rawStreamMapReadable = ordinaryRaw.second,
             focalChoicesMm=focals,sensorDiagonalMm=diagonal,
             maxDigitalZoom=optional(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM)?.takeIf { it.isFinite() && it>=1f },
-            fixedFocus=fixedFocusFact(optional(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE),
-                optional(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)),
+            fixedFocus=fixedFocusFact(optional(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE),afModes),
+            focusTrigger=focusTriggerFact(afModes),
             previewSizes=runCatching { map?.getOutputSizes(android.graphics.SurfaceTexture::class.java)
                 ?.filter { it.width>0 && it.height>0 }?.distinct().orEmpty() }.getOrDefault(emptyList()),
             maximumModeRaw = maxRaw,
@@ -443,6 +445,30 @@ internal fun resolveActiveCameraOptics(
     val focal = observation.focalMm ?: return null
     return choices.filter{logicalId==null||it.logicalId==logicalId}.mapNotNull{it.withObservedFocal(focal)}.singleOrNull()
 
+}
+
+/** Focus-mode facts and a physical continuity token need real camera identity,
+ * not a menu choice or a focal-only guess. A pinned output needs its own
+ * result; an unpinned logical camera may report its actual active module.
+ * Missing/temporary metadata yields unknown without cancelling old AF. */
+internal fun focusOpticEvidence(catalog:List<CameraHardwareLens>,bound:FinderSession?,
+    selected:CameraHardwareLens?,seen:CameraOpticsObservation?):CameraHardwareLens? {
+    bound?:return null
+    fun matches(lens:CameraHardwareLens)=lens.logicalId==bound.logicalId && lens.front==bound.front
+    if(selected!=null){
+        if(!matches(selected)||bound.optic!=FinderOptic.from(selected))return null
+        return selected.takeIf{
+            if(it.physicalId==null)it.reportedLogicalMulti==false
+            else physicalLensProof(it,seen)==PhysicalLensProof.CONFIRMED
+        }
+    }
+    if(bound.optic!=null)return null
+    val child=seen?.physicalId
+    if(child!=null){
+        if(seen?.logicalCameraId!=bound.logicalId)return null
+        return catalog.singleOrNull{matches(it)&&it.physicalId==child}
+    }
+    return catalog.singleOrNull{matches(it)&&it.physicalId==null&&it.reportedLogicalMulti==false}
 }
 
 internal fun CameraHardwareLens.rawGeometry(): Pair<List<Pair<Int, Int>>, Float?>? =

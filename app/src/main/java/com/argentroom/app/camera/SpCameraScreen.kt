@@ -894,8 +894,10 @@ private fun SpCameraContent(
         if (session != null && streaming && resumed) CameraLens(session, previewView) else null
     }
     androidx.compose.runtime.SideEffect { lens?.reducedMotion=reduceMotion }
-    val focusMount=selectedHardware?:activeHardware
-    LaunchedEffect(lens,focusMount?.fixedFocus){lens?.setFixedFocus(focusMount?.fixedFocus)}
+    val focusMount=focusOpticEvidence(lensChoices,boundFinderSession,selectedHardware,opticalState)
+    LaunchedEffect(lens,focusMount?.id,focusMount?.fixedFocus,focusMount?.focusTrigger){
+        lens?.setFocusCapability(focusMount?.fixedFocus,focusMount?.focusTrigger?:FocusTriggerKind.UNKNOWN,focusMount?.id)
+    }
     DisposableEffect(lens) { onDispose { lens?.close() } }
     val currentOpen by rememberUpdatedState<(Uri,List<BrowseFrame>?)->Unit> { source,frames ->
         // Freeze the actually acknowledged ordinary camera, not a moving

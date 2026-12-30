@@ -60,6 +60,99 @@ class CameraFocusLifecycleTest {
         assertEquals(FocusReading.HELD,lens.reading)
         lens.release();lens.release();lens.close();assertEquals(1,cancels)
     }
+    @Test fun autoCafMeterOnlyAndUnknownUseTruthfulPublicLockingModes(){
+        val actions=mutableListOf<FocusMeteringAction>()
+        val futures=mutableListOf<Pending<FocusMeteringResult>>()
+        var cancels=0
+        val info=proxy<CameraInfo>{n,_->when(n){"getZoomState"->MutableLiveData<ZoomState>();"isFocusMeteringSupported"->true;else->null}}
+        val ctl=proxy<CameraControl>{n,a->when(n){
+            "startFocusAndMetering"->{actions+=a.first() as FocusMeteringAction;Pending<FocusMeteringResult>().also{futures+=it}}
+            "cancelFocusAndMetering"->{cancels++;Pending<Void>()}
+            else->null
+        }}
+        val camera=proxy<Camera>{n,_->when(n){"getCameraInfo"->info;"getCameraControl"->ctl;else->null}}
+        val finder=PreviewView(RuntimeEnvironment.getApplication()).apply{layout(0,0,600,400)}
+        val lens=CameraLens(camera,finder)
+        val center=Offset(250f,200f)
+        lens.setFocusCapability(false,FocusTriggerKind.AUTO,"public-main")
+        lens.meter(center,true)
+        assertEquals(FocusMeteringAction.FLAG_AF,actions.last().lockingMode)
+        assertTrue(actions.last().meteringPointsAf.isNotEmpty())
+        assertFalse(actions.last().isAutoCancelEnabled)
+        assertFalse(lens.adjusting) // AF is never an ordinary shutter gate
+        // Missing active-physical metadata alone neither resets the current
+        // ticket nor claims another sensor. Actual positive change does.
+        lens.setFocusCapability(null,FocusTriggerKind.UNKNOWN,null)
+        assertEquals(0,cancels);assertEquals(FocusReading.SEARCHING,lens.reading)
+        lens.setFocusCapability(false,FocusTriggerKind.CONTINUOUS_ONLY,"public-wide")
+        assertEquals(1,cancels);assertNull(lens.point)
+        futures[0].deliver(FocusMeteringResult.create(true));shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(FocusReading.METERED,lens.reading)
+        lens.setFocusCapability(false,FocusTriggerKind.CONTINUOUS_ONLY,"public-wide")
+        assertEquals(1,cancels)
+        lens.meter(center,true)
+        assertEquals(0,actions.last().lockingMode)
+        assertTrue(actions.last().meteringPointsAf.isNotEmpty())
+        assertTrue(actions.last().meteringPointsAe.isNotEmpty())
+        futures.last().deliver(FocusMeteringResult.create(false));shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(FocusReading.METER_ONLY_HELD,lens.reading)
+        // No AUTO availability does not imply the unsupported AF region
+        // should be called a successful manual-focus trigger.
+        lens.setFocusCapability(null,FocusTriggerKind.NO_MANUAL_SCAN,"public-wide")
+        lens.meter(center,false)
+        assertEquals(0,actions.last().lockingMode);assertTrue(actions.last().meteringPointsAf.isEmpty())
+        futures.last().deliver(FocusMeteringResult.create(false));shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(FocusReading.METER_ONLY,lens.reading)
+        // Unknown remains able to make an ordinary attempt. If later
+        // evidence proves no AUTO mode, invalidate that old AF ticket once.
+        lens.setFocusCapability(null,FocusTriggerKind.UNKNOWN,null)
+        lens.meter(center,false)
+        assertEquals(FocusMeteringAction.FLAG_AF,actions.last().lockingMode)
+        val stale=futures.last()
+        lens.setFocusCapability(true,FocusTriggerKind.NO_MANUAL_SCAN,"public-wide")
+        assertEquals(2,cancels);assertNull(lens.point)
+        stale.deliver(FocusMeteringResult.create(true));shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(FocusReading.METERED,lens.reading)
+        lens.setFocusCapability(true,FocusTriggerKind.NO_MANUAL_SCAN,"public-wide")
+        assertEquals(2,cancels)
+        val submitted=actions.size
+        lens.meter(Offset(-1f,200f),false);lens.meter(Offset(601f,200f),false)
+        assertEquals(submitted,actions.size);assertFalse(lens.adjusting)
+        lens.close();assertEquals(2,cancels)
+    }
+
+    @Test fun onlyPositiveBoundOpticsSupplyAfModeFacts(){
+        fun l(parent:String,child:String?)=CameraHardwareLens("lens:$parent/$child",parent,child,false,23,5f,
+            emptyList(),emptyList(),null,reportedLogicalMulti=false,focusTrigger=FocusTriggerKind.AUTO)
+        val direct=l("standalone",null);val main=l("group","main");val wide=l("group","wide")
+        val all=listOf(direct,main,wide)
+        val auto=FinderSession("group",false,null)
+        val pin=FinderSession("group",false,FinderOptic.from(wide))
+        fun seen(id:String?,receipt:String?=null,parent:String="group")=CameraOpticsObservation(id,5f,1f,
+            physicalOutputResultId=receipt,logicalCameraId=parent)
+        assertEquals(direct,focusOpticEvidence(all,FinderSession("standalone",false,null),null,null))
+        assertNull(focusOpticEvidence(all,auto,null,null))
+        assertNull(focusOpticEvidence(all,auto,null,seen(null))) // no focal-only identity
+        assertEquals(main,focusOpticEvidence(all,auto,null,seen("main")))
+        assertEquals(wide,focusOpticEvidence(all,auto,null,seen("wide")))
+        assertNull(focusOpticEvidence(all,auto,null,seen("wide",parent="old")))
+        assertNull(focusOpticEvidence(all,pin,wide,seen("wide"))) // pinned needs its own result
+        assertNull(focusOpticEvidence(all,pin,wide,seen("main","main")))
+        assertEquals(wide,focusOpticEvidence(all,pin,wide,seen("wide","wide")))
+        assertNull(focusOpticEvidence(all,pin,null,seen("wide","wide")))
+        assertNull(focusOpticEvidence(all,auto,wide,seen("wide","wide")))
+    }
+
+    @Test fun publicAfModesDistinguishManualScanFromContinuousRegions(){
+        assertEquals(FocusTriggerKind.UNKNOWN,focusTriggerFact(null))
+        assertEquals(FocusTriggerKind.UNKNOWN,focusTriggerFact(intArrayOf()))
+        assertEquals(FocusTriggerKind.AUTO,focusTriggerFact(intArrayOf(0,1,4)))
+        assertEquals(FocusTriggerKind.CONTINUOUS_ONLY,focusTriggerFact(intArrayOf(0,4)))
+        assertEquals(FocusTriggerKind.CONTINUOUS_ONLY,focusTriggerFact(intArrayOf(3)))
+        assertEquals(FocusTriggerKind.NO_MANUAL_SCAN,focusTriggerFact(intArrayOf(0)))
+        assertEquals(FocusTriggerKind.NO_MANUAL_SCAN,focusTriggerFact(intArrayOf(2,5)))
+    }
+
     @Test fun contradictoryOpticsAndAbsentAfAreNotProof(){
         assertEquals(true,fixedFocusFact(0f,intArrayOf(0)));assertEquals(false,fixedFocusFact(5f,intArrayOf(0,1,4)))
         assertNull(fixedFocusFact(0f,intArrayOf(4)));assertNull(fixedFocusFact(null,intArrayOf(0)))
