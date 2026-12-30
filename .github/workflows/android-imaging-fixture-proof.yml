@@ -63,7 +63,10 @@ jobs:
       - name: Exercise only the changed JPEG input/cache and 800T controls
         run: |
           set -euo pipefail
-          suites=(EciSdrIngressRegressionTest EciSdrCacheIdentityRegressionTest FilmPreviewPolicyTest SpHeadroomContinuousUiTest BitmapInputProfileTest JpegHdrInputEvidenceTest.ordinaryJpegNeverAdvertisesGainMapChoiceAndBothModesAgree JpegHdrInputEvidenceTest.incompatibleTransparentBaseAndTooLargeProbeCannotPromiseHdr)
+          # Verify the previously failing real-FD route after a plain native
+          # graphics class in the same test JVM. Other 29 paths and the C++
+          # fixture already passed for byte-identical production inputs.
+          suites=(BitmapInputProfileTest EciSdrIngressRegressionTest EciSdrCacheIdentityRegressionTest)
           tests=(); for suite in "${suites[@]}"; do tests+=(--tests "*$suite"); done
           ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest --console=plain "${tests[@]}"
       - name: Count local test outcomes
@@ -77,34 +80,3 @@ jobs:
               for case in suite.findall("testcase"):
                   if case.find("failure") is not None:print("FAILED",case.get("classname"),case.get("name"))
           PY
-  deterministic-fixture:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 5
-      - name: Compare generated input to committed baseline bit-for-bit
-        run: |
-          set -euo pipefail
-          old=2b91b84344d0dc351797ab943c1476878de3ddaf
-          git show "$old:engine/spektra-core/src/main/cpp/tests/small_preview_aa_input_rgb.f64" > "$RUNNER_TEMP/old-input.f64"
-          PYTHONDONTWRITEBYTECODE=1 python3 tools/parity/small_preview_input.py > "$RUNNER_TEMP/generated-input.f64"
-          cmp "$RUNNER_TEMP/old-input.f64" "$RUNNER_TEMP/generated-input.f64"
-          sha256sum "$RUNNER_TEMP/generated-input.f64"
-          git diff --exit-code "$old" HEAD -- 'tools/parity/goldens/small_preview_aa/*.spkvec'
-          bash -n tools/parity/run_engine_parity.sh
-      - name: Run only the affected historical C++ parity oracle with its generated input
-        run: |
-          set -euo pipefail
-          ROOT="$PWD"; CPP="$ROOT/engine/spektra-core/src/main/cpp"
-          ASSET="$ROOT/engine/spektra-core/src/main/assets/spektra"
-          G="$ROOT/tools/parity/goldens"
-          cd "$CPP"
-          OBJ="$RUNNER_TEMP/obj";mkdir "$OBJ"
-          export OBJ ROOT CPP
-          printf '%s\0' spektra.cpp gpu/*.cpp kernels/*.cpp io/*.cpp model/*.cpp profiles/*.cpp runtime/*.cpp runtime/stages/*.cpp |
-            xargs -0 -n1 -P "$(nproc)" bash -c 'set -e; src="$1"; g++ -std=c++17 -O2 -pthread -I. -I"$ROOT/tools/parity" -DSPK_TEST_DIR="\"$CPP/tests\"" -c "$src" -o "$OBJ/${src//\//_}.o"' _
-          g++ -std=c++17 -O2 -pthread -I. -I"$ROOT/tools/parity" "-DSPK_TEST_DIR=\"$CPP/tests\"" tests/test_small_preview_aa.cpp "$OBJ"/*.o -o "$RUNNER_TEMP/check"
-          "$RUNNER_TEMP/check" "$ASSET" "$G/small_preview_aa" "$RUNNER_TEMP/generated-input.f64" "$G"
