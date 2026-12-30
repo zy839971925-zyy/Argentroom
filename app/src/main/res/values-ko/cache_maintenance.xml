@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">저장 공간</string>
+    <string name="cache_title">임시 파일</string>
+    <string name="cache_safe">다시 만들 수 있는 파일만 지웁니다. 원본, 저장한 사진 및 편집 기록은 유지됩니다.</string>
+    <string name="cache_proxy">편집 미리보기</string>
+    <string name="cache_render">현상 미리보기</string>
+    <string name="cache_encoded">재사용 가능한 내보내기</string>
+    <string name="cache_contacts">촬영 썸네일</string>
+    <string name="cache_unknown">사용할 수 없음</string>
+    <string name="cache_exporting">내보내기가 끝나면 지울 수 있습니다.</string>
+    <string name="cache_clearing">임시 파일 지우는 중…</string>
+    <string name="cache_partial">%1$s 확보했습니다. 일부 파일은 사용 중이거나 접근할 수 없습니다.</string>
+    <string name="cache_freed">%1$s 확보했습니다.</string>
+    <string name="cache_clear">캐시 지우기</string>
+</resources>

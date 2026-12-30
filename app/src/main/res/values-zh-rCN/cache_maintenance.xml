@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">存储</string>
+    <string name="cache_title">可清理的缓存</string>
+    <string name="cache_safe">仅清理可重新生成的文件。原片、相册照片和编辑记录都会保留。</string>
+    <string name="cache_proxy">编辑预览</string>
+    <string name="cache_render">预显影缓存</string>
+    <string name="cache_encoded">可复用的导出文件</string>
+    <string name="cache_contacts">拍摄缩略图</string>
+    <string name="cache_unknown">无法读取</string>
+    <string name="cache_exporting">正在导出，完成后可清理。</string>
+    <string name="cache_clearing">正在清理缓存…</string>
+    <string name="cache_partial">已释放 %1$s，部分文件正被使用或无法访问。</string>
+    <string name="cache_freed">已释放 %1$s。</string>
+    <string name="cache_clear">清理缓存</string>
+</resources>

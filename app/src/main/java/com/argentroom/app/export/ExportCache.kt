@@ -23,6 +23,8 @@
  */
 package com.argentroom.app.export
 
+import com.argentroom.app.storage.DisposableCacheArea
+
 import com.argentroom.app.editor.*
 import android.util.Log
 import java.io.File
@@ -66,6 +68,25 @@ internal class ExportCache(
     )
 
     private val lock = Any()
+    private var publishers = 0
+    private val completedName = Regex("[0-9a-f]{64}\\.(?:bin|json)")
+
+    /** Between validation and gallery publication the producer accesses the cache file by
+     * name. User maintenance must not remove it while the transaction still needs it. */
+    class PublicationLease(val entry: ExportCacheEntry, private val release: () -> Unit) : AutoCloseable {
+        private val closed = java.util.concurrent.atomic.AtomicBoolean()
+        override fun close() { if (closed.compareAndSet(false, true)) release() }
+    }
+    fun acquireForPublication(key: String, isCancelled: () -> Boolean): PublicationLease? = synchronized(lock) {
+        val entry = get(key, isCancelled) ?: return@synchronized null
+        val lease = PublicationLease(entry) { synchronized(lock) { publishers-- } }
+        publishers++
+        lease
+    }
+    fun maintain(clear: Boolean): DisposableCacheArea.Result = synchronized(lock) {
+        if (clear && publishers > 0) return@synchronized DisposableCacheArea.Result(skipped = true)
+        DisposableCacheArea.inspect(root, clear, completedName::matches)
+    }
 
     private fun payloadFile(key: String) = File(root, "$key.bin")
     private fun metaFile(key: String) = File(root, "$key.json")

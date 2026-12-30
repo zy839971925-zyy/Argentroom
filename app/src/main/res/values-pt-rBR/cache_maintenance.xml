@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">Armazenamento</string>
+    <string name="cache_title">Arquivos temporários</string>
+    <string name="cache_safe">Somente arquivos que podem ser recriados são apagados. Os originais, as fotos salvas e as edições são mantidos.</string>
+    <string name="cache_proxy">Prévias de edição</string>
+    <string name="cache_render">Prévias de revelação</string>
+    <string name="cache_encoded">Exportações reutilizáveis</string>
+    <string name="cache_contacts">Miniaturas da câmera</string>
+    <string name="cache_unknown">Indisponível</string>
+    <string name="cache_exporting">Aguarde a conclusão da exportação para limpar.</string>
+    <string name="cache_clearing">Limpando arquivos temporários…</string>
+    <string name="cache_partial">%1$s liberados. Alguns arquivos estão em uso ou indisponíveis.</string>
+    <string name="cache_freed">%1$s liberados.</string>
+    <string name="cache_clear">Limpar cache</string>
+</resources>

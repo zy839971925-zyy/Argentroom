@@ -277,6 +277,7 @@ internal fun startEditorExport(
                 }
             }
             var previewCandidate: Bitmap? = null
+            var encodedLease: ExportCache.PublicationLease? = null
             val delivery = PrerenderFlight.Delivery(
                 outputDescriptor.engineColorSpace, { RenderPayloads.handoffBudget(exportContext) },
             )
@@ -359,7 +360,8 @@ internal fun startEditorExport(
                     // unnecessary. On a miss, keep the join-and-reuse path for the same edit.
                     trace.enter(Step.ENCODED_LOOKUP)
                     val cached = exportCacheKey?.let {
-                        ExportCaches.of(exportContext).get(it, isCancelled)
+                        ExportCaches.of(exportContext).acquireForPublication(it, isCancelled)
+                            ?.also { lease -> encodedLease = lease }?.entry
                     }
                     exportJob.ensureActive()
                     trace.enter(Step.FLIGHT)
@@ -876,7 +878,7 @@ internal fun startEditorExport(
                     }
                  }
             } finally {
-                delivery.close()
+                try { delivery.close() } finally { encodedLease?.close() }
             }
         }
         if (launched == null) {

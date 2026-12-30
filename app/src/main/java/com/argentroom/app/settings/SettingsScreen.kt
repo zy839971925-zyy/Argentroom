@@ -148,6 +148,8 @@ internal fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalSpReduceMotion.current
     val directory = remember { SettingsDirectory() }
+    var storageOpen by rememberSaveable { mutableStateOf(false) }
+    if (storageOpen) SettingsStorageDialog { storageOpen = false }
     var directoryOpen by rememberSaveable { mutableStateOf(false) }
     if (directoryOpen) SettingsDirectoryDialog(directory, { directoryOpen = false }) { target ->
         directoryOpen = false
@@ -590,6 +592,14 @@ internal fun SettingsScreen(
                     }
                 }
             },
+        )
+
+        SettingsGroup(
+            stringResource(R.string.cache_group), order = 7,
+            rows = fixedRows({
+                NavRow(title = stringResource(R.string.cache_title), icon = MaterialSymbols.FolderOpen,
+                    trailing = MaterialSymbols.ChevronRight, onClick = { storageOpen = true })
+            }),
         )
 
         // --- Help & feedback, with About folded in ---

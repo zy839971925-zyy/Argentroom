@@ -14,6 +14,8 @@
  */
 package com.argentroom.app.render
 
+import com.argentroom.app.storage.DisposableCacheArea
+
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.export.*
@@ -314,6 +316,12 @@ internal class RenderPayloadCache(
             ByteBuffer.wrap(sceneFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(y)
             SceneLuma(w, h, y)
         }.getOrNull()
+    }
+
+    fun maintain(clear: Boolean): DisposableCacheArea.Result = synchronized(lock) {
+        val names = setOf("payload.bin", "scene.bin", "payload.json")
+        if (clear) metaMemo = null
+        DisposableCacheArea.inspect(root, clear, names::contains)
     }
 
     fun discard() = synchronized(lock) {

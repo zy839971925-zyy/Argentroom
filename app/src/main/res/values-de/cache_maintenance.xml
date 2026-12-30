@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">Speicher</string>
+    <string name="cache_title">Temporäre Dateien</string>
+    <string name="cache_safe">Nur neu erstellbare Dateien werden gelöscht. Originale, Fotos und Bearbeitungen bleiben erhalten.</string>
+    <string name="cache_proxy">Bearbeitungsvorschauen</string>
+    <string name="cache_render">Entwicklungsvorschauen</string>
+    <string name="cache_encoded">Zwischengespeicherte Exporte</string>
+    <string name="cache_contacts">Kameraminiaturen</string>
+    <string name="cache_unknown">Nicht verfügbar</string>
+    <string name="cache_exporting">Nach dem Export ist die Bereinigung wieder möglich.</string>
+    <string name="cache_clearing">Dateien werden gelöscht…</string>
+    <string name="cache_partial">%1$s freigegeben. Einige Dateien sind in Gebrauch oder nicht verfügbar.</string>
+    <string name="cache_freed">%1$s freigegeben.</string>
+    <string name="cache_clear">Cache leeren</string>
+</resources>

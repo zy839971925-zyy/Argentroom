@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">儲存空間</string>
+    <string name="cache_title">可清除的快取</string>
+    <string name="cache_safe">只清除可重新產生的檔案。原始檔、相簿照片和編輯紀錄都會保留。</string>
+    <string name="cache_proxy">編輯預覽</string>
+    <string name="cache_render">預顯影快取</string>
+    <string name="cache_encoded">可重用的輸出檔</string>
+    <string name="cache_contacts">拍攝縮圖</string>
+    <string name="cache_unknown">無法讀取</string>
+    <string name="cache_exporting">正在輸出，完成後可清除。</string>
+    <string name="cache_clearing">正在清除快取…</string>
+    <string name="cache_partial">已釋放 %1$s，部分檔案正在使用或無法讀取。</string>
+    <string name="cache_freed">已釋放 %1$s。</string>
+    <string name="cache_clear">清除快取</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">ストレージ</string>
+    <string name="cache_title">一時ファイル</string>
+    <string name="cache_safe">再生成できるファイルだけを削除します。原本、保存した写真、編集内容は残ります。</string>
+    <string name="cache_proxy">編集プレビュー</string>
+    <string name="cache_render">現像プレビュー</string>
+    <string name="cache_encoded">再利用できる書き出し</string>
+    <string name="cache_contacts">撮影サムネイル</string>
+    <string name="cache_unknown">取得できません</string>
+    <string name="cache_exporting">書き出しが終わってから削除できます。</string>
+    <string name="cache_clearing">一時ファイルを削除中…</string>
+    <string name="cache_partial">%1$s を解放しました。一部のファイルは使用中、または取得できません。</string>
+    <string name="cache_freed">%1$s を解放しました。</string>
+    <string name="cache_clear">キャッシュを削除</string>
+</resources>

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import com.argentroom.app.storage.DisposableCacheArea
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -56,6 +58,9 @@ internal object CameraArchiveContactStore{
     private val baseName=Regex("[0-9a-f]{64}\\.contact")
     private val extraName=Regex("[0-9a-f]{64}\\.contact\\.(?:new|bak)")
     private val lock=Any()
+    fun maintain(ctx: Context, clear: Boolean) = synchronized(lock) {
+        DisposableCacheArea.inspect(root(ctx), clear, baseName::matches)
+    }
     private fun root(app:Context)=File(app.cacheDir,"camera-contacts-v1")
     private fun file(app:Context,original:Uri):File=File(root(app),
         checkNotNull(Recipes.keyFor(original)).also{require(hex.matches(it))}+".contact")

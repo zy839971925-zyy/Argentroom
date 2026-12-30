@@ -4,6 +4,8 @@
  */
 package com.argentroom.app.render
 
+import com.argentroom.app.storage.DisposableCacheArea
+
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -105,6 +107,11 @@ internal object ProxyDiskCache {
         }
         trim(dir, MAX_TOTAL_BYTES)
     }
+
+    private val completedName = Regex("[0-9a-f]{64}\\.bin")
+    // Reads fault to a fresh decode; live .part writes are never selected.
+    fun maintain(context: Context, clear: Boolean) =
+        DisposableCacheArea.inspect(dir(context), clear, completedName::matches)
 
     private fun dir(ctx: Context) = File(ctx.cacheDir, DIR_NAME)
 

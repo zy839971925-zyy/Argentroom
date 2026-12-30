@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">Almacenamiento</string>
+    <string name="cache_title">Archivos temporales</string>
+    <string name="cache_safe">Solo se borran los archivos que la aplicación puede regenerar. Se conservan los originales, las fotos guardadas y las ediciones.</string>
+    <string name="cache_proxy">Vistas previas de edición</string>
+    <string name="cache_render">Vistas previas de revelado</string>
+    <string name="cache_encoded">Exportaciones reutilizables</string>
+    <string name="cache_contacts">Miniaturas de cámara</string>
+    <string name="cache_unknown">No disponible</string>
+    <string name="cache_exporting">Espera a que termine la exportación.</string>
+    <string name="cache_clearing">Borrando archivos temporales…</string>
+    <string name="cache_partial">Se liberaron %1$s. Algunos archivos están en uso o no están disponibles.</string>
+    <string name="cache_freed">Se liberaron %1$s.</string>
+    <string name="cache_clear">Borrar caché</string>
+</resources>

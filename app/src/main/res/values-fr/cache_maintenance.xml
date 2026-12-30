@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">Stockage</string>
+    <string name="cache_title">Fichiers temporaires</string>
+    <string name="cache_safe">Seuls les fichiers pouvant être recréés sont effacés. Les originaux, photos enregistrées et modifications sont conservés.</string>
+    <string name="cache_proxy">Aperçus de retouche</string>
+    <string name="cache_render">Aperçus de développement</string>
+    <string name="cache_encoded">Exports réutilisables</string>
+    <string name="cache_contacts">Vignettes de prise de vue</string>
+    <string name="cache_unknown">Indisponible</string>
+    <string name="cache_exporting">Le nettoyage sera possible après l’export.</string>
+    <string name="cache_clearing">Nettoyage en cours…</string>
+    <string name="cache_partial">%1$s libérés. Certains fichiers sont utilisés ou indisponibles.</string>
+    <string name="cache_freed">%1$s libérés.</string>
+    <string name="cache_clear">Vider le cache</string>
+</resources>

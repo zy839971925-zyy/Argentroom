@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_group">Storage</string>
+    <string name="cache_title">Temporary files</string>
+    <string name="cache_safe">Clears only files Argentroom can rebuild. Originals, saved photos and edits stay untouched.</string>
+    <string name="cache_proxy">Editing previews</string>
+    <string name="cache_render">Developed previews</string>
+    <string name="cache_encoded">Reusable exports</string>
+    <string name="cache_contacts">Camera thumbnails</string>
+    <string name="cache_unknown">Unavailable</string>
+    <string name="cache_exporting">Clear after the export finishes.</string>
+    <string name="cache_clearing">Clearing temporary files…</string>
+    <string name="cache_partial">Freed %1$s. Some files were in use or unavailable.</string>
+    <string name="cache_freed">Freed %1$s.</string>
+    <string name="cache_clear">Clear cache</string>
+    <string name="cache_entry" translatable="false">%1$s · %2$s</string>
+</resources>
