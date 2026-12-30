@@ -95,6 +95,9 @@ internal class ExportCache(
             return discardAnd(key, "contract ${parsed.optString("contract")} != $contractVersion")
         }
         val recordedBytes = parsed.optLong("bytes", -1L)
+        if (budget.maxEntries <= 0 || recordedBytes !in 1..budget.maxBytes) {
+            return discardAnd(key, "entry outside the byte budget")
+        }
         if (recordedBytes != payload.length()) {
             return discardAnd(key, "length ${payload.length()} != recorded $recordedBytes")
         }
@@ -122,19 +125,22 @@ internal class ExportCache(
      */
     fun put(key: String, write: (OutputStream) -> Unit): Boolean = synchronized(lock) {
         runCatching { commit(key, write) }.getOrElse { failure ->
-            log("cache write failed for $key", failure)
-            discard(key)
+            if (failure !is CacheLimitExceeded) {
+                log("cache write failed for $key", failure)
+                discard(key)
+            } // A refused staging write never touched the previous completed copy.
             discardTemp(key)
             false
         }
     }
 
     private fun commit(key: String, write: (OutputStream) -> Unit): Boolean {
+        if (budget.maxBytes <= 0 || budget.maxEntries <= 0) return false
         if (!root.isDirectory && !root.mkdirs()) throw IOException("cannot create $root")
         val tempPayload = File(root, "$key.bin.tmp")
         val digest = MessageDigest.getInstance("SHA-256")
         FileOutputStream(tempPayload).use { sink ->
-            DigestingOutputStream(sink, digest).use(write)
+            DigestingOutputStream(sink, digest, budget.maxBytes).use(write)
             sink.flush()
             // Durability before the rename, so a crash cannot expose a half-written payload
             // under the final name.
@@ -161,6 +167,8 @@ internal class ExportCache(
      */
     fun adopt(key: String, staged: File, bytes: Long, sha256: String): Boolean =
         synchronized(lock) {
+            // Never take ownership of a published stage or evict an existing entry on refusal.
+            if (budget.maxEntries <= 0 || bytes !in 1..budget.maxBytes) return@synchronized false
             runCatching {
                 if (!root.isDirectory && !root.mkdirs()) throw IOException("cannot create $root")
                 if (!staged.isFile) throw IOException("staged artifact is missing: $staged")
@@ -226,23 +234,24 @@ internal class ExportCache(
     }
 
     /**
-     * Enforce the byte/entry/age ceilings, newest first. [keep] is never evicted: it is the entry
-     * the caller just committed, and evicting it would make the write pointless.
+     * Enforce the byte/entry/age ceilings, newest first. the just-committed [keep] has first claim
+     * even when a coarse filesystem timestamp ties. No entry may exceed the budget.
      */
     fun evict(keep: String? = null) = synchronized(lock) {
         val metas = root.listFiles { file -> file.name.endsWith(".json") } ?: return@synchronized
         val now = System.currentTimeMillis()
         val entries = metas
             .map { it.name.removeSuffix(".json") to it }
-            .sortedByDescending { (_, file) -> file.lastModified() }
+            .sortedWith(compareByDescending<Pair<String, File>> { it.first == keep }
+                .thenByDescending { it.second.lastModified() })
         var keptBytes = 0L
         var keptCount = 0
         for ((key, file) in entries) {
             val payload = payloadFile(key)
             val age = now - file.lastModified()
             val bytes = payload.length()
-            val overBudget = keptBytes + bytes > budget.maxBytes || keptCount >= budget.maxEntries
-            if (key != keep && (age > budget.maxAgeMillis || overBudget || !payload.isFile)) {
+            val overBudget = bytes !in 1..(budget.maxBytes - keptBytes) || keptCount >= budget.maxEntries
+            if (overBudget || !payload.isFile || age > budget.maxAgeMillis) {
                 discard(key)
                 continue
             }
@@ -275,17 +284,28 @@ internal class ExportCache(
         return hex(digest.digest())
     }
 
+    private class CacheLimitExceeded : IOException("encoded cache byte budget exceeded")
+
     /** Digests while writing, so committing never has to read the payload back. */
     private class DigestingOutputStream(
         private val sink: OutputStream,
         private val digest: MessageDigest,
+        private var remaining: Long,
     ) : OutputStream() {
+        private fun reserve(bytes: Int) {
+            if (bytes.toLong() > remaining) throw CacheLimitExceeded()
+            remaining -= bytes
+        }
+
         override fun write(b: Int) {
+            reserve(1)
             sink.write(b)
             digest.update(b.toByte())
         }
 
         override fun write(b: ByteArray, off: Int, len: Int) {
+            require(off >= 0 && len >= 0 && off <= b.size - len)
+            reserve(len)
             sink.write(b, off, len)
             digest.update(b, off, len)
         }

@@ -148,7 +148,10 @@ internal class RenderPayloadCache(
             if (discardInvalid) discard()
             return null
         }
-        if (bytes > Int.MAX_VALUE) return null
+        if (bytes > RenderStorageBudget.MAX_BYTES) {
+            if (discardInvalid) discard()
+            return null
+        }
         val colorSpace = runCatching { ColorSpace.valueOf(meta.optString("color_space")) }
             .getOrNull() ?: return null
         return PayloadHeader(width, height, bytes, colorSpace)
@@ -234,15 +237,16 @@ internal class RenderPayloadCache(
         isCancelled: () -> Boolean,
     ): Boolean {
         if (isCancelled()) throw CancellationException("render payload store cancelled")
-        // Long arithmetic: at the 16384 px export edge, w*h*12 overflows Int (> ~178 MP),
-        // which used to fail the store with a negative limit. Beyond 2 GiB no nio buffer can
-        // hold the payload on restore, so it is refused here rather than written for nothing.
-        val payloadBytes = result.width.toLong() * result.height * 3L * 4L
-        if (payloadBytes <= 0L || payloadBytes > Int.MAX_VALUE) {
-            log("pre-render payload of $payloadBytes bytes is beyond a buffer; not stored", null)
-            return false
+        val payloadBytes = RenderStorageBudget.rgbBytes(result.width, result.height) ?: return false
+        if (!root.isDirectory && !root.mkdirs()) return false
+        val free = root.usableSpace
+        if (!RenderStorageBudget.fits(payloadBytes, free)) return false
+        // A scene tap is optional: keep a useful RGB payload even if the tap will not fit.
+        val admittedScene = scene?.takeIf {
+            val bytes = RenderStorageBudget.sceneBytes(it.width, it.height)
+            bytes != null && bytes == it.y.size.toLong() * 4L &&
+                RenderStorageBudget.fits(payloadBytes + bytes, free)
         }
-        root.mkdirs()
         val staging = File(root, "payload.tmp")
         result.acquireDataLease().use { lease ->
             val source = lease.data.duplicate().order(ByteOrder.nativeOrder())
@@ -274,8 +278,8 @@ internal class RenderPayloadCache(
             .put("color_space", result.colorSpace.name)
         // The Ultra HDR scene tap needs the DECODE, which a restored payload no longer has, so it
         // is stored with the render it belongs to. Optional: a payload without it is still valid.
-        if (scene != null && runCatching { writeScene(scene) }.getOrDefault(false)) {
-            meta.put("scene_width", scene.width).put("scene_height", scene.height)
+        if (admittedScene != null && runCatching { writeScene(admittedScene) }.getOrDefault(false)) {
+            meta.put("scene_width", admittedScene.width).put("scene_height", admittedScene.height)
         }
         metaFile.writeText(meta.toString())
         metaMemo = null
@@ -302,7 +306,10 @@ internal class RenderPayloadCache(
             }
             val w = meta.optInt("scene_width")
             val h = meta.optInt("scene_height")
-            if (w <= 0 || h <= 0 || sceneFile.length() != w.toLong() * h * 4L) return@runCatching null
+            val bytes = RenderStorageBudget.sceneBytes(w, h) ?: return@runCatching null
+            val rgb = meta.optLong("bytes", -1L)
+            if (rgb !in 1..RenderStorageBudget.MAX_BYTES ||
+                bytes > RenderStorageBudget.MAX_BYTES - rgb || sceneFile.length() != bytes) return@runCatching null
             val y = FloatArray(w * h)
             ByteBuffer.wrap(sceneFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(y)
             SceneLuma(w, h, y)
@@ -466,7 +473,7 @@ internal object RenderPayloads {
      * perf r5: largest export render kept for reuse ([storeExportRender]): 64 MP of float RGB.
      * Beyond it the disk write costs more export time than a re-export is likely to save.
      */
-    const val EXPORT_REUSE_MAX_BYTES = 768L shl 20
+    const val EXPORT_REUSE_MAX_BYTES = RenderStorageBudget.MAX_BYTES
 
     /**
      * Keep the engine output a just-finished export rendered (before its in-place grade), so
@@ -484,13 +491,10 @@ internal object RenderPayloads {
         scene: SceneLuma?,
         isCancelled: () -> Boolean = { false },
     ): Boolean = runCatching {
-        val bytes = result.width.toLong() * result.height * 3L * 4L
-        if (bytes > EXPORT_REUSE_MAX_BYTES) return@runCatching false
+        if (RenderStorageBudget.rgbBytes(result.width, result.height) == null) return@runCatching false
         val store = of(context)
         if (store.holds(key)) return@runCatching false
-        val cacheDir = context.applicationContext.cacheDir
-        // Never crowd the export's own staging file out of the cache partition.
-        if (cacheDir.usableSpace < bytes * 2 + (256L shl 20)) return@runCatching false
+        // All paths, including idle development, use the same allowance inside put().
         val t0 = System.currentTimeMillis()
         store.put(key, result, scene, isCancelled).also { stored ->
             if (stored) Diag.i("export render kept for reuse in ${System.currentTimeMillis() - t0} ms")
