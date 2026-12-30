@@ -23,4 +23,4 @@ adb -s "$serial" logcat -v threadtime >avd-evidence/live-logcat.txt 2>&1 &
 logpid=$!
 trap 'kill "$logpid" 2>/dev/null || true; wait "$logpid" 2>/dev/null || true' EXIT
 adb -s "$serial" install -t apk/app-debug.apk
-python3 tools/research/camera_combined_optic_avd.py --serial "$serial" --out avd-evidence
+python3 tools/research/native_preview_recovery_proof.py --serial "$serial" --out avd-evidence
