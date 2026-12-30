@@ -2,6 +2,18 @@
 package com.argentroom.app
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import java.io.FileNotFoundException
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowContentResolver
+import com.argentroom.app.export.SourceDigests
+import java.util.concurrent.atomic.AtomicInteger
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
@@ -293,10 +305,42 @@ class EciSdrIngressProofTest {
         return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
             .joinToString(""){"%02x".format(it.toInt() and 255)}
     }
+    // The default Robolectric Linux fstat shadow has no actual inode/size.
+    // This one method uses the project's real-open-FD shadow and a read-only
+    // file-backed provider; production still refuses unidentified providers.
+    @Config(shadows=[ActualFixtureFstatShadow::class])
     @Test fun oldClippedProxyAndExportIdentityCannotAliasNewJpegButRawIdentityIsUnchanged()=runBlocking{
         val (file,entry)=fixture("eci-tiles.jpg")
-        val photo=request(file);val raw=photo.copy(kind=SourceKind.RAW)
-        val ctx=photo.context
+        val ctx=RuntimeEnvironment.getApplication()
+        val authority="eci-fd-fixture"
+        val uri=Uri.parse("content://$authority/source")
+        val opens=AtomicInteger()
+        val provider=object:ContentProvider(){
+            override fun onCreate()=true
+            override fun getType(uri:Uri)="image/jpeg"
+            override fun query(uri:Uri,projection:Array<out String>?,selection:String?,selectionArgs:Array<out String>?,sortOrder:String?):Cursor{
+                val cols=projection?:arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE)
+                return MatrixCursor(cols).apply{addRow(Array<Any?>(cols.size){i->when(cols[i]){
+                    OpenableColumns.DISPLAY_NAME->file.name;OpenableColumns.SIZE->file.length();else->null
+                }})}
+            }
+            override fun openFile(uri:Uri,mode:String):ParcelFileDescriptor{
+                if(mode!="r")throw FileNotFoundException("read-only fixture")
+                opens.incrementAndGet()
+                return ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).also{
+                    ActualFixtureFstatShadow.register(it)
+                }
+            }
+            override fun insert(uri:Uri,values:ContentValues?):Uri?=error("read-only fixture")
+            override fun update(uri:Uri,values:ContentValues?,selection:String?,selectionArgs:Array<out String>?)=error("read-only fixture")
+            override fun delete(uri:Uri,selection:String?,selectionArgs:Array<out String>?)=error("read-only fixture")
+        }
+        provider.attachInfo(ctx,ProviderInfo().apply{this.authority=authority})
+        ShadowContentResolver.registerProviderInternal(authority,provider)
+        shadowOf(ctx.contentResolver).registerInputStreamSupplier(uri){file.inputStream()}
+        assertEquals(digest(file) to file.length(),SourceDigests.of(ctx,uri))
+        assertTrue(opens.get()>=2)
+        val photo=request(file).copy(uri=uri);val raw=photo.copy(kind=SourceKind.RAW)
         val pk=proxyRequest(photo);val rk=proxyRequest(raw)
         val info=ctx.packageManager.getPackageInfo(ctx.packageName,0)
         val app="app=${info.longVersionCode}@${info.lastUpdateTime}/api${Build.VERSION.SDK_INT}"
@@ -320,6 +364,7 @@ class EciSdrIngressProofTest {
         assertTrue(second.persistentProxyHit)
         assertArrayEquals(fresh,second.image.use(::actual),0f)
         assertEquals(JpegHdrInputEvidence.NO_GAIN_MAP,second.jpegHdrEvidence)
+        println("actual full-hash/real-fstat cache: legacy key distinct, raw key unchanged, fresh->warm frame equality=${fresh.size}, descriptor probes=${opens.get()}")
         assertEquals(entry.getString("sha256"),digest(file))
     }
 
