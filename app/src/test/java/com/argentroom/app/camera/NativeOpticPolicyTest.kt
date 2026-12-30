@@ -85,6 +85,18 @@ class NativeOpticPolicyTest {
         }
     }
 
+    @Test fun alternatePreviewCannotDisplaceAnyExistingReadoutIfRetryBudgetIsFull(){
+        val sizes=listOf(Size(10000,7500),Size(6400,4800),Size(4000,3000),Size(2000,1500))
+        val matching=listOf(Size(1440,1080),Size(640,480))
+        val r=route("p","t",75,raw=sizes,preview=matching)
+        fun pairs(route:NativeOpticRoute)=nativeOpticAttempts(
+            nativeOpticModules(listOf(route)).single(),NativeOpticFormat.RAW
+        ).map{it.image to it.preview}
+        val old=pairs(r)
+        assertEquals(8,old.size)
+        assertEquals(old,pairs(r.copy(preview=matching+Size(1280,720))))
+    }
+
     @Test fun sameFramePairsOnlyExactPhysicalTimestampDimensionsAndFormat(){
         val f=ImageFormat.RAW_SENSOR
         assertTrue(nativeSameFrame(42,42,98765,98765,f,f,4096,3072,4096,3072))
