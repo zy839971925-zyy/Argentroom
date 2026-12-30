@@ -335,7 +335,8 @@ internal fun HalationSection(s: ParamsState) {
             if (halo.followsStock) {
                 SpHeadroomShortcuts(halo, enabled = true) { s.halationHeadroomEv = it }
             }
-            if (halo.canAdjustHeadroom) {
+            if (halo.followsStock) {
+                // Keep the saved EV visible but disabled at zero radius/strength.
                 SpHeadroomRuler(halo, enabled = true, onInteraction = { active ->
                     if (active) interaction.onChange(null) else interaction.onFinished()
                 }) { s.halationHeadroomEv = it }

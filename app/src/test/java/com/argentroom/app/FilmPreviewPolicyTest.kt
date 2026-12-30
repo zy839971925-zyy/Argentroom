@@ -94,6 +94,7 @@ class FilmPreviewPolicyTest {
             assertFalse(halo.copy(mode = mode, headroomEv = 4f).canAdjustHeadroom)
         }
         assertFalse(halo.copy(amount = 0f).canAdjustHeadroom)
+        assertFalse(halo.copy(radius = 0f).canAdjustHeadroom)
         assertFalse(halo.copy(active = false).canAdjustHeadroom)
     }
 
@@ -117,6 +118,57 @@ class FilmPreviewPolicyTest {
                 assertEquals(ev, restored.toParams().interactiveProof(320).filmRender.halation.headroomEv)
             }
         }
+    }
+
+    @Test fun zeroRadiusDisablesHeadroomWithoutChangingSavedRecipeAndRestoreRepairsOnlyDisabledControls() {
+        val state = ParamsState().apply {
+            filmProfile = CINESTILL_800T
+            printProfile = "kodak_2383"
+            antihalationMode = "profile"
+            halationActive = true
+            halHalationAmount = 1.7f
+            halHalationSpatialScale = 0f
+            halScatterAmount = .7f
+            halationHeadroomEv = 2.374819f
+        }
+        val original = state.snapshot()
+        val recipe = Presets.toJsonString(state)
+        val halo = checkNotNull(state.cineStillHalo())
+        assertTrue(halo.followsStock)
+        assertTrue(halo.hasStrength)
+        assertFalse(halo.hasRadius)
+        assertFalse(halo.canAdjustHeadroom)
+        assertFalse(halo.headroomEnabled)
+        assertEquals(2.374819f, halo.headroomEv, 0f)
+        assertEquals(original, state.snapshot())
+        val reopened = ParamsState()
+        Presets.decode(JSONObject(recipe), reopened)
+        assertEquals(0f, reopened.toParams().filmRender.halation.halationSpatialScale, 0f)
+        assertEquals(2.374819f, reopened.toParams().filmRender.halation.headroomEv, 0f)
+        assertFalse(checkNotNull(reopened.cineStillHalo()).canAdjustHeadroom)
+        reopened.restoreCineStillHalo()
+        assertEquals(1f, reopened.halHalationSpatialScale, 0f)
+        assertEquals(1.7f, reopened.halHalationAmount, 0f)
+        assertEquals(.7f, reopened.halScatterAmount, 0f)
+        assertEquals(2.374819f, reopened.halationHeadroomEv, 0f)
+        assertTrue(checkNotNull(reopened.cineStillHalo()).headroomEnabled)
+        assertEquals(recipe, Presets.toJsonString(state))
+    }
+
+    @Test fun attenuatedGateMatchesEngineQuarterUnitAndZeroEvDoesNotBecomeAReset() {
+        val full = CineStillHalo(true, "profile", 1f, 4f, 1f)
+        assertFalse(full.headroomAttenuated)
+        for (v in listOf(.000001f, .01f, .125f, .24999f)) {
+            assertTrue(full.copy(amount = v).headroomAttenuated)
+            assertTrue(full.copy(radius = v).headroomAttenuated)
+            assertTrue(full.copy(radius = v).canAdjustHeadroom)
+        }
+        assertFalse(full.copy(amount = .25f, radius = .25f).headroomAttenuated)
+        assertFalse(full.copy(radius = 0f).headroomAttenuated)
+        assertFalse(full.copy(amount = 0f).headroomEnabled)
+        assertFalse(full.copy(radius = .01f, headroomEv = 0f).headroomAttenuated)
+        assertTrue(full.copy(radius = .01f, headroomEv = 0f).canAdjustHeadroom)
+        assertEquals(full.copy(radius = .18f), full.copy(radius = .18f).restored())
     }
 
     @Test fun oldUnmarkedZeroStillMigratesButOtherFilmsIgnore800tActions() {

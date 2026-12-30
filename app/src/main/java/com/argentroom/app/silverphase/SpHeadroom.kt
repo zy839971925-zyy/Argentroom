@@ -51,7 +51,9 @@ internal fun SpHeadroomShortcuts(halo: CineStillHalo, enabled: Boolean, onChange
 @StringRes
 internal fun CineStillHalo.guidance(): Int = when {
     !followsStock -> R.string.sp_800t_headroom_inactive
-    amount <= 0f -> R.string.sp_800t_amount_zero
+    !hasStrength -> R.string.sp_800t_amount_zero
+    !hasRadius -> R.string.sp_800t_radius_zero
     !headroomEnabled -> R.string.sp_800t_recorded
+    headroomAttenuated -> R.string.sp_800t_headroom_attenuated
     else -> R.string.sp_800t_daylight
 }
