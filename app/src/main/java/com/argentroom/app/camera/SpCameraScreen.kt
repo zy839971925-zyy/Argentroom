@@ -409,8 +409,9 @@ private fun SpCameraContent(
     }
     val hardwareLenses=hardwareInventory?.first
     val nativeModules=hardwareInventory?.second.orEmpty()
-    val lensChoices = hardwareLenses.orEmpty().filter { it.front == useFront }
-    val separateCameras=publicCameraLensChoices(lensChoices)
+    val facingCatalog=rememberFacingCameraCatalog(provider,hardwareLenses,useFront)
+    val lensChoices=facingCatalog.routes
+    val separateCameras=facingCatalog.selectable
     // Retain the user preference, not a failed stream combination. A basic
     // compatibility retry uses the public logical selector and no optional
     // stream or output-pinning metadata; it genuinely captures JPEG only.
@@ -462,11 +463,10 @@ private fun SpCameraContent(
     // The real shutter still obtains its own actual witness at admission.
     val opticsObservation=opticalState
     val activeHardware = resolveActiveCameraOptics(lensChoices, opticsObservation)
-    val mainHardware = lensChoices.singleOrNull { it.mainMatch }
-        ?: lensChoices.singleOrNull { it.id == observedMainId }
-        ?: lensChoices.singleOrNull()?.takeIf { it.physicalId == null }
-    val finderUnity=finderOpticalUnity(lensChoices,observedMainId)
-    val opticAnchors=remember(finderUnity,separateCameras){ opticalAnchors(finderUnity,separateCameras) }
+    val opticalReference=rememberFinderOpticalReference(facingCatalog,observedMainId)
+    val mainHardware=opticalReference.main
+    val finderUnity=opticalReference.unity
+    val opticAnchors=opticalReference.anchors
     val maxCatalog by produceState<MaxRawCapture.Catalog?>(null, mainHardware?.logicalId, mainHardware?.physicalId, useFront) {
         value = null
         if (!useFront) mainHardware?.logicalId?.let { id ->
