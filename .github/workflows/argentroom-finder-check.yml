@@ -102,6 +102,7 @@ jobs:
             app/build/reports/studio/update-ready-large.png
             app/build/reports/desk-proofs/gallery-loaded-direct-archive-large.png
             app/build/reports/desk-proofs/finder-morph-*.png
+            app/build/reports/desk-proofs/camera-source-english-safe-320.png
             app/build/reports/desk-proofs/camera-source-large.png
             app/build/reports/desk-proofs/camera-source-large-bottom.png
           if-no-files-found: error

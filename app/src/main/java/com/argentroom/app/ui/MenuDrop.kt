@@ -44,6 +44,7 @@ internal fun Modifier.menuDrop(
     progress: () -> Float,
     destination: (() -> Rect)? = null,
     useAnchorBounds: Boolean = false,
+    fitInkInside: Boolean = false,
 ): Modifier {
     val palette = glassPalette()
     val chrome = LocalStudioChrome.current
@@ -87,7 +88,17 @@ internal fun Modifier.menuDrop(
             }
             drawRoundRect(background, card.topLeft, card.size, corner, alpha = alpha * if (opaque) 1f else .965f)
             if (p > .22f) {
-                val zoom = .84f + .16f * p
+                // A circle of radius r cuts r·(1−1/√2) off the corners of the
+                // largest axis-aligned safe rectangle. Fit the *whole* content
+                // plate into that rectangle before revealing its ink; a final-
+                // size line clipped against a half-open capsule loses letters.
+                // The terminal fit is exactly 1, so hit zones and glyphs agree.
+                val safe = radius * .29289322f
+                val fullSafe = min(endRadius, end.size.minDimension * .5f) * .29289322f
+                val zoom = if (fitInkInside) min(
+                    (w - safe * 2) / (end.width - fullSafe * 2).coerceAtLeast(1f),
+                    (h - safe * 2) / (end.height - fullSafe * 2).coerceAtLeast(1f),
+                ).coerceIn(.001f,1f) else .84f + .16f * p
                 clipShape.rewind()
                 clipShape.addRoundRect(RoundRect(card, corner))
                 clipPath(clipShape) {
@@ -105,7 +116,8 @@ internal fun Modifier.menuDrop(
 
 /** Smooth GPU-only ink reveal with zero per-frame BlurEffect render-target churn. */
 @Composable
-internal fun Modifier.menuInk(progress: () -> Float): Modifier = graphicsLayer {
+internal fun Modifier.menuInk(start: Float = .22f, fullyVisible: Float = .80f,
+    progress: () -> Float): Modifier = graphicsLayer {
     val p = progress().coerceIn(0f, 1f)
-    alpha = ramp((p - .22f) / .58f)
+    alpha = ramp((p - start) / (fullyVisible - start))
 }

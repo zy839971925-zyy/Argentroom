@@ -198,13 +198,20 @@ class CameraSourceChoiceUiTest {
         }
     }
 
-    @Test fun frontJpegMenuDoesNotRewriteTheBackRawPreference() {
-        mount(1.8f)
+    @Test @Config(qualifiers = "en-rUS-w320dp-h600dp-port-mdpi")
+    fun frontJpegMenuDoesNotRewriteTheBackRawPreference() {
+        mount(2f)
         gate().assert(hasStateDescription(label(R.string.spcam_prefer_raw)))
         compose.runOnIdle { front=true }
         gate().assertDoesNotExist()
         compose.onNodeWithContentDescription(label(R.string.spcam_composition)).performClick()
         text(R.string.camera_front_jpeg_only).performScrollTo().assertIsDisplayed()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val note = compose.onNodeWithText(label(R.string.camera_front_jpeg_only),useUnmergedTree=true)
+        note.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("English safety copy must wrap without ellipsis or overflow at 2x",
+            layouts.isNotEmpty() && layouts.all { !it.hasVisualOverflow && it.lineCount > 1 })
+        recordMenu("english-safe-320")
         text(R.string.spcam_prefer_raw).assertDoesNotExist()
         text(R.string.camera_source_jpeg).assertDoesNotExist()
         text(R.string.spcam_grid_golden).performScrollTo().performClick()

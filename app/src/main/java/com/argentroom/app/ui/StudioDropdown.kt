@@ -154,14 +154,14 @@ internal fun StudioDropdown(
                     // Both themes use the same measured source and one interruptible
                     // spring. Material keeps opaque ink and the true chip/icon bounds;
                     // it no longer scales an almost-full popup around an approximate pivot.
-                    val container = Modifier.menuDrop({ position.source }, amount, useAnchorBounds = !glass)
-                        .menuInk(amount)
+                    val container = Modifier.menuDrop({ position.source }, amount, useAnchorBounds = !glass,
+                        fitInkInside = true).menuInk(start = .45f, fullyVisible = .88f, progress = amount)
                     Column(
                         Modifier.widthIn(min = 180.dp, max = 308.dp)
                             .semantics { isTraversalGroup = true }
                             .then(container)
                             .verticalScroll(key(pageKey) { rememberScrollState() })
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 8.dp),
                         content = content,
                     )
                 }
