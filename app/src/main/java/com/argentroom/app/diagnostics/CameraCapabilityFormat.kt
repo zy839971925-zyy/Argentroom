@@ -42,6 +42,7 @@ internal object CameraCapabilityFormat {
         val policyReason: String? = null,
         val readable: Boolean = true,
         val lastCameraXLogicalRouteOffered:Boolean?=null,
+        val croppedRawAdvertised:Boolean?=null,
     )
     private val knownReasons = setOf(
         "api", "not_public", "back_only", "no_raw", "no_uhr", "no_max_raw", "no_gain",
@@ -103,7 +104,7 @@ internal object CameraCapabilityFormat {
             }
             appendLine(": facing=${when(row.facing){0->"front";1->"back";2->"external";else->"not_exposed"}} level=${row.hardwareLevel ?: "not_exposed"} children=${row.children ?: "not_exposed"}")
             appendLine("  last CameraX logical route: $provider")
-            appendLine("  RAW=${visibility(row.raw)} UHR=${visibility(row.ultraHighResolution)} remosaic=${visibility(row.remosaic)} binning=${dim(row.binning)}")
+            appendLine("  RAW=${visibility(row.raw)} UHR=${visibility(row.ultraHighResolution)} remosaic=${visibility(row.remosaic)} binning=${dim(row.binning)} cropped_RAW_use_case_advertised=${visibility(row.croppedRawAdvertised)}")
             appendLine("  reported focal_mm=${focals(row.focalLengths)} sensor_mm=${millimeters(row.sensorWidthMm)}x${millimeters(row.sensorHeightMm)} CFA=${row.cfa ?: "not_exposed"}")
             appendLine("  normal pixel array=${dim(row.normalArray)} active=${dim(row.normalActive)} pre_correction=${dim(row.normalPreCorrection)}")
             appendLine("  maximum pixel array=${dim(row.maximumArray)} active=${dim(row.maximumActive)} pre_correction=${dim(row.maximumPreCorrection)}")
@@ -112,6 +113,7 @@ internal object CameraCapabilityFormat {
             appendLine("  Argentroom maximum RAW policy: ${choices(row)}")
         }
         if (truncated || rows.size > MAX_ROWS) appendLine("[additional camera characteristics omitted]")
+        appendLine("CROPPED_RAW is an advertised stream use case, not proof of in-sensor zoom, unbinning, capture success, or more detail in a shot.")
         appendLine("Actual selected physical optics, sensor pixel mode, CFA/remosaic result, original DNG and saved dimensions need a real same-shutter check.")
         appendLine()
     }

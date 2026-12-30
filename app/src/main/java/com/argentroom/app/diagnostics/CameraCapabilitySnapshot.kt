@@ -73,6 +73,9 @@ internal object CameraCapabilitySnapshot {
             lastCameraXLogicalRouteOffered=logicalAvailable,
             hardwareLevel = get(C.INFO_SUPPORTED_HARDWARE_LEVEL), children = children,
             raw = caps?.contains(C.REQUEST_AVAILABLE_CAPABILITIES_RAW),
+            croppedRawAdvertised = if (Build.VERSION.SDK_INT >= 34)
+                get(C.SCALER_AVAILABLE_STREAM_USE_CASES)?.contains(C.SCALER_AVAILABLE_STREAM_USE_CASES_CROPPED_RAW.toLong())
+            else null,
             ultraHighResolution = if (Build.VERSION.SDK_INT >= 31) caps?.contains(C.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR) else null,
             remosaic = if (Build.VERSION.SDK_INT >= 31) caps?.contains(C.REQUEST_AVAILABLE_CAPABILITIES_REMOSAIC_REPROCESSING) else null,
             focalLengths = get(C.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList(),
