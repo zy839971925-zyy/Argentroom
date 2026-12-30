@@ -156,11 +156,14 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
     private var fixedFocus:Boolean?=null
     private var focusTrigger=FocusTriggerKind.UNKNOWN
     private var knownFocusOptic:String?=null
+    private var knownPhysicalTransitions:Long?=null
     private var ownsMeterRequest=false
     private var ownsAfTrigger=false
     fun setFixedFocus(value:Boolean?){setFocusCapability(value,focusTrigger,knownFocusOptic)}
-    fun setFocusCapability(fixed:Boolean?,trigger:FocusTriggerKind,optic:String?){
-        val changed=optic!=null&&knownFocusOptic!=null&&optic!=knownFocusOptic
+    fun setFocusCapability(fixed:Boolean?,trigger:FocusTriggerKind,optic:String?,physicalTransitions:Long?=null){
+        if(physicalTransitions!=null&&knownPhysicalTransitions?.let{physicalTransitions<it}==true)return
+        val passedThroughAnother=physicalTransitions!=null&&knownPhysicalTransitions?.let{physicalTransitions>it}==true
+        val changed=passedThroughAnother||(optic!=null&&knownFocusOptic!=null&&optic!=knownFocusOptic)
         val knownNoScan=fixed==true||trigger==FocusTriggerKind.CONTINUOUS_ONLY||trigger==FocusTriggerKind.NO_MANUAL_SCAN
         val invalidTrigger=knownNoScan&&ownsAfTrigger
         if(changed||invalidTrigger){
@@ -171,6 +174,7 @@ internal class CameraLens(private val device: Camera, private val finder: Previe
             com.argentroom.app.diagnostics.Diag.i("camera meter identityChanged=$changed oldTriggerRefused=$invalidTrigger")
         }
         if(optic!=null)knownFocusOptic=optic
+        if(physicalTransitions!=null)knownPhysicalTransitions=physicalTransitions
         fixedFocus=fixed
         focusTrigger=trigger
     }

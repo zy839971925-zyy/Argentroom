@@ -121,6 +121,41 @@ class CameraFocusLifecycleTest {
         lens.close();assertEquals(2,cancels)
     }
 
+    @Test fun coalescedPhysicalRoundTripInvalidatesOneOldTicketEvenWhenLensReturns(){
+        val futures=mutableListOf<Pending<FocusMeteringResult>>()
+        var cancels=0
+        val info=proxy<CameraInfo>{n,_->when(n){
+            "getZoomState"->MutableLiveData<ZoomState>();"isFocusMeteringSupported"->true;else->null}}
+        val ctl=proxy<CameraControl>{n,_->when(n){
+            "startFocusAndMetering"->Pending<FocusMeteringResult>().also{futures+=it}
+            "cancelFocusAndMetering"->{cancels++;Pending<Void>()}
+            else->null
+        }}
+        val camera=proxy<Camera>{n,_->when(n){"getCameraInfo"->info;"getCameraControl"->ctl;else->null}}
+        val finder=PreviewView(RuntimeEnvironment.getApplication()).apply{layout(0,0,600,400)}
+        val lens=CameraLens(camera,finder)
+        lens.setFocusCapability(false,FocusTriggerKind.AUTO,"a",0L)
+        lens.meter(Offset(200f,150f),true)
+        assertEquals(1,futures.size)
+        lens.setFocusCapability(null,FocusTriggerKind.UNKNOWN,null,0L)
+        assertEquals(0,cancels)
+        // A -> B -> A while the UI was busy: the most recent identity
+        // is unchanged, but the old focus ticket belongs to pre-switch optics.
+        lens.setFocusCapability(false,FocusTriggerKind.AUTO,"a",2L)
+        assertEquals(1,cancels);assertNull(lens.point)
+        futures.single().deliver(FocusMeteringResult.create(true));shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(FocusReading.METERED,lens.reading)
+        lens.setFocusCapability(false,FocusTriggerKind.AUTO,"a",2L)
+        assertEquals(1,cancels)
+        lens.meter(Offset(200f,150f),true)
+        // An earlier queued observation must not rewind recognized continuity.
+        lens.setFocusCapability(false,FocusTriggerKind.AUTO,"b",1L)
+        assertEquals(1,cancels);assertNotNull(lens.point)
+        futures.last().deliver(FocusMeteringResult.create(true));shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(lens.adjusting)
+        lens.close()
+    }
+
     @Test fun onlyPositiveBoundOpticsSupplyAfModeFacts(){
         fun l(parent:String,child:String?)=CameraHardwareLens("lens:$parent/$child",parent,child,false,23,5f,
             emptyList(),emptyList(),null,reportedLogicalMulti=false,focusTrigger=FocusTriggerKind.AUTO)
