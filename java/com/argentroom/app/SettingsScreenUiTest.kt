@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
@@ -114,6 +115,29 @@ class SettingsScreenUiTest {
     private fun click(label: String) {
         compose.onNodeWithText(label).performScrollTo().performClick()
         compose.waitForIdle()
+    }
+
+    @Test fun storageMenuClearsOnlyRebuildablePreviewsAndPreservesOriginalAndInFlightFiles() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val root = java.io.File(ctx.cacheDir, "proxy-cache-v1").also { it.mkdirs() }
+        val preview = root.resolve("a".repeat(64) + ".bin").also { it.writeBytes(ByteArray(263)) }
+        val active = root.resolve("a".repeat(64) + ".part").also { it.writeBytes(ByteArray(47)) }
+        val original = ctx.filesDir.resolve("stored-original.dng").also { it.writeBytes(ByteArray(501)) }
+        val clear = hasText(str(R.string.cache_clear)) and isEnabled()
+        try {
+            show()
+            click(R.string.cache_title)
+            compose.onNodeWithText(str(R.string.cache_safe)).assertIsDisplayed()
+            compose.waitUntil(10_000) { compose.onAllNodes(clear).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(clear).performClick()
+            compose.waitUntil(10_000) { !preview.exists() }
+            assertEquals(501L, original.length())
+            assertEquals(47L, active.length())
+        } finally {
+            preview.delete()
+            active.delete()
+            original.delete()
+        }
     }
 
     @Test fun chooseBalancedWithoutEnablingExperimentalObserver() {

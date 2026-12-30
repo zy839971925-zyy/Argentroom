@@ -48,6 +48,32 @@ class ExportCacheTest {
     private fun ExportCache.putBytes(key: String, bytes: ByteArray): Boolean =
         put(key) { sink: OutputStream -> sink.write(bytes) }
 
+    @Test fun maintenanceCannotUnlinkAFileAwaitingGalleryPublication() {
+        val subject = cache()
+        val key = "e".repeat(64)
+        val bytes = payload(129)
+        assertTrue(subject.putBytes(key, bytes))
+        val first = requireNotNull(subject.acquireForPublication(key) { false })
+        val second = requireNotNull(subject.acquireForPublication(key) { false })
+        val original = File(root, "original.dng").also { it.writeBytes(bytes) }
+        val temporary = File(root, "$key.part").also { it.writeBytes(bytes) }
+        val before = subject.maintain(false).bytes
+        assertTrue(before > bytes.size)
+        assertTrue(subject.maintain(true).skipped)
+        first.close()
+        first.close()
+        assertTrue(subject.maintain(true).skipped)
+        assertArrayEquals(bytes, second.entry.payload.readBytes())
+        second.close()
+        val result = subject.maintain(true)
+        assertFalse(result.skipped)
+        assertEquals(before, result.bytes)
+        assertEquals(0L, subject.maintain(false).bytes)
+        assertArrayEquals(bytes, original.readBytes())
+        assertArrayEquals(bytes, temporary.readBytes())
+        assertNull(subject.get(key))
+    }
+
     @Test fun oversizedReplacementRetainsThePublishedEntryAndNeverOwnsTheStage() {
         val subject = cache(budget = ExportCache.Budget(maxBytes = 16, maxEntries = 2))
         val old = payload(8)
