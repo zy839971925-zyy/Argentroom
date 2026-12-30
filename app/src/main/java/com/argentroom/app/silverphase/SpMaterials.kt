@@ -112,7 +112,7 @@ internal object SpCatalog {
 }
 
 /** Favourites and recents persist per device, like the iOS @State seeded per session. */
-internal class SpMaterialMemory(ctx: Context) {
+internal class SpMaterialMemory(private val ctx: Context) {
     companion object {
         private const val STORE = "silverphase_materials"
         /** Read-only snapshot for the camera. Favorites can include papers, retired IDs and LC. */
@@ -121,6 +121,24 @@ internal class SpMaterialMemory(ctx: Context) {
                 .split(',').filter { it.isNotBlank() }.distinct()
         } catch (_: ClassCastException) {
             emptyList()
+        }
+        // A second picker may have changed a stock since this picker was mounted.
+        // Mutate the current canonical list, not a stale UI snapshot or the camera's rolls.
+        @Synchronized fun toggleStoredFavorite(ctx: Context, id: String): List<String> {
+            val current = favoriteIds(ctx)
+            val after = if(id in current) current - id else current + id
+            ctx.getSharedPreferences(STORE,Context.MODE_PRIVATE).edit()
+                .putString("fav",after.joinToString(",")).apply()
+            return after
+        }
+        fun watchFavorites(ctx: Context, change: (List<String>) -> Unit): () -> Unit {
+            val store = ctx.getSharedPreferences(STORE,Context.MODE_PRIVATE)
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if(key==null || key=="fav") change(favoriteIds(ctx))
+            }
+            store.registerOnSharedPreferenceChangeListener(listener)
+            change(favoriteIds(ctx))
+            return { store.unregisterOnSharedPreferenceChangeListener(listener) }
         }
     }
 
@@ -136,9 +154,14 @@ internal class SpMaterialMemory(ctx: Context) {
     }
 
     fun toggleFavorite(id: String) {
-        if (id in favorites) favorites.remove(id) else favorites.add(id)
-        prefs.edit().putString("fav", favorites.joinToString(",")).apply()
+        refreshFavorites(toggleStoredFavorite(ctx,id))
     }
+    private fun refreshFavorites(ids: List<String>) {
+        if(favorites.toList()!=ids) androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+            favorites.clear();favorites.addAll(ids)
+        }
+    }
+    fun observeFavorites(): () -> Unit = watchFavorites(ctx,::refreshFavorites)
     fun touch(id: String) {
         if (recent.firstOrNull() == id) return
         recent.remove(id)

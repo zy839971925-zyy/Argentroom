@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -725,30 +726,44 @@ internal fun FilmStrip(
     favorites: List<String> = emptyList(), recent: List<String> = emptyList(),
     onLook: (() -> Unit)? = null, onPick: (SpStock) -> Unit,
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var starred by remember(ctx) { mutableStateOf(favorites) }
+    androidx.compose.runtime.DisposableEffect(ctx) {
+        val unsubscribe=com.argentroom.app.silverphase.SpMaterialMemory.watchFavorites(ctx) { starred=it }
+        onDispose { unsubscribe() }
+    }
+    val toggleStar:(String)->Unit=remember(ctx) {{
+        id -> com.argentroom.app.silverphase.SpMaterialMemory.toggleStoredFavorite(ctx,id); Unit
+    }}
+    var group by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(R.string.sp_filter_all) }
+    val onlyStars = group==R.string.sp_filter_favorites
     var findRoll by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (findRoll && enabled) {
         CameraRollSearchPanel(films,if(filmicLc)LcPreset.CARD else selectedId,
             offerLook=onLook!=null && films.any{it.id==LcPreset.BASE && it.isPositive},
-            onDismiss={findRoll=false},onPick=onPick,onLook=onLook)
+            favorites=starred, onlyStars=onlyStars, onFilter={
+                group=if(onlyStars) R.string.sp_filter_all else R.string.sp_filter_favorites
+            }, onStar=toggleStar, onDismiss={findRoll=false},onPick=onPick,onLook=onLook)
         return
     }
     LaunchedEffect(enabled) { if(!enabled)findRoll=false }
     val rail = rememberScrollState()
-    val groups = remember(films, favorites, recent, onLook != null) {
-        cameraRollBanks(films, favorites, recent, onLook != null)
+    val groups = remember(films, starred, recent, onLook != null) {
+        cameraRollBanks(films, starred, recent, onLook != null)
     }
-    var group by remember(groups) { mutableIntStateOf(R.string.sp_filter_all) }
+    // A single always-visible star replaces the conditional off-screen tab.
+    val tabs = remember(groups) {groups.keys.filter { it!=R.string.sp_filter_favorites }}
     val reduce = LocalSpReduceMotion.current
-    val widths = remember(groups) { mutableStateMapOf<Int, Int>() }
+    val widths = remember(tabs) { mutableStateMapOf<Int, Int>() }
     var viewport by remember { mutableIntStateOf(0) }
     val gutter = with(LocalDensity.current) { 8.dp.roundToPx() }
     // A tap near an edge reveals only the missing part of the tab. Never
     // move the bank during a roll change, fling or finder gesture.
     LaunchedEffect(group, rail.maxValue, widths.toMap(), viewport) {
-        if (viewport <= 0 || widths.size != groups.size || rail.maxValue !in 1 until Int.MAX_VALUE) {
+        if (group !in tabs || viewport <= 0 || widths.size != tabs.size || rail.maxValue !in 1 until Int.MAX_VALUE) {
             return@LaunchedEffect
         }
-        val start = groups.keys.takeWhile { it != group }.sumOf { widths.getValue(it) }
+        val start = tabs.takeWhile { it != group }.sumOf { widths.getValue(it) }
         val span = (widths[group] ?: return@LaunchedEffect) + 2 * gutter
         val target = cameraTabOffset(rail.value, viewport, start, span)
         if (rail.value != target) {
@@ -762,7 +777,7 @@ internal fun FilmStrip(
             Modifier.weight(1f).onSizeChanged { viewport = it.width }.horizontalScroll(rail)
                 .padding(horizontal = 8.dp),
           ) {
-            for ((id, _) in groups) {
+            for (id in tabs) {
                 val active = id == group
                 val length = animateFloatAsState(
                     if (active) 1f else 0f,
@@ -797,23 +812,40 @@ internal fun FilmStrip(
                 }
             }
           }
+          FavoriteRollFilter(onlyStars, enabled) {
+              group=if(onlyStars) R.string.sp_filter_all else R.string.sp_filter_favorites
+              studioTouch.select()
+          }
           SpChromeButton(stringResource(R.string.camera_roll_search_title), SpGlyph.SEARCH,
               enabled = enabled, tint = if (enabled) SpStyle.secondaryText else SpStyle.muted) {
               studioTouch.select(); findRoll = true
           }
         }
-        val bank = groups[group] ?: CameraRollBank(films)
-        FilmBank(
+        val bank = groups[group] ?: CameraRollBank(if(onlyStars) emptyList() else films)
+        if(onlyStars && bank.films.isEmpty() && bank.look<0) Text(
+            stringResource(R.string.studio_no_favorites),style=SpDesign.help,color=SpStyle.secondaryText,
+            modifier=Modifier.padding(horizontal=16.dp,vertical=12.dp),
+        ) else FilmBank(
             bank.films, if (filmicLc) LcPreset.CARD else selectedId,
-            enabled, bank.look, onLook, onPick,
+            enabled, bank.look, onLook, onPick, starred, toggleStar, group,
         )
     }
+}
+
+@Composable
+internal fun FavoriteRollFilter(onlyStars:Boolean,enabled:Boolean,onClick:()->Unit) {
+    SpChromeButton(stringResource(if(onlyStars) R.string.studio_show_all else R.string.studio_show_favorites),
+        if(onlyStars) SpGlyph.STAR_FILL else SpGlyph.STAR,
+        Modifier.testTag("camera.roll.filter.favorites").semantics {
+            toggleableState=androidx.compose.ui.state.ToggleableState(onlyStars)
+        },selected=onlyStars,enabled=enabled,onClick=onClick)
 }
 
 @Composable
 internal fun FilmBank(
     films: List<SpStock>, selectedId: String, enabled: Boolean, lcIndex: Int,
     onLook: (() -> Unit)?, onPick: (SpStock) -> Unit,
+    favorites:List<String> = emptyList(), onStar:((String)->Unit)?=null, bankKey:Any?=null,
 ) {
     val state = rememberLazyListState()
     var noteId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -825,7 +857,7 @@ internal fun FilmBank(
             if (lcIndex >= 0) add(lcIndex, null)
         }
     }
-    LaunchedEffect(rows) {
+    LaunchedEffect(bankKey, rows.isEmpty()) {
         val index = rows.indexOfFirst { (it?.id ?: LcPreset.CARD) == selectedId }
         state.scrollToItem((index - 1).coerceAtLeast(0))
     }
@@ -876,7 +908,18 @@ internal fun FilmBank(
                     modifier = Modifier.fillMaxWidth(),
                 )
               }
-              if (stock != null) StockNoteButton(stock) { noteId = stock.id }
+              Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                if (onStar != null) {
+                    val id=stock?.id ?: LcPreset.CARD
+                    val favored=id in favorites
+                    val action=stringResource(if(favored) R.string.sp_remove_favorite else R.string.sp_add_favorite)
+                    SpChromeButton("$action · $label",if(favored)SpGlyph.STAR_FILL else SpGlyph.STAR,
+                        Modifier.testTag("camera.roll.star.$id").semantics {
+                            toggleableState=androidx.compose.ui.state.ToggleableState(favored)
+                        },selected=favored,enabled=enabled,glyphSize=18.dp) { onStar(id) }
+                }
+                if (stock != null) StockNoteButton(stock) { noteId = stock.id }
+              }
             }
         }
     }

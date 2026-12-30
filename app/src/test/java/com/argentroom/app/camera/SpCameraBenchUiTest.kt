@@ -352,7 +352,7 @@ class SpCameraBenchUiTest {
         val toggle = control(R.string.spcam_choose_film)
         toggle.performClick()
         fun tab(id: Int) = compose.onNodeWithText(app.getString(id)).performScrollTo()
-        tab(R.string.sp_filter_favorites).performClick().assertIsSelected()
+        compose.onNodeWithTag("camera.roll.filter.favorites").assertIsDisplayed().performClick().assertIsOn()
         control(R.string.lab_filmic).assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithContentDescription("Quartz 25").assertDoesNotExist()
         val label = requireNotNull(book.films.find { it.id == "cinestill_800t" }).name

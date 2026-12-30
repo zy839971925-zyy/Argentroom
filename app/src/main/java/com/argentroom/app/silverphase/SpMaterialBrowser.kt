@@ -78,6 +78,10 @@ internal fun SpMaterialList(
     contact: LiveContact? = null,
 ) {
     val ctx = LocalContext.current
+    androidx.compose.runtime.DisposableEffect(memory) {
+        val unsubscribe=memory.observeFavorites()
+        onDispose { unsubscribe() }
+    }
     var noteId by rememberSaveable(paper) { mutableStateOf<String?>(null) }
     noteId?.let { id -> SpCatalog.stock(ctx, id)?.let { StockNoteDialog(it) { noteId = null } } }
     var query by rememberSaveable(paper) { mutableStateOf("") }

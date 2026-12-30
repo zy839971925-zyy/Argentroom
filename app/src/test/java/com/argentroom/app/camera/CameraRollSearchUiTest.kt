@@ -76,6 +76,13 @@ class CameraRollSearchUiTest {
         val wanted=hasTestTag("camera.roll.fujifilm_velvia_100")
         compose.waitUntil(8_000) { compose.onAllNodes(wanted).fetchSemanticsNodes().isNotEmpty() }
         compose.runOnIdle{assertTrue(picks.isEmpty());assertEquals("cinestill_800t",selected)}
+        val star=compose.onNodeWithTag("camera.roll.star.fujifilm_velvia_100")
+        star.assertIsDisplayed().performClick().assertIsOn()
+        compose.onNodeWithTag("camera.roll.filter.favorites").performClick().assertIsOn()
+        proof("camera-roll-search-favorite")
+        // Return to search-all before continuing the original select/cancel journey.
+        compose.onNodeWithTag("camera.roll.filter.favorites").performClick().assertIsOff()
+        star.performClick().assertIsOff()
         proof("camera-roll-search")
         compose.onNodeWithContentDescription(label(R.string.editor_cancel)).performClick()
         compose.runOnIdle{assertTrue(picks.isEmpty())}

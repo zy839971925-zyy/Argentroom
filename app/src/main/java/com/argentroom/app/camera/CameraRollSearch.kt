@@ -57,6 +57,8 @@ internal fun matchesCameraLook(tokens: List<String>): Boolean {
  * animations compete with IME/input. No live render on typing. */
 @Composable
 internal fun CameraRollSearchPanel(stocks: List<SpStock>, selectedId: String, offerLook: Boolean,
+    favorites:List<String> = emptyList(), onlyStars:Boolean=false,
+    onFilter:(()->Unit)?=null, onStar:((String)->Unit)?=null,
     onDismiss: () -> Unit, onPick: (SpStock) -> Unit, onLook: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current.applicationContext
@@ -65,10 +67,10 @@ internal fun CameraRollSearchPanel(stocks: List<SpStock>, selectedId: String, of
     }
     var query by rememberSaveable { mutableStateOf("") }
     val words = remember(query) { SpStockSearch.tokens(query) }
-    val matches = remember(index, words) {
-        if(words.isEmpty()) emptyList() else index.orEmpty().filter { it.search.matches(words) }.map { it.stock }
+    val matches = remember(index, words, onlyStars, favorites) {
+        if(words.isEmpty()) emptyList() else index.orEmpty().filter { (!onlyStars || it.stock.id in favorites) && it.search.matches(words) }.map { it.stock }
     }
-    val showLook = words.isNotEmpty() && offerLook && onLook != null && matchesCameraLook(words)
+    val showLook = words.isNotEmpty() && offerLook && onLook != null && (!onlyStars || com.argentroom.app.look.LcPreset.CARD in favorites) && matchesCameraLook(words)
     val resultCount=matches.size+if(showLook)1 else 0
     val focusManager=LocalFocusManager.current
     Column(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -79,6 +81,7 @@ internal fun CameraRollSearchPanel(stocks: List<SpStock>, selectedId: String, of
                 trailingIcon={
                     if(query.isNotEmpty()) SpChromeButton(stringResource(R.string.sp_clear_search),SpGlyph.CLOSE) {query=""}
                 })
+            if(onFilter!=null) FavoriteRollFilter(onlyStars,true,onFilter)
             SpChromeButton(stringResource(R.string.editor_cancel),SpGlyph.CLOSE) {focusManager.clearFocus();onDismiss()}
         }
         if(query.isBlank()) Text(stringResource(R.string.camera_roll_search_empty),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
@@ -89,7 +92,7 @@ internal fun CameraRollSearchPanel(stocks: List<SpStock>, selectedId: String, of
             else androidx.compose.runtime.key(words) {
                 FilmBank(matches,selectedId,true,if(showLook)0 else -1,
                     onLook={focusManager.clearFocus();onLook?.invoke();onDismiss()},
-                    onPick={stock->focusManager.clearFocus();onPick(stock);onDismiss()})
+                    onPick={stock->focusManager.clearFocus();onPick(stock);onDismiss()},favorites=favorites,onStar=onStar,bankKey=words)
             }
         }
     }

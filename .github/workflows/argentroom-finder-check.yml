@@ -1,7 +1,7 @@
 name: Camera and update regression checks
 on:
   push:
-    branches: ['research/argentroom-finder-check', 'repair/android-finder-followup-dec30', 'repair/android-update-settings-round2']
+    branches: ['research/argentroom-finder-check', 'repair/android-finder-followup-dec30', 'repair/android-update-settings-round2', 'repair/shared-camera-roll-favorites']
 permissions:
   contents: read
 concurrency:
@@ -87,6 +87,12 @@ jobs:
               suites=(SettingsScreenUiTest LibraryCompactFilterUiTest LibraryStudioUiTest CameraSourceChoiceUiTest CameraOutputRecipesUiTest)
             elif ! "$other" && "$directory" && ! "$settings" && ! "$update"; then suites=(SettingsScreenUiTest); fi
           fi
+          if [[ "$GITHUB_REF_NAME" == repair/shared-camera-roll-favorites ]]; then
+            suites=(CameraRollSearchUiTest SpCameraBenchUiTest
+                    SpMaterialBrowserUiTest.cameraAndEditorShareStarsWithoutLoadingRollsOrLosingTheFilter
+                    SpMaterialBrowserUiTest.narrowChinesePhoneKeepsThePhotoControlAndStarIndependent
+                    SpMaterialBrowserUiTest.cameraBiographyIsIndependentOfTheShutterRecipeAndDismisses)
+          fi
           tests=(); for suite in "${suites[@]}"; do tests+=(--tests "*$suite"); done
           ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest --console=plain "${tests[@]}"
         env:
@@ -96,6 +102,7 @@ jobs:
         with:
           name: settings-native-ui
           path: |
+            app/build/reports/studio/camera-roll-search*.png
             app/build/reports/studio/settings-directory-zh-320dp-2x.png
             app/build/reports/studio/update-compact-offer.png
             app/build/reports/studio/update-transfer-large.png

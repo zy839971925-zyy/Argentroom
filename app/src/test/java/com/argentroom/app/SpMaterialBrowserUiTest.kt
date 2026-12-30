@@ -235,6 +235,49 @@ class SpMaterialBrowserUiTest {
         tile("fujifilm_c200").assertIsNotSelected()
     }
 
+    @Test fun cameraAndEditorShareStarsWithoutLoadingRollsOrLosingTheFilter() {
+        val id="cinestill_800t"
+        val stocks=SpCatalog.films(app)
+        val originalRecipe=host.state.snapshot()
+        val cameraPicks=mutableListOf<String>()
+        var camera by androidx.compose.runtime.mutableStateOf(true)
+        // Keep the same editor memory across the first camera trip; reloading the
+        // page must observe writes made while that chooser was unmounted.
+        memory.toggleFavorite("kodak_2383") // paper must not appear as a selectable camera film
+        screen {
+            if(camera) com.argentroom.app.camera.FilmStrip(stocks,"fujifilm_velvia_100",
+                onLook={cameraPicks.add(LcPreset.CARD)},onPick={cameraPicks.add(it.id)})
+            else SpMaterialList(host,false,memory,true)
+        }
+        val only=compose.onNodeWithTag("camera.roll.filter.favorites")
+        only.assertIsDisplayed().performClick().assertIsOn()
+        label(R.string.studio_no_favorites).assertIsDisplayed()
+        only.performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.camera_roll_search_title)).performClick()
+        compose.onNodeWithTag("camera.roll.query").performTextInput("800t")
+        val star=compose.onNodeWithTag("camera.roll.star.$id")
+        compose.waitUntil(8000){compose.onAllNodesWithTag("camera.roll.star.$id").fetchSemanticsNodes().isNotEmpty()}
+        star.assertIsDisplayed().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("camera.roll.query").assertTextContains("800t")
+        only.performClick().assertIsOn()
+        compose.onNodeWithContentDescription(app.getString(R.string.editor_cancel)).performClick()
+        only.assertIsOn()
+        compose.onNodeWithTag("camera.roll.$id").assertIsDisplayed().assertIsNotSelected()
+        compose.runOnIdle {
+            assertEquals(listOf("kodak_2383",id),SpMaterialMemory.favoriteIds(app))
+            assertTrue(cameraPicks.isEmpty());camera=false
+        }
+        compose.onNodeWithContentDescription(app.getString(R.string.studio_show_favorites)).performClick()
+        compose.onNodeWithTag("favorite.$id").assertIsDisplayed().assertIsOn().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("kodak_2383"),SpMaterialMemory.favoriteIds(app))
+            assertTrue(host.picks.isEmpty());assertEquals(originalRecipe,host.state.snapshot());camera=true
+        }
+        only.performClick().assertIsOn()
+        label(R.string.studio_no_favorites).assertIsDisplayed()
+        compose.runOnIdle { assertTrue(cameraPicks.isEmpty());assertTrue(memory.recent.isEmpty()) }
+    }
+
     @Test fun cameraBiographyIsIndependentOfTheShutterRecipeAndDismisses() {
         val picked = mutableListOf<String>()
         val items = listOf("cinestill_800t","fujifilm_c200").map { checkNotNull(SpCatalog.stock(app, it)) }
