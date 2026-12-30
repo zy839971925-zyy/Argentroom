@@ -1,4 +1,4 @@
-name: Public mirror compatibility
+name: Validate public update routes
 on:
   push:
     branches: ['research/argentroom-mirror-probe']
@@ -7,25 +7,36 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
-      - name: Verify API, release, APK header and notes responses without redirects
+      - name: Check mirrored metadata shape and full APK bytes without installing
         run: |
           python3 - <<'PY'
-          import concurrent.futures, subprocess, json
-          repo = 'zy839971925-zyy/Argentroom'
-          api = 'https://api.github.com/repos/'+repo+'/releases'
-          apk = 'https://github.com/'+repo+'/releases/download/v2.0.3/Argentroom-v2.0.3.apk'
-          raw = 'https://raw.githubusercontent.com/'+repo+'/v2.0.3/docs/releases/v2.0.3.md'
-          def test(pair):
-              prefix,kind,url=pair
-              p=subprocess.run(['curl','-fsS','-A','Argentroom-Android','--max-time','15','--max-filesize','40000000','-w','%{http_code}']+(['--range','0-511'] if kind=='apk' else [])+[prefix+url],capture_output=True)
-              b,status=p.stdout[:-3],p.stdout[-3:]
-              try:
-                  valid=(b.startswith(b'PK') if kind=='apk' else b'Argentroom v2.0.3' in b[:130] if kind=='notes' else 'tag_name' in (json.loads(b)[0] if kind=='beta' else json.loads(b)))
-              except Exception: valid=False
-              print(prefix,kind,int(status or b'0'),len(b),bool(valid),flush=True)
-          pairs=[('https://'+host+'/',kind,url) for host in ['gh-proxy.com','gh-proxy.org','ghfast.top','ghproxy.net','ghproxy.cc','ghfile.geekertao.top','gh.llkk.cc'] for kind,url in [('stable',api+'/latest'),('beta',api+'?per_page=20'),('apk',apk),('notes',raw)]]
-          pairs.extend([('https://'+host+'/gh/','notes',repo+'@v2.0.3/docs/releases/v2.0.3.md') for host in ['cdn.jsdelivr.net','fastly.jsdelivr.net','testingcf.jsdelivr.net']])
-          with concurrent.futures.ThreadPoolExecutor(6) as p: list(p.map(test,pairs))
+          import json,hashlib,sys,urllib.request as http
+          class NoRedirect(http.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          get = http.build_opener(NoRedirect()).open
+          repo='zy839971925-zyy/Argentroom'
+          def fetch(url,limit,accept):
+              with get(http.Request(url,headers={'User-Agent':'Argentroom-Android','Accept':accept}),timeout=25) as r:
+                  b=r.read(limit+1)
+                  assert len(b)<=limit and r.status==200
+                  return r.headers.get_content_type(),b
+          for host in ['gh-proxy.com','gh-proxy.org']:
+              for kind in ['/latest','?per_page=20']:
+                  try:
+                      typ,b=fetch('https://'+host+'/https://api.github.com/repos/'+repo+'/releases'+kind,1048576,'application/json')
+                      obj=json.loads(b)
+                      if isinstance(obj,list):obj=obj[0]
+                      tag=obj['tag_name']
+                      assert tag=='v2.0.3'
+                      root='https://github.com/'+repo+'/releases'
+                      name='Argentroom-'+tag+'.apk'
+                      a=next(i for i in obj['assets'] if i['name']==name)
+                      path=root+'/download/'+tag+'/'+name
+                      print(host,kind,'api',typ,'page',obj['html_url']==root+'/tag/'+tag,'body',len(obj['body'] or ''),'asset',a['browser_download_url']==path,'sha',len(a['digest'] or ''))
+                      if kind=='/latest':
+                          ct,d=fetch('https://'+host+'/'+path,40000000,'application/octet-stream')
+                          print(host,'full',ct,len(d),'size',len(d)==a['size'],'digest',('sha256:'+hashlib.sha256(d).hexdigest())==a['digest'])
+                  except Exception as exc:print(host,kind,'failed',type(exc).__name__)
           PY
