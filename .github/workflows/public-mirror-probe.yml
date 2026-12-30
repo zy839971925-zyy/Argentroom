@@ -1,0 +1,31 @@
+name: Public mirror compatibility
+on:
+  push:
+    branches: ['research/argentroom-mirror-probe']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify API, release, APK header and notes responses without redirects
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, subprocess, json
+          repo = 'zy839971925-zyy/Argentroom'
+          api = 'https://api.github.com/repos/'+repo+'/releases'
+          apk = 'https://github.com/'+repo+'/releases/download/v2.0.3/Argentroom-v2.0.3.apk'
+          raw = 'https://raw.githubusercontent.com/'+repo+'/v2.0.3/docs/releases/v2.0.3.md'
+          def test(pair):
+              prefix,kind,url=pair
+              p=subprocess.run(['curl','-fsS','-A','Argentroom-Android','--max-time','15','--max-filesize','40000000','-w','%{http_code}']+(['--range','0-511'] if kind=='apk' else [])+[prefix+url],capture_output=True)
+              b,status=p.stdout[:-3],p.stdout[-3:]
+              try:
+                  valid=(b.startswith(b'PK') if kind=='apk' else b'Argentroom v2.0.3' in b[:130] if kind=='notes' else 'tag_name' in (json.loads(b)[0] if kind=='beta' else json.loads(b)))
+              except Exception: valid=False
+              print(prefix,kind,int(status or b'0'),len(b),bool(valid),flush=True)
+          pairs=[('https://'+host+'/',kind,url) for host in ['gh-proxy.com','gh-proxy.org','ghfast.top','ghproxy.net','ghproxy.cc','ghfile.geekertao.top','gh.llkk.cc'] for kind,url in [('stable',api+'/latest'),('beta',api+'?per_page=20'),('apk',apk),('notes',raw)]]
+          pairs.extend([('https://'+host+'/gh/','notes',repo+'@v2.0.3/docs/releases/v2.0.3.md') for host in ['cdn.jsdelivr.net','fastly.jsdelivr.net','testingcf.jsdelivr.net']])
+          with concurrent.futures.ThreadPoolExecutor(6) as p: list(p.map(test,pairs))
+          PY
