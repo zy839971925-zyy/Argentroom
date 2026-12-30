@@ -195,6 +195,17 @@ internal fun preferredPinnedNativeRaw(request:CameraHardwareLens?, modules:List<
     return sensor.takeIf { nativeOpticAttempts(module,NativeOpticFormat.RAW).isNotEmpty() }
 }
 
+/** Returning the current unpinned, actually bound Auto camera to its own
+ * unity stop is an ordinary zoom action, not an explicit physical lock.
+ * The unity reference may be advertised through an alias of the same sensor.
+ * Never apply this exception to another sensor, parent, or manually pinned
+ * camera. An optional active-physical preview result is not required. */
+internal fun retainAutoUnityStop(anchor:OpticAnchor?,unity:CameraHardwareLens?,
+    bound:FinderSession?,range:ClosedFloatingPointRange<Float>?):Boolean =
+    anchor!=null && unity!=null && bound!=null && range!=null && bound.optic==null &&
+        anchor.ratio==1f && 1f in range && bound.front==unity.front &&
+        bound.logicalId==unity.logicalId && opticalModule(anchor.route)==opticalModule(unity)
+
 /** A same-result sensor ID is strong evidence; optional focal metadata missing
  * is NOT a reason to block the finder. But a positive contradiction to the
  * selected sensor's public focal list cannot be used to rewrite its expected

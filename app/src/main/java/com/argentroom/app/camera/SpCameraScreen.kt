@@ -1305,11 +1305,17 @@ private fun SpCameraContent(
         studioTouch.select()
     }
     fun selectStop(choice:CameraHardwareLens){
-        // Both explicit entry points (badge and optical stop) take the
-        // same native-RAW route when suitable. Auto continuous gestures
-        // otherwise retain the normal CameraX logical session.
-        if(nativeShortcut(choice)!=null){selectHardware(choice);return}
         val anchor=opticAnchors.singleOrNull{it.route==choice}
+        // Tapping 1x from a digitally zoomed Auto finder should go back to
+        // the same actual default camera, not open a specialist native
+        // screen. A deliberate physical lock in the lens menu is separate.
+        if(menuLens==null && !basicPreview && lens!=null && adjustable && resumed &&
+            retainAutoUnityStop(anchor,finderUnity,boundFinderSession,finderRange)){
+            cancelFinderBookmark();autoStop=anchor;return
+        }
+        // Other explicitly chosen physical stops follow the same RAW
+        // route as their lens-menu choice when the controls allow it.
+        if(nativeShortcut(choice)!=null){selectHardware(choice);return}
         val parent=opticalState?.logicalCameraId
         if(menuLens==null && !basicPreview && ordinarySession && lens!=null &&
             anchor!=null && canUseLogicalStop(anchor,parent,finderRange)){
@@ -1323,6 +1329,7 @@ private fun SpCameraContent(
         val start=zoom?.zoomRatio?:1f
         val target=stop.ratio
         val expected=stop.route.physicalId
+        val returnUnity=retainAutoUnityStop(stop,finderUnity,boundFinderSession,finderRange)
         Diag.i("optic auto-stop wanted=${diagnosticOpticId(expected)} from=$start target=$target")
         if(!reduceMotion && start!=target){
             val begin=androidx.compose.runtime.withFrameNanos{it}
@@ -1333,6 +1340,10 @@ private fun SpCameraContent(
             }while(t<1f)
         }
         lens.zoom(target)
+        // Ordinary Auto unity does not require a physical-child preview
+        // result. Let the real CameraControl confirmation finish; do not
+        // silently pin the main camera if this optional observation is absent.
+        if(returnUnity){autoStop=null;return@LaunchedEffect}
         // Keep a short grace period for the physical result to catch up.
         // Neither a successful CameraControl future nor a label proves optics.
         for(step in 0 until 24){

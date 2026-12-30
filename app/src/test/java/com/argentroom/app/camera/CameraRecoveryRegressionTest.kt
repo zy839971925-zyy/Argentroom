@@ -90,6 +90,22 @@ class CameraRecoveryRegressionTest {
         assertEquals("3",preferredPinnedNativeRaw(wide,both,true,true))
         assertTrue(nativeOpticAttempts(both.single(),NativeOpticFormat.RAW).all{it.route.sensor=="3"})
     }
+    @Test fun autoUnityTapDoesNotEnterNativePhysicalLock(){
+        fun lens(parent:String,child:String?)=CameraHardwareLens("lens:$parent/$child",parent,child,false,null,1f,
+            emptyList(),emptyList(),null)
+        val main=lens("0","2");val wide=lens("0","3")
+        val unity=OpticAnchor(1f,main)
+        val bound=FinderSession("0",false,null)
+        assertTrue(retainAutoUnityStop(unity,main,bound,.5f..10f))
+        assertTrue(retainAutoUnityStop(OpticAnchor(1f,lens("2",null)),main,bound,1f..10f))
+        assertFalse(retainAutoUnityStop(OpticAnchor(.64637f,wide),main,bound,.5f..10f))
+        assertFalse(retainAutoUnityStop(OpticAnchor(1f,wide),main,bound,1f..10f))
+        assertFalse(retainAutoUnityStop(unity,main,bound.copy(logicalId="4"),.5f..10f))
+        assertFalse(retainAutoUnityStop(unity,main,bound.copy(optic=FinderOptic.from(main)),1f..10f))
+        assertFalse(retainAutoUnityStop(unity,main,bound,null))
+        assertFalse(retainAutoUnityStop(unity,null,bound,1f..10f))
+        assertFalse(retainAutoUnityStop(unity,main,null,1f..10f))
+    }
     @Test fun actualFocalContradictionCannotBecomeExpectedCalibration(){
         assertFalse(nativeFocalContradicts(listOf(1.6f),null))
         assertFalse(nativeFocalContradicts(listOf(1.6f),Float.NaN))
