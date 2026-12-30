@@ -115,26 +115,41 @@ internal fun trialReadout(
 
 
 /** Explicit route identity, never a focal-length-only substitution. */
-internal data class SameFinderRawRoute(val parent: String, val child: String)
+internal data class SameFinderRawRoute(val parent: String, val child: String, val size: RawSize, val sensorArea: RawSize)
 internal data class SameFinderRawAttempt(val route: SameFinderRawRoute, val previousNotice: Long?)
 
-/** An ordinary JPEG-only finder can offer a same-page native RAW attempt when
- * its public Camera2 physical child was truly observed. Metadata advertises a
- * candidate, not a working RAW combination. Unknown or blocked combinations
- * keep the basic shutter and explicit experimental controls available. */
+/** A pinned public target is sufficient to TRY the same sensor. Missing outgoing preview
+ * metadata is not a RAW capability veto. Auto without a target requires a reported child;
+ * downstream still validation (not this choice) proves sensor, framing and DNG identity. */
+internal fun sameFinderNativeCandidate(candidates: List<NormalRawLens>, pinned: CameraHardwareLens?,
+                                       observed: CameraOpticsObservation?): NormalRawLens? {
+    val parent = pinned?.logicalId ?: observed?.logicalCameraId ?: return null
+    val child = pinned?.physicalId ?: observed?.physicalId ?: return null
+    val outgoingChild = observed?.let {
+        if (pinned != null) it.physicalOutputResultId else it.physicalId
+    }
+    if (observed?.logicalCameraId?.let { it != parent } == true ||
+        (outgoingChild != null && outgoingChild != child) ||
+        physicalLensProof(pinned, observed) == PhysicalLensProof.CONTRADICTED) return null
+    // Without proof of the pinned output, the logical frame's focal may belong to another
+    // lens. Do not use it to invent or veto a same-sensor request.
+    val focal = if (outgoingChild != null) observed?.focalMm else null
+    return candidates.singleOrNull {
+        it.cameraId == parent && it.physicalId == child && it.size.valid && it.pre.valid &&
+            it.pre.width <= it.size.width && it.pre.height <= it.size.height &&
+            it.focalMm.isFinite() && it.focalMm > 0f &&
+            (focal == null || abs(focal-it.focalMm) < .05f)
+    }
+}
+
 internal fun sameFinderRawRoute(
     candidate: NormalRawLens?, selected: CameraHardwareLens?,
     observed: CameraOpticsObservation?, rejected: Set<SameFinderRawRoute>,
     eligibleOrdinaryJpeg: Boolean,
 ): SameFinderRawRoute? {
-    if (!eligibleOrdinaryJpeg || candidate == null || !candidate.size.valid ||
-        observed == null || candidate.physicalId == null ||
-        observed.logicalCameraId != candidate.cameraId || observed.physicalId != candidate.physicalId ||
-        observed.focalMm?.let { abs(it - candidate.focalMm) < .05f } != true) return null
-    if (selected != null && (selected.logicalId != candidate.cameraId ||
-        selected.physicalId != candidate.physicalId ||
-        physicalLensProof(selected, observed) != PhysicalLensProof.CONFIRMED)) return null
-    val route = SameFinderRawRoute(candidate.cameraId, candidate.physicalId)
+    if (!eligibleOrdinaryJpeg || candidate?.physicalId == null ||
+        sameFinderNativeCandidate(listOf(candidate), selected, observed) == null) return null
+    val route = SameFinderRawRoute(candidate.cameraId, candidate.physicalId, candidate.size, candidate.pre)
     return route.takeUnless { it in rejected }
 }
 
@@ -142,4 +157,6 @@ internal fun sameFinderRawRoute(
  * ordinary native attempt keep the finder usable without a second exposure.
  * A retained, valid DNG is still usable evidence for the physical route. */
 internal fun blockSameFinderRawAttempt(previous: Long?, notice: Pair<Long, String>?): Boolean =
-    notice == null || notice.first == previous || notice.second !in setOf("saved", "retained")
+    // Only a fresh explicit isSessionConfigurationSupported=false is durable negative
+    // evidence for this stream tuple. onConfigureFailed may be temporary (HAL contention).
+    notice != null && notice.first != previous && notice.second == "combination"

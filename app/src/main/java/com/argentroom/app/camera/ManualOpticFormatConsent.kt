@@ -22,9 +22,9 @@ internal class ManualOpticFormatConsent {
     }
     fun onKnownJpeg(){if(!offered&&!accepted){offered=true;open=true}}
     fun dismiss(){open=false;pending=null}
-    fun chooseJpeg():CameraSaveChoice? {
+    fun chooseJpeg(rememberForSession:Boolean = true):CameraSaveChoice? {
         if(!open)return null
-        accepted=true;open=false
+        accepted=rememberForSession;open=false
         return pending.also{pending=null}
     }
 }

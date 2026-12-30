@@ -36,7 +36,7 @@
     <string name="camera_focus_meter_only">已设测光点 · 未触发自动对焦</string>
     <string name="camera_focus_meter_only_held">测光点已保持 · 未触发自动对焦</string>
     <string name="camera_manual_format_title">这个镜头改拍 JPEG？</string>
-    <string name="camera_manual_format_detail">当前镜头配置无法交付这张 RAW。可以保持同一镜头改拍 JPEG，其他镜头仍按原来的 RAW 偏好。此时还没有拍摄。</string>
+    <string name="camera_manual_format_detail">当前拍摄路径会保存 JPEG。你可以改拍 JPEG，原来的 RAW 偏好不会改变。此时还没有拍摄。</string>
     <string name="camera_manual_format_jpeg">此镜头用 JPEG</string>
     <string name="camera_manual_format_raw">保留 RAW</string>
     <string name="camera_session_reopen">重新连接此镜头</string>

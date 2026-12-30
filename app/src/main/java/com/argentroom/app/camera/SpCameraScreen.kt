@@ -421,7 +421,7 @@ private fun SpCameraContent(
     val opticalReference=rememberFinderOpticalReference(facingCatalog,observedMainId)
     val mainHardware=opticalReference.main
     val opticAnchors=opticalReference.anchors
-    val dial = remember(facingCatalog,opticAnchors,basicPreview,lensChoice) {
+    val dial = remember(facingCatalog,opticAnchors,basicPreview,lensChoice,captureSizeRevision,prefersRaw,quick) {
         FinderAutoZoom(uniqueOpticMarks(opticAnchors))
     }
     val manualLens = lensChoice?.takeIf { !basicPreview && it.front == useFront && it in separateCameras }
@@ -895,7 +895,7 @@ private fun SpCameraContent(
         val completed = MaxRawRuntime.normalNotice.value
         if (blockSameFinderRawAttempt(attempt.previousNotice, completed)) {
             rejectedSameFinderRaw = rejectedSameFinderRaw + attempt.route
-            Diag.i("same finder native RAW paused: terminal reason=${completed?.second ?: "no_receipt"}; ordinary shutter remains")
+            Diag.i("same finder native RAW tuple rejected by HAL: reason=${completed?.second ?: "no_receipt"}; ordinary shutter remains")
         }
         sameFinderAttempt = null
     }
@@ -1274,8 +1274,8 @@ private fun SpCameraContent(
         dial.marks.isNotEmpty() && (dial.marks.any { it.ratio != 1f })
     val routeReady = boundRoute == selectedHardware && imageCapture != null &&
         streaming && cameraOpen && !issue && resumed
-    if (automatic && routeReady && selectedHardware == null && finderRange != null) {
-        SideEffect { dial.home = finderRange }
+    if (automatic && routeReady && finderRange != null) {
+        SideEffect { dial.recordRange(dial.module, finderRange) }
     }
     val globalRange = if (automatic) dial.range else null
     // The first launch may take time. A warm rebind stays in the same finder.
@@ -1351,9 +1351,9 @@ private fun SpCameraContent(
             dial.select(stop.ratio)
         } else if (manualLens != null || !automatic) selectHardware(choice, fromMenu=false)
     }
-    // RAW is a preference for Auto. An explicitly selected *manual optic* is a separate
-    // decision: never perform a JPEG under that RAW choice without the photographer opting in.
-    val formatConsent=remember(menuLens?.id,session,imageCapture,resumed,rawRequested,useNativeOrdinary,effectiveMaxRaw) { ManualOpticFormatConsent() }
+    // An automatic RAW fallback requires the same explicit consent as a manual lens.
+    // An Auto grant applies to one shutter, never to another optical crossover.
+    val formatConsent=remember(menuLens?.id,if (manualLens==null) opticsObservation?.physicalId else null,session,imageCapture,resumed,rawRequested,useNativeOrdinary,effectiveMaxRaw) { ManualOpticFormatConsent() }
     // Do not rely on a successful CameraX bind to establish physical identity.
     // Missing metadata alone stays unknown. Offer the exact same sensor via
     // Camera2 for a conflicting report, invalid size or failed negotiation.
@@ -1394,18 +1394,16 @@ private fun SpCameraContent(
             wantsRaw && !useFront && !quick && capture?.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG &&
             flashMode == ImageCapture.FLASH_MODE_OFF && (lens?.exposure?.index ?: 0) == 0 && developing == 0 &&
             probeNativeRaw && opticsMatchesConfirmedZoom(seen?.zoomRatio, ratio)
-        if (!eligible || seen == null || ratio == null) return null
-        val optic = resolveActiveCameraOptics(lensChoices, seen) ?: return null
-        val candidate = nativeReadoutCandidate(nativeCandidates, optic.logicalId, optic.physicalId,
-            seen.focalMm, seen.logicalCameraId, seen.physicalId) ?: return null
+        if (!eligible || ratio == null) return null
+        val candidate = sameFinderNativeCandidate(nativeCandidates, selectedHardware, seen) ?: return null
         if (sameFinderRawRoute(candidate, selectedHardware, seen, rejectedSameFinderRaw, true) == null) return null
-        val info = previewUseCase.get()?.resolutionInfo ?: return null
-        if (!nativePreviewViewport(info.resolution.width, info.resolution.height,
+        val info = previewUseCase.get()?.resolutionInfo
+        // Known conflicting framing is substantive; missing preview metadata alone is not.
+        if (info != null && previewView.width > 0 && previewView.height > 0 &&
+            !nativePreviewViewport(info.resolution.width, info.resolution.height,
                 info.cropRect.left, info.cropRect.top, info.cropRect.width(), info.cropRect.height(),
                 previewView.width, previewView.height, candidate.pre.width, candidate.pre.height, square)) return null
-        // If measured Camera2 crop evidence is unavailable later, even a
-        // trial must be able to frame this exact requested optical field.
-        if (trialReadout(listOf(candidate), seen.logicalCameraId, selectedHardware, seen,
+        if (trialReadout(listOf(candidate), candidate.cameraId, selectedHardware, seen,
                 mainHardware, ratio, dial.marks, 0, false) == null) return null
         return candidate
     }
@@ -1423,11 +1421,11 @@ private fun SpCameraContent(
         scheduled = null
         countdown = 0
     }
-    fun take(destination: CameraSaveChoice) {
+    fun take(destination: CameraSaveChoice, singleJpeg: Boolean = false) {
         val capture = imageCapture ?: return
         // Accepted JPEG is scoped to the real, currently selected session; RAW preference
         // remains intact on returning to Auto or choosing another optic.
-        val rawRequested = cameraRawRequested(useFront,prefersRaw,quick) && !formatConsent.accepted
+        val rawRequested = cameraRawRequested(useFront,prefersRaw,quick) && !formatConsent.accepted && !singleJpeg
         if (formatConsent.open) return
         if (MaxRawRuntime.busy.value || inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
         cancelFinderBookmark()
@@ -1619,7 +1617,7 @@ private fun SpCameraContent(
         if(nightRawMode){feedback.say(R.string.camera_night_raw_unavailable);return}
         val ordinary=ordinaryCameraShutter(shotPlan, capture.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG && frozenFraming!=null,
             rawRequested, selectedHardware?.physicalId!=null)
-        if(ordinary.jpegInsteadOfPreferredRaw && manualLens!=null && !formatConsent.beforeShutter(destination))return
+        if(ordinary.jpegInsteadOfPreferredRaw && !formatConsent.beforeShutter(destination))return
 
         // Check an explicitly selected same-frame experiment before issuing
         // any shutter. If preflight fails, the still-unstarted ordinary route
@@ -1677,7 +1675,7 @@ private fun SpCameraContent(
             countdown = timer.seconds
         }
     }
-    val currentTake by rememberUpdatedState(::take)
+    val currentTake by rememberUpdatedState<(CameraSaveChoice)->Unit>({ take(it) })
     LaunchedEffect(scheduled, canShoot, lens) {
         val destination = scheduled ?: return@LaunchedEffect
         if (!canShoot || lens == null) {
@@ -2224,7 +2222,11 @@ private fun SpCameraContent(
             dismiss={fallbackDismissed=true},
         )
         if(formatConsent.open && !fallbackPrompt)ManualOpticFormatDialog(
-            onJpeg={val armedDestination=formatConsent.chooseJpeg();if(armedDestination!=null)take(armedDestination)},
+            onJpeg={
+                val single = manualLens == null
+                val armedDestination = formatConsent.chooseJpeg(rememberForSession = !single)
+                if (armedDestination != null) take(armedDestination, singleJpeg = single)
+            },
             onKeepRaw=formatConsent::dismiss,
             onNative=if(android.os.Build.VERSION.SDK_INT>=28&&!useFront){{formatConsent.dismiss();enterNativeOptic(true);Unit}}else null)
         if (presetOpen) {

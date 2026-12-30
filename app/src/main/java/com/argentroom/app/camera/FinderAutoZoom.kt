@@ -11,17 +11,6 @@ import kotlin.math.abs
 internal fun moduleZoom(global: Float, module: OpticAnchor?, limit: ClosedFloatingPointRange<Float>) =
     (global / (module?.ratio ?: 1f)).coerceIn(limit.start, limit.endInclusive)
 
-internal fun automaticModule(marks: List<OpticAnchor>, target: Float, bound: OpticAnchor?, dragging: Boolean): OpticAnchor? {
-    if (!target.isFinite() || target <= 0f) return null
-    // Stay on a sensor near a seam while the finger is moving. On release
-    // choose the longest focal length that can still frame the subject.
-    if (dragging && bound != null && bound.ratio > 1f && target in bound.ratio * .97f..bound.ratio) return bound
-    if (target >= 1f) return marks.lastOrNull { it.ratio > 1f && it.ratio <= target }
-    if (dragging && bound == null && target > .97f) return null
-    return marks.lastOrNull { it.ratio < 1f && it.ratio <= target }
-        ?: marks.firstOrNull { it.ratio < 1f }
-}
-
 /** A direct public ID can also be a child of the current logical camera.
  * Do not require a pinned output receipt for an unpinned logical stream. */
 internal fun logicalModuleSeen(mark: OpticAnchor, seen: CameraOpticsObservation?): Boolean {
@@ -49,19 +38,26 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
     var tap by mutableStateOf<Float?>(null)
         private set
     val scale get() = module?.ratio ?: 1f
-    val range get() = home?.let { supported ->
-        if (marks.isEmpty()) supported
-        else minOf(supported.start, marks.first().ratio)..maxOf(supported.endInclusive, marks.last().ratio)
+    // Metadata seeds the dial; a narrower bound session overrides it for this camera generation.
+    private val measured = mutableStateMapOf<String, Float>()
+    fun recordRange(active: OpticAnchor?, limit: ClosedFloatingPointRange<Float>) {
+        if (active == null) home = limit
+        else if (limit.endInclusive.isFinite() && limit.endInclusive >= 1f)
+            measured[active.route.id] = limit.endInclusive
     }
+    fun wanted(value: Float) = automaticModule(marks, value, module, dragging, measured, home)
+    val range get() = home?.let { opticalDialRange(marks, it, measured) }
+    private fun reachable(value: Float) = home?.let { reachableZoom(marks, value, it, measured) } ?: value
     val pending get() = switching || dragging || tap != null || target != null
 
     fun begin() { tap = null; dragging = true }
     fun move(value: Float, lens: CameraLens?, limit: ClosedFloatingPointRange<Float>?) {
         if (!value.isFinite() || value <= 0f) return
-        target = value
+        val framed = reachable(value)
+        target = framed
         if (!switching && lens != null && limit != null) {
             lens.setZoomDragging(dragging)
-            lens.gestureZoom(moduleZoom(value, module, limit))
+            lens.gestureZoom(moduleZoom(framed, module, limit))
         }
     }
     fun end(cancel: Boolean = false) {
@@ -69,9 +65,11 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
         if (cancel && !switching) target = null
     }
     fun select(value: Float) {
+        if (!value.isFinite() || value <= 0f) return
         dragging = false
-        target = value
-        tap = value
+        val framed = reachable(value)
+        target = framed
+        tap = framed
     }
     fun switched(next: OpticAnchor?) {
         startedNs = System.nanoTime()
@@ -82,8 +80,9 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
     /** A reversal received while CameraX was binding belongs to the new
      * session. Keep the target pending until it reaches the correct route. */
     fun rebound() {
+        target = target?.let(::reachable)
         switching = false
-        val next = target?.let { automaticModule(marks, it, module, dragging) }
+        val next = target?.let(::wanted)
         if (next == module) settle()
     }
     fun settle() { switching = false; tap = null; if (!dragging) target = null }
@@ -100,7 +99,7 @@ internal fun DriveFinderZoom(
 ) {
     // Suppress recomposition for intermediate values on the same sensor.
     val wanted = remember(dial) { derivedStateOf {
-        automaticModule(dial.marks, dial.target ?: 1f, dial.module, dial.dragging)
+        dial.wanted(dial.target ?: 1f)
     } }.value // Immutable target for this effect; a different optical route restarts it.
     val latestObserve by rememberUpdatedState(observe)
     val allowed by rememberUpdatedState(maySwitch)
@@ -120,6 +119,7 @@ internal fun DriveFinderZoom(
         val drag = dial.dragging
         val tap = dial.tap
         if (dial.switching) {
+            dial.recordRange(from, limit)
             lens.setZoomDragging(drag)
             val latest = dial.target ?: return@LaunchedEffect
             lens.zoom(moduleZoom(latest, from, limit))
@@ -164,7 +164,7 @@ internal fun DriveFinderZoom(
             }
         } else if (drag) delay(85)
         val target = dial.target ?: return@LaunchedEffect
-        if (automaticModule(dial.marks, target, from, dial.dragging) != wanted) return@LaunchedEffect
+        if (dial.wanted(target) != wanted) return@LaunchedEffect
         if (!allowed()) {
             if (!dial.dragging) dial.settle()
             return@LaunchedEffect

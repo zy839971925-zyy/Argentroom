@@ -8,11 +8,43 @@ import org.junit.Test
 
 class FinderAutoZoomTest {
     private fun lens(child:String?, parent:String="0") = CameraHardwareLens(
-        "lens:$parent:$child",parent,child,false,null,2.57f,emptyList(),emptyList(),null)
+        "lens:$parent:$child",parent,child,false,null,2.57f,emptyList(),emptyList(),null, maxDigitalZoom=8f)
     private val wide = OpticAnchor(.774f,lens("3"))
     private val tele = OpticAnchor(3.15f,lens("4"))
     private val marks = listOf(wide,OpticAnchor(1f,lens("2")),tele)
 
+    @Test fun shorterTeleWinsWhenLongerTeleCannotFrameAndMeasuredLimitsSupersedeMetadata() {
+        val mid = OpticAnchor(2f, lens("2t").copy(maxDigitalZoom=6f))
+        val far = OpticAnchor(5f, lens("5t").copy(maxDigitalZoom=1f))
+        val dial = FinderAutoZoom(listOf(mid, far))
+        dial.recordRange(null,1f..3f)
+        assertEquals(12f, dial.range!!.endInclusive,0f)
+        assertEquals(far,dial.wanted(5f))
+        assertEquals(mid,dial.wanted(10f))
+        assertEquals(5f,moduleZoom(10f,mid,1f..6f),0f)
+        dial.recordRange(mid,1f..1f)
+        assertEquals(5f,dial.range!!.endInclusive,0f)
+        dial.select(4f)
+        assertEquals(5f,dial.target!!,0f) // 4→5 is relatively closer than 4→3
+        dial.select(3.4f)
+        assertEquals(3f,dial.target!!,0f)
+        assertNull(dial.wanted(3f))
+    }
+    @Test fun missingLensCeilingCanBeTriedWithoutAdvertisingExtraOrLoopingAfterBind() {
+        val unknown = OpticAnchor(5f,lens("unknown").copy(maxDigitalZoom=null))
+        val dial = FinderAutoZoom(listOf(unknown))
+        dial.recordRange(null,1f..10f)
+        assertEquals(10f,dial.range!!.endInclusive,0f)
+        assertEquals(unknown,dial.wanted(8f))
+        dial.recordRange(unknown,1f..1f)
+        assertNull(dial.wanted(8f))
+    }
+    @Test fun temporaryRawFailuresPermitTheNextExplicitRequestAndNeverRetryThisExposure() {
+        for(reason in listOf("storage","memory","close_timeout","configuration","exposure_unconfirmed_retained","cancelled","waiting_close"))
+            assertFalse(blockSameFinderRawAttempt(42L,43L to reason))
+        assertFalse(blockSameFinderRawAttempt(42L,42L to "combination"))
+        assertFalse(blockSameFinderRawAttempt(42L,null))
+    }
     @Test fun noUnambiguousOpticalAnchorRetainsTheReportedCameraRange() {
         // Unknown catalog at startup, or two ambiguous lenses with the same label.
         val equivalent = OpticAnchor(wide.ratio, lens("5"))
@@ -94,27 +126,34 @@ class FinderAutoZoomTest {
             marks[1].route,.85f,listOf(directRoute,marks[1],tele),0,true)?.lens)
     }
 
-    @Test fun sameFinderNativeRawAdmissionRequiresActualChildNotMerelyAdvertisedCapability() {
+    @Test fun nativeTrialNeedsAnAddressableChildNotEveryOptionalOutgoingPreviewField() {
         val size=RawSize(4096,3072)
         val child=NormalRawLens("parent","wide",2.5f,size,size,90,5f,3.75f)
         val pinned=lens("wide","parent").copy(actualFocalMm=2.5f)
-        val route=SameFinderRawRoute("parent","wide")
+        val route=SameFinderRawRoute("parent","wide",size,size)
         val logicalFrame=CameraOpticsObservation("wide",2.5f,.8f,logicalCameraId="parent")
         val pinnedFrame=logicalFrame.copy(physicalOutputResultId="wide",zoomRatio=1f)
         fun offer(selected:CameraHardwareLens?, seen:CameraOpticsObservation?, blocked:Set<SameFinderRawRoute> = emptySet(), jpeg:Boolean=true)=
             sameFinderRawRoute(child,selected,seen,blocked,jpeg)
         assertEquals(route,offer(null,logicalFrame))
         assertEquals(route,offer(pinned,pinnedFrame))
-        assertNull(offer(pinned,logicalFrame))
+        // The requested child can be tried even if the outgoing finder cannot prove it.
+        assertEquals(route,offer(pinned,logicalFrame))
+        assertEquals(route,offer(pinned,null))
+        assertEquals(route,offer(null,logicalFrame.copy(focalMm=null)))
+        assertNull(sameFinderNativeCandidate(listOf(child,child.copy(focalMm=3f)),pinned,null))
+        assertNull(offer(pinned,pinnedFrame.copy(physicalOutputResultId="wrong")))
+        assertNull(offer(pinned,pinnedFrame.copy(logicalCameraId="unrelated")))
         assertNull(offer(null,logicalFrame.copy(physicalId="main")))
         assertNull(offer(null,logicalFrame.copy(logicalCameraId="unrelated")))
         assertNull(offer(null,logicalFrame.copy(focalMm=8f)))
         assertNull(offer(null,null))
         assertNull(offer(null,logicalFrame,setOf(route)))
+        assertEquals(route,offer(null,logicalFrame,setOf(route.copy(size=RawSize(2048,1536)))))
         assertNull(offer(null,logicalFrame,jpeg=false)) // preserve a working ordinary RAW_JPEG session
         assertTrue(blockSameFinderRawAttempt(42L,43L to "combination"))
-        assertTrue(blockSameFinderRawAttempt(42L,43L to "configuration"))
-        assertTrue(blockSameFinderRawAttempt(42L,42L to "saved")) // stale previous shot
+        assertFalse(blockSameFinderRawAttempt(42L,43L to "configuration"))
+        assertFalse(blockSameFinderRawAttempt(42L,42L to "saved")) // stale previous shot
         assertFalse(blockSameFinderRawAttempt(42L,43L to "saved"))
         assertFalse(blockSameFinderRawAttempt(42L,43L to "retained"))
     }

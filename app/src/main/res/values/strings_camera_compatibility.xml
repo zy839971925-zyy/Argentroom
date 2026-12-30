@@ -36,7 +36,7 @@
     <string name="camera_focus_meter_only">Metering point set · no AF trigger</string>
     <string name="camera_focus_meter_only_held">Metering point held · no AF trigger</string>
     <string name="camera_manual_format_title">Use JPEG on this lens?</string>
-    <string name="camera_manual_format_detail">This bound lens cannot deliver RAW for this shot. JPEG uses the same lens; your RAW preference is kept for other lenses. Nothing has been captured yet.</string>
+    <string name="camera_manual_format_detail">This capture route would save a JPEG. You can use it without changing your RAW preference. Nothing has been captured yet.</string>
     <string name="camera_manual_format_jpeg">Use JPEG here</string>
     <string name="camera_manual_format_raw">Keep RAW</string>
     <string name="camera_session_reopen">Reopen the same lens</string>
