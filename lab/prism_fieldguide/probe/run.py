@@ -14,11 +14,19 @@ def tree():
 aliases={"Camera field guide":("Camera field guide","相机与取景速查"),"Keep the sensor original":("Keep the sensor original","保留传感器原片"),"Keep the existing tones":("Keep the existing tones","保留照片已有的影调"),"Finder":("Finder","取景"),"Preview without altering RAW":("Preview without altering RAW","只影响取景，不烘焙到 RAW")}
 def find(label,timeout=35,tap=False,scroll=False):
     end=time.monotonic()+timeout
-    seen=set();packages=set();scrolls=0
+    seen=set();packages=set();scrolls=0;cleared_launcher=False
     while time.monotonic()<end:
         try:
             nodes=list(tree().iter("node"))
             packages.update(n.get("package","") for n in nodes)
+            if not cleared_launcher and not any(n.get("package")==pkg for n in nodes):
+                # A Google Launcher boot ANR can cover the real foreground Activity.
+                # Only dismiss the unrelated named launcher in this empty CI emulator.
+                focus=adb("shell","dumpsys","window")
+                if any("mCurrentFocus=" in v and "Application Not Responding: com.google.android.apps.nexuslauncher" in v for v in focus.splitlines()):
+                    adb("shell","am","force-stop","com.google.android.apps.nexuslauncher")
+                    cleared_launcher=True
+                    continue
             seen.update((n.get("text") or n.get("content-desc") or "")[:72] for n in nodes if n.get("package")==pkg)
             labels=[v.casefold() for v in aliases.get(label,(label,))]
             node=next((n for n in nodes if any(v in (n.attrib.get(s) or "").casefold() for v in labels for s in ("text","content-desc"))),None)

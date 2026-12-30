@@ -24,8 +24,8 @@ jobs:
         run: |
           set -euo pipefail
           matrix='["arm64-size","x86-interaction"]'
-          sha=74fd28d9cc341ba50e300ef74fb05e896ff20489
-          old=52751266361
+          sha=d0185ba1e4a238d0a9cb561a76fda6028601a458
+          old=52754629593
           accounting() { python3 -c 'import json,sys,yaml; ss=yaml.safe_load(sys.stdin)["jobs"]["actual-host"]["steps"];print(json.dumps([s for s in ss if s.get("name","").startswith(("Compare same-source","Resolve only")) or "uses" in s and not s["uses"].startswith("actions/upload-artifact")]))'; }
           if git merge-base --is-ancestor "$sha" HEAD && git diff --quiet "$sha" HEAD -- . ':(exclude)lab/prism_fieldguide/probe' ':(exclude).github/workflows/prism-fieldguide-experiment.yml' &&             [[ "$(git show "$sha":.github/workflows/prism-fieldguide-experiment.yml | accounting)" == "$(accounting < .github/workflows/prism-fieldguide-experiment.yml)" ]] &&             [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$old" --jq .head_sha)" == "$sha" ]] &&             [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$old/jobs" --jq '.jobs[]|select(.name=="actual-host (arm64-size)")|.conclusion')" == success ]]; then
             matrix='["x86-interaction"]'
@@ -157,6 +157,10 @@ jobs:
           timeout 190 adb wait-for-device
           for n in $(seq 1 120); do test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 && break; sleep 2; done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          # A cold Google home-screen ANR covered a confirmed, running Argentroom
+          # window on this disposable emulator. It is not part of the experiment.
+          adb shell am force-stop com.google.android.apps.nexuslauncher
+          adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
           adb shell wm dismiss-keyguard; adb shell input keyevent 82
           adb install -t app/build/outputs/apk/debug/app-debug.apk
           PROOF="$PWD/evidence" python3 lab/prism_fieldguide/probe/run.py
