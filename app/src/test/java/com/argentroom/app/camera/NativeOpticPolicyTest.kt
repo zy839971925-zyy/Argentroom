@@ -66,6 +66,25 @@ class NativeOpticPolicyTest {
         assertTrue(a.isNotEmpty());assertFalse(a.first().previewMatchesStill)
     }
 
+    @Test fun aRejectedMatchingFinderCanRecoverWithoutChangingTheSelectedSensorOrStill(){
+        val large=Size(4032,3024)
+        val fourThree=Size(1440,1080)
+        val wide=Size(1280,720)
+        val pinned=route("0","2",75,raw=listOf(large),
+            preview=listOf(Size(3840,2160),wide,fourThree,Size(640,360)))
+        val module=nativeOpticModules(listOf(pinned)).single()
+        for(format in NativeOpticFormat.entries){
+            val attempts=nativeOpticAttempts(module,format)
+            assertEquals(listOf(fourThree,wide),attempts.map{it.preview})
+            assertTrue(attempts.first().previewMatchesStill)
+            // Synthetic HAL refuses the first two-stream configuration.
+            val recovered=attempts.drop(1).firstOrNull{it.preview==wide}!!
+            assertFalse(recovered.previewMatchesStill)
+            assertSame(pinned,recovered.route);assertEquals(format,recovered.format)
+            assertEquals(if(format==NativeOpticFormat.RAW)large else pinned.jpeg.single(),recovered.image)
+        }
+    }
+
     @Test fun sameFramePairsOnlyExactPhysicalTimestampDimensionsAndFormat(){
         val f=ImageFormat.RAW_SENSOR
         assertTrue(nativeSameFrame(42,42,98765,98765,f,f,4096,3072,4096,3072))
