@@ -1,0 +1,285 @@
+name: December 30 final joined camera and isolated real JNI edge proof
+on:
+  push:
+    branches: ['research/android-dec30-joint-proof-isolated']
+permissions:
+  contents: read
+concurrency:
+  group: dec30-joint-proof-isolated-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  compile-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    outputs:
+      apk_id: ${{ steps.apk-upload.outputs.artifact-id }}
+      host_id: ${{ steps.host-upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Restore checksum-pinned Android15 Robolectric runtime
+        id: robolectric-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify the test runtime and prefetch only when absent
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          base=android-all-instrumented-$version
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          module="org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dir"; cd "$dir"
+          # SHA-512 values from the official Maven Central artifacts. Re-check
+          # even on cache hit; retry transient HTTP responses with finite backoff.
+          for spec in             jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c             pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659
+          do
+            ext=${spec%%:*}; hash=${spec#*:}; file="$base.$ext"
+            if [[ ! -f "$file" ]]; then
+              for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2
+              do
+                rm -f "$file.pending"
+                if curl --fail --location --silent --show-error --connect-timeout 20 --retry 1 --retry-delay 5 --retry-max-time 45 --max-time 240 --output "$file.pending" "$root/$module/$file" &&
+                  printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -
+                then
+                  mv "$file.pending" "$file"; break
+                fi
+              done
+              [[ -f "$file" ]]
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+
+      - name: Retain only verified Android15 test runtime
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify identical production input and evidence already green
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          expected_parent=$(git rev-parse HEAD^)
+          test "$(git rev-parse "$expected_parent^{tree}")" = '62c9511bee7dabf3ca1bd7e737646d59cf5faa4d'
+          git diff --name-only "$expected_parent" HEAD | sort > "$RUNNER_TEMP/proof-delta"
+          printf '%s\n' '.github/workflows/android-dec30-joint-proof-isolated.yml' 'tools/research/camera_dec30_joint_avd.py' 'tools/research/run_camera_dec30_joint_avd.sh' 'app/src/test/java/com/argentroom/app/JointNativeAdmissionHostDiagnosticTest.kt' | sort | diff - "$RUNNER_TEMP/proof-delta"
+          printf 'PRODUCTION_TREE=%s\n' "$(git rev-parse "$expected_parent^{tree}")"
+          printf '%s\n' 'Previously executed 41/41 camera/AF/session/recovery/OEM UI contracts on this exact production tree: #52668222500, artifact 18207033103, sha256:76262dd42e95cb7181c2ee1d2ee8b1eee6acf20e2637ad7baf955a303f9dcb04. Edge failures remain required below.'
+          ! grep -q 'devStorageInstrumentation' app/build.gradle.kts
+          test ! -d app/src/privateStorageAndroidTest
+          grep -Fq 'testInstrumentationRunner = "com.argentroom.app.ReleaseCandidateSmokeInstrumentation"' app/build.gradle.kts
+          grep -Fq 'testBuildType = "release"' app/build.gradle.kts
+          ./gradlew -Pspk.abis=x86_64 :app:dependencies --configuration debugRuntimeClasspath > resolved-camera-runtime.txt
+          python3 - <<'PYRESOLVE'
+          import re
+          names={'camera-core','camera-camera2','camera-camera2-pipe','camera-common','camera-lifecycle','camera-view','camera-video','featurecombinationquery'}
+          seen=set()
+          for line in open('resolved-camera-runtime.txt'):
+              match=re.search(r'androidx\.camera(?:\.featurecombinationquery)?:([^:\s]+):(?:\{strictly ([^}]+)\}|([^\s]+))(?: -> ([^\s]+))?',line)
+              if not match or match[1] not in names:continue
+              actual=(match[4] or match[2] or match[3]).strip('[]')
+              assert actual=='1.7.0' and 'FAILED' not in line,line
+              seen.add(match[1])
+          assert seen==names,seen
+          print('ACTUAL_CAMERAX_RUNTIME',sorted(seen))
+          PYRESOLVE
+          ./gradlew -Pspk.abis=x86_64 :app:assembleDebug --stacktrace
+          mkdir -p apk
+          cp app/build/outputs/apk/debug/app-debug.apk apk/
+          cp resolved-camera-runtime.txt apk/
+          (cd apk && sha256sum app-debug.apk > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging apk/app-debug.apk | grep -E 'package:|native-code:'
+          unzip -l apk/app-debug.apk | grep 'lib/x86_64/libspektra.so'
+          ! unzip -l apk/app-debug.apk | grep -E 'lib/(arm64-v8a|x86|armeabi-v7a)/'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: apk-upload
+        with:
+          name: disposable-dec30-isolated-debug-${{ github.sha }}
+          path: apk/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build one real Linux host JNI and inspect the two ELF linkages
+        run: |
+          set -euo pipefail
+          python tools/research/build_jpeg_source_host_jni.py --out "$RUNNER_TEMP/joint-native" --jdk-include "$JAVA_HOME/include" --jobs 2
+          mkdir -p host-native
+          cp "$RUNNER_TEMP/joint-native/libspektra.so" host-native/
+          (cd host-native && sha256sum libspektra.so > SHA256SUMS)
+          unzip -p apk/app-debug.apk lib/x86_64/libspektra.so > "$RUNNER_TEMP/android-libspektra.so"
+          echo 'Android APK ELF dependencies:'
+          readelf -d "$RUNNER_TEMP/android-libspektra.so" | grep NEEDED
+          echo 'Host JNI ELF dependencies:'
+          readelf -d host-native/libspektra.so | grep NEEDED
+          sha256sum "$RUNNER_TEMP/android-libspektra.so" host-native/libspektra.so
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: host-upload
+        with:
+          name: dec30-real-host-jni-${{ github.sha }}
+          path: host-native/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Diagnose original x86 host loader (observational only, not the export gate)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          export ARGENTROOM_JOINT_HOST_DIR="$PWD/host-native"
+          export LD_LIBRARY_PATH="$ARGENTROOM_JOINT_HOST_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ./gradlew --no-daemon -Pspk.abis=x86_64 :app:testDebugUnitTest             --tests '*JointNativeAdmissionHostDiagnosticTest' --stacktrace
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: dec30-x86-native-loader-diagnostic-${{ github.sha }}
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
+  strict-export-edge:
+    needs: compile-debug
+    if: ${{ always() && needs.compile-debug.outputs.host_id != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sdkmanager --install 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Restore checksum-pinned Android15 Robolectric runtime
+        id: robolectric-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - name: Verify the test runtime and prefetch only when absent
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          base=android-all-instrumented-$version
+          dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          module="org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dir"; cd "$dir"
+          # SHA-512 values from the official Maven Central artifacts. Re-check
+          # even on cache hit; retry transient HTTP responses with finite backoff.
+          for spec in             jar:5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c             pom:e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659
+          do
+            ext=${spec%%:*}; hash=${spec#*:}; file="$base.$ext"
+            if [[ ! -f "$file" ]]; then
+              for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2
+              do
+                rm -f "$file.pending"
+                if curl --fail --location --silent --show-error --connect-timeout 20 --retry 1 --retry-delay 5 --retry-max-time 45 --max-time 240 --output "$file.pending" "$root/$module/$file" &&
+                  printf '%s  %s\n' "$hash" "$file.pending" | sha512sum -c -
+                then
+                  mv "$file.pending" "$file"; break
+                fi
+              done
+              [[ -f "$file" ]]
+            fi
+            printf '%s  %s\n' "$hash" "$file" | sha512sum -c -
+            printf '%s\n' "$hash" > "$file.sha512"
+          done
+
+      - name: Retain only verified Android15 test runtime
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/
+          key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: dec30-real-host-jni-${{ github.sha }}
+          path: host-native/
+          digest-mismatch: error
+      - name: Strict real JNI and all eight encoded-edge gates in the proven ARM64 host-test configuration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '9fb7e5b4e24128f2acf57e5d7757ed5bde647810'
+          test "$(git rev-parse "$(git rev-parse HEAD^)^{tree}")" = '62c9511bee7dabf3ca1bd7e737646d59cf5faa4d'
+          (cd host-native && sha256sum -c SHA256SUMS)
+          export ARGENTROOM_JOINT_HOST_DIR="$PWD/host-native"
+          export LD_LIBRARY_PATH="$ARGENTROOM_JOINT_HOST_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest             --tests '*ExportEncodedProbeTest' --tests '*ExportEdgeEvidenceTest'             --tests '*ExportLocationHandoffTest.finalEncodedTopRailStaysOpaqueOnOddWidthAndShortJpegBlocks'             --tests '*ExportLocationHandoffTest.optedInPublishedProbeUsesSameFinalArtifactAndConsumesExactlyOnce'             --tests '*JointNativeAdmissionHostDiagnosticTest' --stacktrace
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: dec30-strict-export-edge-${{ github.sha }}
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
+  actual-avd:
+    needs: compile-debug
+    if: ${{ always() && needs.compile-debug.outputs.apk_id != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: disposable-dec30-isolated-debug-${{ github.sha }}
+          path: apk/
+          digest-mismatch: error
+      - name: Verify exact compiled test APK and prepare separate runner
+        run: |
+          set -euo pipefail
+          (cd apk && sha256sum -c SHA256SUMS)
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          adb start-server
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-before.txt
+      - name: Actual RAW print cap, meter, Auto unity, native RAW/JPEG and ordinary return
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 3072 -camera-back emulated -camera-front emulated
+          script: bash tools/research/run_camera_dec30_joint_avd.sh
+      - name: Record hosted runner memory evidence
+        if: always()
+        run: |
+          mkdir -p avd-evidence
+          free -m > avd-evidence/host-memory-after.txt
+          sudo dmesg | grep -Ei 'out of memory|oom-kill|killed process' > avd-evidence/host-kernel-oom.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: actual-dec30-isolated-proof-${{ github.sha }}
+          path: |
+            avd-evidence/
+            !avd-evidence/*.dng
+            !avd-evidence/*.jpg
+          if-no-files-found: warn
+          retention-days: 14
