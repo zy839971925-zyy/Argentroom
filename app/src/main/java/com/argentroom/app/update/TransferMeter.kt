@@ -20,6 +20,16 @@ internal class TransferMeter(
     init { require(total > 0) }
 
     @Synchronized
+    fun restart(): Sample {
+        lastAt = nanos()
+        lastActivity = lastAt
+        seenBytes = 0
+        lastBytes = 0
+        idlePublished = false
+        return Sample(0, total, null)
+    }
+
+    @Synchronized
     fun record(bytes: Long): Sample? {
         if (bytes !in seenBytes..total || bytes == seenBytes) return null
         val now = nanos()

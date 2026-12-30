@@ -29,6 +29,7 @@ internal enum class SpCamGlyph {
     METERING,      // camera.metering.center.weighted
     SUN,           // sun.max.fill
     LOCK,          // lock.fill
+    SETTINGS,
     OUTPUT,        // film-edge output preset
 }
 
@@ -49,6 +50,13 @@ internal fun SpCamGlyphIcon(glyph: SpCamGlyph, color: Color, modifier: Modifier)
             if (fill) drawPath(bp, color) else drawPath(bp, color, style = stroke)
         }
         when (glyph) {
+            SpCamGlyph.SETTINGS -> {
+                for ((x, y) in listOf(7f to 4f, 13f to 10f, 8f to 16f)) {
+                    drawLine(color,p(2f,y),p(x-2f,y),stroke.width,cap=StrokeCap.Round)
+                    drawLine(color,p(x+2f,y),p(18f,y),stroke.width,cap=StrokeCap.Round)
+                    drawCircle(color,2f*u,p(x,y),style=stroke)
+                }
+            }
             SpCamGlyph.OUTPUT -> {
                 drawRoundRect(color, p(2f, 3f), androidx.compose.ui.geometry.Size(16f * u, 14f * u),
                     androidx.compose.ui.geometry.CornerRadius(2f * u), style = stroke)

@@ -7,7 +7,7 @@
   <string name="camera_output_both">日期及参数</string>
   <string name="camera_output_pano_note">此类宽幅胶片边当前不支持原生日期背。</string>
   <string name="camera_output_rebate_note">按实际拍摄时间及可读取的 EXIF，在胶片边或照片上印字；缺失数据不编造。</string>
-  <string name="camera_output_footer_note">关闭胶片边时，拍摄参数使用白底相纸，日期仍可印在照片内；缺失参数不编造。</string>
+  <string name="camera_output_footer_note">片边已关闭，保留印字设置，照片不加白框、日期或拍摄参数。</string>
   <string name="camera_output_glow_title">光晕与漏光</string>
   <string name="camera_output_override_halo">自定义胶片光晕强度</string>
   <string name="camera_output_headroom">800T 高光红晕 EV</string>
@@ -22,4 +22,16 @@
     <string name="camera_output_raw_balance_note">仅在快门后的 RAW 显影中生效，不改变取景器。JPEG 保留相机自身白平衡；拍摄后仍可编辑原片。</string>
     <string name="sp_wb_calibrated">室内 DNG 标定 · 实验</string>
     <string name="sp_wb_calibrated_note">将支持的 DNG 双光源标定矩阵与拍摄白平衡匹配。不支持的文件、日光、极端或明显偏离标准光源的场景保留原拍摄标定。这并非滤镜，也不是所有场景通用的校色。</string>
+    <string name="finder_tab_shoot">拍摄</string>
+    <string name="finder_tab_view">取景</string>
+    <string name="finder_tab_edge">片边</string>
+    <string name="finder_tab_develop">显影</string>
+    <string name="finder_tab_sensor">实验</string>
+    <string name="finder_tab_saved">预设</string>
+    <string name="finder_settings">相机设置</string>
+    <string name="finder_source">拍摄格式</string>
+    <string name="finder_delay">定时拍摄</string>
+    <string name="finder_now">立即</string>
+    <string name="finder_trial_note">选择实验后会启用 RAW，关闭快速抓拍和闪光灯。拍摄后根据实际收到的帧决定显影方式。</string>
+    <string name="finder_trial_empty">当前镜头没有公开可试拍的 RAW 输出。</string>
 </resources>

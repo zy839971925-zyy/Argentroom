@@ -119,7 +119,7 @@ internal fun CaptureCurtain(token: Long, modifier: Modifier) {
 @Composable
 internal fun CurtainDrawing(modifier: Modifier, time: () -> Float) {
     Spacer(modifier.drawWithCache {
-        val outer = size.center.getDistance() * 1.12f
+        val outer = Offset(size.width * .5f, size.height * .5f).getDistance() * 1.12f
         val blade = Path()
         val metal = Brush.radialGradient(
             listOf(Color(0xff3b3936), Color(0xff262629), Color(0xff0c0c0e)),

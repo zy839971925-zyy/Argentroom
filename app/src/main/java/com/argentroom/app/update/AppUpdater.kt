@@ -2,7 +2,7 @@
  * Argentroom for Android — advisory update check. GPLv3.
  * Film modeling powered by spektrafilm.
  *
- * The check reads one bounded response from the repository's fixed GitHub API endpoint.
+ * The check reads bounded metadata from the repository via fixed HTTPS mirrors.
  * From it, this file accepts only: a canonical stable tag, the canonical release page,
  * the release notes (bounded text, shown in the "What's new" dialog), and, when present,
  * the one APK asset the release workflow publishes for that tag at its canonical download
@@ -19,7 +19,6 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
@@ -72,19 +71,12 @@ object AppUpdater {
     internal const val MAX_NOTES_CHARS = 20_000
 
     private const val MAX_TAG_CHARS = 32
-    private const val CONNECT_TIMEOUT_MS = 5_000
-    private const val READ_TIMEOUT_MS = 7_000
-    private const val API_HOST = "api.github.com"
+    private const val CONNECT_TIMEOUT_MS = 3_500
+    private const val READ_TIMEOUT_MS = 5_000
     private const val BROWSER_HOST = "github.com"
     private const val REPOSITORY_PATH = "/" + com.argentroom.app.settings.Links.REPOSITORY
     private val SHA256_DIGEST = Regex("""sha256:([0-9a-f]{64})""")
     private val HTML_COMMENT = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
-    private const val LATEST_API =
-        "https://api.github.com/repos/" + com.argentroom.app.settings.Links.REPOSITORY + "/releases/latest"
-    private const val BETA_API =
-        "https://api.github.com/repos/" + com.argentroom.app.settings.Links.REPOSITORY + "/releases?per_page=$BETA_PAGE_SIZE"
-    private const val LATEST_WEB =
-        "https://github.com/" + com.argentroom.app.settings.Links.REPOSITORY + "/releases/latest"
     private const val RELEASE_TAG_PREFIX = "$REPOSITORY_PATH/releases/tag/"
     private val STABLE_TAG = Regex(
         """v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)""",
@@ -99,96 +91,63 @@ object AppUpdater {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: return@withContext null
 
-        if (channel == ReleaseChannel.BETA) {
-            val (betaList, retryable) = fetchApi(current, channel)
-            val candidate = betaList ?: if (retryable) fetchApi(current, channel).first else null
-            // Preserve the stable channel's own latest fallback and do not infer
-            // prerelease status from Atom/web fragments (they lack trustworthy flags).
-            if (candidate != null) candidate
-            else fetchLatest(current)?.copy(stableFallback = true)
-        } else fetchLatest(current)
+        val release = fetchApi(current, channel)
+            ?: if (channel == ReleaseChannel.BETA) fetchApi(current, ReleaseChannel.STABLE)?.copy(stableFallback = true)
+                else null
+        release?.let { info ->
+            if (info.notes.isNotBlank()) info else {
+                val text = bundledNotes(context, info.latestTag)
+                    ?: UpdateMirrors.notes(info.latestTag).firstNotNullOfOrNull { uri ->
+                        request(uri, "text/markdown, text/plain") { connection ->
+                            val type = connection.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+                            if (type !in setOf("text/plain","text/markdown","application/octet-stream")) null
+                            else connection.inputStream.use { readBoundedUtf8(it) }?.let(::cleanNotes)
+                                ?.takeIf { it.isNotBlank() && !it.startsWith("<") }
+                        }
+                    }
+                info.copy(notes = text.orEmpty(), notesAvailable = text != null)
+            }
+        }
     }
 
-    private fun fetchLatest(currentVersion: String): UpdateInfo? {
-        val (api, retryable) = fetchApi(currentVersion, ReleaseChannel.STABLE)
-        if (api != null) return api
-        // The API may be rate-limited or filtered independently of github.com. Use only
-        // GitHub's own stable-release route, feed and asset fragment; never a proxy.
-        val web = fetchLatestWebRedirect(currentVersion)
-        if (web != null) return enrichWebRelease(web)
-        return if (retryable) fetchApi(currentVersion, ReleaseChannel.STABLE).first else null
+    internal fun bundledNotes(context: Context, tag: String): String? {
+        if (!validTag(tag)) return null
+        return runCatching {
+            context.assets.open("$tag.md").use { readBoundedUtf8(it) }
+                ?.let(::cleanNotes)?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
-    private fun fetchApi(currentVersion: String, channel: ReleaseChannel): Pair<UpdateInfo?, Boolean> {
-        val endpoint = runCatching { URI(if (channel == ReleaseChannel.BETA) BETA_API else LATEST_API) }.getOrNull()
-            ?.takeIf { isAllowedApiEndpoint(it, channel) }
-            ?: return null to false
-        return try {
-            val connection = URL(endpoint.toASCIIString()).openConnection() as? HttpURLConnection
-                ?: return null to false
-            try {
-                connection.apply {
-                    instanceFollowRedirects = false
-                    useCaches = false
-                    doOutput = false
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("Cache-Control", "no-cache")
-                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    setRequestProperty("User-Agent", "Argentroom-Android")
-                }
-                val statusCode = connection.responseCode
-                if (statusCode != HttpURLConnection.HTTP_OK) {
-                    val retryable = statusCode >= 500 || statusCode == 408
-                    return null to retryable
-                }
-                val parsed = connection.inputStream.use { body ->
+    private fun <T> request(uri: URI, accept: String, read: (HttpURLConnection) -> T?): T? = try {
+        val connection = uri.toURL().openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.setRequestProperty("Accept", accept)
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.setRequestProperty("User-Agent", "Argentroom-Android")
+            if (connection.responseCode == HttpURLConnection.HTTP_OK) read(connection) else null
+        } finally { connection.disconnect() }
+    } catch (_: Exception) { null }
+
+    private fun fetchApi(currentVersion: String, channel: ReleaseChannel): UpdateInfo? {
+        var partial: UpdateInfo? = null
+        for (uri in UpdateMirrors.metadata(channel)) {
+            val info = request(uri, "application/json") { connection ->
+                connection.inputStream.use { body ->
                     if (channel == ReleaseChannel.BETA) evaluateBetaResponse(
-                        currentVersion, statusCode, connection.contentType, connection.contentLengthLong, body,
+                        currentVersion, connection.responseCode, connection.contentType, connection.contentLengthLong, body,
                     ) else evaluateResponse(
-                        currentVersion, statusCode, connection.contentType, connection.contentLengthLong, body,
+                        currentVersion, connection.responseCode, connection.contentType, connection.contentLengthLong, body,
                     )
                 }
-                parsed to false
-            } finally {
-                connection.disconnect()
-            }
-        } catch (_: Exception) {
-            null to true
+            } ?: continue
+            if (!info.isNewer || info.apk != null) return info
+            if (partial == null) partial = info
         }
-    }
-
-    private fun fetchLatestWebRedirect(currentVersion: String): UpdateInfo? {
-        val endpoint = runCatching { URI(LATEST_WEB) }.getOrNull()
-            ?.takeIf(::isAllowedWebLatestEndpoint)
-            ?: return null
-        return try {
-            val connection = URL(endpoint.toASCIIString()).openConnection() as? HttpURLConnection
-                ?: return null
-            try {
-                connection.apply {
-                    instanceFollowRedirects = false
-                    useCaches = false
-                    doOutput = false
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    setRequestProperty("Cache-Control", "no-cache")
-                    setRequestProperty("User-Agent", "Argentroom-Android")
-                }
-                evaluateLatestRedirect(
-                    currentVersion = currentVersion,
-                    statusCode = connection.responseCode,
-                    location = connection.getHeaderField("Location"),
-                )
-            } finally {
-                connection.disconnect()
-            }
-        } catch (_: Exception) {
-            null
-        }
+        return partial
     }
 
     /** Policy seam for the canonical web `/releases/latest` redirect fallback. */
@@ -221,67 +180,6 @@ object AppUpdater {
             completeMetadata = false,
         )
     }
-
-    private fun enrichWebRelease(info: UpdateInfo): UpdateInfo {
-        val notes = fetchWebText("$REPOSITORY_PATH/releases.atom", setOf("application/atom+xml", "application/xml", "text/xml"))
-            ?.let { ReleaseWebFallback.atomNotes(it, info.latestTag) }
-        val asset = if (info.isNewer) {
-            val fragment = fetchWebText("$REPOSITORY_PATH/releases/expanded_assets/${info.latestTag}", setOf("text/html"))
-            val digest = fragment?.let { ReleaseWebFallback.assetDigest(it, info.latestTag) }
-            val size = digest?.let { probeAssetSize(info.latestTag) }
-            if (digest != null && size != null) ApkAsset(
-                apkName(info.latestTag), apkDownloadUrl(info.latestTag), size, digest,
-            ) else null
-        } else null
-        return info.copy(notes = notes.orEmpty(), notesAvailable = notes != null, apk = asset)
-    }
-
-    /** All paths are internally constructed; only bounded HTTPS text is read, never redirects. */
-    private fun fetchWebText(path: String, allowedTypes: Set<String>): String? = runCatching {
-        val uri = URI("https://$BROWSER_HOST$path")
-        if (uri.host != BROWSER_HOST || uri.rawPath != path || uri.rawQuery != null ||
-            uri.rawFragment != null || uri.rawUserInfo != null || uri.port != -1) return null
-        val connection = uri.toURL().openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            connection.useCaches = false
-            connection.setRequestProperty("User-Agent", "Argentroom-Android")
-            connection.setRequestProperty("Accept", allowedTypes.joinToString(", "))
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
-            if (connection.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT) !in allowedTypes) return null
-            if (connection.contentLengthLong !in -1L..MAX_RESPONSE_BYTES.toLong()) return null
-            connection.inputStream.use { readBoundedUtf8(it) }
-        } finally { connection.disconnect() }
-    }.getOrNull()
-
-    /** The web fragment only shows a rounded size. Require the exact Content-Length from
-     * the canonical asset's HTTPS HEAD route before enabling any download. */
-    private fun probeAssetSize(tag: String): Long? = runCatching {
-        var uri = URI(apkDownloadUrl(tag))
-        repeat(UpdateDownloadPolicy.MAX_REDIRECTS + 1) {
-            val connection = uri.toURL().openConnection() as HttpURLConnection
-            try {
-                UpdateDownloadPolicy.configure(connection)
-                connection.requestMethod = "HEAD"
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = READ_TIMEOUT_MS
-                when (connection.responseCode) {
-                    HttpURLConnection.HTTP_OK -> {
-                        val type = connection.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
-                        if (type !in setOf("application/octet-stream", "application/vnd.android.package-archive", "binary/octet-stream")) return null
-                        return connection.contentLengthLong.takeIf { it in 1L..MAX_APK_BYTES }
-                    }
-                    301, 302, 303, 307, 308 -> uri = UpdateDownloadPolicy.allowedRedirect(
-                        connection.getHeaderField("Location"),
-                    ) ?: return null
-                    else -> return null
-                }
-            } finally { connection.disconnect() }
-        }
-        null
-    }.getOrNull()
 
     /** HTTP response policy seam, exercised with hostile response streams in JVM tests. */
     internal fun evaluateResponse(
@@ -411,25 +309,6 @@ object AppUpdater {
         }.getOrNull()
     }
 
-    private fun isAllowedApiEndpoint(uri: URI, channel: ReleaseChannel): Boolean =
-        uri.scheme.equals("https", ignoreCase = true) &&
-            uri.host.equals(API_HOST, ignoreCase = true) &&
-            uri.port == -1 &&
-            uri.rawUserInfo == null &&
-            uri.rawFragment == null &&
-            if (channel == ReleaseChannel.BETA)
-                uri.rawPath == "/repos$REPOSITORY_PATH/releases" && uri.rawQuery == "per_page=$BETA_PAGE_SIZE"
-            else uri.rawPath == "/repos$REPOSITORY_PATH/releases/latest" && uri.rawQuery == null
-
-    private fun isAllowedWebLatestEndpoint(uri: URI): Boolean =
-        uri.scheme.equals("https", ignoreCase = true) &&
-            uri.host.equals(BROWSER_HOST, ignoreCase = true) &&
-            uri.port == -1 &&
-            uri.rawUserInfo == null &&
-            uri.rawQuery == null &&
-            uri.rawFragment == null &&
-            uri.rawPath == "$REPOSITORY_PATH/releases/latest"
-
     private fun validatedReleaseUrl(raw: String, tag: String): String? {
         if (!validTag(tag)) return null
         val uri = runCatching { URI(raw) }.getOrNull() ?: return null
@@ -447,9 +326,10 @@ object AppUpdater {
     internal fun browserTarget(info: UpdateInfo): String? =
         validatedReleaseUrl(info.releaseUrl, info.latestTag)
 
-    /** Open a validated release page in the user's browser. */
+    /** Open the validated release notes mirror in the user's browser. */
     fun openRelease(context: Context, info: UpdateInfo) {
-        val target = browserTarget(info) ?: return
+        browserTarget(info) ?: return
+        val target = UpdateMirrors.notes(info.latestTag).first().toASCIIString()
         runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

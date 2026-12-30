@@ -146,9 +146,9 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 if(offer.showNotes) ReleaseNotesView(
                     offer.info.notes, offer.info.notesAvailable,
-                    Modifier.heightIn(max = 216.dp).fillMaxWidth(),
+                    Modifier.fillMaxWidth(),
                 ) else TextButton(onClick={onAction(UpdateAction.ShowOffer)},
-                    enabled=!busy && stage!=UpdateStage.Installing) {
+                    enabled=stage!=UpdateStage.Installing) {
                     Text(stringResource(R.string.screen_settings_update_view))
                 }
                 if (offer.canInstallInApp) {
@@ -284,7 +284,7 @@ private fun StageLine(stage: UpdateStage) {
 }
 
 @Composable
-private fun ReleaseNotesView(notes: String, available: Boolean, modifier: Modifier = Modifier) {
+internal fun ReleaseNotesView(notes: String, available: Boolean, modifier: Modifier = Modifier) {
     val blocks = remember(notes) { ReleaseNotes.parse(notes) }
     if (blocks.isEmpty()) {
         Text(stringResource(if (available) R.string.update_no_notes else R.string.github_update_notes_unavailable),
@@ -293,7 +293,7 @@ private fun ReleaseNotesView(notes: String, available: Boolean, modifier: Modifi
     }
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant
     Column(
-        modifier.verticalScroll(rememberScrollState()),
+        modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (block in blocks) {
@@ -350,4 +350,57 @@ internal fun UpdateLibraryNotice(tag: String, onAction: (UpdateAction) -> Unit, 
             Text(stringResource(R.string.update_later))
         } },
     ) { Text(stringResource(R.string.screen_settings_update_available_tag, tag)) }
+}
+
+/** History is independent of network, channel selection, and download state.
+ * Only compose the selected document, even after years of releases. */
+@Composable
+internal fun ReleaseHistory(current: String?, close: () -> Unit) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val tags by androidx.compose.runtime.produceState<List<String>?>(null, app, current) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            app.assets.list("").orEmpty().asSequence().filter { it.endsWith(".md") }
+                .map { it.removeSuffix(".md") }.filter(AppUpdater::validTag)
+                .filter { current == null || !AppUpdater.isNewer(current, it) }
+                .sortedWith { a, b -> AppUpdater.compareVersions(b,a) ?: 0 }.toList()
+        }
+    }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val tag = selected ?: tags?.firstOrNull()
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(onDismissRequest=close,
+        title = {
+            Column {
+                Text(stringResource(R.string.update_history_title))
+                if (tag != null) TextButton(onClick = { choosing = !choosing }) {
+                    Text(if (choosing) tag else "$tag  ·  " + stringResource(R.string.update_history_select))
+                }
+            }
+        },
+        text = {
+            androidx.compose.runtime.key(choosing, tag) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    when {
+                        tags == null -> LinearProgressIndicator()
+                        tag == null -> Text(stringResource(R.string.github_update_notes_unavailable))
+                        choosing -> tags.orEmpty().forEach { version ->
+                            TextButton(onClick={ selected=version; choosing=false }, modifier=Modifier.fillMaxWidth()) {
+                                Text(version, fontWeight=if (version==tag) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                        else -> {
+                            val document by androidx.compose.runtime.produceState<String?>(null, tag) {
+                                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    AppUpdater.bundledNotes(app, tag).orEmpty()
+                                }
+                            }
+                            if (document == null) LinearProgressIndicator()
+                            else ReleaseNotesView(document.orEmpty(), document?.isNotBlank()==true)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton={TextButton(onClick=close){ Text(stringResource(android.R.string.ok)) }},
+    )
 }

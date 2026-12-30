@@ -119,10 +119,16 @@ internal data class CameraShotSettings(
             // records without that optional field retain their old meaning.
             if(shutterJson?.has("requestedSensorExposure") == true)
                 require(shutterEvidence?.requestedSensorExposure != null)
+            val storedFrame = FrameSpec(FilmBorder.valueOf(json.getString("border")), FrameLook.fromJson(json.getJSONObject("frame")))
+            // Migrate exactly the implicit footer emitted by v2/v3 snapshots.
+            // Preserve deliberately selected editor paper and unrelated legacy frames.
+            val implicit = outputPreset != null && !outputPreset.filmEdge &&
+                outputPreset.stamp in listOf(CameraStamp.DATA, CameraStamp.BOTH) &&
+                storedFrame == FrameSpec(FilmBorder.CAMERA_PROOF)
             CameraShotSettings(
                 json.getString("film"), json.getString("print"), intent,
                 ColorSpace.valueOf(json.getString("space")), quality,
-                FrameSpec(FilmBorder.valueOf(json.getString("border")), FrameLook.fromJson(json.getJSONObject("frame"))),
+                if (implicit) FrameSpec.NONE else storedFrame,
                 json.getBoolean("keepGps"), json.getBoolean("fastRender"), json.getBoolean("fastNoise"),
                 outputPreset,
                 if (version >= 3) CameraPixelLimit.valueOf(json.getString("pixelLimit")) else CameraPixelLimit.MAX,

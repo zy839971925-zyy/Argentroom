@@ -158,4 +158,28 @@ class UpdateDownloadPolicyTest {
         Unit
     }
 
+
+    @Test fun proxyOnlyEvenAfterRedirectAndCorruptBody() = kotlinx.coroutines.runBlocking {
+        val dir=java.nio.file.Files.createTempDirectory("mirror-transport").toFile()
+        try {
+            val tried=mutableListOf<String>()
+            val result=UpdateDownloader(dir,kotlinx.coroutines.Dispatchers.IO).download(tag,asset,connectionFor={ uri ->
+                tried.add(uri.host)
+                object : java.net.HttpURLConnection(uri.toURL()) {
+                    override fun connect() {}
+                    override fun disconnect() {}
+                    override fun usingProxy()=false
+                    override fun getResponseCode():Int { assertFalse(instanceFollowRedirects);return if(tried.size==1)302 else 200 }
+                    override fun getHeaderField(key:String?)="https://release-assets.githubusercontent.com/signed"
+                    override fun getContentLengthLong()=10L
+                    override fun getInputStream(): InputStream=ByteArrayInputStream(ByteArray(10) { if(tried.size==2)0 else it.toByte() })
+                }
+            }){}
+            assertTrue(result is DownloadResult.Ok)
+            assertEquals(listOf("gh-proxy.com","gh-proxy.org","ghproxy.net"),tried)
+            for(channel in ReleaseChannel.entries) assertEquals(tried.take(2),UpdateMirrors.metadata(channel).map{it.host})
+            assertTrue(UpdateMirrors.notes(tag).all { it.host.endsWith(".jsdelivr.net") })
+        } finally { dir.deleteRecursively() }
+        Unit
+    }
 }

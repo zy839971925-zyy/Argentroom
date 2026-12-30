@@ -191,7 +191,8 @@ internal class UpdateController(
             UpdateAction.ExternalUnavailable -> if (stage is UpdateStage.ExternalReady)
                 setStage(UpdateStage.Failed(UpdateProblem.NO_INSTALLER))
             UpdateAction.ShowOffer -> latest?.let { info ->
-                if(_state.value.offer==null || (stage!=UpdateStage.Installing && transfer?.isActive!=true)) showOffer(info,notes=true)
+                if (_state.value.offer == null) showOffer(info, notes = true)
+                else _state.update { it.copy(offer = it.offer?.copy(showNotes = true)) }
             }
             UpdateAction.DownloadNow -> latest?.takeIf { it.isNewer }?.let { info ->
                 if (_state.value.offer != null && (transfer?.isActive==true || stage==UpdateStage.Installing)) return@let
@@ -309,7 +310,7 @@ internal class UpdateController(
                 return@launch
             }
             prefs.lastAutoCheckMillis = now
-            if (fetched.notesAvailable) prefs.savedNotes = SavedReleaseNotes(fetched.latestTag, fetched.notes, fetched.prerelease)
+            if (fetched.notesAvailable && fetched.notes.isNotBlank()) prefs.savedNotes = SavedReleaseNotes(fetched.latestTag, fetched.notes, fetched.prerelease)
             var info = withCachedNotes(fetched)
             // A partial web fallback must not discard an already downloaded, verified
             // package of the SAME release. It can only keep that private cached package,
@@ -326,7 +327,7 @@ internal class UpdateController(
                 setStage(UpdateStage.Offer)
                 if (prefs.prepared != null) clearFiles()
                 remember(info)
-                _state.update { it.copy(status = statusFor(info), offer = null, notice = null) }
+                _state.update { it.copy(status = statusFor(info), offer = it.offer?.takeIf { old -> old.showNotes && old.info.latestTag == info.latestTag }?.copy(info = info), notice = null) }
                 return@launch
             }
             if (latest?.latestTag != info.latestTag || latest?.apk != info.apk) {
@@ -343,7 +344,7 @@ internal class UpdateController(
     }
     private fun withCachedNotes(info: UpdateInfo): UpdateInfo {
         val stored = prefs.savedNotes
-        return if (!info.notesAvailable && stored?.tag == info.latestTag && stored.prerelease == info.prerelease)
+        return if ((!info.notesAvailable || info.notes.isBlank()) && stored?.tag == info.latestTag && stored.prerelease == info.prerelease && stored.notes.isNotBlank())
             info.copy(notes = stored.notes, notesAvailable = true, notesCached = true)
         else info
     }
@@ -404,7 +405,7 @@ internal class UpdateController(
                     // stale/cancelled callbacks cannot alter a new job.
                     _state.update { ui -> val old = ui.offer
                         if (ticket == epoch && old?.stage is UpdateStage.Downloading &&
-                            sample.received >= old.stage.received)
+                            (sample.received == 0L || sample.received >= old.stage.received))
                             ui.copy(offer = old.copy(stage = UpdateStage.Downloading(
                                 sample.fraction, sample.received, sample.total, sample.bytesPerSecond,
                             ))) else ui }
@@ -417,7 +418,7 @@ internal class UpdateController(
                 }
                 val result = try {
                     backend.download(info.latestTag, asset, unmetered = !user) { bytes ->
-                        speed.record(bytes)?.let(::publish)
+                        if (bytes == 0L) publish(speed.restart()) else speed.record(bytes)?.let(::publish)
                     }
                 } finally {
                     idleTicker.cancel()

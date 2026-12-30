@@ -1,7 +1,6 @@
 /* Argentroom — camera-specific, editable capture output choices. GPL-3.0-or-later. */
 package com.argentroom.app.camera
 
-import com.argentroom.app.look.FilmBorder
 import com.argentroom.app.look.FrameSpec
 import com.argentroom.app.look.OperationalParamLimits
 import com.argentroom.app.look.ParamsState
@@ -32,17 +31,14 @@ internal data class CameraOutputPreset(
 ) {
     val canStamp: Boolean get() = !filmEdge || format in stampFormats
 
-    /** With no emulsion rebate, the native data line has nowhere to print.
-     * The existing white capture-metadata proof is the independent output alternative. */
-    fun outputFrame(): FrameSpec =
-        if (!filmEdge && (stamp == CameraStamp.DATA || stamp == CameraStamp.BOTH))
-            FrameSpec(FilmBorder.CAMERA_PROOF)
-        else FrameSpec.NONE
+    // Camera stamps never implicitly select a paper frame. Preserve the
+    // preset while the edge is hidden so re-enabling restores its lettering.
+    fun outputFrame(): FrameSpec = FrameSpec.NONE
 
     fun applyTo(state: ParamsState) {
         require(valid())
         val nativeData = filmEdge && (stamp == CameraStamp.DATA || stamp == CameraStamp.BOTH)
-        val date = stamp == CameraStamp.DATE || stamp == CameraStamp.BOTH
+        val date = filmEdge && (stamp == CameraStamp.DATE || stamp == CameraStamp.BOTH)
         state.filmEdge = FilmEdgeParams(
             active = filmEdge,
             format = if (filmEdge) format else "135",

@@ -208,4 +208,13 @@ class CurrentBuildUpdaterUiTest {
         }
         onePanel()
     }
+
+    @Test fun bundledHistoryIncludesCurrentAndOlderReleaseWithoutANetworkRequest() {
+        val app=RuntimeEnvironment.getApplication()
+        for (tag in listOf("v2.0.3","v2.0.1","v1.4.7")) {
+            val content=AppUpdater.bundledNotes(app,tag)
+            assertTrue(content?.contains("Argentroom")==true)
+        }
+        assertNull(AppUpdater.bundledNotes(app,"../v2.0.1"))
+    }
 }

@@ -219,7 +219,7 @@
     <string name="update_cancel">Cancel</string>
     <string name="update_skip_version">Skip this version</string>
     <string name="update_try_again">Try again</string>
-    <string name="update_open_release_page">Open release page</string>
+    <string name="update_open_release_page">View mirrored release notes</string>
     <string name="update_downloading">Downloading… %1$d%%</string>
     <string name="update_verifying">Checking the download is a genuine Argentroom release…</string>
     <string name="update_installing">Confirm the update in the Android installer.</string>

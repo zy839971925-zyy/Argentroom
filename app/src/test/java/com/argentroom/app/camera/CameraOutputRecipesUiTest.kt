@@ -458,4 +458,36 @@ class CameraOutputRecipesUiTest {
         compose.runOnIdle{assertFalse(native);assertNull(selected);assertTrue(applied)}
     }
 
+
+    @Test fun groupedSettingsStayOnOneScreenAndApplyOnce() {
+        val app=RuntimeEnvironment.getApplication()
+        var chosen:CameraOutputPreset?=null
+        var next:FinderPreferences?=null
+        var night=false
+        val current=FinderPreferences(false,false,true,androidx.camera.core.ImageCapture.FLASH_MODE_AUTO,
+            ShotDelay.NOW,SpCameraMetering.OFF,GridMode.OFF,false,false,false,false,null)
+        compose.setContent { SpektraTheme(dark=true,dynamicColor=false) {
+            CameraOutputDialog(null,CameraPixelLimit.MP12,12_000_000,finder=current,
+                onFinder={next=it},onNightRawModeChange={night=it},onDismiss={}) { preset,_->chosen=preset }
+        } }
+        fun tab(name:String) = compose.onNodeWithTag("finder_section_"+name).assertIsDisplayed().performClick()
+        fun option(id:Int)=compose.onNodeWithText(app.getString(id)).performScrollTo().assertIsDisplayed()
+        tab("EDGE")
+        option(R.string.sp_edge_show).performClick()
+        tab("VIEW")
+        option(R.string.spcam_level).performClick()
+        tab("DEVELOP")
+        option(R.string.camera_output_raw_balance)
+        tab("SENSOR")
+        option(R.string.camera_night_raw_title).performClick()
+        compose.runOnIdle { assertNull(chosen);assertNull(next);assertFalse(night) }
+        tab("EDGE")
+        option(R.string.sp_edge_show).assertIsOn()
+        compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
+        compose.runOnIdle {
+            assertTrue(chosen!!.filmEdge)
+            assertEquals(current.copy(level=true).forExperiment(),next)
+            assertTrue(night)
+        }
+    }
 }

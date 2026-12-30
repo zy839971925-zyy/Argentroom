@@ -133,6 +133,8 @@ internal fun SettingsScreen(
     scrollState: ScrollState = rememberScrollState(),
     hasCamera: Boolean? = null,
 ) {
+    var history by remember { mutableStateOf(false) }
+    if (history) com.argentroom.app.update.ReleaseHistory(updateUi.currentVersion) { history = false }
     val ctx = LocalContext.current
     val cameraAvailable = hasCamera ?: remember(ctx) {
         ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
@@ -212,6 +214,11 @@ internal fun SettingsScreen(
                             supporting = shownDetail, supportingLive = true, icon = MaterialSymbols.SystemUpdate,
                             enabled = updateUi.status != UpdateStatus.CHECKING,
                             onClick = { onUpdateAction(UpdateAction.CheckNow) })
+                    }
+                    add {
+                        NavRow(title = stringResource(R.string.update_history_title),
+                            supporting = stringResource(R.string.update_history_offline),
+                            icon = MaterialSymbols.Info, onClick = { history = true })
                     }
                     add {
                         val labels = InstallerRoute.entries.associateWith { stringResource(installerRouteLabel(it)) }

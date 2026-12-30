@@ -91,7 +91,7 @@
     <string name="update_cancel">取消</string>
     <string name="update_skip_version">跳过此版本</string>
     <string name="update_try_again">重试</string>
-    <string name="update_open_release_page">打开发布页面</string>
+    <string name="update_open_release_page">在镜像查看版本说明</string>
     <string name="update_downloading">正在下载… %1$d%%</string>
     <string name="update_verifying">正在确认下载的是正版 Argentroom 发布包…</string>
     <string name="update_installing">请在 Android 安装程序中确认更新。</string>

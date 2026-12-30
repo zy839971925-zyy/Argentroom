@@ -25,6 +25,8 @@ val hasReleaseKeystore = keystorePropsFile.exists() &&
     keystoreProps.getProperty("storeFile") != null
 
 android {
+    // Versioned, offline release notes, sourced from the same files used for publication.
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("docs/releases"))
     namespace = "com.argentroom.app"
     // The app module strips the packaged .so with this NDK's llvm-strip. AGP 9 defaults to
     // NDK r28.2 (not installed); left unpinned it packages every native library unstripped

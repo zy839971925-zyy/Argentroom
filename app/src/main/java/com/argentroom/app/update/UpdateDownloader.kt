@@ -4,9 +4,8 @@
  *
  * Fetches the one APK asset AppUpdater accepted, into no-backup app storage, under a fixed
  * request policy (docs/UPDATER_SECURITY.md):
- *   - the first request is exactly AppUpdater.apkDownloadUrl(tag) on github.com;
- *   - redirects are followed by hand, at most three, and only to HTTPS on GitHub's two
- *     release-asset hosts (a pre-signed object-store URL, so a query string is allowed);
+ *   - only canonical release paths pass through the fixed mirror set;
+ *   - no redirects or direct GitHub connections, including after mirror failure;
  *   - the body must be exactly the size the release API declared, never more;
  *   - when the API reported a SHA-256 the bytes must match it.
  * The size/digest checks catch truncation and accidents; they are not the integrity gate
@@ -37,7 +36,7 @@ internal sealed interface DownloadResult {
 
 internal object UpdateDownloadPolicy {
     const val MAX_REDIRECTS = 3
-    private const val CONNECT_TIMEOUT_MS = 10_000
+    private const val CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 20_000
     private val REDIRECT_HOSTS = setOf(
         "objects.githubusercontent.com",
@@ -157,54 +156,34 @@ internal class UpdateDownloader(
         val attempt = attemptCounter.incrementAndGet()
         val partial = File(directory, "$attempt-${asset.name}.part")
         val context = coroutineContext
-        val ok = runCatching {
-            var uri = URI(asset.downloadUrl)
-            // One initial request plus at most MAX_REDIRECTS redirected ones.
-            repeat(UpdateDownloadPolicy.MAX_REDIRECTS + 1) {
-                if (!context.isActive || !allowed()) return@runCatching false
+        fun active() = context.isActive && allowed() && attemptCounter.get() == attempt
+        val ok = UpdateMirrors.packages(tag).any { uri ->
+            if (!active()) return@any false
+            if (partial.exists()) {
+                if (!partial.delete()) return@any false
+                onProgress(0L)
+            }
+            runCatching {
                 val connection = connectionFor(uri)
                 try {
                     UpdateDownloadPolicy.configure(connection)
-                    when (val code = connection.responseCode) {
-                        HttpURLConnection.HTTP_OK -> {
-                            val declared = connection.contentLengthLong
-                            if (declared != -1L && declared != asset.sizeBytes) return@runCatching false
-                            val sha = connection.inputStream.use { body ->
-                                partial.outputStream().use { out ->
-                                    UpdateDownloadPolicy.copyExact(
-                                        input = body,
-                                        output = out,
-                                        expectedSize = asset.sizeBytes,
-                                        keepGoing = { context.isActive && allowed() },
-                                        onProgress = onProgress,
-                                    )
-                                }
-                            } ?: return@runCatching false
-                            if (asset.sha256 != sha) {
-                                Diag.w("update download digest mismatch for ${asset.name}")
-                                return@runCatching false
-                            }
-                            return@runCatching context.isActive && allowed() && partial.renameTo(target)
-                        }
-                        HttpURLConnection.HTTP_MOVED_PERM,
-                        HttpURLConnection.HTTP_MOVED_TEMP,
-                        HttpURLConnection.HTTP_SEE_OTHER,
-                        307, 308 -> {
-                            uri = UpdateDownloadPolicy.allowedRedirect(
-                                connection.getHeaderField("Location"),
-                            ) ?: return@runCatching false
-                        }
-                        else -> {
-                            Diag.w("update download HTTP $code")
-                            return@runCatching false
+                    if (connection.responseCode != HttpURLConnection.HTTP_OK) return@runCatching false
+                    val length = connection.contentLengthLong
+                    if (length != -1L && length != asset.sizeBytes) return@runCatching false
+                    val sha = connection.inputStream.use { body ->
+                        partial.outputStream().use { out ->
+                            UpdateDownloadPolicy.copyExact(body, out, asset.sizeBytes,
+                                keepGoing = ::active, onProgress = onProgress)
                         }
                     }
-                } finally {
-                    connection.disconnect()
-                }
-            }
-            false // redirect budget exhausted
-        }.getOrDefault(false)
+                    if (sha != asset.sha256) {
+                        Diag.w("update mirror returned an incomplete or mismatched APK")
+                        return@runCatching false
+                    }
+                    active() && partial.renameTo(target)
+                } finally { connection.disconnect() }
+            }.getOrDefault(false)
+        }
         if (ok) DownloadResult.Ok(target) else {
             partial.delete()
             DownloadResult.Failed

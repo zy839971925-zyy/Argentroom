@@ -490,10 +490,11 @@ private fun SpCameraContent(
         opticalState?.logicalCameraId==it.logicalId &&
             (it.physicalId==null||opticalState?.physicalId==it.physicalId)
     }
-    val maximumForRoute = mainMaximumReadoutAllowed(rawRequested, selectedHardware?.id,
+    val offerMaximum = mainMaximumReadoutAllowed(!useFront, selectedHardware?.id,
         selectedHardware?.physicalId, mainHardware?.id, observedMaximumOptic?.id) ||
-        (rawRequested && mainHardware != null && observedMaximumOptic == null &&
+        (!useFront && mainHardware != null && observedMaximumOptic == null &&
             (selectedHardware == null || selectedHardware.id == mainHardware.id && selectedHardware.physicalId == null))
+    val maximumForRoute = rawRequested && offerMaximum
     val effectiveMaxRaw = if(nightRawMode || !maximumForRoute)null else selectedMaxRaw
     // Never display a stale requested child as the lens actually supplying pixels.
 
@@ -1843,7 +1844,7 @@ private fun SpCameraContent(
                     },
                 )
                 SpCamButton(
-                    title = stringResource(R.string.camera_output_title), glyph = SpCamGlyph.OUTPUT,
+                    title = stringResource(R.string.finder_settings), glyph = SpCamGlyph.SETTINGS,
                     enabled = adjustable, rotation = controlRotation, selected = outputPreset != null,
                 ) {
                     cancelLatestEditor()
@@ -2156,43 +2157,43 @@ private fun SpCameraContent(
         if (presetOpen) {
             var outputSetups by remember { mutableStateOf(prefs.outputSetups) }
             CameraOutputDialog(outputPreset, outputPixels, ordinaryReadout.estimatedPrintPixels,
-                if(maximumForRoute)maxCatalog?.maximum?.maxOfOrNull { it.pixels }?.takeIf {
+                if(offerMaximum)maxCatalog?.maximum?.maxOfOrNull { it.pixels }?.takeIf {
                     it > (maxCatalog?.ordinary?.maxOfOrNull { size -> size.pixels } ?: 0L)
                 }else null,
-                maxRawChoices = if(maximumForRoute)maxCatalog?.choices.orEmpty() else emptyList(),
-                maxRawActiveExtents = if(maximumForRoute)maxCatalog?.let { catalog ->
+                maxRawChoices = if(offerMaximum)maxCatalog?.choices.orEmpty() else emptyList(),
+                maxRawActiveExtents = if(offerMaximum)maxCatalog?.let { catalog ->
                     catalog.choices.mapNotNull { size -> catalog.developExtent(size)?.let { size to it } }.toMap()
                 }.orEmpty() else emptyMap(),
-                maxRawUnavailableReason = if(maximumForRoute)maxCatalog?.reason else null,
-                maxRawMixedChoices = if(maximumForRoute)maxCatalog?.mixed?.keys.orEmpty() else emptySet(),
+                maxRawUnavailableReason = if(offerMaximum)maxCatalog?.reason else null,
+                maxRawMixedChoices = if(offerMaximum)maxCatalog?.mixed?.keys.orEmpty() else emptySet(),
                 maxOffRoute=rawRequested&&!maximumForRoute&&maxCatalog?.choices?.isNotEmpty()==true,
                 selectedMaxRaw = effectiveMaxRaw,
                 rawCropFactor = if (currentOptics?.id == mainHardware?.id) (actualZoom ?: 1f).coerceIn(1f,100f) else 1f,
                 squareCapture = square,
-                onMaxRawChange = if(maximumForRoute) { size -> selectedMaxRaw = size } else null,
+                onMaxRawChange = if(offerMaximum) { size -> selectedMaxRaw = size } else null,
                 nativeRawMode=nativeRawMode,
                 nativeReadout = rawCandidate,
                 nativeReadoutForced = false,
-                nativeReadoutEnabled = rawRequested,
+                nativeReadoutEnabled = !useFront,
                 freshRawMode=freshRawMode,
                 nightRawMode=nightRawMode,
                 suggestNight=remember(imageCapture){
                     flashMode==ImageCapture.FLASH_MODE_OFF &&
                         finderFrameFacts.suggestNight(nativePreviewEpoch.get(),android.os.SystemClock.elapsedRealtimeNanos())
                 },
-                onNightRawModeChange=if(rawRequested&&!useFront&&android.os.Build.VERSION.SDK_INT>=28&&
+                onNightRawModeChange=if(!useFront&&android.os.Build.VERSION.SDK_INT>=28&&
                     (nightRawMode||nativeCandidates.any{it.size.pixels<=20_000_000L&&it.size.width%2==0&&it.size.height%2==0})){ enabled->
                     pendingZoomAfterRebind=zoom?.zoomRatio?:1f;pendingExposure=lens?.exposure?.ev
                     nightRawMode=enabled
                     if(enabled){nativeRawMode=false;freshRawMode=false;selectedMaxRaw=null}
                 }else null,
-                onFreshRawModeChange=if(rawRequested&&!useFront&&selectedHardware==null&&android.os.Build.VERSION.SDK_INT>=26){enabled->
+                onFreshRawModeChange=if(!useFront&&selectedHardware==null&&android.os.Build.VERSION.SDK_INT>=26){enabled->
                     pendingZoomAfterRebind=zoom?.zoomRatio?:1f
                     pendingExposure=lens?.exposure?.ev
                     freshRawMode=enabled
                     if(enabled){nativeRawMode=false;nightRawMode=false}
                 }else null,
-                onNativeRawModeChange=if(rawRequested&&!useFront&&android.os.Build.VERSION.SDK_INT>=28){ enabled->
+                onNativeRawModeChange=if(!useFront&&android.os.Build.VERSION.SDK_INT>=28){ enabled->
                     pendingZoomAfterRebind=zoom?.zoomRatio?:1f
                     pendingExposure=lens?.exposure?.ev
                     nativeRawMode=enabled
@@ -2202,6 +2203,29 @@ private fun SpCameraContent(
                 }else null,
                 boundResolution = if(rawRequested)null else imageCapture?.takeIf{
                     it.outputFormat==ImageCapture.OUTPUT_FORMAT_JPEG}?.resolutionInfo?.resolution,
+                finder = FinderPreferences(useFront, prefersRaw, quick, flashMode.takeIf { hasFlash },
+                    timer, metering, grid, showLevel, square, monitor, liveLookWanted,
+                    liveLook.unknownSurfaceSerial?.let { unknownSdrGrant == it }),
+                onFinder = { next ->
+                    if (next.raw != prefersRaw || next.quick != quick || next.monitor != monitor) {
+                        cancelFinderBookmark()
+                        pendingZoomAfterRebind = zoom?.zoomRatio ?: 1f
+                        pendingExposure = lens?.exposure?.ev
+                    }
+                    if (!useFront) { prefersRaw=next.raw; prefs.prefersRaw=next.raw }
+                    quick=next.quick
+                    next.flash?.let { flashMode=it; prefs.flash=it }
+                    timer=next.timer
+                    metering=next.metering; prefs.metering=next.metering
+                    grid=next.grid; prefs.grid=next.grid
+                    showLevel=next.level; prefs.level=next.level
+                    square=next.square; prefs.square=next.square
+                    monitor=next.monitor
+                    if (next.preview != liveLookWanted) toggleLiveLook()
+                    if (next.assumeSdr != true) unknownSdrGrant=null
+                    else if (liveLookWanted && lookSurface?.sdr == true &&
+                        lookSurface?.serial == liveLook.unknownSurfaceSerial) unknownSdrGrant=liveLook.unknownSurfaceSerial
+                },
                 savedSetups = outputSetups,
                 onSavedSetupsChange = { next -> prefs.outputSetups = next; outputSetups = next; studioTouch.select() },
                 onDismiss = { presetOpen = false }) { chosen, pixels ->

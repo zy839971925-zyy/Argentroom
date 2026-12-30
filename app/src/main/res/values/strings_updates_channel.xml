@@ -1,7 +1,7 @@
 <resources>
     <string name="github_update_heading">Software updates</string>
     <string name="github_update_size">Official GitHub release · %1$s</string>
-    <string name="github_update_privacy">Check GitHub once in the background on each cold start, without delaying the camera or editor. On by default; you can turn it off. Photos and edits are never sent.</string>
+    <string name="github_update_privacy">Check through third-party HTTPS mirrors on launch. Mirrors see your IP address and requested version. No photos or edits are sent. You can turn this off.</string>
     <string name="github_update_auto_download">Prepare updates on unmetered networks</string>
     <string name="github_update_auto_download_note">Download and verify the official APK in advance. Installation always requires your confirmation.</string>
     <string name="github_update_ready">Verified and ready to install. Your photos and settings stay in place.</string>
@@ -19,4 +19,7 @@
     <string name="github_update_beta_release_warning">Beta preview · This version may contain regressions. Install only if you want to test it.</string>
     <string name="github_update_wait_for_newer">Your installed version is newer than this channel. Wait for a newer compatible release; no downgrade is offered.</string>
     <string name="github_update_beta_unavailable">Beta discovery unavailable; showing Stable. %1$s</string>
+    <string name="update_history_title">Release history</string>
+    <string name="update_history_select">Choose version</string>
+    <string name="update_history_offline">Read current and past changes offline</string>
 </resources>

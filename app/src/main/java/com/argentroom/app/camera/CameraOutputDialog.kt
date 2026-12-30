@@ -110,7 +110,14 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     onNightRawModeChange:((Boolean)->Unit)?=null,
     savedSetups: List<CameraSavedSetup> = emptyList(),
     onSavedSetupsChange: ((List<CameraSavedSetup>) -> Unit)? = null,
+    finder: FinderPreferences? = null,
+    onFinder: (FinderPreferences) -> Unit = {},
     onDismiss: () -> Unit, onApply: (CameraOutputPreset?, CameraPixelLimit) -> Unit) {
+    var page by remember { mutableStateOf(if (finder == null) null else CameraSection.SHOOT) }
+    var controls by remember { mutableStateOf(finder) }
+    // The standalone Camera2 workbench has no ordinary finder settings.
+    // Its output-only sheet retains a single scrollable set of controls.
+    fun show(group: CameraSection) = page == null || page == group
     var draft by remember(current) { mutableStateOf(current ?: CameraOutputPreset()) }
     var limit by remember(pixelLimit) { mutableStateOf(pixelLimit) }
     var maxReadoutDraft by remember(selectedMaxRaw) { mutableStateOf(selectedMaxRaw) }
@@ -144,8 +151,17 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     fun edgeChange(value: CameraOutputPreset) {
         draft = if (value.canStamp) value else value.copy(stamp = CameraStamp.NONE)
     }
+    fun applyChoices(preset: CameraOutputPreset?) {
+        val next = controls?.let { if (experimentalDraft) it.forExperiment() else it }
+        if (next != null) onFinder(next)
+        onApply(preset, limit)
+        if (nativeDraft != nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft)
+        if (freshDraft != freshRawMode) onFreshRawModeChange?.invoke(freshDraft)
+        if (sensorExplicit) onMaxRawChange?.invoke(selectedReadout)
+        if (nightDraft != nightRawMode) onNightRawModeChange?.invoke(nightDraft)
+    }
     val availableHeight = LocalConfiguration.current.screenHeightDp.dp
-    val outputScroll=rememberScrollState()
+    val outputScroll=androidx.compose.runtime.key(page) { rememberScrollState() }
     val scrollScope=rememberCoroutineScope()
     // Non-lazy dialog: every section is actually measured, even below the
     // viewport. Coordinates are refreshed after font/IME/wrapping changes.
@@ -161,7 +177,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
             }
         }
     }
-    val prominentNight=suggestNight && onNightRawModeChange!=null
+    val prominentNight=(suggestNight || page != null) && onNightRawModeChange!=null
     val sectionIds=buildList{
         if(prominentNight)add(R.string.camera_night_raw_title)
         if(onFreshRawModeChange!=null)add(R.string.camera_fresh_raw_title)
@@ -184,7 +200,15 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
     AlertDialog(
         onDismissRequest=onDismiss,
         title={
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            val section = page
+            if (section != null) {
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    if (availableHeight >= 520.dp && LocalDensity.current.fontScale <= 1.35f) {
+                        Text(stringResource(R.string.finder_settings),style=MaterialTheme.typography.titleLarge)
+                    }
+                    CameraSectionPicker(section) { page = it }
+                }
+            } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Text(stringResource(R.string.camera_output_title),Modifier.weight(1f))
                 StudioMenuAnchor{
                     val label=stringResource(R.string.camera_output_sections)
@@ -210,9 +234,23 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
             Column(Modifier.fillMaxWidth().heightIn(max=(availableHeight*.70f).coerceIn(140.dp,540.dp))
                 .imePadding().verticalScroll(outputScroll),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CameraOutputReceipt(draft, limit, effectiveAvailable,
+                val working = controls
+                if (working != null && page == CameraSection.SHOOT) {
+                    ShootingChoices(working) {
+                        controls = it
+                        if (!it.raw || it.quick || it.flash?.let { mode -> mode != androidx.camera.core.ImageCapture.FLASH_MODE_OFF } == true)
+                            ordinaryDraft()
+                    }
+                }
+                if (working != null && page == CameraSection.VIEW) FinderChoices(working) { controls = it }
+                if (page == CameraSection.SENSOR) {
+                    Text(stringResource(if (working?.front == true) R.string.camera_front_jpeg_only
+                        else if (experimentChoices || onFreshRawModeChange != null) R.string.finder_trial_note
+                        else R.string.finder_trial_empty), style=MaterialTheme.typography.bodyMedium)
+                }
+                if (show(CameraSection.EDGE)) CameraOutputReceipt(draft, limit, effectiveAvailable,
                     awaitingNativeCrop = nativeOffer?.nativeRawSource != null)
-                if(prominentNight){
+                if(show(CameraSection.SENSOR) && prominentNight){
                     Surface(shape=RoundedCornerShape(17.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier=sectionAnchor(R.string.camera_night_raw_title).fillMaxWidth()){
                         Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)){
@@ -228,7 +266,7 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                 // The existing exact-per-shot RAW writer is opt-in, but
                 // belongs where photographers select capture output. It no
                 // longer requires hunting through the sensor experiments.
-                if(onFreshRawModeChange!=null){
+                if(show(CameraSection.SENSOR) && onFreshRawModeChange!=null){
                     Surface(shape=RoundedCornerShape(17.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier=sectionAnchor(R.string.camera_fresh_raw_title).fillMaxWidth()){
                         Column(Modifier.padding(horizontal=12.dp,vertical=8.dp),
@@ -243,130 +281,138 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         }
                     }
                 }
-                if(experimentChoices&&(experimentalDraft||nativeReadoutForced)){
+                if(page==null && experimentChoices&&(experimentalDraft||nativeReadoutForced)){
                     StudioQuietButton(onClick={jumpToSection(if(freshDraft)R.string.camera_fresh_raw_title else if(nightDraft&&prominentNight)R.string.camera_night_raw_title else R.string.camera_compat_experiments_title)},
                         modifier=Modifier.fillMaxWidth().spControlId("ar_camera_active_experiment")){
                         Text(stringResource(R.string.camera_compat_experiments_selection,experimentSummary),
                             style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                     }
                 }
-                CaptureOutputSwitch(stringResource(R.string.sp_edge_show), draft.filmEdge,
-                    modifier=sectionAnchor(R.string.sp_edge_show)) {
-                    edgeChange(draft.copy(filmEdge = it))
-                }
-                AnimatedVisibility(draft.filmEdge, enter = SpMotion.revealPanel(reduce), exit = SpMotion.hidePanel(reduce)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.sp_edge_format), style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(if (draft.preserveComposition) R.string.camera_output_fit_note
-                            else R.string.camera_output_format_note), style = MaterialTheme.typography.bodySmall)
-                        CaptureOutputSwitch(stringResource(R.string.camera_output_fit),
-                            draft.preserveComposition) { draft = draft.copy(preserveComposition = it) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            cameraFormats.forEach { (id, label) ->
-                                FilterChip(selected = id == draft.format, onClick = { edgeChange(draft.copy(format = id)) },
-                                    label = { Text(stringResource(label)) })
+                if (show(CameraSection.EDGE)) {
+                    CaptureOutputSwitch(stringResource(R.string.sp_edge_show), draft.filmEdge,
+                        modifier=sectionAnchor(R.string.sp_edge_show)) {
+                        edgeChange(draft.copy(filmEdge = it))
+                    }
+                    AnimatedVisibility(draft.filmEdge, enter = SpMotion.revealPanel(reduce), exit = SpMotion.hidePanel(reduce)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.sp_edge_format), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(if (draft.preserveComposition) R.string.camera_output_fit_note
+                                else R.string.camera_output_format_note), style = MaterialTheme.typography.bodySmall)
+                            CaptureOutputSwitch(stringResource(R.string.camera_output_fit),
+                                draft.preserveComposition) { draft = draft.copy(preserveComposition = it) }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                cameraFormats.forEach { (id, label) ->
+                                    FilterChip(selected = id == draft.format, onClick = { edgeChange(draft.copy(format = id)) },
+                                        label = { Text(stringResource(label)) })
+                                }
                             }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for ((id, label) in listOf("strip" to R.string.sp_edge_strip, "filed" to R.string.sp_edge_filed))
+                                    FilterChip(selected = draft.mode == id, onClick = { draft = draft.copy(mode = id) },
+                                        label = { Text(stringResource(label)) })
+                            }
+                            EnhancedSlider(stringResource(R.string.sp_edge_fog), draft.fog, 0f..4f,
+                                { draft = draft.copy(fog = it) }, step = 0f, decimals = 2, default = 1f)
+                            EnhancedSlider(stringResource(R.string.sp_edge_leaks), draft.leaks, 0f..4f,
+                                { draft = draft.copy(leaks = it) }, step = 0f, decimals = 2, default = 0f)
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for ((id, label) in listOf("strip" to R.string.sp_edge_strip, "filed" to R.string.sp_edge_filed))
-                                FilterChip(selected = draft.mode == id, onClick = { draft = draft.copy(mode = id) },
-                                    label = { Text(stringResource(label)) })
-                        }
-                        EnhancedSlider(stringResource(R.string.sp_edge_fog), draft.fog, 0f..4f,
-                            { draft = draft.copy(fog = it) }, step = 0f, decimals = 2, default = 1f)
-                        EnhancedSlider(stringResource(R.string.sp_edge_leaks), draft.leaks, 0f..4f,
-                            { draft = draft.copy(leaks = it) }, step = 0f, decimals = 2, default = 0f)
                     }
                 }
-                Text(stringResource(R.string.camera_output_pixels), modifier=sectionAnchor(R.string.camera_output_pixels), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(R.string.camera_output_pixels_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                nativeOffer?.nativeRawSource?.let{
-                    Text(stringResource(R.string.camera_raw_candidate_dimensions,it.width,it.height),
-                        style=MaterialTheme.typography.labelLarge)
-                }
-                if(maxOffRoute)Text(stringResource(R.string.camera_max_off_route),
-                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                boundResolution?.takeUnless{chooseNative}?.let {
-                    Text(stringResource(R.string.studio_bound_size, it.width, it.height),
-                        style = MaterialTheme.typography.labelLarge)
-                }
-                separatelyAdvertisedRawPixels?.let {
-                    Text(stringResource(R.string.camera_independent_sensor_mode, it / 1_000_000),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (choice in (CameraPixelLimit.available(selectablePixels) + limit).distinct().sortedBy { it.ordinal }) {
-                        FilterChip(selected = choice == limit, onClick = { limit = choice },
-                            label = { Text(when (choice) {
-                                CameraPixelLimit.MP12 -> "12 MP"
-                                CameraPixelLimit.MP24 -> "24 MP"
-                                CameraPixelLimit.MP48 -> "48 MP"
-                                CameraPixelLimit.MAX -> stringResource(R.string.camera_output_highest)
-                            }) })
-                    }
-                }
-
-                Text(stringResource(R.string.camera_output_stamp_title), modifier=sectionAnchor(R.string.camera_output_stamp_title), style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(CameraStamp.NONE to R.string.frame_caption_none,
-                        CameraStamp.DATE to R.string.frame_caption_date,
-                        CameraStamp.DATA to R.string.frame_caption_shot,
-                        CameraStamp.BOTH to R.string.camera_output_both).forEach { (mode, label) ->
-                        FilterChip(selected = draft.stamp == mode, enabled = draft.canStamp || mode == CameraStamp.NONE,
-                            onClick = { draft = draft.copy(stamp = mode) }, label = { Text(stringResource(label)) })
-                    }
-                }
-                Text(stringResource(when {
-                    !draft.canStamp -> R.string.camera_output_pano_note
-                    draft.filmEdge -> R.string.camera_output_rebate_note
-                    else -> R.string.camera_output_footer_note
-                }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (draft.stamp == CameraStamp.DATE || draft.stamp == CameraStamp.BOTH)
-                    CaptureOutputSwitch(stringResource(R.string.sp_edge_date_dots), draft.dotDate) {
-                        draft = draft.copy(dotDate = it)
-                    }
-                Text(stringResource(R.string.camera_output_raw_balance), modifier=sectionAnchor(R.string.camera_output_raw_balance), style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WhiteBalance.entries.forEach { wb ->
-                        FilterChip(selected = draft.rawWhiteBalance == wb,
-                            onClick = { draft = draft.copy(rawWhiteBalance = wb) },
-                            label = { Text(stringResource(rawWhiteBalanceLabel(wb))) })
-                    }
-                }
-                Text(stringResource(R.string.camera_output_raw_balance_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (draft.rawWhiteBalance == WhiteBalance.CALIBRATED_AS_SHOT) {
-                    Text(stringResource(R.string.sp_wb_calibrated_note), style = MaterialTheme.typography.bodySmall,
+                if (show(CameraSection.SHOOT)) {
+                    Text(stringResource(R.string.camera_output_pixels), modifier=sectionAnchor(R.string.camera_output_pixels), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.camera_output_pixels_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    nativeOffer?.nativeRawSource?.let{
+                        Text(stringResource(R.string.camera_raw_candidate_dimensions,it.width,it.height),
+                            style=MaterialTheme.typography.labelLarge)
+                    }
+                    if(maxOffRoute)Text(stringResource(R.string.camera_max_off_route),
+                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    boundResolution?.takeUnless{chooseNative}?.let {
+                        Text(stringResource(R.string.studio_bound_size, it.width, it.height),
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                    separatelyAdvertisedRawPixels?.let {
+                        Text(stringResource(R.string.camera_independent_sensor_mode, it / 1_000_000),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (choice in (CameraPixelLimit.available(selectablePixels) + limit).distinct().sortedBy { it.ordinal }) {
+                            FilterChip(selected = choice == limit, onClick = { limit = choice },
+                                label = { Text(when (choice) {
+                                    CameraPixelLimit.MP12 -> "12 MP"
+                                    CameraPixelLimit.MP24 -> "24 MP"
+                                    CameraPixelLimit.MP48 -> "48 MP"
+                                    CameraPixelLimit.MAX -> stringResource(R.string.camera_output_highest)
+                                }) })
+                        }
+                    }
+
                 }
-                if (draft.rawWhiteBalance == WhiteBalance.CUSTOM) {
-                    EnhancedSlider(stringResource(R.string.sp_temperature_k), draft.rawTemperature, 2000f..12000f,
-                        { draft = draft.copy(rawTemperature = it) }, step = 50f, decimals = 0, default = 5500f)
-                    EnhancedSlider(stringResource(R.string.sp_tint), draft.rawTint, .5f..1.5f,
-                        { draft = draft.copy(rawTint = it) }, step = .01f, decimals = 2, default = 1f)
+                if (show(CameraSection.EDGE)) {
+                    Text(stringResource(R.string.camera_output_stamp_title), modifier=sectionAnchor(R.string.camera_output_stamp_title), style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(CameraStamp.NONE to R.string.frame_caption_none,
+                            CameraStamp.DATE to R.string.frame_caption_date,
+                            CameraStamp.DATA to R.string.frame_caption_shot,
+                            CameraStamp.BOTH to R.string.camera_output_both).forEach { (mode, label) ->
+                            FilterChip(selected = draft.stamp == mode, enabled = draft.filmEdge && (draft.canStamp || mode == CameraStamp.NONE),
+                                onClick = { draft = draft.copy(stamp = mode) }, label = { Text(stringResource(label)) })
+                        }
+                    }
+                    Text(stringResource(when {
+                        !draft.canStamp -> R.string.camera_output_pano_note
+                        draft.filmEdge -> R.string.camera_output_rebate_note
+                        else -> R.string.camera_output_footer_note
+                    }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (draft.filmEdge && (draft.stamp == CameraStamp.DATE || draft.stamp == CameraStamp.BOTH))
+                        CaptureOutputSwitch(stringResource(R.string.sp_edge_date_dots), draft.dotDate) {
+                            draft = draft.copy(dotDate = it)
+                        }
                 }
-                CaptureOutputSwitch(stringResource(R.string.camera_output_jpeg_hdr), draft.reconstructJpegHdr) {
-                    draft = draft.copy(reconstructJpegHdr = it)
+                if (show(CameraSection.DEVELOP)) {
+                    Text(stringResource(R.string.camera_output_raw_balance), modifier=sectionAnchor(R.string.camera_output_raw_balance), style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WhiteBalance.entries.forEach { wb ->
+                            FilterChip(selected = draft.rawWhiteBalance == wb,
+                                onClick = { draft = draft.copy(rawWhiteBalance = wb) },
+                                label = { Text(stringResource(rawWhiteBalanceLabel(wb))) })
+                        }
+                    }
+                    Text(stringResource(R.string.camera_output_raw_balance_note), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (draft.rawWhiteBalance == WhiteBalance.CALIBRATED_AS_SHOT) {
+                        Text(stringResource(R.string.sp_wb_calibrated_note), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (draft.rawWhiteBalance == WhiteBalance.CUSTOM) {
+                        EnhancedSlider(stringResource(R.string.sp_temperature_k), draft.rawTemperature, 2000f..12000f,
+                            { draft = draft.copy(rawTemperature = it) }, step = 50f, decimals = 0, default = 5500f)
+                        EnhancedSlider(stringResource(R.string.sp_tint), draft.rawTint, .5f..1.5f,
+                            { draft = draft.copy(rawTint = it) }, step = .01f, decimals = 2, default = 1f)
+                    }
+                    CaptureOutputSwitch(stringResource(R.string.camera_output_jpeg_hdr), draft.reconstructJpegHdr) {
+                        draft = draft.copy(reconstructJpegHdr = it)
+                    }
+                    Text(stringResource(R.string.camera_output_jpeg_hdr_note), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.camera_output_glow_title), modifier=sectionAnchor(R.string.camera_output_glow_title), style = MaterialTheme.typography.titleSmall)
+                    CaptureOutputSwitch(stringResource(R.string.camera_output_override_halo), draft.halation != null) {
+                        draft = draft.copy(halation = if (it) 1f else null)
+                    }
+                    draft.halation?.let { amount ->
+                        EnhancedSlider(stringResource(R.string.editor_hal_amount), amount, 0f..4f,
+                            { draft = draft.copy(halation = it) }, step = 0f, decimals = 2, default = 1f)
+                    }
+                    CaptureOutputSwitch(stringResource(R.string.camera_output_headroom), draft.headroomEv != null) {
+                        draft = draft.copy(headroomEv = if (it) 4f else null)
+                    }
+                    draft.headroomEv?.let { ev ->
+                        EnhancedSlider(stringResource(R.string.camera_output_headroom), ev, 0f..8f,
+                            { draft = draft.copy(headroomEv = it) }, step = 0f, decimals = 2, default = 4f)
+                    }
                 }
-                Text(stringResource(R.string.camera_output_jpeg_hdr_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(R.string.camera_output_glow_title), modifier=sectionAnchor(R.string.camera_output_glow_title), style = MaterialTheme.typography.titleSmall)
-                CaptureOutputSwitch(stringResource(R.string.camera_output_override_halo), draft.halation != null) {
-                    draft = draft.copy(halation = if (it) 1f else null)
-                }
-                draft.halation?.let { amount ->
-                    EnhancedSlider(stringResource(R.string.editor_hal_amount), amount, 0f..4f,
-                        { draft = draft.copy(halation = it) }, step = 0f, decimals = 2, default = 1f)
-                }
-                CaptureOutputSwitch(stringResource(R.string.camera_output_headroom), draft.headroomEv != null) {
-                    draft = draft.copy(headroomEv = if (it) 4f else null)
-                }
-                draft.headroomEv?.let { ev ->
-                    EnhancedSlider(stringResource(R.string.camera_output_headroom), ev, 0f..8f,
-                        { draft = draft.copy(headroomEv = it) }, step = 0f, decimals = 2, default = 4f)
-                }
-                if (onSavedSetupsChange != null) {
+                if (show(CameraSection.SAVED) && onSavedSetupsChange != null) {
                     Text(stringResource(R.string.camera_output_setups_title), modifier=sectionAnchor(R.string.camera_output_setups_title), style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.camera_output_setups_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -417,10 +463,10 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                 }
                 // Sensor experimentation is deliberate and independent of
                 // routine output, composition and the ordinary shutter.
-                if(experimentChoices){
+                if(show(CameraSection.SENSOR) && experimentChoices){
                     val disclosed=stringResource(if(experimentsExpanded)R.string.camera_compat_experiments_open else R.string.camera_compat_experiments_closed)
                     val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
-                    Surface(onClick={experimentsExpanded=!experimentsExpanded},
+                    if(page == null) Surface(onClick={experimentsExpanded=!experimentsExpanded},
                         shape=RoundedCornerShape(17.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier=sectionAnchor(R.string.camera_compat_experiments_title).fillMaxWidth().spControlId("ar_camera_experiments")
                             .semantics{stateDescription=disclosed}) {
@@ -436,8 +482,8 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                                 modifier=Modifier.size(24.dp).graphicsLayer{rotationZ=if(experimentsExpanded)90f else if(rtl)180f else 0f})
                         }
                     }
-                    SpReveal(Unit.takeIf{experimentsExpanded},spacing=7.dp){
-                        Text(stringResource(R.string.camera_compat_experiments_body),style=MaterialTheme.typography.bodySmall,
+                    SpReveal(Unit.takeIf{experimentsExpanded || page!=null},spacing=7.dp){
+                        if(page==null) Text(stringResource(R.string.camera_compat_experiments_body),style=MaterialTheme.typography.bodySmall,
                             color=MaterialTheme.colorScheme.onSurfaceVariant)
                         if (onMaxRawChange != null && maxRawChoices.isEmpty() && separatelyAdvertisedRawPixels != null) {
                             Text(stringResource(if (maxRawUnavailableReason == "grouped_cfa")
@@ -480,10 +526,16 @@ internal fun CameraOutputDialog(current: CameraOutputPreset?, pixelLimit: Camera
                         }
                     }
                 }
-                StudioQuietButton(onClick = { onApply(null, limit); if(nativeDraft!=nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft); if(freshDraft!=freshRawMode)onFreshRawModeChange?.invoke(freshDraft); if(sensorExplicit) onMaxRawChange?.invoke(selectedReadout); if(nightDraft!=nightRawMode)onNightRawModeChange?.invoke(nightDraft) }) { Text(stringResource(R.string.camera_output_inherit)) }
+                if (show(CameraSection.SAVED)) StudioQuietButton(onClick = { applyChoices(null) }) {
+                    Text(stringResource(R.string.camera_output_inherit))
+                }
             }
         },
-        confirmButton = { StudioButton(onClick = { onApply(draft, limit); if(nativeDraft!=nativeRawMode) onNativeRawModeChange?.invoke(nativeDraft); if(freshDraft!=freshRawMode)onFreshRawModeChange?.invoke(freshDraft); if(sensorExplicit) onMaxRawChange?.invoke(selectedReadout); if(nightDraft!=nightRawMode)onNightRawModeChange?.invoke(nightDraft) }, enabled = draft.valid()) {
+        confirmButton = { StudioButton(onClick = {
+            val selected = if (page != null && current == null && draft == CameraOutputPreset() &&
+                page != CameraSection.EDGE && page != CameraSection.SAVED && chosenSetup == null) null else draft
+            applyChoices(selected)
+        }, enabled = draft.valid()) {
             Text(stringResource(R.string.camera_output_apply))
         } },
         dismissButton = { StudioQuietButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) } },
@@ -586,7 +638,7 @@ private fun CameraOutputReceipt(draft: CameraOutputPreset, limit: CameraPixelLim
 }
 
 @Composable
-private fun CaptureOutputSwitch(title: String, checked: Boolean, modifier:Modifier=Modifier, onChange: (Boolean) -> Unit) {
+internal fun CaptureOutputSwitch(title: String, checked: Boolean, modifier:Modifier=Modifier, onChange: (Boolean) -> Unit) {
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange)
         .padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

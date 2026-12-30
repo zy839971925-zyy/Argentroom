@@ -58,15 +58,33 @@ class CameraShotSettingsTest {
         val noRebate = preset.copy(filmEdge = false, stamp = CameraStamp.BOTH)
         noRebate.applyTo(state)
         assertFalse(state.filmEdge.active)
-        assertTrue(state.filmEdge.dateActive)
-        assertEquals(FrameSpec(FilmBorder.CAMERA_PROOF), state.cameraOutputFrame)
+        assertFalse(state.filmEdge.dateActive)
+        assertEquals(FrameSpec.NONE, state.cameraOutputFrame)
         Presets.decode(org.json.JSONObject(Presets.toJsonString(state)), reopened)
-        assertEquals(FrameSpec(FilmBorder.CAMERA_PROOF), reopened.cameraOutputFrame)
+        assertEquals(FrameSpec.NONE, reopened.cameraOutputFrame)
         // Applying another photo's look does not adopt its per-negative output paper.
         Presets.decodeLook(Presets.encode(ParamsState()), reopened)
-        assertEquals(FrameSpec(FilmBorder.CAMERA_PROOF), reopened.cameraOutputFrame)
+        assertEquals(FrameSpec.NONE, reopened.cameraOutputFrame)
         Presets.decode(Presets.encode(ParamsState()), reopened)
         assertNull(reopened.cameraOutputFrame)
+    }
+
+    @Test fun hiddenEdgeNeverAddsPaperAndOldAutomaticFooterIsMigrated() {
+        for (stamp in CameraStamp.entries) {
+            val preset = CameraOutputPreset(filmEdge = false, stamp = stamp)
+            val shot = frozen.withOutputPreset(preset)
+            val state = ParamsState()
+            preset.applyTo(state)
+            assertEquals(FrameSpec.NONE, shot.frame)
+            assertFalse(state.filmEdge.dateActive)
+            assertFalse(state.filmEdge.dateWithData)
+            if (stamp == CameraStamp.BOTH || stamp == CameraStamp.DATA) {
+                val old = JSONObject(shot.encode()).put("border", "CAMERA_PROOF")
+                assertEquals(shot, CameraShotSettings.decode(old.toString()))
+                preset.copy(filmEdge = true).applyTo(state)
+                assertTrue(state.filmEdge.dateActive)
+            }
+        }
     }
 
     @Test fun legacySnapshotRemainsReadableAndInvalidWideDatePresetFailsClosed() {
@@ -77,7 +95,7 @@ class CameraShotSettingsTest {
         assertNull(CameraOutputPreset.decode(wide.encode()))
         val noNativeRebate=CameraOutputPreset(filmEdge=false,format="135_xpan",stamp=CameraStamp.DATA)
         assertTrue(noNativeRebate.valid())
-        assertEquals(FrameSpec(FilmBorder.CAMERA_PROOF),noNativeRebate.outputFrame())
+        assertEquals(FrameSpec.NONE,noNativeRebate.outputFrame())
         assertNull(CameraShotSettings.decode(JSONObject(frozen.encode()).apply { remove("outputPreset") }.toString()))
     }
 
