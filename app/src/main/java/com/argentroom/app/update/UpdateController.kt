@@ -316,14 +316,15 @@ internal class UpdateController(
             // response. Do not resurrect a previously prepared same-tag APK,
             // nor allow a transfer started during this check to publish it.
             if (info.metadataConflict) {
-                stopTransfer()
-                if (prefs.prepared != null) clearFiles()
-                cleanup?.join()
-                if (ticket != checkEpoch) return@launch
+                // Publish the failed authorization before suspending for disk
+                // cleanup. Even a tap during slow cache deletion is denied.
+                epoch++; transfer?.cancel(); transfer = null; automaticTransfer = false
                 remember(info.copy(apk = null, cachedAssetOnly = false))
                 setStage(UpdateStage.Failed(UpdateProblem.METADATA_CONFLICT))
                 if (showManual || _state.value.offer != null) showOffer(requireNotNull(latest), notes = true)
                 else if(info.latestTag != prefs.skippedTag) _state.update { it.copy(notice = info.latestTag) }
+                clearFiles()
+                cleanup?.join()
                 return@launch
             }
             // A partial web fallback must not discard an already downloaded, verified

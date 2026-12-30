@@ -34,6 +34,7 @@ class UpdateControllerTest {
         override suspend fun prepareExternal(apk: File, tag: String, asset: ApkAsset): String { preparedForExternal++; return "verified-handoff" }
         var opened = 0; var settings = 0; val policies = mutableListOf<Boolean>()
         var wait: CompletableDeferred<Unit>? = null; var waitCheck: CompletableDeferred<Unit>? = null
+        var waitClear: CompletableDeferred<Unit>? = null
         var oldProgress: ((Long)->Unit)? = null
         var installed = "1.3.10"
         var waitNonCancellableCheck: CompletableDeferred<Unit>? = null
@@ -60,7 +61,7 @@ class UpdateControllerTest {
         override fun openInstallSettings(): Boolean { settings++; return settingsOK }
         override suspend fun install(apk: File): Boolean { installs++; return installOK }
         override fun openRelease(info: UpdateInfo) { opened++ }
-        override suspend fun clearDownloads() { clears++; hasCache = false }
+        override suspend fun clearDownloads() { clears++; waitClear?.await(); hasCache = false }
         override val installEvents = MutableStateFlow<InstallEvent?>(null)
         override fun consumeInstallEvent() { installEvents.value = null }
     }
@@ -227,11 +228,15 @@ class UpdateControllerTest {
         c.onAction(UpdateAction.SetAutoCheck(true)); c.onAction(UpdateAction.SetAutoDownload(true))
         assertTrue(c.state.value.ready); assertNotNull(prefs.prepared)
         b.latest=info.copy(apk=null,completeMetadata=false,metadataConflict=true)
+        b.waitClear=CompletableDeferred()
         c.onAction(UpdateAction.CheckNow)
         val offer=c.state.value.offer!!
         assertEquals(UpdateStage.Failed(UpdateProblem.METADATA_CONFLICT),offer.stage)
-        assertFalse(offer.canInstallInApp); assertNull(prefs.prepared); assertFalse(b.hasCache)
+        assertFalse(offer.canInstallInApp); assertNull(prefs.prepared); assertTrue(b.hasCache)
+        // Disk cleanup is genuinely suspended. That cannot keep an old
+        // install button or an earlier cached APK authorized.
         c.onAction(UpdateAction.Install); assertEquals(0,b.installs);assertEquals(1,b.downloads)
+        b.waitClear!!.complete(Unit); assertFalse(b.hasCache); b.waitClear=null
         b.latest=info
         c.onAction(UpdateAction.CheckNow)
         assertTrue(c.state.value.offer!!.canInstallInApp)
