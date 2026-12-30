@@ -45,6 +45,35 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// Shared only by these two test classes. A fixture is always present and
+// verified; the actual native graphics and real-open-FD sandboxes are separate.
+abstract class EciSyntheticFixtureRegression {
+    @get:Rule val temporary = TemporaryFolder()
+    protected val root:File by lazy {
+        temporary.newFolder("eci-synthetic").also { dir ->
+            for (name in listOf("eci-tiles.jpg", "manifest.json")) {
+                val input=requireNotNull(javaClass.classLoader?.getResourceAsStream("eci/$name")) {
+                    "Missing committed synthetic ICC regression fixture: $name"
+                }
+                input.use { src -> File(dir,name).outputStream().use { src.copyTo(it) } }
+            }
+        }
+    }
+    protected fun fixture(name:String):Pair<File,JSONObject> {
+        val cases=JSONObject(File(root,"manifest.json").readText()).getJSONArray("cases")
+        val entry=(0 until cases.length()).map{cases.getJSONObject(it)}.single{it.getString("name")==name}
+        val file=File(root,name)
+        assertEquals("73cc1fafeb38999cccef62aa63f4264476f554b82b6c1fb2e2462a15a7b7a6a8",digest(file))
+        assertEquals(entry.getString("sha256"),digest(file))
+        return file to entry
+    }
+    protected fun digest(file:File)=MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString(""){"%02x".format(it.toInt() and 255)}
+    protected fun actual(image:LinearImage):FloatArray=image.acquireDataLease().use{lease->
+        val f=lease.data.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+        FloatArray(image.width*image.height*3).also{f.get(it)}
+    }
+}
+
 /** Self-contained, ordinary CI-safe reproduction of the synthetic eciRGB
  * v2 regression. The original 384×192 authored chart and independent
  * standard-coordinate/LittleCMS oracle reproduce byte-for-byte the data
@@ -57,27 +86,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35], application=Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class EciSdrIngressRegressionTest {
-    @get:Rule val temporary = TemporaryFolder()
-    private val root:File by lazy {
-        temporary.newFolder("eci-synthetic").also { dir ->
-            for (name in listOf("eci-tiles.jpg", "manifest.json")) {
-                val input=requireNotNull(javaClass.classLoader?.getResourceAsStream("eci/$name")) {
-                    "Missing committed synthetic ICC regression fixture: $name"
-                }
-                input.use { src -> File(dir,name).outputStream().use { src.copyTo(it) } }
-            }
-        }
-    }
-    private fun fixture(name:String):Pair<File,JSONObject> {
-        val cases=JSONObject(File(root,"manifest.json").readText()).getJSONArray("cases")
-        val entry=(0 until cases.length()).map{cases.getJSONObject(it)}.single{it.getString("name")==name}
-        val file=File(root,name)
-        assertEquals("73cc1fafeb38999cccef62aa63f4264476f554b82b6c1fb2e2462a15a7b7a6a8",digest(file))
-        assertEquals(entry.getString("sha256"),digest(file))
-        return file to entry
-    }
-    private fun digest(file:File)=MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString(""){"%02x".format(it.toInt() and 255)}
+class EciSdrIngressRegressionTest : EciSyntheticFixtureRegression() {
     private fun matrixRgb(bitmap:Bitmap):ColorSpace.Rgb = requireNotNull(bitmap.colorSpace as? ColorSpace.Rgb)
     private fun directLinear(bitmap:Bitmap):FloatArray {
         val input=matrixRgb(bitmap)
@@ -91,10 +100,6 @@ class EciSdrIngressRegressionTest {
                 for(c in 0..2)out[n++]=pro.eotf.applyAsDouble(encoded[c].toDouble()).toFloat()
             }
         }
-    }
-    private fun actual(image:LinearImage):FloatArray=image.acquireDataLease().use{lease->
-        val f=lease.data.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
-        FloatArray(image.width*image.height*3).also{f.get(it)}
     }
     private fun patch(data:FloatArray,w:Int,entry:JSONObject):FloatArray{
         val x=entry.getInt("x");val y=entry.getInt("y");val r=entry.getInt("radius")
@@ -261,6 +266,14 @@ class EciSdrIngressRegressionTest {
         }
     }
 
+}
+
+/** Class-level real-open-FD sandbox; method-local shadow switching after
+ * the plain graphics tests was not a stable Robolectric identity witness. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[35], application=Application::class, shadows=[ActualFixtureFstatShadow::class])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class EciSdrCacheIdentityRegressionTest : EciSyntheticFixtureRegression() {
     private fun request(file:File,kind:SourceKind=SourceKind.PHOTO,camera:Boolean=false)=
         SourceDecodeRequest(RuntimeEnvironment.getApplication(),Uri.fromFile(file),kind,false,
             WhiteBalance.AS_SHOT,6500f,0f,SourceRotation.NONE,0f,0f,false,"kodak_portra_400",
@@ -282,7 +295,6 @@ class EciSdrIngressRegressionTest {
     // The default Robolectric Linux fstat shadow has no actual inode/size.
     // This one method uses the project's real-open-FD shadow and a read-only
     // file-backed provider; production still refuses unidentified providers.
-    @Config(shadows=[ActualFixtureFstatShadow::class])
     @Test fun oldClippedProxyAndExportIdentityCannotAliasNewJpegButRawIdentityIsUnchanged()=runBlocking{
         val (file,entry)=fixture("eci-tiles.jpg")
         val ctx=RuntimeEnvironment.getApplication()
@@ -312,8 +324,22 @@ class EciSdrIngressRegressionTest {
         provider.attachInfo(ctx,ProviderInfo().apply{this.authority=authority})
         ShadowContentResolver.registerProviderInternal(authority,provider)
         shadowOf(ctx.contentResolver).registerInputStreamSupplier(uri){file.inputStream()}
+        // Prove the shadow reads the actual open host FD, not a path or
+        // manufactured stat. This also diagnoses an ineffective sandbox
+        // before the production SourceDigests correctly refuses its identity.
+        requireNotNull(ctx.contentResolver.openFileDescriptor(uri,"r")).use { pfd ->
+            val attrs=java.nio.file.Files.readAttributes(java.nio.file.Paths.get("/proc/self/fd/${pfd.fd}"),"unix:dev,ino,size,mode")
+            val actual=android.system.Os.fstat(pfd.fileDescriptor)
+            println("actual FD probe hostDev=${attrs["dev"]} hostInode=${attrs["ino"]} hostSize=${attrs["size"]} androidDev=${actual.st_dev} androidInode=${actual.st_ino} androidSize=${actual.st_size}")
+            assertTrue("real FD is a regular file",android.system.OsConstants.S_ISREG(actual.st_mode))
+            assertEquals((attrs.getValue("dev") as Number).toLong(),actual.st_dev)
+            assertEquals((attrs.getValue("ino") as Number).toLong(),actual.st_ino)
+            assertEquals(file.length(),actual.st_size)
+            assertTrue(actual.st_dev!=0L&&actual.st_ino!=0L)
+        }
+        val beforeDigest=opens.get()
         assertEquals(digest(file) to file.length(),SourceDigests.of(ctx,uri))
-        assertTrue(opens.get()>=2)
+        assertTrue(opens.get()>=beforeDigest+2)
         val photo=request(file).copy(uri=uri);val raw=photo.copy(kind=SourceKind.RAW)
         val pk=proxyRequest(photo);val rk=proxyRequest(raw)
         val info=ctx.packageManager.getPackageInfo(ctx.packageName,0)
