@@ -18,7 +18,7 @@
  *
  * It:
  *   1) loads a deterministic NON-square 200x384 input fixture
- *      (tests/small_preview_aa_input_rgb.f64 = make_test_image(384)[:200]),
+ *      (small_preview_input.py reproduces make_test_image(384)[:200]),
  *   2) calls spk::small_preview(in, w=384, h=200, max_size=256, ...),
  *   3) asserts the output GEOMETRY (133x256) and every pixel match the
  *      goldens/small_preview_aa/preview_rgb.spkvec golden generated directly from
@@ -45,13 +45,12 @@
 
 namespace {
 
-const char* kGoldenDir =
-    "/home/user/Spectrafilmandroid/tools/parity/goldens/small_preview_aa";
-const char* kInputF64 =
-    "/home/user/Spectrafilmandroid/engine/spektra-core/src/main/cpp/tests/"
-    "small_preview_aa_input_rgb.f64";
+// Standalone: from repository root run python3 tools/parity/small_preview_input.py
+// > small_preview_aa_input_rgb.f64; or use the parity harness for all paths.
+const char* kGoldenDir = "tools/parity/goldens/small_preview_aa";
+const char* kInputF64 = "small_preview_aa_input_rgb.f64";
 
-// Geometry of the committed input fixture (make_test_image(384)[:200]).
+// Geometry of the SHA-pinned input fixture (make_test_image(384)[:200]).
 constexpr int kInW = 384;
 constexpr int kInH = 200;
 constexpr int kMaxSize = 256;

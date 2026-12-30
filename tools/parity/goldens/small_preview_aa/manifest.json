@@ -4,7 +4,8 @@
   "stage_local": true,
   "skimage_version": "0.26.0",
   "input": {
-    "file": "tests/small_preview_aa_input_rgb.f64",
+    "generator": "small_preview_input.py",
+    "sha256": "cb58d39ad17a44b5e0776026a591550d4c94f60df4f1caba82c79a17b15baeb5",
     "dtype": "float64",
     "shape": [
       200,
