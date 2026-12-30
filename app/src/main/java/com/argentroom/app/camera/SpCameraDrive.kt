@@ -117,6 +117,19 @@ internal enum class ShotDelay(val seconds: Int) {
 
 internal enum class FocusReading { SEARCHING, METERED, HELD, REJECTED, METER_ONLY, METER_ONLY_HELD }
 internal fun FocusReading.heldPoint()=this==FocusReading.HELD||this==FocusReading.METER_ONLY_HELD
+/** CameraX 1.7 can update AF regions without an AUTO lock. A supported
+ * metering rectangle alone is not proof that a manual AF scan can run.
+ * Unknown metadata preserves the ordinary request route. */
+internal enum class FocusTriggerKind { UNKNOWN, AUTO, CONTINUOUS_ONLY, NO_MANUAL_SCAN }
+internal fun focusTriggerFact(modes:IntArray?):FocusTriggerKind {
+    val available=modes?.takeIf{it.isNotEmpty()}?:return FocusTriggerKind.UNKNOWN
+    return when {
+        android.hardware.camera2.CameraMetadata.CONTROL_AF_MODE_AUTO in available -> FocusTriggerKind.AUTO
+        android.hardware.camera2.CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE in available ||
+            android.hardware.camera2.CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO in available -> FocusTriggerKind.CONTINUOUS_ONLY
+        else -> FocusTriggerKind.NO_MANUAL_SCAN
+    }
+}
 internal fun fixedFocusFact(minimum:Float?,modes:IntArray?):Boolean? {
     val distance=minimum?.takeIf{it.isFinite()&&it>=0f}?:return null
     val list=modes?.takeIf{it.isNotEmpty()}?:return null

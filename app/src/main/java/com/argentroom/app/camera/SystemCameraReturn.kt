@@ -6,10 +6,15 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -17,6 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
@@ -24,6 +33,8 @@ import com.argentroom.app.ProcessDispatchers
 import com.argentroom.app.R
 import com.argentroom.app.diagnostics.Diag
 import java.io.InputStream
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,6 +82,8 @@ internal fun dngHeader(input:InputStream):Boolean {
     return false
 }
 
+private enum class ExternalFinderActivity { CAMERA, DOCUMENT }
+
 /** Mounted instead of both in-app viewfinders. Never scan a user's library or
  * trust result.data from the camera. Only the user's OpenDocument grant is read. */
 @Composable
@@ -82,11 +95,20 @@ internal fun SystemCameraReturn(close:()->Unit,open:(Uri,Boolean)->Unit){
     var failed by rememberSaveable { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
+    // External activities can outlive this Activity instance. The registry's
+    // result clears the same saved flight, irrespective of RESULT_OK/CANCELED.
+    var external by rememberSaveable { mutableStateOf<ExternalFinderActivity?>(null) }
+    fun idle()=!starting&&!reading&&external==null
     val camera=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){
+        if(external!=ExternalFinderActivity.CAMERA)return@rememberLauncherForActivityResult
+        external=null
+        // This says only that the camera activity returned, never that it saved a file.
         returned=true
         Diag.i("system finder returned")
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(external!=ExternalFinderActivity.DOCUMENT)return@rememberLauncherForActivityResult
+        external=null
         if(uri==null)return@rememberLauncherForActivityResult
         if(uri.scheme!="content"){failed=true;return@rememberLauncherForActivityResult}
         reading=true
@@ -108,45 +130,77 @@ internal fun SystemCameraReturn(close:()->Unit,open:(Uri,Boolean)->Unit){
             }
         }
     }
+    fun canLaunch()=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
     fun launchCamera(){
-        if(starting || reading)return
+        if(!idle() || !canLaunch())return
+        failed=false
         starting=true
         scope.launch{
             val drained=withTimeoutOrNull(4500L){
-                NativeOpticOwnership.cameraXDrained.first{it}
-                NativeOpticOwnership.nativeHeld.first{!it}
-                MaxRawRuntime.busy.first{!it}
-                SpCameraIntake.state.first{!it.busy}
-                true
+                // All leases must be clear together. Do not launch with an
+                // earlier, stale observation after waiting for another owner.
+                combine(NativeOpticOwnership.cameraXDrained,NativeOpticOwnership.nativeHeld,
+                    MaxRawRuntime.busy,SpCameraIntake.state){cameraX,native,maxRaw,intake->
+                    cameraX&&!native&&!maxRaw&&!intake.busy
+                }.first{it}
             }==true
             starting=false
-            if(!drained || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
+            if(!drained || !canLaunch() || !NativeOpticOwnership.cameraXDrained.value ||
+                NativeOpticOwnership.nativeHeld.value || MaxRawRuntime.busy.value || SpCameraIntake.state.value.busy){
                 failed=true
                 return@launch
             }
             // Still mode exposes the OEM mode selector. IMAGE_CAPTURE can return
             // just a thumbnail and cannot request a vendor RAW/high-res mode.
-            failed=false
-            returned=true
+            external=ExternalFinderActivity.CAMERA
             runCatching { camera.launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }
-                .onFailure { failed=true;Diag.w("system finder failed ${it.javaClass.simpleName}") }
+                .onFailure {
+                    external=null
+                    failed=true;Diag.w("system finder failed ${it.javaClass.simpleName}")
+                }
         }
     }
-    AlertDialog(onDismissRequest={if(!reading)close()},
+    fun chooseOriginal(){
+        if(!idle() || !canLaunch())return
+        failed=false
+        external=ExternalFinderActivity.DOCUMENT
+        runCatching{picker.launch(arrayOf("image/*","application/octet-stream","image/x-adobe-dng"))}
+            .onFailure{external=null;failed=true}
+    }
+    fun dismiss(){
+        if(reading||external!=null)return
+        // The user may cancel while we are still waiting for the in-app
+        // camera to close. Never start the OEM camera after this cancellation.
+        scope.coroutineContext.cancelChildren()
+        starting=false
+        close()
+    }
+    val launchLabel=stringResource(if(returned)R.string.camera_system_reopen else R.string.camera_system_launch)
+    val importLabel=stringResource(R.string.camera_system_import)
+    AlertDialog(onDismissRequest=::dismiss,
         title={Text(stringResource(R.string.camera_system_title))},
-        text={Column(Modifier.verticalScroll(rememberScrollState())){
+        text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(stringResource(if(returned)R.string.camera_system_return else R.string.camera_system_note))
-            if(failed)Text(stringResource(R.string.camera_system_failed))
-        }},
-        confirmButton={Column{
-            if(!returned || failed)TextButton(enabled=!starting&&!reading,onClick=::launchCamera){
-                Text(stringResource(R.string.camera_system_launch))
+            val status=when{
+                starting->R.string.camera_system_wait_release
+                external==ExternalFinderActivity.CAMERA->R.string.camera_system_wait_camera
+                external==ExternalFinderActivity.DOCUMENT->R.string.camera_system_wait_document
+                reading->R.string.camera_system_reading
+                failed->R.string.camera_system_failed
+                else->null
             }
-            TextButton(enabled=!starting&&!reading,onClick={
-                failed=false
-                runCatching{picker.launch(arrayOf("image/*","application/octet-stream","image/x-adobe-dng"))}
-                    .onFailure{failed=true}
-            }){Text(stringResource(R.string.camera_system_import))}
+            if(status!=null)Text(stringResource(status),
+                color=if(failed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+            // Keep both actions available again after either external result.
+            // Full-width, scrollable controls avoid clipping at large text sizes.
+            if(returned){
+                Button(onClick=::chooseOriginal,enabled=idle(),modifier=Modifier.fillMaxWidth()){Text(importLabel)}
+                OutlinedButton(onClick=::launchCamera,enabled=idle(),modifier=Modifier.fillMaxWidth()){Text(launchLabel)}
+            }else{
+                Button(onClick=::launchCamera,enabled=idle(),modifier=Modifier.fillMaxWidth()){Text(launchLabel)}
+                OutlinedButton(onClick=::chooseOriginal,enabled=idle(),modifier=Modifier.fillMaxWidth()){Text(importLabel)}
+            }
         }},
-        dismissButton={TextButton(enabled=!reading,onClick=close){Text(stringResource(android.R.string.cancel))}})
+        confirmButton={TextButton(enabled=!reading&&external==null,onClick=::dismiss){Text(stringResource(android.R.string.cancel))}})
 }
