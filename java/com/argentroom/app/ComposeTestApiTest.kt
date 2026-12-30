@@ -24,7 +24,8 @@ class ComposeTestApiTest {
     @Test
     fun composeTestsUseTheV2Apis() {
         val root = repoRoot()
-        val offenders = listOf("app/src/test", "app/src/androidTest")
+        val offenders = listOf("qa/android/java", "app/src/test", "app/src/androidTest")
+            .also { require(File(root, it.first()).isDirectory) { "Pinned Android QA sources missing" } }
             .map { File(root, it) }
             .filter { it.isDirectory }
             .flatMap { dir -> dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
