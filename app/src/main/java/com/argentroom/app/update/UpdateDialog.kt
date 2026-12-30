@@ -129,8 +129,13 @@ internal fun UpdateDialog(offer: UpdateOffer, onAction: (UpdateAction) -> Unit) 
                 val installed = stringResource(R.string.update_dialog_current, offer.info.currentVersion)
                 val asset = offer.info.apk
                 val size = if (asset != null && offer.info.isNewer) android.text.format.Formatter.formatShortFileSize(context, asset.sizeBytes) else null
-                Text(listOfNotNull(installed, size).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(installed, style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    // The transfer meter already shows its real total. A second size and
+                    // a floating separator on a wrapped line are only noise at large type.
+                    if (size != null && stage !is UpdateStage.Downloading)
+                        Text(size, style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (offer.info.prerelease) Text(stringResource(R.string.github_update_beta_release_warning),
                     color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
                 if (AppUpdater.isNewer(offer.info.latestTag, offer.info.currentVersion))
@@ -250,7 +255,9 @@ private fun StageLine(stage: UpdateStage) {
     }
     val reduce = LocalSpReduceMotion.current
     val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-    Column(Modifier.fillMaxWidth().heightIn(min=100.dp).testTag("update-stage-panel"),
+    val transferring = stage == UpdateStage.Preparing || stage is UpdateStage.Downloading || stage == UpdateStage.Verifying
+    Column(Modifier.fillMaxWidth().then(if (transferring) Modifier.heightIn(min=100.dp) else Modifier)
+        .testTag("update-stage-panel"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val progress = (stage as? UpdateStage.Downloading)?.let {
             if (it.total > 0) {
@@ -278,7 +285,7 @@ private fun StageLine(stage: UpdateStage) {
                     .semantics { progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate })
                 else LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
             }
-            else -> Spacer(Modifier.height(4.dp))
+            else -> Unit
         }
         val status = when(stage) {
             UpdateStage.Offer -> R.string.update_direct_hint
@@ -299,8 +306,10 @@ private fun StageLine(stage: UpdateStage) {
             }
         }
         Text(if(progress!=null)stringResource(status,progress) else stringResource(status),
-            style=MaterialTheme.typography.bodySmall,modifier=if(stage is UpdateStage.Downloading) Modifier else live,minLines=2,
+            style=MaterialTheme.typography.bodySmall,modifier=if(stage is UpdateStage.Downloading) Modifier else live,
+            minLines=if(transferring)2 else 1,
             color=if(stage is UpdateStage.Failed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        if (!transferring) return@Column // No phantom byte/rate lines once the check is over.
         // Reserve the byte/rate lines before transfer and through verification,
         // including at 2x text. Empty slots are not accessibility nodes.
         val ctx=androidx.compose.ui.platform.LocalContext.current
