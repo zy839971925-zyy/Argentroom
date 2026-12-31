@@ -1,5 +1,11 @@
 # Changelog
 
+## Argentroom v2.0.5 (versionCode 54)
+
+- Route zoom requests by actual lens reach; keep options available when optional camera metadata is unreadable, and ask before substituting JPEG.
+- Check the primary RAW stream and same-shutter crop evidence; preserve uncropped DNGs on uncertainty, including after interruption.
+- Improve editor metering and film/paper proofing, settings persistence, cache budgets and source organization. [完整中文更新日志](docs/releases/v2.0.5.md).
+
 ## Argentroom v2.0.4 (versionCode 53)
 
 - Improve automatic lens selection, native same-sensor camera recovery and crop-resolution guidance for supported higher-resolution RAW choices. Preserve full originals and correct the editor's repeated capture crop in the detail loupe.

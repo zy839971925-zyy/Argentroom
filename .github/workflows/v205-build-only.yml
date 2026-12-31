@@ -1,21 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# One-off v2.0.4 release: build once, sign once, publish the same APK.
-name: v2.0.4 ARM64 official release
+# One-off v2.0.5 release: build once, sign once, publish the same APK.
+name: v2.0.5 ARM64 official release
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/v204-build-only.yml']
+    paths: ['.github/workflows/v205-build-only.yml']
 permissions:
   contents: read
 concurrency:
   group: argentroom-release
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 env:
-  VERSION: v2.0.4
-  VERSION_CODE: "53"
+  VERSION: v2.0.5
+  VERSION_CODE: "54"
   PUBLISH: "false"
-  REVIEWED_TREE: 9949a5ef5c1593b1ca7f23d2c4e150c2fd1a8e5d
+  REVIEWED_TREE: a9e9cd114905eafd55311223d6ba84ee635b34dc
 jobs:
   build:
     if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/main'
@@ -31,6 +31,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Bind to the reviewed, currently published official predecessor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/release/check_v205_predecessor.sh >> "$GITHUB_ENV"
       - name: Bind exact main and the already reviewed source
         id: source
         env:
@@ -38,24 +42,24 @@ jobs:
         run: |
           set -euo pipefail
           # Bind the tested parent, its exact tree and the immutable withdrawn tag.
-          test "$(git rev-parse HEAD^)" = "4f61af36f768b6d88b3c51b54ccc6683f4f72b3a"
-          test "$(git rev-parse 'HEAD^^{tree}')" = "eb1670302cf74f985ade6959aeb603b2930d0fdb"
+          test "$(git rev-parse HEAD^)" = "02be5a180bc51257d58891a3cb2f1d7ee18a2203"
+          test "$(git rev-parse 'HEAD^^{tree}')" = "77c2d086122790f206741e35735b6b0671ae8039"
           test "$(git rev-parse 'refs/tags/v2.0.0^{commit}')" = "747b28a996d96aaf09a51c7028d477c580af0432"
           git show 'refs/tags/v2.0.0:app/build.gradle.kts' > "$RUNNER_TEMP/withdrawn-v200.gradle.kts"
           grep -Eq '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*49[[:space:]]*$' "$RUNNER_TEMP/withdrawn-v200.gradle.kts"
           test "$(git rev-parse 'refs/tags/v2.0.1^{commit}')" = "438bc7eec89fcd8cbe6d3a58ba97a7ab905c1caf"
           test "$(git rev-parse 'refs/tags/v2.0.2^{commit}')" = "babaff86c01d09ed5894cabff2d4fbe031e262c4"
           test "$(git rev-parse 'refs/tags/v2.0.3^{commit}')" = "60afdf77e2fdbc4a22ea35a4e6e8e144f8e5192b"
-          test "$VERSION_CODE" -gt 52
+          test "$VERSION_CODE" -gt "$(jq -er .version_code tools/release/v205-predecessor.json)"
           (
-            export GIT_INDEX_FILE="$RUNNER_TEMP/v204-source.index"
+            export GIT_INDEX_FILE="$RUNNER_TEMP/v205-source.index"
             git read-tree "$RELEASE_SHA"
-            git update-index --force-remove -- .github/workflows/v204-build-only.yml
+            git update-index --force-remove -- .github/workflows/v205-build-only.yml
             test "$(git write-tree)" = "$REVIEWED_TREE"
           )
           bash tools/release/check_tag_state.sh
           test -s "docs/releases/$VERSION.md"
-          grep -Eq '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*53[[:space:]]*$' app/build.gradle.kts
+          grep -Eq '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*54[[:space:]]*$' app/build.gradle.kts
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Preflight required public LibRaw source and license companions
         run: |
@@ -102,8 +106,8 @@ jobs:
           python3 tools/perf_lab/verify_packed_spectra_apk.py \
             --apk stage/unsigned.apk \
             --asset-dir engine/spektra-core/src/main/assets \
-            --out "$RUNNER_TEMP/v204-packed-spectra-evidence.json"
-          cat "$RUNNER_TEMP/v204-packed-spectra-evidence.json"
+            --out "$RUNNER_TEMP/v205-packed-spectra-evidence.json"
+          cat "$RUNNER_TEMP/v205-packed-spectra-evidence.json"
       - name: Verify the actual ARM64 ELF page size and packaged BSD license
         run: |
           set -euo pipefail
@@ -142,7 +146,7 @@ jobs:
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v204-build-only-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          name: v205-build-only-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
           path: stage/
           if-no-files-found: error
           retention-days: 7
@@ -164,6 +168,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Bind to the reviewed, currently published official predecessor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/release/check_v205_predecessor.sh >> "$GITHUB_ENV"
       - name: Verify immutable build archive, run, source, and producer attempt
         env:
           ACTIONS_TOKEN: ${{ github.token }}
@@ -190,7 +198,7 @@ jobs:
           e = os.environ
           p = Path(e["RUNNER_TEMP"])
           artifact = json.loads((p / "archive.json").read_bytes())
-          name = f"v204-build-only-unsigned-{e['GITHUB_RUN_ID']}-{e['BUILD_ATTEMPT']}"
+          name = f"v205-build-only-unsigned-{e['GITHUB_RUN_ID']}-{e['BUILD_ATTEMPT']}"
           prefix = f"Argentroom-{e['VERSION']}"
           want = {"unsigned.apk", f"{prefix}-libraw-source-relink.zip",
                   f"{prefix}-libraw.spdx.json", f"{prefix}-app.spdx.json"}
@@ -229,14 +237,14 @@ jobs:
             --update-channel github --apk candidate/unsigned.apk --aapt "$bt/aapt2"
           prev="$RUNNER_TEMP/argentroom-previous.apk"
           curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 \
-            https://github.com/zy839971925-zyy/Argentroom/releases/download/v2.0.3/Argentroom-v2.0.3.apk -o "$prev"
-          echo "d74c05ecb316206baacdc6b83140a53890a1eacfac16515d0a3069c4e1900fde  $prev" | sha256sum -c -
+            "https://github.com/zy839971925-zyy/Argentroom/releases/download/$PREVIOUS_TAG/Argentroom-$PREVIOUS_TAG.apk" -o "$prev"
+          echo "$PREVIOUS_SHA256  $prev" | sha256sum -c -
           "$bt/apksigner" verify --print-certs "$prev" > "$RUNNER_TEMP/previous-signers.txt"
           mapfile -t signers < <(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/previous-signers.txt")
           test "${#signers[@]}" -eq 1
           python3 tools/release/check_candidate.py --certificate "${signers[0]}"
           "$bt/aapt2" dump badging "$prev" > "$RUNNER_TEMP/previous-badging.txt"
-          grep -E "^package: name='com[.]argentroom[.]app' versionCode='52' versionName='2[.]0[.]3'([[:space:]]|$)" "$RUNNER_TEMP/previous-badging.txt"
+          grep -F "package: name='com.argentroom.app' versionCode='$PREVIOUS_CODE' versionName='${PREVIOUS_TAG#v}' " "$RUNNER_TEMP/previous-badging.txt"
           "$bt/zipalign" -f -P 16 4 candidate/unsigned.apk "$RUNNER_TEMP/argentroom-aligned.apk"
       - name: Sign the original-aligned APK using the protected existing key
         env:
@@ -248,7 +256,7 @@ jobs:
           set -euo pipefail
           : "${KEYSTORE_B64:?}" "${SIGNING_KEY_ALIAS:?}" "${SIGNING_KEYSTORE_PASSWORD:?}" "${SIGNING_KEY_PASSWORD:?}"
           umask 077
-          ks="$RUNNER_TEMP/argentroom-v204-build-only.jks"
+          ks="$RUNNER_TEMP/argentroom-v205-build-only.jks"
           test ! -e "$ks"
           trap 'rm -f -- "$ks"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
@@ -264,7 +272,7 @@ jobs:
           BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
         run: |
           set -euo pipefail
-          test ! -e "$RUNNER_TEMP/argentroom-v204-build-only.jks"
+          test ! -e "$RUNNER_TEMP/argentroom-v205-build-only.jks"
           apk="out/Argentroom-$VERSION.apk"
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signed-signers.txt"
@@ -272,7 +280,7 @@ jobs:
           test "${#signers[@]}" -eq 1
           python3 tools/release/check_candidate.py --certificate "${signers[0]}" --tag "$VERSION" --update-channel github --apk "$apk" --aapt "$bt/aapt2"
           "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/signed-badging.txt"
-          grep -E "^package: name='com[.]argentroom[.]app' versionCode='53' versionName='2[.]0[.]4'([[:space:]]|$)" "$RUNNER_TEMP/signed-badging.txt"
+          grep -E "^package: name='com[.]argentroom[.]app' versionCode='54' versionName='2[.]0[.]5'([[:space:]]|$)" "$RUNNER_TEMP/signed-badging.txt"
           "$bt/zipalign" -c -P 16 4 "$apk"
           cp candidate/Argentroom-"$VERSION"-* out/
           digest="$(sha256sum "$apk" | cut -d' ' -f1)"
@@ -282,7 +290,7 @@ jobs:
               "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$BUILD_ATTEMPT" "$BUILD_ARTIFACT_ID" "${BUILD_ARTIFACT_DIGEST#sha256:}"
             printf 'application_id=com.argentroom.app\nabi=arm64-v8a\nsigner_sha256=%s\nsigned_apk_sha256=%s\n' "${signers[0]}" "$digest"
             printf 'unsigned_apk_sha256=%s\n' "$(sha256sum candidate/unsigned.apk | cut -d' ' -f1)"
-            printf 'previous_version=v2.0.3\nprevious_version_code=52\nprevious_apk_sha256=d74c05ecb316206baacdc6b83140a53890a1eacfac16515d0a3069c4e1900fde\n'
+            printf 'previous_version=%s\nprevious_version_code=%s\nprevious_apk_sha256=%s\n' "$PREVIOUS_TAG" "$PREVIOUS_CODE" "$PREVIOUS_SHA256"
             printf 'upgrade_metadata=verified_same_signer_application_id_and_increasing_version_code\n'
             printf 'runtime_tests=not_executed\ncover_install=not_executed\npublication=official_single_apk\n'
             (cd out && sha256sum Argentroom-"$VERSION"-*)
@@ -294,14 +302,14 @@ jobs:
         id: signed
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v204-build-only-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          name: v205-build-only-signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: out/
           if-no-files-found: error
           retention-days: 14
       - name: Retain build-only provenance separately
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: v204-build-only-provenance-${{ github.run_id }}-${{ github.run_attempt }}
+          name: v205-build-only-provenance-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/provenance.txt
           if-no-files-found: error
           retention-days: 14
@@ -319,6 +327,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Bind to the reviewed, currently published official predecessor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/release/check_v205_predecessor.sh >> "$GITHUB_ENV"
       - name: Verify signed archive before publication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -332,7 +344,7 @@ jobs:
           gh api "$endpoint/zip" > "$RUNNER_TEMP/signed.zip"
           digest="${ARTIFACT_DIGEST#sha256:}"
           jq -e --arg sha "$GITHUB_SHA" --arg digest "sha256:$digest" --argjson id "$ARTIFACT_ID" \
-            --argjson run "$GITHUB_RUN_ID" '.id==$id and .digest==$digest and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$sha and (.name|startswith("v204-build-only-signed-"))' "$RUNNER_TEMP/signed.json"
+            --argjson run "$GITHUB_RUN_ID" '.id==$id and .digest==$digest and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$sha and (.name|startswith("v205-build-only-signed-"))' "$RUNNER_TEMP/signed.json"
           printf '%s  %s\n' "$digest" "$RUNNER_TEMP/signed.zip" | sha256sum -c -
           python3 - <<'PY'
           import os, stat, zipfile
@@ -392,12 +404,13 @@ jobs:
             printf '[对应源码、第三方许可清单与校验值](https://github.com/%s/tree/%s/%s)\n' "$GITHUB_REPOSITORY" "$support_sha" "$VERSION"
           } >> "$notes"
           bash tools/release/check_tag_state.sh
+          bash tools/release/check_v205_predecessor.sh >/dev/null
           if [[ -z "$(git ls-remote origin "refs/tags/$VERSION")" ]]; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$RELEASE_SHA" >/dev/null
           fi
           PUBLISH=true bash tools/release/check_tag_state.sh
           gh release create "$VERSION" "$signed/$apk" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --title "Argentroom v2.0.4 · 原片细节与流畅暗房" --notes-file "$notes"
+            --verify-tag --draft --title "Argentroom v2.0.5 · 更可靠的取景与原片暗房" --notes-file "$notes"
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=15" | jq -e --arg ver "$VERSION" 'map(select(.tag_name==$ver)) | if length==1 then .[0] else error("Unexpected release count") end' > "$RUNNER_TEMP/release.json"
           jq -e --arg apk "$apk" --arg digest "sha256:$digest" --arg sha "$RELEASE_SHA" '.draft and (.prerelease|not) and (.assets|length)==1 and .assets[0].name==$apk and .assets[0].state=="uploaded" and .assets[0].digest==$digest' "$RUNNER_TEMP/release.json"
           gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
@@ -409,6 +422,6 @@ jobs:
             sleep 5
           done
           test "$latest_ok" = true
-          echo "V204_VERIFIED_ASSET $apk $digest $(stat -c%s "$signed/$apk")"
+          echo "V205_VERIFIED_ASSET $apk $digest $(stat -c%s "$signed/$apk")"
           curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/$apk" | cmp - "$signed/$apk"
           test "$(git ls-remote origin "refs/tags/$VERSION" | cut -f1)" = "$RELEASE_SHA"
