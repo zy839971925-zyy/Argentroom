@@ -68,9 +68,6 @@ import com.argentroom.app.masks.hasSemantic
 import com.argentroom.engine.LinearImage
 import com.argentroom.engine.SpektraEngine
 import com.argentroom.engine.SpektraParams
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -1171,58 +1168,14 @@ internal fun EditorScreen(
         ?:com.argentroom.app.render.JpegHdrInputEvidence.UNKNOWN
     val liveJpegHdrEvidence by rememberUpdatedState(currentJpegHdrEvidence)
     fun toolShown(c: Category) = c != Category.RAW_CLEANUP || isRawSource
-    fun chooseEditorMeter(method:String?){
-        if(method=="spot_point"){
-            toolVm.onAction(EditorToolAction.PickExposure)
-            return
-        }
-        if(method=="adaptive_matrix"){
-            val e=engineState.value ?: return
-            val anchor=screen.beforePreviewState.value
-                ?.graySamplingAnchor(sourceUri?.toString(),sourceKind.name,previewRevision)
-                ?.takeIf{it.matchesCurrent(session,ctx,toolUi.cropOpen)}
-            val source=session.source.value
-            val frozen=runCatching{session.snapshot()}.getOrNull()
-            if(anchor==null||frozen==null){
-                scope.launch{scope.showEditorMessage(screen.snackbarHost,ctx.getString(R.string.meter_wait_reference))}
-                return
-            }
-            val ticket=screen.grayPointGate.begin(screen.metadataEpoch.longValue,source,frozen)
-            val params=state.toParams().let{p->p.copy(camera=p.camera.copy(
-                autoExposure=true,autoExposureMethod="adaptive_matrix",autoExposureLocked=false,autoExposureLockEv=0f))}
-            scope.launch{
-                fun current()=runCatching{
-                    !anchor.frame.retired&&screen.grayPointGate.accepts(ticket,screen.metadataEpoch.longValue,
-                        session.source.value,session.snapshot())&&anchor.matchesCurrent(session,ctx,toolVm.current.cropOpen)
-                }.getOrDefault(false)
-                try{
-                    if(!current())return@launch
-                    val lease=screen.sourceCache.acquire(anchor.frame)?:return@launch
-                    val ev=lease.use{withContext(dispatchers.default){
-                        currentCoroutineContext().ensureActive()
-                        e.meterExposureEv(it.image,params).toFloat()
-                    }}
-                    currentCoroutineContext().ensureActive()
-                    if(!current())return@launch
-                    androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot{
-                        state.meteringAnchor=com.argentroom.app.look.ExposureMeterAnchor("adaptive_matrix",ev)
-                        state.autoExposureMethod="adaptive_matrix"
-                        state.autoExposure=true
-                    }
-                    status=ctx.getString(R.string.meter_locked_ev,ev)
-                    previewTick++
-                }catch(cancelled:CancellationException){throw cancelled}
-                catch(failure:Throwable){
-                    Diag.w("adaptive meter failed: ${failure.javaClass.simpleName}")
-                    if(current())scope.showEditorMessage(screen.snackbarHost,ctx.getString(R.string.camera_spot_unreliable))
-                }
-            }
-            return
-        }
-        screen.grayPointGate.invalidate()
-        if(method==null||method !in com.argentroom.engine.AUTO_EXPOSURE_METHODS)state.autoExposure=false
-        else{state.autoExposure=true;state.autoExposureMethod=method}
-    }
+    fun chooseEditorMeter(method: String?) = chooseEditorExposureMeter(
+        method, ctx, scope, dispatchers, screen, session, toolVm,
+        engine = { engineState.value }, previewRevision = previewRevision,
+        onLocked = { ev ->
+            status = ctx.getString(R.string.meter_locked_ev, ev)
+            previewTick++
+        },
+    )
     // One tool's controls, shared by every branch so the per-tool `when` below
     // is not duplicated.
     val toolContent: @Composable ColumnScope.(Category) -> Unit = { tool ->

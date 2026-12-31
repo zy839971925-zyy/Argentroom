@@ -34,7 +34,7 @@ The Android entry points are [the finder](../app/src/main/java/com/argentroom/ap
 | Shutter, save, or an unprocessed original | `camera/capture/` → `camera/archive/`; development and publication in `camera/development/` |
 | A finder button or light meter | `camera/ui/` (`FinderSettingsMenus`, `FinderShutterDock`, `FinderFilmRollBank`, `FinderLensSelector`; `FinderChromePresentation` owns rotation, hints and the accepted-frame display), `camera/metering/` |
 | Edit state, undo or reopening a photo | `editor/session/` (`EditorHistoryNavigation` owns undo/redo/timeline gestures across all entry points); screen-owned lifecycle and view models at the editor root |
-| Film/paper selection or measuring latitude | `editor/materials/`, `editor/metering/` |
+| Film/paper selection or measuring latitude | `editor/materials/`; `editor/metering/EditorExposureMeter.kt` owns changing metering modes and accepting a result only for the active original and edit. |
 | Crop, comparison, visual proof, export | `editor/geometry/`, `editor/preview/`, `editor/export/`; layout and tools in `editor/ui/` |
 | Film data, recipes or framing | `look/catalog/` finds a stock or paper; `look/color/` controls the photographic tone; `look/parameters/` owns parameter state and limits; `look/frame/` draws a border; `look/presets/` saves or loads a recipe. |
 | Output looks wrong versus never arrives | `export/OutputDescriptor.kt` is the public output contract; `export/encode/` is colour, EXIF and HDR; `export/pipeline/` owns the explicit export, cancellation and gallery publication; `export/cache/` is disposable reuse only; `export/ui/` displays real progress; `export/proof/` reads export evidence. |
