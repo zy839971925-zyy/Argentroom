@@ -41,6 +41,7 @@ The Android entry points are [the finder](../app/src/main/java/com/argentroom/ap
 | Input, preview, GPU or background CPU | `render/input/` normalizes decoded pixels; `render/preview/` publishes the view; `render/engine/` owns the native bridge and memory; `render/cache/` holds reusable results. Manual capture or export must never depend on speculative rendering. |
 | Library albums, grid or photo viewing | `library/albums/`, `library/grid/`, `library/viewer/`. Queries, selection persistence and thumbnail ownership belong in `library/data/`. |
 | Buttons, animation, optics or film surfaces | `silverphase/design/` defines shared feedback and motion; `controls/` holds rulers and optical controls; `layout/` composes panes; `optics/` draws the dock and loupe; `stock/` and `print/` are film and paper specific. |
+| Settings page or update affordance | `settings/SettingsScreen.kt` arranges destinations, `settings/updates/` owns release/install actions, `settings/output/` owns export and development defaults, and `settings/ui/` provides reusable, accessible rows. |
 | Regression tests versus a product build | [QA checkout and gates](../qa/README.md); do not put fixtures or workstation scripts in app production sources. |
 
 ## Packages
