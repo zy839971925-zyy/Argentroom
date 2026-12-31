@@ -30,6 +30,29 @@ class FinderAutoZoomTest {
         assertEquals(3f,dial.target!!,0f)
         assertNull(dial.wanted(3f))
     }
+    @Test fun exhaustedFiveMayKeepTenViaReachableTwoBeforeShutterOnce() {
+        val mid = OpticAnchor(2f,lens("mid").copy(maxDigitalZoom=6f))
+        val far = OpticAnchor(5f,lens("far").copy(maxDigitalZoom=3f))
+        val dial = FinderAutoZoom(listOf(mid,far))
+        dial.recordRange(null,1f..3f);dial.select(10f);dial.switched(far)
+        assertFalse("stale sensor failure",dial.recoverFailedAutoBind(mid))
+        assertTrue(dial.recoverFailedAutoBind(far));assertEquals(mid,dial.module);assertEquals(10f,dial.target!!,0f)
+        assertFalse("never chain sensor re-opens",dial.recoverFailedAutoBind(mid))
+        dial.recordRange(mid,1f..6f);assertEquals(5f,moduleZoom(dial.target!!,dial.module,1f..6f),0f)
+        dial.rebound();assertNull(dial.target);assertEquals(mid,dial.module)
+        dial.select(10f);assertEquals("new explicit user intent is not blacklisted",far,dial.wanted(10f))
+    }
+
+    @Test fun unknownCeilingCannotPretendRecoveryAndVerifiedHomeCanRetainField() {
+        val unknown=OpticAnchor(2f,lens("uncertain").copy(maxDigitalZoom=null))
+        val bad=OpticAnchor(5f,lens("five").copy(maxDigitalZoom=2f))
+        val d=FinderAutoZoom(listOf(unknown,bad));d.recordRange(null,1f..2f);d.select(10f);d.switched(bad)
+        assertFalse("unknown alternate reach",d.recoverFailedAutoBind(bad))
+        d.recordRange(null,1f..10f);assertTrue(d.recoverFailedAutoBind(bad));assertNull(d.module)
+        assertNull("must not immediately reselect unknown sibling",d.wanted(10f));d.rebound();assertNull(d.target)
+        assertFalse("settled finder cannot fire delayed route recovery",d.recoverFailedAutoBind(bad))
+    }
+
     @Test fun missingLensCeilingCanBeTriedWithoutAdvertisingExtraOrLoopingAfterBind() {
         val unknown = OpticAnchor(5f,lens("unknown").copy(maxDigitalZoom=null))
         val dial = FinderAutoZoom(listOf(unknown))
@@ -76,6 +99,28 @@ class FinderAutoZoomTest {
         assertEquals(5f/3.15f,moduleZoom(5f,tele,1f..8f),.0001f)
         assertEquals(tele,automaticModule(marks,3.12f,tele,true))
         assertNull(automaticModule(marks,3.12f,tele,false))
+    }
+
+    @Test fun hiddenRoundedShortcutDoesNotEraseUniqueDisjointCaptureTransport() {
+        val a = OpticAnchor(4.98f,lens("near").copy(maxDigitalZoom=1f))
+        val b = OpticAnchor(5.01f,lens("far").copy(maxDigitalZoom=5f))
+        val raw = listOf(b,a) // deliberately reverse provider enumeration order
+        assertTrue("never show duplicate 5× buttons",uniqueOpticMarks(raw).isEmpty())
+        val dial=FinderAutoZoom(raw);dial.recordRange(null,1f..2f)
+        assertEquals(25.05f,dial.range!!.endInclusive,.001f)
+        dial.select(10f);assertEquals(10f,dial.target!!,0f);assertEquals(b,dial.wanted(10f))
+        assertEquals(a,dial.wanted(4.98f))
+        dial.recordRange(a,1f..2f) // real session contradicts earlier disjoint metadata
+        assertEquals(2f,dial.range!!.endInclusive,0f);assertNull(dial.wanted(10f))
+    }
+
+    @Test fun ambiguousUnknownOrTouchingSpansNeverSelectAnotherSensorByDisplayText() {
+        val a=OpticAnchor(5f,lens("short").copy(maxDigitalZoom=1f))
+        val b=OpticAnchor(5f,lens("long").copy(maxDigitalZoom=5f))
+        for (raw in listOf(listOf(a,b),listOf(a.copy(ratio=4.98f,route=a.route.copy(maxDigitalZoom=null)),b))) {
+            val dial=FinderAutoZoom(raw);dial.recordRange(null,1f..2f)
+            assertEquals(2f,dial.range!!.endInclusive,0f);assertNull(dial.wanted(10f))
+        }
     }
 
     @Test fun aReversalDuringBindingDoesNotSettleOnTheOldRequest() {
