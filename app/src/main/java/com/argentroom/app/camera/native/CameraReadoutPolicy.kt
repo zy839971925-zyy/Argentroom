@@ -118,22 +118,32 @@ internal fun trialReadout(
 internal data class SameFinderRawRoute(val parent: String, val child: String, val size: RawSize, val sensorArea: RawSize)
 internal data class SameFinderRawAttempt(val route: SameFinderRawRoute, val previousNotice: Long?)
 
-/** A pinned public target is sufficient to TRY the same sensor. Missing outgoing preview
- * metadata is not a RAW capability veto. Auto without a target requires a reported child;
- * downstream still validation (not this choice) proves sensor, framing and DNG identity. */
+/** Select an addressable sensor, never a physically different camera with a matching focal
+ * length. NormalRawCamera.probe returns a child-less candidate only for a directly openable
+ * rear *single-sensor* CameraDevice (not a logical group). Its own ID is sufficient: Android
+ * need not report an active child on a device with no children. Actual still checks stay in
+ * the capture session; neither this selection nor a successful preview is a RAW receipt. */
 internal fun sameFinderNativeCandidate(candidates: List<NormalRawLens>, pinned: CameraHardwareLens?,
                                        observed: CameraOpticsObservation?): NormalRawLens? {
     val parent = pinned?.logicalId ?: observed?.logicalCameraId ?: return null
-    val child = pinned?.physicalId ?: observed?.physicalId ?: return null
-    val outgoingChild = observed?.let {
-        if (pinned != null) it.physicalOutputResultId else it.physicalId
-    }
     if (observed?.logicalCameraId?.let { it != parent } == true ||
-        (outgoingChild != null && outgoingChild != child) ||
         physicalLensProof(pinned, observed) == PhysicalLensProof.CONTRADICTED) return null
-    // Without proof of the pinned output, the logical frame's focal may belong to another
-    // lens. Do not use it to invent or veto a same-sensor request.
-    val focal = if (outgoingChild != null) observed?.focalMm else null
+    val direct = pinned?.physicalId == null && pinned?.reportedLogicalMulti != true &&
+        candidates.any { it.cameraId == parent && it.physicalId == null }
+    val child = if (direct) null else pinned?.physicalId ?: observed?.physicalId ?: return null
+    val outgoing = if (direct) {
+        // A reported different lens contradicts the supposed standalone stream. Unlike a pinned
+        // stream, neither the active logical's child nor a physical output can differ here.
+        if (observed?.physicalId?.let { it != parent } == true ||
+            observed?.physicalOutputResultId?.let { it != parent } == true) return null
+        parent
+    } else {
+        val proof = if (pinned != null) observed?.physicalOutputResultId else observed?.physicalId
+        if (proof != null && proof != child) return null
+        proof
+    }
+    // On a pinned stream the logical frame's focal may belong to a different sensor.
+    val focal = if (outgoing != null) observed?.focalMm else null
     return candidates.singleOrNull {
         it.cameraId == parent && it.physicalId == child && it.size.valid && it.pre.valid &&
             it.pre.width <= it.size.width && it.pre.height <= it.size.height &&
@@ -147,9 +157,10 @@ internal fun sameFinderRawRoute(
     observed: CameraOpticsObservation?, rejected: Set<SameFinderRawRoute>,
     eligibleOrdinaryJpeg: Boolean,
 ): SameFinderRawRoute? {
-    if (!eligibleOrdinaryJpeg || candidate?.physicalId == null ||
+    if (!eligibleOrdinaryJpeg || candidate == null ||
         sameFinderNativeCandidate(listOf(candidate), selected, observed) == null) return null
-    val route = SameFinderRawRoute(candidate.cameraId, candidate.physicalId, candidate.size, candidate.pre)
+    val route = SameFinderRawRoute(candidate.cameraId, candidate.physicalId ?: candidate.cameraId,
+        candidate.size, candidate.pre)
     return route.takeUnless { it in rejected }
 }
 
