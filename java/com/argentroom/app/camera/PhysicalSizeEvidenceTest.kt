@@ -1,11 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.argentroom.app.camera
 
+import androidx.camera.core.ImageCapture
 import org.junit.Assert.*
 import org.junit.Test
 
 class PhysicalSizeEvidenceTest {
     private val offered = listOf(203, 101, 303, 404)
+    @Test fun dualRawPrimaryNeverBlocksTheShutterOnAJpegOnlySizeMismatch() {
+        val sensor = 4048 to 3044
+        val photo = 4032 to 3024
+        fun fact(format: Int?, actual: Pair<Int,Int>?, rawComplete:Boolean=true, jpegComplete:Boolean=true) =
+            pinnedStillSize(format, actual, listOf(sensor), rawComplete, listOf(photo), jpegComplete)
+        for (raw in listOf(ImageCapture.OUTPUT_FORMAT_RAW_JPEG, ImageCapture.OUTPUT_FORMAT_RAW)) {
+            assertEquals(PinnedStillSize.MATCH, fact(raw, sensor))
+            // A RAW surface unavailable in the reported RAW list is not a proven
+            // JPEG substitution. Allow one exposure; validate the actual retained DNG.
+            assertEquals(PinnedStillSize.RAW_MAP_DISAGREEMENT, fact(raw, photo))
+            assertFalse(fact(raw, photo).blocksShutter)
+            assertEquals(PinnedStillSize.UNKNOWN, fact(raw, photo, rawComplete=false))
+            assertEquals(PinnedStillSize.UNKNOWN, fact(raw, null))
+        }
+        assertEquals(PinnedStillSize.MATCH, fact(ImageCapture.OUTPUT_FORMAT_JPEG, photo))
+        assertTrue(fact(ImageCapture.OUTPUT_FORMAT_JPEG, sensor).blocksShutter)
+        assertEquals(PinnedStillSize.UNKNOWN, fact(ImageCapture.OUTPUT_FORMAT_JPEG, sensor, jpegComplete=false))
+        assertEquals(PinnedStillSize.UNKNOWN, fact(null, sensor))
+    }
     @Test fun eitherFailedMapNeverEliminatesAnotherUsablePhysicalOutput() {
         for (throwsFast in listOf(false, true)) for (throwsSlow in listOf(false, true)) {
             val r = readPhysicalSizes(
