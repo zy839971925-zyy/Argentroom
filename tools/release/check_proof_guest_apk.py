@@ -6,6 +6,7 @@ import pathlib
 import zipfile
 import subprocess
 import gzip
+import re
 
 def check(apk, aar, aapt, root):
     with zipfile.ZipFile(apk) as host, zipfile.ZipFile(aar) as guest:
@@ -33,10 +34,15 @@ def check(apk, aar, aapt, root):
     assert len(anchor) == 1, "missing/duplicate proof Activity"
     i = anchor[0]
     start = next(j for j in range(i-1,-1,-1) if lines[j].lstrip().startswith("E: activity "))
-    indent = len(lines[start])-len(lines[start].lstrip())
-    end = next((j for j in range(i+1,len(lines)) if lines[j].lstrip().startswith("E: ") and len(lines[j])-len(lines[j].lstrip()) <= indent), len(lines))
-    attrs = "\n".join(lines[start:end])
-    assert any("android:exported" in line and ("=false" in line or "0x0" in line) for line in attrs.splitlines()), attrs
+    # AAPT2 prints the attribute ID even for exported=true. Match the compiled
+    # value only, and stop before any child element or following component.
+    end = next((j for j in range(start+1, len(lines)) if lines[j].lstrip().startswith("E: ")), len(lines))
+    attrs = lines[start+1:end]
+    exported = [line.strip() for line in attrs if "android:exported(" in line]
+    if i >= end or len(exported) != 1 or not re.fullmatch(
+        r"A: http://schemas.android.com/apk/res/android:exported\(0x[0-9a-fA-F]+\)=false", exported[0]
+    ):
+        raise ValueError("ProofTableActivity must have android:exported=false")
     print("Verified private native-hosted AOT proof Activity, ARM64 Flutter, exact guest payload and notices")
 
 if __name__ == "__main__":

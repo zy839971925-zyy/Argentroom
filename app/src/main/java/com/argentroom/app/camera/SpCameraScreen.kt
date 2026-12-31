@@ -1238,7 +1238,10 @@ private fun SpCameraContent(
                 mainHardware, ratio, dial.marks, 0, false) == null) return null
         return candidate
     }
-    val finderNativeOffer = sameFinderCandidate(opticsObservation, actualZoom, imageCapture, rawRequested && !formatConsent.accepted)
+    // A manual JPEG grant lasts for this session only. Keep the saved RAW preference
+    // in the settings, but describe the source the next shutter can actually use.
+    val finderWantsRaw = rawRequested && !formatConsent.accepted
+    val finderNativeOffer = sameFinderCandidate(opticsObservation, actualZoom, imageCapture, finderWantsRaw)
     // Browsing a live lens is not a request to expose. Only an actual shutter that
     // needs a different format may present the explicit JPEG consent below.
     val canShoot = cameraCanExpose(
@@ -1544,7 +1547,7 @@ private fun SpCameraContent(
         val sessionPlan = planCameraSession(
             frontCamera = useFront,
             rawSupported = rawSupported,
-            prefersRaw = rawRequested,
+            prefersRaw = finderWantsRaw,
             rawBindRefused = rawBindRefused,
             requestedRatio = lens?.desiredZoom ?: actualZoom ?: 1f,
             confirmedRatio = actualZoom,
@@ -1564,9 +1567,9 @@ private fun SpCameraContent(
             opticsObservation, mainHardware, actualZoom ?: 1f, dial.marks, 0, nightRawMode)?.lens
         val boundJpeg = imageCapture?.takeIf { it.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG }
             ?.resolutionInfo?.resolution?.let{RawSize(it.width,it.height)}
-        val ordinaryReadout = cameraReadoutOffer(rawRequested,false,false,null,
+        val ordinaryReadout = cameraReadoutOffer(finderWantsRaw,false,false,null,
             sessionPlan.usesRawDevelop,displayedBasis.geometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
-        val currentReadout = cameraReadoutOffer(rawRequested,useNativeOrdinary||finderNativeOffer!=null,nightRawMode,finderNativeOffer?:rawCandidate,
+        val currentReadout = cameraReadoutOffer(finderWantsRaw,useNativeOrdinary||finderNativeOffer!=null,nightRawMode,finderNativeOffer?:rawCandidate,
             sessionPlan.usesRawDevelop,displayedBasis.geometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
         var recentRolls by remember { mutableStateOf(emptyList<String>()) }
         val recovery = finderRecoveryNotice(
@@ -1722,12 +1725,12 @@ private fun SpCameraContent(
                             // Lack of a lens receipt says nothing about the available RAW stream.
                             stringResource(R.string.camera_lens_pending)
                         quick -> stringResource(R.string.cam_quick) + " · JPEG"
-                        effectiveMaxRaw != null && effectiveMaxRaw in maxCatalog?.choices.orEmpty() &&
+                        finderWantsRaw && effectiveMaxRaw != null && effectiveMaxRaw in maxCatalog?.choices.orEmpty() &&
                             currentOptics != null && currentOptics.id == mainHardware?.id && !pinnedPhysicalRaw && prefersRaw && !useFront &&
                             (actualZoom ?: 0f) >= 1f && flashMode == ImageCapture.FLASH_MODE_OFF &&
                             ((lens?.exposure?.index ?: 0) == 0 || opticsObservation?.sensorExposureIndex == lens?.exposure?.index) ->
                                 finderMaximumCaptureReadout(maxCatalog?.developExtent(effectiveMaxRaw), actualZoom ?: 1f, square, outputPixels)
-                        else -> finderCaptureReadout(currentReadout, sessionPlan, rawRequested, nightRawMode, outputPixels)
+                        else -> finderCaptureReadout(currentReadout, sessionPlan, finderWantsRaw, nightRawMode, outputPixels)
                     },
                     onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
                         { cancelFinderBookmark();lens.setExposure(0) }

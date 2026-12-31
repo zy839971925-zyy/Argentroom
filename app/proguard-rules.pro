@@ -270,3 +270,8 @@
     public static ** valueOf(java.lang.String);
     <fields>;
 }
+
+# The source-built Flutter proof guest invokes this bridge through native engine
+# registration and callbacks, not just Java callers. Keep the annotated bridge
+# itself when included in the proof profile; the native-only build has no match.
+-keep class io.flutter.embedding.engine.FlutterJNI { *; }
