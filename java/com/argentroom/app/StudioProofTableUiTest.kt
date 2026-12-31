@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.argentroom.app
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.argentroom.app.look.ContactFrames
+import com.argentroom.app.silverphase.*
+import com.argentroom.app.ui.LocalStudioResolvedDark
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h780dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class StudioProofTableUiTest {
+    @get:Rule(order = 0) val host = ComposeHostActivityRule()
+    @get:Rule(order = 1) val compose = createComposeRule()
+
+    private val plates get() = listOf(
+        ProofPlate("amber","Amber", Bitmap.createBitmap(50,70,Bitmap.Config.ARGB_8888).apply { eraseColor(0xff36301c.toInt()) }.asImageBitmap()),
+        ProofPlate("silver","Silver",Bitmap.createBitmap(50,70,Bitmap.Config.ARGB_8888).apply { eraseColor(0xff37536e.toInt()) }.asImageBitmap()),
+    )
+
+    @Test fun cancelMeansNoChangeAndOnlyExplicitApplyCommitsOnceAtTwiceType() {
+        val writes = mutableListOf<String>()
+        val samples = plates
+        compose.setContent {
+            CompositionLocalProvider(LocalSpReduceMotion provides true, LocalStudioResolvedDark provides false,
+                LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                StudioProofTableEntry(samples, "same-source", "amber", true, { true }, writes::add)
+            }
+        }
+        val open=compose.onNodeWithTag("proof-table.open")
+        open.performClick()
+        compose.onNodeWithTag("proof-table.apply").assertIsNotEnabled()
+        compose.onNodeWithTag("proof-table.pick.silver").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+        compose.onNodeWithTag("proof-table.close").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+        open.performClick()
+        compose.onNodeWithTag("proof-table.pick.silver").performScrollTo().performClick()
+        compose.onNodeWithTag("proof-table.apply").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf("silver"),writes) }
+    }
+
+    @Test fun invalidatedRevisionAtCommitNeverChangesAnEdit() {
+        val writes = mutableListOf<String>()
+        var current = true
+        val samples=plates
+        compose.setContent { StudioProofTableEntry(samples,"source-a", "amber", true, { current }, writes::add) }
+        compose.onNodeWithTag("proof-table.open").performClick()
+        compose.onNodeWithTag("proof-table.pick.silver").performClick()
+        compose.runOnIdle { current = false }
+        compose.onNodeWithTag("proof-table.apply").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+    }
+
+    @Test fun onlyBoundedFramesFromTheCurrentCatalogCanCrossTheBridge() {
+        val bitmap=plates.first().pixels
+        assertTrue(proofPlates(mapOf("a" to "A"),ContactFrames(mapOf("a" to bitmap),true)).isEmpty())
+        val ids=(1..8).map(Int::toString)
+        val slots=proofPlates(ids.associateWith { it },ContactFrames((ids+"foreign").associateWith { bitmap }))
+        assertEquals(ids.take(4),slots.map { it.id })
+        val first=ProofGuestSession.open(slots.map { ProofGuestSession.Plate(it.id,it.label,byteArrayOf(1)) },"",true,false)
+        val second=ProofGuestSession.open(first.plates,"",false,true)
+        ProofGuestSession.close(first.token)
+        assertNull(ProofGuestSession.get(first.token))
+        assertSame(second,ProofGuestSession.get(second.token))
+        ProofGuestSession.close(second.token)
+        assertNull(ProofGuestSession.get(second.token))
+    }
+}
