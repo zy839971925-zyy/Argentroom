@@ -280,3 +280,5 @@ bundle/version, deviceTypes, CRC and BSD-2-Clause notice reverified.
 The actual native library is byte-identical to the preceding candidate.
 No physical CameraKit or Huawei NEXT installation claim. Host process
 interruption is not a device power-loss or flash durability benchmark.
+
+**CI:** [OpenHarmony ARM64 preview](../../.github/workflows/openharmony-preview.yml) is opt-in for the selected commit. It runs phone/tablet viewport, camera, contact-proof and exact-crop contracts, builds once against the public API 26 SDK, and verifies notices plus the hash of the resulting unsigned HAP. This is not a signed HarmonyOS NEXT device-installation claim.

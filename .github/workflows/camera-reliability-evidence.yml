@@ -102,7 +102,7 @@ jobs:
             printf '%s  %s\n' 2b5a500bcd7d37ec9d20e748eb9f824116d77d6e9ae79c2c17eae3dacf689c0a "$ARGENTROOM_JPEG_SOURCE_CONTRACT/scene-0043.jpg" | sha256sum -c -
             # Exact production CPU engine/JNI source list under filesystem assets.
             host="$RUNNER_TEMP/spektra-file-host"
-            python tools/research/build_jpeg_source_host_jni.py --out "$host" --jdk-include "$JAVA_HOME/include" --jobs 2 | tee "$proof/host-jni-build.log"
+            python tools/ci/build_jpeg_source_host_jni.py --out "$host" --jdk-include "$JAVA_HOME/include" --jobs 2 | tee "$proof/host-jni-build.log"
             nm -D --defined-only "$host/libspektra.so" | grep -E 'SpektraEngine_native(Create|Simulate)$|SimResult_(alloc|free)DirectBuffer$' | tee "$proof/host-jni-symbols.txt"
             export ARGENTROOM_JPEG_HOST_ENGINE_ASSETS="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
             export ARGENTROOM_JPEG_SOURCE_EVIDENCE="$proof/gallery-roundtrip.log"

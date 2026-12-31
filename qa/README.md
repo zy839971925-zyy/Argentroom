@@ -25,3 +25,5 @@ python3 tools/qa/portable_suite.py quality  # needs the NumPy, Pillow, colour-sc
 ```
 
 每组隔离导入并实报收集/执行数。模块缺失、未匹配、权限失败或全跳过都不算通过。普通 APK 构建不触碰 QA。Native CTest、正式 APK 的 R8/签名/合规检查仍在源码树，不能用宿主模拟断言取代。
+
+**专项复现（非日常构建）：** 初始化固定套件后，`qa/android/proofs/` 按 Android、Apple、影像夹具和网站分类保存可选工具；不保存用户照片和二进制结果。正式设备与模拟器检查入口留在 [tools/android](../tools/android)，JNI/发布校验留在 [tools/ci](../tools/ci)。

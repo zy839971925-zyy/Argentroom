@@ -77,7 +77,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 3072 -camera-back emulated -camera-front emulated
-          script: bash tools/research/run_camera_smoke.sh
+          script: bash tools/android/avd/run_camera_smoke.sh
       - name: Record hosted runner memory evidence
         if: always()
         run: |
